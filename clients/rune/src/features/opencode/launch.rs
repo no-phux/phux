@@ -409,11 +409,7 @@ fn opened(desk: &mut Desk, fence: &Fence, target: &LaunchTarget, agent: &Resourc
         .and_then(|topology| topology.session(target.session_id))
         .map_or_else(|| target.name.clone(), |session| session.name.clone());
     finish(desk, None);
-    if desk.phone.is_some() {
-        desk.phone_pick_pane(agent, &name);
-    } else {
-        desk.show(agent, &name);
-    }
+    desk.phone_pick_pane(agent, &name);
     true
 }
 

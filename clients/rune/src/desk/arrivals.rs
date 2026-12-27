@@ -30,17 +30,12 @@ impl Desk {
         // The stage's waits and first picture fade on the window's clock,
         // settling or not: they never ask the commit for motion.
         self.tend_stage(tx);
-        if arrived {
-            self.note_row_order();
-        }
         if arrived
             && !settling
             && self.connection.status == phux_client_runtime::control::Status::Attached
-            && !self.connection.divider.dragging()
         {
             tx.animated();
         }
-        self.land_drawn_tab(tx);
     }
 
     /// The app's clock moved, and nothing else: a test window's poll.
@@ -131,8 +126,8 @@ mod tests {
 
     /// The probe: one row's height folded, ten open.
     fn view(d: &Desk, _: &mut rune::Cx<Desk>) -> El {
-        let row = crate::ui::tokens_for(true, None).list.row_h;
-        let rows = if d.sidebar_open { 10.0 } else { 1.0 };
+        let row = crate::ui::tokens_for(true, None).space.row_h_touch;
+        let rows = if d.galaxy.open { 10.0 } else { 1.0 };
         col().child(col().key("probe").w_full().h(row * rows))
     }
 
@@ -143,7 +138,7 @@ mod tests {
             .init(|| {
                 let mut desk = crate::test_support::window();
                 desk.connection.status = phux_client_runtime::control::Status::Attached;
-                desk.sidebar_open = false;
+                desk.galaxy.open = false;
                 desk
             })
             .headless_runtime((200.0, 300.0), rune::Env::new(false, 1.0));
@@ -158,12 +153,12 @@ mod tests {
     /// The probe's height, in rows, a few frames after it grows to ten.
     fn grow(rt: &mut Runtime<Desk>, arrived: bool) -> f32 {
         rt.update(move |d, tx| {
-            d.sidebar_open = true;
+            d.galaxy.open = true;
             d.animate_arrivals(arrived, false, tx);
         });
         rt.frame(TICK);
         rt.frame(TICK * 4.0);
-        let row = crate::ui::tokens_for(true, None).list.row_h;
+        let row = crate::ui::tokens_for(true, None).space.row_h_touch;
         rt.presented("probe").expect("probe").0[3] / row
     }
 
@@ -204,18 +199,10 @@ mod tests {
         );
         rt.update(|d, _| {
             d.clock = 6.5;
-            d.sidebar_open = false;
+            d.galaxy.open = false;
         });
         rt.frame(1.0);
         let mid = grow(&mut rt, true);
         assert!(mid > 1.05 && mid < 9.95, "then news moves, was {mid} rows");
-    }
-
-    #[test]
-    fn a_dragged_divider_is_never_lagged_by_a_spring() {
-        let mut rt = window();
-        rt.update(|d, _| d.connection.divider.held = Some((Vec::new(), 0.5)));
-        rt.frame(TICK);
-        assert!((grow(&mut rt, true) - 10.0).abs() < 1e-3);
     }
 }

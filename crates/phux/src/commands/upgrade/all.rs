@@ -3,20 +3,17 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
+use phux_client::blocks::Runs;
 use phux_client::explain::server_pid;
-use phux_config::socket::{kept_sockets, same_socket};
+use phux_config::socket::{default_socket_path, kept_sockets, same_socket};
 use phux_resource::proc_query::{process_argv, process_executable};
 
-use super::{Consent, LiveUpgrade, UpgradeAck, drive, resolve_socket};
+use super::{LiveUpgrade, UpgradeAck, request_with_retry};
 use crate::commands::update::apply::BACKUP_DIR;
 use crate::commands::update::channel::of_build;
 use crate::commands::update::handoff::{Handoff, Served};
 use crate::commands::update::source::{Probe, detect};
-
-/// What a server that runs this phux says of itself.
-const OURS: &str = env!("PHUX_VERSION_LABEL");
 
 /// Which servers are upgraded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,19 +32,17 @@ pub(crate) struct Asking<'a> {
     pub(crate) named: Option<&'a Path>,
     /// Where the installed programs are.
     pub(crate) bin_dir: Option<PathBuf>,
-    pub(crate) consent: Consent,
     /// Say nothing on stderr.
     pub(crate) quiet: bool,
 }
 
 impl<'a> Asking<'a> {
     /// For the installation that this phux is of.
-    fn here(named: Option<&'a Path>, consent: Consent, quiet: bool) -> Self {
+    fn here(named: Option<&'a Path>, quiet: bool) -> Self {
         let install = Probe::from_process().ok().map(|probe| detect(&probe));
         Self {
             named,
             bin_dir: install.and_then(|install| install.bin_dir().map(Path::to_path_buf)),
-            consent,
             quiet,
         }
     }
@@ -56,7 +51,9 @@ impl<'a> Asking<'a> {
     /// itself, or that was named; it is left out when it is not running and
     /// another one is.
     pub(crate) fn go(&self, which: Which) -> Vec<Served> {
-        let (first, _) = resolve_socket(self.named.map(Path::to_path_buf));
+        let first = self
+            .named
+            .map_or_else(default_socket_path, Path::to_path_buf);
         let kept = kept_sockets().into_iter();
         let others = kept.filter(|socket| !same_socket(socket, &first));
         let sockets = std::iter::once(first.clone()).chain(others);
@@ -82,11 +79,14 @@ impl<'a> Asking<'a> {
     fn ask(&self, socket: &Path, is_usual: bool, which: Which) -> Handoff {
         let Some(pid) = server_pid(socket) else {
             return if which == Which::Every {
-                self.upgrade(socket, is_usual)
+                self.upgrade(socket)
             } else {
                 Handoff::NoServer
             };
         };
+        if Runs::at(socket).is_other() {
+            return Handoff::LeftAlone;
+        }
         let is_asked_for = is_usual || self.named.is_some_and(|named| same_socket(named, socket));
         match self.is_ours(pid) {
             Ok(()) => {}
@@ -97,8 +97,8 @@ impl<'a> Asking<'a> {
         if which != Which::Every {
             let version = LiveUpgrade::new(socket, true)
                 .ok()
-                .and_then(|env| env.server_version(Duration::ZERO));
-            if version.as_deref() == Some(OURS) {
+                .and_then(|env| env.version());
+            if version.as_deref() == Some(phux_config::build_name::label()) {
                 return Handoff::Current;
             }
             if which == Which::Look {
@@ -106,7 +106,7 @@ impl<'a> Asking<'a> {
                 return Handoff::Behind(version.unwrap_or_else(unknown));
             }
         }
-        self.upgrade(socket, is_usual)
+        self.upgrade(socket)
     }
 
     /// Whether `pid` is a server of this installation. If not, its program, or
@@ -124,12 +124,10 @@ impl<'a> Asking<'a> {
     }
 
     /// Ask the running server to re-exec, through `phux upgrade`'s own driver:
-    /// transient refusals are retried, and an older server blocked by agent
-    /// sessions gets them closed under [`Self::consent`].
-    fn upgrade(&self, socket: &Path, is_usual: bool) -> Handoff {
-        let to_name = (!is_usual).then_some(socket);
-        let outcome = LiveUpgrade::new(socket, self.quiet)
-            .and_then(|mut env| drive(&mut env, self.consent, to_name));
+    /// transient refusals are retried.
+    fn upgrade(&self, socket: &Path) -> Handoff {
+        let outcome =
+            LiveUpgrade::new(socket, self.quiet).and_then(|mut env| request_with_retry(&mut env));
         match outcome {
             Ok(UpgradeAck::Upgrading) => Handoff::Upgrading,
             Ok(UpgradeAck::Refused(message) | UpgradeAck::Unexpected(message)) => {
@@ -169,14 +167,14 @@ fn is_from(program: &Path, bin_dir: &Path, bundle: Option<&Path>) -> bool {
 /// The servers that do not run this phux, by the installation that this one is
 /// of.
 pub(crate) fn behind(named: Option<&Path>) -> Vec<Served> {
-    let mut served = Asking::here(named, Consent::Advise, true).go(Which::Look);
+    let mut served = Asking::here(named, true).go(Which::Look);
     served.retain(|one| matches!(one.went, Handoff::Behind(_)));
     served
 }
 
 /// `phux upgrade --all`.
-pub(crate) fn run(named: Option<&Path>, consent: Consent, json: bool) -> ExitCode {
-    let served = Asking::here(named, consent, json).go(Which::Every);
+pub(crate) fn run(named: Option<&Path>, json: bool) -> ExitCode {
+    let served = Asking::here(named, json).go(Which::Every);
     let is_refused = served.iter().any(|one| one.went.is_refused());
     if json {
         let servers: Vec<_> = served.iter().map(Served::document).collect();

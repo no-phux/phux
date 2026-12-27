@@ -4,9 +4,7 @@ use crate::test_support::{assert_no_typing, input_fixture};
 
 const READY: &str = "builder@mini";
 const PENDING: &str = "Setting up builder@mini…";
-const FORMS: [(&str, (u32, u32), u32); 6] = [
-    ("desktop", (1100, 720), 1),
-    ("desktop-min", (640, 360), 1),
+const FORMS: [(&str, (u32, u32), u32); 4] = [
     ("phone", (393, 852), 1),
     ("small", (320, 568), 1),
     ("native-keyboard", (393, 480), 2),
@@ -23,13 +21,10 @@ fn setup(form: &str, size: (u32, u32), dark: bool, scale: u32) -> Runtime<Desk> 
         // The actual callback stops at the missing-CLI error, never at SSH.
         d.machines.phux = None;
         d.settings.theme = crate::theme::find(if dark { "phux-dark" } else { "phux-light" });
-        if !form.starts_with("desktop") {
-            d.phone = Some(crate::desk::phone::Phone::default());
-            d.phone.as_mut().unwrap().keyboard = false;
-        }
+
         if form.starts_with("native") {
             d.native = Some(crate::mobile::Platform::test());
-            d.phone.as_mut().unwrap().keyboard = true;
+            d.phone.keyboard = true;
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         }
     });
@@ -159,7 +154,7 @@ fn unavailable_setup_never_submits_or_takes_the_field_or_terminal() {
                 let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
                 let field_rect = crate::ui::element(&rt, "machine-field").rect;
                 let action_rect = crate::ui::element(&rt, "machine-add").rect;
-                let keyboard = rt.state.phone.as_ref().map(|p| p.keyboard);
+                let keyboard = rt.state.phone.keyboard;
                 activate(&mut rt, route, false);
                 assert_eq!(rt.state.machines.error, error, "{form}: {route}: {draft:?}");
                 assert_eq!(rt.state.machines.field, field, "{form}: {route}");
@@ -174,7 +169,7 @@ fn unavailable_setup_never_submits_or_takes_the_field_or_terminal() {
                     rt.state.connection.client.as_ref().unwrap(),
                     &client
                 ));
-                assert_eq!(rt.state.phone.as_ref().map(|p| p.keyboard), keyboard);
+                assert_eq!(rt.state.phone.keyboard, keyboard);
                 assert!(rt.state.machines.open);
                 same_geometry(field_rect, crate::ui::element(&rt, "machine-field").rect);
                 same_geometry(action_rect, crate::ui::element(&rt, "machine-add").rect);
@@ -199,7 +194,7 @@ fn ready_setup_reaches_the_real_callback_without_ssh() {
         "return",
         "native-return",
     ] {
-        let mut rt = setup("desktop", (1100, 720), true, 1);
+        let mut rt = setup("wide", (1100, 720), true, 1);
         let client = rt.state.connection.client.as_ref().unwrap().clone();
         let layout = rt.state.connection.layout.clone();
         let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
@@ -262,7 +257,7 @@ fn large_phone_setup_gives_the_address_the_full_measure() {
         } else {
             assert!(
                 (field[1] + field[3] / 2.0 - action[1] - action[3] / 2.0).abs() < 0.5,
-                "ordinary phone and desktop keep their compact line"
+                "ordinary text keeps the compact line"
             );
         }
     }
@@ -323,7 +318,7 @@ fn large_phone_setup_keeps_the_draft_and_action_when_the_keyboard_room_changes()
         let mut rt = setup(form, initial, false, 2);
         rt.update(|d, _| {
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
-            d.phone.as_mut().unwrap().keyboard = true;
+            d.phone.keyboard = true;
             d.machines.field.replace_text(READY);
         });
         settle_animations(&mut rt);

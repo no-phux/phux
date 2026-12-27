@@ -26,15 +26,13 @@ fn click(runtime: &mut Runtime<Desk>, key: &str) {
 #[test]
 fn category_navigation_search_clear_and_no_results_are_real_controls() {
     let mut runtime = runtime(settings_desk());
-    assert!(runtime.find("settings-theme").is_some());
-    assert!(runtime.find("set-copy-select").is_none());
     click(&mut runtime, "settings-terminal");
-    assert!(runtime.find("set-copy-select").is_some());
+    assert!(runtime.find("set-smooth-scroll").is_some());
     assert!(runtime.find("settings-theme").is_none());
-    runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new("cLiPbOaRd"));
+    runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new("sMoOtH"));
     runtime.frame(0.0);
     assert!(
-        runtime.find("set-copy-select").is_some(),
+        runtime.find("set-smooth-scroll").is_some(),
         "descriptions are searched without case"
     );
     assert!(runtime.find("text-size").is_none());
@@ -72,16 +70,10 @@ fn useful_search_aliases_find_real_controls_without_changing_preferences() {
         ("typography", "text-size"),
         ("colors", "settings-theme"),
         ("colours", "settings-theme"),
-        ("clipboard", "set-copy-select"),
     ] {
         runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new(query));
         runtime.frame(0.0);
         assert!(runtime.find(key).is_some(), "{query} finds {key}");
-    }
-    if cfg!(target_os = "macos") {
-        runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new("alt"));
-        runtime.frame(0.0);
-        assert!(runtime.find("set-option-meta").is_some());
     }
     assert_eq!(runtime.state.settings, before);
     assert_eq!(runtime.state.settings.font_size, font_size);
@@ -89,36 +81,7 @@ fn useful_search_aliases_find_real_controls_without_changing_preferences() {
 
 #[test]
 fn each_level_keeps_its_scroller_clears_search_and_restores_the_phone_list() {
-    let mut desk = settings_desk();
-    assert_eq!(desk.settings_scroller(), Category::Appearance.scroller());
-    for category in Category::ALL {
-        desk.settings_ui.query = rune::TextEdit::new("clipboard");
-        desk.settings_ui.query.focused = true;
-        desk.settings_category(category);
-        assert_eq!(
-            desk.settings_scroller(),
-            category.scroller(),
-            "{category:?}"
-        );
-        assert!(
-            desk.settings_ui.query.text.is_empty(),
-            "{category:?} clears the search"
-        );
-        assert!(!desk.settings_ui.query.focused);
-    }
-    desk.settings_ui.query = rune::TextEdit::new("clipboard");
-    desk.settings_ui.query.focused = true;
-    desk.settings_back();
-    assert_eq!(desk.settings_ui.category, None);
-    assert!(desk.settings_ui.query.text.is_empty());
-    assert!(!desk.settings_ui.query.focused);
-    assert_eq!(desk.settings_scroller(), Category::Appearance.scroller());
-    assert!(
-        desk.settings_ui.restore_list.is_none(),
-        "desktop has no list level to restore"
-    );
-
-    let mut phone = settings_desk().with_phone(true);
+    let mut phone = settings_desk();
     assert_eq!(phone.settings_scroller(), "settings-content");
     phone.settings_category(Category::Terminal);
     assert_eq!(phone.settings_scroller(), Category::Terminal.scroller());
@@ -138,7 +101,9 @@ fn each_level_keeps_its_scroller_clears_search_and_restores_the_phone_list() {
 
 #[test]
 fn theme_palette_returns_to_settings_on_accept_and_cancel() {
-    let mut runtime = runtime(settings_desk());
+    let mut desk = settings_desk();
+    desk.settings_category(Category::Appearance);
+    let mut runtime = runtime(desk);
     let before = runtime.state.settings.theme;
     click(&mut runtime, "settings-theme");
     assert!(runtime.state.palette_open);
@@ -171,10 +136,7 @@ fn theme_palette_returns_to_settings_on_accept_and_cancel() {
         Some("")
     );
     assert_eq!(Settings::load(&runtime.state.prefs).theme, None);
-    assert_eq!(
-        Settings::load(&Prefs::memory()).theme,
-        crate::theme::omarchy()
-    );
+    assert_eq!(Settings::load(&Prefs::memory()).theme, None);
 }
 
 /// Option as Meta was a switch: a saved `true` is Both, `false` Off.
@@ -196,14 +158,12 @@ fn preferences_persist_immediately_and_font_limits_remain() {
     let mut desk = settings_desk();
     assert!(!desk.settings.confirm_close);
     desk.toggle_notifications();
-    desk.set_option_as_meta(phux_config_core::rune::OptionAsMeta::Left);
-    assert_eq!(
-        desk.prefs.get::<String>("option_as_meta").as_deref(),
-        Some("left")
-    );
-    desk.toggle_copy_on_select();
+    desk.toggle_smooth_scroll();
     desk.toggle_confirm_close();
-    assert_eq!(Settings::load(&desk.prefs), desk.settings);
+    let saved = Settings::load(&desk.prefs);
+    assert_eq!(saved.notifications, desk.settings.notifications);
+    assert_eq!(saved.smooth_scroll, desk.settings.smooth_scroll);
+    assert_eq!(saved.confirm_close, desk.settings.confirm_close);
     desk.zoom(Some(100.0));
     assert_eq!(desk.settings.font_size, MAX_FONT_SIZE);
     assert_eq!(desk.prefs.get::<f32>("font_size"), Some(MAX_FONT_SIZE));
@@ -213,7 +173,7 @@ fn preferences_persist_immediately_and_font_limits_remain() {
 
 #[test]
 fn soft_search_is_synchronous_and_cannot_outlive_its_field() {
-    let mut desk = settings_desk().with_phone(true);
+    let mut desk = settings_desk();
     desk.settings_category(Category::Terminal);
     desk.settings_ui.query.focused = true;
     let mut runtime = runtime(desk);
@@ -238,113 +198,40 @@ fn soft_search_is_synchronous_and_cannot_outlive_its_field() {
 }
 
 #[test]
-fn diagnostics_and_update_warnings_survive_unavailable_install_and_filtering() {
-    let mut desk = settings_desk();
-    desk.updater.message = Some("Signature check failed".into());
-    desk.settings_ui.query = rune::TextEdit::new("diagnostics");
-    let mut runtime = runtime(desk);
-    assert!(runtime.state.updater.install.is_err());
-    assert!(runtime.find("copy-diagnostics").is_some());
-    let tree = runtime.accessibility_json();
-    assert_eq!(find(&tree, "settings-update-warning")["role"], "alert");
-    assert!(
-        find(&tree, "settings-update-warning")["name"]
-            .as_str()
-            .unwrap()
-            .contains("Signature")
-    );
-    runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new("no results"));
-    runtime.frame(0.0);
-    assert!(runtime.find("settings-no-results").is_some());
-    assert!(runtime.find("settings-update-warning").is_some());
-}
-
-#[test]
-fn installed_update_preferences_persist_and_protocol_warnings_survive_search() {
-    let mut desk = settings_desk();
-    desk.settings_category(Category::About);
-    desk.updater.automatic = true;
-    desk.updater.manage_phux = true;
-    desk.updater.install = Ok("/not-an-installed-app".into());
-    desk.updater.target = Some(("/not-a-cli".into(), "/tmp/not-a-server".into()));
-    desk.updater.release = Some(crate::updates::Release {
-        version: "999.0.0".into(),
-        sha256: String::new(),
-        size: 1,
-        protocol: "999.0".into(),
-    });
-    // Waiting is no failure. Going on past a server is what warns.
-    desk.updater.go_on_anyway();
-    let mut runtime = runtime(desk);
-    assert!(runtime.find("set-update-auto").is_some());
-    assert!(runtime.find("set-update-phux").is_some());
-    click(&mut runtime, "set-update-auto");
-    click(&mut runtime, "set-update-phux");
-    assert_eq!(
-        runtime.state.prefs.get::<bool>("update_automatic"),
-        Some(false)
-    );
-    assert_eq!(runtime.state.prefs.get::<bool>("update_phux"), Some(false));
-    runtime.update(|d, _| d.settings_ui.query = rune::TextEdit::new("clipboard"));
-    runtime.frame(0.0);
-    assert!(runtime.find("settings-update-warning").is_some());
-    assert!(runtime.find("set-update-auto").is_none());
-}
-
-#[test]
 fn config_file_keys_win_and_cannot_be_changed_in_the_app() {
     let mut desk = crate::test_support::settings_window();
     desk.file = phux_config_core::RuneCfg {
-        copy_on_select: Some(true),
+        smooth_scroll: Some(false),
         theme: Some(String::new()),
         ..Default::default()
     };
     desk.settings = Settings::load(&desk.prefs).over(&desk.file);
-    assert!(desk.settings.copy_on_select);
+    assert!(!desk.settings.smooth_scroll);
     assert_eq!(desk.settings.theme, None);
-    desk.toggle_copy_on_select();
-    assert!(desk.settings.copy_on_select, "the file owns this switch");
-    assert_eq!(desk.prefs.get::<bool>("copy_on_select"), None);
+    desk.toggle_smooth_scroll();
+    assert!(!desk.settings.smooth_scroll, "the file owns this switch");
+    assert_eq!(desk.prefs.get::<bool>("smooth_scroll"), None);
     // A key the file leaves alone is still the app's to remember.
     desk.toggle_confirm_close();
     assert_eq!(desk.prefs.get::<bool>("confirm_close"), Some(true));
 }
 
-/// Text, interface size, font, glass and the sidebar's width take the
-/// same path as every other key: the file over the saved choice, held to
+/// Text size and font take the same path as every other key: the file over the saved choice, held to
 /// the saved choice's range.
 #[test]
 fn appearance_keys_in_the_file_win_over_saved_choices() {
     let mut desk = crate::test_support::settings_window();
     desk.zoom(Some(15.0));
-    desk.set_interface_size(Some(110));
-    desk.set_glass(20);
-    let saved = Settings::load(&desk.prefs);
-    assert_eq!(
-        (saved.font_size, saved.interface_size, saved.glass),
-        (15.0, 110, 20)
-    );
-    assert_eq!(saved.sidebar_width, None, "the window sets it");
+    assert_eq!(Settings::load(&desk.prefs).font_size, 15.0);
     desk.file = phux_config_core::RuneCfg {
         font_size: Some(99.0),
-        interface_size: Some(125),
         font_family: Some("Berkeley Mono".into()),
-        glass: Some(200),
-        sidebar_width: Some(300.0),
         ..Default::default()
     };
     desk.settings = Settings::load(&desk.prefs).over(&desk.file);
     let s = &desk.settings;
     assert_eq!(s.font_size, MAX_FONT_SIZE, "held to the zoom range");
-    assert_eq!((s.interface_size, s.glass), (125, 100));
     assert_eq!(s.font_family, "Berkeley Mono");
-    assert_eq!(desk.sidebar_width(), 300.0);
-    desk.set_glass(10);
-    assert_eq!(desk.settings.glass, 100, "the file owns glass");
-    assert_eq!(desk.prefs.get::<u8>("glass"), Some(20));
-    desk.file.sidebar_width = Some(9000.0);
-    desk.settings = Settings::load(&desk.prefs).over(&desk.file);
-    assert_eq!(desk.sidebar_width(), 480.0, "held to its range");
 }
 
 /// A stray close cannot end an agent: its terminal asks first until the
@@ -442,63 +329,4 @@ fn the_general_palette_previews_a_highlighted_theme_and_puts_it_back() {
         d.palette_run(None, tx);
     });
     assert_eq!(runtime.state.settings.theme, crate::theme::find("nord"));
-}
-
-#[test]
-fn interface_size_zooms_the_chrome_and_not_the_terminal() {
-    let mut desk = settings_desk();
-    desk.set_interface_size(None);
-    let mut runtime = runtime(desk);
-    let cell = runtime.state.metrics().cell_px();
-    let (_, row_before) = runtime.find("interface-size").unwrap();
-    runtime.update(|d, tx| d.shortcut(crate::keys::Shortcut::InterfaceBigger, tx));
-    runtime.frame(0.1);
-    assert_eq!(runtime.state.settings.interface_size, 110);
-    assert_eq!(runtime.state.prefs.get::<u16>("interface_size"), Some(110));
-    runtime.update(|d, _| d.step_interface_size(20));
-    runtime.frame(0.2);
-    assert_eq!(runtime.state.settings.interface_size, 200);
-    assert_eq!(runtime.state.scale.get(), 4.0);
-    assert_eq!(runtime.state.metrics().cell_px(), cell);
-    let (_, row_after) = runtime.find("interface-size").unwrap();
-    assert_ne!(row_before, row_after);
-    runtime.update(|d, _| d.step_interface_size(-20));
-    assert_eq!(runtime.state.settings.interface_size, 80);
-    runtime.update(|d, tx| d.shortcut(crate::keys::Shortcut::InterfaceReset, tx));
-    assert_eq!(runtime.state.settings.interface_size, 100);
-}
-
-/// A CLI a package manager owns offers no switch to update it from here,
-/// only the command that does.
-#[test]
-fn a_package_managed_phux_offers_no_update_switch() -> Result<(), String> {
-    let mut desk = settings_desk();
-    desk.settings_category(Category::About);
-    desk.updater.manage_phux = true;
-    desk.updater.install = Ok("/not-an-installed-app".into());
-    desk.updater.target = Some(("/usr/bin/phux".into(), "/tmp/not-a-server".into()));
-    desk.updater.cli = Some(crate::updates::phux::Cli {
-        current: "0.180.0".to_owned(),
-        target: "0.180.0".to_owned(),
-        target_label: "0.180.0".to_owned(),
-        available: false,
-        mutable: false,
-        native_command: Some("sudo dnf upgrade phux".to_owned()),
-        channel: None,
-        protocol_current: None,
-        protocol_target: None,
-    });
-    let runtime = runtime(desk);
-    if runtime.find("set-update-phux").is_some() {
-        return Err("the update switch shows under dnf".to_owned());
-    }
-    let says = runtime.elements().iter().any(|e| {
-        e.text
-            .as_deref()
-            .is_some_and(|t| t.contains("sudo dnf upgrade phux"))
-    });
-    if !says {
-        return Err("the dnf command is missing".to_owned());
-    }
-    Ok(())
 }

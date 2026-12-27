@@ -44,28 +44,10 @@ pub(super) fn json_leaves() -> Vec<(String, bool)> {
 /// Leaves whose only output is already one JSON document: a `--json` flag
 /// would be a no-op.
 const ALWAYS_JSON: &[&str] = &[
-    "phux agent question-receipt",
     "phux agent questions",
-    "phux agent respond-question",
-    "phux api call",
-    "phux api describe",
     "phux archive export",
-    "phux fleet apply",
-    "phux fleet assign",
-    "phux fleet combine",
-    "phux fleet keygen",
-    "phux fleet recover",
-    "phux fleet report",
-    "phux fleet verify",
     "phux mail hook-context",
-    "phux process create",
-    "phux process operation",
-    "phux process stop",
-    "phux resource execution",
     "phux resource list",
-    "phux terminal create",
-    "phux terminal operation",
-    "phux terminal run",
 ];
 
 /// Leaves with no `--json`, each for a reason a document cannot serve.
@@ -74,23 +56,8 @@ const NO_JSON: &[(&str, &str)] = &[
         "phux agent app run",
         "drives a live app surface until stopped",
     ),
-    (
-        "phux agent display run",
-        "runs a command on a private display until it exits",
-    ),
-    ("phux agent doc folder", "a long-running document publisher"),
-    (
-        "phux agent doc notifications",
-        "a long-running document publisher",
-    ),
-    ("phux agent doc serve", "a long-running document publisher"),
-    (
-        "phux agent surface standing",
-        "a supervisor that runs until stopped",
-    ),
     ("phux attach", "an interactive terminal client"),
-    ("phux chat open", "an interactive terminal client"),
-    ("phux chat run", "an interactive terminal client"),
+    ("phux chat join", "an interactive terminal client"),
     (
         "phux clipboard copy",
         "reads the text to copy from standard input",
@@ -101,16 +68,10 @@ const NO_JSON: &[(&str, &str)] = &[
     ),
     ("phux completion", "prints a shell script"),
     ("phux config shell-integration", "prints a shell script"),
-    (
-        "phux credentials run",
-        "execs a command with the credentials",
-    ),
-    ("phux credentials serve", "a long-running credential helper"),
     ("phux host attach", "an interactive terminal client"),
     ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),
-    ("phux mission keeper", "the work store's background process"),
     (
         "phux omarchy keys",
         "a cheat sheet; `phux config keys --json` is the data",
@@ -120,6 +81,10 @@ const NO_JSON: &[(&str, &str)] = &[
     ("phux relay run", "a relay service that runs until stopped"),
     ("phux service logs", "a byte stream of the server log"),
     ("phux terminfo show", "prints the terminfo source"),
+    (
+        "phux web",
+        "gives a person the page at a terminal until it ends",
+    ),
 ];
 
 #[test]

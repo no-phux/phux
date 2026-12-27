@@ -20,28 +20,30 @@ pub(crate) fn advertised_quic_endpoint(socket: &Path) -> Result<Option<String>, 
     )
 }
 
+/// Where a browser reaches this server.
+pub(crate) struct Advertised {
+    pub(crate) url: String,
+    /// What the listener is bound to.
+    pub(crate) bound: SocketAddr,
+}
+
 /// The `wss://` URL a browser dials the live WebSocket listener at, resolved
-/// as a pairing link's `url` is; `host` wins. `Ok(None)` when no WebSocket
-/// listener is bound or it binds loopback.
+/// as a pairing link's `url` is; `host` wins. `Ok(None)` when no such
+/// listener is bound, or only for this computer and no `host` is named.
 pub(crate) fn advertised_wss_url(
     socket: &Path,
     host: Option<&PairHost>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Advertised>, String> {
     let live = bound_or_refusal(socket, query_live_listeners(socket))?;
+    let Some(bound) = live.wss_addr() else {
+        return Ok(None);
+    };
     let overlay = phux_config::overlay::detect();
     let magic_dns = host
         .is_none()
         .then(phux_config::overlay::detect_magic_dns)
         .flatten();
-    Ok(resolve_server_url(
-        host,
-        &overlay,
-        magic_dns.as_ref(),
-        live.wss_addr(),
-    ))
-}
-
-/// A conversation needs a live listener, not merely a configured address.
-pub(crate) fn bound_quic_listener(socket: &Path) -> Result<Option<SocketAddr>, String> {
-    bound_or_refusal(socket, query_live_listeners(socket)).map(|live| live.quic_addr())
+    let magic_dns = magic_dns.as_ref();
+    let url = resolve_server_url(host, &overlay, magic_dns, Some(bound));
+    Ok(url.map(|url| Advertised { url, bound }))
 }

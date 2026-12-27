@@ -52,8 +52,8 @@ test "the card of a question keeps off the pane that asks" {
     let _ = a.settle()
     a.command("waiting")
     let _ = a.settle()
-    let asks = read_now(a.windows[0]) ?? { assert false; return }
-    let (left, wide) = card_at(a.windows[0])
+    let asks = read_now(a.windows[0].areas, a.windows[0].facts) ?? { assert false; return }
+    let (left, wide) = card_at(a.windows[0].areas, a.windows[0].facts)
     assert left >= asks.x + asks.w || left + wide <= asks.x || left + wide >= asks.x + asks.w - EDGE - 0.5
 }
 

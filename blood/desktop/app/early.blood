@@ -19,7 +19,7 @@ priv enum Meant {
     /// The one that was asked for last on that connection.
     Next { gen: u32 },
     /// That one, by its lasting name, while the same program runs in it.
-    That { pane: str, run: Option<(Vec<u8>, u64)> },
+    That { pane: str, run: Option<(bphux.two.Key, u64)> },
 }
 
 pub enum Typed {
@@ -66,7 +66,7 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
-    // A server that was started anew has the session before it has started a program in it.
+    // The session shows no pane yet.
     if l.core.typed_into().is_empty() { return .Some(meant(l)) }
     // What came before goes first.
     let last: Option<Meant> = .None
@@ -75,7 +75,7 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
 }
 
 priv fn meant(l: desk.line.Line) -> Meant {
-    if l.keyed() is .Some(k) { .That { pane: k.pane.clone(), run: k.run.clone() } } else { .First }
+    if l.keyed() is .Some(k) { .That { pane: k.pane.clone(), run: k.run } } else { .First }
 }
 
 /// After typed text was thrown away, what follows it without a pause is as well. The end of a command must

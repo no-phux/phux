@@ -5,7 +5,7 @@ order: 5
 
 # Design language
 
-The contract every phux client (Rune, TUI, phux-web, mobile, website) follows
+The contract every phux client (desktop, terminal, mobile, website) follows
 for colour, type, status and artwork. Values live in the tokens and brand
 bundle; none are restated here.
 
@@ -20,12 +20,10 @@ and verifies them and writes every export.
 just design-gen                                  # regenerate exports
 bun tools/main.ts design-gen --check             # CI: refuse stale or hand-edited exports
 bun tools/main.ts design-gen --suggest           # least move that clears a failing floor
-bun tools/main.ts design-gen --mobile-out DIR    # also write mobile exports and manifest.json
 ```
 
 Never edit a generated file. A missing role is a schema change, not a local
-colour. Bump `version.txt` when exports change. Mobile exports live in the
-mobile FFI archives, not this checkout.
+colour. Bump `version.txt` when exports change.
 
 ## House look and derived themes
 
@@ -42,8 +40,8 @@ The solver exists in TypeScript (generator) and Rust (`phux-design`), and
 both must match the golden vectors exactly. Luminance uses the shipped table,
 never `pow`, in IEEE-754 binary64 without fused multiply-add.
 `crates/phux-design/tests/vectors.rs` checks the Rust port against
-`tokens/derive-vectors.subset.json`. Mobile calls the Rust solver through
-`phux-client-ffi` rather than porting it.
+`tokens/derive-vectors.subset.json`. Rune, on phones too, calls the
+Rust solver.
 
 ## Rules
 
@@ -98,6 +96,6 @@ just brand-restore                        # repair local drift from the public a
 - The wordmark is artwork, not a font; do not recreate it with a monospace
   face. `docs/assets/logo-light.svg` and `logo-dark.svg` back the README's
   `picture`; keep clearspace and alternative text.
-- `clients/rune/packaging/AppIcon.{svg,png}` is the app icon, not a wordmark.
+- `packaging/AppIcon.png` is the app icon, not a wordmark.
   CLI, TUI, JSON and diagnostics output stay plain text: no splash or terminal
   art.

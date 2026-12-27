@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_config::loader;
+use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
@@ -13,7 +14,7 @@ use phux_resource::creator::{
     StartSummary, Started, Status,
 };
 use phux_terminal_api::launch::{
-    DEFAULT_TERM, LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
+    LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
     default_shell_command, mint_program_resume_token,
 };
 use phux_terminal_api::{
@@ -21,15 +22,12 @@ use phux_terminal_api::{
 };
 use tokio_util::sync::CancellationToken;
 
+use super::super::sizes::UNSEEN;
 use super::again::{self, Ways, folder};
 use super::kept::OneKept;
 use super::last::{Last, Saved};
 use super::run::{Before, Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
-
-/// The size until someone shows it.
-const COLS: u16 = 80;
-const ROWS: u16 = 24;
 
 /// What a person should know of an agent that can't go on.
 const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
@@ -59,6 +57,32 @@ pub(super) fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, S
     Ok(launch)
 }
 
+/// The options without what an earlier run left in them. A terminal that was
+/// converted has its last folder there, and how a program wanted to go on.
+/// Those of anything else stay as they are.
+pub(in crate::server2) fn as_made(options: Opaque) -> Opaque {
+    let Ok(launch) = launch("", &options) else {
+        return options;
+    };
+    if launch.last_cwd.is_none() && launch.resume.is_none() {
+        return options;
+    }
+    let made = TerminalLaunch {
+        last_cwd: None,
+        resume: None,
+        ..launch
+    };
+    // What was read from text can be written as text.
+    written(made).unwrap_or(options)
+}
+
+fn written(launch: TerminalLaunch) -> Result<Opaque, serde_json::Error> {
+    Ok(Opaque {
+        format: OPTIONS.into(),
+        bytes: serde_json::to_vec(&LaunchSpec::Terminal(launch))?.into(),
+    })
+}
+
 /// What an engine hands over, and whose reports of how to start it again it
 /// believes.
 #[derive(Default)]
@@ -74,6 +98,7 @@ pub(super) struct Reports {
 struct Around<'a> {
     /// The shell, and whether it is a login shell.
     shell: (&'a str, bool),
+    term: &'a str,
     folder: Option<PathBuf>,
     socket: &'a Path,
     /// Where it finds an ssh-agent.
@@ -89,11 +114,11 @@ fn command(launch: TerminalLaunch, around: Around<'_>) -> LaunchCommand {
         argv.next().map_or_else(shell, |program| {
             let mut command = LaunchCommand::new(program);
             command.args(argv);
-            apply_term(&mut command, DEFAULT_TERM);
             command
         })
     };
     let mut command = then_shell.unwrap_or_else(started);
+    apply_term(&mut command, around.term);
     // Where this server was started may be a pane of a 1.x phux. What runs
     // here belongs to this one.
     let names: Vec<_> = command.environment().keys().cloned().collect();
@@ -147,13 +172,7 @@ impl Terminals {
         let options = if next == launch {
             options.clone()
         } else {
-            let spec = LaunchSpec::Terminal(next.clone());
-            let bytes = serde_json::to_vec(&spec);
-            let bytes = bytes.map_err(|why| Refused::new(why.to_string()))?;
-            Opaque {
-                format: OPTIONS.into(),
-                bytes: bytes.into(),
-            }
+            written(next.clone()).map_err(|why| Refused::new(why.to_string()))?
         };
         Ok(Review {
             options,
@@ -184,7 +203,7 @@ impl Terminals {
         let launch = launch.map_err(|why| failed("options", why))?;
         let size = start.size.map(cells).transpose();
         let size = size.map_err(|why| failed("size", why.why))?;
-        let (cols, rows) = size.unwrap_or((COLS, ROWS));
+        let (cols, rows) = size.unwrap_or(UNSEEN);
         let saved = Saved::of(start.saved.as_ref());
         let kept = self.kept.as_ref();
         let kept = kept.and_then(|kept| kept.of(key.0, &launch));
@@ -196,13 +215,15 @@ impl Terminals {
             launch,
             Around {
                 shell: (&settings.shell, self.login),
+                term: &settings.term,
                 folder,
                 socket: &self.socket,
                 agent: start.ssh_keys.as_deref(),
             },
         );
         if let Some(alias) = start.alias {
-            command.env("PHUX_TERMINAL_ID", alias.0.to_string());
+            command.env(TERMINAL_ID_ENV, alias.0.to_string());
+            command.env(TERMINAL_SERVER_ENV, &self.socket);
         }
         if let Some(token) = &token {
             apply_program_resume_token(&mut command, token);
@@ -328,6 +349,7 @@ mod tests {
             },
             Around {
                 shell: ("/bin/sh", false),
+                term: "vt220",
                 folder: Some("/tmp".into()),
                 socket: "/run/this.sock".as_ref(),
                 agent: None,
@@ -337,6 +359,7 @@ mod tests {
         assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
         assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
         assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
+        assert_eq!(made.get_env("TERM"), Some("vt220".as_ref()));
         assert_eq!(made.get_argv().len(), 2);
     }
 
@@ -346,11 +369,13 @@ mod tests {
             TerminalLaunch::default(),
             Around {
                 shell: ("/opt/fish", false),
+                term: "vt220",
                 folder: None,
                 socket: "/run/this.sock".as_ref(),
                 agent: None,
             },
         );
         assert_eq!(*made.get_argv(), ["/opt/fish"]);
+        assert_eq!(made.get_env("TERM"), Some("vt220".as_ref()));
     }
 }

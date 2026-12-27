@@ -3,16 +3,18 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use serde_json::{Value, json};
 
+use crate::agent_start::plugin;
 use crate::box_there::Any;
 use crate::cli;
 use crate::page::{set_chrome, site};
 use crate::server::{SOON, Server, built, until};
 
-struct Mcp {
+pub struct Mcp {
     child: Child,
     input: ChildStdin,
     said: Receiver<Value>,
@@ -29,11 +31,11 @@ impl Drop for Mcp {
 }
 
 impl Mcp {
-    fn on(server: &Server) -> Self {
+    pub fn on(server: &Server) -> Self {
         Self::at(server.home.path(), &server.socket())
     }
 
-    fn at(home: &Path, socket: &Path) -> Self {
+    pub fn at(home: &Path, socket: &Path) -> Self {
         let mut child = Command::new(built("phux"))
             .arg("mcp")
             .env_clear()
@@ -97,7 +99,7 @@ impl Mcp {
     /// What `tool` gives, which is as the tool says it is: a client may refuse
     /// anything else.
     #[track_caller]
-    fn does(&mut self, tool: &str, arguments: &Value) -> Value {
+    pub fn does(&mut self, tool: &str, arguments: &Value) -> Value {
         let (failed, document) = self.call(tool, arguments);
         assert!(!failed, "{tool} {arguments}: {document}");
         let listed = self.tools.iter().find(|listed| listed["name"] == tool);
@@ -114,7 +116,7 @@ impl Mcp {
 
     /// The code and the words that `tool` refuses with.
     #[track_caller]
-    fn refuses(&mut self, tool: &str, arguments: &Value) -> (String, String) {
+    pub fn refuses(&mut self, tool: &str, arguments: &Value) -> (String, String) {
         let (failed, document) = self.call(tool, arguments);
         assert!(failed, "{tool} {arguments}: {document}");
         let word = |key: &str| document["error"][key].as_str().map(str::to_owned);
@@ -271,17 +273,9 @@ fn a_refusal_says_what_and_why() {
     let verb = cli::phux(&server, &["snapshot", "--json", "@99"]).refusal();
     let (code, _) = mcp.refuses("phux_snapshot", &json!({ "target": "@99" }));
     assert_eq!(code, verb.0);
-    for (tool, arguments) in [
-        ("phux_documents", json!({})),
-        (
-            "phux_share_read",
-            json!({ "name": "notes", "path": "a", "line": 1 }),
-        ),
-    ] {
-        let (code, words) = mcp.refuses(tool, &arguments);
-        assert_eq!(code, "unsupported_server", "{tool}: {words}");
-        assert!(words.contains("2.0 server yet"), "{tool}: {words}");
-    }
+    let (code, words) = mcp.refuses("phux_documents", &json!({}));
+    assert_eq!(code, "unsupported_server", "{words}");
+    assert!(words.contains("2.0 server yet"), "{words}");
 }
 
 /// An agent may type a password, and everybody can read `ps`.
@@ -373,4 +367,104 @@ fn a_page_is_used_by_its_tools() {
     assert_eq!(picture["format"], "png", "{picture}");
     let never = json!({ "target": page, "until": "no such words", "timeout_secs": 1 });
     assert_eq!(mcp.does("phux_tree_wait", &never)["outcome"], "timed_out");
+}
+
+/// An agent opens its helpers beside itself, whatever is in front elsewhere.
+#[test]
+fn what_an_agent_opens_is_in_its_own_session() {
+    let server = Server::new();
+    let there = server.home.path().join("there");
+    std::fs::create_dir(&there).unwrap();
+    let there = there.canonicalize().unwrap();
+    let there = there.to_str().unwrap();
+    let new = ["new", "--json", "-s", "one", "-c", there, "--", "/bin/sh"];
+    let own = format!("@{}", cli::phux(&server, &new).json()["terminal_id"]);
+    cli::with(&server, "two", &["cat"]);
+    let hello = json!({ "protocolVersion": "2025-06-18" });
+    let spawn = json!({ "name": "phux_spawn", "arguments": { "command": ["cat"] } });
+    let asks = [("initialize", hello), ("tools/call", spawn)].map(|(method, params)| {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string()
+    });
+    std::fs::write(server.home.path().join("asks"), asks.join("\n") + "\n").unwrap();
+    let line = format!("cat ~/asks - | {} mcp", built("phux").display());
+    cli::phux(&server, &["send-keys", &own, &line, "Enter"]).ok();
+    let opened = until("another block there", || {
+        let listed = cli::phux(&server, &["ls", "--json", "one"]).json();
+        let blocks = listed["blocks"].as_array()?.clone();
+        let own = blocks.iter().find(|block| block["at"] == *own)?["id"].clone();
+        let other = blocks.into_iter().find(|block| block["id"] != own)?;
+        Some((own, other))
+    });
+    let (own, other) = opened;
+    assert_eq!(other["started_by"]["block"]["block"], own, "{other}");
+    assert_eq!(other["directory"], there, "{other}");
+}
+
+/// Every tool about agents, and each answer is as its schema says.
+#[test]
+fn an_agent_is_started_asked_and_heard_with_the_tools() {
+    let server = Server::new();
+    plugin(&server);
+    // It takes each key, and goes on.
+    let template = server.home.path().join("plugin/integrations/fake.toml");
+    let was = std::fs::read_to_string(&template).unwrap();
+    std::fs::write(&template, was.replace("read line", "stty -icanon; cat")).unwrap();
+    let mut mcp = Mcp::on(&server);
+    let at = shell(&mut mcp);
+    let mut tried = std::collections::BTreeSet::new();
+    let mut does = |tool: &str, more: Value| {
+        let mut arguments = json!({ "target": at });
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        tried.insert(tool.to_owned());
+        mcp.does(tool, &arguments)
+    };
+    let start = json!({ "name": "helper", "kind": "claude", "force": true });
+    assert_eq!(does("phux_agent_start", start)["ready"], true);
+    let shown = does("phux_agent_show", json!({}));
+    assert_eq!(shown["agents"][0]["terminal"], *at);
+    does("phux_agent_explain", json!({}));
+    does("phux_agent_set", json!({ "name": "critic" }));
+    // Only a change after it has begun ends it.
+    let waited = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for word in ["working", "done"].iter().cycle().take(999) {
+                if waited.load(Ordering::SeqCst) {
+                    break;
+                }
+                cli::phux(&server, &["agent", "report-state", &at, word]).ok();
+            }
+        });
+        let done = json!({ "until": ["done"], "timeout_secs": 20 });
+        let done = does("phux_agent_wait", done);
+        waited.store(true, Ordering::SeqCst);
+        assert_eq!(done["satisfied"], true, "{done}");
+    });
+    let never = json!({ "until": ["blocked"], "timeout_secs": 1 });
+    assert_eq!(does("phux_agent_wait", never)["satisfied"], false);
+
+    let session = json!({ "provider": "claude", "native_id": "abc" });
+    does("phux_agent_session_open", session);
+    let says = json!({ "type": "prompt", "data": { "text": "go" } });
+    does("phux_agent_emit", says);
+    let asks = json!({ "id": "q", "question": "Go?", "suggestions": ["yes"] });
+    does("phux_ask", asks);
+    let asked = does("phux_agent_questions", json!({}));
+    assert_eq!(asked["questions"][0]["question"], "Go?");
+    does("phux_agent_answer", json!({ "id": "q", "choice": 1 }));
+    let log = does("phux_agent_log", json!({}));
+    assert_eq!(log["records"][0]["type"], "prompt");
+    does("phux_agent_session_close", json!({}));
+
+    does("phux_agent_send_keys", json!({ "keys": ["x"] }));
+    let prompt = json!({ "text": "hi", "timeout_secs": 1 });
+    does("phux_agent_prompt", prompt);
+    does("phux_agent_clear", json!({}));
+    mcp.does("phux_agent_list", &json!({}));
+    let names = mcp.tools.iter().filter_map(|tool| tool["name"].as_str());
+    let left = names.filter(|name| name.starts_with("phux_agent_") && !tried.contains(*name));
+    assert_eq!(left.collect::<Vec<_>>(), ["phux_agent_list"]);
 }

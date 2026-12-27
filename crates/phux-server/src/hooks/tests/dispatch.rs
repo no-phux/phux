@@ -54,52 +54,6 @@ async fn dispatcher_executes_config_hook_with_env_injection() {
     assert_eq!(contents, format!("after-new-pane 42 {}", socket.display()));
 }
 
-/// A plugin hook runs in the plugin root with its identity env, and its
-/// run lands in the run log.
-#[tokio::test(flavor = "current_thread")]
-async fn dispatcher_executes_plugin_event_in_plugin_root_with_plugin_env() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path().canonicalize().expect("canonical root");
-    let catalog = HookCatalog {
-        config_hooks: BTreeMap::new(),
-        plugin_events: vec![PluginEventHook {
-            plugin_id: "notifier".to_owned(),
-            event_id: "on-exit".to_owned(),
-            on: PANE_EXIT.to_owned(),
-            command: vec![
-                "/bin/sh".to_owned(),
-                "-c".to_owned(),
-                "printf '%s %s %s' \"$PHUX_PLUGIN_ID\" \"$PHUX_EXIT_CODE\" \"$PWD\" > marker"
-                    .to_owned(),
-            ],
-            plugin_root: root.clone(),
-        }],
-    };
-    let marker = root.join("marker");
-    let run_log = root.join("runs.jsonl");
-
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let dispatcher = spawn_hook_dispatcher(catalog, None, Some(run_log.clone()));
-            dispatcher.fire(HookEvent::new(
-                PANE_EXIT,
-                [("exit-code".to_owned(), "0".to_owned())],
-            ));
-            wait_for_file(&marker).await;
-            wait_for_file(&run_log).await;
-        })
-        .await;
-    let contents = std::fs::read_to_string(&marker).expect("marker written");
-    assert_eq!(contents, format!("notifier 0 {}", root.display()));
-    let records = phux_plugin::run_log::read(&run_log).expect("run log reads");
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(records[0].kind, phux_plugin::run_log::RunKind::Hook);
-    assert_eq!(records[0].plugin_id.as_deref(), Some("notifier"));
-    assert_eq!(records[0].name, "plugin.notifier.on-exit");
-    assert!(records[0].succeeded(), "{records:?}");
-}
-
 /// Poll until `path` has content. The hook child writes it asynchronously, and
 /// its shell makes the file before anything is in it.
 async fn wait_for_file(path: &Path) {

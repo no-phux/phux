@@ -1,16 +1,11 @@
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::agent_meta::ShellAvailability;
-use phux_client::attach::AttachError;
-use phux_client::deadline::Deadline;
-use phux_client::read::Verb;
 use phux_client::run::{RunOutcome, Submission};
-use phux_config::socket::default_socket_path;
 
+use crate::commands::json_err;
 use crate::commands::json_err::codes;
-use crate::commands::{block_on, json_err, parse_selector, resolve_target_for_input};
 
 /// Default `run` timeout when `--timeout` is unset. Bounds the poll so an
 /// interactive or never-returning command does not hang forever; users opt
@@ -22,57 +17,6 @@ const RUN_DEFAULT_TIMEOUT_SECS: u64 = 600;
 /// Canonical value in `crate::exit_codes`.
 const RUN_TIMEOUT_EXIT_CODE: u8 = crate::exit_codes::EXIT_RUN_TIMEOUT;
 
-/// `phux run TARGET CMD...` — run a command in one pane (the selected pane
-/// of the selector) and report its exit code, output, and duration (ADR-0022
-/// §3). The process exits with the command's code, so `phux run ... && next`
-/// composes like a shell.
-pub(crate) fn run_run(
-    target: &str,
-    command: &[String],
-    timeout: Option<u64>,
-    force: bool,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let selector = match parse_selector(Some(target), json) {
-        Ok(sel) => sel,
-        Err(code) => return code,
-    };
-    let cmd = command.join(" ");
-    let nonce = run_nonce();
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    block_on(async move {
-        let deadline = Deadline::new(patience(timeout));
-        let pane = match deadline
-            .run(resolve_target_for_input(&socket_path, &selector, Verb::Run))
-            .await
-        {
-            Some(Ok(id)) => id,
-            Some(Err(refusal)) => return refusal.emit(json),
-            None => {
-                return json_err::emit(
-                    json,
-                    &timeout_error(
-                        &format!("run timed out while resolving '{target}'; nothing was sent"),
-                        Submission::NotSent,
-                    ),
-                    RUN_TIMEOUT_EXIT_CODE,
-                );
-            }
-        };
-        let result = phux_client::run::run_in_with_deadline(
-            &socket_path,
-            pane,
-            &cmd,
-            &nonce,
-            deadline,
-            force,
-        )
-        .await;
-        report_outcome(result, target, json, &socket_path)
-    })
-}
-
 /// How long `--timeout SECS` lets a command run. An interactive or never-ending
 /// one would hang forever, so there is a generous cap; `0` waits for good.
 pub(crate) const fn patience(timeout: Option<u64>) -> Option<Duration> {
@@ -80,36 +24,6 @@ pub(crate) const fn patience(timeout: Option<u64>) -> Option<Duration> {
         None => Some(Duration::from_secs(RUN_DEFAULT_TIMEOUT_SECS)),
         Some(0) => None,
         Some(secs) => Some(Duration::from_secs(secs)),
-    }
-}
-
-fn report_outcome(
-    outcome: Result<RunOutcome, AttachError>,
-    target: &str,
-    json: bool,
-    socket_path: &std::path::Path,
-) -> ExitCode {
-    match outcome {
-        Ok(outcome) => report(outcome, target, json),
-        // `target` resolved before anything was sent, so the server was up.
-        Err(err)
-            if let Some(stopped) = json_err::Refusal::server_stopped(
-                &err,
-                &format!("running a command in {target}, so its result is unknown"),
-            ) =>
-        {
-            stopped.emit(json)
-        }
-        Err(err @ AttachError::Io(_)) => json_err::report_no_server(json, &err, socket_path, "run"),
-        Err(err) if json => json_err::report_no_server(json, &err, socket_path, "run"),
-        Err(AttachError::Refused(msg)) => {
-            error!("cannot run in '{target}': {msg} (try `phux ls`)");
-            ExitCode::FAILURE
-        }
-        Err(err) => {
-            error!("run failed: {err}");
-            ExitCode::FAILURE
-        }
     }
 }
 
@@ -310,19 +224,6 @@ pub(crate) fn run_nonce() -> String {
     format!("{}x{nanos}x{seq}", std::process::id())
 }
 
-/// Run `phux run` as parsed.
-pub(crate) fn run(args: crate::commands::RunArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::RunArgs {
-        target,
-        command,
-        timeout,
-        force,
-        json,
-    } = args;
-    let timeout = timeout.map(crate::commands::duration::DurationArg::secs_ceil);
-    run_run(&target, &command, timeout, force, json.json, socket)
-}
-
 #[cfg(test)]
 mod tests {
     use phux_client::agent_meta::ShellAvailability;
@@ -377,7 +278,7 @@ mod tests {
     #[test]
     fn the_refusal_names_the_foreground_process_and_the_escape_hatch() {
         let err = not_available_error(
-            "work:1.0",
+            "@7",
             "cargo build",
             &ShellAvailability::BusyProcess("vim".to_owned()),
         );
@@ -416,48 +317,10 @@ mod tests {
 /// accepts the connection and then never answers.
 #[cfg(test)]
 mod deadline_tests {
-    use std::time::Duration;
 
-    use phux_client::run::{SUBMIT_GRACE, Submission};
+    use phux_client::run::Submission;
 
-    use super::{RUN_TIMEOUT_EXIT_CODE, run_run, timeout_message};
-    use crate::commands::stall_peer::{self, BUDGET, BUDGET_SECS, PANE_SELECTOR, Peer};
-
-    fn assert_run_times_out_against(peer: Peer, min: Duration) {
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let socket = dir.path().join("stalled.sock");
-        stall_peer::serve(peer, &socket);
-        stall_peer::assert_times_out(
-            move || {
-                run_run(
-                    PANE_SELECTOR,
-                    &["true".to_owned()],
-                    Some(BUDGET_SECS),
-                    // `--force`: a stalled peer cannot answer the precondition's reads either.
-                    true,
-                    false,
-                    Some(socket),
-                )
-            },
-            RUN_TIMEOUT_EXIT_CODE,
-            min,
-        );
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_never_answers_hello() {
-        assert_run_times_out_against(Peer::Silent, BUDGET);
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_never_answers_get_screen() {
-        assert_run_times_out_against(Peer::WedgedScreen, BUDGET);
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_swallows_the_enter_after_the_grace() {
-        assert_run_times_out_against(Peer::WedgedEnter, BUDGET + SUBMIT_GRACE);
-    }
+    use super::timeout_message;
 
     #[test]
     fn each_way_of_giving_up_says_what_reached_the_pane() {

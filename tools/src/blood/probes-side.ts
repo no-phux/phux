@@ -1,7 +1,6 @@
 // The sidebar from the keyboard, and going to what wants a person and back.
 import { answered, asked, reaches, ready, secondTab, type Probe } from "./probe.ts";
 import { eventually, expect, type Client } from "./rig.ts";
-import { setServerMetadata } from "./server-metadata.ts";
 
 const F1 = "\x1bOP";
 
@@ -37,7 +36,7 @@ export const SIDE: Record<string, Probe> = {
     covers: ["action:agents-filter"],
     async run(c) {
       const pane = await ready(c);
-      await c.server.run("agent", "set", "--name", "wizard", "--state", "working", pane);
+      await c.server.agent(pane, "wizard", "working");
       await c.sees("wizard");
       // All of them, this session's, those that need a person.
       await answered(c, async () => c.leader("a"));
@@ -80,15 +79,12 @@ export const SIDE: Record<string, Probe> = {
       await ready(c);
       for (const name of ["aardvark", "zebra"]) await c.server.create(name);
       await lists(c, "work aardvark zebra");
-      const { sessions } = (await c.server.json("ls", "--json")) as {
-        sessions: { name: string; key: string }[];
-      };
-      const order = ["zebra", "work"].map((name) => sessions.find((s) => s.name === name)?.key);
-      await setServerMetadata(
-        `${c.server.folder}/s`,
-        "phux.session-order/v1",
-        JSON.stringify(order),
-      );
+      const [from, to] = [await c.find("○ zebra"), await c.find("○ work")];
+      const at = (button: number, place: { x: number; y: number }, end: string): string =>
+        `\x1b[<${button};${place.x + 3};${place.y + 1}${end}`;
+      c.type(at(0, from, "M"));
+      for (let y = from.y; y >= to.y; y -= 1) c.type(at(32, { x: from.x, y }, "M"));
+      c.type(at(0, to, "m"));
       await lists(c, "zebra work aardvark");
     },
   },

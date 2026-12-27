@@ -11,8 +11,6 @@ pub(crate) struct Keymap {
     user: Vec<(String, Option<Shortcut>)>,
     defaults: bool,
     plugins: BTreeMap<String, (String, String)>,
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    explicit: BTreeSet<String>,
     /// `[rune.keys]` sequences and modes.
     sequences: crate::keys::sequence::Sequences,
 }
@@ -57,104 +55,30 @@ impl Keymap {
                     plugins.insert(key.clone(), plugin);
                     user.push((key, None));
                 }
-                _ => match named(name) {
-                    Some(action) => user.push((key, Some(action))),
-                    None => problems.push(format!("{chord}: no command named {name}")),
-                },
+                // A name this app lacks is the computer's app's, which reads
+                // the same file.
+                _ => user.extend(named(name).map(|action| (key, Some(action)))),
             }
         }
         let map = Self {
             user,
             defaults,
             plugins,
-            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-            explicit,
             sequences: crate::keys::sequence::Sequences::default(),
         };
         (map, problems)
     }
 
-    /// `[rune]`'s keys: its chords, its sequences and modes, and the
-    /// which-key delay.
+    /// `[rune]`'s keys: its chords, its sequences and modes.
     pub(crate) fn from_file(file: &phux_config_core::RuneCfg) -> Self {
         let mut map = Self::new(&file.keys, file.key_defaults != Some(false));
-        map.sequences =
-            crate::keys::sequence::Sequences::read(&file.keys, file.which_key_delay_ms).0;
+        map.sequences = crate::keys::sequence::Sequences::read(&file.keys).0;
         map
     }
 
     /// The sequences and modes `[rune.keys]` binds.
     pub(crate) const fn sequences(&self) -> &crate::keys::sequence::Sequences {
         &self.sequences
-    }
-
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn plugin_default(&mut self, chord: &str, plugin: &str, action: &str) {
-        if !self.defaults {
-            return;
-        }
-        let chord = canonical(chord);
-        if !self.explicit.contains(&chord) && !self.builtin_spelling(&chord) {
-            self.plugins
-                .entry(chord)
-                .or_insert_with(|| (plugin.to_owned(), action.to_owned()));
-        }
-    }
-
-    /// A key the person's own Lua file binds: like a `[rune.keys]` line,
-    /// it takes the chord from a built-in command, but `[rune.keys]` keeps
-    /// what it names. Binding a chord again replaces it.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn bind_plugin(&mut self, chord: &str, plugin: &str, action: &str) {
-        let Ok(shortcut) = chord.parse::<rune::Shortcut>() else {
-            return;
-        };
-        let chord = shortcut.to_string();
-        if self.explicit.contains(&chord) {
-            return;
-        }
-        self.plugins
-            .insert(chord.clone(), (plugin.to_owned(), action.to_owned()));
-        self.unbind_default(&chord);
-    }
-
-    /// Take `chord` from the built-in command it runs, unless `[rune.keys]`
-    /// names it.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn unbind_default(&mut self, chord: &str) {
-        let chord = canonical(chord);
-        if !self.explicit.contains(&chord) && !self.user.iter().any(|(key, _)| *key == chord) {
-            self.user.push((chord, None));
-        }
-    }
-
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn occupied(&self) -> BTreeSet<String> {
-        let mut occupied = self.explicit.clone();
-        occupied.extend(
-            COMMANDS
-                .iter()
-                .flat_map(super::Command::chords)
-                .filter(|chord| self.action(**chord).is_some())
-                .map(|chord| canonical(&chord.accelerator())),
-        );
-        occupied
-    }
-
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    fn builtin_spelling(&self, chord: &str) -> bool {
-        COMMANDS
-            .iter()
-            .flat_map(super::Command::chords)
-            .any(|c| canonical(&c.accelerator()) == chord && self.action(*c).is_some())
-    }
-
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn plugin(&self, chord: Chord) -> Option<&(String, String)> {
-        if self.plugins.is_empty() {
-            return None;
-        }
-        self.plugins.get(&canonical(&chord.accelerator()))
     }
 
     pub(crate) fn action(&self, chord: Chord) -> Option<Shortcut> {
@@ -198,24 +122,6 @@ impl Keymap {
         chords
     }
 
-    /// The command `chord` (any spelling) runs here, if any.
-    pub(crate) fn owner_of(&self, chord: &str) -> Option<Shortcut> {
-        let spelled = canonical(chord);
-        if let Some((_, action)) = self.user.iter().find(|(key, _)| *key == spelled) {
-            return *action;
-        }
-        (COMMANDS.iter().flat_map(super::Command::chords))
-            .find(|c| canonical(&c.accelerator()) == spelled)
-            .and_then(|c| self.action(*c))
-    }
-
-    /// The plugin and action `chord` (any spelling) runs, or is kept for
-    /// while the plugin is away: a `[rune.keys]` line or a plugin's own
-    /// default.
-    pub(crate) fn plugin_owner(&self, chord: &str) -> Option<&(String, String)> {
-        self.plugins.get(&canonical(chord))
-    }
-
     pub(crate) fn hint(&self, action: Shortcut) -> String {
         self.chords(action)
             .first()
@@ -226,34 +132,6 @@ impl Keymap {
         self.chords(action)
             .iter()
             .map(|chord| display(chord))
-            .collect::<Vec<_>>()
-            .join("  ")
-    }
-
-    pub(crate) fn keycaps(&self, action: Shortcut) -> Vec<String> {
-        let chords = self.chords(action);
-        let Some(first) = chords.first() else {
-            return Vec::new();
-        };
-        if let Some(command) = super::command(action)
-            && command
-                .chords()
-                .first()
-                .is_some_and(|c| canonical(&c.accelerator()) == *first)
-        {
-            return command.keycaps();
-        }
-        first
-            .parse::<rune::Shortcut>()
-            .map_or_else(|_| Vec::new(), |c| c.keycaps())
-    }
-
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    pub(crate) fn plugin_hint(&self, plugin: &str, action: &str) -> String {
-        self.plugins
-            .iter()
-            .filter(|(_, (p, a))| p == plugin && a == action)
-            .map(|(c, _)| display(c))
             .collect::<Vec<_>>()
             .join("  ")
     }
@@ -325,7 +203,7 @@ pub(crate) fn named(name: &str) -> Option<Shortcut> {
 /// Validate preferences; effective bindings are installed per window by Keymap.
 pub(crate) fn bind(keys: &phux_config_core::RuneKeys, defaults: bool) -> Vec<String> {
     let mut problems = Keymap::read(keys, defaults).1;
-    problems.extend(crate::keys::sequence::Sequences::read(keys, None).1);
+    problems.extend(crate::keys::sequence::Sequences::read(keys).1);
     problems
 }
 

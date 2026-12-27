@@ -46,7 +46,7 @@ impl Recorded {
                 }
             },
         );
-        client.await_painted(&["+ session", "$ "], DEADLINE);
+        client.await_painted(&["+ session", "$"], DEADLINE);
         Self {
             client,
             dir,

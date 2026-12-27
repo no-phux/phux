@@ -1,4 +1,4 @@
-//! A page's children come back to it: Inbox, Settings, What's new and the
+//! A page's children come back to it: Inbox, Settings and the
 //! desktop-hosted Machines sheet opened from a navigation page return to
 //! that page on closing, however they close, rather than past it to the
 //! terminal. Connections on iOS is `UIKit`'s sheet over the page instead.
@@ -18,7 +18,6 @@ pub(super) enum Child {
     /// The desktop-hosted phone's Machines sheet. Native Connections is
     /// `UIKit`'s sheet over the page, which never closes for it.
     Machines,
-    News,
 }
 
 /// The page a child was opened from, and the pane on screen then: a child
@@ -87,9 +86,7 @@ impl Desk {
     pub fn phone_connections(&mut self, tx: &mut Tx) {
         tx.blur();
         if self.native.is_some() {
-            if let Some(phone) = &mut self.phone {
-                phone.query.focused = false;
-            }
+            self.phone.query.focused = false;
             return self.toggle_machines();
         }
         let from = self.phone_page();
@@ -100,32 +97,18 @@ impl Desk {
         }
     }
 
-    /// What's new from Pane actions, coming back to them on closing.
-    pub fn phone_news(&mut self, tx: &mut Tx) {
-        let from = self.phone_page();
-        self.close_phone_navigation();
-        tx.blur();
-        if !self.news.open {
-            self.toggle_news();
-        }
-        if let Some(page) = from {
-            self.remember_return(page, Child::News);
-        }
-    }
-
     /// Note that `child`, now open in `page`'s place, goes back to it.
     fn remember_return(&mut self, page: Page, child: Child) {
         if !self.child_open(child) {
             return;
         }
         let shown = self.shown_resource().cloned();
-        if let Some(phone) = &mut self.phone {
-            phone.return_to = Some(Return {
-                page,
-                child,
-                pane: shown,
-            });
-        }
+        let phone = &mut self.phone;
+        phone.return_to = Some(Return {
+            page,
+            child,
+            pane: shown,
+        });
     }
 
     const fn child_open(&self, child: Child) -> bool {
@@ -135,7 +118,6 @@ impl Desk {
             // accept or cancel. It remains part of that same visit.
             Child::Settings => self.settings_open || self.settings_ui.return_from_themes,
             Child::Machines => self.machines.open,
-            Child::News => self.news.open,
         }
     }
 
@@ -143,15 +125,13 @@ impl Desk {
     /// control, Escape, a swipe, a tap outside): back to that page. Not if
     /// something else took the screen meanwhile, or another pane did.
     pub(in crate::desk) fn phone_return(&mut self, tx: &mut Tx) -> bool {
-        let Some(back) = self.phone.as_ref().and_then(|p| p.return_to.clone()) else {
+        let Some(back) = self.phone.return_to.clone() else {
             return false;
         };
         if self.child_open(back.child) {
             return false;
         }
-        if let Some(phone) = &mut self.phone {
-            phone.return_to = None;
-        }
+        self.phone.return_to = None;
         let shown = self.shown_resource();
         if self.modal().is_some() || shown != back.pane.as_ref() {
             return false;

@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use rune::{Beat, Color, Easing, El, Sequence, Tx, el};
-use rune_kit::{Loader, Spinner};
+use rune_kit::Spinner;
 
 use super::Cover;
 use super::motion;
@@ -34,6 +34,7 @@ use crate::desk::Desk;
 pub(crate) const SHOW_AFTER: f64 = 0.2;
 /// A machine's first listing: an ssh round trip is often just past
 /// [`SHOW_AFTER`], and its heading already says the machine is there.
+#[cfg(feature = "opencode-view")]
 pub(crate) const LIST_AFTER: f64 = 0.3;
 /// How long a sent answer goes unremarked beyond its button.
 pub(crate) const SLOW_AFTER: f64 = 2.0;
@@ -115,20 +116,9 @@ pub(crate) fn fade_in(e: El, t: &Tokens) -> El {
     e.sequence(Sequence::new(REVEAL))
 }
 
-/// A single round-ended arc stays legible in small desktop controls. Its
-/// timer sleeps between samples and stops when the window loses focus or
-/// motion is off. The phone keeps its familiar dot sweep.
+/// The dot sweep that says work is under way.
 pub(in crate::ui) fn indicator(size: f32, ink: Color, t: &Tokens) -> El {
-    if t.touch() {
-        return Spinner::new().size(size).color(ink).build(&t.kit);
-    }
-    Loader::new()
-        .size(size)
-        .color(ink)
-        .period(1.2)
-        .fps(24.0)
-        .paused(!t.motion.breathe)
-        .build(&t.kit)
+    Spinner::new().size(size).color(ink).build(&t.kit)
 }
 
 /// The indicator at `size` in the dim ink, once the wait is noticeable.

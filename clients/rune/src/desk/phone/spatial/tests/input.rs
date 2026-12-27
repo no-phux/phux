@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_collapsed_focus_can_be_picked_without_nonfinite_runtime_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let mut collapsed = doc();
     let LayoutNode::Split { ratio, .. } = collapsed.groups[0].state.tree.as_mut().unwrap() else {
         panic!("split")
@@ -11,7 +11,7 @@ fn a_collapsed_focus_can_be_picked_without_nonfinite_runtime_geometry() {
     // The wire adapter clamps ratios before publication. Inject this local
     // boundary case only after the real refresh created all sibling views.
     rt.update(|d, _| {
-        let phone = d.phone.as_mut().unwrap();
+        let phone = &mut d.phone;
         phone.reconcile(collapsed.groups[0].state.tree.clone(), phone.context);
     });
     settle_springs(&mut rt);
@@ -54,9 +54,9 @@ fn key(rt: &mut rune::Runtime<Desk>, key: Key) {
 
 #[test]
 fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     open_picker(&mut rt);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     for (n, name) in [(1, "Build"), (2, "Tests"), (3, "Logs")] {
         assert!(
@@ -78,7 +78,7 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
             tx,
         );
     });
-    assert!(rt.state.phone.as_ref().unwrap().picker);
+    assert!(rt.state.phone.picker);
     assert!(rt.state.phone_picker_visible());
     assert!(rt.state.modal().unwrap().takes_pointer());
     assert_eq!(focus(&rt), id(1));
@@ -91,11 +91,11 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
         id(1),
         "Return activates the left boundary action"
     );
-    assert!(rt.state.phone.as_ref().unwrap().picker);
+    assert!(rt.state.phone.picker);
     key(&mut rt, Key::Right);
     assert_eq!(focus(&rt), id(3));
     key(&mut rt, Key::Escape);
-    assert!(!rt.state.phone.as_ref().unwrap().picker);
+    assert!(!rt.state.phone.picker);
     settle_springs(&mut rt);
     no_input(&client);
     key(&mut rt, Key::Tab);
@@ -110,9 +110,9 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
 
 #[test]
 fn confirmation_inside_spatial_find_keeps_the_query_until_confirmation_closes() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| {
-        d.phone.as_mut().unwrap().keyboard = true;
+        d.phone.keyboard = true;
         d.open_find();
         d.pending = Some(crate::desk::Pending::Close(id(1)));
     });
@@ -130,7 +130,7 @@ fn confirmation_inside_spatial_find_keeps_the_query_until_confirmation_closes() 
 
 #[test]
 fn find_blocks_pane_swipes_without_passing_mouse_presses_into_programs() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
     poll(&mut rt);
     rt.update(|d, _| d.open_find());
@@ -147,25 +147,25 @@ fn find_blocks_pane_swipes_without_passing_mouse_presses_into_programs() {
 #[test]
 fn accessible_picker_actions_focus_named_panes_without_terminal_input() {
     use rune::a11y::Action;
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     assert!(rt.accessibility_action("phone-more", Action::Click, None));
     settle_springs(&mut rt);
     assert!(rt.accessibility_action("phone-pane-picker", Action::Click, None));
     settle_springs(&mut rt);
-    assert!(rt.state.phone.as_ref().unwrap().picker);
+    assert!(rt.state.phone.picker);
     assert!(rt.accessibility_action("phone-direction-Down", Action::Click, None));
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(2));
     assert!(rt.accessibility_action(&format!("phone-pick-{}", id(3)), Action::Click, None));
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(3));
-    assert!(!rt.state.phone.as_ref().unwrap().picker);
+    assert!(!rt.state.phone.picker);
     no_input(&client);
 }
 
 #[test]
 fn extreme_finite_focus_uses_the_same_full_stage_fallback_for_camera_and_pane() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     // A legal local tree can place a positive-width focus far from zero;
     // Rune's f32 edge representation cannot preserve x + width at this scale.
     let tiny = split(
@@ -192,7 +192,7 @@ fn extreme_finite_focus_uses_the_same_full_stage_fallback_for_camera_and_pane() 
     assert!(literal.has_area());
     assert!(camera_fallback(literal, [400.0, 400.0]));
     rt.update(|d, _| {
-        let phone = d.phone.as_mut().unwrap();
+        let phone = &mut d.phone;
         phone.reconcile(Some(tiny.clone()), phone.context);
     });
     settle_springs(&mut rt);
@@ -207,6 +207,6 @@ fn extreme_finite_focus_uses_the_same_full_stage_fallback_for_camera_and_pane() 
     );
     assert!(rt.find(&format!("phone-spatial-pane-{}", id(3))).is_none());
     assert_eq!(rt.state.connection.others.len(), 3);
-    assert_eq!(rt.state.phone.as_ref().unwrap().tree.as_ref(), Some(&tiny));
+    assert_eq!(rt.state.phone.tree.as_ref(), Some(&tiny));
     no_input(&client);
 }

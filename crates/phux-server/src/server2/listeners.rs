@@ -7,27 +7,29 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use phux_config::{ConnectorConfigEntry, PolicyCfg};
 use phux_core::actor::Actor;
-use phux_core::block::{Block, Caller, Evidence, Model};
+use phux_core::block::{Block, BlockKey, Caller, Evidence, Model};
+use phux_protocol::ids::ResourceKey;
 use phux_protocol::policy::TransportType;
 use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio_util::sync::CancellationToken;
 
 use super::client::Client;
-use super::host::Host;
+use super::host::{Host, Server};
 use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
-use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
+use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo, Standing};
 use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
-use crate::runtime::{Home, Listening, ServerEnv, ServerError, Waits};
+use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
 use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
@@ -80,16 +82,66 @@ pub(super) struct Outside {
     pub(super) stop: CancellationToken,
 }
 
+impl fmt::Debug for Outside {
+    /// Without the server, which has this.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("Outside");
+        shown.field("listening", &self.listening);
+        shown.finish_non_exhaustive()
+    }
+}
+
+impl Server {
+    /// Whether what the link was made for is still there. A block that was
+    /// closed and opened again can have the key it had, and is younger than the
+    /// link: so this holds also when the end of the link could not be written.
+    pub(super) fn has_what_it_shows(&self, link: Link) -> bool {
+        let created = match link.to {
+            LinkTo::Session(key) => {
+                let session = self
+                    .known
+                    .session(phux_core::SessionKey::from_bytes(*key.as_bytes()));
+                session.map(|session| session.created)
+            }
+            LinkTo::Block(key) => {
+                let block = self.known.block(BlockKey::from_bytes(*key.as_bytes()));
+                block.map(|block| block.created)
+            }
+        };
+        let made = u64::try_from(link.made.as_millisecond()).unwrap_or(0);
+        created.is_some_and(|created| created.as_millis() <= made)
+    }
+
+    /// Browser links to a block that is gone, and can't come back, end with it.
+    pub(super) fn end_links_to(&self, block: BlockKey) {
+        let (Some(outside), Some(key)) = (&self.outside, ResourceKey::new(*block.as_bytes()))
+        else {
+            return;
+        };
+        let tokens = outside.listening.env.tokens_path();
+        // It may write a file, and nobody waits for it: there is nothing to see.
+        tokio::task::spawn_blocking(move || {
+            if let Err(why) = crate::auth::end_links_to(&tokens, key) {
+                tracing::error!(%why, "the links to a block that is gone were not ended");
+            }
+        });
+    }
+}
+
 impl Outside {
     pub(super) fn new(entry: &Entry, listening: Listening, stop: &CancellationToken) -> Self {
         let tailnet_owner = listening.tailnet_owner;
         let host = &entry.host;
-        host.with(|server, _| server.tailnet_owner = Some(tailnet_owner));
-        Self {
+        let outside = Self {
             entry: entry.clone(),
             listening,
             stop: stop.clone(),
-        }
+        };
+        host.with(|server, _| {
+            server.tailnet_owner = Some(tailnet_owner);
+            server.outside = Some(outside.clone());
+        });
+        outside
     }
 
     /// Listen until the server stops. An address that can't be had is left out,
@@ -98,6 +150,10 @@ impl Outside {
         if let Err(why) = self.listening.clone().serve(&self).await {
             tracing::error!(%why, "nobody else can connect any more");
         }
+        // It holds the server that holds it.
+        self.stop.cancelled().await;
+        let host = &self.entry.host;
+        host.with(|server, _| server.outside = None);
     }
 }
 
@@ -125,9 +181,9 @@ impl Home for Outside {
             .with_satellites(self.entry.ways.inbound())
     }
 
-    fn waits(&self) -> Waits {
+    fn comes_first(&self) -> IsBehind {
         let at = self.entry.host.with(|server, _| server.at.clone());
-        Waits::Behind(Box::new(move || Old::is_beside(&at)))
+        Box::new(move || Old::is_beside(&at))
     }
 
     fn stops(&self) -> &CancellationToken {
@@ -181,8 +237,12 @@ pub(super) struct Who {
     /// The token it came with, which can be taken back too.
     pub(super) bearer: Option<BearerAdmission>,
     pub(super) caller: Caller,
+    /// Its program was started in a block here, and is in none now.
+    pub(super) has_left: bool,
     /// The same for the audit log.
     pub(super) actor: AuditActor,
+    /// The browser link it came with.
+    pub(super) link: Option<Link>,
 }
 
 impl Guests {
@@ -225,13 +285,21 @@ impl Guests {
             return None;
         }
         let credential = identity.credential.as_ref();
+        let link = credential.and_then(Link::of);
+        if link.is_some_and(|link| !host.with(|server, _| server.has_what_it_shows(link))) {
+            return None;
+        }
         let grant = self.policy.authorize_hello(&identity.peer, credential);
         let grant = grant.await.ok()?;
-        let caller = if grant.is_owner() {
+        let (caller, has_left) = if grant.is_owner() {
             let pid = pid_of(identity).unwrap_or(0);
-            host.with(|server, _| server.caller(pid))
+            host.with(|server, _| {
+                let caller = server.caller(pid);
+                let has_left = caller.block.is_none() && server.has_left_a_block(pid);
+                (caller, has_left)
+            })
         } else {
-            Caller {
+            let caller = Caller {
                 actor: Actor {
                     principal: grant.principal().clone(),
                     client: None,
@@ -241,13 +309,16 @@ impl Guests {
                 evidence: Evidence::Issued,
                 label: credential.and_then(|credential| credential.subject.clone()),
                 creator: None,
-            }
+            };
+            (caller, false)
         };
         Some(Who {
             grant,
             bearer,
             caller,
+            has_left,
             actor: audit_actor(identity),
+            link,
         })
     }
 }

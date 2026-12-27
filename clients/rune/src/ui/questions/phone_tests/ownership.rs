@@ -139,7 +139,7 @@ fn paired(d: &Desk, _: &mut rune::Cx<Desk>) -> El {
 #[test]
 fn coexisting_same_id_widgets_have_distinct_keys_and_choose_only_their_owner() {
     let mut d = crate::test_support::window();
-    d.phone = Some(crate::desk::phone::Phone::default());
+    d.phone.keyboard = true;
     for (terminal, session) in [(10, 11), (20, 21)] {
         d.inbox.questions.views.insert(
             ResourceId::local(terminal),

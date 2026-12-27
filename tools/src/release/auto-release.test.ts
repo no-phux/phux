@@ -339,21 +339,15 @@ test("Release Please freezes PR rewriting only, keeps tag creation and fails clo
   expect(run(armed)).toContain("(.isCrossRepository | not) and (.isDraft | not)");
 });
 
-test("both trains use pinned Bun from a main checkout, without blind reruns", () => {
-  for (const [name, id] of [
-    ["phux-auto-release.yml", "press"],
-    ["rune-auto-release.yml", "step"],
-  ] as const) {
-    const all = steps(job(workflow(name), id));
-    const checkout = all.find((step) => uses(step).startsWith("actions/checkout@"));
-    expect(checkout).toBeDefined();
-    expect(withInput(checkout ?? {}, "ref")).toBe("main");
-    if (id === "press") expect(withInput(checkout ?? {}, "fetch-depth")).toBe(0);
-    const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
-    expect(setup).toBeGreaterThanOrEqual(0);
-    const train = all.findIndex((step) => /pr-ready-ci|"\$RUNE_XTASK" release/.test(run(step)));
-    expect(train).toBeGreaterThan(setup);
-    expect(workflowText(name)).not.toMatch(/gh run rerun|actions: write/);
-  }
+test("the train uses pinned Bun from a main checkout, without blind reruns", () => {
+  const all = steps(job(workflow("phux-auto-release.yml"), "press"));
+  const checkout = all.find((step) => uses(step).startsWith("actions/checkout@"));
+  expect(checkout).toBeDefined();
+  expect(withInput(checkout ?? {}, "ref")).toBe("main");
+  expect(withInput(checkout ?? {}, "fetch-depth")).toBe(0);
+  const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
+  expect(setup).toBeGreaterThanOrEqual(0);
+  expect(all.findIndex((step) => run(step).includes("pr-ready-ci"))).toBeGreaterThan(setup);
+  expect(workflowText("phux-auto-release.yml")).not.toMatch(/gh run rerun|actions: write/);
   expect(SCRIPT).toContain("select(.isCrossRepository | not)");
 });

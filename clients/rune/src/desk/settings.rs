@@ -2,8 +2,8 @@
 //! changing it reaches the runtime.
 
 use phux_config_core::RuneCfg;
-use phux_config_core::rune::{MotionStyle, OptionAsMeta, TabBar, TitleBar};
-use phux_config_core::views::Density;
+use phux_config_core::rune::{MotionStyle, OptionAsMeta};
+
 use rune::Tx;
 use rune::prefs::Prefs;
 
@@ -12,16 +12,6 @@ use crate::grid;
 use crate::prefs_value;
 use crate::theme::{self, Theme};
 
-/// The interface sizes ⌘⌥+ and ⌘⌥− step through, in percent.
-pub(crate) const INTERFACE_SIZES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
-
-/// A saved or configured interface size, held to 80–200%; 100% unset.
-pub(super) fn interface_size(size: Option<u16>) -> u16 {
-    size.map_or(100, |s| s.clamp(INTERFACE_SIZES[0], INTERFACE_SIZES[7]))
-}
-
-/// A saved, configured or zoomed text size, held to the grid's range;
-/// the default unset.
 /// The chosen font family's way onto the panes: due behind Rune's mono
 /// slot, then fitted once Rune measures in it.
 #[derive(Debug)]
@@ -47,35 +37,20 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
     })
 }
 
-mod bars;
 mod category;
-mod chrome;
 mod ergonomics;
 pub(crate) use ergonomics::PhoneStyle;
 mod file;
-mod ground;
-pub(crate) use chrome::{corner as notice_corner, corner_title as notice_corner_title};
-pub(crate) use ground::Ground;
-pub(crate) use sidebar_peek::HoverPeek;
-mod keyboard;
 mod labs;
 mod levels;
-mod login;
 mod look;
-mod mac;
-pub(super) mod pair;
 mod pointer;
-mod sidebar;
-mod sidebar_edge;
-mod sidebar_peek;
 mod switches;
 mod terminal;
 
 pub(crate) use category::Category;
 pub(super) use file::load_file;
-pub(crate) use keyboard::KeyboardUi;
-pub(crate) use login::{can_change as login_can_change, detail as login_detail};
-pub(crate) use terminal::{CURSOR_THICKNESSES, FONT_WEIGHTS, Terminal, display_p3_at_launch};
+pub(crate) use terminal::{CURSOR_THICKNESSES, FONT_WEIGHTS, Terminal};
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -88,10 +63,6 @@ pub struct SettingsUi {
     /// return target forward (as `dialog.close(); next.showModal()` does),
     /// not the row the palette was opened from.
     pub back_from_themes: bool,
-    /// Pair a phone: the code on screen and the devices that can connect.
-    pub pairing: pair::Pairing,
-    /// Open at login, as the system last said.
-    pub login: login::LoginItem,
     /// How far down a phone's category list is, as it reports.
     pub list_scroll: crate::desk::phone::navigation::Offset,
     /// Where the list goes back to once it is laid out again: where a
@@ -102,10 +73,6 @@ pub struct SettingsUi {
     /// The choice row whose in-app picker is open, where the platform has
     /// no native pop-up menu (`rune::popup_menu_supported`).
     pub choice_menu: Option<&'static str>,
-    /// Keyboard: the shortcut recorders and a chord waiting on a conflict.
-    pub keyboard: KeyboardUi,
-    /// The Image ground's picture, decoding or decoded.
-    pub(crate) ground_art: ground::Art,
 }
 
 /// What the person chose, as stored: each saved choice with
@@ -120,45 +87,22 @@ pub struct Settings {
     pub theme: Option<&'static Theme>,
     /// Terminal text size in points; zooming changes it.
     pub font_size: f32,
-    /// The chrome's size in percent (`INTERFACE_SIZES`): the view's zoom,
-    /// which the terminal's text is held against.
-    pub interface_size: u16,
     /// The terminal font family; empty is the default.
     pub font_family: String,
-    /// The sidebar's width in points; `None` follows the window
-    /// (`layout::sidebar_width`).
-    pub sidebar_width: Option<f32>,
     pub notifications: bool,
     /// Post alerts even when the pane is on screen in the focused window.
     pub alert_focused: bool,
     /// Which Option keys send Meta instead of composing characters.
     pub option_as_meta: OptionAsMeta,
-    pub copy_on_select: bool,
     /// The wheel over a full-screen program sends arrows (DEC 1007 permitting).
     pub wheel_arrows: bool,
     /// A wheel's notches and the page keys ease through history.
     pub smooth_scroll: bool,
-    /// Pinch to zoom a pane, and swipe the sidebar in and out.
-    pub trackpad_gestures: bool,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
     pub glass: u8,
-    /// Where notifications stack, and what a resting pointer brings out.
-    pub chrome: chrome::Chrome,
-    /// What the window's ground draws under the chrome.
-    pub ground: Ground,
-    /// The picture the Image ground draws; empty until one is picked.
-    pub ground_image: String,
-    /// The title bar: shown, revealed at the top edge, or gone.
-    pub title_bar: TitleBar,
-    /// Where the terminal tabs go.
-    pub tab_bar: TabBar,
-    /// The chrome's accent follows the one picked in System Settings.
-    pub system_accent: bool,
-    /// How tightly the chrome draws: lists' rows and panes' title rows.
-    /// A sidebar view set compact (`[sidebar.views] density`) stays so.
-    pub density: Density,
+
     /// How the springs move, beside the system's Reduce Motion.
     pub motion: MotionStyle,
     /// The terminal text's OpenType features: one of `grid::FONT_FEATURES`,
@@ -177,20 +121,14 @@ pub struct Settings {
     pub session_indicators: bool,
     pub(crate) phone_style: PhoneStyle,
     pub square_phone_corners: bool,
-    /// The quick terminal's privacy and the menu bar icon.
-    pub mac: mac::MacSettings,
 }
 
 impl Settings {
     pub fn load(prefs: &Prefs) -> Self {
         Self {
-            // Never chosen: Omarchy's theme where there is one. An empty id
-            // is System, picked on purpose.
-            theme: prefs
-                .get::<String>("theme")
-                .map_or_else(theme::omarchy, |id| theme::find(&id)),
+            // None chosen, or an empty id, is System.
+            theme: prefs.get::<String>("theme").and_then(|id| theme::find(&id)),
             font_size: font_size(prefs.get("font_size")),
-            interface_size: interface_size(prefs.get("interface_size")),
             font_family: prefs.get("font_family").unwrap_or_default(),
             pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
             accessory_symbols: prefs.get("accessory_symbols").unwrap_or(true),
@@ -201,29 +139,17 @@ impl Settings {
                 &prefs.get::<String>("phone_style").unwrap_or_default(),
             ),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
-            // The sidebar's dragged edge (`sidebar_edge`).
-            sidebar_width: prefs.get(sidebar_edge::PREF),
-            mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
             alert_focused: prefs.get("alert_focused").unwrap_or(false),
             // A choice since it was a switch: a saved `true` is Both.
             option_as_meta: (prefs_value::get::<OptionAsMeta>(prefs, "option_as_meta"))
                 .or_else(|| prefs.get::<bool>("option_as_meta").map(OptionAsMeta::from))
                 .unwrap_or_default(),
-            copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
             wheel_arrows: prefs.get("wheel_arrows").unwrap_or(true),
             smooth_scroll: prefs.get("smooth_scroll").unwrap_or(true),
-            trackpad_gestures: prefs.get("trackpad_gestures").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
-            chrome: chrome::Chrome::load(prefs),
-            ground: (prefs.get::<String>("ground"))
-                .map_or_else(Ground::default, |id| Ground::from_id(&id)),
-            ground_image: prefs.get("ground_image").unwrap_or_default(),
-            title_bar: bars::saved(prefs),
-            tab_bar: TabBar::Auto,
-            system_accent: prefs.get("system_accent").unwrap_or(false),
-            density: prefs_value::get::<Density>(prefs, "density").unwrap_or_default(),
+
             motion: prefs_value::get::<MotionStyle>(prefs, "motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
@@ -243,28 +169,15 @@ impl Settings {
             font_size: file
                 .font_size
                 .map_or(self.font_size, |s| font_size(Some(s))),
-            interface_size: (file.interface_size)
-                .map_or(self.interface_size, |s| interface_size(Some(s))),
             font_family: file.font_family.clone().unwrap_or(self.font_family),
-            sidebar_width: file.sidebar_width.or(self.sidebar_width),
             notifications: file.notifications.unwrap_or(self.notifications),
             alert_focused: self.alert_focused,
             option_as_meta: file.option_as_meta.unwrap_or(self.option_as_meta),
-            copy_on_select: file.copy_on_select.unwrap_or(self.copy_on_select),
             wheel_arrows: file.wheel_arrows.unwrap_or(self.wheel_arrows),
             smooth_scroll: file.smooth_scroll.unwrap_or(self.smooth_scroll),
-            trackpad_gestures: file.trackpad_gestures.unwrap_or(self.trackpad_gestures),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
-            chrome: self.chrome.over(file),
-            ground: file.ground.map_or(self.ground, Ground::from),
-            ground_image: (file.ground_image.as_deref())
-                .map_or(self.ground_image, ground::picture_path),
-            title_bar: file.title_bar.unwrap_or(self.title_bar),
-            tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
-            system_accent: file.system_accent.unwrap_or(self.system_accent),
-            mac: self.mac.over(file),
-            density: self.density,
+
             motion: file.motion.unwrap_or(self.motion),
             pin_arrows: self.pin_arrows,
             accessory_symbols: self.accessory_symbols,
@@ -292,29 +205,6 @@ impl Settings {
 }
 
 impl Desk {
-    /// Set the interface size; `None` is 100%. Like `zoom`, a file's
-    /// `interface-size` is only where a window starts.
-    pub fn set_interface_size(&mut self, size: Option<u16>) {
-        self.settings.interface_size = interface_size(size);
-        let _ = self
-            .prefs
-            .set("interface_size", &self.settings.interface_size);
-    }
-
-    /// Move `steps` along `INTERFACE_SIZES` from the current size.
-    pub fn step_interface_size(&mut self, steps: i32) {
-        let mut size = self.settings.interface_size;
-        for _ in 0..steps.unsigned_abs() {
-            let next = if steps > 0 {
-                INTERFACE_SIZES.iter().find(|&&s| s > size)
-            } else {
-                INTERFACE_SIZES.iter().rev().find(|&&s| s < size)
-            };
-            size = next.copied().unwrap_or(size);
-        }
-        self.set_interface_size(Some(size));
-    }
-
     // A file's `font-size` is where each window starts; zooming still works.
     pub fn zoom(&mut self, size: Option<f32>) {
         self.settings.font_size = font_size(size);
@@ -395,44 +285,19 @@ impl Desk {
         }
     }
 
-    /// Omarchy changed its theme: a window following it repaints.
-    /// Omarchy's theme, Pair a phone's answers and the end of a closed
-    /// page's exit. True when any changed what is on screen.
-    pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
-        self.follow_omarchy()
-            | self.follow_theme_file()
-            | self.pump_sidebar_peek()
-            | self.pump_tab_preview()
-            | self.pump_pairing(tx)
-            | self.pump_login_item()
-            | self.settle_settings(tx)
-    }
-
-    fn follow_omarchy(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id == "omarchy") else {
-            return false;
+    /// Auto (`None`) follows the system with no theme; Light or Dark keeps
+    /// the current theme when it is already that, else takes the first one
+    /// that is, in the picker's order.
+    pub fn choose_scheme(&mut self, dark: Option<bool>) {
+        let Some(dark) = dark else {
+            return self.choose_theme(None);
         };
-        let Some(fresh) = theme::omarchy().filter(|fresh| !std::ptr::eq(*fresh, shown)) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
-    }
-
-    /// A theme file was saved: a window showing that theme repaints with
-    /// what the file says now. A file that stops reading keeps its last
-    /// colours, so a half-typed save never drops the theme.
-    fn follow_theme_file(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id.starts_with("file:")) else {
-            return false;
-        };
-        let Some(fresh) = theme::find(shown.id).filter(|fresh| *fresh != shown) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
+        if self.settings.theme.is_some_and(|t| t.dark == dark) {
+            return;
+        }
+        if let Some(theme) = crate::theme::themes().iter().find(|t| t.dark == dark) {
+            self.choose_theme(Some(theme));
+        }
     }
 
     pub fn choose_theme(&mut self, theme: Option<&'static Theme>) {
@@ -444,13 +309,6 @@ impl Desk {
             .prefs
             .set("theme", &theme.map_or(String::new(), |t| t.id.to_owned()));
         self.apply_theme();
-    }
-
-    /// Selection finished: hand it to the clipboard when asked to.
-    pub fn selection_done(&mut self, tx: &mut Tx) {
-        if self.settings.copy_on_select {
-            self.copy(tx);
-        }
     }
 }
 

@@ -11,7 +11,7 @@ use std::rc::Rc;
 use phux_design::{CatalogTheme, Rgb8, Roles, tokens as tok};
 use rune::{Color, Cx};
 
-use super::{Form, Inputs, Tokens, Type, forced, style};
+use super::{Inputs, Tokens, Type, forced, style};
 use crate::desk::Desk;
 use crate::desk::accessibility::ContentSize;
 use crate::theme::Theme;
@@ -49,7 +49,7 @@ const SQUARE_RADIUS: tok::Radius = tok::Radius {
 
 impl Inputs {
     pub(super) fn apply_phone_inks(&self, roles: &mut Roles) {
-        if self.form != Form::Phone || self.increased_contrast || self.forced.is_some() {
+        if self.increased_contrast || self.forced.is_some() {
             return;
         }
         if let Some(theme) =
@@ -77,13 +77,8 @@ fn apply_inks(theme: &CatalogTheme, roles: &mut Roles) {
     }
 }
 
-pub(super) fn form(
-    scale: f32,
-    bar: f32,
-    square: bool,
-    finish: Option<&tok::Finish>,
-) -> (Type, Type, tok::Radius) {
-    let radius = if square {
+pub(super) fn radius(square: bool, finish: Option<&tok::Finish>) -> tok::Radius {
+    if square {
         SQUARE_RADIUS
     } else {
         finish.map_or(RADIUS, |f| tok::Radius {
@@ -94,8 +89,7 @@ pub(super) fn form(
             xl: f.panel,
             full: f.pill,
         })
-    };
-    (ty(scale), ty(bar), radius)
+    }
 }
 
 /// A phone page's inset from the screen's edge.
@@ -175,7 +169,6 @@ impl Tokens {
         // The view's own weight calls agree with its roles.
         super::ty::set_bold(desk.bold_text());
         Self::resolve(&Inputs {
-            form: Form::Phone,
             phone_style: desk.settings.phone_style,
             square_corners: desk.settings.square_phone_corners,
             theme: theme.copied(),
@@ -220,7 +213,6 @@ mod tests {
         use crate::desk::PhoneStyle;
         let cyber = crate::theme::find("cyber-terminal").unwrap();
         let inputs = Inputs {
-            form: Form::Phone,
             phone_style: PhoneStyle::Angular,
             theme: Some(*cyber),
             ..Inputs::system(true)
@@ -248,7 +240,7 @@ mod tests {
         assert_eq!(t.tiers, super::super::Tiers::default());
         assert!(t.kit.elevation.knob.is_empty());
         assert!(!t.glass_allowed());
-        assert_eq!(t.touch_min(), tok::SPACE.touch_min);
+
         let reversed = Tokens::resolve(&Inputs {
             dark: false,
             ..inputs
@@ -278,10 +270,7 @@ mod tests {
 
     #[test]
     fn bold_text_steps_every_weight_up_a_stop_and_changes_the_version() {
-        let inputs = Inputs {
-            form: Form::Phone,
-            ..Inputs::system(true)
-        };
+        let inputs = Inputs::system(true);
         let bold = Inputs {
             bold_text: true,
             ..inputs

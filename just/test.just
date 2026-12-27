@@ -19,7 +19,7 @@ AUTO_SPAWN_BACKSTOP := "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE=600"
 # shard of an archive run, so CI splits the pool across runners.
 [group('test')]
 [doc('Run the workspace unit test pool via nextest.')]
-test: worktree-claim && (worktree-verify "test")
+test: worktree-claim old-phux && (worktree-verify "test")
     #!/usr/bin/env bash
     set -euo pipefail
     archive="${PHUX_TEST_ARCHIVE:-}"
@@ -63,7 +63,7 @@ test: worktree-claim && (worktree-verify "test")
     if [[ -n "$archive" ]]; then
       source=(--archive-file "$archive" --workspace-remap "{{justfile_directory()}}")
     else
-      source=(--workspace {{TEST_FEATURES}})
+      source=(--workspace)
     fi
     extra=()
     if [[ -n "$filter" ]]; then extra+=(-E "$filter"); fi
@@ -76,17 +76,8 @@ test: worktree-claim && (worktree-verify "test")
 # workspace selection: `just test-report -p phux-server`.
 [group('test')]
 [doc('Run every unit test to the end and report only unexplained failures.')]
-test-report *ARGS: worktree-claim && (worktree-verify "test-report")
-    PHUX_TEST_FEATURES='{{TEST_FEATURES}}' bun tools/main.ts test-report {{ARGS}}
-
-
-# `phux-server/measure` builds the e2e lane's `perf` target, which a
-# default-feature build skips. The feature is empty: it changes no code and no
-# dependency's feature set, so the unit pool and e2e share one build.
-# `line2` compiles the unfinished 2.0 code in beside 1.x, so its tests run too.
-# It may change nothing else, and only the `blood` channel ships it
-# (tools/src/policy/line2.test.ts).
-TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
+test-report *ARGS: worktree-claim old-phux && (worktree-verify "test-report")
+    bun tools/main.ts test-report {{ARGS}}
 
 
 # Compile every target `just test` and `just e2e` run into one nextest archive
@@ -117,7 +108,7 @@ test-archive: worktree-claim
         targets+=("${e2e_targets[@]}")
       fi
     fi
-    cargo nextest archive --workspace {{TEST_FEATURES}} ${features[@]+"${features[@]}"} \
+    cargo nextest archive --workspace ${features[@]+"${features[@]}"} \
       "${targets[@]}" --archive-file "$archive"
     # The binaries hold the same dependencies over and over. A window that
     # spans several of them makes what every CI shard downloads much smaller.
@@ -129,8 +120,8 @@ test-archive: worktree-claim
 
 
 # Every other ignored test of 2.0, so that a new one is run too. The one about a
-# film needs ffmpeg, and those of no_server and box_there need the terminal
-# client (`blood-tui-check`). Without a browser, or without a test, this fails.
+# film needs ffmpeg, and some need the terminal client (`blood-tui-check`).
+# Without a browser, or without a test, this fails.
 [group('test')]
 [doc('Web pages on a 2.0 server, in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")
@@ -140,14 +131,16 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       echo "page tests skipped: this narrow archive does not have them"
       exit 0
     fi
-    CHROME="${CHROME:-$(command -v chromium)}"
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
     export CHROME
-    source=(-p phux --features phux/line2 --test server2)
+    selection="$(bun tools/main.ts e2e-select)"
+    eval "$selection"
+    source=(-p phux --test server2)
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^(page::film|soak|no_server|box_there)::/)'
+      --test-threads=1 --no-fail-fast -E "binary(=server2) - test(/^(page::film|soak)::/) - ($attaching_filter)"
 
 
 # Fast e2e + perf gates (every PR), without the tests that need a terminal
@@ -178,7 +171,7 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
         source+=(${e2e_partition_extra[@]+"${e2e_partition_extra[@]}"})
       fi
     else
-      source=(--workspace {{TEST_FEATURES}})
+      source=(--workspace)
       # The full unit lane already built these binaries. Selecting only the
       # e2e targets would change Cargo's graph and rebuild their dependencies.
       case "$1:${PHUX_UNIT_MODE:-}" in
@@ -190,7 +183,7 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
     # A hosted runner has four cores, and most of these tests wait.
     if [[ "${NEXTEST_PROFILE:-}" == ci ]]; then scheduling=(--test-threads=2); fi
     if [[ "$1" == local ]]; then
-      scheduling=(--profile=local-e2e --test-threads=4)
+      scheduling=(--test-threads=4)
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
       "${scheduling[@]}" --retries=2 -E "$e2e_filter"
@@ -209,7 +202,7 @@ soak: worktree-claim
     just e2e
     for round in $(seq "${PHUX_SOAK_ROUNDS:-10}"); do
       echo "soak round $round"
-      {{AUTO_SPAWN_BACKSTOP}} cargo nextest run --workspace {{TEST_FEATURES}} --test lifecycle_e2e \
+      {{AUTO_SPAWN_BACKSTOP}} cargo nextest run --workspace --test lifecycle_e2e \
         --run-ignored ignored-only --test-threads=1 --retries=2 \
         -E 'binary_id(phux::lifecycle_e2e) & (test(/upgrade/) | test(/own_systemd_scope/))'
     done
@@ -217,40 +210,31 @@ soak: worktree-claim
 
 
 # Heavy stress storms — off CI entirely: starvation-sensitive on 2-core
-# runners, so run them locally on a multi-core box before risky merges. Also runs
+# runners, so run them locally on a multi-core box before risky merges:
 # phux-terminal's perf_bursty_output (~110s, allocation count, not wall time).
-# The `stress` features build the targets, which the default test build skips.
+# The `stress` feature builds the target, which the default test build skips.
 [group('test')]
 [doc('Heavy stress storms; local only, off CI.')]
 stress: worktree-claim
     cargo nextest run --workspace --run-ignored ignored-only \
-      {{TEST_FEATURES}} --features phux-server/stress,phux-terminal/stress --test-threads=1 --retries=2 \
-      -E 'binary_id(phux-server::stress) + binary_id(phux-terminal::perf_bursty_output)'
+      --features phux-terminal/stress --test-threads=1 --retries=2 \
+      -E 'binary_id(phux-terminal::perf_bursty_output)'
 
 
-# The long multi-client release soak (phux-slogic.5.8): a throwaway server,
-# eight clients over UDS, QUIC, wss and a relay, one stalled. Nightly soak.yml
-# runs 1h of it on Linux; longer runs are local. Artifacts in ~/phux-release-soak/<stamp>/;
-# see docs/development.md#release-soak and crates/phux-server/examples/release_soak/.
-[group('test')]
-[doc('Long multi-client release soak against a throwaway server.')]
-soak-long DURATION="24h" *ARGS: worktree-claim
-    cargo run --release -p phux-server --example release_soak -- --duration {{DURATION}} {{ARGS}}
-
-
-# 60 terminals in a 2.0 server, clients that come and go, blocks that are made
-# and closed, and eight upgrades. Fails when its memory, open files, threads,
-# files on disk or the time of a key rise. Linux only; soak.yml runs it nightly.
+# 60 terminals in a 2.0 server, a person at the terminal client, a phone and a
+# web page that stay, clients that come and go, and eight upgrades. Fails when
+# memory, open files, threads, files on disk or the time of a key rise.
+# SOAK_SERVER and SOAK_CLIENTS each name another phux to be one side of it.
+# Linux only; soak.yml runs it nightly.
 [group('test')]
 [doc('Long soak of a 2.0 server.')]
-soak-two MINUTES="60": worktree-claim
-    SOAK_MINUTES={{MINUTES}} cargo test --locked --release -p phux --features line2 \
+soak-two MINUTES="60": worktree-claim blood-tui-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
+    export CHROME PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
+    SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
       --test server2 -- --ignored --exact soak::nothing_rises
-
-
-[group('test')]
-[doc('60-second smoke of the long release soak.')]
-soak-long-smoke: (soak-long "60s" "--sample-every" "2s")
 
 
 # Spins a real `phux` server + session, drives a scripted scenario (heavy
@@ -311,7 +295,7 @@ plugin-demo: worktree-claim
 
 # Stable-cargo test for environments without nextest.
 [group('test')]
-test-cargo: worktree-claim
+test-cargo: worktree-claim old-phux
     {{AUTO_SPAWN_BACKSTOP}} cargo test --workspace
 
 

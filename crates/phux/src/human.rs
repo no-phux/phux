@@ -9,13 +9,6 @@ use unicode_width::UnicodeWidthChar as _;
 /// Two spaces between columns, and between a label and its value.
 const GUTTER: &str = "  ";
 
-/// How a column's cells sit in its width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Align {
-    Left,
-    Right,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Row {
     /// Cells, one per column.
@@ -35,22 +28,6 @@ impl Row {
     pub(crate) fn line(text: impl Into<String>) -> Self {
         Self::Line(text.into())
     }
-
-    /// The row nested `by` levels (two spaces each) under the row above:
-    /// the first cell of a cell row, or the whole free line.
-    #[must_use]
-    pub(crate) fn indented(self, by: usize) -> Self {
-        let pad = GUTTER.repeat(by);
-        match self {
-            Self::Cells(mut cells) => {
-                if let Some(first) = cells.first_mut() {
-                    first.insert_str(0, &pad);
-                }
-                Self::Cells(cells)
-            }
-            Self::Line(text) => Self::Line(format!("{pad}{text}")),
-        }
-    }
 }
 
 /// A table: an optional header row, then rows, columns two spaces apart.
@@ -59,7 +36,6 @@ impl Row {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Table {
     headers: Vec<String>,
-    align: Vec<Align>,
     rows: Vec<Row>,
 }
 
@@ -75,16 +51,6 @@ impl Table {
     /// A table with no header row.
     pub(crate) fn headless() -> Self {
         Self::default()
-    }
-
-    /// Right-align column `col` (numbers).
-    #[must_use]
-    pub(crate) fn right(mut self, col: usize) -> Self {
-        if self.align.len() <= col {
-            self.align.resize(col + 1, Align::Left);
-        }
-        self.align[col] = Align::Right;
-        self
     }
 
     /// Append one row of cells.
@@ -114,11 +80,11 @@ impl Table {
         let widths = self.column_widths();
         let mut out = Vec::with_capacity(self.rows.len() + 1);
         if !self.headers.is_empty() && widths.iter().any(Option::is_some) {
-            out.push(self.render_cells(&self.headers, &widths));
+            out.push(Self::render_cells(&self.headers, &widths));
         }
         for row in &self.rows {
             out.push(match row {
-                Row::Cells(cells) => self.render_cells(cells, &widths),
+                Row::Cells(cells) => Self::render_cells(cells, &widths),
                 Row::Line(text) => text.trim_end().to_owned(),
             });
         }
@@ -152,7 +118,7 @@ impl Table {
         widths
     }
 
-    fn render_cells(&self, cells: &[String], widths: &[Option<usize>]) -> String {
+    fn render_cells(cells: &[String], widths: &[Option<usize>]) -> String {
         let mut line = String::new();
         let mut first = true;
         for (col, cell) in cells.iter().enumerate() {
@@ -162,16 +128,8 @@ impl Table {
             }
             first = false;
             let pad = columns.saturating_sub(width(cell));
-            match self.align.get(col).copied().unwrap_or(Align::Left) {
-                Align::Left => {
-                    line.push_str(cell);
-                    line.extend(std::iter::repeat_n(' ', pad));
-                }
-                Align::Right => {
-                    line.extend(std::iter::repeat_n(' ', pad));
-                    line.push_str(cell);
-                }
-            }
+            line.push_str(cell);
+            line.extend(std::iter::repeat_n(' ', pad));
         }
         line.truncate(line.trim_end().len());
         line
@@ -219,6 +177,24 @@ pub(crate) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// The same text with an escape in place of each control or bidi character.
+/// A tab stays: it only moves on.
+pub(crate) fn escaped(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_bad = |ch: char| ch != '\t' && (ch.is_control() || is_bidi_control(ch));
+    if !text.contains(is_bad) {
+        return text.into();
+    }
+    let mut said = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if is_bad(ch) {
+            said.extend(ch.escape_unicode());
+        } else {
+            said.push(ch);
+        }
+    }
+    said.into()
+}
+
 /// A name as a table cell: as is when it reads as one word, single-quoted
 /// when it is empty or holds whitespace or a quote, so `my work` cannot
 /// read as two columns. Control and bidi characters are dropped first.
@@ -256,38 +232,12 @@ fn width(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, Table, key_values, name_cell};
+    use super::{Row, Table, escaped, key_values, name_cell};
 
     #[test]
-    fn a_table_aligns_columns_under_their_headers() {
-        let mut table = Table::new(&["SESSION", "PANES", "KEY"]).right(1);
-        table.row(["work", "12", "^ab"]);
-        table.row(["a", "3", ""]);
-        assert_eq!(
-            table.lines(),
-            [
-                "SESSION  PANES  KEY",
-                "work        12  ^ab",
-                "a            3",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_column_empty_in_every_row_is_left_out_and_free_lines_do_not_widen() {
-        let mut table = Table::new(&["NAME", "KEY", "STATE"]);
-        table.line("a heading wider than any column");
-        table.row(["x", "", "running"]);
-        table.extend([Row::cells(["y", "", "done"]).indented(1)]);
-        assert_eq!(
-            table.lines(),
-            [
-                "NAME  STATE",
-                "a heading wider than any column",
-                "x     running",
-                "  y   done",
-            ]
-        );
+    fn what_a_terminal_would_do_is_shown_instead() {
+        assert_eq!(escaped("a\tb é"), "a\tb é");
+        assert_eq!(escaped("a\x1b[2Jb\u{202e}"), "a\\u{1b}[2Jb\\u{202e}");
     }
 
     /// An empty `tag ls` prints nothing, and `ls --all` with every host
@@ -338,5 +288,33 @@ mod tests {
         assert_eq!(name_cell("it's"), "'it\\'s'");
         assert_eq!(name_cell(""), "''");
         assert_eq!(name_cell("a\u{202e}b"), "ab");
+    }
+
+    #[test]
+    fn a_table_aligns_columns_under_their_headers() {
+        let mut table = Table::new(&["SESSION", "PANES", "KEY"]);
+        table.row(["work", "12", "^ab"]);
+        table.row(["a", "3", ""]);
+        assert_eq!(
+            table.lines(),
+            ["SESSION  PANES  KEY", "work     12     ^ab", "a        3",]
+        );
+    }
+
+    #[test]
+    fn a_column_empty_in_every_row_is_left_out_and_free_lines_do_not_widen() {
+        let mut table = Table::new(&["NAME", "KEY", "STATE"]);
+        table.line("a heading wider than any column");
+        table.row(["x", "", "running"]);
+        table.extend([Row::cells(["y", "", "done"])]);
+        assert_eq!(
+            table.lines(),
+            [
+                "NAME  STATE",
+                "a heading wider than any column",
+                "x     running",
+                "y     done",
+            ]
+        );
     }
 }

@@ -7,8 +7,8 @@ use phux_client::blocks::{LinkError, same};
 use phux_client::kill::KillDocument;
 use phux_client::session::rename_document;
 use phux_client_core::blocks::{Request, SessionView};
-use phux_core::SessionKey;
 use phux_core::block::{BlockKey, CloseTarget, TabKey};
+use phux_core::{Key16 as _, SessionKey};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::Target;
 
@@ -39,6 +39,15 @@ impl Thing {
             Self::Block(block) => CloseTarget::Block(block),
         }
     }
+
+    /// A key says by itself not what it is of, so a question does.
+    fn kind(&self, target: &str) -> &'static str {
+        match self {
+            Self::Tab(_) if target.starts_with('^') => "tab ",
+            Self::Session(_) if target.starts_with('^') => "session ",
+            _ => "",
+        }
+    }
 }
 
 impl Two {
@@ -63,7 +72,32 @@ impl Two {
                 _ => {}
             }
         }
-        self.block_in_view(target).await.map(Thing::Block)
+        match self.block_in_view(target).await {
+            Err(why) if why.err.cause_code() == Some("not_one_block") => {
+                self.by_key(&said.target).await?.ok_or(why)
+            }
+            block => block.map(Thing::Block),
+        }
+    }
+
+    /// The session or the tab with this key. The server has said that it is one
+    /// of them, and the only one.
+    async fn by_key(&mut self, target: &Target) -> Result<Option<Thing>, Refusal> {
+        let Target::Key(_, start) = target else {
+            return Ok(None);
+        };
+        let host = self.host().await?;
+        for line in host.sessions.iter().filter(|line| line.host == host.host) {
+            let session = self.watch(line).await?;
+            if session.matches_prefix(start.as_str()) {
+                return Ok(Some(Thing::Session(session)));
+            }
+            let mut tabs = self.view()?.tabs();
+            if let Some(tab) = tabs.find(|tab| tab.key.matches_prefix(start.as_str())) {
+                return Ok(Some(Thing::Tab(tab.key)));
+            }
+        }
+        Ok(None)
     }
 
     /// The one block a target means, with the records of its session read.
@@ -146,7 +180,8 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
     };
     let tab = tab.ok_or_else(|| {
         let message = format!("{} is no tab, and in none", quoted(target));
-        let remedy = "name a tab as `SESSION:NAME`, or a block that is in it, such as `@7`";
+        let remedy =
+            "name a tab as `SESSION:NAME` or by its key, or a block that is in it, such as `@7`";
         Refusal::new(codes::NO_SUCH_TARGET, message, remedy, EXIT_USAGE)
     })?;
     two.done(&Request::lock_tab(tab, locked)).await?;
@@ -163,11 +198,34 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+impl Two {
+    /// The open tasks that go with a session, for the question before it.
+    /// Nothing is asked with `--yes`, and a mission that can't be read keeps no
+    /// session alive.
+    async fn tasks_that_go(&mut self, thing: &Thing, yes: bool) -> String {
+        let Thing::Session(session) = thing else {
+            return String::new();
+        };
+        if yes {
+            return String::new();
+        }
+        let Ok(tasks) = self.open_tasks(*session).await else {
+            return " and what it has of a mission, which could not be read".to_owned();
+        };
+        match &tasks[..] {
+            [] => String::new(),
+            [task] => format!(" and the open task of its mission: {task}"),
+            tasks => format!(
+                " and {} open tasks of its mission: {}",
+                tasks.len(),
+                tasks.join(", ")
+            ),
+        }
+    }
+}
+
 pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let json = two.json;
-    if args.server {
-        return stop_server(two).await;
-    }
     let Some(target) = args.target else {
         return Err(nothing_to_kill());
     };
@@ -190,10 +248,11 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     } else {
         String::new()
     };
+    let tasks = two.tasks_that_go(&thing, args.yes).await;
     if let Err(code) = confirmed_for(
         json,
         args.yes,
-        &format!("kill {target}{}{several}", on_there()),
+        &format!("kill {}{target}{several}{tasks}", thing.kind(&target)),
     ) {
         return Ok(code);
     }
@@ -232,23 +291,6 @@ fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// End the server itself, which keeps what it knows for the next one. The
-/// process is the one at the other end of this connection.
-async fn stop_server(two: Two) -> Done {
-    if crate::commands::server::two::end(&two.link).is_none() {
-        let message = "the server can't be ended from here: its process is not known, or another \
-                       user's";
-        let remedy = "`phux status` says which process it is";
-        return Err(Refusal::new(
-            codes::CLI_ERROR,
-            message,
-            remedy,
-            EXIT_FAILURE,
-        ));
-    }
-    Ok(crate::commands::kill::until_gone(&two.socket).await)
-}
-
 pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     let json = two.json;
     let target = &args.target;
@@ -267,7 +309,9 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         }
     }
     let thing = two.thing(target).await?;
-    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}{}", on_there())) {
+    let tasks = two.tasks_that_go(&thing, args.yes).await;
+    let action = format!("remove {}{target}{tasks}", thing.kind(target));
+    if let Err(code) = confirmed_for(json, args.yes, &action) {
         return Ok(code);
     }
     let ends = two.view()?.takes_along(thing.close()).ends.len();
@@ -304,7 +348,7 @@ pub(super) async fn detach(mut two: Two, args: DetachArgs) -> Done {
     let whom = args.session.as_ref().map_or_else(
         || "detach every client".to_owned(),
         |name| format!("detach the clients of {name}"),
-    ) + &on_there();
+    );
     if let Err(code) = confirmed_for(two.json, args.yes, &whom) {
         return Ok(code);
     }

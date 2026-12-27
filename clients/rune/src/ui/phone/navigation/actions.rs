@@ -11,8 +11,6 @@ use crate::ui::tokens::Paint;
 /// Pane actions as grouped lists: making, finding, naming, going
 /// elsewhere, and closing on its own at the end in the failure tone.
 pub(super) fn actions(desk: &Desk, p: &Look) -> El {
-    /// The Inbox, Computers, Settings and Galaxy group, which What's new ends.
-    const NEWS_GROUP: usize = 3;
     const GROUPS: [&[Shortcut]; 5] = [
         &[Shortcut::NewTerminal, Shortcut::NewSession],
         &[Shortcut::Find, Shortcut::SplitRight, Shortcut::SplitDown],
@@ -43,11 +41,6 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             Vec::new()
         };
         rows.extend(group.iter().map(|&action| action_row(desk, action, p)));
-        // What's new joins the places the app keeps: the top bar has no
-        // bell of its own, and ⋯ carries its unread dot.
-        if index == NEWS_GROUP {
-            rows.push(news_row(desk, p));
-        }
         list = list.child(card(rows, p));
     }
     // The header's ✕, where ⋯ opened the page, and a swipe down are its
@@ -101,9 +94,7 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 d.close_phone_navigation();
                 // UIKit can hide its keyboard while Rune still wants it.
                 // An explicit request must show it, not toggle that intent off.
-                if let Some(phone) = &mut d.phone {
-                    phone.keyboard = true;
-                }
+                d.phone.keyboard = true;
                 tx.blur();
             });
             rows.push(crate::ui::phone::hosted(
@@ -111,8 +102,7 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 keyboard,
                 crate::mobile::Control::painted(key, label, true),
             ));
-            let composer = desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
-                && desk.composer_terminal_owner().is_some();
+            let composer = (!desk.phone.keyboard) && desk.composer_terminal_owner().is_some();
             rows.push(canvas_action(
                 "phone-show-composer",
                 "Show composer",
@@ -180,47 +170,6 @@ fn lead_icon(icon: &'static rune::Icon, ink: rune::Color, p: &Look) -> El {
         p,
     )
     .a11y_hidden()
-}
-
-/// What's new, with the unread dot ⋯ carried on the terminal.
-fn news_row(desk: &Desk, p: &Look) -> El {
-    let unread = desk.news.unread;
-    let s = &p.space;
-    let body = row()
-        .w_full()
-        .gap(s.s2)
-        .items_start()
-        .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
-        .child(
-            text("What's new")
-                .grow(1.0)
-                .min_w(0.0)
-                .font(p.phone.label.medium())
-                .color(p.roles.text.text.paint())
-                .wrap()
-                .shrink()
-                .a11y_hidden(),
-        )
-        // The unread dot sits where a row's chevron or check would.
-        .child(grid::trail_slot(
-            unread.then(|| {
-                el().size(s.s2, s.s2)
-                    .radius(s.s1)
-                    .fill(crate::ui::news::unread_tone(p))
-            }),
-            p.phone.label.line_px(),
-            p,
-        ));
-    control(
-        "phone-action-news",
-        crate::ui::news::bell_name(desk),
-        p,
-        |d: &mut Desk, tx| d.phone_news(tx),
-    )
-    .w_full()
-    .px(grid::inset(p))
-    .py(s.s1)
-    .child(body)
 }
 
 /// Availability follows each action's real target, not merely the terminal

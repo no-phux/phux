@@ -121,8 +121,8 @@ fn type_x(rt: &mut rune::Runtime<Desk>) {
 
 #[test]
 fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
-    reconnects_in_place(false, (1100.0, 720.0));
-    reconnects_in_place(true, (393.0, 852.0));
+    reconnects_in_place((1100.0, 720.0));
+    reconnects_in_place((393.0, 852.0));
 }
 
 #[test]
@@ -159,14 +159,14 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     assert_eq!(on_screen(&rt, &replacement).as_deref(), Some("recovered"));
 }
 
-fn reconnects_in_place(phone: bool, size: (f32, f32)) {
+fn reconnects_in_place(size: (f32, f32)) {
     // The options `sessions::connect` dials with, as far as they matter here.
     let client = Arc::new(Runtime::embedded(ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(phone);
-    desk.link.heard = true; // no first-run tour over the terminal
+    let mut desk = crate::test_support::window();
+    desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, env);
@@ -234,7 +234,7 @@ fn a_restarted_server_streams_the_pane_again_without_a_tap() {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);

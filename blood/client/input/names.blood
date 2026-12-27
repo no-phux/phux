@@ -1,7 +1,7 @@
 /// Every action name a phux config may use (crates/phux-config/src/vocab.rs), and the older ones.
 namespace bphux.input
 
-pub const ACTION_NAMES: [str; 98] = [
+pub const ACTION_NAMES: [str; 99] = [
     "approvals", "approval-review", "approval-decide", "split-pane", "move-pane", "kill-pane",
     "close-view", "reopen-views", "new-tab", "go-to-directory", "find-path", "insert-path",
     "answer-ask", "close-tab", "kill-session", "delete-empty-session", "organize",
@@ -17,7 +17,7 @@ pub const ACTION_NAMES: [str; 98] = [
     "next-unseen", "find-in-panes", "find-jump", "return-from-attention", "navigate-back",
     "navigate-forward", "switch-session", "switch-host", "toggle-project-group", "new-session",
     "new-worktree", "sync-panes", "restore-sessions", "url-picker", "copy-pane-id",
-    "copy-pane-link", "copy-text", "answer-pick", "popup", "last-session", "next-session",
+    "copy-pane-link", "notify-mode", "copy-text", "answer-pick", "popup", "last-session", "next-session",
     "previous-session", "take-input", "give-input", "signal-terminal", "set-pane",
     "plugin-action", "plugin-pane", "reload-config", "extension-health", "settings",
     "report-bug", "rec-mark", "enter-mode", "exit-mode",

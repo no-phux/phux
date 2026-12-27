@@ -3,7 +3,7 @@
 use crate::history::DocumentAnchorId;
 use phux_protocol::BootstrapStreamProfile;
 
-#[cfg(all(feature = "native-engine", not(target_arch = "wasm32")))]
+#[cfg(feature = "native-engine")]
 pub mod ghostty;
 pub mod osc52_read;
 

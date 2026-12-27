@@ -85,7 +85,7 @@ fn core_understands_everything_the_wire_can_say() {
 
 /// Requests a peer has no way to send. `RUN_*` reports have messages of
 /// their own.
-const NOT_ON_THE_WIRE: [&str; 14] = [
+const NOT_ON_THE_WIRE: [&str; 12] = [
     "close_expired",
     "owed_settled",
     "set_facts",
@@ -98,9 +98,6 @@ const NOT_ON_THE_WIRE: [&str; 14] = [
     "run_lost",
     "run_saved",
     "withdraw",
-    // Only for clients older than 2.0.
-    "session_arrange",
-    "session_await",
 ];
 
 fn assert_same<C: DeserializeOwned, W: DeserializeOwned>(what: &str) {
@@ -199,6 +196,7 @@ fn the_wire_has_every_field_of_every_row() {
         reach,
         created,
         on_end,
+        notices,
         run,
         external,
         needs,
@@ -224,6 +222,7 @@ fn the_wire_has_every_field_of_every_row() {
         reach,
         created,
         on_end,
+        notices,
         run,
         external,
         needs,

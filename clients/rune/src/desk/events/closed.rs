@@ -33,16 +33,10 @@ impl Desk {
             .recent
             .retain(|left| !closed.contains(left));
         if self.closes_shown_or_wanted(&closed) {
-            let next = self.after_closing(&closed);
             self.retire_closed_views(client, &closed);
             self.close_shown(client, &closed);
-            self.drop_closed_slots(&closed);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
             return true;
         }
-        self.drop_closed_slots(&closed);
         let other = self.retire_closed_views(client, &closed);
         let cancelled = self.cancel_closed_wanted(&closed);
         producer || document || other || cancelled

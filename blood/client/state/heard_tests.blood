@@ -1,16 +1,5 @@
 namespace bphux.state
 
-test "an event nobody follows draws nothing" {
-    let c = a_core()
-    for (tag, draws) in [(0x06u8, false), (0x07u8, false), (0x02u8, true)] {
-        let body = std.bytes.Bytes.new()
-        bphux.put_field(mut body, 1, bphux.pane_bytes(at(1)))
-        bphux.put_field(mut body, 2, [tag, 0, 0, 0, 4, 0, 0, 0, 0])
-        c.touched = false
-        assert takes(mut c, bphux.EVENT, body) && c.touched == draws
-    }
-}
-
 priv fn found(chunks: [str]) -> Vec<str> {
     let s = CopyScan {}
     let out: Vec<str> = []
@@ -55,77 +44,6 @@ test "only the pane in use copies, and only as far as the config lets it" {
     assert c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
 }
 
-test "an answer goes to the program that asked, never to a shell at its prompt" {
-    let c = a_core()
-    let i = c.pane_at(at(2)) ?? { assert false; return }
-    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?", answers: ["yes"] })
-    c.out.clear()
-    c.client.panes[i].asker_gone = true
-    c.act(.Answer { pane: at(2), id: "q", text: .Some("yes") })
-    let only_withdrawn = c.out.len()
-    assert c.client.panes[i].ask is .None && c.client.notices.len() == 1
-    c.out.clear()
-    c.client.panes[i].asker_gone = false
-    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?" })
-    c.act(.Answer { pane: at(2), id: "old", text: .Some("yes") })
-    assert c.out.len() == 0
-    c.act(.Answer { pane: at(2), id: "q", text: .Some("yes") })
-    assert c.out.len() > only_withdrawn && c.client.panes[i].ask is .None
-}
-
-test "an answer that a program suggests is sent as it is shown" {
-    assert plain_answer("Yes${" ".repeat(400)}; rm x\u{A0}\u{3000}y") == "Yes ; rm x y"
-    assert plain_answer(" \u{202E}No\n") == "No"
-    assert plain_answers(["Yes", " \u{2800} "]) == ["Yes"]
-}
-
-test "a session's last program is named although its pane left the layout first" {
-    let c = a_core()
-    c.ephemeral = true
-    c.members.clear()
-    c.doc = Doc {}
-    c.place()
-    let body = std.bytes.Bytes.new()
-    bphux.put_field(mut body, 1, bphux.pane_bytes(at(1)))
-    bphux.put_field(mut body, 2, b"\x00\x00\x00\x03")
-    assert (try c.apply(bphux.RESOURCE_CLOSED, body)) is .Ok(_)
-    let over = std.bytes.Bytes.new()
-    bphux.put_field(mut over, 1, b"\x02")
-    assert (try c.apply(bphux.DETACHED, over)) is .Ok(_)
-    assert c.client.connection == .Ended { why: "session ended: the last pane exited 3" }
-}
-
-test "a program reads the clipboard only when it may, and always gets an answer" {
-    let c = a_core()
-    let used = c.client.focus() ?? { assert false; return }
-    let here = used.to_owned()
-    c.settle()
-    c.out.clear()
-    c.wants_clipboard(here)
-    assert c.out.len() > 0 && c.reading is .None && c.tty.len() == 0
-    c.reads = .Ask
-    c.wants_clipboard(here)
-    assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
-    c.out.clear()
-    c.act(.Dismiss)
-    c.settle()
-    assert c.reading is .None && c.out.len() > 0
-    c.reads = .Allow
-    c.wants_clipboard(here)
-    assert c.tty.view_of() == b"\x1b]52;c;?\x1b\\"
-    c.out.clear()
-    c.clipboard(b"aGk=")
-    let want = std.bytes.Bytes.new()
-    bphux.send_clipboard(mut want, here, "hi")
-    assert c.out.view_of() == want.view_of() && c.reading is .None
-    // A terminal that never answers.
-    c.wants_clipboard(here)
-    c.now_ns += READING_NS
-    c.out.clear()
-    c.settle()
-    assert c.reading is .None && c.out.len() > 0
-}
-
 test "a program that prints the sequence to read the clipboard is heeded, but not again at once" {
     let c = a_core()
     let used = c.client.focus() ?? { assert false; return }
@@ -158,26 +76,6 @@ test "a bell marks a pane until someone looks at it" {
     c.client.focused = false
     c.rang(here)
     assert c.client.panes[here].bell
-}
-
-test "a question that someone else answered is gone, while its program goes on" {
-    let c = a_core()
-    let i = c.pane_at(at(2)) ?? { assert false; return }
-    c.client.panes[i].ask = .Some(Question { id: "q", text: "Paint it?" })
-    // A server that never said that it asks takes nothing back.
-    c.record(at(2), ASKED_KEY, b"")
-    assert c.client.panes[i].ask is .Some(_)
-    c.record(at(2), ASKED_KEY, b"1")
-    c.record(at(2), ASKED_KEY, b"")
-    assert c.client.panes[i].ask is .None
-}
-
-test "a question older than the attach is known" {
-    let c = a_core()
-    c.asked_before(at(2), "{\"questions\":[{\"type\":\"provider\"},{\"type\":\"pty_evidence\",\"id\":\"q\",\"question\":\"Paint it?\",\"suggestions\":[\"yes\",\"no\"]}]}")
-    let i = c.pane_at(at(2)) ?? { assert false; return }
-    let q = c.client.panes[i].ask.clone() ?? { assert false; return }
-    assert q.id == "q" && q.text == "Paint it?" && q.answers == ["yes", "no"]
 }
 
 test "copying says how much" {

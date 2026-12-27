@@ -96,29 +96,6 @@ fn a_replaced_session_key_never_opens_the_listed_agent() {
 }
 
 #[test]
-fn the_action_looks_held_while_a_launch_runs() {
-    let (_replica, mut rt) = settled_desktop("/work/opencode");
-    assert!(
-        crate::ui::element(&rt, "opencode-new-session").focusable,
-        "enabled while idle"
-    );
-    let _ = start_new(&mut rt, "/work/opencode", true);
-    settle(&mut rt);
-    assert!(
-        !crate::ui::element(&rt, "opencode-new-session").focusable,
-        "held while the catalog is read"
-    );
-    let at = rt.find("opencode-new-session").expect("the held button");
-    rt.pointer_down(at.0, at.1);
-    rt.pointer_up(at.0, at.1);
-    settle(&mut rt);
-    assert!(
-        native_requests(&drain(&rt)).is_empty(),
-        "a second press starts nothing"
-    );
-}
-
-#[test]
 fn a_foreign_client_with_the_same_request_id_is_ignored() {
     let (replica, mut rt) = settled_desktop("/work/opencode");
     let request = start_new(&mut rt, "/work/opencode", true);
@@ -193,40 +170,6 @@ fn a_machine_switch_or_optout_clears_a_stale_status() {
 }
 
 #[test]
-fn a_missing_folder_clears_once_a_folder_is_known() {
-    let (replica, mut rt) = settled_desktop("");
-    rt.update(|d, tx| {
-        crate::features::palette_run(d, "opencode:new", tx);
-    });
-    settle(&mut rt);
-    assert_eq!(
-        status(&rt),
-        Some("Open a terminal on this computer first: OpenCode starts in its folder.")
-    );
-    graph(&replica, "/work/opencode", &[]);
-    settle(&mut rt);
-    assert_eq!(status(&rt), None, "the resolved target replaces the hint");
-    assert!(rt.find("opencode-launch-status").is_some());
-
-    // Navigating away from the choice clears it even before a target exists.
-    graph(&replica, "", &[]);
-    settle(&mut rt);
-    rt.update(|d, tx| {
-        crate::features::palette_run(d, "opencode:new", tx);
-    });
-    settle(&mut rt);
-    assert_eq!(
-        status(&rt),
-        Some("Open a terminal on this computer first: OpenCode starts in its folder.")
-    );
-    rt.update(|d, _| d.focus_pane(&replica.terminal));
-    rt.update(|d, _| {
-        crate::features::before_poll(d);
-    });
-    assert_eq!(status(&rt), None);
-}
-
-#[test]
 fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
     let replica = server();
     let (replica, mut rt) = phone(replica, None);
@@ -234,7 +177,7 @@ fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
     rt.update(|d, _| {
-        d.phone.as_mut().expect("a phone").query.text = "git".to_owned();
+        d.phone.query.text = "git".to_owned();
     });
     settle(&mut rt);
     assert!(
@@ -244,7 +187,7 @@ fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
     assert!(rt.find("opencode-launch-status").is_none());
 
     rt.update(|d, _| {
-        d.phone.as_mut().expect("a phone").query.text = "opencode".to_owned();
+        d.phone.query.text = "opencode".to_owned();
     });
     settle(&mut rt);
     assert!(rt.find("opencode-new-session").is_some());
@@ -252,23 +195,6 @@ fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
         !texts(&rt).contains("companion enabled"),
         "the obsolete companion hint does not contradict New"
     );
-}
-
-#[test]
-fn an_older_server_lists_resume_but_no_new() {
-    let old = Replica::new(120, 40, 1);
-    let (old, mut rt) = desktop(old, None);
-    graph(&old, "/work/opencode", &[arrived_agent()]);
-    settle(&mut rt);
-    let items = crate::features::palette(&rt.state);
-    assert!(
-        !items.iter().any(|item| {
-            item.target == crate::palette::Target::Feature("opencode:new".to_owned())
-        })
-    );
-    resume_from_palette(&mut rt);
-    settle(&mut rt);
-    assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
 }
 
 #[test]
@@ -320,21 +246,6 @@ fn a_deep_cwd_compacts_neutrally_and_never_uses_the_local_home() {
 }
 
 #[test]
-fn a_deep_target_stays_compact_on_screen_full_in_ax_and_exact_on_the_wire() {
-    let (_replica, mut rt) = settled_desktop(DEEP);
-    let status = crate::ui::element(&rt, "opencode-launch-status");
-    let full = format!("{} · budget · {DEEP}", crate::machines::LOCAL);
-    assert_eq!(status.description.as_deref(), Some(full.as_str()));
-    let shown = status.text.as_deref().expect("the status words");
-    assert!(shown.contains("/…/work"), "{shown}");
-    assert!(!shown.contains("/Users"), "{shown}");
-    assert!(status.rect[3] <= status_line(&status) + 1.0, "{status:?}");
-
-    // The dispatch target is still the full executing-host path.
-    let _ = start_new(&mut rt, DEEP, true);
-}
-
-#[test]
 fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     let replica = server();
     let (replica, mut rt) = phone(replica, None);
@@ -370,7 +281,7 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     );
 
     // The keyboard and the largest type keep the compact status and target.
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     assert_eq!(status.description.as_deref(), Some(full.as_str()));
@@ -478,7 +389,7 @@ fn a_phone_unbroken_leaf_stays_inside_the_sheet() {
     assert!(!status.text_cut, "wraps anywhere: {status:?}");
     assert!(status.rect[2] <= 393.0, "{status:?}");
 
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     assert!(!status.text_cut, "keyboard: {status:?}");

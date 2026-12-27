@@ -140,7 +140,7 @@ pub fn Core.change_two(mut c: Core, a: Action) -> bool {
             let .Some(to) = c.side_two(beside) else { return true }
             if c.spot_two(pane) is .Some(block) {
                 c.ask_two(bphux.two.place_beside(block, to, two_side(side)))
-                let _ = c.focus_two(pane)
+                let _ = c.focus_pane(pane)
             // One that no tab shows gets the keyboard when it is there.
             } else if c.block_of(pane) is .Some(block) { let _ = c.opens_two(bphux.two.place_beside(block, to, two_side(side)), .Some(block)) ?? { return true } }
         },
@@ -185,13 +185,14 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             // The person sent it here, so it gets the keyboard.
             let _ = c.opens_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) }, .Some(block)) ?? { return true }
         },
-        .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
+        .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS } else { 0 })) } } },
         .Reopen { panes } => c.reopen_two(panes),
         .KeepAwake { mode } => c.call_host_two("host.keep_awake", bphux.two.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
+        .TellOf { pane, notices } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.tell_of(key, notices)) } },
         .PaneToTab { pane } | .ShowPane { pane } => {
             if a is .ShowPane { .. } && c.focus_pane(pane) { return true }
-            if c.block_of(pane) is .Some(k) { c.want = .Some(pane.clone()); c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) }
+            if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) }
         },
         .NewTab => {
             c.expect_tabs(1)
@@ -212,8 +213,12 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         },
         .ShowHidden => {
             let hidden = c.hidden_two()
-            if hidden.is_empty() { c.say(.Info, "no hidden panes") } else { c.expect_tabs(hidden.len()) }
-            for k in hidden { c.ask_two(bphux.two.place_in_tab(k, s)) }
+            if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
+            c.expect_tabs(hidden.len())
+            let last = hidden[hidden.len() - 1]
+            for k in hidden { if k != last { c.ask_two(bphux.two.place_in_tab(k, s)) } }
+            // The person asked for them, so one gets the keyboard once it is here.
+            let _ = c.opens_two(bphux.two.place_in_tab(last, s), .Some(last)) ?? { return true }
         },
         .CloseTab { index } => {
             if index >= c.client.tabs.len() { return true }
@@ -242,7 +247,6 @@ priv fn Core.reopen_two(mut c: Core, panes: Vec<PaneId>) {
     let closes: Vec<bphux.two.Key> = []
     for p in panes {
         let .Some(close) = c.closing_two(p) else { continue }
-        c.want = .Some(p.clone())
         if c.pane_at(p) is .Some(i) { c.client.panes[i].going.clear() }
         if !closes.contains(close) { closes.push(close) }
     }

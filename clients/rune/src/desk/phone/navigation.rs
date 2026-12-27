@@ -92,6 +92,8 @@ pub struct Menu {
 pub enum Verb {
     Open,
     NewPane,
+    SplitRight,
+    SplitDown,
     Rename,
     Fold,
     Close,
@@ -109,6 +111,8 @@ impl Verb {
         match self {
             Self::Open => "open",
             Self::NewPane => "new-pane",
+            Self::SplitRight => "split-right",
+            Self::SplitDown => "split-down",
             Self::Rename => "rename",
             Self::Fold => "fold",
             Self::Close => "close",
@@ -119,6 +123,8 @@ impl Verb {
         [
             Self::Open,
             Self::NewPane,
+            Self::SplitRight,
+            Self::SplitDown,
             Self::Rename,
             Self::Fold,
             Self::Close,
@@ -130,17 +136,14 @@ impl Verb {
 
 impl Desk {
     pub(in crate::desk) fn switch_sessions(&mut self) {
-        if self.phone.is_none() {
-            return self.open_palette(crate::palette::Mode::Sessions);
-        }
         self.close_palette();
         self.close_inbox();
         self.close_settings();
         self.open_phone_sessions();
     }
 
-    pub fn phone_page(&self) -> Option<Page> {
-        self.phone.as_ref()?.page
+    pub const fn phone_page(&self) -> Option<Page> {
+        self.phone.page
     }
 
     pub(crate) fn phone_sessions_open(&self) -> bool {
@@ -163,24 +166,23 @@ impl Desk {
         }
         self.close_phone_menu();
         let clock = self.clock;
-        if let Some(phone) = &mut self.phone {
-            phone.reset_navigation();
-            phone.release();
-            phone.swipe.arrival = None;
-            phone.navigation_choice += 1;
-            phone.page = Some(page);
-            phone.switcher = None;
-            phone.menu = None;
-            phone.return_to = None;
-            // The filter is the last visit's; its keyboard waits for a tap.
-            phone.query.focused = false;
-            if page == Page::Sessions {
-                phone.reveal = Some(if phone.query.text.is_empty() {
-                    Reveal::current(clock, phone.sessions_scroll.get())
-                } else {
-                    Reveal::Kept(phone.sessions_scroll.get())
-                });
-            }
+        let phone = &mut self.phone;
+        phone.reset_navigation();
+        phone.release();
+        phone.swipe.arrival = None;
+        phone.navigation_choice += 1;
+        phone.page = Some(page);
+        phone.switcher = None;
+        phone.menu = None;
+        phone.return_to = None;
+        // The filter is the last visit's; its keyboard waits for a tap.
+        phone.query.focused = false;
+        if page == Page::Sessions {
+            phone.reveal = Some(if phone.query.text.is_empty() {
+                Reveal::current(clock, phone.sessions_scroll.get())
+            } else {
+                Reveal::Kept(phone.sessions_scroll.get())
+            });
         }
     }
 
@@ -188,43 +190,37 @@ impl Desk {
     /// visit; only picking a row is done with them.
     pub fn close_phone_navigation(&mut self) {
         self.finish_pick_hold();
-        if let Some(phone) = &mut self.phone
-            && phone.page.is_some()
-        {
-            phone.navigation_choice += 1;
+        if self.phone.page.is_some() {
+            self.phone.navigation_choice += 1;
             self.retire_phone_dismissal();
         }
         self.close_phone_menu();
-        if let Some(phone) = &mut self.phone {
-            #[cfg(feature = "line2")]
-            if let Some(on) = phone.two_mut() {
-                on.two.stays();
-            }
-            phone.page = None;
-            phone.switcher = None;
-            phone.menu = None;
-            phone.query.focused = false;
-            phone.query.cancel_composition();
-            phone.release();
+        let phone = &mut self.phone;
+        #[cfg(feature = "line2")]
+        if let Some(on) = phone.two_mut() {
+            on.two.stays();
         }
+        phone.page = None;
+        phone.switcher = None;
+        phone.menu = None;
+        phone.query.focused = false;
+        phone.query.cancel_composition();
+        phone.release();
     }
 
     /// A Sessions row was picked: its search is done with, and the page
     /// goes. The next visit opens around the pane it picked.
     pub fn close_phone_sessions_picked(&mut self) {
         self.close_phone_navigation();
-        if let Some(phone) = &mut self.phone {
-            phone.query.clear();
-        }
+        self.phone.query.clear();
     }
 
     /// Hiding search preserves the filter and the terminal's keyboard choice.
     pub fn blur_phone_search(&mut self, tx: &mut Tx) {
-        if let Some(phone) = &mut self.phone {
-            phone.query.focused = false;
-            phone.query.cancel_composition();
-            phone.release();
-        }
+        let phone = &mut self.phone;
+        phone.query.focused = false;
+        phone.query.cancel_composition();
+        phone.release();
         tx.blur();
         tx.instant();
     }
@@ -232,7 +228,7 @@ impl Desk {
     /// Clear the filter in place, with the editor ready for its replacement.
     /// This changes no terminal keyboard preference or selected pane.
     pub fn clear_phone_search(&mut self, tx: &mut Tx) {
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         phone.query.clear();
         phone.query.focused = true;
         self.phone_search_edited(tx);
@@ -242,10 +238,8 @@ impl Desk {
     /// A filter starts at its first result, not the old inventory's offset.
     /// Shared by drawn, hardware and `UIKit` editing.
     pub fn phone_search_edited(&mut self, tx: &mut Tx) {
-        if let Some(phone) = &mut self.phone
-            && phone.page == Some(Page::Sessions)
-        {
-            phone.navigation_choice += 1;
+        if self.phone.page == Some(Page::Sessions) {
+            self.phone.navigation_choice += 1;
             self.close_phone_menu();
             self.finish_pick_hold();
             tx.scroll_to_instant("phone-session-list", 0.0, 0.0);
@@ -256,7 +250,7 @@ impl Desk {
     pub fn phone_navigation_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Escape closes a menu first, unless what it was about has gone and
         // nothing is drawn: then it closes the page, as it would have.
-        let menu = self.phone.as_ref().and_then(|p| p.menu.as_ref());
+        let menu = self.phone.menu.as_ref();
         let drawn = |m: &&Menu| !self.native_chrome() && self.held_exists(&m.held);
         if event.key == Key::Escape && menu.is_some_and(|m| drawn(&m)) {
             self.close_phone_menu();
@@ -273,9 +267,7 @@ impl Desk {
     }
 
     pub(in crate::desk) fn phone_navigation_soft(&mut self, event: &KeyEvent, tx: &mut Tx) {
-        if self.phone_navigation_key(event, tx)
-            || !self.phone.as_ref().is_some_and(|p| p.query.focused)
-        {
+        if self.phone_navigation_key(event, tx) || !self.phone.query.focused {
             return;
         }
         let outcome = Field::PhoneSessions.edit_key(self, event, tx);
@@ -299,14 +291,14 @@ impl Desk {
     /// Search's keyboard goes, so the menu has the screen.
     pub fn open_phone_menu(&mut self, held: Held, row: String, at: [f32; 2], tx: &mut Tx) {
         if self.show_phone_menu(held, row, at, tx) {
-            self.phone_feedback(Feedback::Hold, tx);
+            Feedback::Hold.play(tx);
         }
     }
 
     /// A session header's ⋯: the menu a hold opens, for a thumb that never
     /// thought to hold. It hangs from the ⋯ at the page's trailing edge.
     pub fn open_phone_more(&mut self, held: Held, row: String, tx: &mut Tx) {
-        let edge = self.phone.as_ref().map_or(0.0, |p| p.page_size[0]);
+        let edge = self.phone.page_size[0];
         self.show_phone_menu(held, row, [edge, 0.0], tx);
     }
 
@@ -314,9 +306,7 @@ impl Desk {
     fn show_phone_menu(&mut self, held: Held, row: String, at: [f32; 2], tx: &mut Tx) -> bool {
         let source = native::source(self, &held);
         self.close_phone_menu();
-        let Some(phone) = &mut self.phone else {
-            return false;
-        };
+        let phone = &mut self.phone;
         if phone.page != Some(Page::Sessions) {
             return false;
         }
@@ -356,16 +346,14 @@ impl Desk {
         if let Some(native) = &mut self.native {
             native.held_menu = None;
         }
-        if let Some(phone) = &mut self.phone {
-            phone.menu = None;
-        }
+        self.phone.menu = None;
     }
 
     /// Run a menu verb on what was held. A verb that leaves for the terminal
     /// or a sheet closes the page; a close that asks first shows its
     /// question over the terminal, where the confirm bar is.
     pub fn phone_menu_pick(&mut self, verb: Verb) {
-        let Some(menu) = self.phone.as_mut().and_then(|phone| phone.menu.take()) else {
+        let Some(menu) = self.phone.menu.take() else {
             return;
         };
         self.phone_held_pick(menu.held, verb);
@@ -407,6 +395,7 @@ impl Desk {
             Verb::Open => self.phone_session(&name),
             Verb::NewPane => self.phone_new_pane(id, None),
             Verb::Fold => self.toggle_session_fold(id),
+            Verb::SplitRight | Verb::SplitDown => {}
             Verb::Rename => {
                 if let Some(key) = key {
                     self.close_phone_navigation();
@@ -451,7 +440,7 @@ impl Desk {
                     self.show(id, session);
                 }
             }
-            Verb::Rename | Verb::Fold => {}
+            Verb::SplitRight | Verb::SplitDown | Verb::Rename | Verb::Fold => {}
         }
     }
 

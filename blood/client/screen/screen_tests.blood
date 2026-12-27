@@ -1,5 +1,8 @@
 namespace bphux.screen
 
+/// Forgets what the terminal shows, so that the next draw clears it and draws everything.
+pub fn Screen.reset(mut s: Screen) { s.fresh = true }
+
 priv const NOON: i64 = 1766491200
 
 /// A pane whose terminal fills `cols` by `rows` and has shown `text`.

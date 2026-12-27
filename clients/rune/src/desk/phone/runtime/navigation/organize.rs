@@ -58,7 +58,7 @@ fn keyed(rt: &mut Runtime<Desk>) {
 }
 
 fn menu(rt: &Runtime<Desk>) -> Option<Held> {
-    let phone = rt.state.phone.as_ref()?;
+    let phone = &rt.state.phone;
     phone.menu.as_ref().map(|m| m.held.clone())
 }
 
@@ -101,7 +101,7 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
     assert!(rt.find("phone-session-section-3").is_some());
     // A search lists every match in place; the triage band steps aside.
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.replace_text("notes");
+        d.phone.query.replace_text("notes");
         d.phone_search_edited(tx);
     });
     settle_ticks(&mut rt);
@@ -314,7 +314,7 @@ fn a_search_offers_no_fold_and_shows_folded_sessions_whole() {
     open(&mut rt);
     rt.update(|d, _| d.toggle_session_fold(1));
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.replace_text("phux");
+        d.phone.query.replace_text("phux");
         d.phone_search_edited(tx);
     });
     settle_ticks(&mut rt);
@@ -325,7 +325,7 @@ fn a_search_offers_no_fold_and_shows_folded_sessions_whole() {
     assert!(rt.find("phone-menu-Fold").is_none());
     rt.key(crate::keys::plain(Key::Escape));
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.clear();
+        d.phone.query.clear();
         d.phone_search_edited(tx);
     });
     settle_ticks(&mut rt);
@@ -353,8 +353,7 @@ fn escape_closes_the_page_when_the_held_row_has_gone() {
     open(&mut rt);
     hold(&mut rt, "phone-session-pane-@3", 0.1);
     rt.update(|d, _| {
-        d.phone.as_mut().unwrap().menu.as_mut().unwrap().held =
-            Held::Pane(ResourceId::local(99), "phux".into());
+        d.phone.menu.as_mut().unwrap().held = Held::Pane(ResourceId::local(99), "phux".into());
     });
     settle_ticks(&mut rt);
     assert!(rt.find("phone-menu").is_none(), "nothing to draw");
@@ -478,13 +477,10 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
 fn the_phone_folds_a_session_in_the_sidebars_store() {
     let (_, mut rt) = detailed();
     open(&mut rt);
-    let pane = ResourceId::local(3);
-    assert!(crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    assert!(!folded(&rt, 1));
     tap(&mut rt, "phone-session-1", 0.1);
     assert!(folded(&rt, 1));
     assert!(rt.find("phone-session-pane-@3").is_none());
-    // One fold, by the view's path: the sidebar hides the same rows.
-    assert!(!crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
     rt.update(|d, _| d.toggle_session_fold(1));
     settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_some());
@@ -524,7 +520,7 @@ fn another_machine_is_a_group_of_the_shared_outline() {
     let line = crate::ui::element(&rt, &row);
     assert_eq!(line.label.as_deref(), Some("work · 2 panes"));
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.replace_text("mini work");
+        d.phone.query.replace_text("mini work");
         d.phone_search_edited(tx);
     });
     settle_ticks(&mut rt);

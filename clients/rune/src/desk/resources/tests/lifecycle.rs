@@ -5,7 +5,7 @@ use ResourceKind::{AccessibilityTree, PixelSurface, Terminal};
 fn phone_fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture(records, doc);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.refresh_layout(&client);
     });
     step(&mut rt);
@@ -55,43 +55,6 @@ fn replace_records(client: &Client, records: Vec<ResourceRecord>) {
         request_id,
         CommandValue::OrganizationPage(Box::new(page)),
     );
-}
-
-#[test]
-fn an_external_split_appears_beside_the_terminal_that_kept_focus() {
-    let records = mirrors([Terminal, Terminal]);
-    let (client, mut rt) = fixture(&records, &doc(LayoutNode::Leaf(id(1))));
-    assert_eq!(rt.state.on_screen(), [id(1)]);
-    outbound(&client);
-
-    // The resource page knows the existing arrangement's key, not that a
-    // terminal-browser split changed its tree before the page's cut.
-    replace_records(&client, records.to_vec());
-    let request = outbound(&client)
-        .into_iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::ArrangementGet { arrangement: key },
-            } if key == arrangement() => Some(request_id),
-            _ => None,
-        })
-        .expect("refresh the previously fetched arrangement");
-    let handles = HandleMap::from_pairs(records.iter().map(|r| (r.key, r.live.clone())));
-    let document = to_protocol(&doc(split(1, 2)), &handles, &EntryBinding::default()).unwrap();
-    answer(
-        &client,
-        request,
-        CommandValue::Arrangement(Box::new(ArrangementValue::new(
-            arrangement(),
-            ArrangementOwner::Session(session()),
-            Revision::new(2),
-            document,
-        ))),
-    );
-    step(&mut rt);
-    assert_eq!(rt.state.on_screen(), [id(1), id(2)]);
-    assert_eq!(focus(&rt), id(1));
 }
 
 fn accept_hide(
@@ -171,10 +134,7 @@ fn phone_hide_skips_excluded_predecessors_and_chooses_a_surviving_group_leaf() {
     step(&mut rt);
     assert_eq!(focus(&rt), id(3));
     assert!(rt.state.connection.shown.as_ref().unwrap().view.is_some());
-    assert_eq!(
-        leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
-        [id(3)]
-    );
+    assert_eq!(leaves(rt.state.phone.tree.as_ref().unwrap()), [id(3)]);
     assert!(rt.state.connection.resources.dismissed.contains(&key(1)));
     assert!(rt.state.connection.resources.dismissed.contains(&key(2)));
     assert_eq!(

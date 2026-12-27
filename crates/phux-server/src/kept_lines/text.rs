@@ -87,7 +87,7 @@ mod tests {
 
     use super::*;
 
-    use crate::runtime::test_support::local;
+    use crate::test_support::block_on_local;
 
     #[test]
     fn only_sgr_and_text_survive() {
@@ -116,8 +116,8 @@ mod tests {
 
     /// History holds the lines and the divider, the screen stays blank, and
     /// a taller client does not pull them back onto it.
-    #[tokio::test]
-    async fn restored_lines_are_history_above_a_divider() {
+    #[test]
+    fn restored_lines_are_history_above_a_divider() {
         let seed = compose("one\n\x1b[31mtwo", 10, 24, &format!("{DIVIDER}now --"));
         let again = compose(
             &format!("one\n\x1b[2m{DIVIDER}then --\x1b[0m"),
@@ -132,7 +132,7 @@ mod tests {
         let terminal = phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle)
             .expect("terminal")
             .clone();
-        local(async move {
+        block_on_local(async move {
             tokio::task::spawn_local(bundle.actor.run());
             terminal
                 .resize
@@ -168,7 +168,6 @@ mod tests {
             assert_eq!(screen.rows, 60);
             assert!(screen.lines.iter().all(String::is_empty), "{screen:?}");
             bundle.token.cancel();
-        })
-        .await;
+        });
     }
 }

@@ -1,28 +1,41 @@
 # The Rune client (clients/rune). Its workspace and lock are its own, so these
-# are the only recipes that reach it; the rune-host action runs rune-check's lines.
+# are the only recipes that reach it; the rune-host action runs rune-lint's and rune-test's lines.
 [group('rune')]
-[doc('Format check, clippy, tests (code policy included) and release-rule tests for the Rune client')]
-rune-check: worktree-claim
+[doc('Lint and test the phone client')]
+rune-check: rune-lint rune-test
+
+[group('rune')]
+[doc('Format check, clippy and rustdoc for the phone client')]
+rune-lint: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     cd clients/rune
     cargo fmt --all --check
-    # The shipping build links opencode-view; plugin-ui and native-qualification are opt-in.
+    # The shipping build links opencode-view.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
     # The opt-out build still compiles the feature-off seams.
     cargo check --locked --no-default-features
     # Rustdoc with warnings denied, matching root `just doc`.
     RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
-    # The packaging, release and iOS drivers (`cargo xtask`).
+    # The iOS and Android drivers (`cargo xtask`).
     cargo clippy --locked --all-targets --package xtask -- -D warnings
+    cargo clippy --locked --all-targets --package phux-rune-ios -- -D warnings
+
+[group('rune')]
+[doc('Tests (code policy included) for the phone client')]
+rune-test: worktree-claim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd clients/rune
     cargo test --locked --all-features
     bash scripts/ui-test.sh
     cargo test --locked --package xtask
+    cargo test --locked --package phux-rune-ios
     bun test scripts/notice-texts.test.ts
 
 [group('rune')]
-[doc('Replay desktop and phone views and native effects before GPU paint')]
+[doc('Replay phone views and native effects before GPU paint')]
 ui-test: worktree-claim
     cd clients/rune && bash scripts/ui-test.sh
 
@@ -35,7 +48,7 @@ rune-snap DIR FILTER="visual_review_frames": worktree-claim
     set -euo pipefail
     [[ "{{DIR}}" == /* ]] || { echo "rune-snap: DIR must be absolute: {{DIR}}" >&2; exit 2; }
     cd clients/rune
-    # All features, as rune-check tests: the opencode-view and plugin-ui galleries paint too.
+    # All features, as rune-check tests: the opencode-view gallery paints too.
     # A filter that names no test would paint nothing and pass.
     tests="$(cargo test --locked --all-features --lib -- --list "{{FILTER}}")"
     grep -q ': test$' <<<"$tests" || { echo "rune-snap: no test matches {{FILTER}}" >&2; exit 1; }
@@ -78,66 +91,6 @@ rune-motion CELL="": worktree-claim
     fi
     exit $status
 
-# The motion gate's frame times as a gate (clients/rune/MOTION.md): cells one
-# at a time, built optimized (the motion-budget profile), each desktop cell's
-# p95 frame within a 120 Hz budget and no more
-# than one frame in fifty past twice it. A line a cell; exits non-zero
-# naming each cell over its budget.
-[group('rune')]
-[doc('Hold the desktop motion-gate cells matching CELL to a 120 Hz frame budget, one cell at a time')]
-rune-motion-budget CELL="": worktree-claim
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd clients/rune
-    for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
-    # Frame times are thread CPU time, which a machine busier than its cores
-    # still slows (shared caches, clock speed). Say so rather than judge.
-    load="$( (cut -d' ' -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}') )"
-    cores="$(getconf _NPROCESSORS_ONLN)"
-    if awk -v l="$load" -v c="$cores" 'BEGIN { exit !(l > c) }'; then
-        echo "rune-motion-budget: load $load on $cores cores; frame times would measure the machine, not the frames" >&2
-        exit 3
-    fi
-    out="$(mktemp -d)/motion-gate"
-    status=0
-    MOTION_GATE="{{CELL}}" MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
-        cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
-    [[ -s "$out.times" ]] || { echo "rune-motion-budget: the gate did not run; cargo test --profile motion-budget --lib motion_gate::motion_gate shows why" >&2; exit 1; }
-    grep -v '  phone/' "$out.times" | sort -k 12 || true
-    if [[ $status -ne 0 ]]; then
-        if grep -q 'OVER BUDGET' "$out.times"; then
-            echo "rune-motion-budget: $(grep -c 'OVER BUDGET' "$out.times") cell(s) over the frame budget" >&2
-        elif [[ -s "$out" ]]; then cat "$out"; fi
-    fi
-    exit $status
-
-# Launch to an interactive terminal (clients/rune/src/perf/launch.rs): an
-# optimized phux-rune launched headless RUNS times against a fresh
-# same-source server, each mark's median printed and written to
-# OUT/launch.json, gated on clients/rune/launch-budget.toml.
-[group('rune')]
-[doc('Time Rune from launch to an interactive terminal, RUNS times, and fail past launch-budget.toml')]
-rune-launch RUNS="10" OUT="": worktree-claim
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
-    cargo build --locked --quiet -p phux
-    phux="$PWD/target/debug/phux"
-    cd clients/rune
-    cargo build --locked --quiet --release --bin phux-rune
-    # Launch times are wall time: on a machine busier than its cores they
-    # measure the machine. Say so rather than judge.
-    load="$( (cut -d' ' -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}') )"
-    cores="$(getconf _NPROCESSORS_ONLN)"
-    if awk -v l="$load" -v c="$cores" 'BEGIN { exit !(l > c) }'; then
-        echo "rune-launch: load $load on $cores cores; launch times would measure the machine" >&2
-        exit 3
-    fi
-    out="{{OUT}}"
-    [[ -n "$out" ]] || out="$(mktemp -d)/rune-launch"
-    cargo xtask launch "$PWD/target/release/phux-rune" "$phux" "{{RUNS}}" "$out"
-    echo "rune-launch: $out/launch.json"
-
 # Each cell's frames as the app paints them, the ones that changed, four to
 # a row: DIR/<cell>.png and DIR/<cell>.txt (each frame's number and time).
 [group('rune')]
@@ -157,11 +110,6 @@ rune-film DIR CELL="" CROP="": worktree-claim
     films=$(find "{{DIR}}" -maxdepth 1 -name '*.png' -newer "$stamp" 2>/dev/null | sort)
     [[ -n "$films" ]] || { echo "rune-film: nothing filmed; cargo test --lib motion_gate::motion_gate shows why" >&2; exit 1; }
     echo "$films"
-
-[group('rune')]
-[doc('Film the themes demo headless into clients/rune/demo/themes.mp4 (needs ffmpeg)')]
-rune-demo: build
-    cd clients/rune && cargo xtask demo ../../target/debug/phux
 
 [group('rune')]
 [doc("Advisories, licenses and sources over Rune's own lockfile")]

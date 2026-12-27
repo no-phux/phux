@@ -1,5 +1,4 @@
-/// What is in the sessions of a 2.0 server that this client does not show. The same as `elsewhere` has of
-/// 1.x, of which the server tells all of it together.
+/// What is in the sessions of the server that this client does not show.
 namespace bphux.state
 
 /// Makes tabs, panes and agents of them. Those who count and list them are told by `count_elsewhere`.
@@ -15,7 +14,7 @@ pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
             if v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
             let p = c.other_pane(l, v, r)
             c.peers.push(peer_of(p, r))
-            c.mark_two(p.id, r.live.unseen)
+            c.mark_two(p.id, unseen_two(r))
             c.elsewhere.panes.push(move p)
         }
     }
@@ -38,10 +37,10 @@ pub fn Core.keep_shown(mut c: Core, mut old: Core) {
 }
 
 /// After the sessions are listed: which of them wait for the person, and which finished.
-pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on && c.two is .Some(_) { c.count_peers() } }
+pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on { c.count_peers() } }
 
 priv fn other_session(v: bphux.two.View) -> OtherSession {
-    let s = OtherSession { id: id_of_two(v.session.key), layout: [], known: true }
+    let s = OtherSession { id: id_of_two(v.session.key), known: true }
     for key in v.session.tabs {
         let .Some(t) = v.tab(key) else { continue }
         let .Some(drawn) = v.drawn(key) else { continue }
@@ -67,6 +66,8 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question_two(l, r.block.key, r.live.asks),
         ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
+        made: shown_by(r.block),
+        notices: r.block.notices,
     }
 }
 
@@ -79,5 +80,6 @@ priv fn peer_of(p: OtherPane, r: bphux.two.Row) -> Peer {
         state,
         question: match p.ask { .Some(q) => q.text.clone(), .None => "" },
         seen: seen_two(r),
+        notices: r.block.notices,
     }
 }

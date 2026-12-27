@@ -5,8 +5,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phux_core::PrincipalId;
-use phux_core::block::{Attribution, Evidence, Party};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
@@ -21,6 +19,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::again::is_the_owner;
 use super::audited::record_connection;
 use super::client::{Client, Out, Written};
 use super::door;
@@ -34,7 +33,6 @@ use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
-use crate::state::ClientId;
 use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter, peer_identity_from_uds};
 
 /// Most bytes of a picture in one message.
@@ -122,6 +120,12 @@ pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) -> 
     }
 }
 
+/// What the system may hold for a client that is slow, of which it takes twice
+/// that. A letter can't go before what is in there. Linux would hold 208 KiB,
+/// and macOS has 8.
+#[cfg(target_os = "linux")]
+const SENDS: usize = 32 * 1024;
+
 /// Reads whole messages off the socket.
 pub(super) struct Reader {
     from: OwnedReadHalf,
@@ -197,6 +201,10 @@ pub(super) async fn serve(entry: Entry, identity: ConnectionIdentity, stream: Un
             door::full(to).await;
         }
         return;
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::net::sockopt::set_socket_send_buffer_size(to.as_ref(), SENDS) {
+        tracing::debug!(%error, "a client's letters may wait longer");
     }
     serve_client(entry, identity, reader, UdsWriter::from(to), deadline).await;
 }
@@ -418,7 +426,9 @@ impl super::host::Server {
             grant,
             bearer,
             caller,
+            has_left,
             actor,
+            link,
         } = who;
         self.last_client += 1;
         let id = self.last_client;
@@ -441,7 +451,7 @@ impl super::host::Server {
                     .map(str::to_owned)
                     .into(),
             ),
-            program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
+            program: format!("phux {}", phux_config::build_name::label()),
             within: hello.within.clone(),
         });
         let rights = Rights::new(&grant, hello.only_looks == Some(true), &self.known);
@@ -449,26 +459,23 @@ impl super::host::Server {
             Some(words) => (rights.within(words), within::caller(), within::KIND),
             None => (rights, caller, grant.kind()),
         };
-        // Who can't say yes to a link does not count as someone to ask.
-        let answers = is_a_person(&caller.attribution()) && rights.on(On::Host).has(Verb::Input);
         let named = hello.features.iter().flatten();
-        let features = named.filter(|word| answers && *word == wire::OPEN_LINK);
-        let client = Client {
+        let features = named.filter(|word| *word == wire::OPEN_LINK);
+        let mut client = Client {
             id,
             name: plain(&hello.client_name),
             platform: hello.platform.as_deref().map(plain),
             features: features.take(1).cloned().collect(),
             caller,
+            has_left,
             actor,
             rights,
             calls: 0,
             listens: 0,
             kind,
-            proof: (!grant.is_owner() || bearer.is_some()).then(|| WatchedConnection {
-                client: ClientId(id.into()),
-                grant,
-                bearer,
-            }),
+            proof: (!grant.is_owner() || bearer.is_some())
+                .then_some(WatchedConnection { grant, bearer }),
+            link,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),
@@ -476,6 +483,10 @@ impl super::host::Server {
             out,
             gone: CancellationToken::new(),
         };
+        // Who can't say yes to a link does not count as someone to ask.
+        if !is_the_owner(&client) || !client.rights.on(On::Host).has(Verb::Input) {
+            client.features.clear();
+        }
         let line = wire::ClientLine {
             client: client.reference().into(),
             platform: client.platform.clone(),
@@ -517,11 +528,4 @@ impl super::host::Server {
         let news = self.live.client_gone(id);
         self.announce(&news);
     }
-}
-
-/// Whether core has evidence that `who` is a person. An outside creator's
-/// word for it is not evidence.
-fn is_a_person(who: &Attribution) -> bool {
-    let owner = Party::Principal(PrincipalId::Owner.into());
-    who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

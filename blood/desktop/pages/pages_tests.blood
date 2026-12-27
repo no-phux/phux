@@ -2,102 +2,58 @@ namespace desk.pages
 
 priv fn at(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id } } }
 
-/// Pane 1 has a document and a page, pane 2 a document, and pane 3 nothing.
+/// Three tiles of other tabs: a document, a page and a text.
 priv fn facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.focus = .Some(at(1))
-    f.dock = .Some(ui.Rect.new(0.0, 0.0, 640.0, 792.0))
     f.shares = [
-        desk.base.Share { on: at(11), parent: .Some(at(1)), picture: false, media: "text/markdown" },
-        desk.base.Share { on: at(12), parent: .Some(at(1)), picture: true, takes: true },
-        desk.base.Share { on: at(21), parent: .Some(at(2)), picture: false, media: "text/plain" },
+        desk.base.Share { on: at(11), picture: false, media: "text/markdown" },
+        desk.base.Share { on: at(12), picture: true, takes: true },
+        desk.base.Share { on: at(21), picture: false, media: "text/plain" },
     ]
     f
 }
 
-priv fn opened(f: desk.base.Facts) -> State {
-    let s = State { open: true }
+/// Shows `id` in a tile of that size.
+priv fn opened(mut f: desk.base.Facts, id: u32) -> State {
+    f.frames = [desk.base.Frame { line: at(1).line, tiles: [desk.base.Tile { pane: at(id), at: ui.Rect.new(0.0, 0.0, 640.0, 792.0) }] }]
+    let s = State {}
     look(mut s, f)
     s
 }
 
-priv fn does(mut s: State, f: desk.base.Facts, move m: Msg) -> Vec<bphux.state.PageInput> {
+priv fn does(mut s: State, f: desk.base.Facts, id: u32, move m: Msg) -> Vec<bphux.state.PageInput> {
     let out = desk.base.Out {}
-    update(mut s, f, .None, move m, mut out)
+    update(mut s, f, at(id), move m, mut out)
     let all: Vec<bphux.state.PageInput> = []
     for x in out.asks { if x is .Drive { input, .. } { all.push(input.clone()) } }
     all
 }
 
-test "the panel follows the pane with the keyboard, and stays beside one that publishes nothing" {
-    let f = facts()
-    let s = opened(f)
-    assert s.on == .Some(at(12))
-    f.focus = .Some(at(2))
-    look(mut s, f)
-    assert s.on == .Some(at(21))
-    f.focus = .Some(at(3))
-    look(mut s, f)
-    assert s.on == .Some(at(21))
-    f.shares.clear()
-    look(mut s, f)
-    assert s.on is .None
-}
-
 test "a click lands where the page shows it, and a longer way is a drag" {
     let f = facts()
-    let s = opened(f)
-    let size = desk.base.fitted(room(f), 1280, 800)
-    assert size == ui.Size { w: 640.0, h: 400.0 } && desk.base.fitted(room(f), 100, 50) == ui.Size { w: 100.0, h: 50.0 }
-    assert does(mut s, f, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
-    assert does(mut s, f, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
-    let _ = does(mut s, f, .Press { x: 10.0, y: 10.0, scale: 2.0 })
-    assert does(mut s, f, .Lift { x: 40.0, y: -3.0, scale: 2.0 }) == [.Drag { x: 20, y: 20, to_x: 80, to_y: 0 }]
+    let s = opened(mut f, 12)
+    let room = s.pages[0].room
+    assert desk.base.fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && desk.base.fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
+    assert does(mut s, f, 12, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
+    assert does(mut s, f, 12, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
+    let _ = does(mut s, f, 12, .Press { x: 10.0, y: 10.0, scale: 2.0 })
+    assert does(mut s, f, 12, .Lift { x: 40.0, y: -3.0, scale: 2.0 }) == [.Drag { x: 20, y: 20, to_x: 80, to_y: 0 }]
     // A button that went down elsewhere does nothing here.
-    assert does(mut s, f, .Lift { x: 40.0, y: 10.0, scale: 2.0 }).is_empty()
-}
-
-test "escape is the page's only while the person uses it, and the app keeps its own keys" {
-    assert page_key(.Escape, ui.Mods {}, false, false) is .Some(.Close)
-    assert page_key(.Escape, ui.Mods {}, false, true) is .Some(.Use { input: .Key { key: .Escape } })
-    assert page_key(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }, false, true) is .None
-    assert page_key(.Char { ch: 'v' }, ui.Mods { cmd: true }, true, true) is .Some(.Paste)
-    assert page_key(.Char { ch: 'c' }, ui.Mods { ctrl: true }, true, true) is .None
+    assert does(mut s, f, 12, .Lift { x: 40.0, y: 10.0, scale: 2.0 }).is_empty()
 }
 
 test "a newer document stays where the person reads, and only its own is taken" {
     let f = facts()
-    f.shares.remove(1) ?? { return }
-    let s = opened(f)
+    let s = opened(mut f, 11)
     let long = ""
     for i in 0..200 { long.push("- line ${i}\n") }
     let out = desk.base.Out {}
     heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(long.clone()) }, mut out)
-    let _ = does(mut s, f, .Read(.Scroll { rows: 50 }))
+    let _ = does(mut s, f, 11, .Read(.Scroll { rows: 50 }))
     heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${long}- more\n") }, mut out)
     heard(mut s, f, .Published { on: at(21), version: 9, media: "text/plain", text: .Some("other") }, mut out)
     assert s.pages.len() == 1 && s.pages[0].version == 2 && s.pages[0].reader.top == 50 && s.pages[0].reader.raw.ends_with("more\n")
-}
-
-test "each page keeps its own place, also while another one is shown" {
-    let f = facts()
-    f.shares[1].picture = false
-    let s = opened(f)
-    let out = desk.base.Out {}
-    let long = std.text.join(["line" for _ in 0..200], "\n")
-    for id in [11u32, 12] { heard(mut s, f, .Published { on: at(id), version: 1, media: "text/plain", text: .Some(long.clone()) }, mut out) }
-    let _ = does(mut s, f, .Next)
-    heard(mut s, f, .Published { on: at(12), version: 1, media: "text/plain", text: .Some(long) }, mut out)
-    let first = s.on.clone()
-    let _ = does(mut s, f, .Read(.Scroll { rows: 50 }))
-    let _ = does(mut s, f, .Next)
-    assert s.on != first && s.page() is .Some(p) && p.reader.top == 0
-    let _ = does(mut s, f, .Next)
-    assert s.on == first && s.page() is .Some(p) && p.reader.top == 50
-    // One that is gone takes its place with it.
-    f.shares.clear()
-    look(mut s, f)
-    assert s.pages.is_empty() && s.on is .None
 }
 
 /// The document of pane 1 stands among the panes, 400 points wide.
@@ -138,17 +94,87 @@ test "keys reach a document only while it is the pane with the keyboard" {
     assert key(t, g, space) is .None
 }
 
-test "what stands among the panes is not in the panel too" {
+test "a document is where the person was when its tab is back" {
     let (f, s) = tiled(1)
-    s.open = true
-    look(mut s, f)
-    assert s.on == .Some(at(12))
-    // Back in the panel it is where the person was.
     let out = desk.base.Out {}
     let _ = touch(mut s, f, at(11), .Bottom, mut out)
     let was = s.pages[0].reader.top
-    f.frames.clear()
-    f.shares.retain { x => x.on != at(12) }
+    let frames = std.mem.take(mut f.frames)
     look(mut s, f)
-    assert s.on == .Some(at(11)) && was > 0 && s.pages[0].reader.top > 0
+    assert s.in_view().is_empty()
+    f.frames = move frames
+    look(mut s, f)
+    assert s.in_view() == [at(11)] && was > 0 && s.pages[0].reader.top == was
+    // It is forgotten once it is gone.
+    f.shares.clear()
+    look(mut s, f)
+    assert s.pages.is_empty()
+}
+
+priv fn pressed(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 } }
+
+test "one that converses keeps its last line in view, over a line to type on" {
+    let (f, s) = tiled(11)
+    let out = desk.base.Out {}
+    f.shares[0].line = .Some(("", 0))
+    s.pages.clear()
+    look(mut s, f)
+    let high = s.pages[0].room.h
+    assert high < 160.0
+    let text = "# One\n\n${std.text.join(["more\n" for _ in 0..50], "\n")}"
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(text.clone()) }, mut out)
+    let end = s.pages[0].reader.top
+    assert end > 0
+    heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${text}\n\nlast") }, mut out)
+    assert s.pages[0].reader.top > end
+    // Who reads further up stays there, until they type.
+    let _ = touch(mut s, f, at(11), .Input { input: .Scroll { delta_lines: 20, mods: vt.KeyMods {}, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 } }, mut out)
+    let up = s.pages[0].reader.top
+    heard(mut s, f, .Published { on: at(11), version: 3, media: "text/markdown", text: .Some("${text}\n\nlast\n\nof all") }, mut out)
+    assert s.pages[0].reader.top == up
+    f.shares[0].line = .Some(("a line that is far longer than one row of this tile and goes on in the next one and the one after that", 5))
+    look(mut s, f)
+    assert s.pages[0].reader.top > up && s.pages[0].room.h < high
+}
+
+test "what is typed where a tile converses goes on its line" {
+    let (f, s) = tiled(11)
+    assert key(s, f, pressed(.Text { text: "j" })) is .Some(_)
+    f.shares[0].line = .Some(("", 0))
+    assert key(s, f, pressed(.Text { text: "j" })) is .None && key(s, f, pressed(.Text { text: " " })) is .None
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .Some(_) && key(s, f, pressed(.Key { key: .Up, repeat: false })) is .Some(_)
+    f.shares[0].line = .Some(("a", 1))
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .None && key(s, f, pressed(.Key { key: .PageUp, repeat: false })) is .Some(_)
+}
+
+test "the row with the cursor is shown of a line with many" {
+    let f = facts()
+    let x = desk.base.Share { on: at(11), picture: false, line: .Some(("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
+    let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
+    x.line = .Some(("one", 3))
+    let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
+}
+
+test "what an input method puts together stands on the line, marked, with the cursor after it" {
+    let (f, s) = tiled(11)
+    f.shares[0].line = .Some(("ab", 1))
+    let before = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+    f.shares[0].composing = "に"
+    let line = typing(f, f.shares[0], 400.0, 160.0) ?? { assert false; Typing {} }
+    assert line.rows == ["aにb"] && line.before == "aに" && line.marks == [(0, "a", "に")]
+    // The system's own window comes to the cursor, in the row at the end of the tile.
+    let at = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+    assert at.x > before.x && at.y == before.y && at.y > 100.0 && at.y + at.h <= 190.0
+    // Over the end of a row it goes on in the next, and has room there.
+    look(mut s, f)
+    let room = s.pages[0].room.h
+    f.shares[0].composing = std.text.join(["に" for _ in 0..60], "")
+    let long = typing(f, f.shares[0], 400.0, 800.0) ?? { assert false; Typing {} }
+    assert long.rows.len() > 1 && long.marks.len() == long.rows.len() && long.marks[1].1.is_empty()
+    look(mut s, f)
+    assert s.pages[0].room.h < room
+    f.shares[0].line = .None
+    assert types_at(f, f.frames[0].tiles[0]) is .None
 }

@@ -95,6 +95,7 @@ fn a_row_from_an_unknown_creator_keeps_every_field() {
             "name": null, "title": "Sprint 12",
             "program": null, "directory": null,
             "state": "running", "activity": "working", "outcome": null, "note": "two left",
+            "notices": "on",
             "converses": true, "needs_you": false,
             "session": SESSION, "place": {"kind": "tab", "tab": TAB, "behind": true},
             "runs_in": null,

@@ -17,7 +17,7 @@ use super::keep::Stored;
 use super::listeners::Others;
 use super::rest::Rest;
 use super::rights::{On, not_approved, verb};
-use crate::creators::{Apply, Opening, Registry};
+use crate::creators::{Apply, Opening, Registry, Starts};
 use crate::edge2::{Asked, No, applied};
 
 /// [`Registry::apply_for`] or [`Registry::would`].
@@ -28,10 +28,13 @@ impl Server {
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         // One sent before gets its first answer.
         let is_new = self.registry.model().receipt(operation).is_none();
-        match Again::of(&ask).filter(|_| is_new) {
-            Some(again) => self.run_again(client, ask, again, now),
-            None => self.apply_with(client, ask, None, now),
+        if is_new {
+            if let Some(again) = Again::of(&ask) {
+                return self.run_again(client, ask, again, now);
+            }
+            self.may_bring(client, &ask)?;
         }
+        self.apply_with(client, ask, None, now)
     }
 
     /// Carry it out. `runs` is what a block that is started again runs, if its
@@ -70,13 +73,15 @@ impl Server {
         now: Stamp,
         what: Change,
     ) -> Result<Asked, No> {
-        self.settings.now().choose(&mut ask);
+        let gone = || not_found("that client");
+        let one = self.clients.get(&client).ok_or_else(gone)?;
+        let mut settings = self.settings.now();
+        settings.first.always = self.always(one);
+        settings.choose(&mut ask);
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         if self.claimed.contains(&operation) {
             return Err(No::used());
         }
-        let gone = || not_found("that client");
-        let one = self.clients.get(&client).ok_or_else(gone)?;
         let caller = one.caller.clone();
         // One that core can't read is refused below, in better words.
         let op: Option<Op> = serde_json::to_value(&*ask.op)
@@ -95,9 +100,10 @@ impl Server {
         }
         let viewer = one.viewer();
         let held = Cell::new(false);
+        let records = self.registry.around().records.clone();
         let others = Others {
             here: &self.clients,
-            records: self.records.as_deref(),
+            records: records.as_deref(),
             known: &self.known,
             paired: OnceCell::new(),
         };
@@ -114,7 +120,13 @@ impl Server {
                 may.has(verb(asks))
             },
             may_go: &|was, now| others.may_go(&one.rights, was, now),
-            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
+            may_open: &|need, starts| {
+                let on = match starts {
+                    Starts::New(block) => On::New(block),
+                    Starts::Again(block) => On::Block(block),
+                };
+                one.rights.check(need, on, "open that")
+            },
             opening: Opening::default(),
         };
         what(&mut self.registry, asked, now).map_err(|no| {

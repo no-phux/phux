@@ -9,14 +9,14 @@ priv fn w(n: u32, phase: Phase) -> Watched { Watched { pane: p(n), name: "wizard
 /// Past the time after an attach in which nothing is news, with pane 1 at work.
 priv fn at_work(s: Settings) -> Notifier {
     let n = Notifier.new(0)
-    n.look([w(1, .Working)], true, [], s, S)
+    n.look([w(1, .Working)], true, s, S)
     n
 }
 
 /// What is told of pane 1 once it is `phase` at 5 seconds.
 priv fn told(phase: Phase, s: Settings, viewed: bool, focused: bool) -> str {
     let n = at_work(s)
-    n.look([Watched { viewed, ..w(1, phase) }], focused, [], s, 5 * S)
+    n.look([Watched { viewed, ..w(1, phase) }], focused, s, 5 * S)
     assert n.due(s, 5 * S + 1) is .None
     match n.due(s, 6 * S) { .Some(a) => "${a.title}|${a.body}", .None => "" }
 }
@@ -41,10 +41,10 @@ test "nothing is told of the pane in view while the window has the focus" {
 test "what was so at the attach is not news, and work that nobody saw is not done" {
     let s = Settings {}
     let n = Notifier.new(0)
-    n.look([w(1, .Waits), w(2, .Settled)], true, [], s, S)
+    n.look([w(1, .Waits), w(2, .Settled)], true, s, S)
     assert n.due(s, 9 * S) is .None
     // It still waits, and one that comes later and waits is news.
-    n.look([w(1, .Waits), w(2, .Settled), w(3, .Waits)], true, [], s, 9 * S)
+    n.look([w(1, .Waits), w(2, .Settled), w(3, .Waits)], true, s, 9 * S)
     assert n.due(s, 10 * S) == .Some(Alert { title: "wizard needs you", body: "api in dev" })
 }
 
@@ -53,11 +53,11 @@ test "those that ask shortly after one another are told together, and nobody wai
     let n = Notifier.new(0)
     let all: Vec<Watched> = []
     for i in 1..5u32 { all.push(w(i, .Working)) }
-    n.look(all, true, [], s, S)
+    n.look(all, true, s, S)
     for i in 0..4 {
         all[i].phase = .Waits
         // A fifth of a second between them, and the last a second later.
-        n.look(all, true, [], s, 5 * S + (if i == 3 { S * 3 / 2 } else { i * S / 5 }))
+        n.look(all, true, s, 5 * S + (if i == 3 { S * 3 / 2 } else { i * S / 5 }))
     }
     assert n.due(s, 6 * S) is .None && n.due(s, 6 * S + S / 5) is .None
     assert n.wake() == .Some(7 * S)
@@ -68,38 +68,39 @@ test "those that ask shortly after one another are told together, and nobody wai
 test "what passes within the second or is looked at meanwhile is not told" {
     let s = Settings {}
     let n = at_work(s)
-    n.look([w(1, .Waits)], true, [], s, 5 * S)
-    n.look([w(1, .Working)], true, [], s, 5 * S + 5)
+    n.look([w(1, .Waits)], true, s, 5 * S)
+    n.look([w(1, .Working)], true, s, 5 * S + 5)
     assert n.wake() is .None
-    n.look([w(1, .Waits)], true, [], s, 5 * S + 6)
+    n.look([w(1, .Waits)], true, s, 5 * S + 6)
     assert n.wake() == .Some(6 * S + 6)
-    n.look([Watched { viewed: true, ..w(1, .Waits) }], true, [], s, 5 * S + 7)
+    n.look([Watched { viewed: true, ..w(1, .Waits) }], true, s, 5 * S + 7)
+    assert n.wake() is .None
+}
+
+test "a muted pane is never told, also when it is muted within the second" {
+    let s = Settings {}
+    let n = at_work(s)
+    n.look([Watched { told: false, ..w(1, .Waits) }], true, s, 5 * S)
+    assert n.wake() is .None
+    n.look([w(1, .Working)], true, s, 5 * S + 5)
+    n.look([w(1, .Waits)], true, s, 5 * S + 6)
+    assert n.wake() is .Some(_)
+    n.look([Watched { told: false, ..w(1, .Waits) }], true, s, 5 * S + 7)
     assert n.wake() is .None
 }
 
 test "several are told as one, and one pane at most every ten seconds" {
     let s = Settings {}
     let n = at_work(s)
-    n.look([w(1, .Waits), w(2, .Working)], true, [], s, 5 * S)
-    n.look([w(1, .Waits), Watched { name: "druid", ..w(2, .Settled) }], true, [], s, 5 * S)
+    n.look([w(1, .Waits), w(2, .Working)], true, s, 5 * S)
+    n.look([w(1, .Waits), Watched { name: "druid", ..w(2, .Settled) }], true, s, 5 * S)
     assert n.due(s, 6 * S) == .Some(Alert { title: "2 need you", body: "wizard needs you, druid done" })
     for k in 0..2u64 {
         let at = (7 + k * 9) * S
-        n.look([w(1, .Working)], true, [], s, at)
-        n.look([w(1, .Waits)], true, [], s, at)
+        n.look([w(1, .Working)], true, s, at)
+        n.look([w(1, .Waits)], true, s, at)
         assert n.due(s, at + S) is .Some(_) == (k == 1)
     }
-}
-
-test "a pane kept quiet is not told of, and its news is dropped" {
-    let s = Settings {}
-    let n = at_work(s)
-    n.look([w(1, .Waits)], true, [], s, 5 * S)
-    n.look([w(1, .Waits)], true, [p(1)], s, 5 * S)
-    assert n.wake() is .None
-    n.look([w(1, .Working)], true, [p(1)], s, 5 * S)
-    n.look([w(1, .Waits)], true, [p(1)], s, 5 * S)
-    assert n.wake() is .None
 }
 
 test "a note is told unless its pane is on screen, once in ten seconds" {

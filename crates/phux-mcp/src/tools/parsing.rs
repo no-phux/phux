@@ -26,58 +26,6 @@ pub(crate) fn parse_selector(raw: &str) -> Result<Selector, ToolError> {
     selector::parse(raw).map_err(|err| ToolError::new(format!("invalid target '{raw}': {err}")))
 }
 
-/// An optional `target` as a [`Selector`], the focused session when absent.
-fn parse_target(target: Option<&str>) -> Result<Selector, ToolError> {
-    target.map_or(Ok(Selector::Current), parse_selector)
-}
-
-/// The required `target` as a [`Selector`].
-fn required_target(args: &Value) -> Result<Selector, ToolError> {
-    parse_selector(required_str(args, "target")?)
-}
-
-/// Resolve `selector` against `view` to one pane as the CLI does (ADR-0021),
-/// preferring the focused pane. A miss against a degraded view says so
-/// rather than claiming the target is gone. For read tools; a Terminal tool
-/// resolves through [`resolve_kinded`].
-///
-/// # Errors
-///
-/// A [`ToolError`] when the selector matches no pane.
-pub(crate) async fn resolve_one(
-    socket: &std::path::Path,
-    selector: &Selector,
-    view: &StateView,
-) -> Result<ResourceId, ToolError> {
-    resolve_one_with(socket, selector, view, false).await
-}
-
-async fn resolve_one_with(
-    socket: &std::path::Path,
-    selector: &Selector,
-    view: &StateView,
-    for_input: bool,
-) -> Result<ResourceId, ToolError> {
-    let snapshot = view.snapshot();
-    // `%name` resolves to exactly one agent or refuses (ADR-0075 point 3).
-    if let Selector::Agent(name) = selector {
-        return state::resolve_agent_target(socket, name, snapshot, for_input)
-            .await
-            .map(|target| target.terminal)
-            .map_err(|err| agent_resolve_error(&err));
-    }
-    let candidates = state::resolve_targets(socket, selector, snapshot)
-        .await
-        .map_err(|err| agent_resolve_error(&err))?;
-    if let Some(message) = selector::ambiguous_tag(selector, &candidates, snapshot) {
-        return Err(ToolError::new(message));
-    }
-    selector::pick_target_pane(&candidates, &snapshot.focused_resource).ok_or_else(|| {
-        let miss = selector::Miss::new(selector, snapshot, view.degradation().clone());
-        missed(&selector.to_string(), &miss)
-    })
-}
-
 /// The explicit socket path, else `$PHUX_SOCKET`, else the daemon default.
 fn socket_path(explicit: Option<&str>) -> PathBuf {
     explicit.map_or_else(phux_config::socket::default_socket_path, PathBuf::from)
@@ -95,24 +43,10 @@ pub(crate) fn socket_or_default(args: &Value) -> PathBuf {
 /// A present `socket` that is not a string.
 pub(crate) fn socket_arg(args: &Value) -> Result<PathBuf, ToolError> {
     match args.get("socket") {
-        None => socket_field(None),
-        Some(Value::String(path)) => socket_field(Some(path)),
+        None => Ok(socket_path(None)),
+        Some(Value::String(path)) => Ok(socket_path(Some(path))),
         Some(_) => Err(ToolError::new("`socket` must be a string")),
     }
-}
-
-/// A parsed request's `socket`, else the default. A share key may not set it.
-///
-/// # Errors
-///
-/// A `socket` under `PHUX_SHARE_KEY`.
-pub(crate) fn socket_field(socket: Option<&str>) -> Result<PathBuf, ToolError> {
-    if crate::share_tools::share_key_set() && socket.is_some() {
-        return Err(ToolError::new(
-            "a share key cannot set `socket`; share calls use this process's owner socket",
-        ));
-    }
-    Ok(socket_path(socket))
 }
 
 /// Read an optional string argument from a tool's params object.
@@ -123,19 +57,4 @@ pub(crate) fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 /// Read a required string argument.
 pub(crate) fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolError> {
     str_arg(args, key).ok_or_else(|| ToolError::new(format!("missing required string `{key}`")))
-}
-
-/// Read an optional boolean; a non-boolean is absent.
-fn bool_arg(args: &Value, key: &str) -> Option<bool> {
-    args.get(key).and_then(Value::as_bool)
-}
-
-/// Read an optional boolean that defaults to `false`; any other type,
-/// `null` included, is an error naming `key`.
-pub(crate) fn strict_bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
-    match args.get(key) {
-        None => Ok(false),
-        Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(ToolError::new(format!("`{key}` must be a boolean"))),
-    }
 }

@@ -5,7 +5,6 @@ use super::{AbortOnDrop, Duration, FramingError, LINK_IDLE_TIMEOUT};
 pub(super) async fn read_length_prefixed<R: tokio::io::AsyncRead + Unpin>(
     reader: &mut R,
     buf: &mut bytes::BytesMut,
-    framing_violation: &mut Option<FramingError>,
     source: &str,
 ) -> Result<Option<Vec<u8>>, String> {
     loop {
@@ -13,7 +12,6 @@ pub(super) async fn read_length_prefixed<R: tokio::io::AsyncRead + Unpin>(
             Ok(Some(framed)) => return Ok(Some(framed.to_vec())),
             Ok(None) => {}
             Err(violation) => {
-                *framing_violation = Some(violation);
                 return Err(framing_loss_reason(violation));
             }
         }
@@ -83,14 +81,6 @@ pub(super) async fn ssh_exit_reason(
 /// Compose the loss reason for a satellite that broke the framing rules.
 pub(super) fn framing_loss_reason(violation: FramingError) -> String {
     format!("satellite sent a malformed frame: {violation}")
-}
-
-/// The `ERROR { FRAME_TOO_LARGE }` goodbye, shared with the
-/// server's client loop.
-pub(super) fn encode_frame_too_large(violation: FramingError) -> Vec<u8> {
-    let mut encoded = bytes::BytesMut::new();
-    phux_protocol::wire::framing::frame_too_large_error(violation).encode(&mut encoded);
-    encoded.to_vec()
 }
 
 /// Drain `reader` to EOF (or error), keeping only the last `max` bytes.

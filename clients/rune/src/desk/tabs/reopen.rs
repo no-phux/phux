@@ -101,8 +101,6 @@ impl Desk {
     }
 
     /// Include companions even when only a pending switch references them.
-    /// A close can arrive after topology lost the parent; the remembered
-    /// projection still identifies its leaf unless the ID has been reused.
     pub(in crate::desk) fn closing_slots(&self, ids: &[ResourceId]) -> Vec<ResourceId> {
         let mut closed = ids.to_vec();
         let topology = self.connection.topology.as_ref();
@@ -114,43 +112,15 @@ impl Desk {
                 closed.push(agent.id.clone());
             }
         }
-        for parent in ids {
-            if let Some((view, native)) = self.connection.tabs.presentations.get(parent)
-                && !closed.contains(view)
-                && topology.is_none_or(|top| {
-                    top.agent_sessions
-                        .iter()
-                        .find(|a| &a.id == view)
-                        .is_none_or(|a| {
-                            a.parent.as_ref() == Some(parent)
-                                && a.native_id.as_ref() == Some(native)
-                        })
-                })
-            {
-                closed.push(view.clone());
-            }
-        }
         closed
     }
 
-    /// Take every closed slot's leaf out of the layout ahead of a refresh.
-    pub(in crate::desk) fn drop_closed_slots(&mut self, closed: &[ResourceId]) {
-        for id in closed {
-            self.drop_leaf(id);
-        }
-    }
-
-    /// Forget presentations and retained views of `closed` slots, releasing
-    /// their leases. False when no retained entry was removed.
+    /// Forget the retained views of `closed` slots, releasing their leases. False when no retained entry was removed.
     pub(in crate::desk) fn retire_closed_views(
         &mut self,
         client: &Client,
         closed: &[ResourceId],
     ) -> bool {
-        self.connection
-            .tabs
-            .presentations
-            .retain(|parent, (view, _)| !closed.contains(parent) && !closed.contains(&*view));
         let mut removed = false;
         for id in closed {
             if let Some(view) = self.connection.others.remove(id) {
@@ -236,7 +206,6 @@ impl Desk {
         let shown = self
             .shown_resource()
             .is_some_and(|id| closed_slots.contains(id));
-        let next = shown.then(|| self.after_closing(&closed_slots)).flatten();
         // The toast names the tab when it is the only one waiting.
         let name =
             closed
@@ -250,13 +219,10 @@ impl Desk {
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !closed_slots.contains(id));
         tabs.closed.extend(closed);
-        self.forget_zoom(&closed_slots);
+
         self.retire_closed_views(&client, &closed_slots);
         if shown {
             self.close_shown(&client, &closed_slots);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
         }
         self.refresh_layout(&client);
         let text = match found_len {
@@ -270,11 +236,6 @@ impl Desk {
     /// On a phone, offer a touch Undo until the newest close expires.
     /// Desktop closes stay silent; the menu and Cmd+Shift+T reopen them.
     pub(super) fn offer_undo(&mut self, _text: &str) {
-        // Desktop closes are quiet. Undo remains in the menu, palette and
-        // keyboard; a phone still needs its touch-only Undo affordance.
-        if self.phone.is_none() {
-            return;
-        }
         self.retract_reopen();
         let newest = self.connection.tabs.closed.last();
         let secs = newest.map_or(GRACE, |c| c.until - self.clock);
@@ -339,7 +300,6 @@ impl Desk {
                 .and_then(|t| t.pane(&focus))
                 .map(|pane| pane.session_name.clone());
             if let Some(session) = session {
-                self.forget_zoom(&alive);
                 self.show(&focus, &session);
             }
             self.refresh_layout(&client);

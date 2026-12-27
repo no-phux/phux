@@ -49,9 +49,7 @@ impl Desk {
     /// The words whose turn it is have waited long enough.
     #[cfg(all(test, feature = "line2"))]
     pub(crate) fn words_run_out(&mut self) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let agent = phone.agents.front_mut().map(|agent| &mut agent.wait);
         let words = phone.dictations.front_mut().map(|words| &mut words.wait);
         if let Some(wait) = words.or(agent) {

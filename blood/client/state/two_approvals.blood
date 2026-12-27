@@ -5,7 +5,7 @@ namespace bphux.state
 /// Whoever follows every session is told of approvals too. One that is not the owner's is refused,
 /// and does not ask again.
 pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
-    if !c.elsewhere.on || c.two is .None || c.role == bphux.VIEWER { return }
+    if !c.elsewhere.on || c.role == bphux.VIEWER { return }
     bphux.two.ask_host(mut c.out, c.ask(.Approvals { seen }), "host.approvals", if seen is .Some(n) { "{\"seen\":${n}}" } else { "{}" })
 }
 

@@ -1,5 +1,5 @@
 //! A `[rune.keys]` resize mode moves the focused pane's divider with plain
-//! arrows, privately like a drag, until Escape leaves the mode.
+//! arrows, privately, until Escape leaves the mode.
 
 use super::*;
 use rune::{Key, KeyEvent, Mods};
@@ -16,7 +16,7 @@ fn press(rt: &mut rune::Runtime<Desk>, key: Key, ctrl: bool) {
 
 #[test]
 fn a_resize_mode_moves_the_divider_until_escape() {
-    let (client, mut rt) = fixture(false);
+    let (client, mut rt) = fixture();
     let mut file = phux_config_core::RuneCfg::default();
     file.keys
         .chords
@@ -51,8 +51,6 @@ fn a_resize_mode_moves_the_divider_until_escape() {
         "{start} to {}",
         ratio(&rt)
     );
-    rt.frame(0.1);
-    assert!(rt.find("which-key").is_some(), "the mode says it is on");
     press(&mut rt, Key::Escape, false);
     assert_eq!(rt.state.features.typing.mode, None, "Escape leaves");
     press(&mut rt, ahead, false);

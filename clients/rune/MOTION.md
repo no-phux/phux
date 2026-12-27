@@ -5,12 +5,11 @@ film shows them to a person.
 
 ```sh
 just rune-motion              # every cell; prints each finding (seconds)
-just rune-motion sidebar      # the cells whose name contains "sidebar"
-just rune-film /abs/dir tabs  # contact sheets: /abs/dir/<cell>.png and .txt
-just rune-motion phone/       # the phone's cells, driven by a thumb
+just rune-motion switcher     # the cells whose name contains "switcher"
+just rune-film /abs/dir switcher  # contact sheets: /abs/dir/<cell>.png and .txt
 ```
 
-The phone's cells (`src/motion_gate/phone.rs`) hold an iPhone-sized window
+The cells hold an iPhone-sized window
 and drive it through the native host's touch path (`mobile::touch`), a move
 every frame at 120 Hz: every page by control and by swipe, a let-go short
 springing home, and the terminal paging tabs, sessions and splits. The
@@ -24,11 +23,6 @@ tree and draws only the focused pane. `phone/scrollback-top-stretch` stretches
 the grid past history's top and lets it go; a coast's bounce there has no
 cell, since a phone scrolls history a whole row at a time, which the gate
 reads as jumps, and `a_coast_into_history_top_bounces_there` pins it instead.
-
-The window's cells (`src/motion_gate/window.rs`) resize the window itself, its
-corner dragged a step a frame (`Runtime::set_viewport`): panes stay flush with
-its edge every frame, while the sizes programs hear are coalesced
-(`desk::frame::coalesce`, budgeted in `grid::budget`'s `window_resize` phase).
 
 `MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame times
 (p50, p95, max and frames over a 120 Hz budget): smooth on the virtual clock
@@ -50,29 +44,6 @@ gets `phone/sessions-tap`'s allow rows, scoped to it and capped at exactly the
 findings it shows, so a new kind of finding there, or one more of the same,
 fails. A plain `cargo test` runs the gate without the budget.
 
-## The frame budget
-
-```sh
-just rune-motion-budget            # every desktop cell, one at a time
-just rune-motion-budget sidebar/   # the cells whose name contains "sidebar/"
-```
-
-`MOTION_GATE_TIMES=strict` turns those times into a gate
-(`src/motion_gate/times.rs`): cells run one at a time, and a desktop cell
-fails when its p95 frame runs past 8.33 ms (120 Hz) or more than one frame in
-fifty runs past twice that. The recipe builds the gate under its own
-`motion-budget` profile (`Cargo.toml`: optimized, no debug assertions), as a
-release build runs: the ordinary test build leaves this crate at opt-level 0,
-where the trackpad fling's p95 is past 30 ms and a divider drag's past 20.
-Optimized, every desktop cell's p95 came in within the budget (slowest: the
-trackpad fling at 5.6 ms and a divider drag at 5.0), so `OVERRIDES` is empty.
-A cell slower by design gets a row there with its measured p95 and reason, as
-an allow row does. The phone's cells are printed here and held by
-`just rune-motion`'s own budget above. Frame times are thread CPU time, which
-a busy machine still slows (shared caches, clock speed), so the recipe refuses
-to judge (exit 3) when load is past the core count; CI runs the strict timing
-pass as an advisory macOS job.
-
 ## Animation styles
 
 Settings' **Animation** row (`[rune] motion`) picks Natural (the house
@@ -83,7 +54,7 @@ in its frame (`ui::view`), what rides Rune's own default springs included.
 
 What a key summons or switches to shows whole: the palette and every other
 menu (`motion::family::menu`) and another tab (`Desk::land_tab_change`) land
-in the frame their key does. A split, a close and zoom keep a short move on
+in the frame their key does. A split and a close keep a short move on
 the press springs (`motion::stage`), about a tenth of a second.
 
 Each family of floating surface enters and leaves one way
@@ -100,9 +71,7 @@ steps past the house's jerk and fade-snap pace are allowed in
 
 ## The cells
 
-Scenario modules live under `src/motion_gate/` (desktop chrome, overlays,
-panes, phone, sheets, sidebar, tabs, gestures, history, launch, switching and
-window). A command with no chord is run as a person runs it, from the palette
+Scenario modules live under `src/motion_gate/`. A command with no chord is run as a person runs it, from the palette
 (`Stage::pick`).
 
 ## The loop

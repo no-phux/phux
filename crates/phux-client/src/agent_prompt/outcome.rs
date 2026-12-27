@@ -1,32 +1,9 @@
 //! What a prompt asked to wait for, how it ended, and why it failed.
 
-use std::time::Duration;
-
 use super::{Delivery, Refusal};
 use crate::agent_meta::{AgentMetaState, AgentRecord};
 use crate::agent_wait::{AgentWaitResult, DepartureReason};
 use crate::attach::AttachError;
-
-/// What `--wait` was asked for.
-#[derive(Debug, Clone)]
-pub struct PromptWait {
-    /// The states a post-submit transition must land in.
-    pub targets: Vec<AgentMetaState>,
-    /// Give up after this long. `None` waits forever.
-    pub timeout: Option<Duration>,
-    /// `GET_METADATA` poll-floor cadence, recovering an edge a dropped
-    /// notification never delivered.
-    pub poll_interval: Duration,
-}
-
-/// `--when-quiet`: hold the prompt until nobody is typing into the pane.
-#[derive(Debug, Clone, Copy)]
-pub struct PromptQuiet {
-    /// How long no attached client may have typed (`APPLY_INPUT.quiet_ms`).
-    pub quiet: Duration,
-    /// Give up after this long, with nothing written.
-    pub timeout: Duration,
-}
 
 /// Everything one acknowledged submit produced.
 #[derive(Debug, Clone)]

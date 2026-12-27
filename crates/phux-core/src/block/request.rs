@@ -11,15 +11,14 @@ use super::layout::Share;
 use super::names::TagName;
 use super::open::Open;
 use super::party::{Reach, Role};
+use super::record::Notices;
 use super::run::{CloseTarget, Outcome};
 use crate::activation::{ProcIdentity, SessionLifetime};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, Revision, RunId, SessionKey, TabKey};
 use crate::session::Attrs;
 
-mod arranged;
 mod new;
 
-pub use arranged::{ArrangedTab, RemoteEntry};
 pub use new::{Filled, NewBlock, NewStack, NewTab, PlaceAt, StartNow};
 
 /// How a block gets a name that no other block has ([`Op::BlockRename`]):
@@ -125,31 +124,6 @@ pub enum Op {
         /// The revision the caller saw.
         expected: Revision,
     },
-    /// Have an imported session wait to be accepted again. Only for a client
-    /// older than 2.0 ([`super::Given::line1`]), whose undo of an accept says
-    /// no more than this. Every other undo is [`Self::Undo`].
-    SessionAwait {
-        /// The session.
-        session: SessionKey,
-    },
-    /// Replace every tab of a session. Only for a client older than 2.0
-    /// ([`super::Given::line1`]), which sends no smaller request and chooses
-    /// the tab keys itself.
-    ///
-    /// A block left out stays in the session, in no tab. A tab that keeps its
-    /// key keeps its lock, and one left out must not be locked. The unmatched
-    /// blocks of the session are exactly the entries listed: missing ones are
-    /// made, and others go. Nothing is sent to their hosts.
-    SessionArrange {
-        /// The session.
-        session: SessionKey,
-        /// Its tabs in order, with their revisions, as the caller saw them.
-        seen: Vec<(TabKey, Revision)>,
-        /// Its new tabs, in order.
-        tabs: Vec<ArrangedTab>,
-        /// Every entry in them that is from another host.
-        remote: Vec<RemoteEntry>,
-    },
     /// Open several blocks and their layout, all or nothing.
     TabOpen {
         /// The session.
@@ -253,6 +227,14 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         remove: BTreeSet<TagName>,
     },
+    /// Change what a person hears of a block. Whoever may arrange nothing
+    /// but this block may not.
+    BlockNotices {
+        /// The block.
+        block: BlockKey,
+        /// What is heard now.
+        notices: Notices,
+    },
     /// Change who may see that a block exists.
     SetReach {
         /// The block.
@@ -347,7 +329,8 @@ pub enum Op {
         block: BlockKey,
         /// The revision the caller saw.
         expected: Revision,
-        /// SHA-256 of new options; absent keeps the stored ones.
+        /// SHA-256 of new options; absent keeps the stored ones. They take the
+        /// right to open such a block there, whatever was given on this one.
         #[serde(default, with = "super::digest")]
         options_digest: Option<[u8; 32]>,
     },

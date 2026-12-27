@@ -33,9 +33,8 @@ pub struct Glass {
     priv clicked: Option<(u64, u64)> = .None,
     /// The row at the top when a search began, counted like `left`.
     priv searched: Option<u64> = .None,
-    /// What the person looks at, and what of it is still to be found in a terminal that was sent anew.
+    /// What the person looks at, to be found again in a terminal that is sent anew.
     pub held: Option<Hold> = .None,
-    pub lost: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
@@ -277,12 +276,12 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let private = pane.password || pane.is_content
     let changed = p.all[i].view.focused != focused || p.all[i].private != private
     p.all[i].private = private
+    p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)
     p.all[i].reach_up(mut pane)
     p.all[i].count_below(pane.replica.screen)
-    p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
     let metrics = p.cell_on(scale)
     let fitted = p.all[i].fits(metrics, pane.replica.screen)
@@ -342,7 +341,6 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
-    p.all[i].lost = .None
     let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),

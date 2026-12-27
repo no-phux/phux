@@ -46,19 +46,6 @@ impl Desk {
         });
     }
 
-    /// Start the updater once it knows which CLI and server it manages.
-    pub(in crate::desk) fn start_updater(&mut self) {
-        if self.native.is_some() || !self.is_main() {
-            return;
-        }
-        if std::mem::replace(&mut self.link.updater_started, true) {
-            return;
-        }
-        if let Some(waker) = self.waker.clone() {
-            self.updater.start(waker);
-        }
-    }
-
     pub(in crate::desk) fn pump_link(&mut self) -> bool {
         let mut changed = false;
         while let Ok((attempt, found)) = self.link.found.receiver.try_recv() {
@@ -85,15 +72,9 @@ impl Desk {
         let moved = found.socket.is_ok() && found.socket != self.launch.socket;
         self.machines.phux = found.phux.clone();
         // A failed search says nothing about where the server is.
-        if let Ok(socket) = &found.socket {
-            self.updater.target = found.phux.clone().zip(Some(socket.clone()));
-            crate::standing::follow(found.phux.as_ref(), socket);
+        if found.socket.is_ok() {
             self.launch.socket = found.socket.clone();
         }
-        self.updater
-            .target
-            .take_if(|_| self.updater.install.is_err() || found.aimed);
-        self.start_updater();
         self.launch.phux = found.phux;
         if self.machines.current.is_some() {
             return;

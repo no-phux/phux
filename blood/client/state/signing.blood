@@ -35,20 +35,12 @@ priv const ARMING_NS: u64 = 500000000
 /// A little before the server stops waiting.
 priv const SIGN_NS: u64 = 59000000000
 
-/// Why the server's panes cannot use this machine's agent, or empty.
-pub fn Core.no_agent(c: Core) -> str {
-    // It says so itself when it does not.
-    if c.two is .Some(_) { return if c.role == bphux.VIEWER { "you only watch here" } else { "" } }
-    if c.can.agent { "" } else { "${c.client.away} does not forward ssh-agents: set `[forward] agent = true` there" }
-}
+/// Why the server's panes cannot use this machine's agent, or empty. A server that does not take it says so itself.
+pub fn Core.no_agent(c: Core) -> str { if c.role == bphux.VIEWER { "you only watch here" } else { "" } }
 
-pub fn Core.offer_agent(mut c: Core) {
-    if c.two is .Some(_) { bphux.two.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}"); return }
-    let n = c.ask(.Plain { what: "${c.client.away} refused your ssh-agent" })
-    bphux.offer_agent(mut c.out, n)
-}
+pub fn Core.offer_agent(mut c: Core) { bphux.two.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}") }
 
-/// The next request, or that there was none for a while: a 2.0 server is asked for one at a time.
+/// The next request, or that there was none for a while: the server is asked for one at a time.
 pub fn Core.lent_two(mut c: Core, asked: [u8]) fails { std.Malformed } {
     c.offer_agent()
     if asked.is_empty() { return }
@@ -96,15 +88,10 @@ pub fn Core.agent_replied(mut c: Core, id: u64, message: [u8]) {
 }
 
 priv fn Core.answer_agent(mut c: Core, id: u64, message: [u8]) {
-    if c.two is .Some(_) {
-        let all = std.bytes.Bytes.new()
-        all.push_u64_be(id)
-        all.push_bytes(message)
-        c.call_host_two("host.ssh_reply", bphux.two.SSH_AGENT, all)
-        return
-    }
-    let n = c.ask(.Plain { what: "Could not answer for the ssh-agent" })
-    bphux.agent_reply(mut c.out, n, id, message)
+    let all = std.bytes.Bytes.new()
+    all.push_u64_be(id)
+    all.push_bytes(message)
+    c.call_host_two("host.ssh_reply", bphux.two.SSH_AGENT, all)
 }
 
 /// phux beside the loop is gone: what was asked of it has failed, so that no pane waits for it.

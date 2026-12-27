@@ -1,54 +1,17 @@
 name: Rune build
 
-# The Rune client (clients/rune): desktop archives on macOS/Linux, plus real
-# native iOS simulator/device builds and simulator input qualification.
-# Its own Cargo workspace is tested and packaged. ci.yml calls this for the
-# Linux hosts; rune-macos.yml calls it for macOS and the iOS simulator.
-# rune-client.yml calls it for a tag (desktop hosts only), when the
-# macOS app is also signed and the archives go on to publication. It is
-# separate because a called workflow can't ask for more than its caller
-# grants, and publishing needs `contents: write`.
+# The phone client (clients/rune): its tests and lint on Linux, and the native
+# iOS app built for the simulator and a device, then used on a simulator.
+# ci.yml calls this for Linux and rune-macos.yml for the iOS app.
 on:
   workflow_call:
     inputs:
-      # Off for ci.yml's Linux lane and qualified desktop tags.
-      ios:
-        type: boolean
-        default: true
-      # all (the default a tag uses), linux, macos, or motion: only the lint
-      # and frame timing job, for the nightly run.
+      # linux or macos.
       hosts:
         type: string
-        default: all
-      # Package and launch every selected host, including linux-aarch64.
-      # Fast-path PRs pass false: check/deny on linux-x86_64.
-      # A tag, the cache warm, and a dispatch pass nothing, so they qualify.
-      qualify:
-        type: boolean
-        default: true
-      # Build the Linux packages as they ship. ci.yml passes false for a
-      # commit that changes nothing about them. A tag passes nothing.
-      release:
-        type: boolean
-        default: true
-      # Run Linux tests, lint and packaging independently.
-      split:
-        type: boolean
-        default: false
-    secrets:
-      APPLE_DEVELOPER_ID_P12:
-        required: false
-      APPLE_DEVELOPER_ID_PASSWORD:
-        required: false
-      APPLE_NOTARY_KEY_P8:
-        required: false
-      APPLE_NOTARY_KEY_ID:
-        required: false
-      APPLE_NOTARY_ISSUER_ID:
-        required: false
+        required: true
 
 permissions:
-  # Finds the Blood compiler an earlier run built.
   actions: read
   contents: read
 
@@ -60,63 +23,9 @@ env:
   CARGO_PROFILE_DEV_OPT_LEVEL: "0"
 
 jobs:
-  # Static names: a skipped matrix job never expands, so `matrix.name` would
-  # be published as the literal check `matrix.name`.
-  linux-x86_64:
-    name: linux-x86_64
-    if: inputs.hosts == 'all' || inputs.hosts == 'linux'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: linux-x86_64
-          qualify: ${{ inputs.qualify }}
-          release: ${{ inputs.release }}
-          phase: ${{ !inputs.split && 'all' || inputs.qualify && 'package' || 'test' }}
-          shard: ${{ inputs.split && !inputs.qualify && '1/2' || '' }}
-
-  linux-x86_64-lint:
-    name: linux-x86_64-lint
-    if: inputs.split && !inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: linux-x86_64
-          qualify: false
-          phase: lint
-
-  # The other half of the tests of `linux-x86_64`, for a pull request.
-  linux-x86_64-more:
-    name: linux-x86_64-more
-    if: inputs.split && !inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: linux-x86_64
-          qualify: false
-          phase: test
-          shard: 2/2
-
-  # The two static host jobs package and launch. Neither waits for Clippy
-  # or the tests. Those run on x86_64 only: in 76 runs on main the aarch64
-  # ones never failed alone. The aarch64 package is still built and launched.
   linux-checks:
     name: ${{ matrix.phase }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }} (linux-x86_64)
-    if: inputs.split && inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
+    if: inputs.hosts == 'linux'
     strategy:
       fail-fast: false
       matrix:
@@ -134,85 +43,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/rune-host
         with:
-          name: linux-x86_64
-          qualify: false
           phase: ${{ matrix.phase }}
           shard: ${{ matrix.shard }}
-
-  linux-aarch64:
-    name: linux-aarch64
-    if: inputs.qualify && (inputs.hosts == 'all' || inputs.hosts == 'linux')
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: linux-aarch64
-          qualify: ${{ inputs.qualify }}
-          release: ${{ inputs.release }}
-          phase: ${{ inputs.split && 'package' || 'all' }}
-
-  # The Mac jobs form two chains, so a run holds two of the five Mac runners
-  # and leaves room for a publish.
-  macos:
-    name: macos-arm64
-    if: inputs.hosts == 'all' || inputs.hosts == 'macos'
-    runs-on: macos-26
-    # Cold desktop builds on the shared Apple pool can exceed an hour
-    # during compilation alone. Keep motion on its own 60-minute clock.
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/rune-host
-        with:
-          name: macos-arm64
-          qualify: ${{ inputs.qualify }}
-          phase: test
-          apple_developer_id_p12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
-          apple_developer_id_password: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
-          apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
-          apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-
-  # The lints that a build of the tests does not make (other features, docs),
-  # and the frame timing, which takes 17 minutes of the Mac: nightly or by hand.
-  # There both are a gate, and train-alert.yml says when it fails.
-  macos-motion:
-    name: macos-motion-budget
-    needs: macos
-    if: ${{ !cancelled() && github.workflow == 'rune-macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check macOS sources and docs
-        uses: ./.github/actions/rune-host
-        with:
-          name: macos-arm64
-          phase: lint
-          qualify: false
-      - name: Motion gate frame budget
-        shell: bash
-        working-directory: clients/rune
-        run: |
-          out="$RUNNER_TEMP/motion-gate"
-          # A slow machine passes the second time; slower code does not.
-          for _ in first second; do
-            status=0
-            MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
-              cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
-            grep -v '  phone/' "$out.times" | sort -k 12 || true
-            [ "$status" -ne 0 ] || exit 0
-          done
-          echo "::error::$(grep -c 'OVER BUDGET' "$out.times" || true) cells over the frame budget, twice; clients/rune/MOTION.md"
-          exit "$status"
 
   # Simulator and unsigned device bundles, driver tests, bridge checks and the
   # same-source CLI share one toolchain. Four qualification journeys then reuse
@@ -220,7 +52,7 @@ jobs:
   # the repository's caches have to fit in GitHub's 10 GB.
   ios-native:
     name: ios-native-simulator
-    if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
+    if: inputs.hosts == 'macos'
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -237,8 +69,7 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      # Publish the small fixture before the slow iOS builds. Desktop reaches
-      # its launch later and reuses this exact-SHA binary instead of building it.
+      # The simulator journeys talk to this server, built from the same commit.
       - name: Build and stage the same-source dev server
         run: |
           cargo build --locked -p phux
@@ -280,6 +111,13 @@ jobs:
             --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
             --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
             --jobs 8
+      # Some are compiled on a Mac alone, and an iPad's keyboard goes by the same rules.
+      - name: Test the keys of a Mac and an iPad
+        run: |
+          cd clients/rune
+          tests="$(cargo test --locked --lib keys:: -- --list)"
+          grep -Fx 'keys::tests::option_types_layout_text_on_macos: test' <<<"$tests"
+          cargo test --locked --lib keys::
       - name: Stage the qualification bundle
         run: |
           # `cargo xtask ios build` produced this checkout's driver above.
@@ -292,7 +130,6 @@ jobs:
           cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # Internal simulator shards and macOS launch fixture; never `rune-*`.
           name: ios-sim-qualify-bundle
           path: ${{ runner.temp }}/ios-qualify-bundle
           # The app is zipped already, but the two debug tools shrink by
@@ -303,8 +140,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          # rune-client.yml publishes rune-* artifacts; evidence/debug apps
-          # must never enter the signed desktop release/feed asset set.
           name: qualification-ios-native
           path: |
             ${{ runner.temp }}/ios-simulator/*.json
@@ -347,7 +182,7 @@ jobs:
   ios-qualify:
     name: ios-qualify
     needs: ios-native
-    if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
+    if: inputs.hosts == 'macos'
     runs-on: macos-26
     timeout-minutes: 45
     steps:

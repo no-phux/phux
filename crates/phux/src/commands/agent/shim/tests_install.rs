@@ -27,7 +27,6 @@ fn run_on_pty(wrapper: &Path, envs: &[(&str, &str)]) -> (u32, String) {
     for key in [
         "PHUX_TERMINAL_ID",
         "PHUX_AGENT_PHUX_BIN",
-        "PHUX_CHAT_RECORD",
         "PHUX_AGENT_ADDRESS",
     ] {
         command.env_remove(key);
@@ -175,18 +174,9 @@ fn install_over_a_stale_shim_upgrades_it_and_uninstall_removes_exactly_its_own_f
     assert!(uninstall_claude_from(&shim_dir).unwrap().is_none());
 }
 
-/// A chat process already has its routing context. Adoption shims must not
-/// wrap it in `phux new`, even on a real terminal outside a phux pane.
+/// Outside a pane an agent starts in one, whatever it is called there.
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one linear PTY-driven install scenario"
-)]
-#[allow(
-    clippy::literal_string_with_formatting_args,
-    reason = "shell parameter expansion in fixture scripts"
-)]
-fn chat_launches_preserve_context_and_claude_settings_outside_a_pane() {
+fn an_agent_outside_a_pane_goes_through_phux() {
     use super::agents::install_agent_into;
     use crate::skill::setup::SkillAgent;
 
@@ -196,26 +186,8 @@ fn chat_launches_preserve_context_and_claude_settings_outside_a_pane() {
     let real = dir.path().join("real-agent");
     let phux = dir.path().join("fake-phux");
     let phux_log = dir.path().join("fake-phux.log");
-    let injection = dir.path().join("must-not-exist");
     std::fs::create_dir_all(&shim_dir).unwrap();
-    std::fs::write(
-        &real,
-        r#"#!/bin/sh
-set -u
-[ -t 0 ] && [ -t 1 ] || exit 71
-[ -z "${PHUX_TERMINAL_ID:-}" ] || exit 72
-printf 'record:%s\naddress:%s\n' "$PHUX_CHAT_RECORD" "$PHUX_AGENT_ADDRESS"
-if [ "$FAKE_AGENT" = claude ]; then
-  [ "$#" -eq 2 ] && [ "$1" = --settings ] || exit 73
-  [ -s "$2" ] || exit 74
-  printf 'settings:%s\n' "$2"
-else
-  [ "$#" -eq 0 ] || exit 75
-fi
-exit 17
-"#,
-    )
-    .unwrap();
+    std::fs::write(&real, "#!/bin/sh\nexit 17\n").unwrap();
     std::fs::write(&phux, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_LOG\"\n").unwrap();
     for path in [&real, &phux] {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -238,55 +210,13 @@ exit 17
             .unwrap();
             install_agent_into(agent, &shim_dir, &rc, "bash", &phux).unwrap();
         }
-        // The shim neither parses nor executes the record. Even malformed
-        // context reaches the CLI unchanged, where validation fails closed.
-        for record in [
-            "/a chat's record.json",
-            "malformed; $(touch \"$SHIM_INJECTION\")\n'\"",
-        ] {
-            std::fs::write(&phux_log, b"").unwrap();
-            let (status, output) = run_on_pty(
-                &wrapper,
-                &[
-                    ("PHUX_CHAT_RECORD", record),
-                    ("PHUX_AGENT_ADDRESS", "reviewer@chat-test"),
-                    ("FAKE_AGENT", agent.name()),
-                    ("FAKE_LOG", phux_log.to_str().unwrap()),
-                    ("SHIM_INJECTION", injection.to_str().unwrap()),
-                ],
-            );
-            let output = output.replace("\r\n", "\n");
-            assert_eq!(status, 17, "{agent:?}: {output}");
-            assert!(output.contains(&format!("record:{record}\n")), "{output}");
-            assert!(output.contains("address:reviewer@chat-test\n"), "{output}");
-            if agent == SkillAgent::Claude {
-                let settings = shim_dir.join("claude-hooks.json");
-                assert!(
-                    output.contains(&format!("settings:{}\n", settings.display())),
-                    "{output}"
-                );
-            }
-            assert_eq!(std::fs::read_to_string(&phux_log).unwrap(), "", "{output}");
-            assert!(!injection.exists(), "record text must never execute");
-        }
-
-        // An empty record is not an explicit chat launch: ordinary adoption
-        // still goes through phux rather than silently disabling wrapping.
-        let (status, output) = run_on_pty(
-            &wrapper,
-            &[
-                ("PHUX_CHAT_RECORD", ""),
-                ("FAKE_LOG", phux_log.to_str().unwrap()),
-            ],
-        );
+        std::fs::write(&phux_log, b"").unwrap();
+        let log = phux_log.to_str().unwrap();
+        let env = [("PHUX_AGENT_ADDRESS", "reviewer@login"), ("FAKE_LOG", log)];
+        let (status, output) = run_on_pty(&wrapper, &env);
         assert_eq!(status, 0, "{agent:?}: {output}");
-        assert!(
-            std::fs::read_to_string(&phux_log)
-                .unwrap()
-                .starts_with("new "),
-            "{agent:?}: expected ordinary phux wrapping: {output}"
-        );
-        assert!(!output.contains("record:"), "{output}");
+        let calls = std::fs::read_to_string(&phux_log).unwrap();
+        assert!(calls.starts_with("new "), "{agent:?}: {calls} {output}");
     }
 }
 

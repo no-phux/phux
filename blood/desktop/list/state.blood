@@ -57,6 +57,9 @@ pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
 priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f.look.size) }
 
 pub struct State {
+    /// Capture the heading at pointer down. Rows can move while the menu is open.
+    pub menu: Option<Row> = .None,
+    pub closing: bool = false,
     pub preview: Option<(Row, f32)> = .None,
     pub hovering: Option<(u64, f32)> = .None,
     pub serial: u64 = 0,
@@ -86,6 +89,9 @@ pub struct State {
 pub struct Awaited { pub act: bphux.input.Named, pub from: Option<desk.base.PaneRef>, pub left: u64 }
 
 pub enum Msg {
+    SessionMenu { row: Row, x: f32, y: f32 },
+    PickSession { close: bool },
+    UseSession { close: bool },
     Hover { id: u64, y: f32 },
     Leave { id: u64 },
     PopOut { on: desk.base.PaneRef },
@@ -95,7 +101,6 @@ pub enum Msg {
     Go { to: desk.base.Place, put: desk.base.Put },
     Run { name: str },
     Close { on: desk.base.PaneRef },
-    Lost { key: str },
     Scroll { by: i64 },
     /// Double-click: the same naming as `rename-pane`, in this row.
     Rename { row: u64 },
@@ -119,8 +124,8 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
         desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane },
         desk.base.Command { name: "fold-others", title: "Fold or Unfold All Other Sessions", group: .Session, also: "collapse expand hide list" },
-        desk.base.Command { name: "list-wider", title: "Wider List", group: .Window },
-        desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window },
+        desk.base.Command { name: "list-wider", title: "Wider List", group: .Window, holds: true },
+        desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window, holds: true },
     ]
 }
 
@@ -173,6 +178,13 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     s.preview = .None
     let all = shown_rows(s, f)
     match move msg {
+        .SessionMenu { row, x, y } => {
+            s.menu = .Some(row)
+            s.closing = false
+            out.asks.push(.Open { over: desk.base.Over { area: "list", what: "menu", at: .Some((x, y)) } })
+        },
+        .PickSession { close } => s.closing = close,
+        .UseSession { close } => use_session(mut s, f, close, mut out),
         .Hover { .. } | .Leave { .. } => {},
         .PopOut { on } => out.run_on("move-tab-to-window", .Some(on)),
         .ToggleFilter => if s.filtering { stop_filter(mut s) } else { s.filtering = true },
@@ -194,11 +206,6 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Run { name } => out.run(name),
         .Close { on } => out.run_on("close-pane", .Some(on)),
-        .Lost { key } => {
-            let act = desk.base.named("not-back")
-            act.args.push(toml.Entry { key: "key", value: .Str(key) })
-            out.asks.push(.Run { act, on: .None })
-        },
         .Scroll { by } => scroll(mut s, f, all, by),
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
@@ -209,6 +216,16 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Fold { computer, key, on } => out.asks.push(.Fold { computer, key, on }),
     }
+}
+
+priv fn use_session(mut s: State, f: desk.base.Facts, close: bool, mut out: desk.base.Out) {
+    let row = std.mem.take(mut s.menu) ?? { return }
+    out.asks.push(.Close)
+    let .Some(to) = row.to else { return }
+    let c = f.computers.find_index({ c => c.up && c.name == row.computer }) ?? { return }
+    if !f.computers[c].sessions.any({ x => x.line == row.line && x.id == row.session_id && x.name == row.session && x.key == row.key }) { return }
+    if !close { update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out); return }
+    out.ask_close(row.computer, row.session)
 }
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {

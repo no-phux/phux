@@ -7,7 +7,7 @@ use phux_protocol::wire::frame::{AgentEvent, Command, FrameKind};
 use rune::{Key, Runtime};
 
 use super::{ANSWERS, APPROVAL_ID, Desk, QUESTION, Scene, WORDS, fixture, prepare};
-use crate::test_support::drive::{press, press_visible, reveal, settle_layout};
+use crate::test_support::drive::{press, reveal, settle_layout};
 
 /// The answers and decisions the client queued since the last look.
 fn sent(client: &Client) -> usize {
@@ -34,8 +34,8 @@ fn at(rt: &mut Runtime<Desk>, clock: f64) {
 }
 
 /// `scene` showing a question the runtime knows, holding answers 1.5 s.
-fn held_fixture(phone: bool, scene: Scene) -> (std::sync::Arc<Client>, Runtime<Desk>, String) {
-    let (client, mut rt) = fixture((393, 852), phone, 1.0);
+fn held_fixture(scene: Scene) -> (std::sync::Arc<Client>, Runtime<Desk>, String) {
+    let (client, mut rt) = fixture((393, 852), 1.0);
     rt.state.file.answer_hold_ms = Some(1500);
     prepare(&mut rt, scene, false);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
@@ -58,25 +58,16 @@ fn held_fixture(phone: bool, scene: Scene) -> (std::sync::Arc<Client>, Runtime<D
     (client, rt, chip)
 }
 
-/// A phone's whole touch target, or a desktop's control, pressed.
+/// A whole touch target, pressed.
 fn press_key(rt: &mut Runtime<Desk>, key: &str) {
-    if rt.state.phone.is_some() {
-        reveal(rt, key);
-        return press(rt, key, rune::TouchPhase::Ended);
-    }
-    rt.update(|_, tx| tx.scroll_into_view(key));
-    settle_layout(rt);
-    press_visible(rt, key, rune::TouchPhase::Ended);
+    reveal(rt, key);
+    press(rt, key, rune::TouchPhase::Ended);
 }
 
 #[test]
 fn a_held_answer_counts_down_then_sends_once() {
-    for (phone, scene) in [
-        (false, Scene::Question),
-        (true, Scene::Question),
-        (true, Scene::Inline),
-    ] {
-        let (client, mut rt, chip) = held_fixture(phone, scene);
+    for scene in [Scene::Question, Scene::Inline] {
+        let (client, mut rt, chip) = held_fixture(scene);
         press_key(&mut rt, &chip);
         assert_eq!(sent(&client), 0, "nothing leaves while held");
         let line = crate::ui::element(&rt, "answer-held");
@@ -106,17 +97,15 @@ fn a_held_answer_counts_down_then_sends_once() {
 
 #[test]
 fn undo_and_esc_leave_the_server_untouched() {
-    for phone in [false, true] {
-        let (client, mut rt, chip) = held_fixture(phone, Scene::Question);
-        press_key(&mut rt, &chip);
-        press_key(&mut rt, "answer-undo");
-        assert!(rt.state.inbox.held.is_none());
-        at(&mut rt, 5.0);
-        assert_eq!(sent(&client), 0, "an undone answer never leaves");
-        assert!(rt.state.inbox.answers.is_empty());
-        assert!(rt.state.inbox.open, "Undo keeps the Inbox open");
-    }
-    let (client, mut rt, chip) = held_fixture(false, Scene::Question);
+    let (client, mut rt, chip) = held_fixture(Scene::Question);
+    press_key(&mut rt, &chip);
+    press_key(&mut rt, "answer-undo");
+    assert!(rt.state.inbox.held.is_none());
+    at(&mut rt, 5.0);
+    assert_eq!(sent(&client), 0, "an undone answer never leaves");
+    assert!(rt.state.inbox.answers.is_empty());
+    assert!(rt.state.inbox.open, "Undo keeps the Inbox open");
+    let (client, mut rt, chip) = held_fixture(Scene::Question);
     press_key(&mut rt, &chip);
     rt.key(crate::keys::plain(Key::Escape));
     settle_layout(&mut rt);
@@ -128,7 +117,7 @@ fn undo_and_esc_leave_the_server_untouched() {
 
 #[test]
 fn a_second_answer_replaces_a_held_one_and_decisions_hold_too() {
-    let (client, mut rt, chip) = held_fixture(true, Scene::Approval);
+    let (client, mut rt, chip) = held_fixture(Scene::Approval);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     press_key(&mut rt, &chip);
     // A mis-tap corrected: the same question's newer answer replaces it.
@@ -147,7 +136,7 @@ fn a_second_answer_replaces_a_held_one_and_decisions_hold_too() {
 
 #[test]
 fn zero_turns_the_hold_off() {
-    let (client, mut rt, chip) = held_fixture(false, Scene::Question);
+    let (client, mut rt, chip) = held_fixture(Scene::Question);
     rt.state.file.answer_hold_ms = Some(0);
     press_key(&mut rt, &chip);
     assert_eq!(sent(&client), 1);

@@ -2,7 +2,6 @@
 
 use phux_core::Stamp;
 use phux_core::block::Op;
-use phux_server::org_store::SqliteOrgStore;
 use phux_server::org_store::v2::{Beside, Error, READS, Seed, Store};
 
 use crate::host::Host;
@@ -80,7 +79,10 @@ fn a_newer_format_that_old_readers_may_read_is_not_refused() {
 fn a_1x_store_is_never_opened_or_changed() {
     let dir = tempfile::tempdir().unwrap();
     let old = dir.path().join("org-v1.sqlite3");
-    let store = SqliteOrgStore::open(&old).unwrap();
+    let store = raw(&old);
+    store.pragma_update(None, "journal_mode", "WAL").unwrap();
+    let written = include_str!("../fixtures/frozen/org-store/0001.sql");
+    store.execute_batch(written).unwrap();
     // Its newest commits are only in the write-ahead file.
     let copies = tempfile::tempdir().unwrap();
     let named_old = crashed(&old, copies.path());
@@ -114,14 +116,15 @@ fn a_1x_store_is_never_opened_or_changed() {
 }
 
 #[test]
-fn a_1x_server_refuses_a_2_0_store() {
+fn a_1x_server_would_refuse_a_2_0_store() {
     let server = Server::new();
     let path = server.path();
-    let (_dir, _, now) = server.stop();
-    let before = std::fs::read(&path).unwrap();
-    assert!(SqliteOrgStore::open(&path).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    Store::open(&path, now).unwrap();
+    let _dir = server.stop();
+    // Every one of them refuses what is above 1, the only number they wrote.
+    let version: i64 = raw(&path)
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert!(version > 1, "{version}");
 }
 
 #[test]

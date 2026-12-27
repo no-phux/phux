@@ -30,9 +30,9 @@ The **Palette** column is the command-palette section the action is offered unde
 | `close-tab` | Tab | `terminals?` (selectors the confirm committed; omitted opens the confirm) | Kill the active tab's terminals… (also `kill-window`) |
 | `kill-session` | Session | `id`, `name` (optional pinned session; defaults to current) | Confirm ending all session work, including resources added meanwhile, and delete it |
 | `delete-empty-session` | Session | `id`, `name` (optional pinned session; defaults to current) | Confirm deletion of an empty session; never ends its panes |
-| `organize` | Session |  | Put every pane in the session it belongs in (`phux organize`); moves membership only |
-| `organize-session` | Session |  | Move this session's panes to the sessions they belong in; other sessions stay |
-| `organize-undo` | Session |  | Reverse the last organize run: panes move back, renames revert, created sessions go |
+| `organize` | Session |  | Put every tab in the session of the repository that most of it is in |
+| `organize-session` | Session |  | Move this session's tabs to the sessions they belong in; other sessions stay |
+| `organize-undo` | Session |  | Reverse the last organize run: tabs move back, renames revert, created sessions go |
 | `session-actions` | — | `id`, `name`, `host` (pinned picker identity) | Open management for the selected session row |
 | `next-tab` | Tab |  | Switch to the next tab (also `next-window`) |
 | `previous-tab` | Tab |  | Switch to the previous tab (also `previous-window`) |
@@ -93,6 +93,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `url-picker` | Pane |  | List the links in the focused pane and copy the one you choose |
 | `copy-pane-id` | Pane |  | Copy the focused pane's id (`@N`, or `HOST/@N` on a linked machine) |
 | `copy-pane-link` | Pane |  | Copy the focused pane's `phux://pane/...` link |
+| `notify-mode` | Pane | `mode?` = `on` \| `unread-only` \| `off` | Leave out the news of the focused pane on every client; bare mutes it or unmutes it |
 | `copy-text` | — | `text` | Copy the given text to the clipboard |
 | `answer-pick` | — | `resource` (the pane), `id` (the pick's ask id), `text?` (omitted cancels) | Answer a `phux pick` in a pane: type the choice and Enter, or Escape |
 | `popup` | Pane | `command?` (bare opens an interactive prompt); `cwd?` | Run a command in a floating pane that closes when it succeeds |

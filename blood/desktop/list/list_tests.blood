@@ -71,7 +71,7 @@ test "a computer says how it stands, and login is a button that does not say off
     let text = ""
     let login = ""
     for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if r.help == .Some(.SignIn) { login = r.computer.clone() } } }
-    assert text == "This computer|soon · trying|away · not reached|lock · sign in|no · refused|"
+    assert text == "This computer|soon · connecting|away · not reached|lock · sign in|no · refused|"
     assert !text.contains("offline")
     assert login == "lock"
     let s = State {}
@@ -146,6 +146,18 @@ priv fn marked(line: desk.base.LineId, id: u32, mark: desk.base.Mark) -> desk.ba
     desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: "p${id}", mark }
 }
 
+test "a row says that its pane is muted, and one that is has no say in a tab of several" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    let off = desk.base.PaneRow { notices: .Off, ..marked(line, 1, .Asks) }
+    let tab = desk.base.Tab { index: 0, name: "one", panes: [off.clone()] }
+    let both = desk.base.Tab { index: 1, name: "two", panes: [off, marked(line, 2, .Working)] }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, tabs: [tab, both] }] }]
+    let all = rows(f)
+    assert all[2].muted == "muted" && all[2].mark is .Asks
+    assert all[3].muted.is_empty() && all[3].mark is .Working
+}
+
 test "a computer that is lost can be tried at once, and one that is up needs no help" {
     let lost = desk.base.Computer { name: "box", up: false, stands: .Lost }
     assert help_for(lost) == .Some(.TryNow)
@@ -157,7 +169,7 @@ test "an empty session says whether it has no panes or is not loaded yet" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
-    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
+    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · connecting|a|no panes|b|not loaded yet"
 }
 
 test "single-pane sessions keep their own heading and tab" {
@@ -166,10 +178,9 @@ test "single-pane sessions keep their own heading and tab" {
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [
         desk.base.Session { name: "a", line, key: .Some("a"), tabs: only(line, 1) },
         desk.base.Session { name: "b", line, key: .Some("b"), tabs: only(line, 2) },
-        desk.base.Session { name: "c", line, key: .Some("c"), tabs: only(line, 3), lost: [desk.base.Lost { key: "x", name: "vim" }] },
     ] }]
     let all = rows(f)
-    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1a", "2p1", "1b", "2p2", "1c", "2p3", "2vim"])
+    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1a", "2p1", "1b", "2p2"])
     assert all[1].drag && all[4].to is .Some(to) && to.tab == .Some(0) && to.session == "b"
     assert all[1].apart && !all[2].apart && all[3].apart
     f.computers[0].sessions[0].tabs[0].panes[0].agent = .Some("claude")

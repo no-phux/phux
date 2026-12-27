@@ -12,7 +12,6 @@ use crate::ui::{Field, Pressable};
 /// The picked question's reply field.
 pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
     let r = &t.roles;
-    let phone = desk.phone.is_some();
     let font = t.ty.body;
     let input = text_input(&desk.inbox.reply, font)
         .key("inbox-reply")
@@ -27,15 +26,12 @@ pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let frame = Field {
         fill: Some(r.layer.ground.paint()),
-        touch: phone,
+        touch: true,
         enabled: true,
     };
     let field = (frame.shell(t))
         .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
         .child(frame.fit(input, font, t));
-    if !phone {
-        return field;
-    }
     // The filled Send is a whole touch target of its own: the frame keeps
     // a step of room around it, rather than shrink it.
     field
@@ -93,7 +89,6 @@ pub(super) fn phone_reply(
     picked: Option<usize>,
     t: &Tokens,
 ) -> Option<El> {
-    desk.phone.as_ref()?;
     let Item::Terminal(waiting) = items.get(picked?)? else {
         return None;
     };

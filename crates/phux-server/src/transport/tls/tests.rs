@@ -39,10 +39,10 @@ fn ensure_self_signed_provisions_then_is_idempotent_and_builds() {
     assert_eq!(fp1, cert_fingerprint(&cert).unwrap());
     assert_eq!(fp1.matches(':').count(), 31);
     assert!(fp1.bytes().all(|b| b.is_ascii_hexdigit() || b == b':'));
-    acceptor_from_pem(&cert, &key).unwrap();
+    acceptor_from_pem_with_client_ca(&cert, &key, None).unwrap();
 
     let missing = dir.path().join("nope.pem");
-    assert!(acceptor_from_pem(&missing, &missing).is_err());
+    assert!(acceptor_from_pem_with_client_ca(&missing, &missing, None).is_err());
     assert!(cert_fingerprint(&missing).is_err());
 }
 
@@ -53,14 +53,14 @@ fn ensure_self_signed_provisions_then_is_idempotent_and_builds() {
 fn a_world_readable_key_is_refused_and_a_group_readable_one_served() {
     let (_dir, cert, key) = fresh_pair();
     fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
-    let Err(err) = acceptor_from_pem(&cert, &key) else {
+    let Err(err) = acceptor_from_pem_with_client_ca(&cert, &key, None) else {
         panic!("a world-readable key must be refused");
     };
     assert!(matches!(err, TlsError::InsecureKey(_)), "{err}");
     assert!(quic_server_config_with_client_ca(&cert, &key, None, false).is_err());
 
     fs::set_permissions(&key, fs::Permissions::from_mode(0o640)).unwrap();
-    acceptor_from_pem(&cert, &key).unwrap();
+    acceptor_from_pem_with_client_ca(&cert, &key, None).unwrap();
     quic_server_config_with_client_ca(&cert, &key, None, false).unwrap();
 }
 

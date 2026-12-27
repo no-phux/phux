@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Server, until } from "./live.ts";
 import { Failure } from "../lib/command.ts";
-import type { Two } from "./live-two.ts";
 
 const DESK = "desk";
 const WORK = "work";
@@ -134,7 +133,7 @@ export async function luaCheck(
 
 /** The same against a server of protocol 2.0, for what the client does there in another way. */
 export async function luaTwoCheck(
-  two: Two,
+  client: string,
   phux: string,
   say: (line: string) => void,
 ): Promise<void> {
@@ -157,7 +156,7 @@ export async function luaTwoCheck(
     say(`ok  ${what}`);
   };
   prepare(join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux"));
-  const server = Bun.spawn([resolve(two.server), "--dir", home, "--name", "here"], {
+  const server = Bun.spawn([resolve(phux), "--socket", socket, "server", "--no-seed"], {
     env: desk.env,
     stdio: ["ignore", "ignore", "ignore"],
   });
@@ -165,7 +164,7 @@ export async function luaTwoCheck(
     await desk.start();
     await until("the 2.0 server to be there", () => existsSync(socket));
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
-    keys(`clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket}`, "Enter");
+    keys(`clear; PHUX_BIN=${resolve(phux)} ${resolve(client)} attach ${socket}`, "Enter");
     await step("attached to a 2.0 server with an init.lua", () => text().includes("+ session"));
     keys("Enter");
     keys("C-M-g");

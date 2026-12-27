@@ -19,7 +19,16 @@ mkdir -p target/release
 printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
-chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
+# Says what the build is called with.
+printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
+# As the blood channel builds, with a terminal client that needs nothing.
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+mkdir -p "$tmp/engine/bin"
+printf 'vt.blood:1' > "$tmp/engine/bin/bphux"
+printf '#!/bin/sh\n' > "$tmp/bin/readelf"
+chmod +x "$tmp/bin/readelf"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
@@ -32,6 +41,7 @@ check_target() {
   grep -Fxq -- "$2" <<<"$output"
   grep -Fxq -- "$tmp/engine" <<<"$output"
   grep -Fq -- 'build --locked --release --bin phux' <<<"$output"
+  grep -Fxq 'bun build-name target/release/phux blood HEAD' <<<"$output"
   grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
@@ -55,31 +65,20 @@ fi
 # The rest is as on Linux, wherever this runs.
 printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
-GIT_DIR="$(git rev-parse --absolute-git-dir)"
-# Only the blood channel carries the Blood terminal client and the 2.0 server.
-for channel in stable next; do
-  output="$(export GIT_DIR PHUX_BUILD_CHANNEL="$channel" PHUX_BUILD_SHA=HEAD
-    build x86_64-unknown-linux-gnu)"
-  if grep -Eq 'line2|phux2|all-features' <<<"$output"; then
-    phux_error "$channel is built with what only the blood channel has"
+# Only the blood channel ships what is here.
+for channel in stable next ''; do
+  said="$(PHUX_BUILD_CHANNEL="$channel" build x86_64-unknown-linux-gnu 2>&1)" && status=0 || status=$?
+  if ((status == 0)) || ! grep -Fq 'only the blood channel ships phux 2.0' <<<"$said"; then
+    phux_error "phux 2.0 is not refused for the channel '$channel': $said"
     exit 1
   fi
 done
-mkdir -p "$tmp/engine/bin"
-touch "$tmp/engine/bin/bphux"
-# What the portability check asks about a client that needs nothing.
-printf '#!/bin/sh\n' > "$tmp/bin/readelf"
-chmod +x "$tmp/bin/readelf"
-output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
-  build aarch64-unknown-linux-gnu)"
-grep -Fq -- '--bin phux --features phux/line2' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1
 fi
 # An engine that cannot be built ends the release; it never falls back to libghostty.
 printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/bun"
-chmod +x "$tmp/bin/bun"
 if (cd "$tmp/work" && env -u GHOSTTY_DIR PATH="$tmp/bin:$PATH" \
   bash "$ROOT/packaging/build-release-binaries.sh" aarch64-apple-darwin) >/dev/null 2>&1; then
   phux_error 'release engine: a failed engine build was ignored'

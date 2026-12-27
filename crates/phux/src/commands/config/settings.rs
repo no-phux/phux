@@ -74,7 +74,10 @@ fn write(spec: &SettingSpec, edit: Edit, json: bool) -> ExitCode {
         Err(err) if SettingsSnapshot::read(&path).is_ok() => return usage(json, err.to_string()),
         Err(err) => return invalid(json, err.to_string()),
     };
-    let when = when(spec.applies);
+    let mut when = when(spec.applies).to_owned();
+    if let Some(unused) = snapshot.unused_at(spec.key) {
+        when = format!("{when} It {}.", unused.message());
+    }
     if json {
         return crate::output::json(&json!({
             "schema_version": 1,

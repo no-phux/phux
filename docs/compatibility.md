@@ -10,6 +10,33 @@ Clients and servers with the same protocol major can connect even when their fea
 Different majors fail with `VERSION_INCOMPATIBLE`. Check feature bits before
 using an operation an older peer may lack.
 
+## Not in phux 2.0 yet
+
+These commands of phux 1.x say so and do nothing. New versions are being made.
+
+| Command | Was for |
+| --- | --- |
+| `phux fleet` | Signed counts and signed work between machines. [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose |
+| `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
+| `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
+
+What these kept on disk stays where it is, untouched, for the new versions. Until then `phux channel stable` goes back to
+phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
+
+## Missions and projects of phux 1.x
+
+[Missions](./organization.md#missions) and [projects](./projects.md) are made
+anew. `phux mission import` brings the tasks that 1.x kept on this computer, and
+leaves them there too. Projects say [what is other there](./projects.md#from-phux-1x).
+Of missions, these did not come along:
+
+| phux 1.x | phux 2.0 |
+| --- | --- |
+| A keeper that started the next task by itself, up to a limit | `phux mission start N`, by a person or an agent |
+| A worktree for each task | `phux worktree new BRANCH`, then `mission start N -c FOLDER` |
+| Stored states, revisions and operation ids of a task | What its block does is read from the block |
+| `.phux/mission.toml`, `mission edit` | The words of a task stay as they were added; `drop` it and add another |
+
 ## A newer client, an older server
 
 The older server answers what it does not know and keeps the connection:
@@ -131,8 +158,7 @@ is opaque metadata, deleted with its session.
 - Servers decode JSON requests strictly; clients skip unknown JSON fields and
   fold unknown enum values to `unknown`.
 - Say in the PR what an older client sees and what an older server does.
-  Probes: server `newer_client*.rs` in
-  [`tests/protocol`](../crates/phux-server/tests/protocol) and codec
+  Probes: the codec's
   [wire contract](../crates/phux-protocol/tests/it/wire_contract)
   (`newer_server.rs`, `tail_extension.rs`).
 
@@ -204,25 +230,6 @@ log's beginning. Success has `failure: null`; a broken chain exits 1 with
 `ok: false` and the first failure's `file`, one-based `line`, nullable `seq`,
 and `reason`. I/O refusal writes stderr and exits 1.
 
-## Performance results
-
-`phux perf --json` returns `schema_version: 1`, `role`, `pid`,
-`captured_unix_ms`, `uptime_ms`, nullable `process`, `metrics[]`; optional
-`rss_bytes` (current), `stream_diagnostics`, `alloc`.
-
-| Object | Fields |
-| --- | --- |
-| `process` | `cpu_user_us`, `cpu_system_us`, `max_rss_bytes` (peak), `voluntary_ctx_switches`, `involuntary_ctx_switches` |
-| `alloc` | `allocs`, `alloc_bytes`, `frees`, `live_bytes`, `peak_bytes` |
-| `metrics[]` | `name`, `unit` (`micros`/`bytes`/`count`), `kind`, `value`; counters/gauges use unsigned ints; `histogram` has `count`, `sum`, `min`, `max`, `buckets[]` (`idx`, `count`) |
-
-`--watch` samples once before printing; each later line covers an interval
-(minimum 100 ms), with `uptime_ms` elapsed, counters/histograms for the
-interval, and gauges at latest values. `perf alloc` returns booleans `alloc`
-and `installed`. `perf trace` accepts durations >0 through 600 seconds and
-returns `path`, `events`, `dropped`, `duration_ms`, and after copying `out`.
-Both require `PERF_CONTROL`.
-
 ## Diagnostic results
 
 `phux doctor --json` writes a version 1 report even when a local check fails.
@@ -284,7 +291,7 @@ exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
 after 10 seconds when GitHub does not answer; the error's `message` then names
 the installed build and its channel. On `next`
-and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
+and `blood`, packaging writes the commit and up to 512 before it into the finished program; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next` or `blood`.

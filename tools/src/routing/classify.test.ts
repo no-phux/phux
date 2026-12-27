@@ -48,8 +48,7 @@ test.each<[string[], Surface[]]>([
   [["docs/spec/wire-schema.json"], ["phux"]],
   [["docs/spec/wire-schema-2.json"], ["phux"]],
   [["docs/spec/config.schema.json"], ["phux"]],
-  [["docs/getting-started.md"], ["rune"]],
-  [["docs/reference/app-keys.md"], ["phux", "rune"]],
+  [["docs/getting-started.md"], []],
   [["docs/agent-reference.md"], ["phux"]],
   [["examples/agents/06-client.sh"], ["phux"]],
   [["docs/consumers/agents.md"], []],
@@ -63,11 +62,8 @@ test.each<[string[], Surface[]]>([
   [["plugins/nvim/tests/attached.py"], ["phux", "native"]],
   [["plugins/nvim/build.py"], ["phux", "native"]],
   [["examples/plugins/theme-pack/phux-plugin.toml"], ["phux"]],
-  [["examples/plugins/agent-board/ui.js"], ["phux", "rune"]],
+  [["examples/plugins/agent-board/ui.js"], ["phux"]],
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
-  [["clients/phux-web/src/lib.rs"], ["web"]],
-  [["tools/src/web/browser.ts"], ["web"]],
-  [["clients/phux-web/vendor/ghostty-vt.wasm"], ["web"]],
   [["integrations/pi/src/index.ts"], ["integrations"]],
   [["tools/src/policy/npm-audit-gate.ts"], ["integrations"]],
   [["tools/src/policy/npm-audit-allow.json"], ["integrations"]],
@@ -75,27 +71,27 @@ test.each<[string[], Surface[]]>([
   [[".agents/lib/phux-agent.sh"], ["integrations"]],
   [["integrations/muse/SKILL.md"], ["integrations"]],
   [["integrations/claude/skills/phux/SKILL.md"], ["integrations"]],
-  [["crates/phux-server/src/lib.rs"], ["phux", "web"]],
-  [["crates/phux-config-core/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-config/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-plugin/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-server/src/lib.rs"], ["phux"]],
+  [["crates/phux-config-core/src/lib.rs"], ["phux", "rune"]],
+  [["crates/phux-config/src/lib.rs"], ["phux", "rune"]],
+  [["crates/phux-plugin/src/lib.rs"], ["phux"]],
   [["crates/phux-mcp/tests/golden/catalog.json"], ["phux", "integrations"]],
-  [["crates/phux-client/src/lib.rs"], ["phux", "web"]],
-  [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
-  [["crates/phux-protocol/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-client/src/lib.rs"], ["phux"]],
+  [["crates/phux-protocol/Cargo.toml"], ["phux", "native", "rune"]],
+  [["crates/phux-protocol/src/lib.rs"], ["phux", "rune"]],
   [["crates/phux-protocol/tests/wire.rs"], ["phux"]],
-  [["crates/phux-mcp/src/lib.rs"], ["phux", "web"]],
-  [["crates/phux/build.rs"], ["phux", "web", "native"]],
-  [["Cargo.toml"], ["phux", "web", "native", "rune"]],
-  [["Cargo.lock"], ["phux", "web", "native"]],
+  [["crates/phux-mcp/src/lib.rs"], ["phux"]],
+  [["crates/phux/build.rs"], ["phux", "native"]],
+  [["Cargo.toml"], ["phux", "native", "rune"]],
+  [["Cargo.lock"], ["phux", "native"]],
   [["mise.toml"], ALL],
-  [["flake.nix"], ["phux", "web", "integrations"]],
-  [["nix/toolchain-pins.nix"], ["phux", "web", "integrations"]],
+  [["flake.nix"], ["phux", "integrations"]],
+  [["nix/toolchain-pins.nix"], ["phux", "integrations"]],
   [["benchmarks/icount-baseline.json"], []],
-  [[".config/zig-toolchain.json"], ["phux", "web", "native", "rune"]],
+  [[".config/zig-toolchain.json"], ["phux", "native", "rune"]],
   [["tools/src/dev/setup.ts"], ["native", "rune"]],
   [["tools/src/dev/toolchain.ts"], ["native", "rune"]],
-  [["tools/main.ts"], ["web", "native", "rune"]],
+  [["tools/main.ts"], ["native", "rune"]],
   [["scripts/install-windows.ps1"], []],
   [["install/test-install-windows.ps1"], []],
   [["install/test-windows-wsl.ps1"], []],
@@ -134,33 +130,28 @@ test.each<[string[], Surface[]]>([
   [["tools/src/docs/check.ts"], []],
   [["brand.config.json", "brand.lock.json"], []],
   [["tools/src/brand/brand.ts", "tools/src/brand/zip.ts"], []],
-  [[".github/workflows/ffi-xcframework.yml"], []],
   [[".github/actions/setup-rust-lane/action.yml"], ["phux"]],
-  [[".github/actions/setup-web-cache/action.yml"], ["web"]],
   [[".github/actions/rune-host/action.yml"], ["rune"]],
   [[".github/actions/setup-bun/action.yml"], ALL],
   [[".github/actions/setup-jdix/action.yml"], ["integrations"]],
-  [[".cargo/config.toml"], ["phux", "web", "native", "rune"]],
-  [["tools/src/lib/git.ts"], ["web"]],
+  [[".cargo/config.toml"], ["phux", "native", "rune"]],
+  [["tools/src/lib/git.ts"], []],
   [["tools/src/routing/routes.ts"], []],
   [["clients/rune/src/main.rs"], ["rune"]],
-  [["crates/phux-design/tokens/src/house.json"], ["phux", "web", "rune"]],
+  [["crates/phux-design/tokens/src/house.json"], ["phux", "rune"]],
   [["tools/src/design/tokens.ts"], []],
   [["clients/rune/scripts/notices.ts"], ["rune"]],
-  [["clients/rune/packaging/AppIcon.png"], ["rune"]],
-  [["brand.lock.json", "clients/rune/packaging/AppIcon.png"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
-    ["phux", "web", "rune"],
+    ["phux", "rune"],
   ],
   [["clients/rune/README.md"], []],
   [["just/rune.just"], ["rune"]],
   [[".github/workflows/rune-build.yml"], ["rune"]],
   [[".github/workflows/rune-macos.yml"], ["rune"]],
-  [[".github/workflows/rune-client.yml"], []],
-  [["crates/phux-client-runtime/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-client-runtime/src/lib.rs"], ["phux", "rune"]],
   [["docs/development.md", "tools/src/dev/doctor.ts"], ["native"]],
-  [["docs/development.md", "clients/phux-web/src/lib.rs"], ["web"]],
+  [["docs/development.md", "clients/rune/src/main.rs"], ["rune"]],
 ])("%p routes to %p", (paths, wanted) => {
   expect(lanes(paths)).toEqual(SURFACES.filter((surface) => wanted.includes(surface)));
 });
@@ -186,28 +177,23 @@ test("the unit plan narrows to the integration test a diff touches", () => {
     const { unitMode, unitTargets, e2eNeeded } = classifier.classify(paths);
     return [unitMode, unitTargets, e2eNeeded];
   };
-  expect(plan(["crates/phux-server/tests/hub_relay_federation.rs"])).toEqual([
+  expect(plan(["crates/phux-server/tests/edge2/play.rs"])).toEqual([
     "narrow",
-    "phux-server:hub_relay_federation",
+    "phux-server:edge2",
     false,
   ]);
   // A gated target names its required features.
-  expect(plan(["crates/phux-server/tests/stress/stress_churn.rs"])[1]).toBe(
-    "phux-server:stress:stress",
+  expect(plan(["crates/phux-terminal/tests/perf_bursty_output.rs"])[1]).toBe(
+    "phux-terminal:perf_bursty_output:stress",
   );
-  expect(plan(["crates/phux/tests/recording_e2e/rec_e2e.rs"])).toEqual([
+  expect(plan(["crates/phux/tests/download_e2e.rs"])).toEqual([
     "narrow",
-    "phux:recording_e2e",
-    true,
-  ]);
-  expect(plan(["crates/phux-server/tests/perf/main.rs"])).toEqual([
-    "narrow",
-    "phux-server:perf:measure",
+    "phux:download_e2e",
     true,
   ]);
   for (const shared of [
     "crates/phux/tests/common/mod.rs",
-    "crates/phux-server/tests/fixtures/upgrade-blob/0001.json",
+    "crates/phux-server/tests/fixtures/frozen/org-store/0001.sql",
   ]) {
     expect(plan([shared])).toEqual(["workspace", "", true]);
   }
@@ -225,8 +211,7 @@ test("docs_only holds only for documentation no build reads", () => {
     [["docs/development.md", "docs/spec/wire-schema.json"], false],
     [["docs/plugins.md"], true],
     [["docs/reference/cli.md"], false],
-    [["docs/reference/app-keys.md"], false],
-    [["docs/getting-started.md"], false],
+    [["docs/getting-started.md"], true],
     [["docs/agent-reference.md"], false],
     [["docs/consumers/agents.md"], true],
     [["CHANGELOG.md"], false],
@@ -242,38 +227,31 @@ test("docs_only holds only for documentation no build reads", () => {
 test("docs a crate reads leave the docs-only path", () => {
   // A quoted docs/ path in Rust source is a fixture or an embedded input.
   const literal = /"(?:\.\.\/)*(docs\/[^"\s{}]+)"/g;
-  const scopes: [glob: string, surface: Surface][] = [
-    [":(glob)crates/**/*.rs", "phux"],
-    [":(glob)clients/rune/**/*.rs", "rune"],
-  ];
-  for (const [glob, surface] of scopes) {
-    const read = new Set<string>();
-    // Git's fixed-string scan skips ignored build output and avoids opening
-    // every Rust file a second time in the JS process.
-    const candidates = git([
-      "grep",
-      "--threads=2",
-      "--untracked",
-      "-l",
-      "-z",
-      "-F",
-      "docs/",
-      "--",
-      glob,
-    ]);
-    for (const source of candidates.split("\0").filter(Boolean)) {
-      for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
-        const path = match[1] ?? "";
-        if (statSync(join(ROOT, path), { throwIfNoEntry: false }))
-          read.add(path.replace(/\/$/, ""));
-      }
+  const read = new Set<string>();
+  // Git's fixed-string scan skips ignored build output and avoids opening
+  // every Rust file a second time in the JS process.
+  const candidates = git([
+    "grep",
+    "--threads=2",
+    "--untracked",
+    "-l",
+    "-z",
+    "-F",
+    "docs/",
+    "--",
+    ":(glob)crates/**/*.rs",
+  ]);
+  for (const source of candidates.split("\0").filter(Boolean)) {
+    for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
+      const path = match[1] ?? "";
+      if (statSync(join(ROOT, path), { throwIfNoEntry: false })) read.add(path.replace(/\/$/, ""));
     }
-    expect([glob, read.size > 0]).toEqual([glob, true]);
-    for (const path of read) {
-      const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
-      const result = classifier.classify([probe]);
-      expect([probe, result.docsOnly, result.needed.has(surface)]).toEqual([probe, false, true]);
-    }
+  }
+  expect(read.size).toBeGreaterThan(0);
+  for (const path of read) {
+    const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
+    const result = classifier.classify([probe]);
+    expect([probe, result.docsOnly, result.needed.has("phux")]).toEqual([probe, false, true]);
   }
 });
 
@@ -322,7 +300,7 @@ test("content republishes on docs, installers and product skills only", () => {
     [["packaging/skills/allowlist"], true],
     [["packaging/skills/export.sh"], true],
     [["packaging/skills/test-export.sh"], false],
-    [["clients/phux-web/assets/phux-tokens.css"], true],
+    [["crates/phux-design/tokens/css/phux-tokens.css"], true],
     [["crates/phux-design/tokens/src/vocabulary.json"], true],
     [["crates/phux/src/main.rs"], false],
     [["README.md"], false],
@@ -331,29 +309,8 @@ test("content republishes on docs, installers and product skills only", () => {
 
 test("outputs name every classification field once", () => {
   const outputs = Object.keys(toOutputs(classifier.classify([])));
-  expect(outputs).toContain("mobile_ffi_needed");
+  expect(outputs).toContain("perf_icount_needed");
   expect(new Set(outputs).size).toBe(outputs.length);
-});
-
-test("UniFFI qualification skips only known unrelated crate inputs", () => {
-  expectField("uniffiNeeded", [
-    [[], true],
-    [["crates/phux-client-ffi/src/lib.rs"], true],
-    [["crates/phux-client-ffi/examples/rig_seed.rs"], true],
-    [["crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-server/src/lib.rs"], true],
-    [["crates/phux-testkit/src/lib.rs"], true],
-    [["crates/phux-dial/src/lib.rs"], true],
-    [["crates/phux-mcp/src/lib.rs"], false],
-    [["crates/phux-mcp/src/lib.rs", "docs/development.md"], false],
-    [["crates/phux-mcp/src/lib.rs", "crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-mcp/src/lib.rs", "Cargo.lock"], true],
-    [["crates/phux-mcp/src/lib.rs", "new-product/source.xyz"], true],
-    [["crates/new-crate/src/lib.rs"], true],
-    [["Cargo.toml"], true],
-    [[".github/workflows/ci.yml"], true],
-    [["docs/development.md"], false],
-  ]);
 });
 
 test("the instruction-count guard runs on the crates its scenarios measure", () => {
@@ -364,25 +321,5 @@ test("the instruction-count guard runs on the crates its scenarios measure", () 
     [["crates/phux-client-core/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs"], false],
     [["docs/development.md"], false],
-  ]);
-});
-
-test("the mobile FFI artifacts rebuild on their crate closure only", () => {
-  expectField("mobileFfiNeeded", [
-    [[], true],
-    [["crates/phux-client-ffi/src/lib.rs"], true],
-    // Reached through phux-client-ffi's dependencies, not listed anywhere.
-    [["crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-config-core/src/lib.rs"], true],
-    [["crates/phux-dial/src/lib.rs"], true],
-    [["packaging/build-mobile-ffi-android.sh"], true],
-    [["packaging/build-mobile-ffi-common.sh"], true],
-    [[".github/workflows/ffi-xcframework.yml"], true],
-    // The design tokens: the solver crate and the generator of design/.
-    [["crates/phux-design/tokens/src/house.json"], true],
-    [["tools/src/design/emit/swift.ts"], true],
-    [["crates/phux-mcp/src/lib.rs"], false],
-    [["clients/rune/src/main.rs"], false],
-    [["new-product/source.xyz"], false],
   ]);
 });

@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 use std::time::Duration;
 
 use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
@@ -29,6 +28,7 @@ use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
 use super::links::Links;
+use super::listeners::Outside;
 use super::makers::Makers;
 use super::plugins::Plugins;
 use super::rest::Rest;
@@ -43,7 +43,6 @@ use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
 use crate::ssh_agent::Broker;
 use crate::state::remote_listeners::ListenerReport;
 use crate::state::{OsKeys, now_stamp};
-use crate::workload::ReloadingWorkloadRegistry;
 
 /// The server's state. Clones are the same one.
 #[derive(Debug, Clone)]
@@ -105,12 +104,12 @@ pub(super) struct Server {
     pub(super) forwards: Forwards,
     /// Its socket.
     pub(super) at: PathBuf,
-    /// Who is paired, when anybody can be.
-    pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
     /// Whether the owner's own tailnet devices come in without a record, once
     /// that is known.
     pub(super) tailnet_owner: Option<bool>,
-    /// Where others come in, and what became of each listener.
+    /// How others come in, unless the config is wrong.
+    pub(super) outside: Option<Outside>,
+    /// Where they do, and what became of each listener.
     pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
@@ -176,8 +175,8 @@ impl Host {
                 links: None,
                 forwards: Forwards::default(),
                 at: PathBuf::new(),
-                records: None,
                 tailnet_owner: None,
+                outside: None,
                 reached_at: ListenerReport::default(),
                 door,
                 returns: None,

@@ -66,13 +66,15 @@ priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: 
         // The IME paints its preedit at the logical cursor from the first frame.
         body(f, t, panes, pages, s.composing.is_empty(), mut v)
         if back > 0.0 { pale(f, t, back, mut v) }
-        if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
+        // One with a line of its own shows them there.
+        let on_line = f.share(t.pane) is .Some(x) && x.line is .Some(_)
+        if !s.composing.is_empty() && !on_line && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
     }
 }
 
 priv fn target(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     v.rect("target", ui.Box.fixed(t.at.w, t.at.h))
-    v.describe(0, t.name)
+    v.describe_label(t.name)
     v.on_input { move e => match e.kind {
         .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
@@ -132,7 +134,8 @@ priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.p
         body(f, t, panes, pages, false, mut v)
         pale(f, t, AWAY, mut v)
     }
-    v.describe(0, "${t.name}, not connected")
+    v.describe(0, "not connected")
+    v.describe_label(t.name)
 }
 
 /// Whether the program with the keyboard wants to know that a key came up.
@@ -147,7 +150,9 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     let press: Option<bphux.state.Key> = match e.kind {
         .Key { key, repeat } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
+            if f.takes(chord) { return desk.base.left(f, e) }
+            // It opened a panel until this version, so it types nothing for now. Take this line out after it.
+            if chord == desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }) && !f.mac { return .Take }
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
         .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
@@ -156,7 +161,7 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
             if e.mods.opt && !f.mac && text.len() == 1 {
                 let key: ui.KeyIn = .Char { ch: text.byte(0).to_u32() }
                 let chord = desk.base.Chord.of(key, e.mods)
-                if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { return .Pass }
+                if f.takes(chord) { return .Pass }
                 let press = desk.base.key_press(key, e.mods, .Down, f.mac)
                 // Else a capital would arrive as a small letter.
                 if press is .Some(k) { k.text = text.clone(); .Some(k) } else { .None }

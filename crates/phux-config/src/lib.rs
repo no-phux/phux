@@ -36,6 +36,7 @@ pub mod tailnet_owner;
 pub mod theme;
 pub mod theme_slots;
 pub mod toml_registry;
+pub mod unused;
 pub mod uplink;
 pub mod vocab;
 pub mod widget;
@@ -49,9 +50,9 @@ use phux_config_core::layer;
 pub use phux_config_core::{
     ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, LoadedConfigSource,
     MAX_EXTENDS_DEPTH, OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry, UpdateCfg,
-    byte_offset_to_line_col, host_color, instance, is_executable, known_authorities, labs,
-    loaded_config_files, loaded_config_sources, pane_icon, remote, server_bundle, session_color,
-    socket,
+    build_name, byte_offset_to_line_col, host_color, instance, is_executable, known_authorities,
+    labs, loaded_config_files, loaded_config_sources, pane_icon, remote, server_bundle,
+    session_color, socket,
 };
 pub use producer::ProducerConfigEntry;
 pub use project::ProjectConfigEntry;
@@ -215,29 +216,6 @@ pub fn merged_config_with_provenance(
     let (mut merged, mut provenance) = layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?;
     keybind::settle_bindings(&mut merged, &mut provenance);
     Ok((merged, provenance))
-}
-
-/// [`parse_with_defaults`] that also caps each `extends` file.
-///
-/// A layer that is not a regular file, or that yields more than
-/// `max_file_bytes`, is unreadable. The root text is the string already read.
-///
-/// # Errors
-///
-/// As [`parse_with_defaults`], plus that per-file cap.
-pub fn parse_with_defaults_file_cap(
-    user_input: &str,
-    path: &Path,
-    max_file_bytes: u64,
-) -> Result<Config, ConfigError> {
-    let layers = layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        None,
-        Some(max_file_bytes),
-    )?;
-    parse_layers(layers, user_input, path).map(|(config, _)| config)
 }
 
 /// Keep the unbound keys so a plugin cannot rebind a key the user removed.

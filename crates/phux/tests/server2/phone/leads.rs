@@ -92,7 +92,8 @@ fn a_linked_computer_is_reached_through_the_paired_one() -> Tested {
 }
 
 /// What Talk to Phux asks for: a session of its own, with the agent on the
-/// words that the person said. The line is the app's `agent_argv`.
+/// words that the person said. The line is what `agent_argv` and `claude_line` of
+/// the app make.
 #[test]
 fn the_phone_starts_an_agent_on_what_a_person_said() -> Tested {
     let mut paired = Paired::new()?;

@@ -4,7 +4,6 @@ priv fn answer_with(pane: u64, next: str) -> str { "{\"hits\":[{\"pane\":${pane}
 
 test "a search goes on where the server stopped, machine by machine, and a newer one drops it" {
     let c = a_core()
-    c.can.search = true
     c.hunt_in(Hunt { text: "x", each: 20, most: 500 }, [at(1), PaneId { host: "box", id: 3 }, at(2)])
     let old = c.hunting
     c.hunted(old, answer_with(1, "{\"pane\":1,\"up\":9,\"rows\":50,\"hits\":1}"), "")
@@ -19,43 +18,6 @@ test "a search goes on where the server stopped, machine by machine, and a newer
     c.find("y")
     c.hunted(old, answer_with(0, "null"), "")
     assert c.hunt is .None
-}
-
-test "find-in-panes looks in panes of every kind, each with the name of its session" {
-    let c = a_core()
-    c.can.search = true
-    let s = bphux.Snapshot {}
-    s.sessions.push(bphux.SnapSession { id: 7, name: "work" })
-    s.panes.push(bphux.SnapPane { id: at(1), session: .Some(7) })
-    s.panes.push(bphux.SnapPane { id: at(9), kind: 1 })
-    s.panes.push(bphux.SnapPane { id: at(2) })
-    c.find_panes("x", s)
-    assert c.find_in == [(at(1), "work"), (at(9), ""), (at(2), "")] && c.hunt is .Some(_)
-    // A server of before the search is asked nothing.
-    let old = std.bytes.Bytes.new()
-    bphux.put_field(mut old, 4, [7, 0, 8, 0x80, 0, 0, 0, 0, 1])
-    c.can = bphux.server_can(old)
-    let asked = c.out.len()
-    for (away, way) in [("", "`phux upgrade`"), ("box", "on box. Run `phux update` there")] {
-        c.client.away = away.clone()
-        c.find_panes("x", s)
-        assert c.hunt is .Some(h) && h.done() && h.refused.contains(way)
-    }
-    assert c.out.len() == asked
-}
-
-test "who typed into a pane shows, fades and goes" {
-    let c = a_core()
-    c.now_ns = 1000
-    c.client.panes[0].typed_by = "phone"
-    c.client.panes[0].typed_ns = 1000
-    assert c.wake() == .Some(1000 + TYPED_NS / 2)
-    c.now_ns = 1000 + TYPED_NS / 2
-    c.settle()
-    assert c.client.panes[0].typed_faded && c.wake() == .Some(1000 + TYPED_NS)
-    c.now_ns = 1000 + TYPED_NS
-    c.settle()
-    assert c.client.panes[0].typed_by == "" && c.wake() == .None
 }
 
 test "capitals count only when some are typed" {

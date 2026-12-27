@@ -33,7 +33,7 @@ priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: K
         if !carried_out(act) { continue }
         rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
     }
-    for r in move_rows(c, c.session.id) { rows.push(bphux.state.Choice { label: "${r.label} (${c.session.name})", ..r }) }
+    for r in move_rows(c, c.session.id) { rows.push(bphux.state.Choice { label: "${r.label} (${c.session.name})", ..r.clone() }) }
     for i in 0..c.tabs.len() { if i != c.active { rows.push(bphux.state.Choice { label: "Tab ${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: "", action: .SelectTab { index: i } }) } }
     for s in bphux.state.picker_order(c, true) { if s.id != c.session.id { rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) } }
     for row in plugin_choices(c.plugins, map) { rows.push(row.clone()) }
@@ -45,7 +45,7 @@ priv fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map:
     let rows: Vec<bphux.state.Choice> = []
     for r in [("Split right", "split-pane", "direction=vertical"), ("Split below", "split-pane", "direction=horizontal"), ("Move…", "move-pane", ""),
         (if zoomed { "Unzoom" } else { "Zoom" }, "toggle-zoom", ""), ("Copy", "copy-mode", ""), ("Copy ID", "copy-pane-id", ""), ("Copy link", "copy-pane-link", ""),
-        ("Hide (keeps running)", "close-view", ""), ("Kill", "kill-pane", "")] {
+        ("Mute", "notify-mode", "mode=off"), ("Unmute", "notify-mode", "mode=on"), ("Hide (keeps running)", "close-view", ""), ("Kill", "kill-pane", "")] {
         let act = if r.1 == "copy-mode" { copy_start(c, focus) ?? continue } else { perform(c, focus, map, .None, bound_as(r.1, r.2)) ?? continue }
         rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: move act })
     }
@@ -55,7 +55,7 @@ priv fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map:
 /// A row runs as its key would, on what is there when it is chosen.
 priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    for r in names { if map.offers(r.1) { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) } }
+    for r in names { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) }
     menu(title, move rows, 0)
 }
 
@@ -106,13 +106,6 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for s in bphux.state.picker_order(c, true) {
         rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tab_count(s.tabs) }, action: .SwitchSession { name: s.name.clone() } })
-    }
-    for m in c.machines {
-        if m.away { continue }
-        let names: Vec<str> = []
-        for s in m.sessions { names.push(s.name.clone()) }
-        names.sort()
-        for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
     }
     for host in c.linked { rows.push(bphux.state.Choice { label: host.clone(), detail: if host == "local" { "this computer" } else { "another computer" }, action: .SwitchHost { host: host.clone(), name: "" } }) }
     menu("Go to session", move rows, 0)

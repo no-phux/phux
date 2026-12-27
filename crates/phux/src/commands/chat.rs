@@ -1,34 +1,29 @@
-//! Explicit conversations over the existing mail-only hub connection.
+//! `phux chat`: what it is asked, and the two of its verbs that a server does
+//! not do: to invite somebody, and to come in with such a link.
 //!
-//! A conversation pins its own enrolled identity and inbox. It never changes
-//! the ordinary mail/claim home or exposes either participant's terminals.
+//! An invitation is a [`phux pair --only`](super::pair) of the chat's block, so
+//! there is one kind of guest, one list of them and one way to take it back.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::conversation::{self, Conversation};
 use usage::{Args, Subcommands};
 
-use super::json_err::{self, codes};
+use super::duration::DurationArg;
+use super::json_err::{Refusal, codes};
+use super::{Command, JsonOpt, pair, remote, remote_target, two};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
-mod invite;
-pub(crate) mod messages;
-mod terminal;
-
-const SCHEMA: &str = "phux.chat/v1";
-
-/// Talk with a friend or agent over native phux mail
+/// Words between people and agents
 ///
-/// Requires an already reachable, paired phux hub. One person creates an
-/// invite; the other joins by pasting it. Messages stay in that hub's durable
-/// mail store. The hub can read them; neither participant gets terminal
-/// access. Local mail, claims and existing hub connections are unchanged.
+/// A chat is a pane that keeps what is said in it. Whoever sees it reads it,
+/// and types to say something. An invited person sees that chat and nothing
+/// else of this computer.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux chat invite ana",
-    example = "phux chat join ana",
-    example = "phux chat send ana -m \"lunch at noon?\"",
-    after_help = "See also: `phux mail` passes messages between agents on your own machines."
+    example = "phux chat new plan",
+    example = "phux chat send plan -m \"tests pass on main\"",
+    example = "phux chat invite plan Ana"
 )]
 pub(crate) struct ChatArgs {
     #[usage(subcommand)]
@@ -37,199 +32,198 @@ pub(crate) struct ChatArgs {
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum ChatAction {
-    /// Create a single-use messaging invite and store a welcome message
-    Invite {
-        /// A new local name for this conversation.
-        name: String,
-        /// Address the friend can reach. Defaults to the live QUIC listener.
-        #[usage(long, value_name = "HOST:PORT")]
-        hub: Option<String>,
-        /// The first real message the joining peer receives.
-        #[usage(
-            short = 'm',
-            long,
-            default = "Hello! Welcome to our phux conversation."
-        )]
-        message: String,
-        /// How long the invitation remains redeemable, from 1m to 1h. A bare
-        /// number is minutes.
-        #[usage(long = "expires-in", default = "10m", value_name = "DURATION")]
-        expires_in: crate::commands::duration::DurationArg<
-            crate::commands::duration::Minutes,
-            60_000,
-            { crate::commands::duration::HOUR_MS },
-        >,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Paste and redeem a messaging invite; receive the welcome and confirm it
-    ///
-    /// Reads one invite from stdin, keeping its secret out of process
-    /// arguments and shell history. Re-run after a partial connection failure
-    /// with the same local name to resume an identity already saved here.
-    Join {
-        /// A new local name; it need not match the inviter's name.
+    /// Make a chat: beside this pane, else in a session of its own
+    New {
+        /// What it is called.
+        #[usage(value_name = "NAME")]
         name: String,
         #[usage(flatten)]
-        json: super::JsonOpt,
+        json: JsonOpt,
     },
-    /// Store a message for the other participant
+    /// Say something
     Send {
-        #[usage(flatten)]
-        target: ChatTarget,
-        /// Message text; `-` reads bounded text from stdin.
+        /// The chat: its name or `@N`.
+        #[usage(value_name = "CHAT", complete = super::completers::targets)]
+        chat: String,
+        /// What to say. Without it, what comes on the standard input.
         #[usage(short = 'm', long, value_name = "TEXT")]
-        message: String,
-        /// Retry an uncertain send with the same id and identical text.
-        #[usage(long, value_name = "HEX32")]
-        operation_id: Option<String>,
+        message: Option<String>,
         #[usage(flatten)]
-        json: super::JsonOpt,
+        json: JsonOpt,
     },
-    /// Show conversation history without consuming agent delivery
-    Read {
-        #[usage(flatten)]
-        target: ChatTarget,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Check the actual mailbox and whether the peer confirmed the welcome
-    Status {
-        #[usage(flatten)]
-        target: ChatTarget,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Open a line-oriented conversation; enter /quit to leave the view
+    /// Read what was said
+    Read(ReadArgs),
+    /// Add an agent: what others say goes to it as mail
     ///
-    /// Reads do not take or mark mail read. The newest 500 messages remain
-    /// visible through the existing mail history interface.
-    Open {
+    /// It answers by mail to the chat, or with `phux chat send`.
+    Add {
+        /// The chat: its name or `@N`.
+        #[usage(value_name = "CHAT", complete = super::completers::targets)]
+        chat: String,
+        /// The pane that the agent runs in.
+        #[usage(value_name = "PANE", complete = super::completers::targets)]
+        agent: String,
         #[usage(flatten)]
-        target: ChatTarget,
+        json: JsonOpt,
     },
-    /// Run an agent with only its mail scoped to this conversation
+    /// Take an agent out again
+    Remove {
+        /// The chat: its name or `@N`.
+        #[usage(value_name = "CHAT", complete = super::completers::targets)]
+        chat: String,
+        /// The pane that the agent runs in.
+        #[usage(value_name = "PANE", complete = super::completers::targets)]
+        agent: String,
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+    /// Make a link that lets one person into this chat only
     ///
-    /// Requires that harness's phux integration. pi, Oh My Pi and `OpenCode`
-    /// can wake an idle conversation. Claude and Grok receive at their next
-    /// hook. Claims and terminal permissions are not redirected.
-    Run {
+    /// It works once, for ten minutes. They stay for a year, or until the chat
+    /// is closed. `phux pair ls` lists them and `phux pair revoke` ends it.
+    Invite {
+        /// The chat: its name or `@N`.
+        #[usage(value_name = "CHAT", complete = super::completers::targets)]
+        chat: String,
+        /// Whom you invite. Others read it as `NAME (guest)`.
+        #[usage(value_name = "PERSON")]
+        person: String,
         #[usage(flatten)]
-        target: ChatTarget,
-        /// Program and arguments, after `--`.
-        #[usage(required, trailing_var_arg, value_name = "COMMAND")]
-        command: Vec<String>,
+        json: JsonOpt,
     },
-    /// Acknowledge a received message in this conversation
-    Ack {
-        #[usage(flatten)]
-        target: ChatTarget,
-        /// The message id printed by read.
-        #[usage(long, value_name = "HEX32")]
-        id: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
+    /// Come in with a link you were given
+    Join {
+        /// The link, or `-` to read it from the standard input.
+        #[usage(value_name = "LINK")]
+        link: String,
+        /// What to call it here, for `phux attach NAME` later.
+        #[usage(long = "as", value_name = "NAME")]
+        name: Option<String>,
     },
 }
 
 #[derive(Debug, Args)]
-pub(crate) struct ChatTarget {
-    /// The local conversation name.
-    name: Option<String>,
-    /// Exact private record; independent of HOME, profile and alias.
-    #[usage(long, value_name = "PATH")]
-    record: Option<PathBuf>,
+pub(crate) struct ReadArgs {
+    /// The chat: its name or `@N`.
+    #[usage(value_name = "CHAT", complete = super::completers::targets)]
+    pub(crate) chat: String,
+    /// Only what comes after line N, as `--json` numbers them.
+    #[usage(long, value_name = "N")]
+    pub(crate) after: Option<u64>,
+    /// Wait until there is something new.
+    #[usage(long)]
+    pub(crate) wait: bool,
+    /// How long to wait at most.
+    #[usage(long, value_name = "DURATION", requires("--wait"))]
+    pub(crate) timeout: Option<DurationArg>,
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
 }
 
-impl ChatTarget {
-    fn resolve(&self) -> Result<(PathBuf, Conversation), String> {
-        match (&self.name, &self.record) {
-            (Some(_), Some(_)) => Err("pass a conversation name or --record, not both".to_owned()),
-            (Some(name), None) => {
-                let path = conversation::directory(name)?.join("conversation.json");
-                let chat = conversation::load_path(&path)?;
-                Ok((path, chat))
-            }
-            (None, Some(path)) => {
-                let chat = conversation::load_path(path)?;
-                Ok((path.clone(), chat))
-            }
-            (None, None) => Err("name a conversation, or pass --record PATH".to_owned()),
-        }
-    }
-}
-
+/// Do one of those that no server is asked for.
 pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
-    // An older phux made it 0755, which conversations refuse; a refusal below
-    // reports what this could not repair.
-    let _ = phux_server::owner_dir::tighten(&phux_config::instance::state_dir());
     match args.action {
-        ChatAction::Invite {
-            name,
-            hub,
-            message,
-            expires_in,
-            json,
-        } => invite::create(
-            &name,
-            hub.as_deref(),
-            &message,
-            expires_in.secs_i64() / 60,
-            json.json,
-            socket,
-        ),
-        ChatAction::Join { name, json } => invite::join(&name, json.json),
-        ChatAction::Send {
-            target,
-            message,
-            operation_id,
-            json,
-        } => messages::send(&target, &message, operation_id.as_deref(), json.json),
-        ChatAction::Read { target, json } => messages::read(&target, json.json),
-        ChatAction::Status { target, json } => messages::status(&target, json.json),
-        ChatAction::Open { target } => terminal::open(&target),
-        ChatAction::Run { target, command } => messages::run_agent(&target, &command),
-        ChatAction::Ack { target, id, json } => messages::ack(&target, &id, json.json),
+        ChatAction::Invite { chat, person, json } => {
+            invite(&chat, &person, json.json, socket).unwrap_or_else(|code| code)
+        }
+        ChatAction::Join { link, name } => match join(&link, name.as_deref()) {
+            Ok(code) => code,
+            Err(why) => why.emit(false),
+        },
+        other => two::refused(&Command::Chat(ChatArgs { action: other })),
     }
 }
 
-fn failure(json: bool, message: impl Into<String>, remedy: impl Into<String>) -> ExitCode {
-    json_err::Refusal::new(codes::WORKLOAD, message, remedy, 1).emit(json)
-}
-
-fn emit(value: &serde_json::Value) -> ExitCode {
-    let mut value = value.clone();
-    value["schema"] = SCHEMA.into();
-    value["schema_version"] = 1.into();
-    crate::output::json(&value)
-}
-
-/// Remote text is data, never terminal control sequences.
-fn display_text(text: &str) -> String {
-    text.chars().filter(|c| safe_character(*c)).collect()
-}
-
-const fn safe_character(c: char) -> bool {
-    if c == '\n' || c == '\t' {
-        return true;
+/// Only to a chat: whoever may type into a terminal may run what they like.
+fn invite(
+    chat: &str,
+    person: &str,
+    json: bool,
+    socket: Option<PathBuf>,
+) -> Result<ExitCode, ExitCode> {
+    let at = (socket.clone()).unwrap_or_else(phux_config::socket::default_socket_path);
+    let found = two::chat_to_share(chat, &at)?;
+    let mut line = vec![
+        "phux".to_owned(),
+        "pair".to_owned(),
+        // By its key: the name may be that of another block a moment later.
+        format!("--only=^{}", found.key),
+        "--may=type".to_owned(),
+        format!("--as={person}"),
+        format!("--name={}", found.name),
+    ];
+    line.extend(json.then(|| "--json".to_owned()));
+    let command = crate::parse_cli(line).map(|cli| cli.command);
+    let Ok(Some(Command::Pair(args))) = command else {
+        let message = format!("{} cannot be a name", crate::output::quoted(person));
+        return Err(Refusal::new(codes::USAGE_ERROR, message, "", EXIT_USAGE).emit(json));
+    };
+    if !json {
+        outln!(
+            "They see this chat and that its session is called {}.",
+            crate::output::quoted(&found.session)
+        );
     }
-    !c.is_control()
-        && !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    Ok(pair::run(args, socket))
+}
+
+/// Register the link under a name that nothing has yet, and show the chat.
+fn join(link: &str, name: Option<&str>) -> Result<ExitCode, Refusal> {
+    let refused = |why: String, remedy: &str| {
+        Refusal::new(codes::REGISTRY, why, remedy.to_owned(), EXIT_FAILURE)
+    };
+    let link = super::host::read_link(link).map_err(|why| refused(why, ""))?;
+    let read = pair::parse_connect_link(&link)
+        .map_err(|why| refused(why, "paste the whole link, in quotes"))?;
+    let name = match name {
+        Some(name) if remote::find(name).is_some() => {
+            let message = format!(
+                "there is a host called {} already",
+                crate::output::quoted(name)
+            );
+            return Err(refused(message, "choose another name with `--as`"));
+        }
+        Some(name) => name.to_owned(),
+        None => free_name(read.name.as_deref().unwrap_or("chat"), |name| {
+            remote::find(name).is_some()
+        }),
+    };
+    let target = remote_target::RemoteTarget::parse_labeled(&name, "chat join")
+        .map_err(|why| refused(why, "name it with one plain word: `--as plan`"))?;
+    let again = "ask whoever invited you for a new link: each works once, for ten minutes";
+    let (entry, _) =
+        remote_target::pair_from_code(&target, &link, false).map_err(|why| refused(why, again))?;
+    hint!("next time, `phux attach {}`", entry.name);
+    Ok(remote_target::run_registered(&entry.name, &entry, None))
+}
+
+/// `said` as a name for a host, and one that is not taken: to pair with a link
+/// writes over what has its name.
+fn free_name(said: &str, is_taken: impl Fn(&str) -> bool) -> String {
+    let words = said.split(|c: char| !c.is_ascii_alphanumeric());
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    let name = match words.join("-") {
+        none if none.is_empty() => "chat".to_owned(),
+        name => name,
+    };
+    if !is_taken(&name) {
+        return name;
+    }
+    let mut others = (2_u32..).map(|n| format!("{name}-{n}"));
+    others.find(|name| !is_taken(name)).unwrap_or(name)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::free_name;
 
     #[test]
-    fn peer_text_cannot_emit_terminal_or_direction_controls() {
-        let text = "hi\x1b]52;c;secret\x07\r\u{202e}there\nnext\tline";
-        let rendered = display_text(text);
-        assert!(!rendered.contains('\x1b'));
-        assert!(!rendered.contains('\x07'));
-        assert!(!rendered.contains('\r'));
-        assert!(!rendered.contains('\u{202e}'));
-        assert!(rendered.contains("\nnext\tline"));
+    fn a_link_never_takes_the_name_of_a_host_that_is_there() {
+        let taken = ["studio", "studio-2"];
+        let is_taken = |name: &str| taken.contains(&name);
+        assert_eq!(free_name("plan", is_taken), "plan");
+        assert_eq!(free_name("studio", is_taken), "studio-3");
+        assert_eq!(free_name("the plan / 2", is_taken), "the-plan-2");
+        assert_eq!(free_name("日本", is_taken), "chat");
     }
 }

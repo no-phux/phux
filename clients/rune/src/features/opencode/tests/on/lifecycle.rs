@@ -293,7 +293,7 @@ fn turning_the_lab_off_without_a_live_parent_falls_back_to_a_live_terminal() {
             .feed(command_value(req, CommandValue::State(snapshot)))
             .expect("snapshot");
     }
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.settings_open = false;
     replica.show(&mut desk);
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);

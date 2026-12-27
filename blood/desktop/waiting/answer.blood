@@ -54,7 +54,6 @@ priv fn decide(mut s: State, id: str, yes: bool, shown: Vec<str>, mut out: desk.
         return
     }
     if !now.any({ x => x == id }) { return }
-    if yes && s.held.any({ h => h.id == id && h.credential }) { s.fault = "A credential is approved in the terminal client: run phux and open Approvals. Nothing was sent."; return }
     let args: Vec<str> = if yes { ["phux", "approve", "--yes", "--json", id.clone()] } else { ["phux", "deny", "--json", id.clone()] }
     out.asks.push(.Exec { area: "waiting", what: "decide", args, cwd: "" })
     s.done.push(id.clone())
@@ -68,7 +67,7 @@ priv const NOTICE_MOST: u64 = 120
 /// It can be approved there only when all of it is there to be read. A no is always safe.
 priv fn approval_notice(h: Held, body: str) -> desk.base.Notice {
     let whole = body.len() <= NOTICE_MOST && !body.contains("\n")
-    let answers: Vec<str> = if whole && !h.credential { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
+    let answers: Vec<str> = if whole { [DENY.clone(), APPROVE.clone()] } else { [DENY.clone()] }
     desk.base.Notice { id: h.id.clone(), title: "Approval", body: body.clone(), answers }
 }
 

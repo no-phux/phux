@@ -1,4 +1,4 @@
-use super::{Category, Desk, Entry, keyboard, lab_detail, on_off};
+use super::{Category, Desk, Entry, lab_detail, on_off};
 
 impl Entry {
     pub(super) fn matches(
@@ -9,7 +9,7 @@ impl Entry {
         scratch: &mut String,
     ) -> bool {
         let (title, detail, shown, value, aliases) = match self {
-            Self::Fixed(spec, _) => (
+            Self::Fixed(spec) => (
                 spec.title,
                 (spec.detail)(desk),
                 spec.shown_detail(desk),
@@ -24,10 +24,6 @@ impl Entry {
                     .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),
-            Self::Key(action) => {
-                let (title, detail, value, aliases) = keyboard::searched(action, desk);
-                (title, detail, "", value, aliases)
-            }
         };
         let category = category.name();
         // Reuse one buffer across the whole list, including all shortcut rows.

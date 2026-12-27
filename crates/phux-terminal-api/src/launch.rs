@@ -24,9 +24,8 @@ impl LaunchCommand {
             argv: vec![program.as_ref().to_owned()],
             env: inherited_env()
                 .into_iter()
-                // A nested coordinator must not advertise the outer terminal's
-                // pane-control socket, nor pass on its OSC 7577 token (the spec
-                // forbids it). Only this server installs its own.
+                // Not the socket by which terminal-browser splits the outer
+                // terminal, nor its OSC 7577 token (the spec forbids it).
                 .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV && key != OSC7577_TOKEN)
                 // The server's own terminal is not the pane's: panes run in phux.
                 .filter(|(key, _)| !identity::is_outer_terminal_key(key))
@@ -144,7 +143,7 @@ pub const DEFAULT_TERM: &str = "xterm-256color";
 /// and strips it from the child's environment.
 pub const STRICT_CWD_KEY: &str = "PHUX_FD_SHRINK_STRICT_CWD";
 
-/// Discovery endpoint for terminal-browser's optional local pane controls.
+/// Where terminal-browser finds the terminal that it runs in. phux has none for it.
 pub const TERMINAL_BROWSER_SOCKET_ENV: &str = "TERMINAL_BROWSER_TERMINAL_SOCKET";
 
 /// A plain interactive `shell`. With `login`, a known shell gets its login
@@ -240,29 +239,9 @@ pub fn apply_program_resume_token(command: &mut LaunchCommand, token: &str) {
     command.env(OSC7577_TOKEN, token);
 }
 
-pub fn apply_terminal_id(command: &mut LaunchCommand, wire: &phux_protocol::ids::ResourceId) {
-    if let Some(id) = wire.local_id() {
-        command.env("PHUX_TERMINAL_ID", id.to_string());
-    }
-}
 pub fn apply_server_socket(command: &mut LaunchCommand, socket: Option<&std::path::Path>) {
     if let Some(path) = socket {
         command.env("PHUX_SOCKET", path);
-    }
-}
-pub fn apply_spawn_cwd(command: &mut LaunchCommand, cwd: Option<&str>, session: &str) {
-    let Some(path) = cwd else {
-        return;
-    };
-    if command.get_cwd().is_some() {
-        return;
-    }
-    if std::path::Path::new(path).is_dir()
-        && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
-    {
-        command.cwd(path);
-    } else {
-        tracing::warn!(%session, cwd = %path, "wire cwd is not an enterable directory; falling back to the default spawn directory");
     }
 }
 pub fn apply_strict_spawn_cwd(command: &mut LaunchCommand, cwd: &std::path::Path) {

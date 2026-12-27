@@ -34,8 +34,8 @@ fn list_native_agent(replica: &Replica) {
     );
 }
 
-/// Isolate the upstream controls in field-contract tests. The phone case
-/// below instead mounts the same stage and keyboard dock as the app.
+/// Isolate the upstream controls in field-contract tests. [`fixture`]
+/// instead mounts the same stage and keyboard dock as the app.
 fn dock_view(desk: &Desk, _cx: &mut rune::Cx<Desk>) -> El {
     let p = &*session_view::palette::pal(true);
     let dock_el = (desk.features.opencode.front.is_some()
@@ -50,20 +50,32 @@ fn dock_view(desk: &Desk, _cx: &mut rune::Cx<Desk>) -> El {
         .child(idle)
 }
 
-fn fixture(
-    phone: bool,
-    native: bool,
-) -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
-    fixture_on(endpoint_server(), phone, native)
+type Fixture = (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>);
+
+/// The app's own stage and keyboard dock.
+fn fixture(native: bool) -> Fixture {
+    fixture_on(endpoint_server(), native)
 }
 
-fn fixture_on(
+fn dock_fixture() -> Fixture {
+    fixture_in(endpoint_server(), true, dock_view, SIZE)
+}
+
+fn fixture_on(replica: Replica, native: bool) -> Fixture {
+    let mut fixture = fixture_in(replica, native, crate::ui::view, PHONE);
+    crate::test_support::drive::settle_animations(&mut fixture.1);
+    let _ = fixture.0.client.take_outbound();
+    fixture
+}
+
+fn fixture_in(
     replica: Replica,
-    phone: bool,
     native: bool,
-) -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming>) {
+    view: fn(&Desk, &mut rune::Cx<Desk>) -> El,
+    size: (f32, f32),
+) -> Fixture {
     list_native_agent(&replica);
-    let mut desk = replica.window().with_phone(phone);
+    let mut desk = replica.window();
     desk.settings_open = false;
     replica.show(&mut desk);
     if native {
@@ -71,9 +83,7 @@ fn fixture_on(
     }
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
     desk.show(&agent(), "work");
-    let view: fn(&Desk, &mut rune::Cx<Desk>) -> El =
-        if phone { crate::ui::view } else { dock_view };
-    let size = if phone { PHONE } else { SIZE };
+
     let mut rt = crate::test_support::runtime(desk, view, size, rune::Env::new(true, SCALE));
     rt.on_key = Some(Desk::key);
     let mut lanes = None;
@@ -86,9 +96,7 @@ fn fixture_on(
     let (writes, said) = lanes.expect("plugged lanes");
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
     rt.frame(0.25);
-    if phone {
-        crate::test_support::drive::settle_animations(&mut rt);
-    }
+
     let _ = replica.client.take_outbound();
     (replica, rt, writes, said)
 }
@@ -238,7 +246,7 @@ fn send_enter(bridge: &mut Bridge, rt: &mut Runtime<Desk>) -> bool {
 
 #[test]
 fn assistive_prompt_keeps_its_native_keyboard_with_autocomplete() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     rt.update(|d, _| {
         d.set_assistive_reader(true);
     });
@@ -256,7 +264,7 @@ fn assistive_prompt_keeps_its_native_keyboard_with_autocomplete() {
 
 #[test]
 fn prompt_binds_synchronously_return_inserts_newline_and_explicit_send_admits() {
-    let (replica, mut rt, writes, _said) = fixture(false, true);
+    let (replica, mut rt, writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
 
@@ -291,7 +299,7 @@ fn prompt_binds_synchronously_return_inserts_newline_and_explicit_send_admits() 
 
     // Explicit Send button owns prompt admission.
     rt.frame(0.6);
-    press(&mut rt, "submit");
+    press(&mut rt, "opencode-phone-send");
     let sent: Vec<Write> = writes.try_iter().collect();
     let kinds: Vec<_> = sent.iter().map(write_kind).collect();
     assert!(
@@ -304,7 +312,7 @@ fn prompt_binds_synchronously_return_inserts_newline_and_explicit_send_admits() 
 
 #[test]
 fn question_custom_input_edits_dock_text_and_activates_custom_answer() {
-    let (replica, mut rt, writes, _said) = fixture(false, true);
+    let (replica, mut rt, writes, _said) = dock_fixture();
     let form = custom_question("frm_custom", vec![text_field("why", true, &["A", "B"])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
@@ -381,7 +389,7 @@ fn question_custom_input_edits_dock_text_and_activates_custom_answer() {
 #[test]
 fn permission_dock_never_focuses_keyboard_never_approves_on_return_or_space_and_rejects_stale_prompt()
  {
-    let (replica, mut rt, writes, _said) = fixture(false, true);
+    let (replica, mut rt, writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let mut bridge = Bridge::default();

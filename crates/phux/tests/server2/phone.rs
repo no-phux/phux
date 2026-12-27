@@ -1,9 +1,14 @@
 //! What a phone has of a computer that it is paired with, over the network it
 //! is on.
 
+mod asked;
 mod between;
+mod chat;
 mod leads;
 mod limits;
+mod names;
+mod peek;
+mod ports;
 mod record;
 
 use std::error::Error;
@@ -14,18 +19,18 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::blocks::{self, Became, News, Once, State, Tries, same};
-use phux_client_core::blocks::Ask;
 use phux_client_runtime::Target;
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
-use phux_protocol::v2::client::{Act, ViewOpen};
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2::client::{Act, ViewClose, ViewOpen};
 use phux_protocol::v2::host::JSON;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::TYPED;
-use phux_protocol::v2::{self as wire, OperationId, Reply};
+use phux_protocol::v2::{self as wire, OperationId};
 use serde_json::Value;
 
 use crate::line::Computer;
@@ -36,27 +41,26 @@ use between::Between;
 type Tested = Result<(), Box<dyn Error>>;
 
 /// What `phux pair` lets a phone do.
-const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
+pub const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
 
 /// A computer that a phone is paired with, and how it is dialed.
-struct Paired {
-    here: Computer,
-    quic: SocketAddr,
+pub struct Paired {
+    pub here: Computer,
+    pub quic: SocketAddr,
     web: SocketAddr,
     /// The lines of its entry in the phone's config, but for the address.
-    trust: String,
+    pub trust: String,
     /// Of its certificate.
-    pin: String,
-    device: String,
-    server: Child,
+    pub pin: String,
+    pub device: String,
+    pub server: Child,
 }
 
 /// Start its server, of 1.x or of 2.0.
 fn serves(here: &Computer, at: &Path, quic: SocketAddr, web: SocketAddr) -> io::Result<Child> {
-    here.command(&["server", "--session", "work"])
+    here.command_at(at, &["server", "--session", "work"])
         .args(["--quic", &quic.to_string(), "--listen", &web.to_string()])
         .env("PHUX_WS_SECURE", "1")
-        .env("PHUX_SOCKET", at)
         .env("PHUX_SSH", here.home.path().join("ssh"))
         .spawn()
 }
@@ -76,7 +80,8 @@ impl Computer {
 /// lines of its config.
 fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, String) {
     let home = here.home.path();
-    let enrolled = paired::enroll(home, name, &[scope], |args, stdin| {
+    let scopes: Vec<_> = scope.split(' ').collect();
+    let enrolled = paired::enroll(home, name, &scopes, |args, stdin| {
         let is_key = args.contains(&"add-key");
         let human: &[&str] = if is_key {
             &["--principal", "human"]
@@ -93,27 +98,48 @@ fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, Stri
     (enrolled.credential_id, trust)
 }
 
+/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
+/// server listens there while a 1.x one has these. A system gives none of them to
+/// whoever asks for any port, and tests beside each other look in different places.
+fn doors() -> Option<(SocketAddr, SocketAddr)> {
+    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
+    let is_free = |port| {
+        let at = ("127.0.0.1", port);
+        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
+    };
+    let quic = (first..32_000)
+        .step_by(4)
+        .find(|quic| (*quic..quic + 4).all(is_free))?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    Some((at(quic), at(quic + 1)))
+}
+
 impl Paired {
     fn new() -> Result<Self, Box<dyn Error>> {
         Self::at(Computer::socket, |_| Ok(PHONE.to_owned()))
     }
 
-    fn at(
+    pub fn at(
         socket: fn(&Computer) -> PathBuf,
         scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
-        let here = Computer::new()?;
+        Self::on(Computer::new()?, socket, scope)
+    }
+
+    pub fn on(
+        here: Computer,
+        socket: fn(&Computer) -> PathBuf,
+        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+    ) -> Result<Self, Box<dyn Error>> {
         let home = here.home.path();
         paired::write_paired_policy(&home.join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
-        let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
-        let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+        let (quic, web) = doors().ok_or("no free ports")?;
         let at = socket(&here);
         std::fs::create_dir_all(at.parent().ok_or("no folder")?)?;
         let server = serves(&here, &at, quic, web)?;
         let pair: Value = until("a door to pair with", || {
-            let mut pair = here.command(&["pair", "--json"]);
-            let said = pair.env("PHUX_SOCKET", &at).output().ok()?;
+            let said = here.command_at(&at, &["pair", "--json"]).output().ok()?;
             serde_json::from_slice(&said.stdout).ok()
         });
         let text = |key: &str| pair[key].as_str().ok_or("not said");
@@ -132,7 +158,7 @@ impl Paired {
     }
 
     /// What the phone kept when it was paired, for this address.
-    fn target(&self, endpoint: &str) -> Result<Target, Box<dyn Error>> {
+    pub fn target(&self, endpoint: &str) -> Result<Target, Box<dyn Error>> {
         let config = self.here.home.path().join("phone.toml");
         let entry = format!(
             "[[remote]]\nname = \"box\"\nendpoint = \"{endpoint}\"\n{}",
@@ -144,15 +170,15 @@ impl Paired {
 }
 
 /// A phone that shows a session.
-struct Phone {
+pub struct Phone {
     computer: blocks::Computer,
     wakes: Receiver<()>,
     /// What came and nobody asked for yet.
-    news: Vec<News>,
+    pub news: Vec<News>,
 }
 
 impl Phone {
-    fn new(target: Target) -> Result<Self, Box<dyn Error>> {
+    pub fn new(target: Target) -> Result<Self, Box<dyn Error>> {
         let (wakes, waits) = channel();
         let wake = move || wakes.send(()).unwrap_or_default();
         let tries = Tries {
@@ -190,7 +216,16 @@ impl Phone {
     /// What the host answers to a read.
     fn reads<T: serde::de::DeserializeOwned>(&mut self, method: &str) -> serde_json::Result<T> {
         let ask = wire::Opaque::new(JSON, "{}");
-        let asked = self.computer.read(wire::Target::Host, method, ask);
+        self.reads_of(wire::Target::Host, method, ask)
+    }
+
+    fn reads_of<T: serde::de::DeserializeOwned>(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        ask: wire::Opaque,
+    ) -> serde_json::Result<T> {
+        let asked = self.computer.read(to, method, ask);
         let bytes = self.hears(method, |news| match news {
             News::Said(said) => match &**said {
                 ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {
@@ -209,7 +244,7 @@ impl Phone {
     }
 
     /// The session "work", once its records are here.
-    fn shows(&mut self) -> SessionKey {
+    pub fn shows(&mut self) -> SessionKey {
         let session = self.until("the list", |phone| {
             phone.computer.records(|records| {
                 let mut all = records.host()?.sessions().into_iter();
@@ -226,7 +261,7 @@ impl Phone {
     }
 
     /// Open the only block, and say where what is typed goes.
-    fn opens(&mut self, session: SessionKey) -> Result<Block, Box<dyn Error>> {
+    pub fn opens(&mut self, session: SessionKey) -> Result<Block, Box<dyn Error>> {
         let key = self.computer.records(|records| {
             let view = records.session(session)?;
             Some(view.blocks().next()?.key)
@@ -261,21 +296,32 @@ impl Phone {
             asked_by: None,
         };
         assert!(self.computer.say(open));
-        let run = self.hears("the view", |news| match news {
+        let (run, stream) = self.hears("the view", |news| match news {
             News::Said(said) => match &**said {
-                ToClient::ViewOpened(view) if view.request_id == request_id => Some(view.run),
+                ToClient::ViewOpened(view) if view.request_id == request_id => {
+                    Some((view.run, view.stream))
+                }
                 _ => None,
             },
             _ => None,
         });
-        Ok(Block { block, run })
+        Ok(Block {
+            of: block,
+            run,
+            stream,
+        })
+    }
+
+    pub fn leaves(&self, block: Block) {
+        let stream = block.stream;
+        assert!(self.computer.say(ViewClose { stream }));
     }
 
     /// Each key by itself, as a hand does it.
-    fn types(&self, to: Block, line: &str) -> Vec<OperationId> {
+    pub fn types(&self, to: Block, line: &str) -> Vec<OperationId> {
         let keys = line.bytes().chain(*b"\r").map(|key| {
             self.computer.once(Once::Input {
-                block: to.block,
+                block: to.of,
                 run: to.run,
                 act: Act::Typed,
                 input: wire::Opaque::new(TYPED, vec![key]),
@@ -285,7 +331,7 @@ impl Phone {
     }
 
     /// Nothing else became of any of them.
-    fn are_done(&mut self, all: Vec<OperationId>) {
+    pub fn are_done(&mut self, all: Vec<OperationId>) {
         for one in all {
             let how = self.hears("what became of it", |news| match news {
                 News::Became { operation, how } if *operation == one => Some(match how {
@@ -298,28 +344,24 @@ impl Phone {
         }
     }
 
-    /// The question of a block, and which block that is.
-    fn is_asked(&mut self, session: SessionKey) -> (BlockKey, Ask) {
-        self.until("a question", |phone| {
-            phone.computer.records(|records| {
-                let view = records.session(session)?;
-                view.blocks().find_map(|block| {
-                    let asked = view.live_of(block.key)?.asks.first()?;
-                    Some((block.key, asked.clone()))
-                })
-            })
-        })
+    /// It takes what comes until then.
+    pub fn listens(&mut self, end: Instant) {
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            self.wakes.recv_timeout(left).ok();
+            self.news.extend(self.computer.news());
+        }
     }
 
-    fn is_back(&mut self) {
+    pub fn is_back(&mut self) {
         self.hears("it again", |news| matches!(news, News::Here).then_some(()));
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Block {
-    block: wire::BlockRef,
+pub struct Block {
+    of: wire::BlockRef,
     run: wire::RunId,
+    stream: StreamId,
 }
 
 /// Whatever breaks, each key goes in once, and in order.
@@ -412,7 +454,7 @@ fn what_takes_long_to_go_up_goes_up_once() -> Tested {
     paired.here.has("1");
     between.is_slow(Duration::from_millis(500));
     let long = phone.computer.once(Once::Input {
-        block: block.block,
+        block: block.of,
         run: block.run,
         act: Act::Pasted,
         input: wire::Opaque::new(TYPED, vec![b'x'; LONG]),
@@ -469,51 +511,4 @@ fn a_phone_finds_out_by_itself_that_its_computer_switched() -> Tested {
         until("a 1.x server", || UnixStream::connect(&old).ok());
     }
     stops_old(&mut paired)
-}
-
-/// Start an agent that asks something, then writes down what it is told.
-fn an_agent_asks(here: &Computer) -> Tested {
-    let agent = here.home.path().join("claude");
-    std::fs::copy("/bin/sh", &agent)?;
-    let agent = agent.to_str().ok_or("not text")?;
-    let script = "stty -icanon; printf '\\033]2;phux-ask[go]:Go on\\033\\\\'; read go; \
-                  printf '\\033]2;done\\033\\\\'; echo \"go $go\" >>got; \
-                  while read line; do echo \"$line\" >>got; done";
-    here.does(&["spawn", "--session", "work", "--", agent, "-c", script])
-}
-
-fn answers(phone: &Phone, block: Block, asked: &Ask) -> Result<OperationId, Box<dyn Error>> {
-    Ok(phone.computer.once(Once::Answer {
-        block: block.block,
-        ask: same(&asked.id)?,
-        revision: asked.revision,
-        reply: Reply::Text("yes".to_owned()),
-    }))
-}
-
-/// As a person does from the inbox.
-#[test]
-fn a_question_is_answered_once_though_the_network_goes() -> Tested {
-    let mut paired = Paired::new()?;
-    an_agent_asks(&paired.here)?;
-    let between = Between::udp(paired.quic)?;
-    let mut phone = Phone::new(paired.target(&format!("quic://{}", between.at))?)?;
-    let session = phone.shows();
-    phone.is_back();
-    let (key, asked) = phone.is_asked(session);
-    let block = phone.opens_block(key)?;
-    // It arrives, and the phone never hears so.
-    between.loses_answers();
-    let answer = answers(&phone, block, &asked)?;
-    paired.here.has("go yes\n");
-    between.changes();
-    phone.computer.look();
-    phone.is_back();
-    phone.are_done(vec![answer]);
-    let keys = phone.types(block, "a line");
-    phone.are_done(keys);
-    paired.here.has("go yes\na line\n");
-    paired.here.stops()?;
-    paired.server.wait()?;
-    Ok(())
 }

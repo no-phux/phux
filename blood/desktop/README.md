@@ -55,6 +55,10 @@ Rules:
   terminal size, take focus, acknowledge unseen output or reveal password input.
 - What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
+- Cmd-K (Ctrl-Shift-K on Linux) opens recent destinations. Return goes back to the last pane.
+  Type to search destinations and commands together, or choose `>` for commands and `@` for places.
+  To close another session without switching, type `close` and its name or right-click it in the list.
+  The confirmation defaults to Cancel and checks the session identity again before closing.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
   `Login`, `Refused`) and `why` in words; ask `Connect` to try again now, and `Computers` after changing the registry.
 - To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and
@@ -96,9 +100,9 @@ Rules:
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
-- What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
-  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` draws one in
-  a tile or in the panel, with a `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
+- What programs publish (a page, a picture, a document) is in `Facts.shares`, and is sent only while a window shows it.
+  `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` draws one in a tile, with a
+  `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
   What a person does there goes through `pages.touch`. A format that nobody here knows is a tile with its name.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
@@ -160,7 +164,7 @@ type nothing has this name
 wait Nothing matches
 shot find-empty.png
 END
-DESK_LINE=2.0 PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/desktop/scripts/find-empty.desk
+PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/desktop/scripts/find-empty.desk
 ```
 
 The picture is in `/tmp/looks/find-empty`. A `wait` says what must be there, and fails without it. CI runs every
@@ -201,13 +205,13 @@ lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
-`desk page` uses a page of a real Chrome by a script (`scripts/page`), and with `DESK_LINE=2.0` one that is a tile. `desk-page.yml` runs it, by hand or when that code changes.
+`desk page` uses a page of a real Chrome by a script (`scripts/page`), as a tile. `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
-It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names (on a 2.0 server with `DESK_LINE=2.0`), and
-never the one on `PATH`. `--jobs 8` runs eight scripts at a time. Several scripts write into
+It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names, and
+never the one on `PATH`. A build from source has no terminal client: `BPHUX` names one, which `old-server` needs. `--jobs 8` runs eight scripts at a time. Several scripts write into
 `blood/.work/desk/scripts/NAME`, or into `--out DIR`: a `log`, and their pictures.
-In a `sh` step `$REPO` is this repo. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
+In a `sh` step `$REPO` is this repo, and `$OLD_PHUX` the last released 1.x. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
 each script that was skipped or failed, with the reason, and count. In CI a skip fails, unless
 `--may-skip NAME=REASON` is in the workflow.
 `DESK_LATE=300` makes the machine slow: each `phux` starts so many milliseconds late, and the app hears the server so late.
@@ -224,11 +228,13 @@ A script has one step a line. `#` starts a comment.
 | --- | --- |
 | `focus`, `blur` | The window gets or loses the focus. Begin with `focus`. |
 | `type TEXT`, `key CHORD...` | `key ctrl-shift-d enter` |
-| `click X Y`, `right`, `middle` | Or a name instead of a place: `click New Pane`. |
+| `compose TEXT` | What an input method has put together so far, in the pane with the keyboard. `compose` alone ends it. |
+| `click X Y`, `right`, `middle`, `back`, `forward` | Or a name instead of a place: `click New Pane`. |
 | `move X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y DY` | In points. |
 | `click cell ROW COLUMN` | Any place `X Y` in these steps may be a place in the pane that has the keyboard, counted from 1: `drag cell 3 5 cell 4 10`. Fonts differ, so use this inside a pane. |
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
+| `held key CHORD` | The key again, as a key that stays down gives it. Comes after `key CHORD`. |
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `motion` | From here on things move as they do for a person. Without it each picture shows the end. |

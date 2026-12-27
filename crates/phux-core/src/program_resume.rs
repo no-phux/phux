@@ -52,12 +52,6 @@ impl ProgramResume {
                 !name.is_empty() && !name.contains('=') && !has_control(name) && !has_control(value)
             })
     }
-
-    /// The command as text a person can read: controls and bidi overrides are escaped.
-    #[must_use]
-    pub fn escaped_command(&self) -> String {
-        escape_command(&self.argv)
-    }
 }
 
 fn valid_argv(argv: &[String]) -> bool {

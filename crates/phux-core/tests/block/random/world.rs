@@ -113,7 +113,6 @@ impl World {
             server: machine.server,
             creators: &machine.creators,
             filled: &ask.filled,
-            line1: matches!(command.op, phux_core::block::Op::SessionArrange { .. }),
             may: &|verb, record| {
                 let barred = ask.barred.as_ref();
                 barred.is_none_or(|(no, on)| (*no, on) != (verb, record))
@@ -208,10 +207,6 @@ impl World {
                 && old.1 != new.1
             {
                 happened.push("a run was taken over");
-            }
-            let entry = matches!(is.home, Home::Unmatched { .. });
-            if entry && was.is_none() {
-                happened.push("an old entry came in");
             }
         }
         if after.externals.len() < before.externals.len() {
@@ -341,11 +336,6 @@ impl World {
                 return;
             };
             by.generation = *newest;
-        }
-        // 1.x tells anyone the first answer.
-        let line1 = matches!(command.op, phux_core::block::Op::SessionArrange { .. });
-        if line1 && matches!(again, Again::OtherCaller) {
-            return;
         }
         match again {
             Again::Same => {}

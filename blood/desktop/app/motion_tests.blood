@@ -162,3 +162,26 @@ test "a motion takes no more pictures than it may, and none comes after it" {
     let said = std.text.join(wrong, "; ")
     assert said == ""
 }
+
+test "the changes come from their edge and go back there, and take no press on the way out" {
+    let d = desk_with("changes")?
+    let now: u64 = 0
+    let _ = d.runs(mut now)
+    let dock = over_keys(d.app.windows[0].top() ?? { assert false; return })
+    let at = d.app.windows[0].facts.dock ?? { assert false; return }
+    let there = d.scene.rect_of(dock) ?? { assert false; return }
+    assert there.x == at.x
+    d.app.command("changes")
+    let _ = d.app.settle()
+    assert d.app.windows[0].facts.dock is .None
+    d.scene.invalidate()
+    now += FRAME_NS
+    d.put(.Tick { now_ns: now })
+    let on_its_way = d.scene.rect_of(dock) ?? { assert false; return }
+    assert on_its_way.x >= at.x && on_its_way.x < at.x + at.w
+    d.put(.Down { x: at.x + at.w - 40.0, y: 200.0 })
+    d.put(.Up { x: at.x + at.w - 40.0, y: 200.0 })
+    assert d.app.windows[0].top() is .None
+    assert d.runs(mut now) <= 15
+    assert d.scene.rect_of(dock) is .None
+}

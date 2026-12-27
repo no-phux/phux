@@ -1,27 +1,27 @@
-//! The window: a session sidebar, the terminal, and a status line.
+//! The window: the phone's pages over the terminal.
 
 use std::cell::RefCell;
 #[cfg(test)]
 use std::rc::Rc;
 
-use rune::{Cx, El, col, el, row};
+use rune::{Cx, El};
 
 use crate::desk::Desk;
 use crate::desk::surfaces::Surface;
-use phux_config_core::rune::TabBar;
-use phux_design::tokens::Space;
 
+mod about;
+pub(crate) use about::version_lines;
 mod archived_relaunch;
 mod badge;
-mod chief;
 mod controls;
+#[cfg(feature = "opencode-view")]
+pub(crate) use controls::card;
 pub(crate) use controls::{
-    Button, CardSize, CloseAt, Cover, Field, Header, HeaderSize, Level, Note, Pressable, Room,
-    Rule, Sheet, Size, button, card, centred_line, close_button, empty_state, error_line,
-    footer_hints, form_type, grown, heading, icon_press, keep_from_pane, keycap, keycaps, lifted,
-    marked_state, note, pane_chip, pane_tag, pressable, pressable_card, row_action, status_line,
-    tip, under_pointer, until_pointer,
+    Button, CloseAt, Cover, Field, Header, HeaderSize, Level, Note, Pressable, Room, Rule, Sheet,
+    Size, button, centred_line, close_button, empty_state, error_line, grown, heading, icon_press,
+    keep_from_pane, keycap, lifted, note, pane_chip, pane_tag, pressable, status_line,
 };
+pub(crate) mod conversation;
 pub(crate) mod delay;
 mod documents;
 pub(crate) mod element_keys;
@@ -32,12 +32,9 @@ mod inbox;
 mod item;
 mod machines;
 pub(crate) mod motion;
-mod news;
-mod onboarding;
 mod overlay;
 pub(crate) use inbox::item_key as inbox_item_key;
 pub(crate) use overlay::key_hint;
-mod pair;
 mod palette;
 mod pane_marks;
 mod panes;
@@ -45,21 +42,12 @@ mod phone;
 pub(crate) use phone::edge_color as phone_edge_color;
 pub(crate) use phone::navigation::native_menu as phone_menu;
 mod playground;
-mod popup;
 pub(crate) mod questions;
 pub(crate) mod rows;
 pub(crate) use rows::{ListRow, Rhythm};
-pub(crate) use settings::{run_setting, setting_aliases, setting_items};
 mod settings;
 mod sidebar;
-pub(crate) use sidebar::focus_target as sidebar_focus_target;
-pub(crate) use sidebar::{
-    Drawn as SidebarDrawn, drawn as sidebar_drawn, session_fold as sidebar_session_fold,
-};
-// Plugin sections draw on the desktop only.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) use sidebar::{Heading as SidebarHeading, return_from_sidebar};
-use tokens::ground::{self, glassed};
+pub(crate) use sidebar::session_fold as sidebar_session_fold;
 mod spatial;
 mod state_marks;
 mod status;
@@ -69,8 +57,6 @@ mod tile;
 pub(crate) use tile::{PaneMode, pane_mode};
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values
 pub(crate) mod tokens;
-mod updates;
-mod which_key;
 
 pub(crate) use tokens::{Paint, Tokens};
 
@@ -79,12 +65,6 @@ mod gallery_tests;
 #[cfg(test)]
 mod separator_tests;
 
-/// The app chord's modifier as shown beside an action.
-pub(crate) const MOD: &str = if cfg!(any(target_os = "macos", target_os = "ios")) {
-    "⌘"
-} else {
-    "Ctrl+Shift+"
-};
 /// Space between a desktop terminal card's edge and its grid.
 pub(crate) use tokens::TERMINAL_PAD as PAD;
 
@@ -93,16 +73,8 @@ pub(crate) use tokens::TERMINAL_PAD as PAD;
 pub(crate) const PHONE_PAD: f32 = phux_design::tokens::SPACE.s2;
 
 /// The phone insets the grid a little inside the system safe area.
-const fn terminal_padding(desk: &Desk) -> f32 {
-    if desk.phone.is_some() { PHONE_PAD } else { PAD }
-}
-
-/// The desktop stage's side gutters. Chrome uses these same edges to line
-/// up with the grid, one terminal inset further in.
-fn stage_gutters(desk: &Desk, s: &Space) -> [f32; 2] {
-    let right = if desk.flush() { 0.0 } else { s.card_gap };
-    let left = if desk.sidebar_docked() { 0.0 } else { right };
-    [left, right]
+const fn terminal_padding() -> f32 {
+    PHONE_PAD
 }
 
 /// The tokens for a theme, or the system appearance with none, as a
@@ -131,7 +103,6 @@ pub(crate) fn kit_overlay(overlay: El) {
 /// The window and phone roots: phux's own surfaces in `base`, the kit's
 /// overlays above them, the root carrying the kit's hover curves.
 pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    crate::perf::launch::mark(crate::perf::launch::Mark::ChromeFrame);
     KIT_LAYER.with_borrow_mut(Vec::clear);
     let still = tokens::MotionPairs::for_style(desk.settings.motion, cx.is_reduced_motion());
     crate::features::sync_view_env(desk, still.reduced, cx);
@@ -142,11 +113,7 @@ pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // window lands in its frame, the ones on Rune's own default springs
     // too, not just the tokens' (`motion::gate`). A phone keeps a toast's
     // reading place by its exit, so it lands through the tokens alone.
-    if still.reduced && desk.phone.is_none() {
-        root.instant_changes()
-    } else {
-        root
-    }
+    root
 }
 
 /// What every run of the view sets on `cx`, the phone's included.
@@ -172,198 +139,10 @@ fn wire(t: &Tokens, cx: &mut Cx<Desk>) {
 }
 
 fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    let dark = crate::theme::system_dark(cx.system_dark());
-    desk.follow_appearance(dark);
-    let t = Tokens::for_window(desk, cx);
-    wire(&t, cx);
-    desk.watch_focus(cx);
-    if desk.phone.is_some() {
-        return phone::view(desk, cx);
-    }
-    cx.zoom(desk.ui_zoom());
-    let p = &*t;
-    let s = &t.space;
-    // `titlebar_inset` is the traffic lights' width; zero when the system
-    // draws its own titlebar.
-    let chrome = desktop_chrome(desk, cx);
-    let band = if chrome.height > 0.0 {
-        s.titlebar_h.max(chrome.height)
-    } else {
-        s.s3
-    };
-    // No chrome while the pane shown is the terminal UI's: the session it
-    // is about to leave keeps its chrome, and its sizes, until it has left.
-    if desk.bare_chromeless() || desk.quick.is_some() {
-        return bare(desk, p, chrome.height > 0.0, band, cx);
-    }
-    let flush = desk.flush();
-    let [left, right] = stage_gutters(desk, s);
-    let main = row()
-        .key("main")
-        .w_full()
-        .h_full()
-        .child(sidebar_host(desk, p, chrome))
-        .child(
-            col()
-                .grow(1.0)
-                .h_full()
-                .min_w(0.0)
-                .min_h(0.0)
-                // Flush, the band and the pane are one surface: the
-                // terminal's ground under both, the card's gutters, rim
-                // and lift gone (`Desk::flush`).
-                .fill(if flush {
-                    t.roles.layer.ground.paint()
-                } else {
-                    rune::Color::TRANSPARENT
-                })
-                .token_motion(stage_spring(desk, &t))
-                .children(status::top(desk, p, chrome))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .w_full()
-                        .min_w(0.0)
-                        .min_h(0.0)
-                        .pl(left)
-                        .pr(right)
-                        .pb(right)
-                        .child(
-                            // What floats here never takes rows from a terminal.
-                            col()
-                                .key("stage")
-                                .role("main")
-                                .label("Panes")
-                                .grow(1.0)
-                                .w_full()
-                                .min_w(0.0)
-                                .min_h(0.0)
-                                .child(onboarding::stage(desk, p, cx))
-                                .children(status::confirm_bar(desk, p))
-                                .children(which_key::view(desk, p))
-                                .children(overlay::notices(desk, p)),
-                        ),
-                )
-                .children(status::tab_row(
-                    desk,
-                    p,
-                    TabBar::Bottom,
-                    [0.0, s.titlebar_h],
-                ))
-                .children(status::hover_toolbar(desk, p, chrome)),
-        )
-        // Over both sides of the sidebar's edge, so after the stage.
-        .children(sidebar::edge::grip(desk, p))
-        .child(sidebar::edge::peek_edge(desk, p));
-    // No root paste hook: it would read the clipboard before anything here
-    // saw the key. ⌘V and Edit ▸ Paste come to `Desk::key` instead, which
-    // answers to the modal and keeps the terminal asked for.
-    let root = ground::window(el().w_full().h_full(), desk, &t)
-        .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
-        .child(main);
-    crate::features::overlays(desk, p, cx);
-    floating(root, desk, p, band, cx)
-}
-
-fn desktop_chrome(desk: &Desk, cx: &Cx<Desk>) -> rune::ChromeInsets {
-    // Rune reports the insets in view points at the current zoom. AppKit's
-    // traffic lights sit at a fixed window position, even with no custom band.
-    let mut chrome = cx.chrome_insets();
-    let lights = cx.titlebar_inset();
-    chrome.leading = chrome.leading.max(lights);
-    if lights > 0.0 {
-        let bottom = crate::TRAFFIC_LIGHT_TOP + rune::Chrome::TRAFFIC_LIGHT;
-        chrome.height = chrome.height.max(bottom / desk.ui_zoom());
-    }
-    chrome
-}
-
-/// The sidebar's spring: the drawer's, settling without a bounce as it
-/// folds away.
-fn drawer_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
-    if desk.sidebar_shown() {
-        t.motion.drawer.enter
-    } else {
-        t.motion.drawer.exit
-    }
-}
-
-/// What the panes and their chrome move on. A focus, a split, a closed
-/// pane or a tab moves on the stage's spring (`motion::stage`); only while the sidebar
-/// docks or leaves, or the tabs' own row opens or closes, do they ride the
-/// drawer spring, so a fold moves the drawer, the gutters and the panes as
-/// one and a pane's far edge never runs past the window or short of it.
-fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
-    if desk.sidebar_moving() {
-        drawer_spring(desk, t)
-    } else if desk.tab_strip_moving() {
-        // The tabs' own row opening (or closing) pushes the panes.
-        if desk.has_tab_strip() {
-            t.motion.drawer.enter
-        } else {
-            t.motion.drawer.exit
-        }
-    } else {
-        motion::stage(t)
-    }
-}
-
-fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
-    let s = &t.space;
-    let band = s.titlebar_h.max(chrome.height);
-    let host = el()
-        .key("sidebar-host")
-        // A landmark Focus Next Region (⌃F6) and a reader's rotor reach.
-        .role("navigation")
-        .label("Sessions")
-        .w(if desk.sidebar_shown() {
-            desk.sidebar_width()
-        } else {
-            0.0
-        })
-        .clip_rounded(0.0)
-        // The sidebar keeps its open width as the drawer moves and rides
-        // its trailing edge, so it slides out whole and back in, never
-        // squeezed or cut off mid-row; host and body share the spring.
-        .justify_end()
-        .token_motion(drawer_spring(desk, t))
-        .on_key(|d: &mut Desk, event, tx| {
-            if event.key != rune::Key::Escape {
-                return false;
-            }
-            d.sidebar_peek = false;
-            tx.blur();
-            true
-        });
-    // A zero-width host must leave neither keyboard nor mouse targets.
-    let host = if desk.sidebar_shown() {
-        host
-    } else {
-        host.inert()
-    };
-    if !desk.sidebar_floats() && !desk.sidebar_narrow() {
-        return host
-            .h_full()
-            .child(sidebar::view(desk, t, band, chrome.leading));
-    }
-    // Keep the toolbar and window controls uncovered. The rail owns its
-    // background so a press there cannot land on a terminal underneath.
-    host.pin(Some(0.0), Some(band), None, Some(0.0))
-        .paint_order(1)
-        .fill(t.roles.layer.sidebar.paint())
-        .on_layout_tx(|d: &mut Desk, rect, tx| {
-            d.connection.reorder.sidebar_peek = rect;
-            tx.live_only();
-        })
-        .on_background_press(|_: &mut Desk| {})
-        .on_hover_change(|d: &mut Desk, over, _| d.hover_sidebar(over))
-        .child(sidebar::view(desk, t, s.titlebar_h, 0.0))
-        .child(
-            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
-                .w(s.hairline)
-                .fill(t.roles.border.base.paint())
-                .inert(),
-        )
+    desk.follow_appearance(cx.system_dark());
+    tokens::phone::observe(cx);
+    wire(&phone::page_tokens(desk), cx);
+    phone::view(desk, cx)
 }
 
 /// The kit's tooltip on the overlay layer at the menu radius, its chord in
@@ -373,28 +152,6 @@ fn tooltip(t: &Tokens) -> rune::HelpLook {
         .radius(t.radius.md)
         .fill(t.roles.layer.overlay.paint())
         .help_look()
-}
-
-/// What floats over the window: banners, sheets and menus.
-fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
-    let root = root
-        .on_key(|d: &mut Desk, event, _| d.heard_key(event))
-        .children(status::banner(desk, p));
-    floating_surfaces(root, desk, p, band, cx)
-}
-
-/// Paint exactly the ordering that determines keyboard, IME and paste
-/// ownership.
-fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
-    for surface in desk.surfaces() {
-        // A desktop's Inbox dims the window beside its drawer, not around
-        // it, so the drawer leaves by its own slide (`inbox::dim`).
-        if surface == Surface::Inbox && desk.phone.is_none() {
-            root = root.child(inbox::dim(p));
-        }
-        root = root.children(surface_view(surface, desk, p, top, cx));
-    }
-    root
 }
 
 fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> Option<El> {
@@ -407,15 +164,9 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
             let right = cx.chrome_insets().trailing;
             Some(galaxy::view(desk, p).child(playground::esc_chip(p, Desk::close_galaxy, right)))
         }
-        // A phone's Settings is already painted in its stage, not a scrim.
-        Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),
         Surface::Machines => machines::sheet(desk, p),
-        Surface::News => Some(news::view(desk, p)),
-        Surface::Grant => Some(onboarding::grant_sheet(desk, p)),
         Surface::FeatureSheet => crate::features::sheet(desk, p),
-        Surface::Popup => popup::view(desk, p),
         Surface::Rename => tabs::rename_sheet(desk, p),
-        Surface::Chief => Some(chief::view(desk, p)),
         // A phone's page starts under its top inset; a desktop's panel
         // finds its own drop.
         Surface::Palette => Some(palette::view(desk, p, top)),
@@ -425,58 +176,10 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
             .pointer
             .menu
             .map(|at| palette::context_menu(desk, at, p)),
-        // The toasts are drawn in the stage's one notification stack,
-        // clear of the live pill (`overlay::notices`).
-        Surface::Toasts => None,
+        // Settings is painted in the phone's stage, and the toasts in its one
+        // notification stack (`overlay::notices`).
+        Surface::Settings | Surface::Toasts => None,
     }
-}
-
-/// The height of the band the bare window keeps over its pane: what the
-/// traffic lights need, and nothing where the system draws the title bar.
-/// The window less this is the pane (`Desk::bare_grid`).
-pub(crate) fn bare_band(desk: &Desk, t: &Tokens, cx: &Cx<Desk>) -> f32 {
-    let chrome = desktop_chrome(desk, cx);
-    if chrome.height > 0.0 {
-        t.space.titlebar_h.max(chrome.height)
-    } else {
-        0.0
-    }
-}
-
-/// The bare window: the pane edge to edge under a band the traffic lights
-/// and a drag can use, with the same sheets over it.
-fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Desk>) -> El {
-    let band = el()
-        .key("titlebar")
-        .w_full()
-        .h(if native_band { band_h } else { 0.0 })
-        .window_drag();
-    let stage = col()
-        .key("stage")
-        .grow(1.0)
-        .w_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(panes::view(desk, p, cx))
-        .children(status::confirm_bar(desk, p))
-        .children(which_key::view(desk, p))
-        .children(overlay::notices(desk, p));
-    let main = col().key("main").w_full().h_full().child(band).child(stage);
-    let fill = panes::bare_ground(desk, p);
-    if fill != p.roles.layer.ground.paint() {
-        // On platforms where Rune draws the caption buttons, keep them
-        // readable even if the terminal program overrides the theme.
-        cx.caption_color(crate::theme::on_fill(fill));
-    }
-    // The same hook as the chromed root: a drag of the window's corner is
-    // throttled here too, not a resize per cell crossed.
-    let root = el()
-        .w_full()
-        .h_full()
-        .fill(fill)
-        .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
-        .child(main);
-    floating(root, desk, p, band_h, cx)
 }
 
 #[cfg(test)]
@@ -487,6 +190,3 @@ pub(crate) use test_support::{
     element, glass_panels, keyed, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
     seen, shows,
 };
-
-#[cfg(test)]
-mod tests;

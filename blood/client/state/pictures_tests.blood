@@ -29,26 +29,17 @@ test "pictures of all panes together stay within the limit, those in view the lo
 }
 
 test "every pane is sized again when the letters change size, and not otherwise" {
-    let c = Core.new(80, 24, [])
-    c.client.connection = .Attached
-    c.client.panes = [with_picture(1, 1), with_picture(2, 1)]
-    let spots = [Spot { pane: PaneId.local(1), rect: bphux.state.Rect { x: 0, y: 0, w: 39, h: 23 } }, Spot { pane: PaneId.local(2), rect: bphux.state.Rect { x: 40, y: 0, w: 40, h: 23 } }]
-    c.fit(spots)
-    let plain = c.out.len()
-    assert plain > 0
-    c.fit(spots)
-    assert c.out.len() == plain
-    c.out.clear()
-    c.cell = cell_of_window(80, 24, 800, 480)
-    c.fit(spots)
-    // Two fields of eight bytes for each pane.
-    assert c.out.len() > plain && c.client.panes[1].replica.screen.pixel_size == .Some(vt.PixelSize.new(200, 100))
-    c.out.clear()
-    c.fit(spots)
-    assert c.out.is_empty()
-    c.cell = cell_of_window(80, 24, 0, 0)
-    c.fit(spots)
-    assert c.out.len() == plain
+    let c = a_core()
+    let _ = c.focus_pane(at(2))
+    opens_views(mut c, [1, 2, 3])
+    let spots = [Spot { pane: at(n), rect: Rect { w: 40, h: 11 } } for n in 1..4u32]
+    let sized: Vec<u64> = []
+    for cell in [cell_of_window(80, 24, 0, 0), cell_of_window(80, 24, 800, 480), cell_of_window(80, 24, 800, 480), .None] {
+        c.cell = cell
+        c.fit(spots)
+        sized.push(gone_out(mut c).count({ f => f.0 == bphux.two.RESIZE }))
+    }
+    assert sized == [0, 3, 0, 3]
 }
 
 test "a window that tells no pixels, or fewer than cells, has no cell size" {

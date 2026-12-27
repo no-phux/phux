@@ -3,9 +3,12 @@
 use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
-use crate::commands::agent::tree::{DocAction, PageAction, SurfaceAction, TreeAction};
+use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
+use crate::commands::chat::ChatAction as Chat;
+use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, PaneAction, ResourceAction, SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
+    SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -14,6 +17,14 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Spawn(args) => {
             let named = [&mut args.target, &mut args.session, &mut args.parent];
             return (named.into_iter().flatten().collect(), args.json.json);
+        }
+        C::Mission(args) => {
+            let block = match &mut args.action {
+                Some(MissionAction::Take { block, .. }) => block.as_mut(),
+                _ => None,
+            };
+            let named = args.session.as_mut().into_iter().chain(block);
+            return (named.collect(), args.json);
         }
         C::InsertPane(args) => return (vec![&mut args.target, &mut args.new_pane], args.json),
         C::Mv(args) => return (vec![&mut args.source, &mut args.dest], args.json),
@@ -35,6 +46,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Resize(args) => (Some(&mut args.target), args.json.json),
         C::Kill(args) => (args.target.as_mut(), args.json),
         C::Rename(args) => (Some(&mut args.target), args.json.json),
+        C::NotifyMode(args) => (Some(&mut args.target), args.json.json),
         C::Lock(args) => (Some(&mut args.target), args.json.json),
         C::Unlock(args) => (Some(&mut args.target), args.json.json),
         C::Rm(args) => (Some(&mut args.target), args.json),
@@ -44,14 +56,10 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Signal(args) => (Some(&mut args.target), args.json.json),
         C::Seen(args) => (Some(&mut args.target), args.json.json),
         C::Notify(args) => (args.pane.as_mut(), args.json.json),
-        C::NotifyMode(args) => (Some(&mut args.target), args.json.json),
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
         C::Git(args) => of_git(&mut args.action),
-        C::Pane(args) => {
-            let PaneAction::Link { json, target } = &mut args.action;
-            (target.as_mut(), json.json)
-        }
+        C::Share(args) => (args.action.share(), args.json),
         C::Resource(args) => match &mut args.action {
             ResourceAction::Show { json, target } => (target.as_mut(), json.json),
             ResourceAction::Wait { json, target, .. }
@@ -62,6 +70,19 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             TagAction::Ls { target, json }
             | TagAction::Add { target, json, .. }
             | TagAction::Rm { target, json, .. } => (Some(target), json.json),
+        },
+        C::Chat(args) => match &mut args.action {
+            Chat::Send { chat, json, .. } => (Some(chat), json.json),
+            Chat::Read(args) => (Some(&mut args.chat), args.json.json),
+            Chat::Add { chat, agent, json } | Chat::Remove { chat, agent, json } => {
+                return (vec![chat, agent], json.json);
+            }
+            Chat::New { .. } | Chat::Invite { .. } | Chat::Join { .. } => (None, false),
+        },
+        C::Project(args) => match &mut args.action {
+            ProjectAction::Link { session, json, .. }
+            | ProjectAction::Unlink { session, json, .. } => (Some(session), *json),
+            _ => (None, false),
         },
         C::Agent(args) => of_agent(&mut args.action),
         _ => (None, false),
@@ -75,6 +96,7 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
     let (remote, json) = match command {
         C::Ls(args) => (&mut args.remote, args.json.json),
         C::Whoami(args) => (&mut args.remote, args.json.json),
+        C::Version(args) => (&mut args.remote, args.json.json),
         C::New(args) => (&mut args.remote, args.json),
         // A server is only ended on its own computer, which `kill` says.
         C::Kill(args) if !args.server => (&mut args.remote, args.json),
@@ -85,6 +107,11 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
         C::Upload(args) => (&mut args.remote, args.json),
         C::Download(args) => (&mut args.remote, args.json),
         C::Cp(args) => (&mut args.remote, args.json),
+        C::Project(args) => match &mut args.action {
+            ProjectAction::Link { json, remote, .. }
+            | ProjectAction::Unlink { json, remote, .. } => (remote, *json),
+            _ => return None,
+        },
         C::Forward(args) => match &mut args.action {
             Some(
                 ForwardAction::Ls { json, remote } | ForwardAction::Close { json, remote, .. },
@@ -129,27 +156,15 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
             }
         },
         Agent::Tree { action } => match action {
-            TreeAction::Open { target, json, .. }
-            | TreeAction::Publish { target, json, .. }
-            | TreeAction::Snapshot { target, json }
-            | TreeAction::Follow { target, json, .. } => (Some(target), *json),
+            TreeAction::Snapshot { target, json } | TreeAction::Follow { target, json, .. } => {
+                (Some(target), *json)
+            }
             TreeAction::Click { args } => (Some(&mut args.target), args.json),
-            TreeAction::Mirror { .. } => (None, false),
+            TreeAction::Open(_) | TreeAction::Publish(_) | TreeAction::Mirror(_) => (None, false),
         },
         Agent::ReportState { target, json, .. }
         | Agent::Surface {
-            action:
-                SurfaceAction::Open { target, json, .. }
-                | SurfaceAction::Publish { target, json, .. }
-                | SurfaceAction::Snapshot { target, json, .. }
-                | SurfaceAction::Follow { target, json, .. },
-        }
-        | Agent::Doc {
-            action:
-                DocAction::Open { target, json, .. }
-                | DocAction::Publish { target, json, .. }
-                | DocAction::Snapshot { target, json, .. }
-                | DocAction::Follow { target, json, .. },
+            action: SurfaceAction::Snapshot { target, json, .. },
         } => (Some(target), *json),
         Agent::Page { action } => match action {
             PageAction::Navigate { target, json, .. }
@@ -160,7 +175,7 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
             | PageAction::Scroll { target, json, .. }
             | PageAction::Paste { target, json, .. }
             | PageAction::Copy { target, json } => (Some(target), *json),
-            PageAction::Mirror { .. } => (None, false),
+            PageAction::Mirror(_) => (None, false),
         },
         _ => (None, false),
     }
@@ -170,14 +185,11 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
 /// something, so a new command is on the safe side.
 pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
-        C::Snapshot(_)
-        | C::Wait(_)
-        | C::Watch(_)
-        | C::On(_)
-        | C::Rec(_)
-        | C::Git(_)
-        | C::Pane(_) => true,
+        C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
+        C::Mission(args) => matches!(args.action, None | Some(MissionAction::Show { .. })),
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
+        C::Share(args) => args.action.only_reads(),
+        C::Chat(args) => matches!(args.action, Chat::Read(_)),
         C::Resource(args) => matches!(
             args.action,
             ResourceAction::Show { .. }
@@ -195,10 +207,7 @@ pub(super) const fn asks(command: &C) -> Asks {
                     action: TreeAction::Snapshot { .. } | TreeAction::Follow { .. }
                 }
                 | Agent::Surface {
-                    action: SurfaceAction::Snapshot { .. } | SurfaceAction::Follow { .. }
-                }
-                | Agent::Doc {
-                    action: DocAction::Snapshot { .. } | DocAction::Follow { .. }
+                    action: SurfaceAction::Snapshot { .. }
                 }
         ),
         _ => false,
@@ -213,9 +222,11 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         "this starts an agent with the programs, settings and conversations of this computer";
     const SHOWS: &str = "this shows a screen, an app or files of this computer";
     const SESSION: &str = "this takes the name of a session of this computer";
+    const LEADS: &str = "a link is made on the computer that it leads to";
+    const LETS_IN: &str = "this lets somebody into a chat of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
-        C::Organize(args) => (args.session.as_ref(), SESSION, args.json),
+        C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
@@ -223,24 +234,20 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             STARTS,
             args.json.json,
         ),
+        C::Share(args) => match &args.action {
+            ShareAction::Link { name, .. } => (Some(name), LEADS, args.json),
+            _ => return None,
+        },
+        C::Chat(args) => match &args.action {
+            Chat::Invite { chat, json, .. } => (Some(chat), LETS_IN, json.json),
+            _ => return None,
+        },
+        C::Mission(args) if matches!(args.action, Some(MissionAction::Start { .. })) => {
+            (args.session.as_ref(), STARTS, args.json)
+        }
         C::Agent(args) => match &args.action {
             Agent::Start { flags, .. } => (Some(&flags.target), STARTS, flags.json),
             Agent::Fork { target, json, .. } => (Some(target), STARTS, *json),
-            Agent::Tree {
-                action: TreeAction::Mirror { pane, json, .. },
-            }
-            | Agent::Surface {
-                action: SurfaceAction::Mirror { pane, json, .. },
-            }
-            | Agent::Page {
-                action: PageAction::Mirror { pane, json, .. },
-            } => (pane.as_ref(), SHOWS, *json),
-            Agent::Doc {
-                action:
-                    DocAction::Serve { pane, .. }
-                    | DocAction::Folder { pane, .. }
-                    | DocAction::Notifications { pane, .. },
-            } => (pane.as_ref(), SHOWS, false),
             _ => return None,
         },
         _ => return None,
@@ -268,12 +275,13 @@ mod tests {
             ("insert-pane box/@1 box/@2", vec!["box/@1", "box/@2"]),
             ("mv box/@1 box/work", vec!["box/@1", "box/work"]),
             ("swap-pane box/@1 box/@2", vec!["box/@1", "box/@2"]),
-            ("pane link box/work", vec!["box/work"]),
             ("git status box/@1", vec!["box/@1"]),
             ("upload box/@1 file", vec!["box/@1"]),
             ("rename box/work new", vec!["box/work"]),
             ("resource show box/@1", vec!["box/@1"]),
             ("agent tree snapshot box/@1", vec!["box/@1"]),
+            ("chat send box/plan -m hi", vec!["box/plan"]),
+            ("chat add box/plan box/@1", vec!["box/@1", "box/plan"]),
             ("ls", vec![]),
         ] {
             let mut command = parsed(line);
@@ -297,7 +305,7 @@ mod tests {
         // What else is completed: a host, a theme, a project.
         let other = |path: &str, words: &[&str]| {
             path.starts_with("phux theme")
-                || path.starts_with("phux project")
+                || path.starts_with("phux project") && !path.ends_with("link")
                 || words.iter().any(|word| word.eq_ignore_ascii_case("host"))
         };
         let mut verbs = Vec::new();
@@ -373,7 +381,7 @@ mod tests {
             "git status a",
             "tag ls a",
             "agent show a",
-            "pane link a",
+            "chat read a",
         ] {
             assert!(asks(&parsed(line)) == Asks::Read, "{line}");
         }
@@ -384,6 +392,7 @@ mod tests {
             "spawn --target a",
             "rename a b",
             "rm a",
+            "chat send a -m hi",
         ] {
             assert!(asks(&parsed(line)) == Asks::Change, "{line}");
         }
@@ -396,6 +405,7 @@ mod tests {
             "agent fork box/@1",
             "play tape.cast box/@1",
             "detach box/@1",
+            "chat invite box/@1 Ana",
         ] {
             let command = parsed(line);
             let (target, why, _) = only_here(&command).unwrap_or_default();

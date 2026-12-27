@@ -13,6 +13,5 @@ mod runner;
 
 mod coord;
 mod discovery;
-mod live;
 mod older_name;
 mod parity;

@@ -246,21 +246,9 @@ fn wait_until_accepting(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Seed<'a> {
+pub(super) enum Seed {
     Configured,
-    Named(&'a str, Option<&'a str>),
     None,
-}
-
-/// Attach already resolved the seed alongside its target and prediction policy.
-pub(crate) fn ensure_server(
-    socket_path: &Path,
-    session: &str,
-    seed_command: Option<&str>,
-    quiet: bool,
-) -> std::io::Result<EnsureDisposition> {
-    let seed = Seed::Named(session, seed_command);
-    ensure_server_with(socket_path, seed, quiet, false)
 }
 
 /// [`ensure_server`] without a seed session (`phux new --empty`, ADR-0105).
@@ -287,7 +275,7 @@ pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result
 /// A live server costs one probe and no seed lookup or spawn lock.
 pub(super) fn ensure_server_with(
     socket_path: &Path,
-    seed: Seed<'_>,
+    seed: Seed,
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
@@ -312,7 +300,6 @@ pub(super) fn ensure_server_with(
             configured = crate::commands::attach::configured_seed();
             (Some(configured.0.as_str()), configured.1.as_deref())
         }
-        Seed::Named(name, command) => (Some(name), command),
         Seed::None => (None, None),
     };
 
@@ -412,7 +399,7 @@ pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
 /// manager. A newer server is left alone. Best-effort: on refusal the old
 /// server keeps running.
 fn reconcile_version_skew(socket_path: &Path) {
-    let ours = env!("PHUX_VERSION_LABEL");
+    let ours = phux_config::build_name::label();
     let Some(theirs) = phux_server::health::running_version() else {
         return;
     };

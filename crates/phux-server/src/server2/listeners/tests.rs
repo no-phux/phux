@@ -5,6 +5,7 @@ use std::time::Duration;
 use bytes::BytesMut;
 use futures_util::{SinkExt as _, StreamExt as _};
 use phux_client_core::blocks::Request;
+use phux_config::PolicyMode;
 use phux_core::block::{CloseTarget, PlaceAt, Why};
 use phux_dial::ws::{self, WsDial};
 use phux_dial::{CertTrust, TlsClientIdentity};
@@ -18,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use site::{Far, SOON, Site, TOKEN, enroll, local};
 
-use super::SEATS;
+use super::{Listen, SEATS, asked};
 use crate::audit::{
     AuditRecord, Kind, LOG_FILE, Transport, capture_for_test, release_test_capture,
 };
@@ -37,7 +38,11 @@ mod absent;
 mod asks;
 mod beside;
 mod linked;
+mod no_address;
+mod one_attach;
+mod runs_out;
 mod site;
+mod starters;
 
 fn leave_all(request_id: u32) -> FromClient {
     ask::DetachClients {
@@ -491,4 +496,16 @@ async fn who_comes_from_outside_is_written_down() -> Tested {
         Ok(())
     })
     .await
+}
+
+/// Whoever says nothing of the people who come has not let anyone in.
+#[test]
+fn it_does_not_listen_without_a_word_on_who_may() {
+    for mode in [None, Some(PolicyMode::Local)] {
+        let mut listen = Listen::default();
+        listen.policy.mode = mode;
+        assert!(asked(listen.clone(), false).is_ok(), "nowhere is no matter");
+        listen.env.quic_addr = Some(([127, 0, 0, 1], 0).into());
+        assert!(asked(listen, false).is_err(), "{mode:?}");
+    }
 }

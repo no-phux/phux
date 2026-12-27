@@ -17,7 +17,6 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client_runtime::connection::NO_SERVER;
-#[cfg(feature = "line2")]
 use phux_client_runtime::connection::OLD_SERVER;
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::LENGTH_PREFIX_LEN;
@@ -79,15 +78,9 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
 }
 
 /// Whoever called looks for 2.0, and this computer may still be in 1.x.
-#[cfg(feature = "line2")]
 fn old_beside(socket: &Path) -> String {
     let old = phux_server::server2::Old::beside(socket);
     old.map_or_else(String::new, |_| format!("; {OLD_SERVER}"))
-}
-
-#[cfg(not(feature = "line2"))]
-const fn old_beside(_: &Path) -> &'static str {
-    ""
 }
 
 /// The ssh endpoints from `SSH_CONNECTION`, or the older `SSH_CLIENT` (no

@@ -16,7 +16,7 @@ use crate::person::configure;
 use crate::server::until;
 
 /// Add to the config: how a paired device dials this very server.
-fn dials(config: &Path, name: &str, endpoint: &str, more: &str) -> std::io::Result<()> {
+pub fn dials(config: &Path, name: &str, endpoint: &str, more: &str) -> std::io::Result<()> {
     let text = std::fs::read_to_string(config)?;
     let entry = format!("{text}\n[[remote]]\nname = \"{name}\"\nendpoint = \"{endpoint}\"\n{more}");
     std::fs::write(config, entry)
@@ -122,11 +122,7 @@ fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error
         "127.0.0.1:{}",
         TcpListener::bind("127.0.0.1:0")?.local_addr()?.port()
     );
-    let old = |args: &[&str]| {
-        let mut command = here.command(args);
-        command.env("PHUX_SOCKET", here.old());
-        command
-    };
+    let old = |args: &[&str]| here.in_1x(args);
     let starts = || -> std::io::Result<Child> {
         let mut server = old(&["server", "--no-seed", "--listen", &at]);
         let child = server.stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -146,13 +142,13 @@ fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error
         if round % 2 == 0 {
             assert!(old(&["upgrade"]).output()?.status.success());
         } else {
-            assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+            assert!(old(&["kill", "--server"]).output()?.status.success());
             first.wait()?;
             first = starts()?;
         }
         until("its port again", || has_port()?.then_some(()));
     }
-    assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+    assert!(old(&["kill", "--server"]).output()?.status.success());
     first.wait()?;
     here.stops()?;
     new.wait()?;
@@ -165,8 +161,7 @@ fn a_port_that_the_1x_server_does_not_have_is_taken_at_once() -> Result<(), Box<
     let here = Computer::new()?;
     configure(here.home.path(), "[policy]\nmode = \"paired\"\n")?;
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
-    let mut old = here.command(&["server", "--no-seed"]);
-    let mut old = old.env("PHUX_SOCKET", here.old()).spawn()?;
+    let mut old = here.in_1x(&["server", "--no-seed"]).spawn()?;
     until("a 1.x server", || UnixStream::connect(here.old()).ok());
     let at = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
     let mut server = here.starts(&["--no-seed", "--listen", &at.to_string()])?;
@@ -202,9 +197,8 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     let (quic_at, web_at) = (quic.to_string(), web.to_string());
     let ports = ["--quic", &quic_at, "--listen", &web_at];
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
-    let mut old = here.command(&[&["server", "--session", "old"], &ports[..]].concat());
-    old.env("PHUX_SOCKET", here.old())
-        .env("PHUX_WS_SECURE", "1");
+    let mut old = here.in_1x(&[&["server", "--session", "old"], &ports[..]].concat());
+    old.env("PHUX_WS_SECURE", "1");
     let mut old = old.spawn()?;
     until("the ports of 1.x", || {
         let mut status = here.command(&["status"]);
@@ -334,6 +328,50 @@ fn a_computer_that_connects_by_itself_is_reached() -> Result<(), Box<dyn Error>>
     there.stops()?;
     assert_eq!(client.last_words(), DetachReason::ServerShutdown.describe());
     here.stops()?;
+    for server in &mut servers {
+        server.wait()?;
+    }
+    Ok(())
+}
+
+/// A code is good for one computer, once, until it is taken back.
+#[test]
+fn who_joined_is_out_when_it_is_removed() -> Result<(), Box<dyn Error>> {
+    let (here, there) = (Computer::new()?, Computer::new()?);
+    paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
+    here.does(&["workload", "authority", "--init"])?;
+    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let mut servers = [
+        serves(&here, &["--session", "ours", "--quic", &quic])?,
+        serves(&there, &["--session", "work"])?,
+    ];
+    let ticket = || {
+        let ticket = here.phux(&["host", "ticket", "box", "--hub", &quic, "--json"])?;
+        Ok::<_, Box<dyn Error>>(ticket.json())
+    };
+    let joins = |ticket: &serde_json::Value| {
+        let code = ticket["join_code"].as_str().ok_or("no code")?;
+        Ok::<_, Box<dyn Error>>(there.phux(&["host", "join", code, "--json"])?.code)
+    };
+    let taken_back = ticket()?;
+    let id = taken_back["ticket_id"].as_str().ok_or("no id")?;
+    here.does(&["workload", "revoke", id, "--json"])?;
+    assert_ne!(joins(&taken_back)?, Some(0));
+    let good = ticket()?;
+    assert_eq!(joins(&good)?, Some(0));
+    assert_ne!(joins(&good)?, Some(0), "it was used");
+    until("the link", || {
+        (here.phux(&["ls", "box"]).ok()?.code == Some(0)).then_some(())
+    });
+
+    let mut client = Client::through(&here.socket(), "box", Hello::new("a test"));
+    let removed = here.phux(&["host", "rm", "box", "--json"])?.json();
+    assert_eq!(removed["revoked_credentials"], 1, "{removed}");
+    assert!(client.is_over());
+    assert_ne!(here.phux(&["ls", "box"])?.code, Some(0));
+    for one in [&there, &here] {
+        one.stops()?;
+    }
     for server in &mut servers {
         server.wait()?;
     }

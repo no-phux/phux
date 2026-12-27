@@ -11,7 +11,7 @@ priv const ROOM: ui.Size = ui.Size { w: 416.0, h: 100.0 }
 
 priv fn reader(text: str, markdown: bool) -> Reader {
     let r = Reader {}
-    r.set(facts(), ROOM, text, markdown)
+    r.set(facts(), ROOM, text, if markdown { .Some(.Creator { you: "" }) } else { .None })
     r
 }
 
@@ -31,14 +31,14 @@ priv fn drag(col: u64, row: u64) -> Reading { .Drag { x: 8.0 + col.to_f32() * 10
 test "what is marked is copied with the breaks of the document and not those of the window" {
     let r = reader("# Plan\n\nSome **bold words** and enough of them that the line is broken here.\n\n- first\n- second\n", true)
     assert r.paper.rows.len() > 6
-    let _ = does(mut r, press(5, 2, 1))
+    let _ = does(mut r, .Press { x: 67.0, y: 45.0, clicks: 1 })
     let _ = does(mut r, .Scroll { rows: 3 })
     let _ = does(mut r, drag(20, 20))
     let _ = does(mut r, .Lift)
     // A mouse that only moves marks nothing.
     let _ = does(mut r, drag(0, 0))
     let text = does(mut r, .Copy)
-    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("first\n") && text.ends_with("second")
+    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("\n• first\n") && text.ends_with("second")
     // The same is marked in a narrower room.
     r.fit(facts(), ui.Size { w: 216.0, h: 100.0 })
     std.test.assert_eq("narrow", does(mut r, .Copy), text)
@@ -88,4 +88,68 @@ test "the other way of showing it stays at the same line" {
     let line = r.paper.rows[r.top].line
     let _ = does(mut r, .Source)
     assert r.paper.rows[r.top].line >= line && r.paper.rows[r.top].line <= line + 1
+}
+
+test "a table is copied with a tab for each column, and a list with its marks" {
+    let r = reader("| a | b | c |\n| --- | --- | --- |\n| one | | three |\n| | two | |\n\n10. ten\n- [x] done\n", true)
+    let text = r.paper.words_in(Span { from: 0, to: r.paper.doc.text.len() })
+    std.test.assert_msg(text == "a\tb\tc\none\t\tthree\n\ttwo\n\n10. ten\n\n☑ done", text)
+}
+
+test "keys go through the links, bring the chosen one into view and follow it" {
+    let r = reader("${std.text.join(["more" for _ in 0..30], "\n\n")}\n\n[a](https://a.b/c) [@7](phux://pane/@7) [Do](phux:do/take)", true)
+    let out = desk.base.Out {}
+    assert r.key(facts(), .Enter, ui.Mods {}) is .None
+    assert r.key(facts(), .Tab, ui.Mods { shift: true }) is .Some(.Choose { back: true })
+    let _ = update(mut r, facts(), ROOM, .Choose { back: true }, mut out)
+    assert r.chosen == 3 && r.top > 0
+    assert r.key(facts(), .Enter, ui.Mods {}) is .Some(.Go)
+    assert update(mut r, facts(), ROOM, .Go, mut out) == .Some("phux:do/take")
+    let _ = update(mut r, facts(), ROOM, .Choose { back: false }, mut out)
+    assert r.chosen == 1
+}
+
+test "a short conversation stands at the end of its tile, and is marked where it is seen" {
+    let r = Reader { follows: true }
+    r.set(facts(), ui.Size { w: 416.0, h: 400.0 }, "word\n", .Some(.Creator { you: "" }))
+    let by = r.above()
+    assert by > 300.0 && by + r.paper.high() <= 400.0
+    let _ = update(mut r, facts(), ui.Size { w: 416.0, h: 400.0 }, .Press { x: 30.0, y: by + 15.0, clicks: 2 }, mut desk.base.Out {})
+    assert r.marked == .Some(Span { from: 0, to: 4 })
+}
+
+test "a table may be wider than what is read, and what is read begins where it does" {
+    let table = "| a | b |\n|---|---|\n| ${std.text.join(["word" for _ in 0..12], " ")} | ${std.text.join(["word" for _ in 0..12], " ")} |\n"
+    let p = Paper.of("${std.text.join(["word" for _ in 0..90], " ")}\n\n${table}", .Creator { you: "" })
+    let _ = p.fit(facts(), 1600.0)
+    let far: f32 = 0.0
+    for r in p.rows { for x in p.parts[r.from..r.to] { if r.kind is .Cells { .. } { far = std.num.max(far, x.at + x.wide) } else { assert x.at + x.wide <= p.edge } } }
+    assert far > p.edge && p.rows[0].left == p.rows[p.rows.len() - 1].left
+}
+
+test "a table is copied as it was written, however narrow the tile is" {
+    let p = Paper.of("|  | name | what |\n|---|---|---|\n|  | one | many words that need two lines |\n| 3 |  | end |\n", .Other)
+    let _ = p.fit(facts(), 200.0)
+    let all = p.words_in(Span { from: 0, to: p.doc.text.len() })
+    assert all == "\tname\twhat\n\tone\tmany words that need two lines\n3\t\tend"
+    let at = p.doc.text.find("many") ?? 0
+    assert p.words_in(Span { from: at, to: at + 4 }) == "many"
+}
+
+priv fn at_end(r: Reader) -> bool { r.top + r.fits >= r.paper.rows.len() }
+
+test "who is at the end of a conversation stays there, and who reads above it stays too" {
+    let some = "# Plan\n\n${std.text.join(["A line that is long enough to be broken in a narrow tile, number ${i}." for i in 0..12], "\n\n")}\n"
+    let more = "${some}\n## Later\n\nOne more that is long enough to be broken in a narrow tile.\n"
+    let r = Reader { follows: true }
+    r.set(facts(), ROOM, some, .Some(.Creator { you: "" }))
+    assert at_end(r)
+    r.set(facts(), ROOM, more, .Some(.Creator { you: "" }))
+    assert at_end(r)
+    r.fit(facts(), ui.Size { w: 260.0, h: 100.0 })
+    assert at_end(r)
+    let _ = update(mut r, facts(), ui.Size { w: 260.0, h: 100.0 }, .Scroll { rows: -3 }, mut desk.base.Out {})
+    let (top, line) = (r.top, r.paper.rows[r.top].line)
+    r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", .Some(.Creator { you: "" }))
+    assert !at_end(r) && r.top == top && r.paper.rows[r.top].line == line
 }

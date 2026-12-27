@@ -185,33 +185,13 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     assert_eq!(rt.state.phone_page(), None);
 }
 
-#[test]
-fn more_carries_whats_new_unread_dot_natively() {
-    let (_client, mut rt) = native();
-    rt.update(|d, tx| {
-        d.news.unread = false;
-        tx.instant();
-    });
-    settle_ticks(&mut rt);
-    assert_eq!(control(&rt, "phone-more")["label"], "Pane actions");
-    assert_eq!(control(&rt, "phone-more")["badge"], Value::Null);
-    rt.update(|d, tx| {
-        d.news.unread = true;
-        tx.instant();
-    });
-    settle_ticks(&mut rt);
-    let more = control(&rt, "phone-more");
-    assert_eq!(more["label"], "Pane actions, What's new has updates");
-    assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
-}
-
 /// The system keyboard has its own Return; it never needs a duplicate.
 #[test]
 fn the_system_keyboard_owns_return_while_it_shows() {
     let (_client, mut rt) = native();
     for keyboard in [true, false] {
         rt.update(move |d, tx| {
-            d.phone.as_mut().unwrap().keyboard = keyboard;
+            d.phone.keyboard = keyboard;
             tx.instant();
         });
         settle_ticks(&mut rt);
@@ -226,7 +206,7 @@ fn the_system_keyboard_owns_return_while_it_shows() {
 fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
     let (_client, mut rt) = native();
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().keyboard = true;
+        d.phone.keyboard = true;
         tx.instant();
     });
     settle_ticks(&mut rt);
@@ -253,7 +233,8 @@ fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
 }
 
 /// A pointer's secondary click over the terminal offers Paste where it
-/// landed; over the top bar it stays a touch.
+/// landed; over the top bar it stays a touch. A sheet that covers the
+/// terminal takes the menu away.
 #[test]
 fn a_secondary_click_offers_paste_only_over_the_terminal() {
     let (_client, mut rt) = native();
@@ -264,7 +245,11 @@ fn a_secondary_click_offers_paste_only_over_the_terminal() {
     let requests = crate::mobile::take_requests(&mut rt);
     assert_eq!(requests["paste_menu"], serde_json::json!([cx, cy]));
     assert!(!crate::mobile::secondary_click(&mut rt, cx, y - 10.0));
-    assert!(crate::mobile::take_requests(&mut rt)["paste_menu"].is_null());
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert!(requests["paste_menu"].is_null());
+    assert_eq!(requests["covered"], false);
+    assert!(crate::mobile::open_link(&mut rt, "phux://inbox"));
+    assert_eq!(crate::mobile::take_requests(&mut rt)["covered"], true);
 }
 
 /// A pane's palette row names its session; its `@` id is a command line's.

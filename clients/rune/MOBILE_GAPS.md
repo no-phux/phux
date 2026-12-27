@@ -26,21 +26,8 @@ doesn't verify these or the TestFlight delivery path.
 
 Touch input tracks one finger at a time. Native pinch zoom on iOS and
 trackpad scrolling are separate. Clipboard copy supports text only.
-The computer picker still uses the desktop layout with larger touch targets.
 
 ## On a phux 2.0 computer
-
-What the phone does with a 1.x computer, and not yet with one that runs
-phux 2.0:
-
-- See the splits of a tab side by side. The phone shows one pane at a time;
-  a swipe sideways goes through them, with a small map of where they lie.
-- Split a pane, or rename a session or a tab. New sessions and tabs can be
-  made, and sessions, tabs and panes closed.
-- Open the command menu from the key bar.
-- See previews of the panes in the switcher.
-- Read an agent's session as a chat. Its terminal shows as usual.
-- Open links from the terminal, or forwarded ports.
 
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
 linked. What you said waits half a minute for the computer. If the agent

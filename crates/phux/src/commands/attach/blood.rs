@@ -119,29 +119,23 @@ pub(crate) async fn attach(
     if let Some(why) = recording.and_then(record::Recording::finish) {
         warn!("the recording is not complete: {why}");
     }
+    if !matches!(end, Ok(()) | Err(NotOver::Refused(_))) {
+        // Nothing is dropped any more from here on.
+        super::finalize_recording(rec);
+        far::leave();
+    }
     match end {
         Ok(()) => Ok(()),
         Err(NotOver::Refused(error)) => Err(error),
-        // This process becomes another, which knows nothing of the recording.
-        Err(NotOver::Elsewhere(to)) => {
-            super::finalize_recording(rec);
-            go_to(&to)
-        }
+        Err(NotOver::Elsewhere(to)) => go_to(&to),
         Err(NotOver::Client { reason, early }) => {
             if early {
                 client.forget();
             }
-            super::finalize_recording(rec);
             fail(&client, &reason)
         }
-        Err(NotOver::Crashed { reason, .. }) => {
-            super::finalize_recording(rec);
-            fail(&client, &reason)
-        }
-        Err(NotOver::Asked(code)) => {
-            super::finalize_recording(rec);
-            std::process::exit(code)
-        }
+        Err(NotOver::Crashed { reason, .. }) => fail(&client, &reason),
+        Err(NotOver::Asked(code)) => std::process::exit(code),
     }
 }
 
@@ -177,16 +171,9 @@ impl From<AttachError> for NotOver {
     }
 }
 
-/// Refuses a server or a named session that is not there, in better words than
-/// the client has.
-async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachError> {
-    let _reached = UnixStream::connect(socket).await.map_err(AttachError::Io)?;
-    if let AttachTarget::ByName(name) = target
-        && let Ok(view) = phux_client::state::get_state(socket).await
-        && super::local::session_is_missing(view.snapshot(), name)
-    {
-        return Err(AttachError::Refused(format!("no session named {name}")));
-    }
+/// Refuses a server that is not there, in better words than the client has.
+async fn is_there(socket: &Path) -> Result<(), AttachError> {
+    UnixStream::connect(socket).await.map(drop)?;
     Ok(())
 }
 
@@ -201,14 +188,15 @@ async fn attached(
     if let Dial::Uds(socket) = dial
         && !far::is_way(socket)
     {
-        is_there(socket, target).await?;
+        is_there(socket).await?;
     }
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
     // First, so that a failure is said on an untouched terminal.
-    let first = match dial {
-        Dial::Uds(_) => None,
-        _ => Some(Session::dial(dial).await.map_err(AttachError::from)?),
+    let first = if matches!(dial, Dial::Uds(_)) {
+        None
+    } else {
+        Some(Session::dial(dial).await.map_err(AttachError::from)?)
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.
@@ -480,7 +468,7 @@ fn fail(client: &Client, reason: &str) -> ! {
     error!("the terminal UI failed: {reason}");
     match client {
         Client::Named(_) => hint!(
-            "the session is still on the server; unset {CLIENT_ENV} to attach with phux's own client"
+            "the session is still on the server; unset {CLIENT_ENV} to attach with the one of this phux"
         ),
         Client::Own(_) => hint!("the session is still on the server; attach again"),
     }

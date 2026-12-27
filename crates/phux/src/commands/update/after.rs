@@ -7,6 +7,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use crate::commands::doctor::too_old::too_old;
+
 /// No update waits longer for a sentence.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 
@@ -45,17 +47,14 @@ pub(super) fn say() -> ExitCode {
     if let Some(said) = words() {
         outln!("{said}");
     }
+    for one in too_old() {
+        outln!("{}", one.line());
+    }
     ExitCode::SUCCESS
 }
 
-#[cfg(feature = "line2")]
 fn words() -> Option<String> {
     crate::commands::two::after_update()
-}
-
-#[cfg(not(feature = "line2"))]
-const fn words() -> Option<String> {
-    None
 }
 
 #[cfg(test)]

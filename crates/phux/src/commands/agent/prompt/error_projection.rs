@@ -1,5 +1,5 @@
 //! Stable CLI/MCP projection of typed prompt failures and recovery facts.
-use super::{AttachError, ExitCode, PromptError, Refusal, codes, json_err};
+use super::{AttachError, PromptError, Refusal, codes, json_err};
 
 /// Map the client refusal enum onto the CLI's one closed error-code table.
 pub(crate) const fn refusal_code(refusal: &Refusal) -> &'static str {
@@ -133,24 +133,6 @@ pub(crate) fn failure_details(
         .operation_id
         .get_or_insert_with(|| fallback.to_owned());
     json_err::Refusal::from_error(error.with_recovery(recovery), exit)
-}
-
-/// Report an acknowledged-input failure for `verb`.
-pub(crate) fn report_failure(
-    verb: &FailureVerb<'_>,
-    json: bool,
-    label: &str,
-    socket_path: &std::path::Path,
-    err: &PromptError,
-) -> ExitCode {
-    // Only a verb that publishes recovery needs the JSON no-server document
-    // built here; the shared one also picks the never-answered exit status.
-    if (!json || verb.recovery_operation.is_none())
-        && let PromptError::Transport(err @ AttachError::Io(_)) = err
-    {
-        return json_err::report_no_server(json, err, socket_path, verb.name);
-    }
-    failure_details(verb, label, socket_path, err).emit(json)
 }
 
 /// The way out of each refusal, in one line.

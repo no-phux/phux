@@ -7,7 +7,7 @@ use crate::ui::tokens::layout::PHONE;
 use phux_design::State;
 use rune::{Color, El, col, el, row, text};
 
-use super::{Look, floating_round, glyph, hosted, icons, news, surface, touchable};
+use super::{Look, floating_round, glyph, hosted, icons, surface, touchable};
 use crate::desk::Desk;
 use crate::ui::item::Item;
 use crate::ui::state_marks::face;
@@ -22,29 +22,20 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     let s = &p.space;
     let (title, detail, session) = words(desk);
     let place = place(desk, title, detail, session, p);
-    // What's new lives behind ⋯ (Pane actions); its unread dot rides
-    // on ⋯.
-    let unread = desk.news.unread.then(|| news::unread_tone(p));
     let trailing = floating_round(
         desk,
         "phone-more",
-        if unread.is_some() {
-            "Pane actions, What's new has updates"
-        } else {
-            "Pane actions"
-        },
+        "Pane actions",
         &icons::MORE,
         "ellipsis",
-        unread,
+        None,
         p,
     )
     .on_press(Desk::open_phone_actions);
     row()
         .key("phone-top")
         .on_layout(|d: &mut Desk, r| {
-            if let Some(phone) = d.phone.as_mut() {
-                phone.top_bar_h = r[3];
-            }
+            d.phone.top_bar_h = r[3];
         })
         .w_full()
         .px(s.s3)

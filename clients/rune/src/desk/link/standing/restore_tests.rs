@@ -24,9 +24,9 @@ fn key() -> SessionKey {
     SessionKey::new([1; 16]).unwrap()
 }
 
-/// The selected session `work`, whose two terminals a server restart ended,
-/// in the phone form when `phone`. No process or socket.
-fn restarted(phone: bool) -> (Arc<Client>, Desk) {
+/// The selected session `work`, whose two terminals a server restart ended. No
+/// process or socket.
+fn restarted() -> (Arc<Client>, Desk) {
     let (client, asked) = crate::wire_fixture::greeted(
         ControlOptions::default(),
         crate::wire_fixture::caps(&[ServerFeatureExt::Organization]).with_features_ext2(
@@ -74,7 +74,7 @@ fn restarted(phone: bool) -> (Arc<Client>, Desk) {
             .unwrap();
     }
     client.attach_session(AttachTarget::ByName("work".into()));
-    let mut desk = crate::test_support::window().with_phone(phone);
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(client.clone());
     desk.connection.status = Status::Attached;
     desk.connection.topology = Some(Topology::from_snapshot(&snapshot));
@@ -92,7 +92,7 @@ fn relaunches(client: &Client) -> usize {
 
 #[test]
 fn a_phone_restores_what_a_restart_ended_without_a_tap() {
-    let (client, mut desk) = restarted(true);
+    let (client, mut desk) = restarted();
     assert_eq!(desk.standing(), Standing::Ended(2), "the server says so");
     desk.tend_link(&mut Tx::default());
     assert_eq!(relaunches(&client), 2, "both terminals start again");
@@ -103,16 +103,8 @@ fn a_phone_restores_what_a_restart_ended_without_a_tap() {
 }
 
 #[test]
-fn a_desktop_still_offers_restore() {
-    let (client, mut desk) = restarted(false);
-    desk.tend_link(&mut Tx::default());
-    assert_eq!(relaunches(&client), 0);
-    assert_eq!(desk.standing(), Standing::Ended(2));
-}
-
-#[test]
 fn restoring_forgets_a_request_for_a_terminal_from_before_the_restart() {
-    let (client, mut desk) = restarted(true);
+    let (client, mut desk) = restarted();
     // The window was showing `@1` when the server went down; the restarted
     // server numbers its restored terminals from `@1` again.
     let old = ResourceId::local(1);

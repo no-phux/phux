@@ -18,7 +18,7 @@ fn native(doc: &ArrangementDoc, panes: usize, shown: u32) -> (Arc<Client>, Runti
     let records: Vec<_> = (1..=panes)
         .map(|n| record(u8::try_from(n).unwrap_or(1), ResourceKind::Terminal))
         .collect();
-    let (client, mut rt) = fixture_on(&records, doc, true);
+    let (client, mut rt) = fixture(&records, doc);
     rt.update(|d, _| d.focus_pane(&id(1)));
     step(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
@@ -54,9 +54,7 @@ fn split_second_tab() -> (Arc<Client>, Runtime<Desk>) {
 
 fn hardware_keyboard(rt: &mut Runtime<Desk>) {
     rt.update(|d, _| {
-        if let Some(phone) = d.phone.as_mut() {
-            phone.keyboard = true;
-        }
+        d.phone.keyboard = true;
     });
     crate::mobile::set_hardware_keyboard(rt, true);
     step(rt);
@@ -198,10 +196,10 @@ fn texts(rt: &Runtime<Desk>) -> Vec<String> {
 }
 
 /// About on the phone lists the app, the device and its system and the
-/// computer's phux, copies them in one tap, opens What's new, and says
+/// computer's phux, copies them in one tap, and says
 /// nothing of desktop binaries.
 #[test]
-fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
+fn about_lists_versions_and_copies_them() -> Checked {
     let (client, mut rt) = lone();
     rt.update(|d, _| {
         if let Some(native) = d.native.as_mut() {
@@ -250,13 +248,6 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     let copied = write.as_ref().map_or_default(|w| w.content().text());
     if !lines.iter().all(|line| copied.contains(line)) {
         return Err(format!("copied: {copied:?}"));
-    }
-    if !rt.accessibility_action("about-news", rune::a11y::Action::Click, None) {
-        return Err("What's new".to_owned());
-    }
-    step(&mut rt);
-    if !rt.state.news.open {
-        return Err("What's new opens".to_owned());
     }
     Ok(())
 }

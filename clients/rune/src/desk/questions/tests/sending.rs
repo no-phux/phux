@@ -1,24 +1,20 @@
-//! An answer on its way says so in the button that sent it, at that
-//! button's width, and under the question only once the agent is slow.
+//! An answer on its way says so in the row that sent it, and under the
+//! question only once the agent is slow.
 
 use super::*;
 use crate::activity::Ask;
 use crate::test_support::play;
-use crate::ui::delay::{SHOW_AFTER, SLOW_AFTER};
+use crate::ui::delay::SLOW_AFTER;
 use crate::ui::seen;
 
-fn width(rt: &rune::Runtime<Desk>, key: &str) -> f32 {
-    crate::ui::element(rt, key).rect[2]
-}
-
 #[test]
-fn the_button_that_sent_an_answer_says_so_in_its_place() {
+fn the_row_that_sent_an_answer_says_so_in_its_place() {
     let (desk, terminal) = asking_desk(true);
     let shown = terminal;
     let mut rt = crate::test_support::runtime(
         desk,
-        |desk, cx| {
-            let t = crate::ui::Tokens::for_window(desk, cx);
+        |desk, _| {
+            let t = crate::ui::tokens_for(true, None);
             let ask = Ask {
                 id: ask_id(),
                 text: "Title".into(),
@@ -44,7 +40,6 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         .clone();
     let yes = owner.widget(Widget::Action("yes"));
     let no = owner.widget(Widget::Action("no"));
-    let before = width(&rt, &yes);
 
     // Seed the answer on its way, as `answer_from` leaves it once scheduled:
     // this window has no server to schedule on.
@@ -60,25 +55,12 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         crate::ui::element(&rt, &yes).label.as_deref(),
         Some("Sending…")
     );
-    assert!((width(&rt, &yes) - before).abs() < 0.5, "held at its width");
     assert_ne!(
         crate::ui::element(&rt, &no).label.as_deref(),
         Some("Sending…")
     );
-    let spinner = format!("{yes}-sending");
-    assert_eq!(
-        seen(&rt, &spinner),
-        Some(0.0),
-        "no spinner for a quick answer"
-    );
     assert_eq!(seen(&rt, "question-sending-slow"), Some(0.0));
-    play(&mut rt, SHOW_AFTER + 0.3);
-    assert!(
-        seen(&rt, &spinner).is_some_and(|o| o > 0.9),
-        "then the spinner"
-    );
-    assert_eq!(seen(&rt, "question-sending-slow"), Some(0.0), "no line yet");
-    play(&mut rt, SLOW_AFTER);
+    play(&mut rt, SLOW_AFTER + 0.3);
     assert!(
         seen(&rt, "question-sending-slow").is_some_and(|o| o > 0.9),
         "a slow agent earns a line"

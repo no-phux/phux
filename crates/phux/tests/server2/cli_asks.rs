@@ -73,6 +73,40 @@ pub fn open_in(server: &Server, at: &str) -> Value {
     listed["questions"][0].clone()
 }
 
+/// It is silent for every client: `off` is not counted either. What the block
+/// does is still said as it is, and a restart keeps it.
+#[test]
+fn a_block_that_is_muted_says_so_and_is_not_counted() {
+    let mut server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let _ = phux(&server, &["ask", "--json", &at, "Go?"]).json();
+    let said = |server: &Server| {
+        let listed = phux(server, &["ls", "--json"]).json();
+        let sessions = listed["sessions"].as_array().unwrap();
+        let work = sessions.iter().find(|one| one["name"] == "work").unwrap();
+        let block = phux(server, &["ls", "--json", "work"]).json()["blocks"][0].clone();
+        (work["needs_you"].clone(), block)
+    };
+    assert_eq!(said(&server).1["notices"], "on");
+    for (target, mode, counted, word) in [
+        ("work", "on", 1, "needs you "),
+        (&at, "unread-only", 1, "needs you, unread only"),
+        ("work", "off", 0, "needs you, muted"),
+    ] {
+        let set = phux(&server, &["notify-mode", "--json", target, mode]).json();
+        assert_eq!(set["terminals"][0], at);
+        assert_eq!(set["mode"], mode);
+        let (count, block) = said(&server);
+        assert_eq!(count, counted, "{mode}");
+        assert_eq!(block["notices"], mode.replace('-', "_"));
+        assert_eq!(block["needs_you"], true, "{mode}");
+        let listed = phux(&server, &["ls", "work"]);
+        assert!(listed.out.contains(word), "{listed:?}");
+    }
+    server.restart();
+    assert_eq!(said(&server).1["notices"], "off");
+}
+
 pub fn asks_in(server: &Server, at: &str) -> String {
     until("a question", || {
         open_in(server, at)["id"].as_str().map(str::to_owned)
@@ -165,8 +199,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     let at = with(&server, "work", &["cat"]);
     let empty = phux(&server, &["notify", "--json", "--pane", &at, ""]).refusal();
     assert_eq!(empty.0, "cli_error");
-    let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
-    assert_eq!(shared, "unsupported_server");
+    let gone = refusal(&server, &["api", "--json"]);
+    assert_eq!(gone, "unsupported_server");
     let page = phux(&server, &["agent", "page", "mirror", "first"]);
     assert!(
         page.err.contains("`phux spawn --app chrome --browser URL`"),
@@ -268,4 +302,68 @@ fn agents_are_listed_and_named() {
     assert_eq!(cleared.code, Some(0), "{cleared:?}");
     let shown = phux(&server, &["agent", "show", "--json", &at]).json();
     assert_eq!(shown["agents"][0]["address"], "%critic");
+}
+
+/// Whoever waits for an answer waits for a person, whatever block it is, until
+/// it is answered or goes on.
+#[test]
+fn who_asks_is_blocked() {
+    let server = Server::new();
+    let state = |at: &str| {
+        let shown = phux(&server, &["agent", "show", "--json", at]).json();
+        shown["agents"][0]["state"].clone()
+    };
+    let is = |at: &str, word: &str| until(word, || (state(at) == word).then_some(()));
+    let blocked = || {
+        let list = ["agent", "list", "--state", "blocked", "--json"];
+        let listed = phux(&server, &list).json();
+        listed["agents"].as_array().map(Vec::len)
+    };
+    let asks = |at: &str| phux(&server, &["ask", "--id", "go", at, "Go?"]).ok();
+
+    let plain = with(&server, "work", &["cat"]);
+    phux(&server, &["agent", "set", &plain, "--name", "critic"]).ok();
+    assert_eq!((state(&plain), blocked()), ("unknown".into(), Some(0)));
+    asks(&plain);
+    assert_eq!((state(&plain), blocked()), ("blocked".into(), Some(1)));
+    answer(&server, &plain, "go", "yes").ok();
+    is(&plain, "unknown");
+
+    let agent = [&claude(&server), "-c", "stty -icanon; cat"];
+    let agent = with(&server, "other", &agent);
+    is(&agent, "idle");
+    asks(&agent);
+    assert_eq!((state(&agent), blocked()), ("blocked".into(), Some(1)));
+    phux(&server, &["upgrade", "--json"]).ok();
+    is(&agent, "blocked");
+    phux(&server, &["agent", "report-state", &agent, "working"]).ok();
+    is(&agent, "working");
+    assert_eq!(blocked(), Some(0));
+}
+
+/// `phux pick` in a block shows its choice to whoever looks. It is made there:
+/// nothing is typed for a program that is no agent.
+#[test]
+fn a_choice_is_seen_from_elsewhere_and_made_in_its_block() {
+    let server = Server::new();
+    let phux_at = built("phux");
+    let picks = |prompt, items| format!("'{}' pick --prompt {prompt} {items}", phux_at.display());
+    let script = format!(
+        "printf 'alpha\\nbeta\\n' | {}; echo ended $?; {}; echo ended $?; exec cat",
+        picks("Which", ""),
+        picks("Again", "gamma")
+    );
+    let at = with(&server, "work", &["sh", "-c", &script]);
+    asks_in(&server, &at);
+    let asked = open_in(&server, &at);
+    assert_eq!(asked["question"], "Which", "{asked}");
+    assert_eq!(asked["suggestions"], serde_json::json!(["alpha", "beta"]));
+    phux(&server, &["send-keys", &at, "2", "Enter"]).ok();
+    shows(&server, &at, "beta\nended 0");
+    until("the next one", || {
+        (open_in(&server, &at)["question"] == "Again").then_some(())
+    });
+    phux(&server, &["send-keys", &at, "Escape"]).ok();
+    shows(&server, &at, "ended 1");
+    assert!(open_in(&server, &at).is_null());
 }

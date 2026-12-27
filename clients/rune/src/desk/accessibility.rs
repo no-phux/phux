@@ -1,18 +1,10 @@
 //! The system's display preferences Rune has no API for: reduce
 //! transparency and the text size.
 //!
-//! - macOS: `NSWorkspace.accessibilityDisplayShouldReduceTransparency`,
-//!   read at launch and again whenever `AppKit` posts
-//!   `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`, which
-//!   wakes the window.
 //! - iOS: the host bridge reports `UIAccessibility.isReduceTransparencyEnabled`
 //!   and the `UIContentSizeCategory` through [`Desk::set_accessibility`].
 //! - Android (Rune's own host): Rune's system text scale, as the nearest
 //!   category ([`Desk::follow_text_scale`]).
-//! - Desktop text size: macOS's Accessibility ▸ Display ▸ Text size, read
-//!   with the above and whenever the app comes to the front, or the chrome's
-//!   own `TextSize` preference when that is larger: one factor over every
-//!   chrome role. The grid font has its own setting.
 //!
 //! `Tokens` hashes both into `tokens.version`, so a memo keyed on it
 //! repaints when either changes.
@@ -26,13 +18,6 @@ use super::Desk;
 
 mod reader;
 use reader::Reading;
-
-/// The chrome text sizes the desktop steps through: 100% to 140%, the
-/// largest the gallery checks.
-pub(crate) const TEXT_SCALES: [f32; 5] = [1.0, 1.1, 1.2, 1.3, 1.4];
-
-/// Where the chrome text size is remembered.
-const TEXT_SCALE_PREF: &str = "chrome_text_scale";
 
 /// Chrome next to the terminal grid grows at most this much on a phone
 /// (`ChromeScale.gridCapped`, mobile's rule).
@@ -75,18 +60,6 @@ impl ContentSize {
             "AccessibilityXXL" => Self::AccessibilityExtraExtraLarge,
             "AccessibilityXXXL" => Self::AccessibilityExtraExtraExtraLarge,
             _ => Self::Large,
-        }
-    }
-
-    /// The size macOS stores as `raw` (`XXXL`, `DEFAULT`): iOS's short
-    /// names, with the accessibility sizes spelled `AX1` to `AX5`. They all
-    /// pass the chrome's largest step, so the first stands for each.
-    #[cfg(any(target_os = "macos", test))]
-    fn from_macos(raw: &str) -> Self {
-        if raw.starts_with("AX") {
-            Self::AccessibilityMedium
-        } else {
-            Self::from_category(raw)
         }
     }
 
@@ -146,13 +119,6 @@ pub(crate) struct Accessibility {
     /// iOS Bold Text, as the phone's host reports it.
     bold_text: bool,
     content_size: ContentSize,
-    /// The desktop chrome's text size, one of `TEXT_SCALES`.
-    text_scale: f32,
-    /// macOS's Text size as one of `TEXT_SCALES`; 1.0 elsewhere.
-    system_scale: f32,
-    /// The display-options change count last read (macOS); `None` before
-    /// the first read.
-    read: Option<u64>,
     /// A screen reader, and what it was last told (`reader`).
     reading: Reading,
 }
@@ -163,21 +129,9 @@ impl Accessibility {
             reduce_transparency: false,
             bold_text: false,
             content_size: ContentSize::default(),
-            text_scale: snap(prefs.get::<f32>(TEXT_SCALE_PREF).unwrap_or(1.0)),
-            system_scale: 1.0,
-            read: None,
             reading: Reading::load(prefs),
         }
     }
-}
-
-/// `scale` as the nearest step the setting offers.
-fn snap(scale: f32) -> f32 {
-    let distance = |s: &&f32| (**s - scale).abs();
-    let nearest = TEXT_SCALES
-        .iter()
-        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
-    nearest.copied().unwrap_or(1.0)
 }
 
 impl Desk {
@@ -191,49 +145,10 @@ impl Desk {
         self.accessibility.content_size
     }
 
-    /// The desktop chrome's text size.
-    pub const fn text_scale(&self) -> f32 {
-        self.accessibility.text_scale
-    }
-
     /// The one factor over every chrome type role (`Tokens::type_scale`):
-    /// the phone's content size, capped beside the grid, else the larger of
-    /// the desktop's text-size setting and the system's.
+    /// the phone's content size, capped beside the grid.
     pub fn type_scale(&self) -> f32 {
-        if self.phone.is_some() {
-            self.content_size().grid_capped()
-        } else {
-            self.text_scale().max(self.accessibility.system_scale)
-        }
-    }
-
-    /// The system's text size on the desktop; true when its step changed.
-    /// Sizes under the default keep the chrome at 100%.
-    fn set_system_text_size(&mut self, size: ContentSize) -> bool {
-        let scale = snap(size.factor());
-        #[expect(clippy::float_cmp, reason = "both sides are snapped to the same steps")]
-        let unchanged = scale == self.accessibility.system_scale;
-        if unchanged {
-            return false;
-        }
-        self.accessibility.system_scale = scale;
-        self.generation += 1;
-        true
-    }
-
-    /// Choose the chrome text size; it snaps to a step and is remembered.
-    /// True when it changed.
-    pub fn set_text_scale(&mut self, scale: f32) -> bool {
-        let scale = snap(scale);
-        #[expect(clippy::float_cmp, reason = "both sides are snapped to the same steps")]
-        let unchanged = scale == self.accessibility.text_scale;
-        if unchanged {
-            return false;
-        }
-        self.accessibility.text_scale = scale;
-        let _ = self.prefs.set(TEXT_SCALE_PREF, &scale);
-        self.generation += 1;
-        true
+        self.content_size().grid_capped()
     }
 
     /// The phone host's report: Reduce Transparency and the
@@ -288,38 +203,6 @@ impl Desk {
         self.generation += 1;
         true
     }
-
-    /// Read the platform again when it said something changed (macOS), and
-    /// listen for the next change. True when what it says changed. Tests,
-    /// headless runs and the phone (whose host reports) read nothing.
-    pub(super) fn follow_accessibility(&mut self) -> bool {
-        if cfg!(test) || self.native.is_some() {
-            return false;
-        }
-        let Some((changes, reduce, size)) =
-            platform::read(self.waker.as_ref(), self.accessibility.read)
-        else {
-            return false;
-        };
-        self.accessibility.read = Some(changes);
-        let resized = self.set_system_text_size(size);
-        self.set_reduce_transparency(reduce) || resized
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-mod platform;
-
-/// Elsewhere the desktop has no read: transparency and text stay as they are.
-#[cfg(not(target_os = "macos"))]
-mod platform {
-    pub(super) fn read(
-        _waker: Option<&rune::Waker>,
-        _read: Option<u64>,
-    ) -> Option<(u64, bool, super::ContentSize)> {
-        None
-    }
 }
 
 #[cfg(test)]
@@ -354,7 +237,7 @@ mod tests {
 
     #[test]
     fn the_phone_host_reports_transparency_and_text_size() {
-        let mut desk = desk().with_phone(true);
+        let mut desk = desk();
         let before = version(&desk);
         assert!(desk.set_accessibility(true, "UICTContentSizeCategoryAccessibilityXXXL"));
         assert!(desk.reduce_transparency());
@@ -372,7 +255,7 @@ mod tests {
     #[test]
     fn the_phone_host_reports_bold_text_and_its_tokens_follow() {
         use crate::ui::tokens::phone::Scale;
-        let mut desk = desk().with_phone(true);
+        let mut desk = desk();
         let plain = Tokens::for_phone(&desk, true, None, Scale::Free);
         assert!(desk.set_bold_text(true));
         assert!(!desk.set_bold_text(true), "no change twice");
@@ -393,42 +276,5 @@ mod tests {
         assert!((xl - 19.0 / 17.0).abs() < 1e-6);
         assert!(ContentSize::AccessibilityMedium.factor() > GRID_CAP);
         assert_eq!(ContentSize::AccessibilityMedium.grid_capped(), GRID_CAP);
-    }
-
-    #[test]
-    fn the_desktop_follows_the_macos_text_size() {
-        let mut desk = desk();
-        for (raw, scale) in [
-            ("XXXL", 1.4),
-            ("XL", 1.1),
-            ("AX3", 1.4),
-            ("XXXS", 1.0),
-            ("DEFAULT", 1.0),
-        ] {
-            desk.set_system_text_size(ContentSize::from_macos(raw));
-            assert_eq!(desk.type_scale(), scale, "{raw}");
-        }
-        let before = version(&desk);
-        assert!(desk.set_system_text_size(ContentSize::from_macos("XXL")));
-        assert_ne!(version(&desk), before, "the type roles grew");
-        assert!(!desk.set_system_text_size(ContentSize::from_macos("XXL")));
-        assert!(desk.set_text_scale(1.4), "the larger of the two wins");
-        assert_eq!(desk.type_scale(), 1.4);
-    }
-
-    #[test]
-    fn the_desktop_text_size_snaps_and_is_remembered() {
-        let mut desk = desk();
-        assert_eq!(desk.type_scale(), 1.0);
-        assert!(!desk.set_text_scale(1.0), "already the smallest");
-        let before = version(&desk);
-        assert!(desk.set_text_scale(1.1));
-        assert_eq!(desk.text_scale(), 1.1);
-        assert_ne!(version(&desk), before, "the type roles grew");
-        assert!(desk.set_text_scale(9.0), "snaps to the largest");
-        assert_eq!(desk.type_scale(), 1.4);
-        assert!(!desk.set_text_scale(1.4));
-        let remembered = Accessibility::load(&desk.prefs);
-        assert_eq!(remembered.text_scale, 1.4);
     }
 }

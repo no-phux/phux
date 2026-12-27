@@ -68,13 +68,11 @@ mod grouping;
 mod retry;
 mod setup;
 
-fn fixture(size: (u32, u32), phone: bool, dark: bool, scale: f32) -> Runtime<Desk> {
-    let mut desk = crate::test_support::window().with_phone(phone);
+fn fixture(size: (u32, u32), dark: bool, scale: f32) -> Runtime<Desk> {
+    let mut desk = crate::test_support::window();
     desk.machines.open = true;
     desk.settings.theme = crate::theme::find(if dark { "phux-dark" } else { "phux-light" });
-    if let Some(phone) = &mut desk.phone {
-        phone.keyboard = false;
-    }
+
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,
@@ -120,14 +118,11 @@ fn save(
 #[test]
 fn machine_colour_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (form, size, phone, scale) in [
-        ("desktop", (1100, 720), false, 1),
-        ("desktop-min", (640, 360), false, 1),
-        ("desktop-narrow", (520, 360), false, 1),
-        ("phone", (393, 852), true, 1),
-        ("small", (320, 568), true, 1),
-        ("phone", (393, 852), true, 2),
-        ("small", (320, 568), true, 2),
+    for (form, size, scale) in [
+        ("phone", (393, 852), 1),
+        ("small", (320, 568), 1),
+        ("phone", (393, 852), 2),
+        ("small", (320, 568), 2),
     ] {
         for (theme, dark) in [("light", false), ("dark", true)] {
             for (case, largest, keyboard) in [
@@ -136,10 +131,7 @@ fn machine_colour_visual_review_frames() {
                 ("keyboard", false, true),
                 ("large-keyboard", true, true),
             ] {
-                if !phone && case != "ordinary" {
-                    continue;
-                }
-                let mut rt = fixture(size, phone, dark, scale as f32);
+                let mut rt = fixture(size, dark, scale as f32);
                 assert_eq!(rt.state.machines.picking.as_deref(), Some(LOCAL));
                 rt.update(|d, _| {
                     d.set_accessibility(
@@ -150,9 +142,7 @@ fn machine_colour_visual_review_frames() {
                             "UICTContentSizeCategoryL"
                         },
                     );
-                    if let Some(phone) = &mut d.phone {
-                        phone.keyboard = keyboard;
-                    }
+                    d.phone.keyboard = keyboard;
                 });
                 settle_animations(&mut rt);
                 let mut renderer = rune::render::Renderer::new(

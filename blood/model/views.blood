@@ -13,8 +13,8 @@ pub const REDRAWS: u64 = 2
 @derive(Eq, Ord, Hash, Copy)
 pub enum Sent {
     Change { seq: u64 },
-    /// All that was shown up to a change.
-    Picture { after: u64 },
+    /// All that was shown up to a change. `own`: drawn as the client wants it.
+    Picture { after: u64, own: bool },
 }
 
 @derive(Eq, Ord, Hash, Copy)
@@ -49,6 +49,8 @@ pub struct View {
     pub phase: Phase = .Closed,
     pub held: Held,
     pub asked: Asked = .No,
+    /// The client wants a picture its own way, and was not sent one yet.
+    pub wants: bool = false,
     pub queue: Vec<Sent>,
     /// The last change that the client shows, whether it read it or saw it in a picture.
     pub shows: Option<u64> = .None,
@@ -97,6 +99,8 @@ pub enum Bug {
     DropsKept,
     /// A picture is taken though changes it does not have were dropped.
     TakesOld,
+    /// A picture for everybody takes the place of the one that a client wants.
+    Forgets,
 }
 
 @derive(Copy)
@@ -135,7 +139,7 @@ priv fn change(m: Views, mut v: View, seq: u64) {
         .Waits => {
             v.held.kept.push(seq)
             if v.held.kept.len() > 1 { v.held.kept.clear(); v.held.lost = seq }
-            if v.held.early is .Some(after) && after <= seq { picture(m, mut v, after) }
+            if v.held.early is .Some(after) && after <= seq { picture(m, mut v, after, v.wants) }
         },
         .Follows { last } => {
             if seq <= last { return }
@@ -161,7 +165,8 @@ priv fn before(held: Held, after: u64) -> Vec<Sent> {
     out
 }
 
-priv fn picture(m: Views, mut v: View, after: u64) {
+/// What a view asked for is drawn as its client wants it, and what everybody gets is not.
+priv fn picture(m: Views, mut v: View, after: u64, own: bool) {
     if v.phase is .Closed { return }
     if v.phase is .Behind || (is_full(v) && !(m.bug is .PilesUp)) { settle(mut v, .Behind); return }
     if v.held.lost > after && !(m.bug is .TakesOld) { ask(mut v); return }
@@ -169,9 +174,11 @@ priv fn picture(m: Views, mut v: View, after: u64) {
     rest.retain { seq => seq > after }
     v.queue.append_move(before(v.held, after))
     settle(mut v, .Follows { last: after })
-    v.queue.push(.Picture { after })
+    v.queue.push(.Picture { after, own })
+    if own { v.wants = false }
     if m.bug is .DropsKept { return }
     for seq in rest { change(m, mut v, seq) }
+    if v.wants && v.phase is .Follows { .. } && !(m.bug is .Forgets) { ask(mut v) }
 }
 
 /// The picture that a view asked for is there.
@@ -183,14 +190,14 @@ priv fn drawn(m: Views, mut v: View, after: u64) {
     if v.held.from is .Some(from) && after > std.num.max(from, last) {
         v.held.early = .Some(after)
     } else {
-        picture(m, mut v, after)
+        picture(m, mut v, after, v.wants)
     }
 }
 
 priv fn read(m: Views, mut v: View) {
     for sent in v.queue {
         match sent {
-            .Picture { after } => v.shows = .Some(after),
+            .Picture { after, .. } => v.shows = .Some(after),
             .Change { seq } => {
                 if v.shows is .Some(shows) && seq != shows + 1 { v.torn = true }
                 if v.shows is .None { v.torn = true }
@@ -211,14 +218,19 @@ pub fn is_possible(s: State, act: Act) -> bool {
         .DrawAhead => s.view.asked is .Yes && s.told < CHANGES,
         .Arrive => s.view.asked is .Drawn { .. },
         .Read => s.view.queue.len() > 0,
-        .Up => !(s.view.phase is .Closed | .Behind) && s.view.asked is .No,
+        .Up => !(s.view.phase is .Closed) && s.view.asked is .No && !s.view.wants,
         .Time => s.view.held.early is .Some(_),
     }
 }
 
 pub fn does(m: Views, mut s: State, act: Act) {
     match act {
-        .Open | .Up => ask(mut s.view),
+        .Open => ask(mut s.view),
+        .Up => {
+            s.view.wants = true
+            // One that is behind asks once its client has read.
+            if !(s.view.phase is .Behind) { ask(mut s.view) }
+        },
         .Change => {
             s.told += 1
             s.drawn = std.num.max(s.drawn, s.told)
@@ -226,7 +238,7 @@ pub fn does(m: Views, mut s: State, act: Act) {
         },
         .Redraw => {
             s.redraws += 1
-            picture(m, mut s.view, s.told)
+            picture(m, mut s.view, s.told, false)
         },
         .Draw => s.view.asked = .Drawn { after: s.drawn },
         .DrawAhead => {
@@ -235,18 +247,19 @@ pub fn does(m: Views, mut s: State, act: Act) {
         },
         .Arrive => if s.view.asked is .Drawn { after } { drawn(m, mut s.view, after) },
         .Read => read(m, mut s.view),
-        .Time => if s.view.held.early is .Some(after) { picture(m, mut s.view, after) },
+        .Time => if s.view.held.early is .Some(after) { picture(m, mut s.view, after, s.view.wants) },
     }
 }
 
 pub fn first() -> State { State { view: View { held: Held { kept: [] }, queue: [] } } }
 
+priv fn is_quiet(v: View) -> bool { v.queue.len() == 0 && v.asked is .No && v.held.early is .None }
+
 /// Nothing is on its way to a client, and it still does not show the newest change.
 priv fn is_stuck(s: State) -> bool {
     let v = s.view
-    let is_quiet = v.queue.len() == 0 && v.asked is .No && v.held.early is .None
     let has = v.phase is .Follows { last } && last >= s.told && v.shows == .Some(last)
-    is_quiet && !(v.phase is .Closed) && !has
+    is_quiet(v) && !(v.phase is .Closed) && !has
 }
 
 priv fn rule(name: str) -> verify.FailureId { verify.FailureId.invariant("views", .Custom(name.clone())) }
@@ -267,6 +280,7 @@ impl verify.Model<State, Act> for Views {
         if s.view.torn { broken.push(rule("torn")) }
         if pictures(s.view) > 1 { broken.push(rule("piles")) }
         if is_stuck(s) { broken.push(rule("stuck")) }
+        if s.view.wants && is_quiet(s.view) { broken.push(rule("unheard")) }
     }
 }
 
@@ -286,7 +300,8 @@ impl verify.Named<Act> for Views {
     }
 }
 
-/// How the view is, then what waits for its client. A picture is `p` and the last change that it has.
+/// How the view is, with a `?` while its client wants a picture of its own, then what waits for its client.
+/// A picture is `p`, or `o` for its own, and the last change that it has.
 pub fn seen(s: State) -> str {
     let out = match s.view.phase {
         .Closed => "closed",
@@ -294,8 +309,9 @@ pub fn seen(s: State) -> str {
         .Follows { last } => "$last",
         .Behind => "behind",
     }
+    if s.view.wants { out.push("?") }
     for sent in s.view.queue {
-        out.push(match sent { .Change { seq } => ",$seq", .Picture { after } => ",p$after" })
+        out.push(match sent { .Change { seq } => ",$seq", .Picture { after, own } => if own { ",o$after" } else { ",p$after" } })
     }
     out
 }

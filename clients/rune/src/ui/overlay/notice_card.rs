@@ -6,11 +6,11 @@
 //! (what leads it, its title, what trails, its close always rightmost),
 //! the body's lines, and the actions at the foot.
 
-use rune::{El, Transition, col, row, text};
+use rune::{El, Transition, col, row};
 
-use super::{EXTENTS, Glass};
-use crate::ui::controls::{Edging, Ground, Surface};
-use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
+use super::EXTENTS;
+use crate::ui::controls::{Edging, Surface};
+use crate::ui::tokens::{Paint, Tier, Tokens};
 
 /// One notification, before it is laid out. Its close is required: every
 /// card can be put away.
@@ -48,7 +48,7 @@ impl Card {
 
 /// `c` laid out and dressed: the header, the body's lines, then the
 /// actions. Its slot moves it, so the card itself never transitions.
-pub(crate) fn card(c: Card, phone: bool, alert: bool, t: &Tokens) -> El {
+pub(crate) fn card(c: Card, alert: bool, t: &Tokens) -> El {
     let Card {
         key,
         lead,
@@ -64,21 +64,18 @@ pub(crate) fn card(c: Card, phone: bool, alert: bool, t: &Tokens) -> El {
         .child(header(lead, title, trail.into_iter().chain([close]), t))
         .children(lines.into_iter().map(|line| body(line, t)))
         .children(foot);
-    dress(column, phone, alert, t)
+    dress(column, alert, t)
 }
 
 /// `card` dressed as a notification: the toast's glass on the floating
-/// tier, the large radius and the sheen. On a phone the ground is opaque
+/// tier, the large radius and the sheen. The ground is opaque
 /// with a hairline edge, an error's in its failed edge beside its mark.
-pub(crate) fn dress(card: El, phone: bool, alert: bool, t: &Tokens) -> El {
+pub(crate) fn dress(card: El, alert: bool, t: &Tokens) -> El {
     let overlay = t.roles.layer.overlay;
     let surface = Surface::new(Tier::Floating)
         .radius(t.radius.lg)
-        .ground(Ground::glass(Glass::Toast, overlay, phone));
+        .ground(overlay.paint());
     let card = card.continuous_corners();
-    if !phone {
-        return surface.edge(Edging::Sheen).dress(card, t);
-    }
     let edge = if alert {
         t.roles.status.failed_edge
     } else {
@@ -128,21 +125,6 @@ fn header(
         .children(lead)
         .child(title.grow(1.0).min_w(0.0))
         .children(trail)
-}
-
-/// A card's title: the label role, semibold, one line.
-pub(crate) fn title(words: impl Into<String>, t: &Tokens) -> El {
-    text(words.into())
-        .font(t.ty.label.semibold())
-        .color(t.roles.text.text.paint())
-        .truncate()
-}
-
-/// Quiet words under or beside a title: a caption in the dim ink.
-pub(crate) fn detail(words: impl Into<String>, t: &Tokens) -> El {
-    text(words.into())
-        .font(t.ty.caption)
-        .color(t.roles.text.dim.paint())
 }
 
 /// A card's actions, trailing, in one wrapping row.

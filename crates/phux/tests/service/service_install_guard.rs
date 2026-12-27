@@ -201,14 +201,6 @@ fn adopt_installs_over_a_live_server_without_stopping_it() {
 fn armed_supervision_reported(stdout: &[u8]) -> bool {
     let doc: serde_json::Value =
         serde_json::from_slice(stdout).expect("phux doctor --json emits one JSON document");
-    doc["checks"]
-        .as_array()
-        .expect("the document lists checks")
-        .iter()
-        .any(|check| {
-            check["name"] == "server-health"
-                && check["detail"]
-                    .as_str()
-                    .is_some_and(|detail| detail.contains("supervision is armed"))
-        })
+    let checklist = doc["checklist"].to_string();
+    checklist.contains("supervision starts when this server next exits")
 }

@@ -1,12 +1,10 @@
 //! The bar a held action waits in, and the question it asks.
 
-use crate::ui::controls::{Cover, Surface};
+use crate::ui::controls::Surface;
 use phux_protocol::ids::ResourceId;
-use rune::el;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::desk::local_forward::Open;
-use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::layout::OVERLAY;
 
 use super::*;
@@ -16,19 +14,6 @@ mod question;
 pub(in crate::ui) use question::Names;
 use question::On;
 pub(in crate::ui) use question::{Question, question};
-
-/// The keys that confirm and decline `pending`, as accelerators the kit
-/// draws as keycap glyphs beside each button's word (`↩`, `⎋`, `⌘↩`):
-/// Return and Escape, except that a link opens with O and Return declines
-/// it, and a signature takes the signing chord.
-pub(super) const fn keys(pending: &Pending) -> (&'static str, &'static str) {
-    match pending {
-        Pending::OpenUrl(_) | Pending::Folder(_) => ("o", "return"),
-        Pending::SshSign(_) if cfg!(target_os = "macos") => ("cmd+return", "escape"),
-        Pending::SshSign(_) => ("ctrl+shift+return", "escape"),
-        _ => ("return", "escape"),
-    }
-}
 
 /// A terminal as the person knows it: its name as the sidebar shows it
 /// (`cargo test`), its address added only when another pane shares that
@@ -123,98 +108,21 @@ pub(super) const fn destructive(pending: &Pending) -> bool {
     )
 }
 
-/// The action waiting on Return or Escape. On a desktop it is a sheet that
-/// drops from the stage's top edge over a scrim, as a Mac window's sheet
-/// does: the terminals under it step back instead of showing through
-/// beside its words, and asking never resizes them. A phone keeps the
-/// floating bar its thumb reaches.
+/// The action waiting on Return or Escape. It is the floating bar that
+/// a thumb reaches.
 pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
-    // A popup covers this place and asks in its own box.
-    if desk.connection.popup.command().is_some() {
-        return None;
-    }
-    if desk.phone.is_some() {
-        return question_bar(desk, p);
-    }
-    let t = p;
-    let card = question_card(desk, t)?;
-    // The card pops in as every dialog does, over a scrim: siblings in a
-    // holder that fades as a dialog's scrim does (`family::dialog_scrim`),
-    // the scrim riding it and the card scaling up inside it.
-    let sheet = row()
-        .key("confirm-sheet")
-        // It arrives as nothing, so the card plays its own entrance.
-        .transition(rune::Transition::none())
-        .w_full()
-        .items_start()
-        .justify_center()
-        .px(t.space.s4)
-        .child(
-            card.key("confirm-bar")
-                .w_full()
-                .max_w(SheetWidth::Compact.max())
-                .transition(crate::ui::motion::family::dialog(t)),
-        );
-    let scrim = t
-        .frosted_scrim(el().key("confirm-scrim").cover())
-        // It rides the holder's fade, in and out.
-        .transition(rune::Transition::none())
-        // The scrim takes the press and the wheel: nothing under a
-        // question is touched until it is answered.
-        .on_drag(keep_from_pane)
-        .on_wheel(|_: &mut Desk, _, _| true);
-    Some(
-        el().key("confirm")
-            .cover()
-            .transition(crate::ui::motion::family::dialog_scrim(t))
-            .child(scrim)
-            .child(sheet),
-    )
-}
-
-/// The question as a sheet's card: the words over their buttons, the
-/// buttons on the trailing edge, the verb last, each with its keycap.
-fn question_card(desk: &Desk, t: &Tokens) -> Option<El> {
-    let s = &t.space;
-    let pending = desk.pending.as_ref()?;
-    let (message, asked, cancel, ok) = parts(desk, pending, t);
-    let message = match asked {
-        None => message.w_full(),
-        Some(asked) => col()
-            .w_full()
-            .gap(s.s1)
-            .child(message.w_full())
-            .child(link(asked, t)),
-    };
-    let card = col()
-        .on_drag(keep_from_pane)
-        .padding(s.sheet_pad)
-        .gap(s.s4)
-        .continuous_corners()
-        .child(message)
-        .child(
-            row()
-                .w_full()
-                .gap(s.s2)
-                .items_center()
-                .justify_end()
-                .child(cancel)
-                .child(ok),
-        );
-    Some(Surface::dialog(t, desk.phone.is_some()).dress(card, t))
+    question_bar(desk, p)
 }
 
 /// The question's words and its two buttons. Cancel is outlined and the
 /// verb the view's one primary action, or the danger button when it ends
-/// something; declining is a link's primary action. A keyboard sees each
-/// button's key as a keycap beside its word; a phone has none to show.
+/// something; declining is a link's primary action.
 fn parts<'a>(
     desk: &Desk,
     pending: &'a Pending,
     t: &Tokens,
 ) -> (El, Option<&'a crate::desk::open_url::Asked>, El, El) {
-    let touch = desk.phone.is_some();
-    let Question { title, body, verb } = question(pending, touch, &On(desk));
+    let Question { title, body, verb } = question(pending, true, &On(desk));
     let asked = match pending {
         Pending::OpenUrl(asked) => Some(&**asked),
         _ => None,
@@ -231,19 +139,13 @@ fn parts<'a>(
     } else {
         (ButtonVariant::Submit, ButtonVariant::Outline)
     };
-    let (ok_key, cancel_key) = keys(pending);
-    let keyed = |button: Button, key: &'static str| {
-        if touch {
-            button
-        } else {
-            button.shortcut(key).show_shortcut()
-        }
-    };
-    let cancel = keyed(Button::new(cancel).variant(cancel_look), cancel_key)
+    let cancel = Button::new(cancel)
+        .variant(cancel_look)
         .on_press(Desk::cancel_pending)
         .build(&t.kit)
         .key("confirm-cancel");
-    let ok = keyed(Button::new(verb).variant(verb_look), ok_key)
+    let ok = Button::new(verb)
+        .variant(verb_look)
         .on_press(Desk::confirm_pending_tx)
         .build(&t.kit)
         .key("confirm-ok");
@@ -291,5 +193,5 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .child(message)
         .child(cancel)
         .child(ok);
-    Some(Surface::bar(t, desk.phone.is_some()).dress(surface, t))
+    Some(Surface::bar(t).dress(surface, t))
 }

@@ -7,7 +7,7 @@
 # - Push as the release App, never GITHUB_TOKEN: its pushes trigger no ci, so
 #   a release PR would never become mergeable.
 # - One train: release-please-config.json releases the CLI and the
-#   integrations. The phux app tags its own releases (rune-client.yml).
+#   integrations.
 # - A release PR is complete the moment Release Please pushes it: the
 #   version bump rewrites Cargo.toml and every Cargo.lock in one commit
 #   (extra-files in release-please-config.json). Nothing patches the branch
@@ -201,7 +201,7 @@ jobs:
       # The design tokens' CSS, for sites that pin a release instead of a commit.
       - name: Stage the design-token CSS
         run: |
-          cp clients/phux-web/assets/phux-tokens.css dist/
+          cp crates/phux-design/tokens/css/phux-tokens.css dist/
           (cd dist && shasum -a 256 phux-tokens.css > phux-tokens.css.sha256)
       - name: Sign the checksums
         env:
@@ -285,30 +285,19 @@ jobs:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bun tools/main.ts release-manifest stable --out "$RUNNER_TEMP/stable.json" --publish
 
-  # After the CLI is public: mobile artifacts ride on the root release without
-  # gating it. phux.sh reads the release list at build time, and a
-  # GITHUB_TOKEN publish fires no release event, so tell the site here.
+  # After the CLI is public: phux.sh reads the release list at build time, and
+  # a GITHUB_TOKEN publish fires no release event, so tell the site here.
   announce:
-    name: mobile FFI, phux.sh, Homebrew, and Linear
+    name: phux.sh, Homebrew, and Linear
     needs: [plan, cli, manifest]
     if: ${{ !cancelled() && needs.cli.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      actions: write
       contents: read
     env:
-      GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.plan.outputs.phux_tag }}
     steps:
-      - name: Dispatch the mobile FFI builds for the CLI tag
-        if: needs.cli.result == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for workflow in ffi-xcframework.yml ffi-android.yml; do
-            gh workflow run "$workflow" --ref main -f tag="$TAG"
-          done
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:

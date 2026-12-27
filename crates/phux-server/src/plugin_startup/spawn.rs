@@ -24,6 +24,7 @@ use super::reap::{self, write_pidfile};
 /// names a program might still be carrying.
 const SCRUB_ENV: &[&str] = &[
     "PHUX_TERMINAL_ID",
+    "PHUX_TERMINAL_SERVER",
     "PHUX_PANE",
     "PHUX_SESSION",
     "PHUX_WINDOW",

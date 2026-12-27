@@ -10,7 +10,7 @@ const VIEWPORTS: [(f32, f32); 4] = [
 
 fn window(size: (f32, f32), dark: bool, large: bool, state: &str) -> Runtime<Desk> {
     let query = if state == "typed" { "typed" } else { "empty" };
-    let mut rt = palette_window(size, true, dark, query, false);
+    let mut rt = palette_window(size, dark, query, false);
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         if large {

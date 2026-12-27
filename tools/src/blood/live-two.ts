@@ -21,23 +21,23 @@ import { Peer, shell } from "./two-peer.ts";
 const OURS = "ours";
 const OTHER = "other";
 
-/** The two programs of 2.0 that this is about. */
-export interface Two {
-  readonly client: string;
-  readonly server: string;
-}
-
-export async function twoCheck(two: Two, phux: string, say: (line: string) => void): Promise<void> {
-  // Each client runs in a pane of this 1.x server, which says what is on its screen.
+export async function twoCheck(
+  client: string,
+  phux: string,
+  say: (line: string) => void,
+): Promise<void> {
+  // Each client runs in a pane of this server, which says what is on its screen.
   const desk = new Server(phux);
   const config = join(desk.dir, "CONFIG/phux/config.toml");
   // The server names the first session. By default that is the folder of whoever runs this.
   appendFileSync(config, `session-name-template = "${WORK}"\n`);
+  desk.againByHand();
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });
+  const socket = join(home, "phux2.sock");
   const boot = (): Bun.Subprocess =>
-    Bun.spawn([resolve(two.server), "--dir", home, "--name", "here"], {
+    Bun.spawn([resolve(phux), "--socket", socket, "server", "--no-seed"], {
       env: desk.env,
       stdio: ["ignore", "ignore", "ignore"],
     });
@@ -46,7 +46,6 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     server.kill(signal);
     await server.exited;
   };
-  const socket = join(home, "phux2.sock");
   const text = (on = OURS): string => desk.screen(on).lines.join("\n");
   const keys = (...sent: string[]): void => void desk.run("send-keys", OURS, ...sent);
   const other = (...sent: string[]): void => void desk.run("send-keys", OTHER, ...sent);
@@ -71,7 +70,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (...way: string[]): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
@@ -165,7 +164,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   /** A client in a terminal of its own, to see what it writes to it. */
   const watch = () => {
     const wrote: Uint8Array[] = [];
-    const child = Bun.spawn([resolve(two.client), "attach", socket, "--name", WORK], {
+    const child = Bun.spawn([resolve(client), "attach", socket, "--name", WORK], {
       env: { ...desk.env, TERM: "xterm-256color" },
       terminal: { cols: 80, rows: 24, data: (_, bytes) => void wrote.push(bytes.slice()) },
     });
@@ -355,7 +354,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("stty size; echo fir''st", "Enter");
     await step("typing reaches its shell", () => /^\W*first/m.test(text()));
     other(
-      `clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} --name ${WORK}`,
+      `clear; PHUX_BIN=${resolve(phux)} ${resolve(client)} attach ${socket} --name ${WORK}`,
       "Enter",
     );
     await step("another client shows the same", () => text(OTHER).includes("first"));

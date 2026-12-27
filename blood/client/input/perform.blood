@@ -40,21 +40,15 @@ priv fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
 
 /// A session of a linked machine is not attached to: its active pane is opened in a tab here.
 priv fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Action {
-    for m in c.machines {
-        if m.host != host || m.away { continue }
-        for s in m.sessions { if s.name == name { if s.pane is .Some(pane) { return .OpenPane { pane: pane.clone(), dir: .None, name: "${host}/${name}" } } } }
-    }
     .Say { text: "no session ${quoted(name)} answers on ${quoted(host)}" }
 }
 
 /// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
 /// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
 pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
-    if !map.offers(a.name) { return .Some(unsupported(a.name)) }
     match a.name {
         "agent-fleet" => .Some(agent_fleet(c)),
         "fork-agent" => .Some(fork_agent(c, focus, a.str_arg("place") == .Some("tab"))),
-        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "new-worktree" => .Some(if a.str_arg("branch") is .Some(branch) { new_worktree(c, focus, branch) } else { prompt(.NewWorktree, "") }),
         "toggle-sidebar" => .Some(.ToggleSidebar),
         "focus-sidebar" => .Some(in_sidebar(FIRST_ROW)),
@@ -112,8 +106,19 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: p.address(c.away) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${p.address(c.away)}" }) } else { .None },
+        "notify-mode" => notify_mode(c, focus, a),
         _ => on_text(c, focus, last, a),
     }
+}
+
+/// Without a mode it goes from one to the other. Nothing where it is so already, so that no menu offers it.
+priv fn notify_mode(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named) -> Option<bphux.state.Action> {
+    let .Some(p) = c.pane(focus?) else { return .None }
+    let to: bphux.two.Notices = if a.str_arg("mode") is .Some(word) {
+        bphux.two.notices_of(word) ?? { return .Some(unsupported("notify-mode with mode=${word}")) }
+    } else if p.notices is .On { .Off } else { .On }
+    if to == p.notices { return .None }
+    .Some(.TellOf { pane: p.id.clone(), notices: to })
 }
 
 /// The actions on what a pane shows, and those that type into it.
@@ -214,6 +219,7 @@ priv fn on_session(c: bphux.state.Client, last: Option<str>, a: Named) -> Option
         "delete-empty-session" => .Some(delete_session(c, a)),
         "session-actions" => .Some(session_actions(c, a)),
         "restore-sessions" => .Some(restore_sessions(c)),
+        "organize" | "organize-session" | "organize-undo" => .Some(organize(c, a.name)),
         "approvals" => .Some(list_approvals()),
         "settings" => .Some(open_settings()),
         "lock-size" => .Some(.LockSize { locked: true }),

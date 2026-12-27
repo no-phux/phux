@@ -21,11 +21,10 @@ const fn margin() -> f32 {
     crate::ui::tokens::phone::page_margin()
 }
 
-pub(crate) fn view(desk: &Desk, shell: &Shell, cx: &mut Cx<Desk>) -> El {
-    crate::ui::tokens::phone::observe(cx);
+pub(crate) fn view(desk: &Desk, shell: &Shell, cx: &Cx<Desk>) -> El {
     let t = super::page_tokens(desk);
     let t = &*t;
-    cx.foreground(t.roles.text.text.paint());
+
     let [top, right, bottom, left] = cx.safe_area();
     let bottom = bottom.max(cx.keyboard_inset());
     let body = col()

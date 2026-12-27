@@ -1,8 +1,7 @@
 //! The 2.0 server, as thin as it can be and still be real: one process with
 //! one store, one socket and one creator, the terminal.
 //!
-//! Unfinished, and compiled only with the `line2` feature. The program is
-//! `phux2-server`, which no release builds. It has a directory of its own and
+//! It has a directory of its own and
 //! refuses every one where a 1.x phux keeps its state.
 //!
 //! # How the parts join, and who owns what
@@ -52,6 +51,7 @@
 //! [`Registry`]: crate::creators::Registry
 //! [`Registry::apply_for`]: crate::creators::Registry::apply_for
 //! [`Registry::listen`]: crate::creators::Registry::listen
+//! [`TerminalEngineFactory`]: phux_terminal_api::TerminalEngineFactory
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
@@ -72,6 +72,7 @@ mod client;
 mod clipboard;
 mod closing;
 mod computers;
+mod config;
 mod copies;
 mod data;
 mod declared;
@@ -80,6 +81,7 @@ mod first;
 #[cfg(test)]
 mod fixture;
 mod forwards;
+mod guests;
 pub(crate) mod handover;
 mod hooks;
 mod host;
@@ -94,6 +96,7 @@ mod makers;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
 mod old;
+mod one_attach;
 mod others;
 mod place;
 mod plugins;
@@ -108,6 +111,7 @@ mod shown;
 mod sizes;
 mod socket;
 mod start;
+mod starters;
 mod tell;
 mod terminal;
 mod typing;
@@ -118,32 +122,26 @@ mod withdraw;
 mod within;
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_config::loader;
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
 use phux_core::{FreshKeys as _, Stamp};
 use phux_resource::creator::Creator;
-use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::audit::{AuditReads, Recording, run_summary_flush_task};
+use crate::audit::{Recording, run_summary_flush_task};
 use crate::creators::{Linked as Connected, Registry};
-use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Store};
-use crate::plugin_startup::{PluginStartupConfig, config_from};
-use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
-use crate::uplink::UplinkSource;
+use crate::telemetry::run_log_rotation_task;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
@@ -158,93 +156,19 @@ use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
-pub use came::{Came, restore_old};
+pub use came::{Came, is_begun, newer, restore_old, session_names};
+pub use config::Config;
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
-pub use place::{SOCKET, dir_of, dir_seen};
+pub use place::{SOCKET, dir_of};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
-
-/// What a 2.0 server is started with.
-#[derive(Debug)]
-pub struct Config {
-    /// Its own directory, for the store and the socket. Made when it is not
-    /// there.
-    pub dir: PathBuf,
-    /// What the host is called.
-    pub name: String,
-    /// What draws terminals.
-    pub engine: Arc<dyn TerminalEngineFactory>,
-    /// What the person's config says.
-    pub settings: Settings,
-    /// More creators that are built into it, beside those of terminals and of
-    /// agents' sessions.
-    pub creators: Vec<Arc<dyn Creator>>,
-    /// Those that this program is when it is started for them.
-    pub programs: Programs,
-    /// How long a creator gets to judge an answer before its sender hears
-    /// that nobody knows.
-    pub judges_within: Duration,
-    /// Reads which computers are linked, each time one is asked for.
-    pub linked: SatelliteSource,
-    /// Reads which computers this one connects to for them to reach it.
-    pub uplinks: Option<UplinkSource>,
-    /// The program that reaches those behind ssh.
-    pub ssh: OsString,
-    /// What runs beside it: scripts of plugins, and commands on an event.
-    pub plugins: Option<PluginStartupConfig>,
-    /// Where others can come in.
-    pub listen: Listen,
-    /// Ends the server.
-    pub stop: CancellationToken,
-    /// How the program that takes its place is started. Without it, nothing
-    /// does.
-    pub again: Option<Again>,
-    /// What it does that another does not.
-    pub start: Start,
-    /// How the audit log keeps what the owner only reads.
-    pub audit_reads: AuditReads,
-}
-
-impl Config {
-    /// A server in `dir` that does what the person's config says, alone.
-    #[must_use]
-    pub fn of(
-        theirs: &phux_config::Config,
-        dir: PathBuf,
-        engine: Arc<dyn TerminalEngineFactory>,
-    ) -> Self {
-        let mut plugins = config_from(&loader::config_path(), &theirs.plugins, &dir);
-        plugins.profile = phux_config::instance::state_dir();
-        Self {
-            dir,
-            name: phux_config::instance::local_host_name(),
-            engine,
-            settings: Settings::of(theirs),
-            creators: Vec::new(),
-            programs: Programs::new(),
-            judges_within: JUDGES_WITHIN,
-            linked: SatelliteSource::new(|| {
-                let config = loader::load().map_err(|why| why.to_string())?;
-                Ok(config.satellites)
-            }),
-            uplinks: None,
-            ssh: ServerEnv::from_process().ssh_program(),
-            plugins: Some(plugins),
-            listen: Listen::default(),
-            stop: CancellationToken::new(),
-            again: None,
-            start: Start::default(),
-            audit_reads: theirs.audit.reads,
-        }
-    }
-}
 
 /// Why the server did not start, or stopped.
 #[derive(Debug, Error)]
@@ -252,14 +176,6 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
-    /// The person's config is broken.
-    #[error("the config {} can't be used: {why}", path.display())]
-    Config {
-        /// Where it is.
-        path: PathBuf,
-        /// What is wrong with it.
-        why: phux_config::ConfigError,
-    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -350,7 +266,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     let links = Links::start(&entry.ways, config.uplinks, address.path());
     host.with(|server, _| {
-        server.records = policy.workload_registry();
+        server.reads_who_is_paired(policy.workload_registry(), &config.dir);
         server.links = Some(links);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
@@ -507,41 +423,6 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
     }
 }
 
-/// Be the server process: serve on this thread until the system asks it to
-/// end, and say what goes wrong on stderr.
-///
-/// It follows the person's config, and like 1.x it does not start with a broken
-/// one.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn run(
-    dir: PathBuf,
-    name: String,
-    engine: Arc<dyn TerminalEngineFactory>,
-    again: Again,
-    programs: Programs,
-) -> Result<(), Error> {
-    // Only fails when there is one already, which is then as good.
-    drop(
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(tracing::Level::INFO)
-            .try_init(),
-    );
-    let theirs = loader::load().map_err(|why| Error::Config {
-        path: loader::config_path(),
-        why,
-    })?;
-    until_signal(Config {
-        name,
-        programs,
-        again: Some(again),
-        ..Config::of(&theirs, dir, engine)
-    })
-}
-
 /// Serve on this thread until the system asks it to end.
 ///
 /// # Errors
@@ -566,6 +447,7 @@ pub fn until_signal(config: Config) -> Result<(), Error> {
             }
             stop.cancel();
         });
+        tokio::spawn(run_log_rotation_task());
         serve(config).await
     })
 }

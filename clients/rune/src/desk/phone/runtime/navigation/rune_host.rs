@@ -40,7 +40,7 @@ fn sessions(rt: &mut Runtime<Desk>) {
 
 fn keyboard(rt: &mut Runtime<Desk>, wanted: bool) {
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().keyboard = wanted;
+        d.phone.keyboard = wanted;
         tx.instant();
     });
     settle_ticks(rt);
@@ -75,7 +75,7 @@ fn rune_draws_a_held_rows_menu_and_escape_closes_it() {
     let (_, mut rt) = rune_hosted();
     sessions(&mut rt);
     tap(&mut rt, "phone-session-more-1", 0.1);
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert_eq!(
         phone.menu.as_ref().map(|m| m.held.clone()),
         Some(Held::Session(1))
@@ -177,7 +177,7 @@ fn the_phone_rides_rune_s_keyboard_and_follows_the_system_lowering_it() {
     keyboard(&mut rt, true);
     rt.set_keyboard_inset(300.0);
     settle_ticks(&mut rt);
-    let inset = rt.state.phone.as_ref().unwrap().ride.inset();
+    let inset = rt.state.phone.ride.inset();
     assert!(
         (inset - 300.0).abs() < 0.5,
         "the layout leaves its room: {inset}"
@@ -186,10 +186,7 @@ fn the_phone_rides_rune_s_keyboard_and_follows_the_system_lowering_it() {
     rt.set_keyboard_inset(0.0);
     settle_ticks(&mut rt);
     serve(&mut rt);
-    assert!(
-        !rt.state.phone.as_ref().unwrap().keyboard,
-        "the wish follows"
-    );
+    assert!(!rt.state.phone.keyboard, "the wish follows");
     assert!(rt.find("ime-caret").is_none());
 }
 

@@ -16,6 +16,8 @@ use crate::commands::{AttachArgs, RecOpts};
 
 /// The session of a server that has none.
 const FIRST: &str = "main";
+/// Set by who wants a session inside a block of its own server.
+const ALLOW_NESTED: &str = "PHUX_ALLOW_NESTED";
 
 pub(super) async fn run(two: Two, args: AttachArgs) -> Done {
     asks::set_role(declared_attach_role(args.viewer, args.take));
@@ -28,7 +30,7 @@ pub(super) async fn alone(two: Two, rec: &RecOpts) -> Done {
 }
 
 async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecOpts) -> Done {
-    drop(declare_size_lock(lock_size));
+    declare_size_lock(lock_size);
     let rec = match plan_rec(rec) {
         Ok(rec) => rec,
         // It has said why.
@@ -48,6 +50,11 @@ pub(super) async fn there(
     asks::set_computer(computer);
     let target = two.target(session).await?;
     two.present(target, rec).await
+}
+
+/// This computer has no session called `name`.
+pub(crate) fn no_session(name: &str) -> Refusal {
+    not_found(name, None)
 }
 
 fn not_found(name: &str, there: Option<String>) -> Refusal {
@@ -80,13 +87,18 @@ impl Two {
         Ok(last.map_or_else(|| FIRST.to_owned(), |session| session.name.clone()))
     }
 
-    /// Refuse to show a session inside a block of the same server.
+    /// Refuse to show a session inside a block of the same server, unless its
+    /// person has said that they want that.
     pub(super) async fn check_outside(&mut self) -> Result<(), Refusal> {
+        if std::env::var_os(ALLOW_NESTED).is_some_and(|value| !value.is_empty()) {
+            return Ok(());
+        }
         let Some(own) = self.own_block().await? else {
             return Ok(());
         };
         let message = format!("this is already in @{} of that server", own.alias.0);
-        let remedy = "switch sessions with the switcher there, or run this elsewhere";
+        let remedy = "switch sessions with the switcher there, or run this elsewhere; \
+                      PHUX_ALLOW_NESTED=1 shows it all the same";
         Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE))
     }
 

@@ -19,7 +19,7 @@ pub struct NotTheSame(#[from] serde_json::Error);
 ///
 /// # Errors
 ///
-/// [`NotTheSame`].
+/// `NotTheSame`.
 pub fn same<T: DeserializeOwned>(record: &impl Serialize) -> Result<T, NotTheSame> {
     Ok(serde_json::from_value(serde_json::to_value(record)?)?)
 }
@@ -28,7 +28,7 @@ pub fn same<T: DeserializeOwned>(record: &impl Serialize) -> Result<T, NotTheSam
 ///
 /// # Errors
 ///
-/// [`NotTheSame`].
+/// `NotTheSame`.
 pub fn read(view: &wire::SessionView) -> Result<Read, NotTheSame> {
     Ok(Read {
         host: same(&view.host)?,
@@ -100,7 +100,7 @@ fn try_changes(change: &wire::Change) -> Result<Vec<Change>, NotTheSame> {
 ///
 /// # Errors
 ///
-/// [`NotTheSame`].
+/// `NotTheSame`.
 pub(super) fn host_read(view: &wire::HostView) -> Result<HostRead, NotTheSame> {
     Ok(HostRead {
         host: same(&view.host)?,

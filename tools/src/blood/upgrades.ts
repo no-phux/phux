@@ -1,9 +1,17 @@
 // Upgrades a server from one build of the channel to a later one, and that one nine times to itself, all under
-// load. What runs in it goes on, and what is typed meanwhile arrives. Whoever goes back to the build of before
-// still has a 1.x server; that of an unfinished 2.0 may be too new for it.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+// load. What runs in it goes on, and what is typed meanwhile arrives.
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { oldPhux } from "../dev/old-phux.ts";
 import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
@@ -40,6 +48,23 @@ async function types(home: Home, target: string, stop: { now: boolean }): Promis
   return { took, failed };
 }
 
+/**
+ * Puts a build where `phux update` does. On a Mac the server runs from an app beside it, of which the one of before
+ * is kept, so whoever has a 1.x server there still has its program.
+ */
+function place(home: Home, build: string, name: string): void {
+  mkdirSync(dirname(home.phux), { recursive: true });
+  copyFileSync(build, `${home.phux}.next`);
+  renameSync(`${home.phux}.next`, home.phux);
+  if (process.platform !== "darwin") return;
+  const versions = join(home.folder, "Library/Application Support/sh.phux/Server/Versions");
+  const app = join(versions, name, "phux Server.app/Contents/MacOS");
+  mkdirSync(app, { recursive: true });
+  copyFileSync(build, join(app, "phux"));
+  symlinkSync(name, join(versions, "next"));
+  renameSync(join(versions, "next"), join(versions, "Current"));
+}
+
 function sameLines(what: string, got: readonly string[], wanted: readonly string[]): void {
   const at = wanted.findIndex((line, n) => got[n] !== line);
   if (at < 0 && got.length === wanted.length) return;
@@ -49,14 +74,16 @@ function sameLines(what: string, got: readonly string[], wanted: readonly string
 }
 
 /**
- * Upgrades the 1.x server and the 2.0 one that run side by side from one installation, as `phux update` does once
- * the new program is in its place.
+ * Upgrades the 2.0 server of an installation, as `phux update` does once the new program is in its place. The 1.x
+ * server beside it, of the last release that had one, goes on with the program it has, and the new one still leads
+ * to it.
  */
 export async function allCheck(
   older: string,
   newer: string,
   say: (line: string) => void,
 ): Promise<void> {
+  const last = oldPhux();
   const home = new Home(mkdtempSync(join(tmpdir(), "ba.")));
   const folder = join(home.folder, "run/phux");
   const at = (socket: string) => ({ ...home.env, PHUX_SOCKET: join(folder, socket) });
@@ -66,7 +93,7 @@ export async function allCheck(
   // A first start of 2.0 imports the 1.x session names. Give each live cat its own target.
   const session = (line: string) => (line === "1.x" ? "work-one" : "work");
   // Of another installation, and somebody typed `phux server` for it.
-  const strange = join(home.folder, "run/phux-other/phux.sock");
+  const strange = join(home.folder, "run/phux-other/phux2.sock");
   const there = { ...home.env, PHUX_SOCKET: strange };
   const asks = async (env: Record<string, string>) =>
     table(JSON.parse(await run([home.phux, "status", "--json"], env).catch(() => "{}")));
@@ -82,10 +109,10 @@ export async function allCheck(
     copyFileSync(older, join(home.folder, "other/phux"));
     const path = `${join(home.folder, "other")}:/usr/bin:/bin`;
     await run(["/bin/sh", "-c", "phux server >/dev/null 2>&1 &"], { ...there, PATH: path });
-    mkdirSync(join(home.folder, "bin"));
-    copyFileSync(older, home.phux);
     home.configure();
     for (const [line, socket] of servers) {
+      if (line === "1.x") place(home, last, "last");
+      else place(home, older, "older");
       await run([home.phux, "new", "--json", "-s", session(line), "--", "/bin/cat"], at(socket));
     }
     await until(
@@ -93,8 +120,8 @@ export async function allCheck(
       () => "the server of another installation",
     );
     const before = [(await asks(there))["pid"], await version(there)];
-    copyFileSync(newer, `${home.phux}.next`);
-    renameSync(`${home.phux}.next`, home.phux);
+    const oldBefore = [(await asks(at("phux.sock")))["pid"], await version(at("phux.sock"))];
+    place(home, newer, "newer");
     const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
     // Until it is upgraded, the server of before serves the new program.
     const asked = [home.phux, "ask", "--json", "--id", "go", session("2.0"), "Go on?"];
@@ -111,12 +138,21 @@ export async function allCheck(
     ) {
       throw new Failure(`another installation's server: ${JSON.stringify([other, before, after])}`);
     }
+    const old = SOCKETS["1.x"] ?? "";
+    const left = results.find((one) => String(one["socket"]).endsWith(`/${old}`));
+    const oldAfter = [(await asks(at(old)))["pid"], await version(at(old))];
+    if (
+      left?.["result"] !== "left_alone" ||
+      JSON.stringify(oldBefore) !== JSON.stringify(oldAfter)
+    ) {
+      throw new Failure(`the 1.x server: ${JSON.stringify([left, oldBefore, oldAfter])}`);
+    }
     for (const [line, socket] of servers) {
       let serves = "";
       await until(
         async () => {
           serves = String(await version(at(socket)));
-          return serves.split(" ").at(-1) === named;
+          return line === "1.x" || serves.split(" ").at(-1) === named;
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
       );
@@ -128,7 +164,7 @@ export async function allCheck(
         () => `the program of the ${line} server`,
       );
     }
-    say("ok  all: the 1.x server and the 2.0 one go on with the new program, and no other does");
+    say("ok  all: the 2.0 server goes on with the new program, the 1.x one with its own");
   } finally {
     for (const env of [...servers.map(([, socket]) => at(socket)), there]) {
       await run([home.phux, "server", "stop", "--yes"], env).catch(() => "");
@@ -138,24 +174,16 @@ export async function allCheck(
 }
 
 export async function upgradesCheck(
-  line: string,
   older: string,
   newer: string,
   say: (line: string) => void,
 ): Promise<void> {
-  const socket = SOCKETS[line];
-  if (socket === undefined) throw new Failure(`${line} is neither 1.x nor 2.0`);
-  const home = new Home(mkdtempSync(join(tmpdir(), "bu.")), socket);
+  const home = new Home(mkdtempSync(join(tmpdir(), "bu.")), SOCKETS["2.0"]);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const status = async () => table(JSON.parse(await phux("status", "--json")));
   try {
     mkdirSync(join(home.folder, "run"), { mode: 0o700 });
-    mkdirSync(join(home.folder, "bin"));
-    const place = (build: string) => {
-      copyFileSync(build, `${home.phux}.next`);
-      renameSync(`${home.phux}.next`, home.phux);
-    };
-    place(older);
+    place(home, older, "older");
     home.configure("history-bytes = 67108864\n");
     const heard = join(home.folder, "heard");
     const starts = (name: string, script: string) =>
@@ -180,7 +208,7 @@ export async function upgradesCheck(
     const pid = (await status())["pid"];
     try {
       for (let n = 1; n <= TIMES; n += 1) {
-        place(newer);
+        place(home, newer, `newer-${String(n)}`);
         const named = (await phux("--version")).trim().split(" ").at(-1) ?? "";
         await phux("upgrade", "--json");
         const now = await status();
@@ -206,7 +234,7 @@ export async function upgradesCheck(
     );
     sameLines("typed", sure(), took);
     say(
-      `ok  ${line}: ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and ${String(failed.length)} unanswered`,
+      `ok  2.0: ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and ${String(failed.length)} unanswered`,
     );
     const counted = await count();
     if (counted.length <= before || before === 0) {
@@ -217,15 +245,7 @@ export async function upgradesCheck(
       counted,
       counted.map((_, n) => String(n + 1)),
     );
-    say(`ok  ${line}: a program that counts reached ${String(counted.length)} without a gap`);
-    if (line !== "1.x") return;
-    place(older);
-    await phux("send-keys", "listens", "back", "Enter");
-    await until(
-      () => got().at(-1) === "back",
-      () => "what the build of before types",
-    );
-    say(`ok  ${line}: the build of before still uses the server`);
+    say(`ok  2.0: a program that counts reached ${String(counted.length)} without a gap`);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });

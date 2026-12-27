@@ -27,7 +27,7 @@ mod notice;
 mod outcome;
 pub(crate) mod progress;
 pub(crate) mod release;
-mod server_bundle;
+pub(crate) mod server_bundle;
 pub(crate) mod signature;
 pub(crate) mod source;
 
@@ -303,9 +303,11 @@ fn signed_digest(
 /// compiled from on next or blood.
 pub(crate) fn own_build() -> Result<Build, UpdateError> {
     let version = release::current_version()?;
-    Ok(channel::build_sha().map_or(Build::Stable(version), |sha| {
-        channel::of_build().build(version, sha)
-    }))
+    Ok(
+        phux_config::build_name::sha().map_or(Build::Stable(version), |sha| {
+            channel::of_build().build(version, sha)
+        }),
+    )
 }
 
 /// Restore the binaries saved by the previous update. The handoff runs here
@@ -394,17 +396,9 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
         return json_err::emit(opts.json, &err, EXIT_USAGE);
     }
 
-    // Machine output never prompts and keeps stderr quiet; the flag still
-    // grants the agent-session recovery.
-    let consent = if opts.json && !opts.close_agent_sessions {
-        super::upgrade::Consent::Advise
-    } else {
-        super::upgrade::Consent::detect(opts.close_agent_sessions)
-    };
     let asking = Asking {
         named: socket,
         bin_dir: install.bin_dir().map(Path::to_path_buf),
-        consent,
         quiet: opts.json,
     };
     let handoff = |which| asking.go(which);

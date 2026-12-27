@@ -66,7 +66,6 @@ mod options;
 mod org_plane;
 pub mod organization;
 mod prefetch;
-mod private_upload;
 mod responses;
 mod roster;
 mod state;
@@ -101,7 +100,6 @@ pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaSt
 pub use phux_client_core::sized_by::SizedBy;
 /// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
 pub use phux_core::process::{ListeningPort, PortFamily};
-pub use private_upload::PrivateUploadDestination;
 pub use topology::{
     AgentSessionDescriptor, DocumentDescriptor, PaneDescriptor, ResourceDescriptor,
     SatelliteSession, SessionDescriptor, Topology,

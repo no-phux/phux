@@ -53,11 +53,6 @@ fn argv_is_built_from_the_cli_spec() {
             json!({ "action": "export" }),
             vec!["archive", "export"],
         ),
-        (
-            "phux_perf_trace",
-            json!({ "seconds": 5.0 }),
-            vec!["perf", "trace", "--seconds", "5", "--json"],
-        ),
         ("phux_status", json!({}), vec!["status", "--json"]),
     ];
     for (tool, args, expected) in cases {

@@ -20,7 +20,7 @@ pub(super) const LONG: &str = "<!doctype html><title>empty</title><body><script>
 
 /// Where each page of this server has its profile.
 fn profiles(server: &Server) -> Vec<PathBuf> {
-    let all = std::fs::read_dir(server.dir().join("pages")).unwrap();
+    let all = std::fs::read_dir(server.socket().with_file_name("pages")).unwrap();
     let all = all.map(|one| one.unwrap().path());
     all.filter(|path| path.is_dir()).collect()
 }
@@ -115,6 +115,8 @@ fn pages_that_are_opened_at_once_all_stay() {
 #[ignore = "needs a browser, named by CHROME"]
 fn a_page_that_ended_runs_again_when_its_program_is_gone() {
     let mut here = Here::new();
+    let left_ended = format!("{}[restore]\non-start = false\n", shown_by_chrome());
+    configure(here.server.home.path(), &left_ended).unwrap();
     let page = here.open("one");
     says(&mut here.client, page, "empty");
     for by_command in [false, true] {
@@ -198,11 +200,11 @@ fn a_page_opens_on_another_computer() {
     let err = String::from_utf8(said.stderr).unwrap();
     // What makes pages was there, and found no browser.
     assert!(err.contains("did not start: browser"), "{err}");
-    assert!(server.dir().join("pages").exists());
+    assert!(server.socket().with_file_name("pages").exists());
 }
 
 /// The programs that this server is the parent of, with what `ps` says of each.
-fn children(server: u32) -> Vec<(u32, String)> {
+pub fn children(server: u32) -> Vec<(u32, String)> {
     let said = Command::new("ps")
         .args(["-axo", "pid=,ppid=,stat=,args="])
         .output()

@@ -12,6 +12,7 @@ pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
     consider(mut wake, a.between_wake())
+    consider(mut wake, a.closing_wake())
     consider(mut wake, a.minute)
     consider(mut wake, a.shares_wake())
     for l in a.lines { consider(mut wake, l.server.preview_wake()) }

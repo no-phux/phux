@@ -55,6 +55,9 @@ impl Server {
             Some(Ok(typed)) => typed,
         };
         if input.act.is_typing() {
+            if let Some(client) = self.clients.get(&id.0) {
+                client.out.types_into(id.1);
+            }
             self.typed_in(block, id);
         }
         let waiting = match self.registry.input(block, sent) {

@@ -157,9 +157,25 @@ struct Finger {
 /// A session the switcher pages through: its live id, and what names it
 /// across a reconnect.
 #[derive(Debug, Clone)]
-struct Pick {
-    id: u32,
-    key: PreviewKey,
+pub(super) struct Pick {
+    pub(super) id: u32,
+    pub(super) key: PreviewKey,
+}
+
+/// The session that the switcher is at, for its card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Previewed {
+    pub(crate) id: u32,
+    pub(crate) name: String,
+}
+
+impl Switcher {
+    /// Where it is, its place and how many there are.
+    #[cfg(feature = "line2")]
+    pub(super) fn at(&self) -> Option<(&Pick, usize, usize)> {
+        let pick = self.sessions.get(self.index)?;
+        Some((pick, self.index, self.sessions.len()))
+    }
 }
 
 impl Desk {
@@ -175,18 +191,11 @@ impl Desk {
             self.open_phone_sessions();
             return;
         }
-        let current = self.phone_current_session();
-        let index = current
-            .as_deref()
-            .and_then(|name| {
-                let selected = self.connection.topology.as_ref()?.session_named(name)?.id;
-                sessions.iter().position(|pick| pick.id == selected)
-            })
-            .unwrap_or(0);
+        let index = self.pick_here(&sessions).unwrap_or(0);
         // Where you are is kept as it looks now, for the way back to it.
         self.keep_current_preview();
         self.open_phone_navigation(Page::Switcher);
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         phone.switcher = Some(Switcher {
             sessions,
             index,
@@ -199,8 +208,23 @@ impl Desk {
         self.request_session_preview();
     }
 
+    /// The place in `picks` of the session the phone is in.
+    fn pick_here(&self, picks: &[Pick]) -> Option<usize> {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.pick_on_two(picks);
+        }
+        let name = self.phone_current_session()?;
+        let here = self.connection.topology.as_ref()?.session_named(&name)?.id;
+        picks.iter().position(|pick| pick.id == here)
+    }
+
     /// The sessions in the order Sessions lists them.
     fn switcher_picks(&self) -> Vec<Pick> {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.picks_of_two();
+        }
         let namespace = self.connection.namespace();
         (self.ordered_sessions().into_iter())
             .map(|session| Pick {
@@ -215,7 +239,7 @@ impl Desk {
     /// its key until the switcher has caught up (`follow_reconnect`).
     /// `None` only once it is gone.
     pub(crate) fn switcher_selection(&self) -> Option<(&SessionDescriptor, usize, usize)> {
-        let page = self.phone.as_ref()?.switcher.as_ref()?;
+        let page = self.phone.switcher.as_ref()?;
         if page.namespace != self.connection.namespace() {
             return None;
         }
@@ -229,13 +253,24 @@ impl Desk {
         Some((session, page.index, page.sessions.len()))
     }
 
+    /// The same for the page, whichever protocol the computer speaks.
+    pub(crate) fn previewed(&self) -> Option<(Previewed, usize, usize)> {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.previewed_on_two();
+        }
+        let (session, index, len) = self.switcher_selection()?;
+        let (id, name) = (session.id, session.name.clone());
+        Some((Previewed { id, name }, index, len))
+    }
+
     /// A reconnect (a phone's every resume) moved the view epoch on: the
     /// switcher lists the sessions as they are now, still on the one it
     /// previewed, and reads it again. True when it caught up.
     fn follow_reconnect(&mut self) -> bool {
         let epoch = self.connection.view_epoch;
         let namespace = self.connection.namespace();
-        let Some(page) = self.phone.as_ref().and_then(|p| p.switcher.as_ref()) else {
+        let Some(page) = self.phone.switcher.as_ref() else {
             return false;
         };
         if page.epoch == epoch || page.namespace != namespace {
@@ -249,9 +284,7 @@ impl Desk {
         let Some(index) = sessions.iter().position(|pick| pick.key == previewed) else {
             return false;
         };
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         // What the old connection was asked can no longer be answered.
         phone.previews.forget_asked();
         if let Some(page) = phone.switcher.as_mut() {
@@ -277,13 +310,13 @@ impl Desk {
     /// Preview the session `step` places over, ticking a detent unless a
     /// swipe already ticked its own crossing. False at either end.
     fn step_switcher(&mut self, step: isize, detent: bool, tx: &mut Tx) -> bool {
-        let Some((_, index, len)) = self.switcher_selection() else {
+        let Some((_, index, len)) = self.previewed() else {
             return false;
         };
         let Some(next) = index.checked_add_signed(step).filter(|next| *next < len) else {
             return false;
         };
-        let Some(page) = self.phone.as_mut().and_then(|p| p.switcher.as_mut()) else {
+        let Some(page) = self.phone.switcher.as_mut() else {
             return false;
         };
         page.index = next;
@@ -301,6 +334,10 @@ impl Desk {
     /// moment for its terminal, then goes onto it or onto the session
     /// standing in for it, never back onto the old terminal.
     pub(crate) fn confirm_phone_switcher(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.confirm_on_two();
+        }
         let Some((session, ..)) = self.switcher_selection() else {
             return;
         };
@@ -310,9 +347,7 @@ impl Desk {
             return self.close_phone_navigation();
         }
         self.keep_current_preview();
-        if let Some(phone) = self.phone.as_mut() {
-            phone.previews.touch(&key);
-        }
+        self.phone.previews.touch(&key);
         self.show_session(&name);
         self.hold_page_for_switch();
     }
@@ -324,7 +359,7 @@ impl Desk {
     /// on a flick. Let go short, it springs home. A drag that starts
     /// upright is the page's, not the card's.
     pub(crate) fn switcher_drag(&mut self, drag: &Drag, tx: &mut Tx) {
-        let Some((_, index, len)) = self.switcher_selection() else {
+        let Some((_, index, len)) = self.previewed() else {
             return;
         };
         let card = Card {
@@ -343,7 +378,7 @@ impl Desk {
             }
             Phase::Move => {
                 if self.switcher_slide(|slide| card.follow(slide, drag)) == Some(true) {
-                    self.phone_feedback(Feedback::Detent, tx);
+                    Feedback::Detent.play(tx);
                 }
                 None
             }
@@ -362,6 +397,10 @@ impl Desk {
 
     /// Whether the previewed session is the one the phone is in.
     pub(crate) fn switcher_on_current(&self) -> bool {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.is_at_session_of_two();
+        }
         let selected = self.phone_current_session();
         self.switcher_selection()
             .is_some_and(|(session, ..)| selected.as_deref() == Some(session.name.as_str()))
@@ -369,7 +408,7 @@ impl Desk {
 
     /// `f` on the switcher's slide, if it is open.
     fn switcher_slide<T>(&mut self, f: impl FnOnce(&mut Slide) -> T) -> Option<T> {
-        let page = self.phone.as_mut()?.switcher.as_mut()?;
+        let page = self.phone.switcher.as_mut()?;
         Some(f(&mut page.slide))
     }
 
@@ -381,7 +420,7 @@ impl Desk {
     pub(crate) fn settle_switcher(&mut self, tx: &mut Tx) -> bool {
         let rebuilt = self.follow_reconnect();
         let clock = tx.clock();
-        let slide = self.phone.as_mut().and_then(|p| p.switcher.as_mut());
+        let slide = self.phone.switcher.as_mut();
         let Some(slide) = slide.map(|page| &mut page.slide) else {
             return rebuilt;
         };

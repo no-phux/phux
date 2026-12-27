@@ -13,7 +13,9 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) 
     // The server says so in this word.
     c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
     c.client.panes[i].ask = c.question_two(l, b.key, r.live.asks)
-    c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
+    c.client.panes[i].notices = b.notices
+    if !b.notices.counts() { c.client.panes[i].bell = false }
+    c.mark_two(c.client.panes[i].id.clone(), unseen_two(r))
 }
 
 /// The agent in a block, and what it does.
@@ -32,6 +34,9 @@ priv fn ended_two(b: bphux.two.Block) -> Option<Ended> {
     .Some(Ended { status: run.code, signal: run.signal })
 }
 
+/// What nobody looked at yet, unless the person wants no mark of it.
+priv fn unseen_two(r: bphux.two.Row) -> Option<(str, u64)> { if r.block.notices.counts() { r.live.unseen } else { .None } }
+
 /// A word this client does not know still means that nobody looked.
 pub fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
     let at = c.marks.find_index { m => m.pane == id }
@@ -42,8 +47,12 @@ pub fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
 
 /// Told like the notes of 1.x, by the person's own settings.
 pub fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
-    let (pane, session) = if c.pane_of(block) is .Some(i) { (c.client.panes[i].id.clone(), c.client.session.name.clone()) } else {
+    let (pane, session) = if c.pane_of(block) is .Some(i) {
+        if !c.client.panes[i].notices.tells() { return }
+        (c.client.panes[i].id.clone(), c.client.session.name.clone())
+    } else {
         let .Some(o) = c.elsewhere.panes.find_index({ o => o.key == .Some(block) }) else { return }
+        if !c.elsewhere.panes[o].notices.tells() { return }
         let id = c.elsewhere.panes[o].id.clone()
         (id, c.session_of(id) ?? "")
     }
@@ -84,7 +93,8 @@ pub fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
 }
 
 pub fn Core.close_box_two(mut c: Core) {
-    let .Some(p) = c.client.popup else { return }
+    // At once, whatever becomes of its pane: a key that waits for the box to go is tried until it has.
+    let .Some(p) = std.mem.take(mut c.client.popup) else { return }
     let .Some(k) = c.block_of(p.pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let _ = l.shut_popup(mut c.out, c.seed, k)

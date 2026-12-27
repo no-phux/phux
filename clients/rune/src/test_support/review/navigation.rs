@@ -20,20 +20,6 @@ const PHONES: [(u32, u32, u32, bool); 4] = [
     (393, 480, 2, true),
     (320, 340, 2, true),
 ];
-const DESKTOPS: [(u32, u32); 2] = [(1100, 720), (640, 360)];
-
-/// Rune's interface zoom changes the logical viewport and effective scale,
-/// not the physical output; this matches its f32 math exactly.
-pub(crate) fn zoomed(width: u32, height: u32, scale: u32) -> Geometry {
-    let zoom = f64::from(1.4_f32);
-    #[expect(clippy::cast_possible_truncation, reason = "Rune computes zoom in f32")]
-    let f32_of = |value: f64| f64::from(value as f32);
-    (
-        f32_of(f64::from(width) / zoom),
-        f32_of(f64::from(height) / zoom),
-        f32_of(f64::from(scale) * zoom),
-    )
-}
 
 /// Every navigation case.
 pub(crate) fn inventory() -> Inventory {
@@ -76,7 +62,6 @@ pub(crate) fn inventory() -> Inventory {
     opencode_launch(&mut put);
     native_keyboard(&mut put);
     sheets(&mut put);
-    terminal_case(&mut put);
     resource_titles(&mut put);
     for state in ["connections", "query-top", "query-bottom", "empty"] {
         for theme in THEMES {
@@ -103,7 +88,6 @@ pub(crate) fn inventory() -> Inventory {
     states(&mut put);
     reconnect(&mut put);
     phone_flows(&mut put);
-    desktop_chrome(&mut put);
     for text in ["L", "XXL"] {
         for theme in THEMES {
             for state in ["sessions", "sessions-bottom", "actions"] {
@@ -200,21 +184,6 @@ fn connections(put: &mut impl FnMut(String, Geometry)) {
     }
 }
 
-fn terminal_case(put: &mut impl FnMut(String, Geometry)) {
-    for (w, h) in DESKTOPS {
-        for theme in THEMES {
-            for mode in ["normal", "more", "forced"] {
-                for state in ["off", "on", "hover", "focused"] {
-                    put(
-                        format!("terminal-case-{state}-{theme}-{mode}-{w}x{h}-2x-{}", w * 2),
-                        g(w, h, 2),
-                    );
-                }
-            }
-        }
-    }
-}
-
 /// Session search, the actions sheet and terminal find.
 fn sheets(put: &mut impl FnMut(String, Geometry)) {
     for state in [
@@ -238,7 +207,7 @@ fn sheets(put: &mut impl FnMut(String, Geometry)) {
         }
     }
     let actions = [
-        "top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled",
+        "top", "find", "rename", "machine", "close", "back", "bottom", "disabled",
     ];
     for state in actions {
         for theme in THEMES {
@@ -253,11 +222,7 @@ fn sheets(put: &mut impl FnMut(String, Geometry)) {
             }
         }
     }
-    let find_sizes = SHEETS
-        .iter()
-        .map(|&(w, h, native)| (w, h, true, native))
-        .chain(DESKTOPS.iter().rev().map(|&(w, h)| (w, h, false, false)));
-    for (w, h, phone, native) in find_sizes {
+    for (w, h, native) in SHEETS {
         for state in [
             "empty",
             "matching",
@@ -267,16 +232,11 @@ fn sheets(put: &mut impl FnMut(String, Geometry)) {
         ] {
             for theme in THEMES {
                 for large in [false, true] {
-                    let geometry = if !phone && large {
-                        zoomed(w, h, 2)
-                    } else {
-                        g(w, h, 2)
-                    };
                     let stem = format!(
-                        "terminal-find-{state}-{theme}-large-{large}-phone-{phone}-native-{native}-{w}x{h}-2x-{}",
+                        "terminal-find-{state}-{theme}-large-{large}-native-{native}-{w}x{h}-2x-{}",
                         w * 2
                     );
-                    put(stem, geometry);
+                    put(stem, g(w, h, 2));
                 }
             }
         }
@@ -318,29 +278,17 @@ fn states(put: &mut impl FnMut(String, Geometry)) {
 }
 
 fn reconnect(put: &mut impl FnMut(String, Geometry)) {
-    let views = PHONES
-        .iter()
-        .map(|&(w, h, s, native)| (w, h, s, true, native))
-        .chain(DESKTOPS.iter().map(|&(w, h)| (w, h, 1, false, false)));
-    for (w, h, s, phone, native) in views {
+    for (w, h, s, native) in PHONES {
         for state in ["reconnecting", "long", "pair", "update"] {
             for theme in THEMES {
                 for large in [false, true] {
                     for phase in ["top", "bottom", "focused"] {
-                        if !phone && phase != "top" {
-                            continue;
-                        }
-                        let geometry = if !phone && large {
-                            zoomed(w, h, s)
-                        } else {
-                            g(w, h, s)
-                        };
                         put(
                             format!(
-                                "reconnect-{state}-{theme}-large-{large}-phone-{phone}-native-{native}-{s}x-{phase}-{}",
+                                "reconnect-{state}-{theme}-large-{large}-native-{native}-{s}x-{phase}-{}",
                                 w * s
                             ),
-                            geometry,
+                            g(w, h, s),
                         );
                     }
                 }
@@ -401,62 +349,6 @@ fn phone_flows(put: &mut impl FnMut(String, Geometry)) {
     }
 }
 
-/// The desktop's attention, sidebar and workspace chrome.
-fn desktop_chrome(put: &mut impl FnMut(String, Geometry)) {
-    let geometry = |mode: &str, w, h| {
-        if mode == "large" {
-            zoomed(w, h, 2)
-        } else {
-            g(w, h, 2)
-        }
-    };
-    let hierarchy = [
-        "expanded",
-        "single",
-        "split",
-        "hosts",
-        "focused",
-        "empty",
-        "single-long-rest",
-        "single-long-hover",
-        "single-long-focused",
-    ];
-    for theme in THEMES {
-        for (w, h) in DESKTOPS {
-            for mode in ["normal", "forced"] {
-                for state in ["closed", "focused", "inbox"] {
-                    put(
-                        format!("attention-{theme}-{mode}-{state}-{w}x{h}-2x"),
-                        g(w, h, 2),
-                    );
-                }
-                put(
-                    format!("workspace-changes-{theme}-{mode}-{w}x{h}-2x"),
-                    g(w, h, 2),
-                );
-            }
-            for mode in ["normal", "forced", "large"] {
-                for state in ["idle", "row", "inbox-focus", "inbox-open"] {
-                    put(
-                        format!("sidebar-focus-{theme}-{mode}-{state}-{w}x{h}-2x"),
-                        geometry(mode, w, h),
-                    );
-                }
-                for state in hierarchy {
-                    put(
-                        format!("sidebar-hierarchy-{theme}-{mode}-{state}-{w}x{h}-2x"),
-                        geometry(mode, w, h),
-                    );
-                }
-                put(
-                    format!("workspace-tabs-{theme}-{mode}-end-{w}x{h}-2x"),
-                    geometry(mode, w, h),
-                );
-            }
-        }
-    }
-}
-
 fn native_keyboard(put: &mut impl FnMut(String, Geometry)) {
     for (w, h, scale) in [(393, 852, 1), (320, 568, 1), (393, 852, 2), (320, 568, 2)] {
         for theme in THEMES {
@@ -478,14 +370,6 @@ fn native_keyboard(put: &mut impl FnMut(String, Geometry)) {
 
 fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
     for stem in [
-        "desktop-palette-dark",
-        "desktop-palette-light",
-        "desktop-sidebar-dark",
-        "desktop-palette-long-cwd-dark",
-    ] {
-        put(format!("opencode-launch-{stem}"), g(1100, 720, 2));
-    }
-    for stem in [
         "phone-sessions-dark",
         "phone-sessions-light",
         "phone-sessions-large-text",
@@ -499,8 +383,8 @@ fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
 
 /// The exporter test that paints `navigation/stem`.
 pub(crate) fn exporter(stem: &str) -> &'static str {
-    const ACTIONS: [&str; 9] = [
-        "top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled",
+    const ACTIONS: [&str; 8] = [
+        "top", "find", "rename", "machine", "close", "back", "bottom", "disabled",
     ];
     if ACTIONS
         .iter()
@@ -508,15 +392,11 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
     {
         return "phone_actions_visual_review_frames";
     }
-    if stem.starts_with("sidebar-hierarchy-") && stem.contains("-single-long-") {
-        return "sidebar_hierarchy_visual_review_frames_with_long_single_rows";
-    }
     let prefixes = [
         ("crowded-sessions-", "crowded_sessions_visual_review_frames"),
         ("menu-", "phone_session_menu_visual_review_frames"),
         ("opencode-launch-", "opencode_launch_visual_review_frames"),
         ("titles-", "phone_resource_titles_visual_review_frames"),
-        ("terminal-case-", "terminal_case_visual_review_frames"),
         ("terminal-find-", "terminal_find_visual_review_frames"),
         (
             "native-keyboard-",
@@ -533,18 +413,6 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         ),
         ("canvas-", "phone_session_canvas_visual_review_frames"),
         ("reconnect-", "reconnect_feedback_visual_review_frames"),
-        ("attention-", "attention_contrast_visual_review_frames"),
-        ("sidebar-focus-", "sidebar_focus_visual_review_frames"),
-        (
-            "sidebar-hierarchy-owner-setup-",
-            "sidebar_hierarchy_owner_setup_visual_review_frames",
-        ),
-        (
-            "sidebar-hierarchy-",
-            "sidebar_hierarchy_visual_review_frames",
-        ),
-        ("workspace-tabs-", "crowded_tabs_visual_review_frames"),
-        ("workspace-changes-", "changes_visual_review_frames"),
         (
             "accessory-resize-",
             "phone_accessory_resize_visual_review_frames",

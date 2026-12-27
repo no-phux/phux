@@ -45,11 +45,14 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Set in a pane",
         about: "The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` \
                 is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\" \
-                in a process that still runs there.",
+                in a process that still runs there. `PHUX_TERMINAL_SERVER` is the \
+                socket of the server that gave that id, also where you set \
+                `PHUX_SOCKET` to another one.",
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",
             "PHUX_TERMINAL_ID",
+            "PHUX_TERMINAL_SERVER",
             "PHUX_ZDOTDIR",
         ],
     },
@@ -118,10 +121,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "The launcher sets this for a share-only MCP process. A nonblank UTF-8 \
-                value limits its tools to share tools and operation status; an empty, \
-                blank or non-UTF-8 value refuses startup. It does not authenticate \
-                the caller or scope share access: calls still use the owner Unix socket.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -131,11 +132,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         names: &[
             "PHUX_ASKPASS",
             "PHUX_MCP_PID",
-            "PHUX_MISSION_CHILD",
-            "PHUX_MISSION_EXPECT_BUSY",
-            "PHUX_MISSION_OP",
-            "PHUX_MISSION_PATH",
-            "PHUX_MISSION_TITLE",
             "PHUX_PROBE_BUILD_KIND",
             "PHUX_PROBE_UPGRADE_BLOB",
             "PHUX_RECOVERY_TEST_SOCKET",
@@ -152,7 +148,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
                 They can change or go without notice. `PHUX_BLOOD_TUI` names \
-                the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired \
+                the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the \
+                directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[
@@ -168,14 +165,13 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_ENSURE_TIMEOUT_SECS",
             "PHUX_FRAME_INTERVAL_MS",
             "PHUX_INPUT_GRACE_MS",
-            "PHUX_MISSION_PROJECTOR_DELAY_MS",
-            "PHUX_MISSION_SUBSCRIBE_AFTER",
             "PHUX_NO_PANE_SCOPE",
             "PHUX_PLUGIN_GIT_TIMEOUT_MS",
             "PHUX_REC_MARK_DIR",
             "PHUX_RENDER_PROF",
             "PHUX_REQUIRE_PAIRED",
             "PHUX_TTY_READINESS",
+            "PHUX_WEB_PAGE",
             "PHUX_WORKLOAD_MTLS",
             "PHUX_WORK_IDLE_EXIT_SECS",
             "PHUX_WSL_DISTRO",
@@ -213,7 +209,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_BLESS_FROZEN",
             "PHUX_BLESS_WEB_FIXTURE",
             "PHUX_BLOOD_CLIENT",
-            "PHUX_BUILD_ANCESTORS",
             "PHUX_BUILD_BLOOD",
             "PHUX_BUILD_CHANNEL",
             "PHUX_BUILD_SHA",
@@ -260,13 +255,16 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UNIT_MODE",
             "PHUX_UNIT_TARGETS",
             "PHUX_UPDATE_MIGRATE_GOLDENS",
-            "PHUX_UPDATE_MISSION_GOLDENS",
             "PHUX_UPDATE_WIRE_SCHEMA",
-            "PHUX_VERSION_LABEL",
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",
+            "PHUX_WORK_TEST_CHILD",
+            "PHUX_WORK_TEST_EXPECT_BUSY",
+            "PHUX_WORK_TEST_OP",
             "PHUX_WORK_TEST_OWNED",
+            "PHUX_WORK_TEST_PATH",
+            "PHUX_WORK_TEST_TITLE",
         ],
     },
 ];

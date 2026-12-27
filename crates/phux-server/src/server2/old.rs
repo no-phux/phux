@@ -1,6 +1,7 @@
 //! A 1.x server that still runs beside this one. Its programs stay in it: they
 //! are not carried over, and nobody ends them but the person.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use phux_config::socket::LINE_ONE_SOCKET;
@@ -9,7 +10,7 @@ use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 
 use crate::org_store::store_in;
 
-/// See the [module](self).
+/// A 1.x server that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Old {
     /// Where it listens.
@@ -48,8 +49,28 @@ impl Old {
     }
 }
 
-/// Read a store that its server has open, without changing it.
+/// The names of the sessions in a 2.0 store, which its server may have open.
+pub(super) fn names(store: &Path) -> Result<BTreeSet<String>, Box<dyn std::error::Error>> {
+    look(store, |open| {
+        let mut names = open.prepare("SELECT name FROM sessions")?;
+        names.query_map([], |row| row.get(0))?.collect()
+    })
+}
+
 fn kept(store: &Path) -> Result<(u32, u32), Box<dyn std::error::Error>> {
+    // What an agent says of itself is no pane of its own.
+    let sql =
+        "SELECT COUNT(*), COUNT(DISTINCT session) FROM resources WHERE kind <> 'agent-session'";
+    look(store, |open| {
+        open.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
+    })
+}
+
+/// Read a store that its server has open, without changing it.
+fn look<T>(
+    store: &Path,
+    read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, Box<dyn std::error::Error>> {
     // Opening the store itself could fold its journal into it.
     let dir = tempfile::tempdir()?;
     let copy = dir.path().join("store");
@@ -62,11 +83,7 @@ fn kept(store: &Path) -> Result<(u32, u32), Box<dyn std::error::Error>> {
     if journal(store).is_file() {
         std::fs::copy(journal(store), journal(&copy))?;
     }
-    // What an agent says of itself is no pane of its own.
-    let sql =
-        "SELECT COUNT(*), COUNT(DISTINCT session) FROM resources WHERE kind <> 'agent-session'";
-    let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
-    Ok(Connection::open(&copy)?.query_row(sql, [], read)?)
+    Ok(read(&Connection::open(&copy)?)?)
 }
 
 #[cfg(test)]

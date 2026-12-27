@@ -40,7 +40,7 @@ priv const QUIET_MS: u64 = 500
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
 /// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
-pub struct Held { pub id: str, pub title: str, priv who: str, priv sent: str = "", priv credential: bool }
+pub struct Held { pub id: str, pub title: str, priv who: str, priv sent: str = "" }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -146,7 +146,7 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
         if !s.order.any({ x => x == id }) { s.order.push(id.clone()) }
         let .Some(text) = w.text else { continue }
         if s.told.any({ x => x == id }) { continue }
-        if on_screen(shown, w) { continue }
+        if w.silent || on_screen(shown, w) { continue }
         s.told.push(id.clone())
         out.asks.push(.Notice { note: desk.base.Notice { id: id.clone(), title: whose(w), body: text.clone(), answers: on_buttons(w), typed: .Some("Answer") } })
     }
@@ -194,7 +194,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         }
         let before = held_ids(s)
         s.unread = false
-        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), credential: a.credential } for a in all]
+        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone() } for a in all]
         if open(f) && !s.held.is_empty() && held_ids(s) != before { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
         for h in s.held {
             if s.told.any({ x => x == h.id }) { continue }

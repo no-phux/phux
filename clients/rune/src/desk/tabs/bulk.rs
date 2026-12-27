@@ -109,17 +109,10 @@ impl Desk {
         }
     }
 
-    /// Rename the tab `id`, without showing it.
-    pub fn rename_tab_id(&mut self, id: [u8; 16]) {
-        if let Some(index) = self.tab_index(id) {
-            self.rename_tab(index);
-        }
-    }
-
     /// Every other pane of the focused pane's tab, documents hidden, after
     /// asking when any is busy. A locked tab keeps its panes.
     pub fn close_other_panes(&mut self) {
-        let Some(shown) = self.shown_layout_owner().cloned() else {
+        let Some(shown) = self.shown_resource().cloned() else {
             return;
         };
         let tab = (self.connection.tabs.list.iter()).find(|tab| tab.holds(&shown));
@@ -155,7 +148,7 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let Some(shown) = self.shown_layout_owner().cloned() else {
+        let Some(shown) = self.shown_resource().cloned() else {
             return;
         };
         let Some((base, mut doc)) = self.arrangement(&client) else {
@@ -188,7 +181,7 @@ impl Desk {
         };
         doc.groups.insert(from + 1, group);
         doc.active = from + 1;
-        self.connection.zoomed = None;
+
         self.write_arrangement(&client, base, &doc, "Pane not moved");
         self.refresh_layout(&client);
     }

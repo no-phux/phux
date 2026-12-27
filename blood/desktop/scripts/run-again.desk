@@ -1,4 +1,3 @@
-# only 2.0: a 1.x server drops such a pane
 # The server is started anew. A pane with a command of its own does not run it again: its row says that it
 # ended, the pane says so under what it showed last, and Enter there runs it.
 focus

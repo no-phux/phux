@@ -9,10 +9,6 @@ fn keys(pairs: &[(&str, &str)]) -> phux_config_core::RuneKeys {
     keys
 }
 
-fn typed(steps: &[&str]) -> Vec<String> {
-    steps.iter().map(|s| step(s).unwrap()).collect()
-}
-
 fn press(key: Key, mods: Mods) -> Option<String> {
     event_step(&KeyEvent { key, mods }, None, None)
 }
@@ -62,6 +58,41 @@ fn a_press_spells_the_step_a_sequence_names() {
 }
 
 #[test]
+fn modes_and_their_problems_are_read() {
+    let mut bound = keys(&[
+        ("ctrl+b>r", "enter-mode:resize"),
+        ("ctrl+b>q", "enter-mode:missing"),
+        ("ctrl+b>z", "zoom-pane"),
+        ("ctrl+b", "split-right"),
+        ("ctrl+b>>", "split-right"),
+    ]);
+    let resize = [
+        ("left", "resize-left"),
+        ("Enter", "exit-mode"),
+        ("ctrl+?", "none"),
+    ];
+    let resize = resize.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    bound.modes.insert("resize".to_owned(), resize.into());
+    let (seq, problems) = Sequences::read(&bound);
+    let mode = seq.mode("resize").unwrap();
+    assert!(mode.contains(&("left".to_owned(), Target::Run(Shortcut::ResizeLeft))));
+    assert!(mode.contains(&("enter".to_owned(), Target::ExitMode)));
+    let said = problems.join("\n");
+    for expected in [
+        "enter-mode:missing: no [rune.keys.modes.missing]",
+        "ctrl+b>>: invalid key sequence",
+        "modes.resize.ctrl+?: invalid key",
+    ] {
+        assert!(said.contains(expected), "{expected} in {said}");
+    }
+    assert!(!said.contains("ctrl+b>z:"), "a command of the other app");
+}
+
+fn typed(steps: &[&str]) -> Vec<String> {
+    steps.iter().map(|s| step(s).unwrap()).collect()
+}
+
+#[test]
 fn sequences_wait_run_or_miss() {
     let bound = keys(&[
         ("ctrl+b>v", "split-right"),
@@ -69,9 +100,8 @@ fn sequences_wait_run_or_miss() {
         ("ctrl+b>w>n", "next-tab"),
         ("cmd+d", "none"),
     ]);
-    let (seq, problems) = Sequences::read(&bound, None);
+    let (seq, problems) = Sequences::read(&bound);
     assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(seq.delay_ms, WHICH_KEY_DELAY_MS);
     assert_eq!(seq.next(&typed(&["ctrl+b"])), Next::More);
     assert_eq!(
         seq.next(&typed(&["ctrl+b", "v"])),
@@ -84,51 +114,8 @@ fn sequences_wait_run_or_miss() {
     assert_eq!(seq.next(&typed(&["ctrl+b", "w"])), Next::More);
     assert_eq!(seq.next(&typed(&["ctrl+b", "x"])), Next::Miss);
     assert_eq!(seq.next(&typed(&["v"])), Next::Miss);
-    let next: Vec<_> = (seq.followers(&typed(&["ctrl+b"])).into_iter())
-        .map(|(key, target)| (key, target.map(Target::title)))
-        .collect();
-    assert_eq!(
-        next,
-        [
-            ("shift+5".to_owned(), Some("Split Down".to_owned())),
-            ("v".to_owned(), Some("Split Right".to_owned())),
-            ("w".to_owned(), None),
-        ]
-    );
     let spelled: Vec<_> = seq.spelled(Shortcut::SplitRight).collect();
     assert_eq!(spelled, ["ctrl+b>v"]);
-}
-
-#[test]
-fn modes_and_their_problems_are_read() {
-    let mut bound = keys(&[
-        ("ctrl+b>r", "enter-mode:resize"),
-        ("ctrl+b>q", "enter-mode:missing"),
-        ("ctrl+b>z", "no-such-command"),
-        ("ctrl+b", "split-right"),
-        ("ctrl+b>>", "split-right"),
-    ]);
-    let resize = [
-        ("left", "resize-left"),
-        ("Enter", "exit-mode"),
-        ("ctrl+?", "none"),
-    ];
-    let resize = resize.map(|(k, v)| (k.to_owned(), v.to_owned()));
-    bound.modes.insert("resize".to_owned(), resize.into());
-    let (seq, problems) = Sequences::read(&bound, Some(150));
-    assert_eq!(seq.delay_ms, 150);
-    let mode = seq.mode("resize").unwrap();
-    assert!(mode.contains(&("left".to_owned(), Target::Run(Shortcut::ResizeLeft))));
-    assert!(mode.contains(&("enter".to_owned(), Target::ExitMode)));
-    let said = problems.join("\n");
-    for expected in [
-        "enter-mode:missing: no [rune.keys.modes.missing]",
-        "ctrl+b>z: no command named no-such-command",
-        "ctrl+b>>: invalid key sequence",
-        "modes.resize.ctrl+?: invalid key",
-    ] {
-        assert!(said.contains(expected), "{expected} in {said}");
-    }
 }
 
 #[test]
@@ -143,17 +130,11 @@ fn effective_keys_show_a_sequence_as_its_keys_apart() {
             .contains(&"ctrl+b>v".to_owned())
     );
     let shown = map.hints(Shortcut::SplitRight);
-    let expected = format!(
-        "{} {}",
-        crate::keys::display("ctrl+b"),
-        crate::keys::display("v")
-    );
-    assert!(shown.ends_with(&expected), "{shown}");
-    let mac = if cfg!(target_os = "macos") {
+    let expected = if cfg!(target_os = "macos") {
         "⌃B V"
     } else {
         "Ctrl+B V"
     };
-    assert_eq!(crate::keys::display("ctrl+b>v"), mac);
+    assert!(shown.ends_with(expected), "{shown}");
     assert!(crate::keys::bind(&file.keys, true).is_empty());
 }

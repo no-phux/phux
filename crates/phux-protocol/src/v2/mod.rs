@@ -1,7 +1,4 @@
-//! Protocol 2.0, beside 1.x until it replaces it.
-//!
-//! Unfinished, and compiled only with the `line2` feature. No 1.x code may
-//! look at it, and no released program speaks it.
+//! Protocol 2.0. No code of 1.x may look at it.
 //!
 //! # Reading a connection
 //!
@@ -111,7 +108,7 @@ pub use party::{
 };
 pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
-    OnEnd, Why,
+    Notices, OnEnd, Why,
 };
 pub use request::{Apart, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{

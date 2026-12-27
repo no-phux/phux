@@ -49,7 +49,7 @@ fn ergonomics_canvas_dock_creates_a_pane_through_the_native_button() {
     let (client, mut rt) = fixture();
     rt.update(|d, _| {
         d.native = Some(crate::mobile::Platform::test());
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
     });
     settle_ticks(&mut rt);
     let _ = client.take_outbound();
@@ -174,7 +174,7 @@ fn lesson_frames(rt: &mut Runtime<Desk>, n: u32) -> (f32, bool) {
         });
         rt.frame(crate::test_support::drive::TICK);
         scrolled = scrolled.max(element(rt, "phone-key-Escape").scrolled[0].abs());
-        finger |= rt.state.phone.as_ref().unwrap().lessons.shown.get() > 0.5;
+        finger |= rt.state.phone.lessons.shown.get() > 0.5;
     }
     (scrolled, finger)
 }
@@ -191,7 +191,7 @@ fn accessory_lessons_nudge_the_strip_show_the_pad_and_replay_on_a_tap() {
         0.0,
         "and comes back"
     );
-    assert!(rt.state.phone.as_ref().unwrap().lessons.shown.get() < 0.5);
+    assert!(rt.state.phone.lessons.shown.get() < 0.5);
     assert_eq!(rt.state.prefs.get::<u32>("accessory_lessons"), Some(1));
     tap(&mut rt, "phone-pad", 10.0);
     assert!(lesson_frames(&mut rt, 30).1, "a tap on the pad replays it");
@@ -242,6 +242,6 @@ fn tapping_the_pad_teaches_without_typing_and_a_round_trip_drag_stops_the_lesson
         .collect();
     assert_eq!(keys, [ArrowRight, ArrowLeft]);
     assert!(!rt.touching());
-    assert!(!rt.state.phone.as_ref().unwrap().lessons.playing());
+    assert!(!rt.state.phone.lessons.playing());
     assert!(crate::test_support::ui_cycle::keys(rt.elements(), "phone-pad-").is_empty());
 }

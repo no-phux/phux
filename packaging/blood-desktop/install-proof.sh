@@ -124,7 +124,7 @@ else
   rust="$place/phux-rune"
   mkdir -p "$rust" "$place/applications"
   echo rust >"$rust/phux-rune"
-  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/clients/rune/packaging/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
+  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/packaging/blood-desktop/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
   xdg-mime default sh.phux.rune.desktop x-scheme-handler/phux
 fi
 installed="$place/$app"
@@ -144,13 +144,17 @@ links() { # rust|blood: that app opens them
 is() { # PHUX [APP]: the builds that are installed
   [ "$(cat "$installed/$build")" = "blood.${2:-$1}" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"
 }
-use() { # NAME: a window, typing, pictures
-  local proof="$here/linux-proof.sh" what="$installed/$program"
+use() { # NAME: a window, typing, pictures, with a server of 2.0 of its own
+  local proof="$here/linux-proof.sh" what="$installed/$program" socket="$work/run/$1"
   if [ "$mac" -eq 1 ]; then proof="$here/mac-proof.sh" what="$installed"; fi
-  bash "$proof" "$what" "$out/$1" --socket "$PHUX_SOCKET" >"$out/$1.log" 2>&1
+  check "$1: a server for it" phux --socket "$socket" new --json -s typed -- /bin/sh
+  bash "$proof" "$what" "$out/$1" --socket "$socket" >"$out/$1.log" 2>&1
   sed -nE "s/^(ok    |FAIL  |      )/\1$1: /p" "$out/$1/results.txt" | tee -a "$results"
+  check "$1: its server stops" phux --socket "$socket" server stop --yes
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
+# On a Mac only a path leads to the program of a server of 1.x, and the update put another one there.
+goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2>&1; } | grep 'phux channel stable'; }; }
 
 installer="$kit/install.sh"
 if [ "$mac" -eq 1 ]; then
@@ -246,7 +250,7 @@ check "phux update --check says that there is a newer app" grep -q 'a newer Phux
 updates update.txt
 check "phux update brings the app, and says so" grep -q 'Phux Blood updated' "$out/update.txt"
 check "both are the new build" is "$new"
-check "the session goes on" sessions
+check "the session goes on" goes_on
 check "the update did not take the links" links rust
 # The new build, which nobody has opened here before. The one of before went through this when it was new.
 use updated
@@ -288,9 +292,7 @@ check "and runs a command" says works again
 check "the server of 2.0 is stopped" two server stop --yes
 two_pid >/dev/null 2>&1 || two=
 
-# As a person has it: nobody names a socket. A server of 2.0 is only for who does.
-of_two() { find "$work" \( -name "phux2*" -o -name "*.two" \) | sort; }
-of_two >"$work/of-two"
+# As a person has it: nobody names a socket.
 (
   unset PHUX_SOCKET
   export XDG_RUNTIME_DIR="$work/unnamed"
@@ -299,15 +301,15 @@ of_two >"$work/of-two"
   [ "$mac" -eq 1 ] || screen=(xvfb-run -a)
   # shellcheck disable=SC2016 # expands in the sh
   "${screen[@]}" sh -c 'echo $$ >"$1"; exec "$2"' _ "$work/unnamed.pid" "$installed/$program" >"$out/unnamed.log" 2>&1 &
-  for _ in $(seq 200); do [ ! -S "$XDG_RUNTIME_DIR/phux/phux.sock" ] || break; sleep 0.2; done
-  check "the app starts a server where a 1.x one is" phux --socket "$XDG_RUNTIME_DIR/phux/phux.sock" ls
+  for _ in $(seq 200); do [ ! -S "$XDG_RUNTIME_DIR/phux/phux2.sock" ] || break; sleep 0.2; done
+  check "the app starts a 2.0 server" phux --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" ls
   updates unnamed-back.txt --rollback
   updates unnamed-update.txt
   kill "$(cat "$work/unnamed.pid")"
   wait
   phux server stop --yes >>"$out/unnamed.log" 2>&1
 )
-check "neither the app nor an update started one of 2.0" diff "$work/of-two" <(of_two)
+check "neither the app nor an update started one of 1.x" bash -c '! find "$1" -name phux.sock | grep .' _ "$work/unnamed"
 check "and both are the new build" is "$new"
 publish "$new"
 updates taken-back.txt
@@ -319,7 +321,7 @@ rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"
 [ "$mac" -eq 1 ] || rm -f "${place:?}/applications/sh.phux.blood.desktop"
 check "nothing of it stays" bash -c '! find "$1" -maxdepth 2 -iname "*phux*blood*" | grep .' _ "$place"
 [ -z "$rust" ] || check "the Rust app has every file as before" test "$(others)" = "$before"
-check "the session goes on without it" sessions
+check "the session goes on without it" goes_on
 updates update-without.txt
 check "phux update no longer speaks of it" bash -c '! grep -i "phux blood" "$1"' _ "$out/update-without.txt"
 if grep -q '^FAIL' "$results"; then exit 1; fi

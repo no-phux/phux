@@ -1,6 +1,6 @@
 //! Control selectors (`page`, `window`, `display`, each alone or
 //! `:<host>`): the only selectors besides `resource:` that reach document
-//! input (`docs/resource-kinds.md#authority`).
+//! input.
 
 use super::{grant, host};
 use phux_protocol::scope::{ScopeError, ScopeGrammarError, Selector};

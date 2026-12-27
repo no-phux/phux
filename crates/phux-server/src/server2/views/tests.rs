@@ -12,7 +12,7 @@ use phux_resource::creator::{
 };
 use tokio::task::LocalSet;
 
-use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
+use super::{BEHIND_BYTES, COMES_WITHIN, Had, Held, Pace, State, View, ViewId};
 use crate::server2::client::{Out, Written};
 use crate::server2::fixture::{a_client, a_host};
 use crate::server2::host::Host;
@@ -106,6 +106,7 @@ impl Waiting {
             }),
             pace: None,
             turn: 0,
+            had: Had::default(),
             missed: false,
             up: None,
             ending: None,
@@ -113,7 +114,7 @@ impl Waiting {
         let drawn = cut(6)?;
         host.with(|server, _| {
             server.clients.insert(1, client);
-            server.views.all.insert(id, view);
+            server.add_view(id, view);
             server.drawn(id, 1, Some(Ok(drawn)));
         });
         Ok(Self {
@@ -207,6 +208,7 @@ fn like(of: &View, state: State) -> View {
         state,
         pace: None,
         turn: 0,
+        had: Had::default(),
         missed: false,
         up: None,
         ending: None,
@@ -296,9 +298,9 @@ async fn what_shows_its_newest_takes_turns() -> Tested {
             let mut one = server.views.all.remove(&waiting.id).ok_or("no view")?;
             one.state = State::Shows(0);
             let two = like(&one, State::Shows(0));
-            server.views.all.insert(waiting.id, one);
+            server.add_view(waiting.id, one);
             let second = StreamId::new(2).ok_or("no stream")?;
-            server.views.all.insert((1, second), two);
+            server.add_view((1, second), two);
             Ok(())
         })?;
         let mut streams = Vec::new();
@@ -328,7 +330,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
                 turn: 7,
                 ..like(of, State::Shows(0))
             };
-            server.views.all.insert(tile, view);
+            server.add_view(tile, view);
         });
         // A creator that never drew anything holds nobody up.
         waiting.shows(vec![0; 100])?;
@@ -346,7 +348,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         assert_eq!(waiting.shown_to()?, [0; 0]);
         waiting
             .host
-            .with(|server, _| server.cut(waiting.id, &large));
+            .with(|server, _| server.cut(waiting.id, &large, true));
         assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
         waiting.written.wrote(4 * BEHIND_BYTES);
         waiting.host.with(|server, _| server.caught_up(1));
@@ -406,8 +408,8 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
         waiting.host.with(|server, _| {
             let of = &server.views.all[&waiting.id];
             let view = like(of, State::Waits(held(None, &[])));
-            server.views.all.insert(beside, view);
-            server.cut(beside, &small);
+            server.add_view(beside, view);
+            server.cut(beside, &small, true);
             server.chunk(beside, 10, &key);
         });
         let first = [
@@ -430,6 +432,8 @@ fn pictures_take_turns() -> Tested {
     let (out, mut written) = Out::new();
     let [large, small] = [1, 2].map(StreamId::new);
     let (large, small) = (large.ok_or("no stream")?, small.ok_or("no stream")?);
+    out.shows(large, BlockKey::from_bytes([1; 16]));
+    out.shows(small, BlockKey::from_bytes([2; 16]));
     let part = |stream, index| wire::server::CutChunk {
         stream,
         cut: 1,

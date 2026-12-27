@@ -17,7 +17,6 @@ use phux_protocol::wire::frame::{
 };
 use rune::Runtime;
 
-use super::leaves;
 use crate::desk::Desk;
 use crate::test_support::drive::poll_at;
 use crate::test_support::terminal::{DURABLE_AUTHORITY, Replica, organized};
@@ -126,7 +125,7 @@ fn arrange(client: &Client, n: u8, doc: &ArrangementDoc) {
     answer(client, request, CommandValue::Arrangement(Box::new(value)));
 }
 
-/// Home (`budget`) shows terminal 1 beside a slot of 3 and 5; the other
+/// Home (`budget`) has terminal 1 beside a slot of 3 and 5; the other
 /// session (`s2`) splits 2 and 4. The window shows home.
 fn window() -> (Replica, Runtime<Desk>) {
     let capabilities = organized(ServerCapabilities::new());
@@ -142,8 +141,7 @@ fn window() -> (Replica, Runtime<Desk>) {
     let away = ArrangementDoc::from_groups(vec![split(2, 2, 4)]);
     arrange(&replica.client, 2, &away);
     let _ = replica.client.take_outbound();
-    let mut desk = replica.window();
-    desk.settings.tab_bar = phux_config_core::rune::TabBar::Hidden;
+    let desk = replica.window();
     let mut rt = crate::test_support::app(desk, crate::test_support::SIZE, 1.0);
     go(&mut rt, 1, "budget");
     (replica, rt)
@@ -155,22 +153,38 @@ fn step(rt: &mut Runtime<Desk>) {
     }
 }
 
-/// Show `terminal` of `session`, as picking it in the sidebar does.
+/// Show `terminal` of `session`, as picking it in Sessions does.
 fn go(rt: &mut Runtime<Desk>, terminal: u32, session: &str) {
     rt.update(|d, _| d.show(&id(terminal), session));
     step(rt);
     assert_eq!(rt.state.shown_resource(), Some(&id(terminal)));
 }
 
-fn on_screen(rt: &Runtime<Desk>) -> Vec<ResourceId> {
-    rt.state.connection.layout.as_ref().map_or_default(leaves)
+/// The arrangement the phone draws its map of panes from.
+fn tree(rt: &Runtime<Desk>) -> &LayoutNode {
+    let tree = rt.state.phone.tree.as_ref();
+    tree.unwrap_or_else(|| panic!("no arrangement"))
 }
 
-/// The window's root divider, as it is drawn.
+/// The panes of the two halves; every arrangement here is one split.
+fn on_screen(rt: &Runtime<Desk>) -> Vec<ResourceId> {
+    match tree(rt) {
+        LayoutNode::Split { left, right, .. } => [left, right]
+            .into_iter()
+            .filter_map(|half| match &**half {
+                LayoutNode::Leaf(id) => Some(id.clone()),
+                LayoutNode::Split { .. } => None,
+            })
+            .collect(),
+        LayoutNode::Leaf(id) => vec![id.clone()],
+    }
+}
+
+/// The root divider, as the map draws it.
 fn divider(rt: &Runtime<Desk>) -> f32 {
-    match rt.state.connection.layout {
-        Some(LayoutNode::Split { ratio, .. }) => ratio,
-        ref other => panic!("no split on screen: {other:?}"),
+    match tree(rt) {
+        LayoutNode::Split { ratio, .. } => *ratio,
+        LayoutNode::Leaf(id) => panic!("no split: {id}"),
     }
 }
 
@@ -178,11 +192,11 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-6
 }
 
-/// Drag home's divider and show its slot's second tab, the keyboard back
+/// Move home's divider and show its slot's second tab, the keyboard back
 /// on the first pane.
 fn make_home_this_windows_own(rt: &mut Runtime<Desk>) {
     assert_eq!(on_screen(rt), [id(1), id(3)]);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
+    rt.update(|d, _| d.set_divider(&[], 0.3));
     rt.update(|d, _| d.focus_pane(&id(3)));
     step(rt);
     rt.update(|d, _| d.cycle_slot_tab(1));
@@ -212,7 +226,7 @@ fn each_session_keeps_its_own_divider() {
     let (_replica, mut rt) = window();
     make_home_this_windows_own(&mut rt);
     go(&mut rt, 2, "s2");
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.7, true));
+    rt.update(|d, _| d.set_divider(&[], 0.7));
     go(&mut rt, 1, "budget");
     assert!(near(divider(&rt), 0.3));
     go(&mut rt, 2, "s2");
@@ -227,7 +241,7 @@ fn a_session_that_is_gone_takes_what_the_window_held_for_it() {
     let held = |rt: &Runtime<Desk>| {
         let connection = &rt.state.connection;
         (
-            connection.divider.geometry.held_away(),
+            connection.divider.held_away(),
             connection.slot_choice.sessions(),
         )
     };
@@ -235,21 +249,4 @@ fn a_session_that_is_gone_takes_what_the_window_held_for_it() {
     organize(&replica.client, &[2], 3);
     step(&mut rt);
     assert_eq!(held(&rt), (0, 0));
-}
-
-#[test]
-fn a_zoom_waits_for_its_session_too() {
-    let (_replica, mut rt) = window();
-    rt.update(|d, _| d.toggle_zoom());
-    step(&mut rt);
-    assert_eq!(on_screen(&rt), [id(1)]);
-    go(&mut rt, 2, "s2");
-    assert_eq!(
-        on_screen(&rt),
-        [id(2), id(4)],
-        "zoom is a tab's, not the window's"
-    );
-    go(&mut rt, 1, "budget");
-    assert_eq!(rt.state.connection.zoomed, Some(id(1)));
-    assert_eq!(on_screen(&rt), [id(1)]);
 }

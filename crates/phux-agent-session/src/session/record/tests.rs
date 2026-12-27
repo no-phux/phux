@@ -114,27 +114,6 @@ fn stamping_is_canonical_and_ignores_producer_seq_and_time() {
 }
 
 #[test]
-fn canonical_record_limit_includes_newline_and_server_fields() {
-    let mut record = one("{\"type\":\"provider_raw\",\"data\":{\"text\":\"\"}}").expect("valid");
-    let overhead = record.stamp(u64::MAX, u64::MAX).len();
-    record.data.insert(
-        "text".to_owned(),
-        Value::String("x".repeat(MAX_RECORD_BYTES - overhead)),
-    );
-    let stamp =
-        |record: &ValidRecord| stamp_batch(std::slice::from_ref(record), u64::MAX, u64::MAX, 0);
-    let (line, _) = stamp(&record).expect("exact bound");
-    assert_eq!(line.len(), MAX_RECORD_BYTES);
-    record.data["text"] = Value::String("x".repeat(MAX_RECORD_BYTES - overhead + 1));
-    assert_eq!(
-        stamp(&record),
-        Err(RecordError::Oversized {
-            len: MAX_RECORD_BYTES + 1
-        })
-    );
-}
-
-#[test]
 fn producer_record_limit_counts_lf_and_untrimmed_whitespace() {
     let mut line = "{\"type\":\"provider_raw\"}".to_owned();
     line.push_str(&" ".repeat(MAX_RECORD_BYTES - 1 - line.len()));

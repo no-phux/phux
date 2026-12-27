@@ -14,7 +14,7 @@ The file goes from one computer in `phux host ls` to another. SRC is an absolute
 The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over ssh.",
     example = "phux cp /srv/logs/app.log mini:",
     example = "phux cp --pane @7 edge:/var/log/syslog mini:",
-    after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server, and `phux share` syncs a folder."
+    after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server."
 )]
 pub(crate) struct CpArgs {
     /// Absolute path on the server, or `HOST:/absolute/path` on another
@@ -43,7 +43,7 @@ pub(crate) struct CpArgs {
 The file comes from the server you connect to, or from another computer in `phux host ls`, to this client's filesystem. SOURCE is an absolute path on that server or `HOST:/path` on another computer. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.",
     example = "phux download /srv/logs/app.log",
     example = "phux download --force edge:/var/log/syslog ./syslog",
-    after_help = "See also: `phux upload` sends a file the other way, `phux cp` copies one between machines, and `phux share` syncs a folder."
+    after_help = "See also: `phux upload` sends a file the other way, and `phux cp` copies one between machines."
 )]
 pub(crate) struct DownloadArgs {
     /// Absolute path on the server, or `HOST:/path` on another computer in
@@ -215,6 +215,8 @@ pub(crate) enum ForwardAction {
     args_conflicts_with_subcommands = true,
     example = "phux pair",
     example = "phux pair --reusable --name studio",
+    example = "phux pair --only plan --may type --as Ana",
+    example = "phux pair --only @7 --may start --as nightly",
     example = "phux pair ls"
 )]
 pub(crate) struct PairArgs {
@@ -315,6 +317,34 @@ pub(crate) struct PairArgs {
     /// link's bearer works only once approved. Implies `--enroll`.
     #[usage(long, conflicts("--json", "--no-enroll", "--reusable", "--expires"))]
     pub(crate) confirm: bool,
+
+    /// Invite somebody to one block (`@7`, or what it is called) and to
+    /// nothing else of this computer. The link works once, and soon expires;
+    /// who paired with it stays until `--expires`, a year without it, or
+    /// until the block is closed. `phux pair ls` lists them.
+    #[usage(
+        long,
+        value_name = "BLOCK",
+        conflicts("--reusable", "--no-enroll", "--confirm", "--replace-token")
+    )]
+    pub(crate) only: Option<String>,
+
+    /// What they may do there: `look`, or also `type`. `start` is for a
+    /// program on another computer: it sees the block and starts again what
+    /// is in it now, for 30 days without `--expires`. Nobody who was invited
+    /// answers a question that the block asks.
+    #[usage(
+        long,
+        value_enum,
+        value_name = "WHAT",
+        default = "look",
+        requires("--only")
+    )]
+    pub(crate) may: crate::commands::pair::MayArg,
+
+    /// What others read of who they are. It is shown as `NAME (guest)`.
+    #[usage(long = "as", value_name = "NAME", requires("--only"))]
+    pub(crate) as_name: Option<String>,
 
     /// When no remote listener is bound because `[policy] mode` is unset,
     /// write `mode = "paired"` and restart the server (panes kept) without

@@ -1,35 +1,27 @@
 //! Settings has its own quiet surface and navigation, not a second palette.
 //!
-//! Desktop pairs a category rail with a continuous reading surface. The
-//! phone gives each level its own full-bleed page. Both use the window's [`Tokens`].
+//! Each level is its own full-bleed page.
 
 use super::phone::{close_button, inline_button, navigation::page_header, settings_level};
 use super::tokens::layout::SETTINGS as GEOMETRY;
 use rune::{El, TextStyle, col, el, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant};
 
-use super::tokens::{Paint, SheetWidth, Tokens};
-use super::{Field, Level, Sheet, empty_state, form_type, heading, icons, pressable, updates};
+use super::tokens::{Paint, Tokens};
+use super::{Field, Level, empty_state, heading, icons, pressable};
 use crate::desk::{Desk, SettingsCategory as Category};
 
 mod controls;
 mod entries;
 
-pub(super) use controls::{Toggle, toggle};
-pub(crate) use entries::{
-    palette_aliases as setting_aliases, palette_items as setting_items, palette_run as run_setting,
-};
-
-/// Primary copy: a row's title. A touch form reads a size up, `lead` for
-/// `body`.
-pub(super) fn primary(t: &Tokens) -> TextStyle {
-    if t.touch() { t.ty.lead } else { t.ty.body }
+/// Primary copy: a row's title.
+pub(super) const fn primary(t: &Tokens) -> TextStyle {
+    t.ty.lead
 }
 
-/// Secondary copy: a row's detail or value; `body` under touch for
-/// `caption`.
-pub(super) fn secondary(t: &Tokens) -> TextStyle {
-    if t.touch() { t.ty.body } else { t.ty.caption }
+/// Secondary copy: a row's detail or value.
+pub(super) const fn secondary(t: &Tokens) -> TextStyle {
+    t.ty.body
 }
 
 /// Whether a search query is active. Whitespace alone leaves the category
@@ -54,14 +46,7 @@ fn search(desk: &Desk, t: &Tokens) -> El {
         .single_line()
         .grow(1.0)
         .color(t.roles.text.text.paint())
-        .placeholder(
-            if t.touch() {
-                "Search"
-            } else {
-                "Search all settings"
-            },
-            t.roles.text.dim.paint(),
-        )
+        .placeholder("Search", t.roles.text.dim.paint())
         .on_edit(|d: &mut Desk| &mut d.settings_ui.query)
         .on_input_key(Desk::settings_field_key)
         .on_input_change(|d: &mut Desk, tx| d.settings_search_edited(tx));
@@ -103,71 +88,23 @@ fn search(desk: &Desk, t: &Tokens) -> El {
 }
 
 mod navigation;
-use navigation::{CATEGORY_GROUPS, categories, category_row};
-fn large_phone_text(t: &Tokens) -> bool {
-    t.touch() && t.large_text()
-}
+use navigation::categories;
 
-/// Search already groups results by category. Keep it compact and retain
-/// the continuous list on phones, including at accessibility text sizes.
-fn setting_rows(entries: &[entries::Entry], desk: &Desk, t: &Tokens, searching: bool) -> El {
-    let rows = |items: &[entries::Entry]| {
-        controls::rows(items.iter().map(|entry| entry.view(desk, t)).collect(), t)
-    };
-    if t.touch() || searching {
-        return rows(entries);
-    }
-    let sections = entries.chunk_by(|a, b| a.group() == b.group());
-    col()
-        .w_full()
-        .gap(t.space.section)
-        .children(sections.map(|items| {
-            let Some(title) = items[0].group() else {
-                return rows(items);
-            };
-            col()
-                .w_full()
-                .gap(t.space.s1)
-                .child(heading(Level::Group, title, false, t).wrap().px(t.space.s4))
-                .child(rows(items))
-        }))
-}
-
-fn result_summary(count: usize, categories: usize, t: &Tokens) -> El {
-    let summary = match (count, categories) {
-        (1, _) => "1 result".to_owned(),
-        (_, 1) => format!("{count} results"),
-        (_, n) => format!("{count} results in {n} categories"),
-    };
-    text(summary)
-        .key("settings-result-count")
-        .role("status")
-        .font(t.ty.caption)
-        .color(t.roles.text.dim.paint())
-        .px(t.space.s4)
-        .wrap()
+/// One continuous list, at every text size.
+fn setting_rows(entries: &[entries::Entry], desk: &Desk, t: &Tokens) -> El {
+    controls::rows(entries.iter().map(|entry| entry.view(desk, t)).collect(), t)
 }
 
 fn detail(desk: &Desk, t: &Tokens) -> El {
     let searching = query_active(desk);
-    if !searching && desk.phone.is_some() && desk.settings_ui.category.is_none() {
+    if !searching && desk.settings_ui.category.is_none() {
         return categories(desk, t);
     }
     let groups = entries::matching(desk);
     if groups.is_empty() {
         return no_results(t);
     }
-    let body = category_list(desk, t, searching, &groups);
-    if searching && !t.touch() {
-        let count = groups.iter().map(|(_, rows)| rows.len()).sum();
-        return col()
-            .key("settings-results")
-            .w_full()
-            .gap(t.space.s2)
-            .child(result_summary(count, groups.len(), t))
-            .child(body);
-    }
-    body
+    category_list(desk, t, searching, &groups)
 }
 
 fn category_list(
@@ -177,14 +114,14 @@ fn category_list(
     groups: &[(Category, Vec<entries::Entry>)],
 ) -> El {
     let s = &t.space;
-    let mut body = col().w_full().gap(if t.touch() { s.s4 } else { s.section });
+    let mut body = col().w_full().gap(s.s4);
     // At accessibility sizes the keyboard and editor can leave only one
     // line for results. Put the first setting there when it's the only group.
-    let show_group = !searching || !large_phone_text(t) || groups.len() > 1;
+    let show_group = !searching || !t.large_text() || groups.len() > 1;
     for (category, entries) in groups {
         let section = category_heading(*category, desk, t, searching, show_group)
             .key(format!("section-{}", category.key()));
-        body = body.child(section.child(setting_rows(entries, desk, t, searching)));
+        body = body.child(section.child(setting_rows(entries, desk, t)));
         if *category == Category::Appearance && !searching {
             body = body.child(controls::preview(desk, t));
         }
@@ -200,24 +137,12 @@ fn category_heading(
     show_group: bool,
 ) -> El {
     let s = &t.space;
-    let in_header = !searching && t.touch() && desk.settings_ui.category == Some(category);
-    let level = if t.touch() {
-        Level::Section
-    } else {
-        Level::Card
-    };
-    col()
-        .w_full()
-        .gap(if t.touch() { s.s1 } else { s.s2 })
-        .children((show_group && !in_header).then(|| heading(level, category.name(), t.touch(), t).wrap().px(s.s4)))
-        .children((!t.touch() && category == Category::Keyboard && !searching).then(|| {
-            text("Select a shortcut and press the new keys. Escape cancels. Backspace removes the shortcut.")
-                .key("settings-keyboard-help")
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .wrap()
-                .px(s.s4)
-        }))
+    let in_header = !searching && desk.settings_ui.category == Some(category);
+
+    col().w_full().gap(s.s1).children(
+        (show_group && !in_header)
+            .then(|| heading(Level::Section, category.name(), t).wrap().px(s.s4)),
+    )
 }
 
 /// A search that found nothing, and what to try instead.
@@ -226,7 +151,6 @@ fn no_results(t: &Tokens) -> El {
         Some(&icons::SEARCH),
         "No matching settings",
         Some("Try a setting name or value, such as “theme” or “100%”.".to_owned()),
-        &form_type(t.touch(), t),
         t,
     )
     .key("settings-no-results")
@@ -257,18 +181,13 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     // gone before the next shows, as a navigation bar's. Every sheet's
     // title type, capped as theirs is, so at the largest text sizes the
     // close keeps its place.
-    let title = heading(
-        Level::Title,
-        category.map_or("Settings", Category::name),
-        true,
-        t,
-    )
-    .key(format!(
-        "settings-title-{}",
-        category.map_or("settings", Category::name)
-    ))
-    .transition(super::motion::swap(t.motion.select, t))
-    .truncate();
+    let title = heading(Level::Title, category.map_or("Settings", Category::name), t)
+        .key(format!(
+            "settings-title-{}",
+            category.map_or("settings", Category::name)
+        ))
+        .transition(super::motion::swap(t.motion.select, t))
+        .truncate();
     page_header(back, title, close, t)
 }
 
@@ -279,15 +198,10 @@ fn overflow_fade(t: &Tokens) -> rune::ScrollFade {
 }
 
 /// The scroller: each category's is its own, keyed apart, so a category
-/// opens at its top. On a desktop a switch is a short fade through, the
-/// last gone before the next shows (`motion::swap`); on a
-/// phone the list comes back where it was left, and a level going in
+/// opens at its top. The list comes back where it was left, and a level going in
 /// slides over the one it leaves.
 fn scroller(desk: &Desk, t: &Tokens) -> El {
     let content = content(desk, t).key(desk.settings_scroller());
-    if desk.phone.is_none() {
-        return content.transition(super::motion::swap(t.motion.select, t));
-    }
     let deeper = desk.settings_ui.category.is_some();
     let content = content.transition(super::phone::motion::level(deeper, t));
     if deeper {
@@ -317,16 +231,10 @@ fn content(desk: &Desk, t: &Tokens) -> El {
         .padding(s.s4)
         .gap(s.s4)
         .frame_motion(rune::Anim::INSTANT)
-        // A search must never conceal an update failure or protocol warning.
-        .children(updates::warnings(desk, t))
-        .child(results);
-    let body = if t.touch() {
-        body.max_w(phux_design::tokens::LAYOUT.content_max.phone_column)
-            .self_center()
-            .pt(s.s2)
-    } else {
-        body
-    };
+        .child(results)
+        .max_w(phux_design::tokens::LAYOUT.content_max.phone_column)
+        .self_center()
+        .pt(s.s2);
     col()
         .w_full()
         .grow(1.0)
@@ -391,80 +299,9 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
         ))
 }
 
-/// The desktop's category rail: grouped with a wider break between the
-/// three parts, scrolling on its own so every destination stays reachable.
-fn rail(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
-    col()
-        .key("settings-navigation")
-        .w(GEOMETRY.rail_w)
-        .h_full()
-        .min_h(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(overflow_fade(t))
-        .scroll_margin(s.s6)
-        .padding(s.s2)
-        .gap(s.s1)
-        .role("navigation")
-        .label("Settings categories")
-        .children(
-            CATEGORY_GROUPS
-                .into_iter()
-                .enumerate()
-                .flat_map(move |(group, categories)| {
-                    categories.iter().enumerate().map(move |(index, category)| {
-                        let item = category_row(*category, desk, t, false);
-                        if group > 0 && index == 0 {
-                            item.mt(s.s3)
-                        } else {
-                            item
-                        }
-                    })
-                }),
-        )
-}
-
-/// The desktop's sheet: the category rail beside the detail, which
-/// scroll apart, at a fixed height so a category never resizes it.
-fn desktop(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
-    let detail = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        // Leave the panel's inside rim clear of the detail fill.
-        .mr(s.hairline)
-        .mb(s.hairline)
-        .fill(t.roles.layer.raised.paint())
-        .child(
-            el().w_full()
-                .px(s.s4)
-                .pt(s.s3)
-                .pb(s.s2)
-                .child(search(desk, t)),
-        )
-        .child(scroller(desk, t));
-    // Clearing a search moves its results, so the dismissal needs the Tx.
-    Sheet::new(
-        "settings",
-        "Settings",
-        SheetWidth::Wide,
-        Desk::close_settings,
-    )
-    .fill(t.roles.layer.sidebar.paint())
-    .fixed(GEOMETRY.sheet_h)
-    .escape(Desk::settings_escape)
-    .build(desk, row().child(rail(desk, t)).child(detail), t)
-}
-
 pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
-    match desk.phone {
-        Some(_) => phone(desk, t),
-        None => desktop(desk, t),
-    }
+    phone(desk, t)
 }
 
 #[cfg(test)]

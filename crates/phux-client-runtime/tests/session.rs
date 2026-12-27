@@ -6,37 +6,26 @@
 #![allow(clippy::unwrap_used, reason = "test assertions")]
 #![allow(clippy::panic, reason = "test assertions")]
 
-use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-use phux_client_runtime::Target;
 use phux_client_runtime::session::{Dial, Session, SessionError, control_caps};
+use phux_old_server::{OldServer, run_local, spawn};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::wire::RemoteListenerTransport;
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, FrameKind, Scope, SpawnResult, StateScope, ViewportInfo,
 };
-use phux_server::{ServerConfig, ServerEnv};
-use phux_server_testkit::{Spawn, bound_listener_addr, run_local, spawn_server, wait_for_socket};
-use tempfile::TempDir;
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout};
-#[path = "session/server.rs"]
-mod server;
-use server::quic_server;
+#[path = "support/device.rs"]
+mod device;
 
 /// Idle budget for any single wait on a real server.
 const STEP: Duration = Duration::from_secs(20);
 
 const CLIENT: &str = "phux-client-runtime-session-e2e";
 
-type ServerTask = JoinHandle<Result<(), phux_server::ServerError>>;
-
 async fn connect_uds(socket: &Path) -> Session {
-    wait_for_socket(socket, STEP).await;
     Session::connect(&Dial::uds(socket), CLIENT.to_owned(), control_caps())
         .await
         .expect("connect over the Unix socket")
@@ -45,7 +34,7 @@ async fn connect_uds(socket: &Path) -> Session {
 async fn spawn_cat(session: &mut Session, request_id: u32) -> ResourceId {
     let reply = timeout(
         STEP,
-        session.request_spawn(&Spawn::command(&["/bin/cat"]).frame(request_id)),
+        session.request_spawn(&spawn(request_id, &["/bin/cat"], None)),
     )
     .await
     .expect("spawn answered")
@@ -91,28 +80,17 @@ fn is_bootstrap_of(frame: &FrameKind, terminal: &ResourceId) -> bool {
     matches!(frame, FrameKind::BootstrapBegin { terminal_id, .. } if terminal_id == terminal)
 }
 
-async fn stop(shutdown: oneshot::Sender<()>, server: ServerTask) {
-    drop(shutdown);
-    timeout(STEP, server)
-        .await
-        .expect("server stops")
-        .expect("server task")
-        .expect("server exit");
-}
-
 /// The pid, server identity, `GET_STATE`, spawn, the attach bootstrap the
 /// server pushes ahead of its ack, and input over the control stream.
 #[test]
 fn a_unix_session_requests_spawns_attaches_and_types() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("s.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let mut session = connect_uds(&socket).await;
+        let server = OldServer::start().unwrap();
+        let mut session = connect_uds(&server.socket).await;
         assert_eq!(
             session.peer_pid(),
-            Some(i32::try_from(std::process::id()).unwrap()),
-            "the in-process server is this process"
+            Some(i32::try_from(server.pid()).unwrap()),
+            "the peer is the server's process"
         );
         assert!(session.server_id().is_some_and(|id| !id.is_empty()));
         assert!(session.negotiated_bootstrap().is_some());
@@ -156,8 +134,9 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
             .expect("type");
         wait_for_output(&mut session, &cat, "over-uds").await;
         session.shutdown().await;
-        stop(shutdown, server).await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Metadata writes read back through every read shape, and a subscribed
@@ -165,10 +144,8 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
 #[test]
 fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("m.sock");
-        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let mut session = connect_uds(&socket).await;
+        let server = OldServer::start().unwrap();
+        let mut session = connect_uds(&server.socket).await;
         let key = "test.session/v1".to_owned();
         session
             .send(&FrameKind::SubscribeMetadata {
@@ -222,8 +199,9 @@ fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
         assert_eq!(answers[0].as_ref().expect("set"), &Some(b"v1".to_vec()));
         assert_eq!(answers[1].as_ref().expect("unset"), &None);
         session.shutdown().await;
-        stop(shutdown, server).await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// QUIC multistream: a Terminal has no route until it is bound, its input
@@ -232,10 +210,8 @@ fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
 #[test]
 fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("q.sock");
-        let (shutdown, server, addr) = quic_server(&tmp, &socket, None).await;
-        let target = Target::quic(addr.to_string());
+        let server = OldServer::setup().listen().start().unwrap();
+        let target = device::quic(&server, device::FULL);
         let mut session = Session::connect_target(&target, CLIENT.to_owned(), control_caps())
             .await
             .expect("connect over QUIC");
@@ -284,8 +260,9 @@ fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
         timeout(STEP, session.shutdown())
             .await
             .expect("QUIC close drains");
-        stop(shutdown, server).await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// The reconnecting runtime, attached over QUIC, redials after its token is
@@ -312,14 +289,8 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
     }
 
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("r.sock");
-        let tokens = tmp.path().join("tokens");
-        let minted = phux_server::auth::mint_token(&tokens).expect("a credential");
-        let (shutdown, server, addr) = quic_server(&tmp, &socket, Some(&tokens)).await;
-        let mut target = Target::quic(addr.to_string());
-        target.name = "mini".to_owned();
-        target.token = Some(minted.secret().to_owned());
+        let server = OldServer::setup().listen().start().unwrap();
+        let target = device::quic(&server, device::FULL);
         let options = ClientOptions {
             control: ControlOptions {
                 client_name: CLIENT.to_owned(),
@@ -335,7 +306,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
         let client = Runtime::connect(target, options).expect("connect");
         wait_for(&client, "the attach", |status| status == Status::Attached).await;
 
-        phux_server::auth::revoke_credential(&tokens, &minted.id).expect("revoke");
+        server.revoke_devices().unwrap();
         client.resync();
         wait_for(&client, "the refusal", Status::is_terminal).await;
         assert_eq!(client.status(), Status::Failed);
@@ -343,6 +314,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
         assert!(error.contains("re-pair"), "{error}");
         client.close();
         drop(client);
-        stop(shutdown, server).await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

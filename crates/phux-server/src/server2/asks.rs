@@ -26,7 +26,7 @@ use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
 use super::shown::Drawn;
 use super::sizes::fits;
-use super::views::{Pace, State, UP_BYTES, View};
+use super::views::{Had, Pace, State, UP_BYTES, View};
 use crate::edge2::{Moment, No};
 use crate::state::now_stamp;
 
@@ -243,6 +243,7 @@ impl Server {
         let view = self.moment().host(&self.name, &one.viewer());
         let mut view = view.map_err(|why| broken(&why))?;
         self.say_shown(one, &mut view);
+        view.opens = self.always(one);
         one.out.say(HostViewed {
             request_id: ask.request_id,
             view: Box::new(view),
@@ -262,7 +263,7 @@ impl Server {
         // A key that is gone is not found, whatever name comes with it.
         let key = *ask.session.as_bytes();
         let key = match &ask.name {
-            Some(name) if key == [0; 16] => moment.meant(name, &viewer, &self.shown_to(one)),
+            Some(name) if key == [0; 16] => self.meant(one, name),
             _ => Some(SessionKey::from_bytes(key)),
         };
         let key = key.ok_or_else(|| not_found("that session"))?;
@@ -355,6 +356,7 @@ impl Server {
             pace: paced.then(Pace::new),
             state,
             turn: 0,
+            had: Had::default(),
             missed: false,
             up: up.map(|up| up.0.clone().into()),
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
@@ -383,7 +385,7 @@ impl Server {
             one.streams = stream.get();
         }
         self.looks(&view, true);
-        self.views.all.insert(id, view);
+        self.add_view(id, view);
         if let Some(size) = size {
             self.sized(key, id, size);
         }

@@ -11,7 +11,7 @@ use phux_core::screen::{CellColor, CellStyle, CursorState, RenderedCell, Rendere
 /// A place or a size in cells, across and down.
 pub type Cells = (u16, u16);
 
-/// See the [module](self).
+/// A recording as it is drawn.
 #[derive(Debug)]
 pub struct Canvas {
     frame: RenderedFrame,

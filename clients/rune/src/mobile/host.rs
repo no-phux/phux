@@ -63,9 +63,7 @@ pub fn touch(
     seconds: f64,
 ) {
     // A drag timed by its touch's own stamp, not by when a frame ran.
-    if let Some(phone) = rt.state.phone.as_mut() {
-        phone.stamps.record([x, y], seconds);
-    }
+    rt.state.phone.stamps.record([x, y], seconds);
     crate::desk::phone::dismiss::touch(rt, id, phase, x, y, seconds);
 }
 
@@ -99,6 +97,8 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let state = &mut rt.state;
     let presence = state.take_presence();
     let attached = state.is_attached();
+    // A menu of the system over the terminal must not outlast it.
+    let covered = state.is_covered();
     let attaching = state.attaching_now();
     let native = state.native.as_mut();
     let (connection, paste, attach, in_app, paste_menu) =
@@ -121,7 +121,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
         "open_urls": urls, "open_in_app": in_app, "haptics": haptics, "presence": presence,
-        "attached": attached, "paste_menu": paste_menu})
+        "attached": attached, "paste_menu": paste_menu, "covered": covered})
 }
 
 /// A pointer's secondary click at (`x`, `y`) in view points: over the
@@ -335,12 +335,12 @@ pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32,
 /// notices are drawn on the keyboard's real edge each frame.
 pub fn keyboard(rt: &mut rune::Runtime<State>, target: f32, presented: f32) {
     rt.update_if(|state, tx| {
-        let inset = |state: &State| state.phone.as_ref().map(|phone| phone.ride.inset());
+        let inset = |state: &State| state.phone.ride.inset();
         let before = inset(state);
         if !state.phone_keyboard(target, presented) {
             return false;
         }
-        if inset(state) == before {
+        if (inset(state) - before).abs() < f32::EPSILON {
             // Landed under the screen: the bar it rode down on fades out.
             tx.animated();
         } else {

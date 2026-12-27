@@ -13,11 +13,6 @@ priv struct OtherSession {
     id: u32,
     /// It has been read.
     known: bool = false,
-    /// The key of its layout, that layout, and whether the server has a newer one.
-    layout: Vec<u8> = [],
-    doc: Doc = Doc {},
-    stale: bool = true,
-    /// What a 2.0 server says instead of a layout.
     tabs: Vec<OtherTab> = [],
     hidden: Vec<PaneId> = [],
 }
@@ -39,6 +34,8 @@ pub struct OtherPane {
     pub ask: Option<Question> = .None,
     /// What it was started as, when it does not run: `shell` or `command`.
     pub ended: Option<str> = .None,
+    pub made: Shown = .Terminal,
+    pub notices: bphux.two.Notices = .On,
 }
 
 pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }
@@ -47,123 +44,13 @@ pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }
 pub fn Core.look_everywhere(mut c: Core) {
     if c.elsewhere.on { return }
     c.elsewhere.on = true
-    // The notes of the other sessions were not followed so far.
-    c.marked.clear()
-    let .Some(l) = std.mem.take(mut c.two) else { if c.placed { c.refresh() }; return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
     l.look_everywhere(mut c.out)
     c.two = .Some(move l)
     c.hear_approvals(.None)
 }
 
 pub fn Core.looks_everywhere(c: Core) -> bool { c.elsewhere.on }
-
-/// Asks for what is new since the last look, and forgets what is gone.
-pub fn Core.watch_elsewhere(mut c: Core, all: Vec<SessionRecord>, inbox: Vec<u8>) {
-    if !c.elsewhere.on { return }
-    let e = std.mem.take(mut c.elsewhere)
-    c.watch_layouts(mut e, all, inbox)
-    c.watch_panes(mut e)
-    c.elsewhere = move e
-}
-
-/// A pane has left the tabs of this session, or came back to them.
-pub fn Core.watch_hidden(mut c: Core) {
-    if !c.elsewhere.on || !c.placed { return }
-    let e = std.mem.take(mut c.elsewhere)
-    c.watch_panes(mut e)
-    c.elsewhere = move e
-}
-
-priv fn Core.watch_layouts(mut c: Core, mut e: Elsewhere, all: Vec<SessionRecord>, inbox: Vec<u8>) {
-    let old = std.mem.take(mut e.sessions)
-    for s in all {
-        let .Some(id) = s.live else { continue }
-        if s.key == c.session || s.key == inbox || s.layout.is_empty() { continue }
-        let one = match old.find_index({ o => o.id == id && o.layout == s.layout }) {
-            .Some(i) => old.remove(i) ?? { continue },
-            .None => OtherSession { id, layout: s.layout.clone() },
-        }
-        if one.stale {
-            one.stale = false
-            let n = c.ask(.LayoutElsewhere { session: id })
-            bphux.get_layout(mut c.out, n, one.layout)
-        }
-        e.sessions.push(move one)
-    }
-}
-
-priv fn Core.watch_panes(mut c: Core, mut e: Elsewhere) {
-    let old = std.mem.take(mut e.panes)
-    let new = false
-    let hidden: Vec<PaneId> = if c.placed { [h.0.clone() for h in c.hidden()] } else { [] }
-    for m in c.members {
-        if m.is_beside() { continue }
-        let .Some(id) = m.live else { continue }
-        if m.session == c.session && !hidden.contains(id) { continue }
-        if !id.host.is_empty() || c.pane_at(id) is .Some(_) { continue }
-        let one = match old.find_index({ o => o.id == id }) {
-            .Some(i) => old.remove(i) ?? { continue },
-            .None => OtherPane { id: id.clone(), session: [] },
-        }
-        // One without a session was not known before.
-        if one.session.is_empty() {
-            new = true
-            let q = c.ask(.Asked { pane: id.clone() })
-            bphux.get_question(mut c.out, q, id)
-            for key in [OCCUPANT_KEY, ASKED_KEY] {
-                let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
-                bphux.follow(mut c.out, n, id, key)
-            }
-        }
-        one.session = m.session.clone()
-        one.title = m.name.clone()
-        e.panes.push(move one)
-    }
-    // Titles and folders are told as they change, and all at once only here.
-    if new {
-        let n = c.ask(.Missed)
-        bphux.get_state(mut c.out, n)
-    }
-}
-
-pub fn Core.layout_elsewhere(mut c: Core, session: u32, l: Layout) {
-    let .Some(i) = c.elsewhere.sessions.find_index({ s => s.id == session }) else { return }
-    c.elsewhere.sessions[i].doc = l.doc.clone()
-    c.elsewhere.sessions[i].known = true
-}
-
-/// Someone changed the layout with that key.
-pub fn Core.stale_elsewhere(mut c: Core, layout: [u8]) {
-    if c.elsewhere.sessions.find_index({ s => s.layout == layout }) is .Some(i) { c.elsewhere.sessions[i].stale = true }
-}
-
-pub fn Core.titles_elsewhere(mut c: Core, s: bphux.Snapshot) {
-    for p in s.panes {
-        let .Some(i) = c.elsewhere.panes.find_index({ o => o.id == p.id }) else { continue }
-        if !p.program_title.is_empty() { c.elsewhere.panes[i].program_title = p.program_title.clone() }
-        if !p.cwd.is_empty() { c.elsewhere.panes[i].cwd = p.cwd.clone() }
-    }
-}
-
-pub fn Core.titled_elsewhere(mut c: Core, id: PaneId, folder: bool, text: str) {
-    let .Some(i) = c.elsewhere.panes.find_index({ o => o.id == id }) else { return }
-    if folder { c.elsewhere.panes[i].cwd = text.clone() } else { c.elsewhere.panes[i].program_title = text.clone() }
-}
-
-pub fn Core.occupied_elsewhere(mut c: Core, id: PaneId, runs: Occupant) {
-    let .Some(i) = c.elsewhere.panes.find_index({ o => o.id == id }) else { return }
-    c.elsewhere.panes[i].foreground = runs.foreground.clone()
-    c.elsewhere.panes[i].script = runs.script.clone()
-    c.elsewhere.panes[i].own_shell = runs.own_shell
-    c.elsewhere.panes[i].command = runs.command.clone()
-    c.elsewhere.panes[i].asker_gone = runs.shell_waits()
-}
-
-/// A question in another session, or its end.
-pub fn Core.asked_elsewhere(mut c: Core, id: PaneId, ask: Option<Question>) {
-    c.peer_asked(id, match ask { .Some(q) => q.text.clone(), .None => "" })
-    if c.elsewhere.panes.find_index({ o => o.id == id }) is .Some(i) { c.elsewhere.panes[i].ask = ask.clone() }
-}
 
 pub fn Core.pane_elsewhere(c: Core, id: PaneId) -> Option<view OtherPane> {
     for p in c.elsewhere.panes { if p.id == id { return .Some(p) } }
@@ -194,9 +81,7 @@ pub fn Core.session_of(c: Core, id: PaneId) -> Option<str> {
 
 /// The live number of the session with that durable key.
 pub fn Core.session_by_key(c: Core, key: [u8]) -> Option<u32> {
-    if c.two is .Some(_) { return try { .Some(id_of_two(bphux.two.Key.of(key)?)) } catch { std.Malformed { .. } => .None } }
-    let at = c.keys.find_index({ k => k.1 == key })?
-    .Some(c.keys[at].0)
+    try { .Some(id_of_two(bphux.two.Key.of(key)?)) } catch { std.Malformed { .. } => .None }
 }
 
 /// Whether what another session holds has been read.
@@ -204,40 +89,12 @@ pub fn Core.knows_elsewhere(c: Core, session: u32) -> bool { c.elsewhere.session
 
 /// The tabs of another session, in order. Empty while they are not known.
 pub fn Core.tabs_elsewhere(c: Core, session: u32) -> Vec<OtherTab> {
-    let out: Vec<OtherTab> = []
-    let .Some(i) = c.elsewhere.sessions.find_index({ s => s.id == session }) else { return out }
-    if c.two is .Some(_) { return c.elsewhere.sessions[i].tabs.clone() }
-    for g in c.elsewhere.sessions[i].doc.groups {
-        let tab = OtherTab { name: g.name.clone() ?? "", panes: [] }
-        c.panes_under(g.root, mut tab.panes)
-        out.push(move tab)
-    }
-    out
+    let .Some(i) = c.elsewhere.sessions.find_index({ s => s.id == session }) else { return [] }
+    c.elsewhere.sessions[i].tabs.clone()
 }
 
 /// The panes of another session that run and that no tab shows.
 pub fn Core.hidden_elsewhere(c: Core, session: u32) -> Vec<PaneId> {
-    let out: Vec<PaneId> = []
-    let .Some(i) = c.elsewhere.sessions.find_index({ s => s.id == session && s.known }) else { return out }
-    if c.two is .Some(_) { return c.elsewhere.sessions[i].hidden.clone() }
-    let .Some(key) = c.key_of(session) else { return out }
-    let shown: Vec<PaneId> = []
-    for g in c.elsewhere.sessions[i].doc.groups { c.panes_under(g.root, mut shown) }
-    for m in c.members {
-        if m.is_beside() || m.session != key { continue }
-        let .Some(id) = m.live else { continue }
-        if !shown.contains(id) && !c.closed.contains(id) && !c.returning.contains(id) { out.push(id.clone()) }
-    }
-    out
-}
-
-priv fn Core.panes_under(c: Core, n: DocNode, mut out: Vec<PaneId>) {
-    match n {
-        .Leaf { slot } => for e in slot.entries {
-            if e.far is .Some(p) { out.push(p.clone()); continue }
-            let .Some(i) = c.members.find_index({ m => m.key == e.key }) else { continue }
-            if c.members[i].live is .Some(p) { out.push(p.clone()) }
-        },
-        .Split { first, second, .. } => { c.panes_under(first, mut out); c.panes_under(second, mut out) },
-    }
+    let .Some(i) = c.elsewhere.sessions.find_index({ s => s.id == session && s.known }) else { return [] }
+    c.elsewhere.sessions[i].hidden.clone()
 }

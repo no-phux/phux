@@ -1,30 +1,12 @@
 //! `phux git status|diff|log|branches|pr|show TARGET`: one `CHECKOUT` read
 //! on the checkout a pane is in, printed as the typed answer.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::selector::format_terminal_id;
 use phux_protocol::checkout::{CheckoutAnswer, CheckoutArea, CheckoutRequest};
 use serde::Serialize;
 
-use crate::commands::ctx;
-use crate::commands::{GitAction, GitArgs, parse_target, resolve_target};
-
-/// Run `phux git` as parsed.
-pub(crate) fn run(args: GitArgs, socket: Option<PathBuf>) -> ExitCode {
-    let (target, request, json) = request_of(args.action);
-    ctx::run_local(socket, json, |ctx| {
-        let selector = parse_target(Some(&target))?;
-        ctx.rt.block_on(async {
-            let pane = resolve_target(ctx.socket(), &selector, "git").await?;
-            let answer = phux_client::checkout::checkout(ctx.socket(), &pane, request)
-                .await
-                .map_err(|err| ctx.unreachable(&err, "git"))?;
-            Ok(report(&format_terminal_id(&pane), &answer, json))
-        })
-    })
-}
+use crate::commands::GitAction;
 
 /// The target, the wire request, and `--json` of one parsed verb.
 pub(crate) fn request_of(action: GitAction) -> (String, CheckoutRequest, bool) {

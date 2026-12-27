@@ -292,7 +292,7 @@ final class RuneView: UIView {
             attachments.show(request: request, over: self, at: CGRect(x: at[0], y: at[1], width: at[2], height: at[3]))
         }
         heldMenu.reconcile(requests["menu_request"] as? UInt64)
-        pasteMenu.show(requests["paste_menu"], over: self)
+        pasteMenu.follow(requests, over: self)
         if let menu = requests["menu"] as? [String: Any] { heldMenu.show(menu, over: self) }
         for link in requests["open_urls"] as? [String] ?? [] {
             guard let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")

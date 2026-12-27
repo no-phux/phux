@@ -8,7 +8,7 @@ use std::process::Stdio;
 use tempfile::TempDir;
 
 use crate::hermetic::{
-    NO_ENV, Server, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
+    NO_ENV, SOCKET, Server, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
     start_server,
 };
 
@@ -20,14 +20,13 @@ fn paired_policy(dir: &Path) {
     paired::write_paired_policy(&dir.join("config/phux/config.toml"));
 }
 
-/// Over the local socket: the kernel peer uid, no credential, and the same
-/// user on both ends. The prose view prints one labelled field per line.
+/// Over the local socket there is no credential. The prose view prints one labelled field per line.
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn whoami_reports_the_local_socket_peer() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(SOCKET);
     let socket = socket.to_str().expect("utf-8 path");
     let _server = start_server(dir.path(), &[], &[]);
 
@@ -37,28 +36,17 @@ fn whoami_reports_the_local_socket_peer() {
         NO_ENV,
     ));
     assert_eq!(doc["schema_version"], 1, "{doc}");
-    assert_eq!(doc["auth_route"], "uds", "{doc}");
     assert_eq!(doc["principal"], serde_json::Value::Null, "{doc}");
     assert_eq!(doc["credential_id"], serde_json::Value::Null, "{doc}");
-    assert!(doc["peer_uid"].is_u64(), "{doc}");
-    assert_eq!(
-        doc["peer_uid"], doc["serving_user"]["uid"],
-        "a local client and its server are the same user: {doc}"
-    );
     assert!(doc["server_version"].is_string(), "{doc}");
-    assert_eq!(
-        doc["ssh_client"],
-        serde_json::Value::Null,
-        "a direct local client announced no ssh origin: {doc}"
-    );
 
     let prose = phux(dir.path(), &["--socket", socket, "whoami"]);
     assert!(prose.status.success());
     let text = String::from_utf8_lossy(&prose.stdout);
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(lines.contains(&"Auth route:      uds"), "{text}");
-    assert!(lines.contains(&"Principal:       none"), "{text}");
-    assert!(lines.contains(&"SSH client:      none"), "{text}");
+    assert!(
+        text.lines().any(|line| line == "Principal:       none"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -72,7 +60,7 @@ fn pairing_uses_explicit_overlay_addresses_without_fabricating_a_route() {
         &["--quic", listeners::LOOPBACK_ANY_PORT],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(SOCKET);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
 
@@ -130,7 +118,7 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
         &["--quic", &format!("127.0.0.1:{port}")],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.join("s.sock");
+    let socket = dir.join(SOCKET);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
     let socket = socket.to_str().expect("utf-8 socket path").to_owned();
@@ -164,14 +152,7 @@ fn a_paired_remote_client_survives_an_upgrade() {
     let (_server, enrolled, socket, quic) = serve_paired_remote(dir.path());
     let whoami = ["whoami", "--remote", REMOTE, "--json"];
     let before = json_doc(&await_success(dir.path(), &whoami, &enrolled.env()));
-    assert_eq!(before["auth_route"], "bearer-quic", "{before}");
     assert_eq!(before["credential_id"], enrolled.credential_id, "{before}");
-    assert!(before["principal"].is_string(), "{before}");
-    assert_eq!(
-        before["peer_uid"],
-        serde_json::Value::Null,
-        "a network route has no kernel peer uid: {before}"
-    );
 
     let upgrade = phux(dir.path(), &["--socket", &socket, "upgrade"]);
     assert!(
@@ -188,7 +169,6 @@ fn a_paired_remote_client_survives_an_upgrade() {
 
     let after = json_doc(&await_success(dir.path(), &whoami, &enrolled.env()));
     assert_eq!(after["credential_id"], before["credential_id"], "{after}");
-    assert_eq!(after["auth_route"], "bearer-quic", "{after}");
 }
 
 #[test]

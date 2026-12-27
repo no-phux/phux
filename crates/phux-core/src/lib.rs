@@ -18,7 +18,6 @@ mod binding;
 pub mod block;
 pub mod command;
 pub mod host_list;
-pub mod ids;
 pub mod image;
 pub mod keys;
 // `org::Delta::PutResource` is the large variant; a transition carries a
@@ -28,13 +27,11 @@ pub mod org;
 pub mod process;
 pub mod program_resume;
 pub mod project_identity;
-pub mod registry;
 pub mod resource;
 pub mod screen;
 pub mod session;
 pub mod session_list;
 pub mod session_name;
-pub mod terminal;
 
 pub use activation::{
     Activation, ExecState, ExitPolicy, LaunchDiagnostic, LaunchStage, Outcome, ProcIdentity,
@@ -50,7 +47,6 @@ pub use command::{
     Applied, Command, CreatePlacement, Created, Effect, LaunchMode, NewResource, Op, Refusal,
     Reply, SourcePin, TerminateMode,
 };
-pub use ids::{ResourceId, SessionId};
 pub use keys::{
     ActivationId, ArrangementKey, AuthorityId, FreshKeys, InstanceId, Key16, LeaseEpoch,
     OperationId, ResourceKey, Revision, SequentialKeys, SessionKey, WorkspaceKey,
@@ -61,11 +57,9 @@ pub use org::{
 };
 pub use process::{ExitOutcome, TerminalProcessState};
 pub use program_resume::{ProgramResume, ProgramResumeUpdate, escape_command};
-pub use registry::{Committed, Registry};
 pub use resource::{
-    AgentFacet, AgentLaunch, LaunchSpec, ProcessLaunch, Provenance, Resource, ResourceDescriptor,
-    ResourceKind, ResumeToken, TerminalLaunch,
+    AgentLaunch, LaunchSpec, ProcessLaunch, Provenance, Resource, ResourceKind, ResumeToken,
+    TerminalLaunch,
 };
 pub use screen::{CursorState, SCHEMA_VERSION, ScreenState};
 pub use session::{Attrs, Session};
-pub use terminal::TerminalFacet;

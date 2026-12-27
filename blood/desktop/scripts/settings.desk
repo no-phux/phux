@@ -10,33 +10,33 @@ wait Check for updates
 gone Could not find the settings file
 shot settings-dark.png
 # A section opens without changing its first setting.
-click button, Terminal
+click Terminal, button
 wait Text size
 gone Scrollback
 shot terminal.png
-click button, Cursor
+click Cursor, button
 wait Move the preview cursor
 wait Cursor style
 wait Rounded corners
 wait Laser trail
 click Increase Cursor motion
-wait Cursor motion, High
+wait Cursor motion, button, High
 click Decrease Cursor motion
-wait Cursor motion, Medium
+wait Cursor motion, button, Medium
 key enter
 wait Match app
 click Rounded corners
-wait Rounded corners, On
+wait Rounded corners, button, On
 click Laser trail
-wait Laser trail, On
+wait Laser trail, button, On
 click Increase Trail strength
-wait Trail strength, 125%
+wait Trail strength, button, 125%
 key enter
-wait Trail strength, 100%
+wait Trail strength, button, 100%
 click Move the preview cursor
 sleep 60
 shot cursor.png
-click button, Input
+click Input, button
 gone Move the preview cursor
 wait Scrollback
 wait Terminal bell
@@ -48,7 +48,7 @@ mac gone Accent menu
 linux gone Hold a letter
 gone Text size
 shot input.png
-click button, Notifications
+click Notifications, button
 wait System notifications
 gone Terminal bell
 shot alerts.png
@@ -69,7 +69,7 @@ wait Update channel
 wait Automatic update checks
 shot updates.png
 click Clear search
-click button, Appearance
+click Appearance, button
 wait Motion smoothing
 click Decrease Motion smoothing
 wait Low
@@ -78,13 +78,13 @@ wait Off
 click Increase Motion smoothing
 click Increase Motion smoothing
 wait Medium
-click button, Terminal
+click Terminal, button
 wait Text size
 click Increase Text size
 wait 14 pt
 click Decrease Text size
 wait 13 pt
-click button, Appearance
+click Appearance, button
 # Up from the first setting wraps to the last section.
 key up
 wait Keep the computer awake
@@ -95,14 +95,14 @@ sh phux status --json | grep while-agents-work
 wait ended 0
 key down
 wait Motion smoothing
-click button, Terminal
+click Terminal, button
 wait Font
 click Font
 wait System
 shot font-dark.png
 click System
 wait Text size
-click button, Appearance
+click Appearance, button
 wait Motion smoothing
 click Theme
 wait keep it
@@ -112,9 +112,9 @@ wait Settings
 shot settings-light.png
 size 420 400
 gone Space around text
-click button, Terminal
+click Terminal, button
 wait Text size
-click button, Cursor
+click Cursor, button
 wait Cursor style
 gone Laser trail
 key down
@@ -127,7 +127,7 @@ wait Trail strength
 key down
 linux wait Copy on select
 mac wait Hold a letter
-click button, General
+click General, button
 wait Check now
 wait Update channel
 wait Automatic update checks
@@ -136,13 +136,13 @@ key up
 wait When an agent finishes
 key escape
 run find
-wait Commands
+wait Search panes
 shot finder-light.png
 type update
 wait Check for Updates
 key escape
 run settings
-click button, General
+click General, button
 key down
 wait Update channel
 key enter

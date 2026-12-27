@@ -58,9 +58,8 @@ values are tagged with `kind`; other outcomes are explicit:
 ```
 
 Finish with `{"type":"complete","message":"Context closed"}` and exit zero.
-Stdout is protocol; stderr is diagnostics, never control. Normative result
-shapes are in [`wire.rs`](../crates/phux-plugin/src/wire.rs); the owned Rust
-channel API is in [`session.rs`](../crates/phux-plugin/src/session.rs).
+Stdout is protocol; stderr is diagnostics, never control. The shapes and
+bounds are in [`talk.blood`](../blood/client/state/talk.blood).
 Limits: 64 KiB frames, 1 MiB total child stdout, 256 rows/facts, 128 requests,
 and a 120-second deadline; adapters may impose less. Malformed, oversized or
 duplicate frames and child death fail closed. Path queries are at most 1024

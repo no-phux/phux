@@ -11,31 +11,25 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 use super::Tokens;
 
 use super::tokens::MONO;
-use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
+use super::{Paint, badge, keep_from_pane};
 use crate::desk::link::Standing;
 use crate::desk::{Desk, Pending};
-use crate::keys::Shortcut;
 use crate::launch::INSTALL;
 
 mod banner;
 mod confirm;
 mod dead_end;
 mod phone;
-mod titlebar;
 mod wait;
 pub(super) use banner::banner;
 pub(super) use confirm::confirm_bar;
-pub(in crate::ui) use confirm::question_bar;
 #[cfg(test)]
 #[cfg(test)]
 use confirm::{Names, question};
-pub(super) use titlebar::{hover_toolbar, tab_row, top};
-#[cfg(test)]
-mod chrome_gallery;
 
 /// A button as this window's form is used: on a phone, big enough to touch.
 fn touchable(button: El, t: &Tokens) -> El {
-    button.min_h(t.touch_min()).min_w(t.touch_min())
+    button.min_h(t.space.touch_min).min_w(t.space.touch_min)
 }
 
 /// The refusal says the server is the one behind.
@@ -56,14 +50,6 @@ fn more(words: &str) -> String {
     }
 }
 
-/// Whether this computer's updates can fix `standing`. The app can always
-/// catch up, but a server behind on another machine updates there.
-fn updates_can_fix(standing: &Standing, remote: bool) -> bool {
-    match standing {
-        Standing::Incompatible(words) => !(remote && server_behind(words)),
-        _ => false,
-    }
-}
 /// `machine` mid-sentence, where this computer's label reads lowercase.
 fn mid_sentence(machine: &str) -> &str {
     if machine == crate::machines::LOCAL {
@@ -194,7 +180,7 @@ fn install_line(t: &Tokens) -> El {
 }
 
 /// Something the window offers to do about where it stands, before it is
-/// drawn: a compact desktop button, or a phone's full-width one.
+/// drawn as a button.
 #[derive(Clone, Copy)]
 struct Act {
     label: &'static str,
@@ -229,22 +215,10 @@ impl Act {
             ..*act
         })
     }
-
-    fn button(self, t: &Tokens) -> El {
-        let variant = if self.primary {
-            ButtonVariant::Submit
-        } else {
-            ButtonVariant::Outline
-        };
-        button(self.key, self.label, variant, Size::LARGE, t)
-            .grow(0.0)
-            .label(self.label)
-            .on_press(self.press)
-    }
 }
 
-/// The title and detail for `standing`, in this window's voice: the phone
-/// app has its own for what a desktop would answer with a command.
+/// The title and detail for `standing`, in this window's voice: the phone app
+/// has its own for what would name a command elsewhere.
 fn said(desk: &Desk, standing: &Standing) -> (String, String) {
     let machine = desk.machines.label();
     let on_phone = desk
@@ -257,9 +231,8 @@ fn said(desk: &Desk, standing: &Standing) -> (String, String) {
     })
 }
 
-/// The one thing to do about `standing`, when there is one. `updates` is
-/// whether this computer's can fix it.
-fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
+/// The one thing to do about `standing`, when there is one.
+fn remedy(standing: &Standing) -> Option<Act> {
     Some(match standing {
         Standing::Starting | Standing::Installing | Standing::Opening | Standing::Restoring(_) => {
             return None;
@@ -274,11 +247,6 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
         Standing::OpeningStalled => refresh_streams(),
         Standing::NoTerminals => Act::new("New tab", "placeholder-terminal", Desk::new_tab),
         Standing::Ended(_) => Act::new("Restore", "placeholder-restore", Desk::restore_session),
-        Standing::Incompatible(_) if updates => {
-            Act::new("Check for updates", "placeholder-update", |d| {
-                d.updater.check_now();
-            })
-        }
         Standing::Incompatible(_)
         | Standing::Unreachable(_)
         | Standing::Closed(_)
@@ -308,8 +276,6 @@ const fn refresh_streams() -> Act {
 
 fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
     let native = desk.native.is_some();
-    // The phone app has no updater, and its other computers are in its host.
-    let updates = !native && updates_can_fix(standing, desk.machines.current.is_some());
     // A native phone pairs with one computer at a time, as its palette says.
     let elsewhere = if native {
         "Change computer…"
@@ -320,7 +286,7 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
     let repairs = repair.is_some();
     repair
         .into_iter()
-        .chain(remedy(standing, updates))
+        .chain(remedy(standing))
         .chain((*standing == Standing::OpeningStalled).then(|| choose_terminal().secondary()))
         .chain(desk.can_review_raw_relaunch().then(|| {
             Act::new(
@@ -330,8 +296,6 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
             )
             .secondary()
         }))
-        // A server updated from elsewhere never says so.
-        .chain(updates.then(retry))
         // Pairing again already goes where the phone's computers are.
         .chain((!repairs).then(|| {
             Act::new(elsewhere, "placeholder-machines", Desk::toggle_machines).secondary()
@@ -357,24 +321,13 @@ pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
         Standing::NoCli(_) => Some(install_line(t)),
         _ => None,
     };
-    if desk.phone.is_some() {
-        let said = phone::Said {
-            standing: &standing,
-            title,
-            detail,
-            failed,
-        };
-        return phone::stage(&said, &acts, extra, t);
-    }
-    let details = desk.raw_failure(&standing).filter(|raw| *raw != detail);
-    let said = dead_end::Stage {
+    let said = phone::Said {
         standing: &standing,
         title,
         detail,
         failed,
-        details,
     };
-    dead_end::desktop(desk, said, &acts, extra, t)
+    phone::stage(&said, &acts, extra, t)
 }
 
 /// The stage's wait over panes that have no picture yet, or fading out
@@ -411,11 +364,7 @@ pub(super) fn opening(desk: &Desk, id: &ResourceId, p: &Tokens) -> Option<El> {
     if desk.link.stage.visible || !(desk.opening_visible(id) || desk.pane_wait_holds(id)) {
         return None;
     }
-    let font = if desk.phone.is_some() {
-        p.phone.body
-    } else {
-        p.ty.caption
-    };
+    let font = p.phone.body;
     let words = text("Opening pane…")
         .key("pane-opening")
         .font(font)
@@ -434,16 +383,6 @@ fn stalled_pane(desk: &Desk, p: &Tokens) -> El {
     let remote = desk.machines.current.is_some();
     let (title, detail) = words(&standing, desk.machines.label(), remote);
     let actions = [refresh_streams(), choose_terminal().secondary()];
-    if desk.phone.is_none() {
-        let said = dead_end::Stage {
-            standing: &standing,
-            title: title.to_owned(),
-            detail,
-            failed: false,
-            details: None,
-        };
-        return dead_end::desktop(desk, said, &actions, None, p);
-    }
     let said = phone::Said {
         standing: &standing,
         title: title.to_owned(),

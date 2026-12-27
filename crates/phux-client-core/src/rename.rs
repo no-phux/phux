@@ -1,26 +1,18 @@
 //! Shared session-rename planning and framing.
 //!
-//! Against a server that advertises `ORGANIZATION`, a rename is one
-//! `SESSION_RENAME` naming the session's key ([`org_rename_command`]); the
-//! last writer wins, its `COMMITTED` or `REFUSED` reply is the outcome, and a
-//! resend after a lost reply reuses the operation id. Each caller classifies
-//! that reply through its own organization outcome path.
-//!
-//! Against an older server, a rename is a `SET_METADATA` of
+//! A rename is a `SET_METADATA` of
 //! `phux.session.name/v1` (`current\0new`). The server applies it and
 //! broadcasts nothing when it refuses, and `SET_METADATA` has no reply. Every
 //! client therefore does the same three steps: judge the request against the
-//! session list it already trusts, send the write only when that list allows
+//! session list it already trusts ([`plan_rename`]), send the write only when that list allows
 //! it, then read `GET_STATE` as an ordering barrier whose snapshot is the
 //! outcome.
 //!
-//! Either way the request is judged first with [`plan_rename`].
-//!
-//! The module is synchronous so the full-duplex TUI loop and the FFI bridge
-//! can correlate the barrier themselves; `phux-client` re-exports it.
+//! The module is synchronous so a full-duplex client loop can
+//! correlate the barrier themselves; `phux-client` re-exports it.
 
 pub use phux_core::session_name::{MAX_SESSION_NAME_BYTES, SessionNameError, check_session_name};
-use phux_protocol::ids::{OperationId, SessionId, SessionKey};
+use phux_protocol::ids::SessionId;
 use phux_protocol::wire::frame::{
     Command, FrameKind, SESSION_NAME_KEY, Scope, StateScope, encode_session_rename,
 };
@@ -126,18 +118,6 @@ pub fn write_frame(request_id: u32, current: &str, new_name: &str) -> FrameKind 
         scope: Scope::Global,
         key: SESSION_NAME_KEY.to_owned(),
         value: encode_session_rename(current, new_name),
-    }
-}
-
-/// The `SESSION_RENAME` for a [`RenamePlan::Send`] against a server that
-/// advertises `ORGANIZATION`: the session's key and a caller-minted
-/// operation id that a resend reuses.
-#[must_use]
-pub fn org_rename_command(operation: OperationId, session: SessionKey, new_name: &str) -> Command {
-    Command::SessionRename {
-        operation,
-        session,
-        name: new_name.to_owned(),
     }
 }
 

@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use phux_core::block::{HostKey, Session};
+use phux_core::block::{HostKey, Model, Session};
 use phux_core::{SessionKey, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
@@ -12,6 +12,7 @@ use phux_protocol::v2::Change;
 use super::convert::{self, Mismatch, same};
 use super::live::Live;
 use super::news::{HostChange, News};
+use super::now::Now;
 use super::seen::{Seen, Viewer};
 use super::view::Moment;
 
@@ -45,6 +46,7 @@ impl Moment<'_> {
             server: convert::instance(self.server),
             name: name.to_owned(),
             intake: convert::session(model.intake()),
+            opens: None,
             live: host.count,
             sessions: lines
                 .map(|line| line.map(Into::into))
@@ -104,6 +106,23 @@ impl Moment<'_> {
 }
 
 impl Live {
+    /// How many blocks wait for the person, of those that may call them.
+    #[must_use]
+    pub fn call(&self, model: &Model) -> usize {
+        let told = model.blocks().filter(|block| block.is_told());
+        told.filter(|block| self.blocks.get(&block.key).is_some_and(Now::waits))
+            .count()
+    }
+
+    /// How many blocks work now, of those that a person has counted.
+    #[must_use]
+    pub fn counted_working(&self, model: &Model) -> usize {
+        let counted = model.blocks().filter(|block| block.is_counted());
+        counted
+            .filter(|block| self.blocks.get(&block.key).is_some_and(Now::works))
+            .count()
+    }
+
     /// A session in the host's list, counting only what the viewer can see.
     pub(super) fn line(
         &self,
@@ -119,6 +138,9 @@ impl Live {
                 continue;
             }
             blocks += 1;
+            if !block.is_counted() {
+                continue;
+            }
             if let Some(now) = self.blocks.get(&block.key) {
                 needs_you += u32::from(now.waits());
                 unseen += u32::from(seen.viewer.is_person() && now.calls());

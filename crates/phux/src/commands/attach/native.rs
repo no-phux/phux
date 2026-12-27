@@ -273,32 +273,6 @@ pub(crate) fn plan_quic_dial(
     })
 }
 
-/// Build the direct iroh dial of endpoint `id`, verified end to end against
-/// the server's CA, or say why it cannot be.
-pub(crate) fn plan_iroh_dial(
-    id: &str,
-    credentials: &RemoteCredentials,
-) -> Result<DialPlan, DialRefusal> {
-    // Credential discovery belongs to this CLI adapter, never the planner.
-    let identity = match credentials.identity.clone() {
-        Some(identity) => identity,
-        None => phux_dial::tls::client_identity_from_env()
-            .map_err(|err| DialRefusal::Malformed(err.to_string()))?,
-    };
-    let endpoint = format!("{}{id}", phux_client_runtime::target::IROH_SCHEME);
-    let dial = phux_dial::iroh::IrohDial::plan(
-        id,
-        credentials.token.as_deref(),
-        credentials.authority.ca.as_deref(),
-        identity,
-    )
-    .map_err(|error| credentials.refusal(&endpoint, false, &error))?;
-    Ok(DialPlan {
-        dial: Dial::Iroh(dial),
-        loopback: false,
-    })
-}
-
 /// Validate `url` and its credentials and build the WebSocket dial, or say
 /// why it cannot be.
 pub(crate) fn plan_ws_dial(

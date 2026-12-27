@@ -1,8 +1,7 @@
-//! The chrome's gallery: the window's main surfaces with a populated
-//! sidebar, painted through Rune's real renderer, on the desktop and the
-//! phone, over the design fixture: six themes, the accessibility modes,
-//! three locales and a page of forced states, in the `gallery` family
-//! (`test_support::snap`).
+//! The chrome's gallery: the window's main surfaces with a populated server,
+//! painted through Rune's real renderer, over the design fixture: six themes,
+//! the accessibility modes, three locales and a page of forced states, in the
+//! `gallery` family (`test_support::snap`).
 
 use rune::{Env, Runtime};
 
@@ -12,12 +11,8 @@ use crate::test_support::server;
 use crate::theme::Theme;
 
 mod a11y;
-mod chips;
 pub(super) mod fixture;
-mod ground;
-mod notices;
 mod palette;
-mod sheets;
 mod states;
 
 use fixture::{Locale, Look};
@@ -33,17 +28,7 @@ fn window(
     theme: Option<&'static Theme>,
     locale: Locale,
 ) -> Runtime<Desk> {
-    window_on(size, dark, theme, locale, false)
-}
-
-fn window_on(
-    size: (f32, f32),
-    dark: bool,
-    theme: Option<&'static Theme>,
-    locale: Locale,
-    phone: bool,
-) -> Runtime<Desk> {
-    window_with(size, dark, theme, locale, phone, false)
+    window_with(size, dark, theme, locale, false)
 }
 
 /// The window, its terminal split beside a second when `split`: the
@@ -53,11 +38,10 @@ fn window_with(
     dark: bool,
     theme: Option<&'static Theme>,
     locale: Locale,
-    phone: bool,
     split: bool,
 ) -> Runtime<Desk> {
     let scene = crate::test_support::scene::Scene::new(|s| locale.say(s), split);
-    let mut desk = scene.desk.with_phone(phone);
+    let mut desk = scene.desk;
     desk.settings.theme = theme;
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
@@ -79,48 +63,6 @@ fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (f32, f32), name
 /// A surface page: its name and how the window opens it.
 type Page = (&'static str, fn(&mut Desk));
 
-/// The window, then its palette, settings and inbox over it. Each page
-/// paints from a fresh runtime: a new renderer per frame would otherwise
-/// miss the glyphs an earlier frame already uploaded to its atlas.
-fn surfaces(gpu: &rune::render::Gpu, make: impl Fn() -> Runtime<Desk>, tag: &str) {
-    let mut rt = make();
-    settle(&mut rt);
-    let rows = (rt.elements().into_iter())
-        .filter(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(crate::ui::element_keys::is_sidebar_row)
-        })
-        .count();
-    assert!(rows >= 6, "{tag}: the sidebar lists every terminal: {rows}");
-    paint(gpu, &mut rt, GALLERY, &format!("window-{tag}"));
-    let pages: [Page; 3] = [
-        ("palette", Desk::toggle_palette),
-        ("settings", |d| d.settings_open = true),
-        ("inbox", Desk::toggle_inbox),
-    ];
-    for (page, open) in pages {
-        let mut rt = make();
-        settle(&mut rt);
-        rt.update(|d, _| open(d));
-        paint(gpu, &mut rt, GALLERY, &format!("{page}-{tag}"));
-    }
-}
-
-/// Every look's window, with its palette, settings and inbox over it.
-#[test]
-fn gallery_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    for look in Look::ALL {
-        let make = || window(GALLERY, look.dark(), look.theme(), Locale::En);
-        surfaces(gpu, make, look.tag());
-    }
-    // Rune's one built-in Catppuccin, kept so the before-and-after set
-    // still lines up.
-    let mocha = crate::theme::find("catppuccin-mocha");
-    surfaces(gpu, || window(GALLERY, true, mocha, Locale::En), "mocha");
-}
-
 /// The phone's terminal with three tabs: typing swaps the tab dock for
 /// the key rail and puts the current tab number in the title. Painted as
 /// `phone-terminal-tabs` and `phone-terminal-typing`.
@@ -131,9 +73,9 @@ fn phone_terminal_chrome_visual_review_frames() {
         (false, "phone-terminal-tabs"),
         (true, "phone-terminal-typing"),
     ] {
-        let mut rt = window_on(PHONE, true, None, Locale::En, true);
+        let mut rt = window(PHONE, true, None, Locale::En);
         rt.update(move |d, _| {
-            d.phone.as_mut().expect("a phone").keyboard = typing;
+            d.phone.keyboard = typing;
             d.connection.tabs.list = (0..3u8)
                 .map(|i| crate::desk::Tab {
                     stacked: Vec::new(),
@@ -167,107 +109,6 @@ fn phone_terminal_chrome_visual_review_frames() {
     }
 }
 
-/// Folding and unfolding the sidebar over one pane, stepped at 60 Hz: the
-/// drawer and the pane move together over frames, never in one, and land
-/// where they started.
-#[test]
-fn the_fold_moves_the_drawer_and_the_pane_together() {
-    let mut rt = window(GALLERY, true, None, Locale::En);
-    settle(&mut rt);
-    let pane = format!("pane-host-{}", phux_protocol::ids::ResourceId::local(1));
-    let width = |rt: &Runtime<Desk>, key: &str| rt.presented(key).expect(key).0[2];
-    let open = (width(&rt, "sidebar-host"), width(&rt, &pane));
-    for shown in [false, true] {
-        rt.update(move |d, _| d.set_sidebar_open(shown));
-        let mut seen = Vec::new();
-        // `frame` takes the step since the last frame.
-        for _ in 0..90 {
-            rt.frame(1.0 / 60.0);
-            seen.push((width(&rt, "sidebar-host"), width(&rt, &pane)));
-        }
-        // One spring for the drawer and the gutters: the pane's far edge
-        // never runs past the window, nor opens a gap short of it.
-        let edge = open.0 + open.1;
-        for &(drawer, pane) in &seen {
-            let far = drawer + pane;
-            assert!(
-                far <= GALLERY.0 + 0.5 && far >= edge - 0.5,
-                "the far edge holds: {seen:?}"
-            );
-        }
-        let mid = seen[5];
-        let (from, to) = if shown { (0.0, open.0) } else { (open.0, 0.0) };
-        let between = |x: f32, a: f32, b: f32| x > a.min(b) + 1.0 && x < a.max(b) - 1.0;
-        assert!(between(mid.0, from, to), "the drawer moves: {seen:?}");
-        let last = seen[seen.len() - 1];
-        assert!((last.0 - to).abs() < 0.5, "the drawer lands: {seen:?}");
-        if shown {
-            assert!(
-                (last.1 - open.1).abs() < 0.5,
-                "the pane lands back: {seen:?}"
-            );
-        } else {
-            assert!(
-                last.1 > open.1 + open.0,
-                "flush, the pane takes the gutters too: {seen:?}"
-            );
-            assert!(
-                between(mid.1, open.1, last.1),
-                "the pane moves with it: {seen:?}"
-            );
-        }
-    }
-}
-
-/// Two terminals side by side, the first with the keyboard, with the
-/// sidebar open and folded: how focus reads among panes without a colour
-/// of its own, and the split keeping its cards when the sidebar is away.
-#[test]
-fn gallery_split_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    for dark in [true, false] {
-        for folded in [false, true] {
-            let mut rt = window_with(GALLERY, dark, None, Locale::En, false, true);
-            settle(&mut rt);
-            if folded {
-                rt.update(|d, _| d.sidebar_open = false);
-                settle(&mut rt);
-            }
-            let tone = if dark { "dark" } else { "light" };
-            let side = if folded { "-folded" } else { "" };
-            paint(gpu, &mut rt, GALLERY, &format!("split-{tone}{side}"));
-        }
-        // One pane, folded: the window is one surface (`Desk::flush`).
-        let mut rt = window(GALLERY, dark, None, Locale::En);
-        settle(&mut rt);
-        rt.update(|d, _| d.sidebar_open = false);
-        settle(&mut rt);
-        assert!(rt.state.flush());
-        let tone = if dark { "dark" } else { "light" };
-        paint(gpu, &mut rt, GALLERY, &format!("flush-{tone}"));
-    }
-}
-
-/// Nesting in the real tree: the palette's rows are inset in its
-/// panel, their radius the panel's less the inset.
-#[test]
-fn the_palettes_rows_nest_inside_its_panel() {
-    let mut rt = window(GALLERY, true, None, Locale::En);
-    rt.update(|d, _| d.toggle_palette());
-    settle(&mut rt);
-    let panel = crate::ui::element(&rt, "palette");
-    let row = crate::ui::element(&rt, "palette-row-0");
-    let results = crate::ui::element(&rt, "palette-results");
-    let inset = row.rect[0] - results.rect[0];
-    let tokens = crate::ui::tokens_for(true, None);
-    assert!(
-        (row.radius - tokens.nested(panel.radius, inset)).abs() < 0.01,
-        "row {} in panel {} at {inset}",
-        row.radius,
-        panel.radius
-    );
-}
-
 /// Under reduced motion a modal opens and closes in place: no scale on
 /// its first frame, gone on the frame it closes.
 #[test]
@@ -290,9 +131,9 @@ fn reduced_motion_opens_and_closes_without_movement() {
     );
 }
 
-/// The glass budget over the gallery's surfaces with glass at its fullest:
-/// at most four blurs on the desktop, the modal's among them, none inside
-/// a one-layer ancestor; none at all under reduce transparency.
+/// The glass budget over the gallery's surfaces: none over these pages (only
+/// the Sessions drawer blurs), whatever the look, and none under reduce
+/// transparency.
 #[test]
 fn glass_stays_within_its_budget() {
     let pages: [Page; 4] = [
@@ -301,23 +142,22 @@ fn glass_stays_within_its_budget() {
         ("inbox", Desk::toggle_inbox),
         ("find", Desk::open_find),
     ];
-    let mut drawn = 0;
+
     for look in [Look::HouseDark, Look::HouseLight] {
         for (page, open) in pages {
             let mut rt = window(GALLERY, look.dark(), look.theme(), Locale::En);
             rt.update(|d, _| {
-                d.settings.glass = 100;
                 open(d);
             });
             settle(&mut rt);
             let n = crate::ui::glass_panels(&rt);
-            assert!(n <= 4, "{page}-{}: {n} blurs", look.tag());
+            assert_eq!(n, 0, "{page}-{}: {n} blurs", look.tag());
             // And as the renderer sees it: every backdrop blur drawn.
             let drawn_blurs = (rt.instances.iter())
                 .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
                 .count();
-            assert!(drawn_blurs <= 4, "{page}: {drawn_blurs} blurs drawn");
-            drawn += n;
+            assert_eq!(drawn_blurs, 0, "{page}: {drawn_blurs} blurs drawn");
+
             rt.update(|d, _| {
                 d.set_reduce_transparency(true);
             });
@@ -329,13 +169,6 @@ fn glass_stays_within_its_budget() {
             );
         }
     }
-    // Glass is macOS only (`Desk::glass`): the window is transparent there
-    // alone, so elsewhere full glass still draws every panel opaque.
-    if cfg!(target_os = "macos") {
-        assert!(drawn > 0, "full glass drew no glass panel at all");
-    } else {
-        assert_eq!(drawn, 0, "glass drawn off macOS");
-    }
 }
 
 /// The phone window in the house look's two modes.
@@ -343,10 +176,10 @@ fn glass_stays_within_its_budget() {
 fn gallery_phone_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for look in [Look::HouseDark, Look::HouseLight] {
-        let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
+        let mut rt = window(PHONE, look.dark(), look.theme(), Locale::En);
         paint(gpu, &mut rt, PHONE, &format!("phone-{}", look.tag()));
         // iOS Bold Text: the chrome a stop heavier, the terminal's font as set.
-        let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
+        let mut rt = window(PHONE, look.dark(), look.theme(), Locale::En);
         rt.update(|d, _| {
             d.set_bold_text(true);
         });
@@ -395,7 +228,6 @@ fn gallery_mode_visual_review_frames() {
 
         let mut rt = fresh();
         rt.update(|d, _| {
-            d.settings.glass = 100;
             d.set_reduce_transparency(true);
         });
         paint(
@@ -408,12 +240,6 @@ fn gallery_mode_visual_review_frames() {
         let mut rt = fresh();
         rt.set_system_reduced_motion(true);
         paint(gpu, &mut rt, GALLERY, &format!("mode-reduce-motion-{tag}"));
-
-        let mut rt = fresh();
-        rt.update(|d, _| {
-            d.set_text_scale(fixture::LARGEST_TEXT);
-        });
-        paint(gpu, &mut rt, GALLERY, &format!("mode-largest-text-{tag}"));
     }
 }
 

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use phux_client::agent::document::V1;
 use phux_client::diagnostics::{DoctorCheck, DoctorDocument};
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 
 use crate::commands::cli_runtime;
 
@@ -21,12 +21,14 @@ mod credentials;
 pub(crate) mod other_host;
 mod permissions;
 mod plugins;
+mod policy;
 mod remote;
 mod remote_cert;
 mod render;
 mod server_health;
 mod state;
 mod supervision;
+pub(crate) mod too_old;
 
 #[cfg(test)]
 use agents::shim_check;
@@ -34,10 +36,12 @@ use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
 use permissions::check_permissions;
+use plugins::check_plugins;
+use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
 pub(crate) use render::count;
-use server_health::{check_behind, check_server_health};
+use server_health::check_behind;
 use state::check_state;
 use supervision::check_supervision;
 
@@ -135,14 +139,12 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ];
     checks.extend(check_supervision(&socket_path));
     checks.extend(check_behind(named.as_deref(), &socket_path));
-    if !is_line_two(&socket_path) {
-        checks.extend(check_server_health(&socket_path));
-        checks.push(plugins::check(&socket_path));
-    }
+    checks.extend(too_old::checks());
     checks.extend(check_permissions(&socket_path));
     checks.extend([
         check_agent_shim(),
         check_skill(),
+        check_plugins(),
         check_remote_cert(),
         check_token_store(),
         check_workload_authority(),
@@ -169,38 +171,6 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
 // ---------------------------------------------------------------------------
 // checks
 // ---------------------------------------------------------------------------
-
-/// Who manages this machine and what its policy turns off; no row when no
-/// policy is set.
-fn check_machine_policy(policy: &phux_config::machine_policy::MachinePolicy) -> Option<Check> {
-    let summary = crate::commands::policy::summary(policy)?;
-    Some(if policy.untrusted() {
-        Check::warn(
-            "machine-policy",
-            summary,
-            phux_config::machine_policy::REMEDY,
-        )
-    } else {
-        Check::pass("machine-policy", summary)
-    })
-}
-
-/// A hint whose command the machine policy refuses names the refusal and
-/// who to ask instead.
-fn respect_policy(checks: &mut [Check], policy: &phux_config::machine_policy::MachinePolicy) {
-    for check in checks {
-        if let Some(refusal) = check
-            .hint
-            .as_deref()
-            .and_then(|hint| crate::commands::policy::refuses(policy, hint))
-        {
-            check.hint = Some(format!(
-                "{refusal}; {}",
-                phux_config::machine_policy::REMEDY
-            ));
-        }
-    }
-}
 
 /// Does the config parse, and does every key exist in the schema? Reuses
 /// `phux config check`.
@@ -282,14 +252,16 @@ fn check_instance() -> Check {
 /// Will the socket path fit in a `sockaddr_un`? Otherwise connects time out
 /// with no explanation.
 fn check_socket_path(socket_path: &std::path::Path) -> Check {
-    match phux_server::runtime::validate_socket_path_len(socket_path) {
-        Ok(()) => Check::pass("socket-path", socket_path.display().to_string()),
-        Err(err) => Check::fail(
-            "socket-path",
-            err.to_string(),
-            "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp",
-        ),
-    }
+    phux_config::socket::path_too_long(socket_path).map_or_else(
+        || Check::pass("socket-path", socket_path.display().to_string()),
+        |why| {
+            Check::fail(
+                "socket-path",
+                why,
+                "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp",
+            )
+        },
+    )
 }
 
 /// Is a server running, and does it speak a protocol this binary knows? A
@@ -311,86 +283,9 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         );
     };
 
-    #[cfg(feature = "line2")]
-    if is_line_two(socket_path) {
-        return rt.block_on(super::two::doctor(socket_path));
-    }
-    match rt.block_on(phux_client::state::get_state(socket_path)) {
-        Ok(view) => {
-            let sessions = count(view.snapshot().sessions.len(), "session", "sessions");
-            let panes = count(view.snapshot().resources.len(), "pane", "panes");
-            let protocol = format!(
-                "client protocol {}.{}.{}",
-                phux_protocol::PROTOCOL_VERSION.major,
-                phux_protocol::PROTOCOL_VERSION.minor,
-                phux_protocol::PROTOCOL_VERSION.patch,
-            );
-            // A hub that could not reach every satellite is working but incomplete:
-            // warn, do not fail.
-            if view.is_complete() {
-                Check::pass(
-                    "server",
-                    format!(
-                        "reachable at {} ({sessions}, {panes}); {protocol}",
-                        socket_path.display(),
-                    ),
-                )
-            } else {
-                Check::warn(
-                    "server",
-                    format!(
-                        "reachable at {} ({sessions}, {panes}); {protocol}; \
-                         but this hub could not reach every satellite: {}",
-                        socket_path.display(),
-                        view.degradation().notices().join("; "),
-                    ),
-                    "the pane inventory above is incomplete — check the satellite links \
-                     with `phux host ls --role satellite`",
-                )
-            }
-        }
-        Err(err) => {
-            let pid = crate::commands::diagnostics::recovery_pid(&err, socket_path);
-            server_probe_failure(socket_path, &err, pid)
-        }
-    }
+    rt.block_on(super::two::doctor(socket_path))
 }
 
-/// The hint for a socket that exists but did not answer `GET_STATE`.
-pub(super) fn server_probe_failure(
-    socket_path: &std::path::Path,
-    err: &phux_client::attach::AttachError,
-    pid: Option<i32>,
-) -> Check {
-    use crate::commands::diagnostics::{
-        STALE_SOCKET_HINT, SocketFailure, UNANSWERED_SOCKET_HINT, socket_failure,
-    };
-    match socket_failure(socket_path, err, pid) {
-        SocketFailure::Incompatible(lines) => Check::fail(
-            "server",
-            lines.first().cloned().unwrap_or_default(),
-            lines.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
-        ),
-        SocketFailure::Dead => Check::fail(
-            "server",
-            format!(
-                "socket {} exists but did not answer: {err}",
-                socket_path.display()
-            ),
-            STALE_SOCKET_HINT,
-        ),
-        SocketFailure::Other => Check::fail(
-            "server",
-            format!(
-                "socket {} exists but did not answer: {err}",
-                socket_path.display()
-            ),
-            UNANSWERED_SOCKET_HINT,
-        ),
-    }
-}
-
-/// Do the configured plugin manifests load?
 /// A `PHUX_*` variable nothing reads is a typo or another version's name.
 fn check_environment(unknown: &[String]) -> Check {
     crate::environment::reserved::report(unknown).map_or_else(
@@ -575,15 +470,13 @@ pub(crate) fn run(
     let crate::commands::DoctorArgs {
         json,
         remote,
-        reboot,
+        // Refused before it comes here.
+        reboot: _,
     } = args;
-    if reboot {
-        return super::org::run_reboot_check(json, socket);
-    }
-    match remote.remote {
-        Some(_) => other_host::run(json, remote.with_socket(socket)),
-        None => run_doctor(json, socket),
-    }
+    remote.remote.map_or_else(
+        || run_doctor(json, socket),
+        |host| other_host::run(json, &host),
+    )
 }
 
 #[cfg(test)]

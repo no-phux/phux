@@ -49,6 +49,14 @@ test "a question out of sight is a notice, and one that leaves is withdrawn" {
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "q1" })
 }
 
+test "a question of a pane that only counts is found and not told, and an approval is told" {
+    let w = desk.base.Waiting { silent: true, ..wait(desk.base.LineId { n: 1, gen: 0 }, 1, "ship", "Ship it?") }
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], [], mut out)
+    assert !out.asks.any({ a => a is .Notice { .. } }) && s.order.len() == 1
+}
+
 test "an approval is told when its list arrives, and it counts" {
     let f = facts()
     let s = State {}
@@ -269,7 +277,7 @@ test "a notice answers its own question, and approves only what it showed whole"
     let s = State {}
     let f = facts()
     f.waiting = [desk.base.Waiting { answers: ["Yes", "No"], ..wait(line, 1, "one", "Go on?") }, wait(line, 2, "two", "Stop?")]
-    s.held = [Held { id: "short", title: "Close pane", who: "", credential: false }, Held { id: "long", title: "x".repeat(200), who: "", credential: false }]
+    s.held = [Held { id: "short", title: "Close pane", who: "" }, Held { id: "long", title: "x".repeat(200), who: "" }]
     s.chosen = f.waiting[1].id.clone() ?? ""
     let out = desk.base.Out {}
     replied(mut s, f, f.waiting[0].id ?? "", .Chose { at: 1 }, mut out)
@@ -326,7 +334,7 @@ test "an approval says the name of its pane" {
     let tab = desk.base.Tab { index: 0, name: "", panes: [row] }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [tab] }] }]
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"]}]"), mut desk.base.Out {})
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"says\":\"Close pane @4\"}]"), mut desk.base.Out {})
     assert cards(s, f)[0].text == "Close pane build (@4)"
 }
 

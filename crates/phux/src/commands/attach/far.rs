@@ -17,8 +17,9 @@ use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
-use phux_client_runtime::{Target, session::Session};
+use phux_client_runtime::{Target, Transport, session::Session};
 use phux_config::socket::default_socket_path;
+use phux_dial::TlsClientIdentity;
 use tokio::sync::oneshot;
 
 use super::bridge::Bridge;
@@ -32,26 +33,25 @@ mod ends;
 mod failed;
 mod here;
 mod linked;
+mod old;
 mod targets;
 mod ways;
 
 use ends::Carried;
-pub(crate) use ends::Ends;
+pub(crate) use ends::{Ends, leave};
 pub(crate) use failed::failed;
-#[cfg(feature = "line2")]
 pub(crate) use failed::why_alone;
-#[cfg(feature = "line2")]
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
 pub(super) use failed::{none_runs, tried};
 use here::is_number;
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
-#[cfg(feature = "line2")]
+pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
 pub(super) use ways::{WAY_ENV, behind};
-use ways::{Way, computer_of, starts};
+use ways::{Way, computer_of};
 
 /// A way to another computer, open until it is dropped.
 pub(crate) struct Far {
@@ -91,6 +91,11 @@ impl Far {
         ends: Ends,
         no_server: NoServer,
     ) -> Result<Self, Refusal> {
+        if linked(computer).is_none()
+            && let Some(entry) = remote::find(computer)
+        {
+            entry.warn_if_renewal_due();
+        }
         let (ready, opened) = mpsc::sync_channel(1);
         let (done, over) = oneshot::channel();
         let name = computer.to_owned();
@@ -151,6 +156,7 @@ fn carry(
                 None
             }
             _ = over => None,
+            () = Carried::left() => None,
             code = ends.come() => Some(code),
         };
         if let Some(code) = stopped {
@@ -170,17 +176,29 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
         unknown
     })?;
     let dial: Dial = at.plan().await.map_err(refused)?;
-    let dial = dial.without_a_server(starts(NoServer::Say));
-    let first = dial.clone().without_a_server(starts(no_server));
+    let dial = dial.without_a_server(NoServer::Say);
+    let first = dial.clone().without_a_server(no_server);
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
+    // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
     Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
 pub(crate) fn target(computer: &str) -> Result<Target, String> {
-    linked(computer).map_or_else(|| Target::resolve(computer, None), Ok)
+    if let Some(linked) = linked(computer) {
+        return Ok(linked);
+    }
+    let mut target = Target::resolve(computer, None)?;
+    // One without a certificate of its own is shown that of the environment.
+    if matches!(target.transport, Transport::Quic(_) | Transport::Ws(_))
+        && target.client_identity == TlsClientIdentity::None
+    {
+        target.client_identity =
+            phux_dial::tls::client_identity_from_env().map_err(|why| why.to_string())?;
+    }
+    Ok(target)
 }
 
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.
@@ -367,7 +385,6 @@ fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, R
 }
 
 /// Whether what `phux attach` is given names another computer, or may.
-#[cfg(feature = "line2")]
 pub(crate) fn is_elsewhere(text: &str) -> bool {
     is_known(text) || !matches!(split(text, &default_socket_path()), Ok(None))
 }

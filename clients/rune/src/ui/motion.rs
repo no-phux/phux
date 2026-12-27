@@ -1,4 +1,4 @@
-//! Every enter and exit the desktop's views play, built in one place so
+//! Every enter and exit the views play, built in one place so
 //! Reduce Motion is one switch. The springs come from the tokens
 //! ([`MotionPairs`](super::tokens::MotionPairs)), which land at once under
 //! Reduce Motion, and [`gate`] lands the rest (Rune's own default springs)
@@ -13,10 +13,8 @@ use rune::{Edge, Effect, El, SpringPair, Transition, Vec2};
 
 use super::tokens::Tokens;
 
-mod drag;
 mod fade;
 pub(crate) mod family;
-pub(crate) use drag::{carried, stance};
 pub(crate) use fade::{Fade, dimmed, faded, risen};
 
 /// `transition` as the window plays it: whole under Reduce Motion, where
@@ -90,13 +88,6 @@ pub(crate) fn swap(springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, swap)
 }
 
-/// A hit area that takes its size at once, as the pointer needs it, and
-/// says so to the motion checks (`MotionIntent::STEP`).
-pub(crate) fn steps(e: El) -> El {
-    e.frame_motion(rune::Anim::INSTANT)
-        .motion_intent(rune::MotionIntent::STEP)
-}
-
 /// A fade in and out on `springs`, a pair of the tokens'.
 pub(crate) fn fade_on(springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, Transition::opacity().springs(springs))
@@ -117,78 +108,6 @@ pub(crate) fn grow(t: &Tokens) -> Transition {
             Transition::opacity().springs(t.motion.list),
         ),
     )
-}
-
-/// Grows in from the enter scale on the list spring and shrinks out on its
-/// exit, its place in the row closing behind it so its neighbours slide
-/// together: a tab in its strip.
-pub(crate) fn tuck(t: &Tokens) -> Transition {
-    gate(
-        t,
-        Transition::scale(t.motion.enter_scale)
-            .springs(t.motion.list)
-            .hold_layout(),
-    )
-}
-
-/// The springs the stage moves on: a pane moving to its new place (a
-/// split, a close, zoom, a focus), the one a split brings growing in
-/// beside it or a close takes, their rims and title rows. The press
-/// springs, about a tenth of a second with no bounce: a split or a close
-/// shows where things went and is done, rather than being watched. A
-/// switch to another tab moves nothing at all (`Desk::land_tab_change`).
-pub(crate) const fn stage_pair(t: &Tokens) -> SpringPair {
-    t.motion.press
-}
-
-/// [`stage_pair`]'s entrance: what a pane moving to its new place rides.
-pub(crate) const fn stage(t: &Tokens) -> rune::Spring {
-    stage_pair(t).enter
-}
-
-/// Grows in from the enter scale and shrinks back to it as it fades, on
-/// the stage's springs: a desktop pane card a split brings or a close
-/// takes, on the spring its neighbour moves aside on.
-pub(crate) fn pane(t: &Tokens) -> Transition {
-    gate(
-        t,
-        Transition::scale(t.motion.enter_scale).springs(stage_pair(t)),
-    )
-}
-
-/// A pane's title row, coming in and going as a split, a close or zoom
-/// gives the pane one or takes it: it slides down from the pane's top
-/// edge and back up behind it, on the stage's spring both ways, so the
-/// terminal under it moves with it and never shows through it.
-pub(crate) fn title_row(t: &Tokens) -> Transition {
-    slide(Edge::Top, pair(stage(t), stage(t)), t)
-}
-
-/// The focused pane's edge, faded in and out over the resting one on the
-/// stage's spring as focus comes and goes: it changes width as well as
-/// colour, and a width can't move.
-pub(crate) fn focus_edge(t: &Tokens) -> Transition {
-    fade_on(pair(stage(t), stage(t)), t)
-}
-
-/// A divider between panes, fading in and out with the split that brings
-/// or takes it, on the stage's springs.
-pub(crate) fn divider(t: &Tokens) -> Transition {
-    fade_on(stage_pair(t), t)
-}
-
-/// The visible bell's lit edge over a pane: on and off on the press
-/// springs, a blink you catch rather than watch.
-pub(crate) fn bell(t: &Tokens) -> Transition {
-    fade_on(t.motion.press, t)
-}
-
-/// A split's container and the sides in it: no entrance of their own, so
-/// a pane growing in (`pane`) or flying in shows at its own opacity. One
-/// a close or zoom takes fades on the stage's exit, as every removal
-/// does, with the pane still in it.
-pub(crate) fn split(t: &Tokens) -> Transition {
-    gate(t, Transition::identity().springs(stage_pair(t)))
 }
 
 /// The spring a mouse wheel's notches and the page keys travel through a
@@ -223,17 +142,6 @@ pub(crate) fn wheel_travel(spring: rune::Spring, points: f32, most: f32) -> rune
 pub(crate) fn rail_thumb(e: El, t: &Tokens) -> El {
     e.frame_motion(t.motion.control.enter)
         .offset_motion(rune::Anim::INSTANT)
-}
-
-/// A pane under a pinch (`desk::gestures`): `Some((scale, true))` follows
-/// the fingers at once; `Some((1.0, false))` settles back on the stage's
-/// spring once they let go or the zoom takes over.
-pub(crate) fn pinched(e: El, pinch: Option<(f32, bool)>, t: &Tokens) -> El {
-    match pinch {
-        Some((scale, true)) => e.scale(scale).scale_motion(rune::Anim::INSTANT),
-        Some((scale, false)) => e.scale(scale).scale_motion(stage(t)),
-        None => e,
-    }
 }
 
 /// A blinking cursor's opacity, fading between its phases on the fade
@@ -272,25 +180,6 @@ pub(crate) fn page(way: f32, t: &Tokens) -> Transition {
 /// tokens'.
 pub(crate) const fn pair(enter: rune::Spring, exit: rune::Spring) -> SpringPair {
     SpringPair::new(enter, exit)
-}
-
-/// Slides in from `edge` fading up, and back out to it fading away, on
-/// `springs`: a band that drops from the window's top.
-pub(crate) fn slide_fade(edge: Edge, springs: SpringPair, t: &Tokens) -> Transition {
-    gate(
-        t,
-        Transition::move_edge(edge)
-            .combined(Transition::opacity())
-            .springs(springs),
-    )
-}
-
-/// A toast: it rises from the bottom edge on the pop spring, solid early
-/// in its rise, over any it replaces; one leaving fades where it is, gone
-/// early in the pop's exit ([`solid_soon`]), so two toasts' words never
-/// read over each other and nothing sinks back the way it came.
-pub(crate) fn toast(t: &Tokens) -> Transition {
-    toast_from(Transition::move_edge(Edge::Bottom), t)
 }
 
 /// A long phone notice can fill the entire stage. Bring it down by just
@@ -368,7 +257,7 @@ pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
             )
             .springs(t.motion.pop),
         ),
-        State::Working if t.motion.breathe => recolored(e, t).looping(pulse(t)),
+        State::Working if !t.motion.reduced => recolored(e, t).looping(pulse(t)),
         _ => recolored(e, t),
     }
 }
@@ -432,16 +321,10 @@ mod tests {
             ("slide", slide(Edge::Bottom, m.drawer, t)),
             ("phone_toast", phone_toast(t)),
             ("grow", grow(t)),
-            ("tuck", tuck(t)),
-            ("pane", pane(t)),
-            ("split", split(t)),
-            ("divider", divider(t)),
             ("page", page(1.0, t)),
-            ("slide_fade", slide_fade(Edge::Top, m.pop, t)),
             ("holder", holder(m.pop, t)),
             ("modal", modal(t)),
             ("swap", swap(m.select, t)),
-            ("toast", toast(t)),
             ("enter", t.enter()),
             ("sheet", crate::ui::phone::motion::sheet(t)),
             ("level", crate::ui::phone::motion::level(true, t)),
@@ -491,24 +374,6 @@ mod tests {
             rows(&moving).edge.clip,
             "a growing row never draws past itself"
         );
-    }
-
-    /// A split, a close and zoom move the stage on the press springs, done
-    /// in about a tenth of a second, its panes, dividers and rims alike.
-    #[test]
-    fn the_stage_moves_in_about_a_tenth_of_a_second() {
-        let t = tokens(false);
-        assert_eq!(stage_pair(&t), t.motion.press);
-        assert!(stage(&t).duration <= 0.12, "{:?}", stage(&t));
-        assert!(stage_pair(&t).exit.duration <= 0.12);
-        for (name, transition) in [
-            ("pane", pane(&t)),
-            ("split", split(&t)),
-            ("divider", divider(&t)),
-        ] {
-            assert_eq!(transition.springs, stage_pair(&t), "{name}");
-        }
-        assert_eq!(stage(&tokens(true)), rune::Spring::NONE);
     }
 
     #[test]

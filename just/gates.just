@@ -65,18 +65,11 @@ rust-lint-clippy: worktree-claim fmt-check lint deny
 [private]
 rust-lint-builds: worktree-claim doc
     bun tools/main.ts build-features-check
-    cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features --features phux-client/testkit
+    cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features
     cargo check --locked -p phux --no-default-features --bin phux
     # As a release builds it: some modules are there only with debug assertions.
-    cargo check --locked -p phux-server --features line2 --config profile.dev.package.phux-server.debug-assertions=false
+    cargo check --locked -p phux-server --config profile.dev.package.phux-server.debug-assertions=false
     bun tools/main.ts ghostty-pin
-
-
-# The binding crate with the mobile artifact's exact features (ADR-0135).
-[group('gates')]
-[private]
-binding-uniffi-test:
-    {{AUTO_SPAWN_BACKSTOP}} cargo test --locked -p phux-client-ffi --no-default-features --features uniffi --lib
 
 
 # One agent integration's type, unit, packed-artifact, and audit gates.
@@ -148,7 +141,7 @@ deny:
 [group('gates')]
 shellcheck:
     shellcheck --severity=warning .agents/lib/phux-agent.sh dev/*.sh dev/lib/*.sh install/*.sh install/lib/*.sh packaging/*.sh packaging/skills/*.sh scripts/*.sh \
-      clients/rune/upstream/*.sh clients/phux-web/scripts/*.sh \
+      clients/rune/upstream/*.sh \
       examples/agents/*.sh examples/agents/tests/*.sh \
       plugins/*/scripts/*.sh
 
@@ -169,11 +162,9 @@ docs-check *ARGS:
 
 # Regenerate docs/reference/ from the compiled binary after CLI changes.
 [group('gates')]
-[doc('Regenerate reference pages from the CLI, config, action, and app-key catalogs.')]
+[doc('Regenerate reference pages from the CLI, config, and action catalogs.')]
 docs-gen:
     cargo run -q -p phux --bin phux -- gen-reference-docs
-    # docs/reference/app-keys.md, from the desktop app's command table.
-    cd clients/rune && RUNE_APP_KEYS_BLESS=1 cargo test -q --locked --lib app_keys_reference_is_current
 
 
 # Regenerate the design-token exports after editing crates/phux-design/tokens/src
@@ -197,6 +188,13 @@ install-surface-check:
 [private]
 worktree-claim:
     @bun tools/main.ts worktree-lease claim
+
+
+# The released phux 1.x that the old client is tested against. It is
+# downloaded once and checked before every run; no test downloads anything.
+[private]
+old-phux:
+    @bun tools/main.ts old-phux >/dev/null
 
 
 # After a long run (`test`, `e2e`): fail (exit 3) when HEAD moved or the lease

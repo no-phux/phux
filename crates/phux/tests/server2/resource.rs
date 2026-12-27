@@ -139,10 +139,19 @@ fn a_block_can_be_waited_on() {
     let waited = waited.json();
     assert_eq!(waited["outcome"], "exited");
     assert_eq!(waited["exit"]["status"], 3, "{waited}");
+    // What has no tree did not close.
+    let tree = phux(
+        &server,
+        &["agent", "tree", "follow", &at, "--until", "x", "--json"],
+    );
+    assert_eq!(tree.code, Some(1), "{tree:?}");
+    assert!(!tree.err.contains("closed"), "{tree:?}");
     let execution = phux(&server, &["resource", "execution", "--request-json", "{}"]);
     assert_ne!(execution.code, Some(0), "{execution:?}");
     assert!(
-        execution.err.contains("does not take"),
+        execution
+            .err
+            .contains("`phux resource execution` is not in phux 2.0 yet"),
         "execution is refused, not ignored: {execution:?}"
     );
     let after = phux(

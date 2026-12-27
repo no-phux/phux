@@ -19,7 +19,7 @@ use usage::Args;
             --format is given. --from re-renders an existing recording. `phux rec mark \
             LABEL` posts a marker to every recording in progress.",
     example = "phux rec -o demo.gif",
-    example = "phux rec -o demo.cast --duration 30 work:1.0",
+    example = "phux rec -o demo.cast --duration 30 @7",
     example = "phux rec --composited --size 1920x1080 -o demo.cast work",
     example = "phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels"
 )]

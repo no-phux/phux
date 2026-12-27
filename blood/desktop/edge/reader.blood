@@ -74,8 +74,8 @@ priv fn thing_of(a: ui.engine.Access, shown: [Part], i: u64, screen: Screen) -> 
     let label = words(a, n.label_at, n.label_len)
     let value = words(a, n.value_at, n.value_len)
     let presses = n.role is .Button | .Switch | .ListItem | .RadioButton
-    // What the app says of a button is all there is to say of it.
-    let whole = !value.is_empty() && (is_bare(n) || presses && !(n.role is .Switch))
+    // The terminal of `ui` has a value and no name.
+    let whole = !value.is_empty() && is_bare(n)
     let still = n.role is .Label | .Heading
     let text: Option<str> = if terminal { .Some(screen.text.clone()) }
         else if still && value.is_empty() { .Some(label.clone()) }

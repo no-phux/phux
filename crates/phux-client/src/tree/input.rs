@@ -53,36 +53,6 @@ pub fn activity<'a>(frame: &'a FrameKind, resource: &ResourceId) -> Option<&'a s
     }
 }
 
-/// Send `input` to the producer of `resource`.
-///
-/// # Errors
-///
-/// [`TreeError::NoProducer`] when nothing produces the document now, the
-/// server's other refusals, or a connection failure.
-pub async fn send_input(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    input: DocumentInput,
-) -> Result<(), TreeError> {
-    send(conn, resource, input, &mut Vec::new()).await.map(drop)
-}
-
-/// The host clipboard's text, from the producer of `resource`.
-///
-/// # Errors
-///
-/// As [`send_input`], and the producer's reason when it could not read
-/// the clipboard.
-pub async fn copy_clipboard(
-    conn: &mut Connection,
-    resource: &ResourceId,
-) -> Result<String, TreeError> {
-    let input = DocumentInput::CopyClipboard { reply: 0 };
-    send(conn, resource, input, &mut Vec::new())
-        .await?
-        .ok_or_else(|| AttachError::Protocol("the copy answered without text".to_owned()).into())
-}
-
 /// Answer copy `reply` on `resource`, which this connection produces, with
 /// the host clipboard's `text` or why it could not be read. Intents that
 /// arrive meanwhile are kept in `intents`.

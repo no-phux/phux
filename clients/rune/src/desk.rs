@@ -5,7 +5,6 @@
 //! namespace; replacing it leaves window preferences and platform services alone.
 
 use std::cell::Cell;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use phux_client_core::layout::SplitDir;
@@ -24,10 +23,8 @@ pub(crate) mod accessibility;
 mod agent_forward;
 mod arrivals;
 pub(crate) mod attach;
-pub(crate) mod bare;
 mod changes;
 pub(crate) use changes::{DIFF_PANE, DIFF_SELECTION};
-pub(crate) mod chief;
 mod clipboard_read;
 mod clipboard_write;
 mod compat;
@@ -42,41 +39,28 @@ mod find;
 mod fleet;
 mod frame;
 pub(crate) mod galaxy;
-mod gestures;
-mod home;
+pub(crate) mod home;
 mod inbox;
 mod input;
-pub(crate) mod keep_awake;
 mod layout;
 pub(crate) mod link;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod link_handlers;
 mod links;
 pub(crate) mod local_forward;
 pub(crate) mod machines;
 pub(crate) mod mouse;
 pub(crate) mod native_input;
-pub(crate) mod news;
 pub(crate) mod notice;
-pub(crate) mod onboarding;
 pub(crate) mod open_url;
 pub(crate) mod outcome;
 mod palette;
 mod pending;
 mod picks;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod plugin_actions;
 mod poll;
 pub(crate) use pending::Pending;
 mod archived_relaunch;
 pub(crate) mod phone;
-pub(crate) mod popup;
 pub(crate) mod presence;
-#[cfg(feature = "native-qualification")]
-mod qualification;
 pub(crate) mod questions;
-pub(crate) mod quick;
-mod quick_look;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;
@@ -86,32 +70,21 @@ mod seen;
 mod sessions;
 mod settings;
 mod shown;
-mod size_lock;
 mod splits;
 pub(crate) mod surfaces;
 mod tabs;
-pub(crate) mod updates;
 mod view_intent;
 pub(crate) mod views;
-pub(crate) mod window_frame;
-pub(crate) mod windows;
 mod worker;
 mod worktree;
 
 pub(crate) use inbox::hold::Send as HeldSend;
-pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
 #[cfg(test)]
 pub(crate) use palette::CONTEXT_MENU;
-pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, with_menus};
-pub(crate) use reorder::{Grab, Lift, Stance};
-pub(crate) use settings::{
-    CURSOR_THICKNESSES, FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch,
-};
+pub(crate) use palette::{MenuEntry, MenuFor, MenuRow};
+pub(crate) use settings::{CURSOR_THICKNESSES, FONT_WEIGHTS};
 pub(crate) use settings::{Category as SettingsCategory, PhoneStyle};
-pub(crate) use settings::{
-    Ground, login_can_change, login_detail, notice_corner, notice_corner_title,
-};
 pub(crate) use tabs::{RENAME_TAB_HINT, Renaming, Tab, UNDO, UNDO_CLOSE_SECS};
 
 /// How long a requested terminal may stay missing from the server's list
@@ -171,8 +144,6 @@ pub struct Desk {
     palette_selection: palette::Selection,
     /// What the palette lists.
     pub palette_mode: crate::palette::Mode,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) plugins: crate::features::plugins::Plugins,
     /// The theme a live preview stands in for, restored unless one is chosen.
     #[expect(
         clippy::option_option,
@@ -182,14 +153,11 @@ pub struct Desk {
     /// The theme last installed on the terminal: a viewed machine's theme
     /// differing from it means the window moved to a host with its own.
     worn: Cell<Option<&'static crate::theme::Theme>>,
-    pub sidebar_open: bool,
     /// The sidebar's view, and the groups folded in it.
     pub views: views::Views,
     /// The window's width in points, from the root's last layout; 0 until then.
     pub window_w: f32,
     window_h: f32,
-    /// The sidebar shown over the preference in a window too narrow for it.
-    pub sidebar_peek: bool,
     /// `display-panes`: the numbered panes, until the next key.
     pub pane_numbers: Vec<ResourceId>,
     /// The tab whose terminals all get what is typed (`sync-panes`).
@@ -198,8 +166,6 @@ pub struct Desk {
     pub pointer: links::Pointer,
     /// Everything waiting on you, and the system's view of it.
     pub inbox: inbox::Inbox,
-    /// The chief of staff's composer.
-    pub chief: chief::Chief,
     /// The fleet as a galaxy, while open.
     pub galaxy: galaxy::Galaxy,
     /// The other machines, watched while the galaxy is open.
@@ -216,13 +182,8 @@ pub struct Desk {
     /// `[labs]` as config.toml holds it; Settings writes it back there.
     pub(crate) labs: phux_config_core::LabsCfg,
     pub settings_open: bool,
-    /// First-run onboarding, while open, and what it has learned.
-    pub onboarding: onboarding::Onboarding,
-    /// What's new, and whether its bell is lit.
-    pub news: news::News,
     /// Navigation and search belong to this window, never to stored preferences.
     pub settings_ui: settings::SettingsUi,
-    pub updater: updates::Updater,
     pub machines: machines::Machines,
     pub link: link::Link,
     /// How this run started, for moving between machines.
@@ -230,23 +191,16 @@ pub struct Desk {
     waker: Option<Waker>,
     /// Settings that outlive the window: text size, the sidebar.
     prefs: saved::Saved,
-    /// Directory of the shared first-run step. Tests leave this empty until
-    /// they pass a temp directory; production is the server state directory.
-    onboarding_dir: Option<PathBuf>,
     /// What every terminal is doing, for the sidebar's marks.
     pub activities: crate::activity::Activities,
     /// The blink phase a blinking cursor shows now, and its fade.
     pub blink_on: bool,
     pub(crate) blink: frame::Blink,
-    /// The shown terminal's grid size, as the title bar glances it.
-    size: frame::SizeGlance,
     clock: f64,
     /// The waits this window times itself under Reduce Motion (`ui::delay`).
     pub(crate) waits: crate::ui::delay::Waits,
     /// Bumped by every frame change of the shown terminal, so the view runs.
     pub generation: u64,
-    /// Which control has the keyboard instead of the terminal.
-    focus: input::focus::Focus,
     /// Putting the chosen family behind Rune's mono slot and refitting.
     font: settings::FontFit,
     /// Window-scoped feature state, one field for every feature
@@ -259,14 +213,8 @@ pub struct Desk {
     /// The window title last set.
     window_title: String,
     pub focused: bool,
-    /// The phone form's state, when this window is one.
-    pub phone: Option<phone::Phone>,
-    /// The bare window: one pane, the terminal UI in it, no chrome.
-    pub bare: Option<bare::Bare>,
-    /// The quick terminal's own part, when this window is it.
-    pub quick: Option<quick::Panel>,
-    /// The quick terminal's chord, which the main window registers.
-    pub quick_chord: quick::Chord,
+    /// What only the phone's own views hold.
+    pub phone: phone::Phone,
     pub native: Option<crate::mobile::Platform>,
 }
 
@@ -322,7 +270,6 @@ impl Desk {
         let file = config.rune;
         let key_error = apply_file_keys(&file);
         let file_error = file_error.or(key_error);
-        let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
         let settings = settings::Settings::load(&prefs)
             .over(&file)
@@ -341,52 +288,38 @@ impl Desk {
             palette_picked: 0,
             palette_selection: palette::Selection::Initial,
             palette_mode: crate::palette::Mode::All,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            plugins: crate::features::plugins::Plugins::default(),
             theme_before: None,
             worn: Cell::new(None),
-            sidebar_open,
             views,
             window_w: 0.0,
             window_h: 0.0,
-            sidebar_peek: false,
             pane_numbers: Vec::new(),
             sync_tab: None,
             pointer: links::Pointer::default(),
             inbox: inbox::Inbox::default(),
-            chief: chief::Chief::default(),
             galaxy: galaxy::Galaxy::default(),
             fleet: fleet::Fleet::default(),
             settings,
             settings_open: false,
-            onboarding: onboarding::Onboarding::default(),
-            news: news::News::load(&prefs),
             settings_ui: settings::SettingsUi::default(),
-            updater: updates::Updater::new(&prefs, resolved),
             machines: machines::Machines::new(machine, resolved.phux.clone()),
             link: link::Link::default(),
             launch,
             waker: None,
             prefs: prefs.into(),
-            onboarding_dir: onboarding::default_state_dir(),
             activities: crate::activity::Activities::default(),
             blink_on: true,
             blink: frame::Blink::default(),
-            size: frame::SizeGlance::default(),
             clock: 0.0,
             waits: crate::ui::delay::Waits::default(),
             generation: 0,
-            focus: input::focus::Focus::default(),
             font: settings::FontFit::new(font_due),
             features: crate::features::Features::with_keys(&file),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
             window_title: String::new(),
             focused: true,
-            phone: None,
-            bare: None,
-            quick: None,
-            quick_chord: quick::Chord::default(),
+            phone: phone::Phone::default(),
             native: None,
             predictive_echo,
             developer_mode,
@@ -395,30 +328,25 @@ impl Desk {
         };
         desk.inbox.alerts.policy =
             crate::alerts::Policy::new(&desk.file.activity, tui_notifications);
-        desk.forget_classic_tabs();
+        // Rows matter more on a phone: tighter lines unless chosen otherwise.
+        let chosen =
+            desk.prefs.get::<f32>("line_height").is_some() || desk.file.line_height.is_some();
+        if !chosen {
+            desk.settings.terminal.line_height = phone::LINE_HEIGHT;
+        }
         if let Some(error) = file_error {
             desk.say(NoticeKind::Error, error);
         }
         desk
     }
 
-    /// The view's zoom: the interface size, except on a phone.
-    pub fn ui_zoom(&self) -> f32 {
-        if self.phone.is_some() {
-            return 1.0;
-        }
-        f32::from(self.settings.interface_size) / 100.0
-    }
-
-    /// The terminal's cells. `scale` is the zoomed view's, so the cells are
-    /// measured at the window's and carried into the zoom unchanged.
+    /// The terminal's cells.
     pub fn metrics(&self) -> Metrics {
-        let k = self.ui_zoom();
         let typography = self
             .settings
             .terminal
             .typography(self.settings.font_features);
-        Metrics::set(self.settings.font_size, self.scale.get() / k, typography).zoomed(k)
+        Metrics::set(self.settings.font_size, self.scale.get(), typography)
     }
 }
 

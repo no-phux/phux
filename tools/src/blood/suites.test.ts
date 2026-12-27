@@ -23,7 +23,7 @@ test("every file that attaches a client is accounted for", () => {
       !file.startsWith("common/") &&
       ATTACHES.test(readFileSync(repoPath(`${TESTS}/${file}`), "utf8")),
   );
-  expect(attaching.length).toBeGreaterThan(15);
+  expect(attaching.length).toBeGreaterThan(10);
   const covers = (path: string): boolean =>
     known.some((name) => name.startsWith(path) || path === name || path.startsWith(`${name}::`));
   expect(attaching.map(modulePath).filter((path) => !covers(path))).toEqual([]);

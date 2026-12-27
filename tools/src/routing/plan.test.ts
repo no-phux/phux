@@ -45,18 +45,11 @@ test.each<[string[], Trigger, Lane[]]>([
   [["clients/rune/src/main.rs"], "pull_request", ["guards", "rune"]],
   [["clients/rune/src/main.rs"], "push", ["guards", "icount", "native", "rune"]],
   [["integrations/pi/src/index.ts"], "pull_request", ["guards", "integrations"]],
-  [["crates/phux-mcp/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e", "web"]],
-  [
-    ["crates/phux-mcp/src/lib.rs"],
-    "push",
-    ["guards", "lint", "tests", "e2e", "ffi", "icount", "web", "native"],
-  ],
+  [["crates/phux-mcp/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
+  [["crates/phux-mcp/src/lib.rs"], "push", ["guards", "lint", "tests", "e2e", "icount", "native"]],
   [["crates/phux-mcp/benches/b.rs"], "pull_request", ["guards", "lint"]],
-  [
-    ["crates/phux-server/src/lib.rs"],
-    "pull_request",
-    ["guards", "lint", "tests", "e2e", "ffi", "web"],
-  ],
+  [["crates/phux-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
+  [["crates/phux-old-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
   [[], "pull_request", [...LANES]],
 ])("%p on %s runs %p", (paths, trigger, want) => {
   expect(lanes(paths, trigger)).toEqual(want);
@@ -73,21 +66,21 @@ test("coverage is the pull-request lane set on either event", () => {
   const c = classifier.classify(paths);
   const options = { pullRequestFast: true, scope: scopeOf(paths) };
   // The receipt does not claim native setup or icount: this pull request ran neither.
-  expect(plan(c, "push", options).coverage).toBe("guards,lint,tests,e2e,web");
-  expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e,web");
+  expect(plan(c, "push", options).coverage).toBe("guards,lint,tests,e2e");
+  expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e");
 });
 
 test("outputs name every lane", () => {
-  const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
+  const c = classifier.classify(["integrations/pi/src/index.ts"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
-  expect(outputs).toMatchObject({ web: true });
+  expect(outputs).toMatchObject({ integrations: true });
 });
 
-test("a reused main tree still qualifies the binding, native setup, and icount", () => {
+test("a reused main tree still qualifies native setup and icount", () => {
   const rustPaths = ["crates/phux-mcp/src/lib.rs"];
   const rust = plan(classifier.classify(rustPaths), "push", { scope: scopeOf(rustPaths) });
-  expect([...reused(rust).lanes]).toEqual(["ffi", "icount", "native"]);
+  expect([...reused(rust).lanes]).toEqual(["icount", "native"]);
   const docsPaths = ["docs/SETUP.md"];
   const docs = plan(classifier.classify(docsPaths), "push", { scope: scopeOf(docsPaths) });
   expect([...reused(docs).lanes]).toEqual(["icount", "native"]);
@@ -95,7 +88,7 @@ test("a reused main tree still qualifies the binding, native setup, and icount",
   expect(docs.coverage).toBe("guards");
 });
 
-test("the ci receipt separates full Linux qualification and never claims Apple coverage", () => {
+test("the ci receipt never claims Apple coverage", () => {
   // The Linux rune lane still runs. macOS coverage would let a main push
   // reuse a pull request that never started a macOS runner.
   const closure = classifier.classify(["crates/phux-protocol/src/lib.rs"]);
@@ -103,9 +96,8 @@ test("the ci receipt separates full Linux qualification and never claims Apple c
   const main = plan(closure, "push");
   expect(pr.lanes.has("rune")).toBe(true);
   expect(main.lanes.has("rune")).toBe(true);
-  expect(main.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
+  expect(main.coverage).toBe(pr.coverage);
   expect(pr.coverage.split(",")).not.toContain("rune_ios");
-  expect(pr.coverage.split(",")).not.toContain("macos");
   expect(planOutputs(pr, closure)).not.toHaveProperty("rune_ios");
   expect(planOutputs(reused(main), closure)).not.toHaveProperty("rune_ios");
   expect([...reused(main).lanes]).not.toContain("rune");
@@ -122,7 +114,6 @@ describe("native setup and rust icount", () => {
       "rust-toolchain.toml",
       "mise.toml",
       ".config/zig-toolchain.json",
-      "clients/phux-web/Cargo.toml",
       "crates/**/build.rs",
       "crates/**/*.c",
       "crates/**/*.h",

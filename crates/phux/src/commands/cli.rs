@@ -4,21 +4,17 @@
 mod agents;
 mod attach;
 mod clipboard;
-#[cfg(feature = "line2")]
 mod creator;
-mod credentials;
-mod fleet;
 mod git;
 mod machines;
 mod maintain;
+mod mission;
 mod more;
 mod open_url;
 mod options;
-mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
-mod process;
 mod project;
 mod recording;
 mod reopen;
@@ -27,25 +23,23 @@ mod sessions;
 mod settings;
 mod slot;
 mod terminfo;
+mod web;
+mod worktree;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
-#[cfg(feature = "line2")]
 pub(crate) use self::creator::*;
-pub(crate) use self::credentials::*;
-pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
+pub(crate) use self::mission::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
-pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
-pub(crate) use self::process::*;
 pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
 pub(crate) use self::reopen::*;
@@ -54,8 +48,12 @@ pub(crate) use self::sessions::*;
 pub(crate) use self::settings::*;
 pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
+pub(crate) use self::web::*;
+pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
+
+use super::chat::ChatArgs;
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum Command {
@@ -64,6 +62,17 @@ pub(crate) enum Command {
     AgentStatsWorker {
         #[usage(long)]
         publish: bool,
+    },
+
+    /// Run the background process that alone writes the work store.
+    ///
+    /// `phux mail` and `phux claim` start it on demand.
+    #[usage(hide)]
+    Keeper {
+        /// How long without a request before it exits. Default 10m. A bare
+        /// number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        idle_exit: Option<super::duration::DurationArg>,
     },
 
     #[usage(help_heading = "Scripting", display_order = 147)]
@@ -88,8 +97,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 110)]
     Status(StatusArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 126)]
-    Perf(PerfArgs),
+    /// How the server performs
+    #[usage(hide)]
+    Perf(Refused),
 
     #[usage(help_heading = "Sessions", display_order = 11)]
     New(NewArgs),
@@ -127,8 +137,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 51)]
     Clipboard(ClipboardArgs),
 
-    #[usage(help_heading = "Tabs and panes", display_order = 53)]
-    Pane(PaneArgs),
+    /// The link to a pane
+    #[usage(hide)]
+    Pane(Refused),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),
@@ -154,15 +165,11 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 64)]
     Mission(MissionArgs),
 
-    #[cfg(feature = "decision-inbox")]
-    #[usage(help_heading = "Agents", display_order = 64)]
-    Decision(super::decision::Args),
-
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
-    #[usage(help_heading = "Agents", display_order = 73)]
-    Chat(super::chat::ChatArgs),
+    #[usage(help_heading = "Agents", display_order = 64)]
+    Chat(ChatArgs),
 
     #[usage(help_heading = "Agents", display_order = 66)]
     Claim(ClaimArgs),
@@ -170,8 +177,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 67)]
     Approvals(ApprovalsArgs),
 
-    #[usage(help_heading = "Agents", display_order = 79)]
-    Credentials(CredentialsArgs),
+    /// Credentials from 1Password
+    #[usage(hide)]
+    Credentials(Refused),
 
     #[usage(help_heading = "Agents", display_order = 77)]
     Approve(ApproveArgs),
@@ -234,6 +242,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 95)]
     Forward(ForwardArgs),
 
+    #[usage(help_heading = "Machines", display_order = 96)]
+    Web(WebArgs),
+
     #[usage(help_heading = "Machines", display_order = 98)]
     Share(super::share::ShareArgs),
 
@@ -253,17 +264,20 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 42)]
     On(OnArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 144)]
-    Process(ProcessArgs),
+    /// A program without a terminal
+    #[usage(hide)]
+    Process(Refused),
 
     #[usage(help_heading = "Scripting", display_order = 146)]
     Resource(ResourceArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 145)]
-    Terminal(TerminalArgs),
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Terminal(Refused),
 
-    #[usage(help_heading = "Scripting", display_order = 140)]
-    Api(ApiArgs),
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Api(Refused),
 
     #[usage(help_heading = "Recording", display_order = 105)]
     Rec(RecArgs),
@@ -286,7 +300,7 @@ pub(crate) enum Command {
             final frame until you kill it, so nothing races the last byte; --close ends \
             the pane instead.",
         example = "phux play demo.cast",
-        example = "phux play --speed 2 demo.cast work:1.0",
+        example = "phux play --speed 2 demo.cast @7",
         example = "phux play --loop --idle-limit 0.5 --json demo.cast"
     )]
     #[usage(help_heading = "Recording", display_order = 106)]
@@ -382,8 +396,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 100)]
     Workload(WorkloadArgs),
 
-    #[usage(help_heading = "Machines", display_order = 101)]
-    Fleet(FleetArgs),
+    /// Work handed to agents on other computers
+    #[usage(hide)]
+    Fleet(Refused),
 
     #[usage(alias = "machine", help_heading = "Machines", display_order = 90)]
     Host(HostArgs),
@@ -427,11 +442,9 @@ pub(crate) enum Command {
 
     // These two only in 2.0, and hidden until it is released. The last 1.x
     // points people here.
-    #[cfg(feature = "line2")]
     #[usage(name = "preview-upgrade", hide)]
     PreviewUpgrade(PreviewUpgradeArgs),
 
-    #[cfg(feature = "line2")]
     #[usage(hide)]
     Creator(CreatorArgs),
 

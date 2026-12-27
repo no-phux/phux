@@ -162,3 +162,55 @@ test "a server is started on another computer only for a person who goes there, 
         l.server.close()
     } }
 }
+
+test "a line stays where nothing is open, for as long as it can, and tries again when it breaks" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let s = Server.at("/nowhere", "box", .Last)
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        let link = bphux.two.Link.new("", .Joins)
+        link.host = bphux.two.Key { lo: 1 }
+        core.two = .Some(move link)
+        core.no_session = true
+        core.client.connection = .Ended { why: "nothing is open there" }
+        assert !s.follow(mut core) && !s.left && s.stands == .Empty && !s.greets(core)
+        std.os.close_quiet(move theirs)
+        assert s.turn(mut core) && !s.left && s.stands == .Lost && s.wake(core.now_ns) is .Some(_)
+        // One that named its session has nothing more to wait for.
+        let named = Server.at("/nowhere", "box", .Name { name: "work" })
+        core.client.connection = .Ended { why: "there is no session work" }
+        assert named.follow(mut core) && named.left
+    } }
+}
+
+test "a server of 1.x is said to be one, and how to get to it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let l = Line.open(1, "", "/run/phux.sock", .Last)
+        l.server.fd = std.os.into_raw(move ours)
+        l.core.other_version = .Some(.Older)
+        assert l.server.follow(mut l.core) && l.core.other_version is .None
+        std.test.assert_eq("said", l.notice() ?? "", "phux 1.x runs at /run/phux.sock, and this app is for 2.0; in a terminal, phux --socket /run/phux.sock attach says how to get there; trying again")
+        // One of 2.0 may take its place.
+        assert l.server.wake(l.core.now_ns) is .Some(_)
+        l.core.other_version = .Some(.Newer)
+        assert l.server.follow(mut l.core) && (l.notice() ?? "").starts_with("the phux at /run/phux.sock is newer than this app; update the app")
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "once the server is there, it is not said any more that none answers" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "", "/tmp/desk-line-${std.sys.Clock.now()}", .Last)
+        let _ = l.turn()
+        assert l.server.absent && l.notice() is .Some(_)
+        let listens = std.os.unix_listen(l.server.path, 1)?
+        l.server.try_now()
+        let _ = l.turn()
+        assert l.server.is_open() && l.notice() is .None && l.server.stands is .Trying
+        l.server.close()
+        std.os.close_quiet(move listens)
+        std.os.unlink(l.server.path)?
+    } }
+}

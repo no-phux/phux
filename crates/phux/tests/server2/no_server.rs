@@ -198,3 +198,15 @@ fn a_server_that_hangs_costs_no_more_than_was_allowed() -> Tested {
     }
     Ok(())
 }
+
+/// It would wait for ever for what nobody tells.
+#[test]
+fn a_script_that_listens_says_that_no_server_runs() -> Tested {
+    let here = Computer::new()?;
+    let script = "rex.on('block_closed', print)";
+    let said = here.command(&["lua", "do", "-e", script]).output()?;
+    let err = String::from_utf8(said.stderr)?;
+    assert_eq!(said.status.code(), Some(1), "{err}");
+    assert!(err.contains("no phux server"), "{err}");
+    Ok(())
+}

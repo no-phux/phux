@@ -1,5 +1,5 @@
 //! How the terminal's cells look: contrast, padding colour, the extended
-//! palette, the cursor, line height and weight, and Display P3.
+//! palette, the cursor, line height and weight.
 use phux_config_core::rune::{BlinkSpeed, CursorBlink, CursorShape, PaddingColor};
 
 use super::{Category, Desk, Row, Spec, always, controls, never};
@@ -207,22 +207,5 @@ pub(super) const FONT_WEIGHT: Spec = Spec {
         },
         press: Desk::next_font_weight,
         opens: false,
-    },
-};
-
-pub(super) const DISPLAY_P3: Spec = Spec {
-    category: Category::Terminal,
-    title: "Display P3 colors",
-    detail: |_| {
-        "Read theme and program colors as Display P3, like Ghostty's window-colorspace, for \
-         richer color on wide-gamut displays. Applies the next time Phux opens."
-    },
-    aliases: "p3 wide gamut color space colorspace saturation display",
-    shown: |_| cfg!(target_os = "macos"),
-    managed: |d| d.file.display_p3.is_some(),
-    row: Row::Switch {
-        key: "set-display-p3",
-        on: |d| d.settings.terminal.display_p3,
-        press: Desk::toggle_display_p3,
     },
 };

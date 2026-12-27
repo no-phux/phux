@@ -2,39 +2,16 @@
 use super::{Modal, Shortcut};
 use rune::{Key, KeyEvent, Mods};
 
-mod keyboard_return;
 mod scroll_keys;
 
 #[test]
-fn terminal_menu_keys_open_at_the_cursor_without_typing() {
-    for (key, mods) in [
-        (Key::ContextMenu, Mods::NONE),
-        (Key::Function(10), Mods::SHIFT),
-    ] {
-        let (client, mut rt) = crate::test_support::input_fixture_showing("\x1b[4;12H");
-        crate::test_support::drive::settle(&mut rt);
-        let cursor = rt.state.cursor_point().expect("terminal cursor");
-        rt.key(KeyEvent { key, mods });
-        rt.frame(0.0);
-        rt.frame(1.0);
-        let at = rt.state.pointer.menu.expect("pane menu");
-        assert_eq!([at.x, at.y], cursor);
-        assert!(rt.find("context-menu").is_some());
-        rt.key(crate::keys::plain(Key::Escape));
-        rt.frame(0.0);
-        assert!(rt.state.pointer.menu.is_none());
-        crate::test_support::assert_no_typing(&client);
-    }
-}
-
-#[test]
-fn plain_f10_and_phone_shift_f10_stay_out_of_the_desktop_menu() {
+fn f10_and_shift_f10_open_no_menu() {
     let (_, mut rt) = crate::test_support::input_fixture();
     rt.frame(0.0);
     rt.frame(1.0);
     rt.key(crate::keys::plain(Key::Function(10)));
     assert!(rt.state.pointer.menu.is_none());
-    rt.state.phone.get_or_insert_default();
+
     rt.key(KeyEvent {
         key: Key::Function(10),
         mods: Mods::SHIFT,
@@ -151,182 +128,131 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
     reason = "the renderer copies the selection colour exactly"
 )]
 fn native_field_ink_follows_live_themes_in_both_forms() {
-    for phone in [false, true] {
-        let (_, mut rt) = crate::test_support::input_fixture();
-        rt.state.phone = phone.then(crate::desk::phone::Phone::default);
-        rt.set_viewport(
-            if phone {
-                (393.0, 852.0)
+    let (_, mut rt) = crate::test_support::input_fixture();
+    rt.state.phone.keyboard = true;
+    rt.set_viewport((393.0, 852.0), 2.0);
+    for theme in ["catppuccin-mocha", "catppuccin-latte"] {
+        let theme = crate::theme::find(theme).expect("theme");
+        rt.update(|d, tx| {
+            tx.instant();
+            d.settings.theme = Some(theme);
+            d.palette_open = true;
+            d.palette_query = rune::TextEdit::new("field ink");
+            d.palette_query.focused = true;
+        });
+        rt.frame(0.0);
+        let (x, y) = rt.find("palette-query").expect("palette field");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        let field = crate::ui::element(&rt, "palette-query");
+        let caret = field.caret.expect("focused caret");
+        let ink = {
+            use crate::ui::Paint;
+            let input = crate::ui::tokens::theme_input(theme);
+            phux_design::derive(&input, &phux_design::Params::house())
+                .text
+                .text
+                .paint()
+        };
+        let drawn = rt
+            .instances
+            .iter()
+            .find(|i| {
+                // A thin terminal glyph can share this x coordinate;
+                // only the rectangle inside the field is its caret.
+                i.kind() == Some(rune::render::Kind::Rect)
+                    && (i.rect[0] / 2.0 - caret[0]).abs() < 1.0
+                    && i.rect[1] / 2.0 >= caret[1] - 1.0
+                    && f32::midpoint(i.rect[1], i.rect[3]) <= caret[1] + caret[3] + 1.0
+                    && i.rect[2] <= 4.0
+                    && i.rect[3] > 10.0
+            })
+            .expect("drawn caret");
+        // Rune draws in the space it blends in: sRGB-encoded, as a
+        // window does, unless the runtime asks for linear light.
+        let srgb = rt.srgb_blend();
+        let paint = move |c: rune::Color| {
+            if srgb {
+                c.premul_srgb(1.0)
             } else {
-                (1100.0, 720.0)
+                c.premul(1.0)
+            }
+        };
+        assert_eq!(drawn.fill, paint(ink), "{} caret", theme.id);
+        rt.key(KeyEvent {
+            key: Key::Command('a'),
+            mods: Mods {
+                cmd: true,
+                ctrl: true,
+                ..Mods::default()
             },
-            2.0,
+        });
+        rt.frame(0.0);
+        assert!(
+            rt.instances.iter().any(|i| i.fill == paint(ink.alpha(0.2))),
+            "{} selection follows the foreground",
+            theme.id
         );
-        for theme in ["catppuccin-mocha", "catppuccin-latte"] {
-            let theme = crate::theme::find(theme).expect("theme");
-            rt.update(|d, tx| {
-                tx.instant();
-                d.settings.theme = Some(theme);
-                d.palette_open = true;
-                d.palette_query = rune::TextEdit::new("field ink");
-                d.palette_query.focused = true;
-            });
-            rt.frame(0.0);
-            let (x, y) = rt.find("palette-query").expect("palette field");
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(0.0);
-            let field = crate::ui::element(&rt, "palette-query");
-            let caret = field.caret.expect("focused caret");
-            let ink = {
-                use crate::ui::Paint;
-                let input = crate::ui::tokens::theme_input(theme);
-                phux_design::derive(&input, &phux_design::Params::house())
-                    .text
-                    .text
-                    .paint()
-            };
-            let drawn = rt
-                .instances
-                .iter()
-                .find(|i| {
-                    // A thin terminal glyph can share this x coordinate;
-                    // only the rectangle inside the field is its caret.
-                    i.kind() == Some(rune::render::Kind::Rect)
-                        && (i.rect[0] / 2.0 - caret[0]).abs() < 1.0
-                        && i.rect[1] / 2.0 >= caret[1] - 1.0
-                        && f32::midpoint(i.rect[1], i.rect[3]) <= caret[1] + caret[3] + 1.0
-                        && i.rect[2] <= 4.0
-                        && i.rect[3] > 10.0
-                })
-                .expect("drawn caret");
-            // Rune draws in the space it blends in: sRGB-encoded, as a
-            // window does, unless the runtime asks for linear light.
-            let srgb = rt.srgb_blend();
-            let paint = move |c: rune::Color| {
-                if srgb {
-                    c.premul_srgb(1.0)
-                } else {
-                    c.premul(1.0)
-                }
-            };
-            assert_eq!(drawn.fill, paint(ink), "{} phone={phone} caret", theme.id);
-            rt.key(KeyEvent {
-                key: Key::Command('a'),
-                mods: Mods {
-                    cmd: true,
-                    ctrl: !cfg!(target_os = "macos"),
-                    ..Mods::default()
-                },
-            });
-            rt.frame(0.0);
-            assert!(
-                rt.instances.iter().any(|i| i.fill == paint(ink.alpha(0.2))),
-                "{} phone={phone} selection follows the foreground",
-                theme.id
-            );
-        }
     }
 }
 
 #[test]
 fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
-    for phone in [false, true] {
-        let (client, mut rt) = crate::test_support::input_fixture();
-        rt.state.phone = phone.then(crate::desk::phone::Phone::default);
-        rt.set_viewport(
-            if phone {
-                (393.0, 852.0)
-            } else {
-                (1100.0, 720.0)
-            },
-            2.0,
-        );
-        let board = rune::clipboard::memory();
-        board.set_text("clipboard sentinel");
-        rt.use_clipboard(&board);
-        rt.update(|d, tx| {
-            tx.instant();
-            d.open_find();
-            d.connection.find_query = rune::TextEdit::new("field sentinel");
-            d.connection.find_query.focused = true;
-        });
-        rt.frame(0.0);
-        // Phone stage measurement retargets its camera after the first
-        // frame; advance its spring before hit-testing the Find field.
-        for _ in 0..120 {
-            rt.frame(1.0 / 60.0);
-        }
-        let (x, y) = rt.find("find-query").expect("find field");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
-        rt.update(|d, _| {
-            d.connection
-                .find_query
-                .set_selection(0, d.connection.find_query.text.len());
-        });
-        rt.frame(0.0);
-        let _ = client.take_outbound();
-        rt.secondary_down(x, y);
-        rt.secondary_up(x, y);
-        rt.frame(0.0);
-        let menu = rt.popup_menu().expect("native field menu");
-        assert!(menu.find("copy").expect("Copy").is_enabled());
-        assert!(menu.find("paste").is_some());
-        assert!(rt.state.pointer.menu.is_none(), "not the terminal's menu");
-        rt.resolve_popup(Some("copy")).expect("copy the field");
-        rt.frame(0.0);
-        assert_eq!(
-            board.text().as_deref().map(String::as_str),
-            Some("field sentinel")
-        );
-
-        rt.secondary_down(x, y);
-        rt.secondary_up(x, y);
-        rt.frame(0.0);
-        rt.resolve_popup(Some("cut")).expect("cut the field");
-        rt.frame(0.0);
-        assert!(rt.state.connection.find_query.text.is_empty());
-        assert!(rt.state.connection.find_query.focused);
-        assert!(
-            client.take_outbound().is_empty(),
-            "menu sent terminal input"
-        );
-    }
-}
-
-#[test]
-fn a_cancelled_selection_drag_copies_nothing() {
-    // The replica starts with a full screen; put our rows under the drag.
-    let rows = format!("\x1b[2J\x1b[H{}", "selected words here\r\n".repeat(8));
-    let (client, mut rt) = crate::test_support::input_fixture_showing(&rows);
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.state.phone.keyboard = true;
+    rt.set_viewport((393.0, 852.0), 2.0);
     let board = rune::clipboard::memory();
     board.set_text("clipboard sentinel");
     rt.use_clipboard(&board);
-    rt.state.settings.copy_on_select = true;
-    rt.frame(1.0);
-    rt.frame(1.0);
-    let shown = rt.state.connection.shown.as_ref().unwrap();
-    let view = shown.view.unwrap();
-    let rect = crate::ui::element(&rt, &crate::ui::element_keys::pane_card(&shown.resource)).rect;
-    let (x, y) = (rect[0] + 24.0, rect[1] + 24.0);
-    for cancel in [true, false] {
-        rt.pointer_down(x, y);
-        rt.pointer_move(x + 160.0, y + 40.0);
-        rt.frame(0.0);
-        let selected = client.engine().unwrap().view_selection_text(view).unwrap();
-        let mut expected = std::str::from_utf8(&selected).unwrap();
-        assert!(expected.contains("selected words here"), "{expected:?}");
-        if cancel {
-            expected = "clipboard sentinel";
-            rt.key(crate::keys::plain(Key::Escape));
-        }
-        rt.pointer_up(x + 160.0, y + 40.0);
-        rt.frame(0.0);
-        assert_eq!(board.text().unwrap().as_str(), expected, "cancel={cancel}");
-        crate::test_support::assert_no_typing(&client);
+    rt.update(|d, tx| {
+        tx.instant();
+        d.open_find();
+        d.connection.find_query = rune::TextEdit::new("field sentinel");
+        d.connection.find_query.focused = true;
+    });
+    rt.frame(0.0);
+    // Phone stage measurement retargets its camera after the first
+    // frame; advance its spring before hit-testing the Find field.
+    for _ in 0..120 {
+        rt.frame(1.0 / 60.0);
     }
+    let (x, y) = rt.find("find-query").expect("find field");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    rt.update(|d, _| {
+        d.connection
+            .find_query
+            .set_selection(0, d.connection.find_query.text.len());
+    });
+    rt.frame(0.0);
+    let _ = client.take_outbound();
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.0);
+    let menu = rt.popup_menu().expect("native field menu");
+    assert!(menu.find("copy").expect("Copy").is_enabled());
+    assert!(menu.find("paste").is_some());
+    assert!(rt.state.pointer.menu.is_none(), "not the terminal's menu");
+    rt.resolve_popup(Some("copy")).expect("copy the field");
+    rt.frame(0.0);
+    assert_eq!(
+        board.text().as_deref().map(String::as_str),
+        Some("field sentinel")
+    );
+
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.0);
+    rt.resolve_popup(Some("cut")).expect("cut the field");
+    rt.frame(0.0);
+    assert!(rt.state.connection.find_query.text.is_empty());
+    assert!(rt.state.connection.find_query.focused);
+    assert!(
+        client.take_outbound().is_empty(),
+        "menu sent terminal input"
+    );
 }
 
 #[test]

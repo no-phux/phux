@@ -11,8 +11,8 @@ use phux_client_core::blocks::{
 };
 use phux_core::block::{
     BlockKey, Caller, CloseTarget, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
-    Given, HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow,
-    apply,
+    Given, HostKey, Model, NewBlock, Notices, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side,
+    StartNow, Why, apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
@@ -30,11 +30,12 @@ use phux_protocol::wire::frame::{
 
 use super::Two;
 
-const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
+pub(crate) const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
 const SHELL: &str = "phux.terminal";
 /// One that this app knows nothing of.
 const BOARD: &str = "acme.board";
 const AGENT: &str = "phux.claude";
+const LOG: &str = wire::agent::CREATOR;
 
 /// The computer, and what is true of it.
 pub(crate) struct Scene {
@@ -123,6 +124,27 @@ impl Scene {
     }
 
     fn open(&mut self, creator: &str, name: &str, at: PlaceAt) -> BlockKey {
+        self.open_bound(creator, name, at, None)
+    }
+
+    /// The agent in a block has a session, whose key this is.
+    pub(crate) fn talks(&mut self, block: BlockKey) -> BlockKey {
+        let at = PlaceAt::Detached {
+            session: self.work,
+            why: Why::NoView,
+        };
+        let session = self.open_bound(LOG, "log", at, Some(block));
+        self.tell();
+        session
+    }
+
+    fn open_bound(
+        &mut self,
+        creator: &str,
+        name: &str,
+        at: PlaceAt,
+        bound_to: Option<BlockKey>,
+    ) -> BlockKey {
         let is_shell = creator == SHELL;
         let block = NewBlock {
             key: None,
@@ -135,7 +157,7 @@ impl Scene {
             name: Some(name.to_owned()),
             options_digest: [7; 32],
             on_end: OnEnd::Remove,
-            bound_to: None,
+            bound_to,
             runs_in: None,
             acts_for: None,
             reach: Reach::Granted,
@@ -174,6 +196,11 @@ impl Scene {
             only_if_empty: false,
             force: true,
         });
+        self.tell();
+    }
+
+    pub(crate) fn notices(&mut self, block: BlockKey, notices: Notices) {
+        self.apply(Op::BlockNotices { block, notices });
         self.tell();
     }
 
@@ -220,13 +247,12 @@ impl Scene {
                 started_by: started_by.clone(),
             })
             .collect();
-        let creators = [SHELL, AGENT, BOARD];
+        let creators = [SHELL, AGENT, BOARD, LOG];
         let creators = creators.map(|name| (name.parse().unwrap(), [generation].into()));
         let given = Given {
             server: InstanceId::from_bytes([1; 16]),
             creators: &creators.into(),
             filled: &filled,
-            line1: false,
             may: &|_, _| true,
         };
         let operation = OperationId::from_bytes(u128::from(self.clock).to_be_bytes());
@@ -243,6 +269,10 @@ impl Scene {
         change(self.live.entry(block).or_default());
         self.clock += 1;
         self.tell();
+    }
+
+    pub(crate) fn hears(&self, event: wire::server::EventSent) {
+        self.stand_in.says(event);
     }
 
     /// The computer answers, with everything it has.
@@ -273,8 +303,8 @@ impl Scene {
                 host: HOST,
                 session: session.clone(),
                 blocks: blocks.len().try_into().unwrap(),
-                needs_you: count(&blocks, |live| !live.asks.is_empty()),
-                unseen: count(&blocks, Live::finished_unseen),
+                needs_you: count(&blocks, |read| !read.live.asks.is_empty()),
+                unseen: count(&blocks, |read| read.live.finished_unseen()),
                 shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
             }
         });
@@ -433,7 +463,7 @@ impl Scene {
         self.answers(request_id, &ApprovalsAnswer { seen, approvals });
     }
 
-    fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
+    pub(crate) fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
         self.stand_in.says(BlockResult {
             request_id,
             operation: None,
@@ -458,6 +488,7 @@ impl Scene {
             server: wire::InstanceId::from_bytes([2; 16]),
             name: "mini".to_owned(),
             intake: same(&self.model.intake()).unwrap(),
+            opens: None,
             live: 1,
             sessions: self.lines().into_iter().map(line).collect(),
             hosts: Vec::new(),
@@ -528,8 +559,10 @@ impl Scene {
     }
 }
 
-fn count(blocks: &[BlockRead], is: impl Fn(&Live) -> bool) -> u32 {
-    let count = blocks.iter().filter(|read| is(&read.live)).count();
+/// As the server does it: one that is muted isn't in them.
+fn count(blocks: &[BlockRead], is: impl Fn(&BlockRead) -> bool) -> u32 {
+    let counted = blocks.iter().filter(|read| read.block.is_counted());
+    let count = counted.filter(|read| is(read)).count();
     count.try_into().unwrap()
 }
 

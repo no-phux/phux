@@ -14,6 +14,7 @@ pub struct App {
     pub shade: Shade = Shade {},
     /// The families for the text in the panes, or none for the system's own.
     pub fonts: Vec<str> = [],
+    pub letters: desk.base.Letters = desk.base.Letters {},
     pub manner: desk.base.Manner = desk.base.Manner {},
     /// When a bell was heard last.
     priv rang_ns: u64 = 0,
@@ -59,11 +60,8 @@ pub struct App {
     pub undo: Vec<Undo> = [],
     /// The lasting names of the panes that were closed. The server still has them for a while.
     priv gone: Vec<str> = [],
-    /// Those of the panes that did not come back, once the person has been told.
+    /// What a person is told once, and was.
     priv told: Vec<str> = [],
-    priv awaited: Vec<Awaited> = [],
-    /// What was said of them.
-    priv missing: Vec<str> = [],
     /// Something was told since the last `settle`, which works out what is drawn of it.
     pub behind: bool = false,
     /// A key went to a program, and nothing else came of it.
@@ -258,8 +256,8 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
                 } else if top != .Some(over.clone()) { a.windows[w].facts.over.push(over) }
             },
             .Close => {
-                let shut: Option<desk.base.Over> = try a.windows[w].facts.over.pop()
-                if shut is .Some(o) { a.windows[w].heard(o.area, .Shut { what: o.what.clone() }, mut out) }
+                let n = a.windows[w].facts.over.len()
+                if n > 0 { a.close_over(w, n - 1, mut out) }
             },
             // What is copied later is what counts.
             .Copy { text } => { a.copy_later = .None; a.effects.push(.Copy { text }) },
@@ -274,16 +272,14 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
+            .WatchThemes { area, what, path } => a.effects.push(.WatchThemes { to: Asker { win, area, what }, path }),
             .WatchConfig { area, what, path } => a.effects.push(.WatchConfig { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
             .Drive { on, input } => if a.line(on.line) is .Some(n) { a.lines[n].core.drive(on.pane, input) },
-            .HandBack { on } => if a.line(on.line) is .Some(n) { a.lines[n].core.hand_back(on.pane) },
             .Checkout { on, of, turn } => a.check_out(w, on, of, turn),
             .Search { text } => a.search(w, text),
-            .StartLost { computer, key } => a.start_lost(w, computer, key),
-            .DismissLost { computer, key } => a.dismiss_lost(computer, key),
             .Connect { computer, starts } => a.connect(computer, starts),
             .Computers => { a.ask_hosts(); a.ask_old() },
             .Restyle { kind, size } => a.restyle(kind, size),

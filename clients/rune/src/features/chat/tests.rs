@@ -12,7 +12,8 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::{BootstrapId, StreamId};
 use rune::{Runtime, TouchPhase};
 
-use super::{Chat, Row, rows};
+use super::Chat;
+use crate::conversation::{Row, rows};
 use crate::desk::Desk;
 use crate::test_support::drive::{press, settle};
 
@@ -145,7 +146,7 @@ fn a_repeated_id_replaces_and_a_replacement_starts_over() {
 fn phone(transcript: bool, asking: bool) -> (Runtime<Desk>, ResourceId) {
     let scene = crate::test_support::scene::Scene::new(str::to_owned, false);
     let terminal = scene.replica.terminal.clone();
-    let mut rt = scene.window(true);
+    let mut rt = scene.window();
     let id = terminal.clone();
     rt.update(move |d, _| {
         if transcript {

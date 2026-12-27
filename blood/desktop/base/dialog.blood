@@ -29,7 +29,7 @@ pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0)
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
         bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
-        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.22 },
+        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.34 },
     }
 }
 
@@ -42,9 +42,9 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
             v.col("keys", ui.Box.fill()) { mut v =>
                 v.col("box", ui.Box { w: .Fill, h: .Fill, gap, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
             }
-            v.describe(0, name)
+            v.describe_label(name)
             keys(mut v)
-            v.on_input { move _e => .Pass }
+            v.on_input { move e => left(f, e) }
         }
         return
     }
@@ -56,10 +56,10 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
             v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
         }
         v.describe_dialog()
-        v.describe(0, name)
+        v.describe_label(name)
         keys(mut v)
         // Of two the first counts, so this is for a dialog that takes none of its own.
-        v.on_input { move _e => .Pass }
+        v.on_input { move e => left(f, e) }
     }
 }
 
@@ -84,11 +84,14 @@ pub fn sign(f: Facts, key: ui.KeyIn) -> str { if key is .Escape { "Esc" } else {
 /// The path to that field in a dialog, for what opens one with it.
 pub const TYPED: str = "place/keys/box/field"
 
+/// What an empty field says can be typed there. The caret stands at its start, and would touch the first letter.
+pub fn hinted(text: str) -> str { " $text" }
+
 /// What is typed to look for something, with a line below it. `empty` says what can be typed, and
 /// `pressed` gets every key before the field does.
 pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pressed: |move ui.InputEvent| -> ui.Reply<Msg>, send: |move str| -> Msg) {
     let ink = if text.is_empty() { f.look.quiet } else { f.look.text }
-    v.field("field", empty, text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(TITLE, ink) }) }, send)
+    v.field("field", hinted(empty), text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(TITLE, ink) }) }, send)
     v.on_input(pressed)
     v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
 }
@@ -105,7 +108,7 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
 
 /// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
 pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
-    v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+    v.row("keys", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
         // The first has no gap before it.
         let left = wide + 12.0 - needs(keys[keys.len - 1])
         for i in 0..keys.len {
@@ -120,7 +123,7 @@ priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f
 /// `key` is empty for what is no key.
 priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
     v.row(does, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) } }
+        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: f.look.finish.icon, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) } }
         v.text("does", does, v.style(words(TINY, f.look.quiet)))
     }
 }

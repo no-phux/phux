@@ -11,7 +11,7 @@ use phux_core::block::Outcome;
 use crate::client::Client;
 use crate::creators::{declaration, named, register};
 use crate::life::session;
-use crate::server::{Server, until};
+use crate::server::{Server, runs, until};
 
 fn phux() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_phux")
@@ -339,10 +339,7 @@ fn what_the_program_started_ends_with_it() {
         run.signal(signal);
         let ended = until("the command ends", || run.child.try_wait().unwrap());
         assert_eq!(ended.code(), Some(128 + signal));
-        let helper = nix::unistd::Pid::from_raw(pid);
-        until("the helper ends", || {
-            nix::sys::signal::kill(helper, None).is_err().then_some(())
-        });
+        until("the helper ends", || (!runs(pid)).then_some(()));
     }
 }
 
@@ -383,7 +380,7 @@ fn creator_run_ends_where_no_server_can_come_back() {
     let mut run = Run::start(&server, Path::new("sh"), &["-c", &script]);
     until("the program started", || started.exists().then_some(()));
     server.end();
-    std::fs::remove_dir_all(server.dir()).unwrap();
+    std::fs::remove_dir_all(server.socket().parent().unwrap()).unwrap();
     let status = until("the command ends", || run.child.try_wait().unwrap());
     assert_eq!(status.code(), Some(1));
 }

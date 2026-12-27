@@ -11,7 +11,7 @@ use proptest::test_runner::TestCaseError;
 use super::*;
 use crate::legacy1::{block_key, tab_key};
 use crate::org_store::v2::Store;
-use crate::org_store::{OrgStore as _, SqliteOrgStore};
+use crate::org_store::written::OneStore;
 
 mod arriving;
 mod each;
@@ -44,9 +44,8 @@ fn of(org: &Org) -> Old {
 /// Write `org` as a 1.x server does, and take a copy as an upgrade does.
 fn stored(org: &Org, dir: &Path) -> Checked<PathBuf> {
     let path = dir.join("v1.sqlite3");
-    let mut store = SqliteOrgStore::open(&path)?;
-    store.import(org)?;
-    store.commit(&phux_core::Transition::default(), 40, Stamp(1))?;
+    let mut store = OneStore::open(&path)?;
+    store.import(org, 40)?;
     Ok(phux_work::snapshot::snapshot(
         &path,
         &dir.join("copies"),

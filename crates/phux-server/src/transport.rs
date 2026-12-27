@@ -7,7 +7,7 @@
 //! frame per binary message (a size mismatch is malformed, not a batch),
 //! ignores text/ping/pong, and treats Close as EOF.
 
-pub mod inner_tls;
+pub(crate) mod inner_tls;
 pub mod iroh;
 pub mod quic;
 pub mod tls;
@@ -114,61 +114,21 @@ pub(crate) trait FrameReader {
     /// `max_len` (clamped at `MAX_FRAME_LEN`).
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>>;
 
-    /// Let a transport buffer pipelined bytes while a request runs. Dispatch
-    /// stays ordered: only the outer frame loop may admit the next request.
-    async fn during_dispatch<T>(&mut self, request: impl Future<Output = T>) -> T {
-        request.await
-    }
-
-    /// Logical stream that supplied the most recently returned frame.
-    fn frame_origin(&self) -> FrameOrigin {
-        FrameOrigin::Control
-    }
-
     /// Take nothing more that is not here yet: from now on the client fails to
     /// send it, and knows. What is here is still read. A network can't say so:
     /// there everything is read until the client goes.
-    #[cfg(feature = "line2")]
     fn close(&self) {}
 
     /// Throw away what comes, until the other side hangs up. A reader that can
     /// puts no frame together for it.
-    #[cfg(feature = "line2")]
     async fn drain(&mut self) {
         let most = phux_protocol::wire::frame::MAX_FRAME_LEN;
         while let Ok(Some(_)) = self.read_frame_capped(most).await {}
     }
-
-    /// Whether another whole frame is already waiting behind the one just
-    /// returned. While it is, the connection corks its writer so the replies
-    /// to a pipelined burst leave together, not one packet each.
-    fn frame_waiting(&self) -> bool {
-        false
-    }
-
-    /// Take the Terminal-stream event receiver and start the stream mux,
-    /// once, after HELLO negotiates `QUIC_STREAMS`. `None` for transports
-    /// without streams and on a second call.
-    fn take_stream_events(&mut self) -> Option<tokio::sync::mpsc::Receiver<quic::QuicStreamEvent>> {
-        None
-    }
-}
-
-/// Logical stream that supplied a transport frame. Single-stream transports
-/// are control-only; the QUIC mux distinguishes Terminal data after upgrade.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum FrameOrigin {
-    Control,
-    Terminal,
 }
 
 /// Write side: writes one complete pre-encoded frame.
 pub(crate) trait FrameWriter {
-    /// Optional bounded telemetry for this transport stream.
-    fn stream_tracker(&self) -> Option<crate::stream_diagnostics::StreamTracker> {
-        None
-    }
-
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()>;
 
     /// Write back-to-back encoded frames; `ends` holds each frame's exclusive
@@ -214,19 +174,6 @@ pub(crate) trait Incoming {
     /// connector's lost relay leg), not a transient per-connection failure.
     fn accept_errors_are_fatal(&self) -> bool {
         false
-    }
-
-    /// Whether each consumer owns its connection and gets the per-Terminal
-    /// stream mux (a relay connector shares one tunnel, so it does not).
-    fn supports_quic_streams(&self) -> bool {
-        false
-    }
-
-    /// Most connections this listener serves at once. Only a listener that
-    /// admits whoever connects (loopback, no credential) is bounded, at
-    /// [`ANONYMOUS_MAX_CONNECTIONS`]; `None` is unbounded.
-    fn max_connections(&self) -> Option<usize> {
-        None
     }
 
     /// The transport stamped into `PeerIdentity` and consulted for

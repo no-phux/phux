@@ -111,7 +111,7 @@ impl Field {
             Self::Rename => &d.connection.tabs.rename_field,
             Self::Inbox => &d.inbox.reply,
             Self::Machine => &d.machines.field,
-            Self::PhoneSessions => &d.phone.as_ref()?.query,
+            Self::PhoneSessions => &d.phone.query,
             Self::Composer(owner) => &d.composer_draft(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field(owner, field)?,
             Self::Feature(field) => field.edit(d)?,
@@ -126,8 +126,8 @@ impl Field {
             Self::Rename => &mut d.connection.tabs.rename_field,
             Self::Inbox => &mut d.inbox.reply,
             Self::Machine => &mut d.machines.field,
-            Self::PhoneSessions => &mut d.phone.as_mut()?.query,
-            Self::Composer(owner) => &mut d.phone.as_mut()?.composer.draft_mut(owner)?.edit,
+            Self::PhoneSessions => &mut d.phone.query,
+            Self::Composer(owner) => &mut d.phone.composer.draft_mut(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field_mut(owner, field)?,
             Self::Feature(field) => field.edit_mut(d)?,
         })
@@ -302,8 +302,7 @@ fn keeps_terminal(d: &Desk, element: &rune::ElementInfo) -> bool {
         return false;
     };
     let id = &shown.resource;
-    d.phone.is_some()
-        && d.modal().is_none()
+    d.modal().is_none()
         && (key == format!("{}{id}", crate::ui::questions::PANE_HOST)
             || key.starts_with(&format!("chip-{id}-")))
 }

@@ -3,7 +3,7 @@ focus
 size 1100 700
 wait $
 run find
-wait Split Right
+wait Search panes
 key escape
 type echo after-find-$((1+1))
 key enter

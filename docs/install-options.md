@@ -160,7 +160,7 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The [desktop app](../clients/rune/README.md) needs macOS 14 on Apple
+The desktop app needs macOS 14 on Apple
 silicon, or Linux with glibc 2.39, Vulkan, and `libxkbcommon-x11`. It
 updates itself.
 
@@ -215,9 +215,9 @@ and the server advertises the features it supports.
 | What you use | What to check | How it updates |
 | --- | --- | --- |
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
-| Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
+| Desktop | **Settings → About & Updates** | App updates are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
-| Android | Play Store | Play Store. The mobile FFI zip on GitHub is a developer library. |
+| Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
 
 [Agent integrations](./agents.md) also have their own versions. A change on
@@ -248,7 +248,9 @@ phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-On **Blood**, `phux` and `phux attach` draw with a terminal UI written in
+**Blood** is phux 2.0. What runs in your 1.x server goes on in it, and
+[your sessions come along](./recovery.md#coming-from-phux-1x).
+On this channel, `phux` and `phux attach` draw with a terminal UI written in
 Blood. A phux built from source has no terminal UI unless it is built with one:
 `just blood-tui attach`. On a Mac this channel needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop
@@ -266,9 +268,9 @@ An older phux refuses a newer store with `org store schema version N is newer th
 
 1. `phux archive export -o sessions.json`
 2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
+3. Back up `work/` in the [state directory](./reference/files.md#state) and `phux.two/` beside it.
 
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+Never move `phux.two/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
 
 ## Version errors
 
@@ -311,12 +313,14 @@ Install the [platform packages](./development.md#platform-packages), then:
 git clone https://github.com/no-phux/phux && cd phux
 export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
 bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
+export PHUX_WEB_PAGE="$PWD/target/blood/web"
+bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
 cargo install --locked --path crates/phux
 ```
 
 The terminal UI is a program that `phux` carries. Without
 `PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
-`phux attach` can't, and says so.
+`phux attach` can't, and says so. `PHUX_WEB_PAGE` is the same for the page of `phux web`.
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
 Debug builds and binaries under `target/` default to `dev`. Check the

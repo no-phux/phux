@@ -24,10 +24,6 @@ mod registry;
 use self::add_key::{AddKey, IssuedTo, add_key};
 use self::registry::{authority, change_scope, list, repair_paired, revoke, rotate, sync_managed};
 
-pub(crate) use self::add_key::{
-    IssuedTo as ShareIssuedTo, check_cert_out, read_material, write_issued,
-};
-
 /// Who an enrolled credential is for: `--principal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Principal {
@@ -314,11 +310,9 @@ pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
             "pass --scope VERBS@SELECTOR, for example --scope observe,input@host"
         }
         WorkloadError::InvalidShareGrant => {
-            "a share grant is read@share:NAME or rw@share:NAME/prefix; mint it with `phux share grant`"
+            "a share grant is read@share:NAME or rw@share:NAME/prefix"
         }
-        WorkloadError::InvalidShareExpiry => {
-            "a share grant expires within 12 hours; `phux share grant` takes --ttl, and --no-expiry is refused"
-        }
+        WorkloadError::InvalidShareExpiry => "a share grant expires within 12 hours",
         WorkloadError::UnstableSelector { .. } => {
             "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); a session or pane number is not a lasting name"
         }

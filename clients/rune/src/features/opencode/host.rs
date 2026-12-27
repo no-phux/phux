@@ -67,11 +67,9 @@ impl TimelineHost for Desk {
         !self.settings_open
             && !self.inbox.open
             && !self.galaxy.open
-            && !self.onboarding.open
-            && !self
-                .phone
-                .as_ref()
-                .is_some_and(|p| p.page.is_some() || p.switcher.is_some() || p.picker)
+            && self.phone.page.is_none()
+            && self.phone.switcher.is_none()
+            && !self.phone.picker
     }
 
     fn transcript(&self, session: &str) -> Option<&Transcript> {
@@ -118,11 +116,11 @@ impl TimelineHost for Desk {
     }
 
     fn composer_rim_card(&self) -> bool {
-        self.phone.is_none() && super::compose::writable_front(self).is_some()
+        false
     }
 
     fn wrap_code_blocks(&self) -> bool {
-        self.phone.is_some()
+        true
     }
 
     fn code_wrap_overrides(&self) -> Option<&HashMap<String, bool>> {

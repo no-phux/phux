@@ -128,7 +128,18 @@ impl Places {
 /// The sessions phux keeps running for these entries of the config.
 #[must_use]
 pub fn standing(mirrors: &[MirrorConfigEntry], producers: &[ProducerConfigEntry]) -> Standing {
-    crate::runtime::apps::terminal::standing::units(mirrors, producers).0
+    let mirrors = mirrors.iter().map(|entry| {
+        let mut argv = vec!["phux".to_owned()];
+        argv.extend(entry.args());
+        (entry.session_name(), argv)
+    });
+    let producers = producers
+        .iter()
+        .map(|entry| (entry.session_name(), entry.command.clone()));
+    mirrors
+        .chain(producers)
+        .filter(|(_, argv)| argv.first().is_some_and(|program| !program.is_empty()))
+        .collect()
 }
 
 /// Whose records were looked at.

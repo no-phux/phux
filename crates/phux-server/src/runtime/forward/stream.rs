@@ -59,16 +59,6 @@ pub(crate) enum ReadHalf {
     Unix(unix::OwnedReadHalf),
 }
 
-impl ReadHalf {
-    /// Read what has already arrived without waiting.
-    pub(crate) fn try_read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(half) => half.try_read(buf),
-            Self::Unix(half) => half.try_read(buf),
-        }
-    }
-}
-
 impl AsyncRead for ReadHalf {
     fn poll_read(
         self: Pin<&mut Self>,

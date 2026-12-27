@@ -22,13 +22,10 @@ pub(super) fn whole(rt: &Runtime<Desk>, key: &str) {
 
 #[test]
 fn phone_find_keeps_query_and_complete_controls_above_the_keyboard() {
-    for (size, phone, native) in SIZES {
-        if !phone {
-            continue;
-        }
+    for (size, native) in SIZES {
         for large in [false, true] {
             for light in [false, true] {
-                let (_, mut rt) = scene(size, phone, native, large, light);
+                let (_, mut rt) = scene(size, native, large, light);
                 let pane = element(&rt, "phone-spatial-stage").rect;
                 for value in ["", "permission denied", "permission denied on staging"] {
                     query(&mut rt, value);
@@ -56,11 +53,11 @@ fn phone_find_keeps_query_and_complete_controls_above_the_keyboard() {
 
 #[test]
 fn phone_find_steps_preserve_editing_and_cancelled_done_preserves_the_search() {
-    let (client, mut rt) = scene((320, 340), true, true, true, false);
+    let (client, mut rt) = scene((320, 340), true, true, false);
     query(&mut rt, "permission denied");
     let layout = format!("{:?}", rt.state.connection.layout);
     let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
-    let keyboard = rt.state.phone.as_ref().unwrap().keyboard;
+    let keyboard = rt.state.phone.keyboard;
     assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(1));
     tap(&mut rt, "phone-find-older", 0.1);
     assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(0));
@@ -79,7 +76,7 @@ fn phone_find_steps_preserve_editing_and_cancelled_done_preserves_the_search() {
     rt.key(crate::keys::plain(Key::Text("x".into())));
     settle_ticks(&mut rt);
     assert_eq!(rt.state.connection.find_query.text, "permission deniedx");
-    assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+    assert_eq!(rt.state.phone.keyboard, keyboard);
     assert_eq!(format!("{:?}", rt.state.connection.layout), layout);
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
     no_terminal_input(&client);
@@ -88,7 +85,7 @@ fn phone_find_steps_preserve_editing_and_cancelled_done_preserves_the_search() {
 #[test]
 fn phone_find_keyboard_reaches_each_control_and_done_or_escape_closes_it() {
     for key in [Key::Text(" ".into()), Key::Escape] {
-        let (client, mut rt) = scene((320, 340), true, true, true, false);
+        let (client, mut rt) = scene((320, 340), true, true, false);
         query(&mut rt, "permission denied");
         for target in ["phone-find-older", "phone-find-newer", "phone-find-done"] {
             rt.key(crate::keys::plain(Key::Tab));
@@ -114,7 +111,7 @@ fn phone_find_keyboard_reaches_each_control_and_done_or_escape_closes_it() {
 #[test]
 fn phone_find_touch_and_accessibility_done_close_without_typing() {
     for native in [false, true] {
-        let (client, mut rt) = scene((393, 852), true, native, false, false);
+        let (client, mut rt) = scene((393, 852), native, false, false);
         query(&mut rt, "permission denied");
         tap(&mut rt, "phone-find-done", 0.1);
         assert!(rt.state.connection.find.is_none());
@@ -132,7 +129,7 @@ fn phone_find_focused_controls_keep_soft_keys_and_native_text_out_of_the_termina
     use crate::desk::native_input::{Action, Bridge, Operation};
 
     for native in [false, true] {
-        let (client, mut rt) = scene((320, 340), true, native, true, false);
+        let (client, mut rt) = scene((320, 340), native, true, false);
         query(&mut rt, "permission denied");
         let mut bridge = Bridge::default();
         let field = bridge.snapshot(&rt);
@@ -144,7 +141,7 @@ fn phone_find_focused_controls_keep_soft_keys_and_native_text_out_of_the_termina
             rt.key(crate::keys::plain(Key::Text("must not type".into())));
             rt.paste("must not paste");
             rt.update(|d, tx| {
-                let phone = d.phone.as_mut().unwrap();
+                let phone = &mut d.phone;
                 phone.ctrl = true;
                 phone.alt = true;
                 phone.shift = true;
@@ -152,7 +149,7 @@ fn phone_find_focused_controls_keep_soft_keys_and_native_text_out_of_the_termina
                 d.soft(&Soft::Char('x'), tx);
             });
             settle_for_snapshot(&mut rt);
-            let phone = rt.state.phone.as_ref().unwrap();
+            let phone = &rt.state.phone;
             assert!(!phone.ctrl && !phone.alt && !phone.shift && !phone.capital);
             let snapshot = bridge.snapshot(&rt);
             assert_eq!(snapshot.kind, "none", "a toolbar button is not an editor");

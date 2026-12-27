@@ -3,8 +3,8 @@ use rune::a11y::{Action, ActionData};
 use rune::prefs::Prefs;
 use rune::rune_json::{Value, json};
 
+use crate::desk::Desk;
 use crate::desk::SettingsCategory as Category;
-use crate::desk::{Desk, NoticeKind};
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
 
 /// The first node at or under `node` with `field` equal to `want`.
@@ -37,7 +37,6 @@ fn checked(on: bool) -> &'static str {
 }
 
 mod navigation;
-mod pairing;
 
 #[test]
 fn settings_read_and_change_through_a_screen_reader() {
@@ -46,13 +45,12 @@ fn settings_read_and_change_through_a_screen_reader() {
     desk.settings_category(Category::Terminal);
     let mut runtime = runtime(desk);
     let tree = runtime.accessibility_json();
-    assert_eq!(find(&tree, "settings-scrim")["name"], "Settings");
     assert_eq!(find(&tree, "settings-close")["name"], "Close");
 
-    let on = runtime.state.settings.copy_on_select;
-    let switch = find(&tree, "set-copy-select");
+    let on = runtime.state.settings.smooth_scroll;
+    let switch = find(&tree, "set-smooth-scroll");
     assert_eq!(switch["role"], "switch");
-    assert_eq!(switch["name"], "Copy on select");
+    assert_eq!(switch["name"], "Smooth scrolling");
     assert!(
         switch["states"]
             .as_array()
@@ -61,10 +59,10 @@ fn settings_read_and_change_through_a_screen_reader() {
     );
     // Its words and drawing are what the name and state already say.
     assert!(switch.get("children").is_none(), "{switch}");
-    assert!(runtime.accessibility_action("set-copy-select", Action::Click, None));
+    assert!(runtime.accessibility_action("set-smooth-scroll", Action::Click, None));
     runtime.frame(1.0 / 60.0);
-    assert_eq!(runtime.state.settings.copy_on_select, !on);
-    let switch = find(&runtime.accessibility_json(), "set-copy-select").clone();
+    assert_eq!(runtime.state.settings.smooth_scroll, !on);
+    let switch = find(&runtime.accessibility_json(), "set-smooth-scroll").clone();
     assert!(
         switch["states"]
             .as_array()
@@ -97,56 +95,15 @@ fn settings_read_and_change_through_a_screen_reader() {
 #[test]
 fn an_offer_is_a_button_that_runs_its_action() {
     let mut desk = crate::test_support::window();
-    desk.offer("New here?", "Show me", Desk::show_essentials);
+    desk.offer("New here?", "Show me", Desk::toggle_palette);
     let mut runtime = runtime(desk);
     let tree = runtime.accessibility_json();
     assert_eq!(find_by(&tree, "role", "status")["name"], "New here?");
-    assert!(runtime.find("toast-offer").is_none(), "click for actions");
-    assert!(runtime.accessibility_action("toast", Action::Click, None));
-    runtime.frame(1.0 / 60.0);
-    let tree = runtime.accessibility_json();
     assert_eq!(find(&tree, "toast-offer")["name"], "Show me");
     assert!(runtime.accessibility_action("toast-offer", Action::Click, None));
     runtime.frame(1.0 / 60.0);
     assert!(runtime.state.palette_open);
-    assert_eq!(runtime.state.palette_mode, crate::palette::Mode::Essentials);
     assert!(runtime.state.notice.is_none(), "the offer goes once taken");
-}
-
-/// The tour is offered once per install, not once per window or connection.
-#[test]
-fn the_tour_is_offered_once() {
-    let mut desk = crate::test_support::window();
-    desk.offer_tour();
-    let first = desk
-        .notice
-        .clone()
-        .expect("a first connection offers the tour");
-    assert_eq!(first.kind, NoticeKind::Tip);
-    assert!(first.action.is_some());
-    desk.clear_notices();
-    desk.offer_tour();
-    assert!(
-        desk.notice.is_none(),
-        "an offer already made is not repeated"
-    );
-}
-
-/// The copied table leaves `system-accent` out at its default, so an older
-/// phux, whose `[rune]` refuses keys it doesn't know, still loads it.
-#[test]
-fn copied_settings_name_the_system_accent_only_when_on() {
-    let mut desk = crate::test_support::settings_window();
-    desk.settings.system_accent = false;
-    let off = desk.config_table().to_toml();
-    assert!(!off.contains("system-accent"), "{off}");
-    let older = off.replace("[rune]\n", "");
-    let older: toml::Value = toml::from_str(&older).unwrap();
-    assert!(older.get("theme").is_some(), "the rest is still copied");
-
-    desk.settings.system_accent = true;
-    let on = desk.config_table().to_toml();
-    assert!(on.contains("system-accent = true"), "{on}");
 }
 
 /// The Animation row steps Natural, Snappy, Off and back, each saved; the
@@ -185,22 +142,12 @@ fn the_animation_style_is_saved_copied_and_the_file_wins() {
     assert_eq!(desk.settings.motion, MotionStyle::Off, "the file holds it");
 }
 
-#[test]
-fn glass_is_saved_like_the_theme() {
-    let mut desk = crate::test_support::settings_window();
-    desk.set_glass(40);
-    assert_eq!(super::Settings::load(&desk.prefs).glass, 40);
-    desk.set_glass(250);
-    assert_eq!(super::Settings::load(&desk.prefs).glass, 100, "clamped");
-}
-
 /// Labs is listed for everyone, and its switches set the flags every part
 /// of phux reads; developer mode is a separate switch that leaves Labs be.
 #[test]
 fn labs_are_listed_without_developer_mode_and_a_lab_switch_takes_effect() {
     let mut desk = crate::test_support::window();
     desk.settings_open = true;
-    desk.settings_category(Category::Developer);
     let mut runtime = runtime(desk);
     assert!(!runtime.state.developer_mode);
     assert!(
@@ -229,7 +176,6 @@ fn labs_are_listed_without_developer_mode_and_a_lab_switch_takes_effect() {
     runtime.frame(3.0 / 60.0);
     assert!(runtime.state.developer_mode);
     assert_eq!(runtime.state.settings_ui.category, Some(Category::Labs));
-    assert!(runtime.find("settings-labs").is_some());
 }
 
 #[test]

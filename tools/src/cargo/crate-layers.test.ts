@@ -9,7 +9,7 @@ test("downward dependencies and test harnesses preserve crate layering", () => {
       { name: "phux-core", dependencies: [{ name: "phux-frozen", kind: "dev", target: null }] },
       {
         name: "phux-client-core",
-        dependencies: [{ name: "phux-server-testkit", kind: "dev", target: null }],
+        dependencies: [{ name: "phux-old-server", kind: "dev", target: null }],
       },
     ]),
   ).toEqual([]);

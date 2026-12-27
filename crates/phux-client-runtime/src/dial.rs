@@ -50,7 +50,7 @@ pub enum Dial {
     },
     /// A computer that a 2.0 server has linked. The server passes the
     /// connection on to it.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     Linked {
         /// The way to that server.
         through: Box<Self>,
@@ -100,7 +100,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { socket, .. } => socket.display().to_string(),
             Self::Ssh { destination, .. } => destination.clone(),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { computer, .. } => computer.clone(),
             Self::Quic(quic) => quic.addr.to_string(),
             Self::Ws(ws) => ws.url.clone(),
@@ -118,7 +118,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Ws(_) => "websocket",
@@ -222,66 +222,9 @@ pub(crate) fn plan_iroh_with_token(
     }
 }
 
-/// The certificate authority the phux server at `authority` (`HOST:PORT`)
-/// presents, to pin before dialing a machine on your tailnet that was never
-/// paired (`docs/config.md#tailnet-owner-devices`).
-///
-/// Only a name that resolves to a tailnet address is probed: the tailnet
-/// already vouches for the address, as `phux host add
-/// --accept-new-host-key` relies on, and the pin then guards every later
-/// dial. Nothing is sent: the handshake is refused on a pin no authority
-/// matches, and the refusal names the presented one.
-///
-/// # Errors
-///
-/// A name off the tailnet, an unreachable server, or one presenting no
-/// authority.
-pub async fn tailnet_authority(authority: &str) -> Result<String, String> {
-    let (bare, resolved) = resolve_quic_addr(authority, authority).await?;
-    let addr = resolved.addr;
-    if !phux_config_core::remote::is_tailnet(addr.ip()) {
-        return Err(format!(
-            "{bare} is not on your tailnet; pair it with phux pair instead"
-        ));
-    }
-    let dial = QuicDial {
-        addr,
-        alternates: Vec::new(),
-        server_name: quic_server_name(bare),
-        token: None,
-        trust: CertTrust::Authority {
-            ca: format!("sha256:{}", "0".repeat(64)),
-        },
-        inner: None,
-        identity: Some(phux_dial::TlsClientIdentity::None),
-    };
-    let probe = phux_dial::quic::connect_with_alpn(&dial, phux_protocol::policy::QUIC_ALPN);
-    match tokio::time::timeout(DIAL_TIMEOUT, probe).await {
-        Ok(Err(DialError::AuthorityChanged(change))) => change.presented.ok_or_else(|| {
-            format!("{bare} presents no certificate authority; pair it with phux pair instead")
-        }),
-        Ok(Err(err)) => Err(format!("{bare}: {err}")),
-        Ok(Ok(_)) => Err(format!("{bare}: the probe was not refused")),
-        Err(_) => Err(format!("{bare} did not answer; is phux running there?")),
-    }
-}
-
-/// [`tailnet_authority`] on a runtime of its own, for an embedder's thread.
-///
-/// # Errors
-///
-/// As [`tailnet_authority`], or no runtime.
-pub fn tailnet_authority_blocking(authority: &str) -> Result<String, String> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("probe runtime: {err}"))?
-        .block_on(tailnet_authority(authority))
-}
-
 /// Why a relay route without the server's CA is not dialed, and the fix.
 ///
-/// Transport-neutral: native embedders (phux-mobile through the FFI) get
+/// Transport-neutral: native embedders get
 /// this text too, so it names no CLI command; the CLI appends its own.
 #[must_use]
 pub fn unpinned_relay_route(name: &str, route: &str) -> String {

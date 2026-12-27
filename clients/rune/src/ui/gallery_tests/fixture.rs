@@ -5,9 +5,6 @@ use std::sync::OnceLock;
 
 use crate::theme::Theme;
 
-/// The largest chrome text scale the gallery checks (Rune `TextSize` max).
-pub(super) const LARGEST_TEXT: f32 = 1.4;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Look {
     HouseDark,
@@ -77,9 +74,6 @@ fn catalog_theme(id: &str) -> &'static Theme {
             cursor: hex(t.cursor),
             accent: hex(t.accent.unwrap_or(t.ansi[6])),
             selection: t.selection_bg.map(hex),
-            bold: None,
-            selection_fg: None,
-            cursor_text: None,
         }
     })
 }
@@ -117,9 +111,6 @@ fn edge(id: &'static str) -> &'static Theme {
             selection: input["selection_bg"]
                 .as_str()
                 .map(|_| c(&input["selection_bg"])),
-            bold: None,
-            selection_fg: None,
-            cursor_text: None,
         }
     })
 }

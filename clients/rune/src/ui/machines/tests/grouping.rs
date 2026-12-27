@@ -3,8 +3,7 @@ use super::*;
 use crate::test_support::drive::inside;
 
 const REMOTE: &str = "studio — builds and reviews";
-const FORMS: [(&str, (u32, u32), u32); 6] = [
-    ("desktop", (1100, 720), 1),
+const FORMS: [(&str, (u32, u32), u32); 5] = [
     ("phone", (393, 852), 1),
     ("small", (320, 568), 1),
     ("phone", (393, 852), 2),
@@ -13,8 +12,7 @@ const FORMS: [(&str, (u32, u32), u32); 6] = [
 ];
 
 fn remote(form: &str, size: (u32, u32), dark: bool, scale: u32) -> Runtime<Desk> {
-    let phone = form != "desktop";
-    let mut rt = fixture(size, phone, dark, scale as f32);
+    let mut rt = fixture(size, dark, scale as f32);
     rt.update(|d, _| {
         d.machines.hosts.push(crate::machines::Host {
             name: REMOTE.into(),
@@ -26,7 +24,7 @@ fn remote(form: &str, size: (u32, u32), dark: bool, scale: u32) -> Runtime<Desk>
         d.machines.field.replace_text("draft@computer");
         if form.starts_with("native") {
             d.native = Some(crate::mobile::Platform::test());
-            d.phone.as_mut().unwrap().keyboard = true;
+            d.phone.keyboard = true;
         }
     });
     settle_animations(&mut rt);
@@ -74,7 +72,7 @@ fn machine_picker_host_visual_review_frames() {
 
 #[test]
 fn phone_palette_targets_align_with_and_belong_to_their_host() {
-    for (form, size, scale) in FORMS.into_iter().filter(|(form, _, _)| *form != "desktop") {
+    for (form, size, scale) in FORMS {
         for large in [false, true] {
             let mut rt = remote(form, size, true, scale);
             rt.update(|d, _| {

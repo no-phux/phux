@@ -1,5 +1,5 @@
-//! A held answer's line, in the card it was given from: what it sends, the
-//! time left before it does, and Undo (Esc on a desktop) to take it back.
+//! A held answer's line, in the card it was given from: what it sends, the time
+//! left before it does, and Undo to take it back.
 
 use phux_client_runtime::approvals::Decision;
 use phux_protocol::text::quoted;
@@ -29,15 +29,13 @@ fn sending(send: &Send) -> String {
 /// The held answer `which` picks, if one waits: keyed `answer-held`.
 pub(crate) fn line(desk: &Desk, which: impl Fn(&Send) -> bool, t: &Tokens) -> Option<El> {
     let (send, left) = desk.held_answer(which)?;
-    let phone = desk.phone.is_some();
     let words = format!("{} in {left:.1} s", sending(send));
     let undo = Button::new(
         "answer-undo",
         "Undo",
         ButtonVariant::Outline,
-        Size::SMALL.touch(phone),
+        Size::SMALL.touch(true),
     );
-    let undo = if phone { undo } else { undo.shortcut("esc") };
     Some(
         row()
             .key("answer-held")

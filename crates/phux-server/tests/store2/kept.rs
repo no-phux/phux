@@ -14,7 +14,7 @@ use crate::host::{Host, OUTSIDE, beside, close, detached, new_tab, open, owner};
 use crate::server::{
     EVERY_WRITE, NEWER, OPTIONS, SAVED, Server, busy, digest, forget_one, opaque, outside, plain,
 };
-use crate::support::raw;
+use crate::support::{raw, reseal};
 
 #[test]
 fn every_kind_of_write_comes_back_after_a_crash_and_after_a_stop() {
@@ -222,6 +222,32 @@ fn a_receipt_nobody_can_read_still_uses_its_id() {
     assert!(!again.mended);
     assert_eq!(again.claimed.len(), 1);
     assert_eq!(again.claimed[0].operation, applied.operation);
+}
+
+/// As a 2.0 server left it that a 1.x client used: no build has these
+/// requests any more.
+#[test]
+fn a_receipt_of_a_request_that_is_gone_still_uses_its_id() {
+    for gone in ["session_await", "session_arrange"] {
+        let mut server = Server::new();
+        let work = server.session("work", SessionLifetime::Persistent);
+        let applied = server.ok(open(plain(), new_tab(work)));
+        let path = server.path();
+        let (_dir, _, now) = server.stop();
+        let db = raw(&path);
+        let renamed = "UPDATE receipts SET receipt = replace(receipt, '{\"open\":', ?1)";
+        db.execute(renamed, [format!("{{\"{gone}\":")]).unwrap();
+        reseal(&db, "receipts");
+        drop(db);
+        // Nothing is wrong with the row, so it is left as it is, each time.
+        for _ in 0..2 {
+            let opened = Store::open(&path, now).unwrap();
+            assert!(!opened.mended && opened.unseen.is_empty());
+            let ids = opened.claimed.iter().map(|claimed| claimed.operation);
+            assert_eq!(ids.collect::<Vec<_>>(), [applied.operation]);
+            assert!(opened.model.receipt(applied.operation).is_none());
+        }
+    }
 }
 
 #[test]

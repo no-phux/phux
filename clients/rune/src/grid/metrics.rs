@@ -80,7 +80,8 @@ pub struct Metrics {
 
 impl Metrics {
     /// The default typography's cells at `font_size` and `scale`.
-    pub fn new(font_size: f32, scale: f32) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(font_size: f32, scale: f32) -> Self {
         Self::set(font_size, scale, Typography::default())
     }
 

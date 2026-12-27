@@ -110,7 +110,8 @@ impl Dismiss {
     }
 
     /// Whether a finger is swiping the page away now.
-    pub fn swiping(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn swiping(&self) -> bool {
         self.finger
             .as_ref()
             .is_some_and(|f| f.claim == Claim::Swiping)
@@ -172,15 +173,14 @@ impl Desk {
     /// A modal visit ended or changed levels. Its old layer keeps its live
     /// values for the exit; a reopened visit gets fresh, neutral values.
     pub(in crate::desk) fn retire_phone_dismissal(&mut self) {
-        if let Some(phone) = &mut self.phone {
-            phone.dismiss.retire();
-            phone.dismiss.renew();
-        }
+        let phone = &mut self.phone;
+        phone.dismiss.retire();
+        phone.dismiss.renew();
     }
 
     /// The page on top a swipe can take away, if any.
     pub fn swipe_away(&self) -> Option<Away> {
-        let phone = self.phone.as_ref()?;
+        let phone = &self.phone;
         Some(match self.modal()? {
             Modal::PhoneNavigation => match phone.page? {
                 Page::Sessions if phone.menu.is_none() => Away::Sessions,
@@ -193,7 +193,6 @@ impl Desk {
             Modal::Palette => Away::Palette,
             Modal::Settings => Away::Settings,
             Modal::Machines => Away::Bottom(Bottom::Machines),
-            Modal::News => Away::Bottom(Bottom::News),
             // An edited name, like a typed reply, takes Cancel to discard.
             Modal::Rename if !self.rename_edited() => Away::Bottom(Bottom::Rename),
             _ => return None,
@@ -229,7 +228,6 @@ impl Desk {
                 // As its close does: a field it held lets the keyboard go.
                 match sheet {
                     Bottom::Machines => self.close_machines(),
-                    Bottom::News => self.close_news(),
                     Bottom::Rename => self.cancel_rename(),
                 }
                 tx.blur();
@@ -265,13 +263,11 @@ pub(crate) fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, 
 }
 
 fn finger(rt: &Runtime<Desk>) -> Option<Finger> {
-    rt.state.phone.as_ref()?.dismiss.finger.clone()
+    rt.state.phone.dismiss.finger.clone()
 }
 
 const fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
-    if let Some(phone) = rt.state.phone.as_mut() {
-        phone.dismiss.finger = finger;
-    }
+    rt.state.phone.dismiss.finger = finger;
 }
 
 /// A replaced surface, or a newly edited draft, cannot inherit a gesture.
@@ -280,9 +276,7 @@ fn current_finger(rt: &mut Runtime<Desk>, id: u64, time: f64) -> Option<Finger> 
     if rt.state.swipes(f.away) {
         return Some(f);
     }
-    if let Some(phone) = rt.state.phone.as_mut() {
-        phone.dismiss.interrupt();
-    }
+    rt.state.phone.dismiss.interrupt();
     flush_cancelled(rt, time);
     None
 }
@@ -311,11 +305,7 @@ fn land(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) {
         _ if away.way() == Way::Down => h,
         _ => w,
     };
-    let list_top = rt
-        .state
-        .phone
-        .as_ref()
-        .map_or(0.0, |p| p.dismiss.list_offset(away));
+    let list_top = rt.state.phone.dismiss.list_offset(away);
     let scrolled = away
         .list()
         .is_some_and(|key| rt.contains(key, x, y) && list_top > AT_TOP);
@@ -368,7 +358,7 @@ fn moved(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) -> bool {
 fn claims(rt: &Runtime<Desk>, f: &Finger, travel: [f32; 2], time: f64) -> bool {
     let way = f.away.way();
     let along = way.along(travel);
-    let menu = rt.state.phone.as_ref().is_some_and(|p| p.menu.is_some());
+    let menu = rt.state.phone.menu.is_some();
     let held = time - f.since >= HOLD || menu;
     along > 0.0 && along > way.across(travel).abs() && !held && !f.scrolled
 }
@@ -383,9 +373,7 @@ fn follow(rt: &mut Runtime<Desk>, mut f: Finger, along: f32, time: f64) {
         rubber(along, f.extent)
     };
     let crossed = tick(&mut f.past, along >= f.extent * COMMIT);
-    let Some(phone) = rt.state.phone.as_mut() else {
-        return;
-    };
+    let phone = &mut rt.state.phone;
     phone.dismiss.shift.snap(f.away.way().shift(travel));
     phone
         .dismiss
@@ -438,9 +426,7 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
 /// once under Reduce Motion or Animation Off.
 fn spring_home(rt: &Runtime<Desk>, way: Way, speed: f32, extent: f32) {
     let still = rt.state.lands_still(rt.system_reduced_motion());
-    let Some(phone) = rt.state.phone.as_ref() else {
-        return;
-    };
+    let phone = &rt.state.phone;
     let (shift, shown) = (&phone.dismiss.shift, &phone.dismiss.shown);
     if still {
         shift.snap([0.0; 2]);

@@ -13,7 +13,7 @@ fn revoke_marks_the_record_and_a_new_connection_is_refused() {
     let id = enroll(dir.path(), &client, &cert, &["*@global"]);
 
     let _server = start_server(dir.path(), &["--quic", listeners::LOOPBACK_ANY_PORT], &[]);
-    register_loopback_remote(dir.path());
+    register_loopback_remote(dir.path(), SOCKET);
     let identity = [
         ("PHUX_WORKLOAD_CERT", cert.as_path()),
         ("PHUX_WORKLOAD_KEY", key.as_path()),
@@ -65,7 +65,7 @@ fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
         &["--quic", listeners::LOOPBACK_ANY_PORT],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(SOCKET);
     let socket_arg = socket.to_str().expect("utf-8 socket");
     let first = json_doc(&await_success(
         dir.path(),
@@ -163,7 +163,7 @@ fn a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server() {
         &["--quic", listeners::LOOPBACK_ANY_PORT],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(SOCKET);
     let socket_arg = socket.to_str().expect("utf-8 socket");
     let paired = json_doc(&await_success(
         dir.path(),

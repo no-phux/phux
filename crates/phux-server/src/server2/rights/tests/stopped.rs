@@ -1,6 +1,6 @@
 //! What a start of the server finds that ended with the one before.
 
-use phux_core::block::{OnEnd, RunId, RunState};
+use phux_core::block::{OnEnd, Opaque, RunId, RunState};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::SessionRead;
 use tokio::time::Instant;
@@ -10,7 +10,11 @@ use super::*;
 use crate::server2::again;
 
 /// One of `creator` that greets like this, and has ended.
-async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey> {
+pub(in crate::server2) async fn ended(
+    place: &Place,
+    creator: &str,
+    greeting: &str,
+) -> Tested<BlockKey> {
     let mut opening = opening(creator)?;
     opening.options = Echo::options(greeting);
     opening.block.on_end = OnEnd::Keep;
@@ -19,7 +23,7 @@ async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey>
     Ok(block)
 }
 
-async fn stop(place: &Place, block: BlockKey) -> Tested {
+pub(in crate::server2) async fn stop(place: &Place, block: BlockKey) -> Tested {
     let stops = Request::stop(block, run_of(place, block).ok_or("no run")?, true);
     let mut owner = place.join(&ConnectionGrant::owner());
     owner.apply(&stops).await?.map_err(|no| no.message)?;
@@ -27,12 +31,20 @@ async fn stop(place: &Place, block: BlockKey) -> Tested {
     Ok(())
 }
 
-fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
+pub(in crate::server2) fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
+    runs_with(place, block, None)
+}
+
+pub(in crate::server2) fn runs_with(
+    place: &Place,
+    block: BlockKey,
+    options: Option<Opaque>,
+) -> Tested<Request> {
     let seen = place.host.with(|server, _| {
         let row = server.known.block(block);
         row.map(|row| row.revision)
     });
-    Ok(Request::run_again(block, seen.ok_or("no block")?, None))
+    Ok(Request::run_again(block, seen.ok_or("no block")?, options))
 }
 
 /// What a server does at its start, if `all` ended with the one before.
@@ -44,7 +56,7 @@ fn with_run(place: &Place, block: BlockKey) -> Tested<again::Ended> {
     Ok((block, Some(run_of(place, block).ok_or("no run")?)))
 }
 
-async fn until(place: &Place, block: BlockKey, state: RunState) {
+pub(in crate::server2) async fn until(place: &Place, block: BlockKey, state: RunState) {
     while state_of(place, block) != Some(state) {
         tokio::task::yield_now().await;
     }
@@ -55,7 +67,7 @@ fn state_of(place: &Place, block: BlockKey) -> Option<RunState> {
     place.host.with(|server, _| state(server))
 }
 
-fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
+pub(in crate::server2) fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
     let run = |server: &Server| Some(server.known.block(block)?.run.as_ref()?.id);
     place.host.with(|server, _| run(server))
 }
@@ -181,6 +193,67 @@ async fn a_program_in_a_block_gives_nobody_their_yes() -> Tested {
         let mut owner = place.join(&ConnectionGrant::owner());
         owner.apply(&again).await?.map_err(|no| no.message)?;
         until(&place, block, RunState::Running).await;
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// Other options make it another block, so bringing them takes what opening
+/// one in its session does. Without them, what is there runs.
+#[tokio::test(start_paused = true)]
+async fn options_of_ones_own_take_the_right_to_open() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = ended(&place, LINE, "theirs").await?;
+        let session = place.ours;
+        let this = format!("create,observe@resource:{block}");
+        for (more, says) in [
+            (
+                format!("observe,input,organize@session:{session}"),
+                "not_allowed",
+            ),
+            (format!("create@session:{}", place.theirs), "not_allowed"),
+            (format!("create@session:{session}"), "done"),
+        ] {
+            let mut guest = place.guest(&[&this, &more])?;
+            let own = Some(Echo::options("mine"));
+            let answer = guest.apply(&runs_with(&place, block, own)?).await?;
+            assert_eq!(reason(answer), says, "{more}");
+        }
+        until(&place, block, RunState::Running).await;
+        stop(&place, block).await?;
+        let mut guest = place.guest(&[&this])?;
+        let answer = guest.apply(&runs_again(&place, block)?).await?;
+        assert_eq!(reason(answer), "done");
+        until(&place, block, RunState::Running).await;
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// A right on one block is one on its content, whatever class that has. It
+/// is none on what other options would make of it.
+#[tokio::test(start_paused = true)]
+async fn options_of_ones_own_take_the_class_by_its_name() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = ended(&place, DISPLAY, "theirs").await?;
+        let this = format!("create,observe@resource:{block}");
+        let here = format!("create,observe@session:{}", place.ours);
+        let opens = Request::open_tab(place.ours, None, &OpenTab::of(opening(DISPLAY)?));
+        for (more, says) in [("signal@global", "not_allowed"), ("create@display", "done")] {
+            let mut guest = place.guest(&[&this, &here, more])?;
+            let own = Some(Echo::options("mine"));
+            let answer = guest.apply(&runs_with(&place, block, own)?).await?;
+            assert_eq!(reason(answer), says, "{more}");
+            let answer = guest.apply(&opens).await?;
+            assert_eq!(reason(answer), says, "a new one, {more}");
+        }
+        until(&place, block, RunState::Running).await;
+        stop(&place, block).await?;
+        let mut guest = place.guest(&[&this])?;
+        let answer = guest.apply(&runs_again(&place, block)?).await?;
+        assert_eq!(reason(answer), "done");
         Ok(())
     };
     LocalSet::new().run_until(test).await

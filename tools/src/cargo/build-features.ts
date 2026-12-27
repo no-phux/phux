@@ -65,7 +65,7 @@ export function violations({ full, mcp, protocol, server, terminalApi, config }:
     terminalApi,
     config,
   })) {
-    for (const kit of ["phux-creator-kit", "phux-server-testkit"]) {
+    for (const kit of ["phux-creator-kit", "phux-old-server"]) {
       expect.that(!graph.has(kit), `${name}: production graph reaches dev-only ${kit}`);
     }
   }

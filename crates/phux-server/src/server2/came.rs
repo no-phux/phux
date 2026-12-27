@@ -8,7 +8,7 @@
 //! so each begins anew in its folder. Anything else waits for a person: it may
 //! still run there, and an agent's conversation would then be open twice.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -27,10 +27,11 @@ use super::again::{self, Ended, Over};
 use super::before::Left;
 use super::copies::restore;
 use super::host::{Host, Server};
+use super::old::names;
 use super::place::{STORE, dir_of, is_usual};
-use crate::autosave::write_atomic;
+use crate::atomic::write_atomic;
 use crate::migrate::preview::{Failure, standing};
-use crate::migrate::{self, Along, Arrived, Pane, arrive};
+use crate::migrate::{self, Along, Arrived, Newer, Pane, arrive};
 use crate::org_store::store_in;
 use crate::org_store::v2::Store;
 use crate::state::now_stamp;
@@ -42,13 +43,16 @@ const WITHIN: Duration = Duration::from_secs(4);
 /// The same when a person asked for it and waits.
 const ASKED: Duration = Duration::from_secs(60);
 
+/// The same for words that wait for it, which are said without it then.
+const SAID: Duration = Duration::from_secs(1);
+
 /// How often it is looked whether a program in the old server has ended.
 const LOOK: Duration = Duration::from_secs(5);
 
 const STILL_THERE: &str =
     "It still runs in the old phux server, so starting it here runs it twice.";
 
-/// See the [module](self). It is kept beside the store.
+/// What came along. It is kept beside the store.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Came {
@@ -89,6 +93,34 @@ impl Came {
             tracing::warn!(%why, "what came along can't be written down");
         }
     }
+}
+
+/// Whether the server on `socket` ever ran, and so has sessions of its own.
+#[must_use]
+pub fn is_begun(socket: &Path) -> bool {
+    dir_of(socket).is_ok_and(|dir| dir.join(STORE).exists())
+}
+
+/// The sessions that the server on `socket` has, by name, as its store says.
+#[must_use]
+pub fn session_names(socket: &Path) -> BTreeSet<String> {
+    let names = dir_of(socket).map(|dir| names(&dir.join(STORE)).unwrap_or_default());
+    names.unwrap_or_default()
+}
+
+/// The tabs of phux 1.x that never came to the server on `socket`: made after
+/// it began, or not taken over then. Nothing when they can't be read.
+#[must_use]
+pub fn newer(socket: &Path) -> Vec<Newer> {
+    let Some(dir) = dir_of(socket).ok().filter(|dir| is_usual(dir)) else {
+        return Vec::new();
+    };
+    let known = Came::read(&dir).unwrap_or_default().panes;
+    let old = read_old(SAID)
+        .inspect_err(|why| tracing::debug!(%why, "what is newer in phux 1.x"))
+        .ok()
+        .flatten();
+    old.map_or_default(|old| old.newer(&known))
 }
 
 /// Make the store at `path` with what the 1.x server has. `None` when that has

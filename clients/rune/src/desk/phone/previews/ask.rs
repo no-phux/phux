@@ -28,6 +28,10 @@ pub(crate) enum Picture {
 impl Desk {
     /// The previewed session's picture, as the card draws it.
     pub(crate) fn switcher_picture(&self) -> Picture {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.picture_of_two();
+        }
         let Some((session, ..)) = self.switcher_selection() else {
             return Picture::Missing;
         };
@@ -50,9 +54,7 @@ impl Desk {
         // Only a session with no terminal, or whose read failed, has
         // nothing coming. A read not sent yet (a reconnect the view has not
         // caught up with) is on its way, as `follow_reconnect` asks again.
-        let unread = (self.phone.as_ref())
-            .and_then(|phone| phone.switcher.as_ref())
-            .is_some_and(|page| page.unread);
+        let unread = (self.phone.switcher.as_ref()).is_some_and(|page| page.unread);
         let id = session.id;
         let terminal =
             (self.addressable().iter()).any(|r| r.session_id == id && r.kind.is_terminal());
@@ -82,7 +84,7 @@ impl Desk {
             .or_else(|| terminals.next());
         let caption = pane.map_or_else(|| "No panes".into(), |pane| pane.label.clone());
         let live = self.switcher_on_current() && self.shown_frame().is_some();
-        let asking = self.phone.as_ref().is_some_and(|p| p.previews.asking(&key));
+        let asking = self.phone.previews.asking(&key);
         let request = pane.filter(|_| !live && !asking).and_then(|pane| {
             let client = self.connection.client.as_ref()?;
             let epoch = self.connection.view_epoch;
@@ -102,9 +104,7 @@ impl Desk {
                 Some((id, pane.id.clone()))
             })
         });
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         if let Some((id, terminal)) = request {
             phone.previews.ask(id, key, terminal);
         }
@@ -121,9 +121,7 @@ impl Desk {
         id: u32,
         result: &CommandResult,
     ) -> bool {
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let Some((key, terminal)) = phone.previews.answered(id) else {
             return false;
         };
@@ -139,7 +137,7 @@ impl Desk {
             // Nothing to wait for: say so, if it is the one previewed.
             let previewed = self.switcher_selection().map(|(s, ..)| self.preview_key(s));
             if previewed.as_ref() == Some(&key)
-                && let Some(page) = self.phone.as_mut().and_then(|p| p.switcher.as_mut())
+                && let Some(page) = self.phone.switcher.as_mut()
             {
                 page.unread = true;
             }
@@ -159,10 +157,9 @@ impl Desk {
         };
         let key = self.preview_key(session);
         let json = serde_json::json!({ "cols": 80, "rows": 24, "lines": rows }).to_string();
-        let asked = self.phone.as_ref().and_then(|phone| {
-            let asked = phone.previews.asked.iter().find(|asked| asked.key == key)?;
-            Some(asked.id)
-        });
+        let asked = (self.phone.previews.asked.iter())
+            .find(|asked| asked.key == key)
+            .map(|asked| asked.id);
         if let Some(id) = asked {
             self.session_preview_result(id, &CommandResult::OkWith(CommandValue::Json(json)));
             return;

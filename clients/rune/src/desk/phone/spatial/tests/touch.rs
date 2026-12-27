@@ -46,7 +46,7 @@ fn swipe_and_rest(rt: &mut Runtime<Desk>, (x, y): (f32, f32), dy: f32, lift: f64
 }
 
 fn coasting(rt: &Runtime<Desk>) -> bool {
-    rt.state.phone.as_ref().unwrap().fling.is_some()
+    rt.state.phone.fling.is_some()
 }
 
 fn mice(frames: &[FrameKind]) -> Vec<(MouseAction, MouseButton)> {
@@ -61,7 +61,7 @@ fn mice(frames: &[FrameKind]) -> Vec<(MouseAction, MouseButton)> {
 
 #[test]
 fn a_drag_scrolls_history_and_a_quick_lift_coasts_on_then_stops() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let tail = offset(&client, &rt);
     let at = in_grid(&rt);
     swipe(&mut rt, at, 80.0, 1.04);
@@ -79,13 +79,13 @@ fn a_drag_scrolls_history_and_a_quick_lift_coasts_on_then_stops() {
         "the coast carried on past the lift: {} after {lifted}",
         offset(&client, &rt)
     );
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     no_input(&client);
 }
 
 #[test]
 fn a_rest_forgets_the_drags_speed_whatever_the_lift_adds() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
     poll_at(&mut rt, 1.0);
@@ -104,8 +104,8 @@ fn a_rest_forgets_the_drags_speed_whatever_the_lift_adds() {
 
 #[test]
 fn a_touch_that_catches_a_coast_stops_it_and_is_not_a_tap() {
-    let (client, mut rt) = fixture(true);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.phone.keyboard = false);
     let at = in_grid(&rt);
     swipe(&mut rt, at, 80.0, 1.04);
     assert!(coasting(&rt));
@@ -115,16 +115,13 @@ fn a_touch_that_catches_a_coast_stops_it_and_is_not_a_tap() {
     touch(&mut rt, Ended, at.0, at.1);
     poll_at(&mut rt, 1.2);
     assert_eq!(offset(&client, &rt), caught);
-    assert!(
-        !rt.state.phone.as_ref().unwrap().keyboard,
-        "catching a coast is not a tap"
-    );
+    assert!(!rt.state.phone.keyboard, "catching a coast is not a tap");
     no_input(&client);
 }
 
 #[test]
 fn a_drag_is_a_pagers_arrows_and_a_tracking_programs_wheel_never_its_button() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     output(&client, 1, 1, b"\x1b[?1049h");
     poll(&mut rt);
     let at = in_grid(&rt);
@@ -152,7 +149,7 @@ fn a_drag_is_a_pagers_arrows_and_a_tracking_programs_wheel_never_its_button() {
             .any(|f| matches!(f, FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }))
     );
     assert_eq!(focus(&rt), id(1));
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    assert_eq!(rt.state.phone.travel, [0.0; 2]);
 }
 
 /// Arrows recall old prompts in a chat TUI: they go only where the program
@@ -165,7 +162,7 @@ fn a_drag_sends_no_arrows_once_1007_is_reset_or_the_setting_is_off() {
             .filter(|f| matches!(f, FrameKind::InputKey { .. }))
             .count()
     };
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     output(&client, 1, 1, b"\x1b[?1049h\x1b[?1007l");
     poll(&mut rt);
     let at = in_grid(&rt);
@@ -186,7 +183,7 @@ fn a_drag_sends_no_arrows_once_1007_is_reset_or_the_setting_is_off() {
 #[test]
 fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     use crate::desk::phone::haptics::Feedback;
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
     poll_at(&mut rt, 1.0);
@@ -234,7 +231,7 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
 fn a_hold_on_a_url_selects_and_copies_it_with_its_scheme() {
     // On the URL's scheme, its host, and past a wrap at the grid's edge.
     for (n, row, col) in [(0, 0.5, 5.5), (1, 0.5, 14.5), (2, 1.5, 1.5)] {
-        let (client, mut rt) = fixture(true);
+        let (client, mut rt) = fixture();
         let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
         let cols = usize::from(client.acquire_view(view).unwrap().cols);
         let lead = if n == 2 { cols - 10 } else { 4 };
@@ -266,8 +263,8 @@ fn a_hold_on_a_url_selects_and_copies_it_with_its_scheme() {
 
 #[test]
 fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
-    let (client, mut rt) = fixture(true);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
     poll(&mut rt);
@@ -294,7 +291,7 @@ fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
     // Use the real reachable accessory action, not a manually set model bit.
     assert!(rt.accessibility_action("phone-latch-Shift", rune::a11y::Action::Click, None));
     rt.frame(1.0 / 60.0);
-    assert!(rt.state.phone.as_ref().unwrap().shift);
+    assert!(rt.state.phone.shift);
     hold_and_drag(&mut rt, 2.0);
     assert!(mice(&outbound(&client)).is_empty());
     assert!(rt.copy_request.take().is_some());
@@ -303,7 +300,7 @@ fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
 #[test]
 fn reconnect_releases_selection_and_program_holds_once_without_copying() {
     for tracking in [false, true] {
-        let (client, mut rt) = fixture(true);
+        let (client, mut rt) = fixture();
         if tracking {
             output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
             poll(&mut rt);
@@ -322,7 +319,7 @@ fn reconnect_releases_selection_and_program_holds_once_without_copying() {
             assert_ne!(rt.state.connection.gesture, 0);
         }
         rt.update(|d, _| assert!(d.reopen_after_reconnect(&client)));
-        assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+        assert!(rt.state.phone.touch.is_none());
         assert!(rt.state.connection.mouse_capture.is_none());
         assert!(rt.state.pointer.held.is_none());
         assert_eq!(rt.state.connection.gesture, 0);
@@ -343,17 +340,17 @@ fn reconnect_releases_selection_and_program_holds_once_without_copying() {
 
 #[test]
 fn a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program() {
-    let (client, mut rt) = fixture(true);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.phone.keyboard = false);
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Ended, x, y);
-    assert!(rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(rt.state.phone.keyboard);
     no_input(&client);
 
     output(&client, 1, 1, b"\x1b[?1000h\x1b[?1006h");
     poll(&mut rt);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    rt.update(|d, _| d.phone.keyboard = false);
     no_input(&client);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Ended, x, y);
@@ -374,14 +371,14 @@ fn a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program() {
         ]
     );
     assert!(
-        !rt.state.phone.as_ref().unwrap().keyboard,
+        !rt.state.phone.keyboard,
         "a click in a program is not a request to type"
     );
 }
 
 #[test]
 fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = in_grid(&rt);
     let held = |rt: &mut Runtime<Desk>| crate::desk::phone::haptics::Feedback::taken(rt);
     // The first poll after the touch is already past the hold.
@@ -392,7 +389,7 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
     // selection ends where it was, and nothing is copied.
     rt.update(|d, _| d.phone_interrupted());
     assert_eq!(rt.state.connection.gesture, 0);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     touch(&mut rt, Cancelled, x, y);
     assert!(rt.copy_request.is_none());
 
@@ -403,14 +400,14 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
     rt.update(|d, _| d.focus_pane(&id(2)));
     poll_at(&mut rt, 2.5);
     assert_eq!(held(&mut rt), None);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     assert_eq!(focus(&rt), id(2));
     no_input(&client);
 }
 
 #[test]
 fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = in_grid(&rt);
     // Back into history, at rest before the lift, so nothing coasts.
     swipe_and_rest(&mut rt, (x, y), 80.0, 3.0);
@@ -430,16 +427,12 @@ fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
         after > back,
         "a finger moving up from the edge shows newer rows: {back} -> {after}"
     );
-    assert!(
-        rt.state.connection.pointer.rail.is_none(),
-        "a touch does not widen the rail"
-    );
     no_input(&client);
 }
 
 #[test]
 fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
-    let (_client, mut rt) = fixture(true);
+    let (_client, mut rt) = fixture();
     rt.state.native = Some(crate::mobile::Platform::test());
     let [left, top] = rt.state.connection.origins[&id(1)];
     // Far right of a blank row: nothing to copy, still somewhere to paste.
@@ -464,8 +457,25 @@ fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
 }
 
 #[test]
+fn the_find_field_leaves_a_hold_its_paste() {
+    let (_client, mut rt) = fixture();
+    rt.state.native = Some(crate::mobile::Platform::test());
+    rt.update(|d, _| d.open_find());
+    poll(&mut rt);
+    assert_eq!(rt.state.modal(), Some(Modal::FindField));
+    let (x, y) = in_grid(&rt);
+    touch(&mut rt, Started, x, y);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.4);
+    touch(&mut rt, Ended, x, y);
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert!(requests["paste_menu"].is_array(), "{requests}");
+    assert_eq!(requests["covered"], false, "the terminal is in plain view");
+}
+
+#[test]
 fn a_paste_into_a_pane_read_back_in_history_returns_to_live() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let tail = offset(&client, &rt);
     let at = in_grid(&rt);
     swipe_and_rest(&mut rt, at, 120.0, 2.1);

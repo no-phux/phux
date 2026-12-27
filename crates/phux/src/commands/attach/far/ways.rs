@@ -3,9 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use phux_client::attach::NoServer;
-use phux_config::socket::{default_socket_path, is_line_two};
-
 /// The socket of a way that an attach opened, for the commands that its client
 /// runs: they are processes of their own.
 pub(crate) const WAY_ENV: &str = "PHUX_WAY";
@@ -18,10 +15,6 @@ pub(super) struct Way {
     /// How it is reached: `ssh`, `quic` and the like.
     pub(super) through: &'static str,
     /// A server was started there for it.
-    #[cfg_attr(
-        not(feature = "line2"),
-        expect(dead_code, reason = "only a 2.0 server's answers say it")
-    )]
     pub(super) started: bool,
 }
 
@@ -32,16 +25,6 @@ impl Way {
         WAYS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(self);
-    }
-}
-
-/// What is done when no server runs there. On 1.x every command starts one,
-/// also to come back. That goes when 1.x does, and this function with it.
-pub(super) fn starts(asked: NoServer) -> NoServer {
-    if is_line_two(&default_socket_path()) {
-        asked
-    } else {
-        NoServer::Start
     }
 }
 
@@ -76,7 +59,6 @@ pub(in crate::commands::attach) fn behind(socket: &Path) -> Option<(String, &'st
 }
 
 /// Whether phux was started on the computer of this process's target.
-#[cfg(feature = "line2")]
 pub(crate) fn has_started() -> bool {
     computer_of(|way| way.started).is_some()
 }

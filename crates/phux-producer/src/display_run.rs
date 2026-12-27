@@ -1,6 +1,5 @@
 //! `phux agent display run -- CMD`: run CMD in this pane with a private
-//! display that starts only when a GUI app first connects
-//! (`docs/private-displays.md`).
+//! display that starts only when a GUI app first connects.
 //!
 //! CMD gets `WAYLAND_DISPLAY` and `DISPLAY` set to sockets this helper
 //! listens on, and no Hyprland variables, so nothing it starts can reach the

@@ -12,15 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{
-    FrameKind, PathErrorCode, PathKind, PathQueryError, PathQueryResult, PathResults, PathRow,
-    PathStatus,
+    PathErrorCode, PathKind, PathQueryError, PathQueryResult, PathResults, PathRow, PathStatus,
 };
 use tokio::sync::Semaphore;
-
-use crate::hub::relay::RelayHandle;
-use crate::state::{ClientId, Outbound, SharedState};
 
 use super::directory;
 
@@ -37,66 +32,8 @@ const QUERY_DEADLINE: Duration = Duration::from_secs(5);
 static PATH_WORKERS: Semaphore = Semaphore::const_new(8);
 static INDEX: OnceLock<PathIndex> = OnceLock::new();
 
-/// The wire query, including the intended satellite (when routed by a hub).
-pub(super) struct PathRequest {
-    pub(super) request_id: u32,
-    pub(super) root: String,
-    pub(super) query: String,
-    pub(super) recursive: bool,
-    pub(super) host: Option<SatelliteHost>,
-}
-
-enum PathRoute {
-    Local,
-    Relay(RelayHandle),
-    Refused(String),
-}
-
-fn path_route(state: &SharedState, host: Option<SatelliteHost>) -> PathRoute {
-    let Some(host) = host else {
-        return PathRoute::Local;
-    };
-    match state.with(|s| s.federation().relay_route(&host)) {
-        Ok(relay) => PathRoute::Relay(relay),
-        Err(refusal) => PathRoute::Refused(refusal),
-    }
-}
-
-/// Dispatch without holding up the connection's frame loop. Closing the
-/// outbound mailbox cancels the wait, while a blocked worker retains its
-/// permit until it actually returns from the filesystem.
-pub(super) fn handle_path_query(
-    state: &SharedState,
-    client_id: ClientId,
-    request: PathRequest,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-) {
-    if !state.with(|s| s.clients().speaks_l3(client_id)) {
-        return;
-    }
-    let route = path_route(state, request.host);
-    let out_tx = out_tx.clone();
-    tokio::spawn(async move {
-        let result = tokio::select! {
-            result = answer(route, request.root, request.query, request.recursive) => result,
-            () = out_tx.closed() => return,
-        };
-        let _ = out_tx
-            .send(Outbound::Frame(FrameKind::PathResults {
-                request_id: request.request_id,
-                result,
-            }))
-            .await;
-    });
-}
-
 /// What matches on this host.
-#[cfg(feature = "line2")]
 pub(crate) async fn search(root: String, query: String, recursive: bool) -> PathQueryResult {
-    answer(PathRoute::Local, root, query, recursive).await
-}
-
-async fn answer(route: PathRoute, root: String, query: String, recursive: bool) -> PathQueryResult {
     if root.len() > MAX_ROOT_BYTES
         || root.contains('\0')
         || query.len() > MAX_QUERY_BYTES
@@ -107,32 +44,7 @@ async fn answer(route: PathRoute, root: String, query: String, recursive: bool) 
     if recursive && query.is_empty() {
         return Err(refusal(&root, "recursive search requires a query"));
     }
-    match route {
-        PathRoute::Local => local_request(root, query, recursive).await,
-        PathRoute::Relay(relay) => relay_request(relay, root, query, recursive).await,
-        PathRoute::Refused(message) => Err(refusal(&root, message)),
-    }
-}
-
-async fn relay_request(
-    relay: RelayHandle,
-    root: String,
-    query: String,
-    recursive: bool,
-) -> PathQueryResult {
-    let Some(_host_slot) = directory::RELAYED_PER_HOST.try_acquire(relay.host()) else {
-        return Err(refusal(
-            &root,
-            format!(
-                "satellite {} already has too many host queries in flight",
-                relay.host()
-            ),
-        ));
-    };
-    let Ok(_permit) = directory::RELAYED_LISTINGS.try_acquire() else {
-        return Err(refusal(&root, "too many relayed host queries in flight"));
-    };
-    relay.path_query(root, query, recursive).await
+    local_request(root, query, recursive).await
 }
 
 async fn local_request(root: String, query: String, recursive: bool) -> PathQueryResult {

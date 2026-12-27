@@ -1,13 +1,12 @@
 //! System notifications for what needs you while you are looking elsewhere,
-//! and the Dock's count, bounce and sounds ([`policy`]).
+//! and how many there are ([`policy`]).
 //!
-//! macOS posts through `rune_notify`, Linux through `notify-send`;
-//! where neither can, Settings says so. An alert is raised once, when its
-//! item first appears out of sight, and taken back when it is answered or
-//! comes into view. A held action's notification approves or denies it, and
-//! an agent's question takes an answer, where the system offers buttons
-//! ([`actions`]). Clicks arrive on a system thread, so they queue here for
-//! the next poll.
+//! `rune_notify` posts them; where it can't, Settings says so. An alert is
+//! raised once, when its item first appears out of sight, and taken back
+//! when it is answered or comes into view. A held action's notification
+//! approves or denies it, and an agent's question takes an answer, where
+//! the system offers buttons ([`actions`]). Clicks arrive on a system
+//! thread, so they queue here for the next poll.
 //!
 //! Every alert also queues once, wherever it is, for a screen reader to say
 //! (`Alerts::take_fresh`): someone typing in one pane hears that another
@@ -20,63 +19,30 @@ use std::time::{Duration, Instant};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::PaneNotify;
 use rune::Waker;
-#[cfg(not(target_os = "linux"))]
-use rune_notify as notify;
 use rune_notify::Click;
 
 use crate::activity::Mark;
 use crate::inbox::{self, Item};
 
 mod actions;
-pub(crate) mod bell;
-#[cfg(target_os = "linux")]
-mod linux;
 mod policy;
 
 pub(crate) use actions::{Actions, Picked};
-pub(crate) use policy::{Policy, Sound, Status};
+pub(crate) use policy::{Policy, Status};
 
 /// Whether this build can post at all.
 pub(crate) fn available() -> bool {
-    #[cfg(target_os = "linux")]
-    return linux::available();
-    #[cfg(not(target_os = "linux"))]
-    notify::available()
+    rune_notify::available()
 }
 
 /// Raise the window for a clicked alert, where the platform lets an app.
 #[cfg(not(test))]
 pub(crate) fn bring_to_front() {
-    #[cfg(target_os = "linux")]
-    linux::bring_to_front();
-    #[cfg(not(target_os = "linux"))]
-    notify::bring_to_front();
-}
-
-/// Ask the system for leave to post now, while the person is here, not at
-/// the first alert, which often comes while Rune is hidden. Once decided,
-/// nothing shows. The same silent options [`post`] asks with.
-#[cfg(all(not(test), target_os = "macos"))]
-pub(crate) fn ask_permission() {
-    if notify::available() {
-        notify::request_permission(|_| {});
-    }
-}
-
-/// No system question elsewhere: posting needs no leave.
-#[cfg(all(not(test), not(target_os = "macos")))]
-pub(crate) const fn ask_permission() {}
-
-/// Tests count the asking instead.
-#[cfg(test)]
-pub(crate) fn ask_permission() {
-    ASKED.set(ASKED.get() + 1);
+    rune_notify::bring_to_front();
 }
 
 #[cfg(test)]
 thread_local! {
-    /// How often a test's window would have asked to post.
-    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often a test's window would have come forward.
     pub(crate) static BROUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Alerts posted since the last [`take_posted`] call in tests.
@@ -182,13 +148,11 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
 }
 
 /// What Settings can truthfully promise.
-pub(crate) const fn notifications_detail(available: bool, macos: bool) -> &'static str {
-    match (available, macos) {
-        (true, _) => "When an agent asks, finishes, or an action is held, and you're elsewhere.",
-        (false, true) => "Needs the installed app; this build can't post.",
-        (false, false) => {
-            "Needs notify-send (libnotify). The sidebar and inbox show what needs you."
-        }
+pub(crate) const fn notifications_detail(available: bool) -> &'static str {
+    if available {
+        "When an agent asks, finishes, or an action is held, and you're elsewhere."
+    } else {
+        "Needs notify-send (libnotify). The inbox shows what needs you."
     }
 }
 
@@ -274,10 +238,6 @@ pub struct Alerts {
     badge: usize,
     /// What each status does (`[rune.activity]`).
     pub(crate) policy: Policy,
-    /// The Dock's bounce for each raised alert, until it's seen.
-    bouncing: HashMap<String, isize>,
-    /// The pane a bell lit where you can see it.
-    pub(crate) bell: bell::Bell,
     /// New since a screen reader was last told, past the replay.
     fresh: Vec<Alert>,
 }
@@ -291,33 +251,22 @@ impl Default for Alerts {
             quiet_until: None,
             badge: 0,
             policy: Policy::default(),
-            bouncing: HashMap::new(),
-            bell: bell::Bell::default(),
             fresh: Vec::new(),
         }
     }
 }
 
-/// Post `alert`, with `sound` where the system plays it with the
-/// notification (Linux); elsewhere the sound plays on its own.
-fn post(alert: &Alert, sound: &Sound) {
+/// Post `alert`; a test only keeps it.
+fn post(alert: &Alert) {
     #[cfg(test)]
     POSTED.with_borrow_mut(|posted| posted.push(alert.clone()));
-    #[cfg(target_os = "linux")]
-    linux::post(&alert.id, &alert.title, &alert.body, sound);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = sound;
-        notify::post(&actions::notification(alert));
-    }
+    #[cfg(not(test))]
+    rune_notify::post(&actions::notification(alert));
 }
 
 fn take_back(ids: &[String]) {
     let gone: Vec<&str> = ids.iter().map(String::as_str).collect();
-    #[cfg(target_os = "linux")]
-    linux::remove(&gone);
-    #[cfg(not(target_os = "linux"))]
-    notify::remove(&gone);
+    rune_notify::remove(&gone);
 }
 
 impl Alerts {
@@ -331,15 +280,7 @@ impl Alerts {
                 .push(click);
             waker();
         };
-        #[cfg(target_os = "linux")]
-        linux::on_click(move |id| {
-            click(Click {
-                id,
-                info: Vec::new(),
-            });
-        });
-        #[cfg(not(target_os = "linux"))]
-        notify::on_click(click);
+        rune_notify::on_click(click);
     }
 
     /// A connection opened: what it replays is not news.
@@ -371,12 +312,7 @@ impl Alerts {
             self.fresh.extend(changes.fresh);
         }
         for alert in changes.post {
-            self.raise(alert, true);
-        }
-        for id in &changes.remove {
-            if let Some(request) = self.bouncing.remove(id) {
-                crate::dock::stop_attention(request);
-            }
+            self.raise(&alert);
         }
         take_back(&changes.remove);
         let counted = items
@@ -385,7 +321,6 @@ impl Alerts {
             .count();
         if counted != self.badge {
             self.badge = counted;
-            crate::dock::badge(self.badge);
         }
     }
 
@@ -393,37 +328,26 @@ impl Alerts {
         self.quiet_until.is_some_and(|t| Instant::now() < t)
     }
 
-    /// What one newly raised alert does: a notification, a bounce, a
-    /// sound, as its status's channels say.
-    fn raise(&mut self, alert: Alert, track_bounce: bool) {
+    /// Notify of one newly raised alert, as its status's channels say.
+    fn raise(&self, alert: &Alert) {
         let Some(status) = alert.status else {
-            return post(&alert, &Sound::Off);
+            return post(alert);
         };
         let channels = self.policy.of(status);
         if channels.notify {
-            post(&alert, &channels.sound);
-        }
-        // Linux plays a notification's sound with it.
-        if !(cfg!(target_os = "linux") && channels.notify) {
-            crate::dock::play(&channels.sound);
-        }
-        if channels.bounce
-            && let Some(request) = crate::dock::attention(status == Status::Blocked)
-            && track_bounce
-        {
-            self.bouncing.insert(alert.id, request);
+            post(alert);
         }
     }
 
     /// Raise one alert now, outside the list: an edge (such as an agent
     /// finishing in a focused pane), following its status's channels without
     /// adding a persistent inbox or Dock badge.
-    pub fn raise_edge(&mut self, alert: Alert) {
+    pub fn raise_edge(&mut self, alert: &Alert) {
         if self.replaying() {
             return;
         }
         self.posted.insert(alert.id.clone(), alert.target.clone());
-        self.raise(alert, false);
+        self.raise(alert);
     }
 
     /// Whether `item` counts on the Dock's badge.
@@ -439,7 +363,7 @@ impl Alerts {
     /// note, with nothing to take back. Posting the same id replaces it.
     pub fn post_now(&mut self, alert: &Alert) {
         self.posted.insert(alert.id.clone(), alert.target.clone());
-        post(alert, &Sound::Off);
+        post(alert);
     }
 
     /// A click as the system would deliver it.

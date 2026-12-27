@@ -1,11 +1,10 @@
 //! `phux project` — named checkouts and trusted session recipes.
 //!
-//! A composition layer like `phux worktree`: it resolves a
-//! checkout, names its session with the same pure function, compiles the
-//! checkout's `.phux/project.toml` into a session archive, and builds it
-//! with `phux archive`'s engine: an import, then a relaunch of its panes. The server learns nothing about
-//! projects. A repository recipe runs only after its exact bytes are
-//! approved on this machine; reopening a live session never reruns it.
+//! A layer like `phux worktree`: it resolves a checkout, names its session with
+//! the same pure function, and makes that session from the checkout's
+//! `.phux/project.toml`. The server learns nothing about projects. A repository
+//! recipe runs only after its exact bytes are approved on this machine;
+//! reopening a live session never reruns it.
 
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::{Path, PathBuf};
@@ -13,17 +12,14 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-use crate::commands::archive::{ImportKind, RestoreError, import_archive, model::WorkspaceArchive};
+use crate::commands::ProjectAction;
 use crate::commands::json_err::{self, codes};
-use crate::commands::worktree::{live_session_names, session_name_for};
-use crate::commands::{ProjectAction, cli_runtime};
+use crate::commands::two::project::{Checkout, link, open};
+use crate::commands::worktree::session_name_for;
 
-pub(crate) mod inspect;
 mod manage;
-mod open_lock;
 use manage::{run_init, run_list, run_status, run_trust, run_untrust};
-use open_lock::open_lock;
-mod recipe;
+pub(crate) mod recipe;
 mod trust;
 
 /// Where a checkout keeps its recipe.
@@ -33,14 +29,11 @@ const SCHEMA_VERSION: u8 = 1;
 /// Exit code of `project status` when trust cannot be determined.
 const STATUS_UNKNOWN: u8 = 2;
 
-pub(crate) fn run_project(action: &ProjectAction, socket: Option<PathBuf>) -> ExitCode {
+pub(crate) fn run_project(action: &ProjectAction, socket: Option<&Path>) -> ExitCode {
+    let there = || socket.map_or_else(default_socket_path, Path::to_path_buf);
     match action {
-        ProjectAction::Open {
-            target,
-            json,
-            prefer_native,
-        } => run_open(target.as_deref(), *json, *prefer_native, socket),
-        ProjectAction::List { json } => run_list(*json, socket.as_deref()),
+        ProjectAction::Open { target, json } => run_open(target.as_deref(), *json, &there()),
+        ProjectAction::List { json } => run_list(*json, socket),
         ProjectAction::Init { target, json } => {
             crate::output::prose_as_json(*json, "project init", || run_init(target.as_deref()))
         }
@@ -53,34 +46,8 @@ pub(crate) fn run_project(action: &ProjectAction, socket: Option<PathBuf>) -> Ex
             })
         }
         ProjectAction::Status { target, json } => run_status(target.as_deref(), *json),
-        ProjectAction::Inspect { path, json } => inspect::run_inspect(path, *json),
-        ProjectAction::Link {
-            session,
-            name,
-            json,
-            remote,
-        } => crate::commands::org::run_set_project(
-            session,
-            Some(name),
-            *json,
-            crate::commands::server_target::ServerSpec {
-                socket,
-                remote: remote.remote.clone(),
-            },
-        ),
-        ProjectAction::Unlink {
-            session,
-            json,
-            remote,
-        } => crate::commands::org::run_set_project(
-            session,
-            None,
-            *json,
-            crate::commands::server_target::ServerSpec {
-                socket,
-                remote: remote.remote.clone(),
-            },
-        ),
+        ProjectAction::Link { session, name, .. } => link(&there(), session, Some(name)),
+        ProjectAction::Unlink { session, .. } => link(&there(), session, None),
     }
 }
 
@@ -240,7 +207,7 @@ fn read_recipe(path: &Path) -> Result<Option<String>, String> {
 struct Loaded {
     text: String,
     sha256: String,
-    recipe: recipe::Recipe,
+    tabs: Vec<recipe::TabPlan>,
 }
 
 /// Read and fully validate the project's recipe, `None` when there is none.
@@ -256,262 +223,58 @@ fn load(project: &Project) -> Result<Option<Loaded>, String> {
     };
     let parsed =
         recipe::parse(&text).map_err(|err| format!("{}: {err}", project.recipe.display()))?;
-    // Compile once now so every check runs before trust is asked or recorded.
-    recipe::compile(
-        Some(&parsed),
-        &project.root,
-        &project.session(),
-        &project.label(),
-        recipe::LaunchPreference::Validate,
-    )
-    .map_err(|err| format!("{}: {err}", project.recipe.display()))?;
+    // Every check runs before trust is asked or recorded.
+    let tabs = recipe::compile(Some(&parsed), &project.root)
+        .map_err(|err| format!("{}: {err}", project.recipe.display()))?;
     Ok(Some(Loaded {
         sha256: trust::digest(text.as_bytes()),
         text,
-        recipe: parsed,
+        tabs,
     }))
 }
 
-// ---------------------------------------------------------------------------
-// open
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OpenDisposition {
-    Created,
-    Existing,
-    /// A concurrent creator owns the record and must finish launching its
-    /// panes; never seed a replacement shell while it is still building.
-    Joining,
-}
-
-fn run_open(
-    target: Option<&str>,
-    json: bool,
-    prefer_native: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    if !json && let Err(code) = super::attach::interactive_tty_preflight() {
-        return code;
-    }
+fn run_open(target: Option<&str>, json: bool, socket: &Path) -> ExitCode {
     let project = match resolve(target) {
         Ok(project) => project,
         Err(err) => {
-            return refuse(
-                json,
-                codes::WORKSPACE,
-                &err,
-                "pass a directory or a `[[projects]]` name",
-            );
+            let remedy = "pass a directory or a `[[projects]]` name";
+            return refuse(json, codes::WORKSPACE, &err, remedy);
         }
     };
-    let session = project.session();
-    let socket_path = socket.clone().unwrap_or_else(default_socket_path);
-    if let Err(code) = super::ensure_socket_path_fits(&socket_path) {
-        return code;
-    }
-    if !json && let Err(code) = super::attach::nested_attach_guard(&socket_path) {
-        return code;
-    }
-
-    let lock = match open_lock(&socket_path, &session) {
-        Ok(lock) => lock,
-        Err(err) => return refuse(json, codes::WORKSPACE, &err, "retry project open"),
+    let want = Checkout {
+        project: project.name.as_deref(),
+        label: project.label(),
+        root: &project.root,
+        session: project.session(),
     };
-    // A live session is reopened without rereading its recipe. Creation
-    // checks for a name collision again before relaunching any panes.
-    let live = live_session_names(Some(&socket_path)).is_some_and(|names| names.contains(&session));
-    let disposition = if live {
-        OpenDisposition::Existing
-    } else {
-        match create(&project, &session, &socket_path, json, prefer_native) {
-            Ok(disposition) => disposition,
-            Err(code) => return code,
-        }
-    };
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    let terminal_id = match rt.block_on(async {
-        if disposition == OpenDisposition::Joining {
-            for _ in 0..100 {
-                if let Some(id) = phux_client::session::check_session_directory(
-                    &socket_path,
-                    &session,
-                    &project.root,
-                    false,
-                )
-                .await?
-                {
-                    return Ok(Some(id));
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-            return Err(format!(
-                "session {session} is still being built by another opener; retry",
-                session = crate::output::quoted(&session)
-            ));
-        }
-        phux_client::session::check_session_directory(&socket_path, &session, &project.root, true)
-            .await
-    }) {
-        Ok(Some(id)) => id,
-        Ok(None) => {
-            return refuse(
-                json,
-                codes::NO_SUCH_TARGET,
-                &format!(
-                    "session {} has no local pane to address",
-                    crate::output::quoted(session)
-                ),
-                "run `phux ls --json` to inspect the session",
-            );
-        }
-        Err(err) => {
-            return refuse(
-                json,
-                codes::WORKSPACE,
-                &err,
-                "choose another session name or remove the conflicting session",
-            );
-        }
-    };
-    drop(lock);
-    if !json {
-        return super::attach::run_attach(Some(session), socket);
-    }
-    crate::output::json(&serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "project": project.name,
-        "path": project.root,
-        "session": session,
-        "created": disposition == OpenDisposition::Created,
-        "terminal_id": terminal_id,
-    }))
+    open(socket, want, || tabs(&project, json))
 }
 
-/// Build the session from the recipe (asking for trust when needed).
-fn create(
-    project: &Project,
-    session: &str,
-    socket_path: &Path,
-    json: bool,
-    prefer_native: bool,
-) -> Result<OpenDisposition, ExitCode> {
-    let loaded = load(project).map_err(|err| {
-        refuse(
-            json,
-            codes::WORKSPACE,
-            &err,
-            "fix the recipe, then open the project again",
-        )
-    })?;
-    if let Some(loaded) = &loaded {
-        approve_for_open(project, loaded, json)?;
-    }
-    let archive = recipe::compile(
-        loaded.as_ref().map(|loaded| &loaded.recipe),
-        &project.root,
-        session,
-        &project.label(),
-        if prefer_native {
-            recipe::LaunchPreference::Native
-        } else {
-            recipe::LaunchPreference::Terminal
-        },
-    )
-    .map_err(|err| {
-        refuse(
-            json,
-            codes::WORKSPACE,
-            &err,
-            "fix the recipe, then open the project again",
-        )
-    })?;
-    if has_native_pane(&archive) {
-        return Err(refuse(
-            json,
-            codes::WORKSPACE,
-            "the recipe starts a native integration pane; `phux project open` starts only \
-             command and shell panes",
-            "give that pane a `command`, or start its integration with `phux launch --native`",
-        ));
-    }
-
-    if let Err(err) = super::server::ensure_server_unseeded(socket_path, json) {
-        tracing::debug!(error = %err, "auto-spawn failed on the project open path");
-    }
-    let rt = cli_runtime()?;
-    // ADR-0168: the session carries the checkout's project identity, named
-    // by the `[[projects]]` label when there is one.
-    let attrs = phux_client::project_identity::creation_attrs(
-        &project.root,
-        &super::ls::local_hostname(),
-        project.name.as_deref(),
-    );
-    // The trusted recipe's panes start with the session, through the
-    // explicit create path; archive restore admission is never asked.
-    let built = rt.block_on(async {
-        let imported = import_archive(
-            socket_path,
-            &archive,
-            "project open",
-            ImportKind::Project {
-                directory: &project.root,
-            },
-            &attrs,
-        )
-        .await?;
-        // A colliding session can appear between the first lookup and import.
-        // Check before attaching to it.
-        phux_client::session::check_session_directory(socket_path, session, &project.root, false)
-            .await
-            .map_err(RestoreError::Failed)?;
-        if imported.skipped_existing(session) || imported.name_taken(session) {
-            return Ok::<_, RestoreError>(None);
-        }
-        Ok(Some(imported.summary()))
-    });
-    let summary = match built {
-        Ok(Some(summary)) => summary,
-        Ok(None) => return Ok(OpenDisposition::Joining),
-        Err(RestoreError::Reported(code)) => return Err(code),
-        Err(RestoreError::Failed(err)) => {
-            return Err(refuse(
-                json,
-                codes::WORKSPACE,
-                &err,
-                "fix the recipe, then open the project again",
-            ));
-        }
+/// What the recipe asks for, once it may run. A session that is there is
+/// reopened without reading it.
+fn tabs(project: &Project, json: bool) -> Result<Vec<recipe::TabPlan>, ExitCode> {
+    let broken = |err: String| {
+        let remedy = "fix the recipe, then open the project again";
+        refuse(json, codes::WORKSPACE, &err, remedy)
     };
-    for warning in &summary.warnings {
-        warn!("{}", warning.message);
-    }
-    if let Some(failed) = summary.failed.first() {
-        return Err(refuse(
-            json,
-            codes::WORKSPACE,
-            &format!(
-                "could not build session '{}': {}",
-                failed.name, failed.reason
-            ),
-            "every pane it started was closed again; fix the cause and retry",
-        ));
-    }
-    Ok(OpenDisposition::Created)
+    let Some(loaded) = load(project).map_err(broken)? else {
+        return recipe::compile(None, &project.root).map_err(broken);
+    };
+    approve_for_open(project, &loaded, json)?;
+    Ok(loaded.tabs)
 }
 
-/// Whether the compiled recipe has a native integration launch, which needs
-/// its own spawn transaction rather than an immediate terminal create.
-fn has_native_pane(archive: &WorkspaceArchive) -> bool {
-    archive.sessions.iter().any(|session| {
-        session
-            .windows
-            .iter()
-            .any(|window| window.panes.iter().any(|pane| pane.native_launch.is_some()))
-    })
+/// The recipe as a person reads it before the yes. What a terminal would obey
+/// or turn around stands there as `\u{9b}`, so no comment can hide a command.
+fn for_review(text: &str) -> String {
+    let text = phux_protocol::text::plain_message(text);
+    let mut shown = String::new();
+    for line in text.lines() {
+        shown.push_str("    ");
+        shown.push_str(line);
+        shown.push('\n');
+    }
+    shown
 }
 
 /// Admit `loaded` for this open: config-owned, already approved, or approved
@@ -548,16 +311,17 @@ fn approve_for_open(project: &Project, loaded: &Loaded, json: bool) -> Result<()
             super::confirm::NOT_CONFIRMED,
         ));
     }
+    let what = if trust::is_known(&dir, &key).unwrap_or_default() {
+        "has changed since it was approved"
+    } else {
+        "has not been approved on this machine"
+    };
     warn!(
-        "{} can run commands and has not been approved on this machine:\n",
+        "{} can run commands and {what}:\n",
         project.recipe.display()
     );
-    // Trust review prints the recipe verbatim; rewriting it would hide what runs.
-    for line in loaded.text.lines() {
-        eprintln!("    {line}");
-    }
-    eprintln!();
-    super::confirm::consent(false, true, "trust and run this recipe", || {
+    eprintln!("{}", for_review(&loaded.text));
+    super::confirm::consent_for(false, false, true, "trust and run this recipe", || {
         let mut line = String::new();
         io::stdin()
             .read_line(&mut line)

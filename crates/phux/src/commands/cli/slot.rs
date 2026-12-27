@@ -11,7 +11,7 @@ use usage::{Args, Subcommands};
 /// fresh attach and older clients show.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux slot add --to work:0.0 @9",
+    example = "phux slot add --to @7 @9",
     example = "phux slot next",
     example = "phux slot out --split horizontal @9"
 )]

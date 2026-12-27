@@ -169,7 +169,7 @@ impl AutoSpawned {
     /// environment variable that gives the daemon an idle limit.
     fn start(idle_secs: Option<u64>) -> Self {
         let dir = common::socket_dir();
-        let socket = dir.path().join("phux.sock");
+        let socket = dir.path().join("phux2.sock");
 
         // `--json` because a bare `phux new` attaches, and attaching refuses
         // without a tty on both ends. The document is unread here; what

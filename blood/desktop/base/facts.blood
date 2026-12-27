@@ -49,6 +49,7 @@ pub struct Facts {
     /// How wide and how high a character is in the panes.
     pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
     pub faces: Faces = Faces {},
+    pub letters: Letters = Letters {},
     /// What programs publish on the connections in view, and the pictures that this window shows.
     pub shares: Vec<Share> = [],
     pub pictures: Vec<Picture> = [],
@@ -165,6 +166,8 @@ pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
+    /// The client's session number on `line`, for commands on a background session.
+    pub id: u32 = 0,
     /// The folder that most of its panes are in, when it says more than the name. Their names leave it out.
     pub folder: str = "",
     /// Where the server puts what no session was named for. Nobody made it, and it holds nothing else.
@@ -176,8 +179,6 @@ pub struct Session {
     pub known: bool = false,
     /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
     pub hidden: Vec<PaneRow> = [],
-    /// Panes that a restart of the server ended, and that it does not start by itself.
-    pub lost: Vec<Lost> = [],
     pub in_view: bool = false,
     /// The person folded it in the list, on this computer.
     pub folded: bool = false,
@@ -185,18 +186,6 @@ pub struct Session {
     pub key: Option<str> = .None,
     /// Where that order puts it. `UNPLACED` when it does not name it.
     pub place: u64 = UNPLACED,
-}
-
-/// A pane that did not come back. `key` is its lasting name.
-pub struct Lost {
-    pub key: str,
-    pub name: str,
-    pub path: Option<str> = .None,
-    /// What would run, in full, and what is set for it. None while the server has not said it.
-    pub command: Option<str> = .None,
-    pub env: Vec<str> = [],
-    /// Why it cannot be started from here.
-    pub fault: Option<str> = .None,
 }
 
 /// `unnamed`: nobody gave it its name, which says what runs in it.
@@ -210,6 +199,7 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
+    pub notices: bphux.two.Notices = .On,
     /// For how long that has been so, once it is a minute or more, and when the app saw it begin.
     pub lasts: str = "",
     /// The whole folder it is in. It tells twins apart.
@@ -223,6 +213,7 @@ pub struct PaneRow {
     /// What its program calls itself, and how that one before ended: for the plugins.
     pub title: str = "",
     pub exit: str = "",
+    pub kind: bphux.state.Shown = .Terminal,
 }
 
 /// A plugin's rows in the list, one for each pane that has what it is about. It has room for `rows`.
@@ -259,6 +250,8 @@ pub struct Waiting {
     pub asked: str = "",
     pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
+    /// The person wants to find it here, and no notice of it.
+    pub silent: bool = false,
 }
 
 /// The folder that a pane in view is in, or nothing.
@@ -320,9 +313,6 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
 /// Whether some pane was kept running off the screen.
 pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }
 
-/// Whether some pane did not come back with its server.
-pub fn Facts.lost(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) }
-
 /// What the list knows of a pane, whether it is in view or not.
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
     for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
@@ -338,6 +328,22 @@ pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
     for k in f.keys { if k.0 == chord { return .Some(k.1.clone()) } }
     .None
 }
+
+/// Whether a command has these keys, alone or with more after them.
+pub fn Facts.takes(f: Facts, chord: Chord) -> bool { f.bound(chord) is .Some(_) || f.is_first(chord) }
+
+priv fn Facts.is_first(f: Facts, chord: Chord) -> bool { f.after.any({ k => k.0[0] == chord }) }
+
+/// Whether this is the key of a command that was done when it went down, and is held.
+pub fn Facts.is_held(f: Facts, e: ui.InputEvent) -> bool {
+    let .Key { key, repeat: true } = e.kind else { return false }
+    let chord = Chord.of(key, e.mods)
+    let name = f.bound(chord) ?? { return f.is_first(chord) }
+    if find_command(f.commands, name) is .Some(c) { !c.holds } else { false }
+}
+
+/// For what has the keyboard and leaves the keys of commands to them.
+pub fn left<Msg>(f: Facts, e: ui.InputEvent) -> ui.Reply<Msg> { if f.is_held(e) { .Take } else { .Pass } }
 
 /// How the first keys of a command are written, or empty.
 pub fn Facts.keys_of(f: Facts, name: str) -> str {
@@ -400,12 +406,13 @@ pub struct Faces {
     pub bold: u8 = ui.FACE_MONO,
     pub slanted: u8 = ui.FACE_MONO,
     pub both: u8 = ui.FACE_MONO,
+    /// Of the app's own face. Where it has none, a stronger one sets a word apart.
+    pub leans: u8 = ui.FACE_MEDIUM,
 }
 
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
 pub struct Share {
     pub on: PaneRef,
-    pub parent: Option<PaneRef> = .None,
     /// It is seen as a picture, not read as text.
     pub picture: bool,
     pub name: str = "",
@@ -419,11 +426,15 @@ pub struct Share {
     pub says: str = "",
     /// What it says of itself beside its name, such as an address.
     pub note: str = "",
-    /// This person uses it now.
-    pub drives: bool = false,
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
+    /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
+    /// no answer.
+    pub line: Option<(str, u64)> = .None,
+    /// Letters that an input method still puts together, at the cursor of that line.
+    pub composing: str = "",
+    pub tells: Vec<str> = [],
 }
 
 /// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.
@@ -439,8 +450,6 @@ pub fn Facts.picture_of(f: Facts, on: PaneRef, file: Option<str>) -> Option<view
     .Some(f.pictures[i])
 }
 
-pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone()) && f.tile(x.on) is .None] }
-
 /// Whether the computer of a pane in view is out of reach now.
 pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (x.notice is .Some(_) || x.tiles.is_empty() && !x.still.is_empty()) }) }
 
@@ -450,7 +459,7 @@ pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {
     on.clone()
 }
 
-/// The areas that are shown beside the panes. Every command goes on working while one has the keyboard.
-pub fn is_beside(area: str) -> bool { area == "changes" || area == "pages" }
+/// The area that is shown beside the panes. Every command goes on working while it has the keyboard.
+pub fn is_beside(area: str) -> bool { area == "changes" }
 
 pub fn Facts.beside_has_keys(f: Facts) -> bool { if f.over.is_empty() { false } else { is_beside(f.over[f.over.len() - 1].area) } }

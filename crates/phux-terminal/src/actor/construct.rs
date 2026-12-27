@@ -192,10 +192,8 @@ impl TerminalActor {
         let (consumer_ack_tx, consumer_ack_rx) =
             mpsc::channel::<ConsumerAckRequest>(DEFAULT_INPUT_MAILBOX);
         let bundle_token = token.clone();
-        // A Terminal is a root resource: it has no parent in this program.
         let (core, core_channels) = ResourceCore::new(
             ResourceKind::Terminal,
-            None,
             token,
             phux_resource::output_broadcast_capacity(),
         );
@@ -281,7 +279,6 @@ impl TerminalActor {
             agent_detect: None,
             agent_state_sink: None,
             live_session_probe: None,
-            agent_session_append: None,
             agent_dirty_since_detect: false,
             occupant_sampled: false,
             agent_start: None,
@@ -333,11 +330,11 @@ impl TerminalActor {
             cols,
             rows,
         };
-        let handle = facet
-            .into_resource(actor.core.parent(), core_channels.output)
-            .with_companion(phux_agent_session::parent::AgentParent {
+        let handle = facet.into_resource(core_channels.output).with_companion(
+            phux_agent_session::parent::AgentParent {
                 mailbox: agent_parent_tx,
-            });
+            },
+        );
         Ok(TerminalActorBundle {
             actor,
             handle,

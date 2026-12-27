@@ -109,6 +109,7 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     b.creator = by.field("creator")?.as_str()?
     b.flavor = by.field("flavor")?.as_str()?
     b.name = c.opt_str("name")? ?? ""
+    b.notices = notices_of(c.opt_str("notices")? ?? "") ?? .On
     if c.opt_field("detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
     b.bound_to = opt_key(c, "bound_to")?
     if c.opt_field("runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }
@@ -147,6 +148,7 @@ priv fn read_occupant(c: std.json.Cursor) -> bphux.state.Occupant fails { std.js
         password: c.bool_or("password", false)?,
         line_mode: c.bool_or("line_mode", false)?,
         command: bphux.state.one_line(c.opt_str("command")? ?? ""),
+        exit: c.opt_i64("exit")?,
         branch: bphux.state.one_line(c.opt_str("branch")? ?? ""),
     }
 }

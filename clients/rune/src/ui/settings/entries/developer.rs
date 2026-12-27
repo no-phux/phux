@@ -1,6 +1,6 @@
 //! The Developer and Labs rows that are not plain toggles.
 
-use phux_config_core::labs::{Lab, PLUGIN_UI, PREDICTIVE_ECHO};
+use phux_config_core::labs::{Lab, PREDICTIVE_ECHO};
 use rune::{El, LiveRegion};
 
 use super::super::super::{ListRow, Rhythm};
@@ -15,9 +15,6 @@ pub(super) fn lab_detail(lab: &'static Lab, desk: &Desk) -> &'static str {
         "Shows your typing before the computer confirms it. Off by default on this \
          phone. Turn on for quicker feedback on a slow connection; it can briefly \
          show text a program hides, such as a password."
-    } else if lab.id == PLUGIN_UI && desk.native.is_some() {
-        "Lets plugins add sections, title bar items and commands, once you allow what \
-         each one asks for. Off by default."
     } else {
         lab.detail
     }
@@ -40,12 +37,7 @@ pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
 }
 
 pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
-    let title = if desk.updater.copied {
-        "Copied"
-    } else {
-        "Copy diagnostics"
-    };
-    ListRow::new("copy-diagnostics", title, Rhythm::form(t.touch()))
+    ListRow::new("copy-diagnostics", "Copy diagnostics", Rhythm::Form)
         .label("Copy diagnostics")
         .detail((spec.detail)(desk), t)
         .description((spec.detail)(desk))

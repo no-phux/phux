@@ -1,4 +1,4 @@
-//! How a 2.0 server's socket is told from any other.
+//! What the sockets of phux are called when nobody says.
 
 use std::path::Path;
 
@@ -9,18 +9,27 @@ pub const LINE_TWO_SOCKET: &str = "phux2.sock";
 pub const LINE_ONE_SOCKET: &str = "phux.sock";
 
 /// The socket of a person who names none, and so which server `phux` starts:
-/// [`LINE_ONE_SOCKET`] is a 1.x one and [`LINE_TWO_SOCKET`] a 2.0 one. Nothing
-/// else decides it.
-pub const DEFAULT_SOCKET: &str = LINE_ONE_SOCKET;
+/// a 2.0 one.
+pub const DEFAULT_SOCKET: &str = LINE_TWO_SOCKET;
 
-/// Whether a 2.0 server listens on `socket`, or would: every one has a socket
-/// of this name, and another path only leads to it. So nobody has to connect
-/// to find out.
+/// Whether `socket` is called as those of a 2.0 server are, or leads to one that
+/// is. No other kind listens there. A server has whatever name it is given, so
+/// any other name but [`is_line_one`]'s says nothing.
 #[must_use]
 pub fn is_line_two(socket: &Path) -> bool {
+    is_called(socket, LINE_TWO_SOCKET)
+}
+
+/// Whether `socket` is the place of a 1.x server, where none of 2.0 starts.
+#[must_use]
+pub fn is_line_one(socket: &Path) -> bool {
+    is_called(socket, LINE_ONE_SOCKET)
+}
+
+fn is_called(socket: &Path, called: &str) -> bool {
     let real = socket.canonicalize();
     let path = real.as_deref().unwrap_or(socket);
-    path.file_name().is_some_and(|name| name == LINE_TWO_SOCKET)
+    path.file_name().is_some_and(|name| name == called)
 }
 
 #[cfg(all(test, unix))]
@@ -35,9 +44,12 @@ mod tests {
         std::fs::write(at("phux2.sock"), b"")?;
         std::os::unix::fs::symlink("phux2.sock", at("phux.sock"))?;
         assert!(is_line_two(&at("phux.sock")));
+        assert!(!is_line_one(&at("phux.sock")));
         std::fs::remove_file(at("phux.sock"))?;
         std::fs::write(at("phux.sock"), b"")?;
         assert!(!is_line_two(&at("phux.sock")));
+        assert!(is_line_one(&at("phux.sock")));
+        assert!(!is_line_one(&at("s")) && !is_line_two(&at("s")));
         Ok(())
     }
 }

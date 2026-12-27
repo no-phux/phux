@@ -17,14 +17,16 @@ const JUDGES = [
   "app-tests",
   "desktop",
   "windows",
-  "browser",
   "rune",
+  "rest",
 ];
+/** Those that go on after phux and its app are out. What is red there opens the issue. */
+const AFTER = ["rune", "rest", "desktop"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
-test("the desktop and iOS jobs have the engine before they compile the app", () => {
+test("the Linux and iOS jobs have the engine before they compile the app", () => {
   const build = workflow("rune-build.yml");
   for (const [name, body] of [
     ["rune-host", steps(action("rune-host"))],
@@ -41,7 +43,7 @@ test("the desktop and iOS jobs have the engine before they compile the app", () 
   }
 });
 
-test("every caller of the desktop build may find an earlier run's compiler", () => {
+test("every caller of the phone build may find an earlier run's compiler", () => {
   const granted = { actions: "read", contents: "read" };
   expect(workflow("rune-build.yml")["permissions"]).toEqual(granted);
   const callers = workflowNames().flatMap((file) =>
@@ -49,16 +51,13 @@ test("every caller of the desktop build may find an earlier run's compiler", () 
       .filter((lane) => lane["uses"] === "./.github/workflows/rune-build.yml")
       .map((lane) => [file, lane["permissions"] ?? workflow(file)["permissions"]] as const),
   );
-  expect(callers.length).toBeGreaterThan(2);
+  expect(callers.length).toBeGreaterThan(0);
   for (const [file, permissions] of callers) {
     expect([file, str(table(permissions)["actions"])]).toEqual([file, "read"]);
   }
 });
 
 test("Android links libghostty by name, never an engine meant for the host", () => {
-  const script = read("packaging/build-mobile-ffi-android.sh");
-  expect(script).toContain("unset GHOSTTY_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR");
-  expect(script).toContain('echo "engine=libghostty"');
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
 
@@ -105,13 +104,16 @@ test("a failure of any job on BLOOD opens an issue, and a report that fails turn
   expect(needsOf(job(workflow("blood.yml"), "report")).toSorted()).toEqual(others.toSorted());
 });
 
-test("the blood channel is built beside the tests and published only after all of them", () => {
+test("the blood channel is built beside the tests and published after those that judge it", () => {
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
-  const judges = JUDGES.filter((id) => !["app-tests", "desktop", "windows"].includes(id));
+  const judges = JUDGES.filter((id) => !["app-tests", "windows", ...AFTER].includes(id));
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
+  // The issue names those that come later.
+  const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
+  for (const name of ["rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
@@ -176,33 +178,46 @@ test("a run says what it has proven only when nothing in it failed, and from eve
 
 test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
-  const app = ["app-tests", "desktop", "windows", "desk", "desk-proof", "publish-desk"];
+  const app = [
+    "app-tests",
+    "desktop",
+    "windows",
+    "desk",
+    "desk-proof",
+    "desk-quick",
+    "publish-desk",
+  ];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
     // `passed` writes down what there was, and nothing waits for it.
-    const may = /^(desk-proof|publish-(desk|quick)|roll|report|passed)$/.test(id);
+    const may = /^(desk-(proof|quick)|publish-(desk|quick)|roll|report|passed)$/.test(id);
     expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
   expect(needsOf(publish)).toEqual(
-    "plan engine test-build client app-tests desktop windows desk desk-proof".split(" "),
+    "plan engine client app-tests windows desk desk-proof".split(" "),
   );
   // The quick way is for a push of the app alone, never beside the other, and after its tests all the same.
   const quick = job(blood, "publish-quick");
-  expect(needsOf(quick)).toEqual(["plan", "engine", "app-tests", "desk", "desk-proof"]);
+  expect(needsOf(quick)).toEqual(["plan", "engine", "app-tests", "desk", "desk-quick"]);
   for (const way of [publish, quick]) {
     expect(way["uses"]).toBe("./.github/workflows/blood-publish.yml");
     expect(way["with"]).toEqual({ what: "app" });
   }
-  const isQuick = "needs.plan.outputs.quick == 'true' && needs.plan.outputs.release != 'true'";
-  expect(str(quick["if"])).toContain(isQuick);
-  const isSlow = "(needs.plan.outputs.quick != 'true' || needs.plan.outputs.release == 'true')";
-  expect(str(publish["if"])).toContain(isSlow);
+  // Each has a proof of its own, and only one of the two proofs runs.
+  expect(str(quick["if"])).toContain("needs.desk-quick.result == 'success'");
+  expect(str(publish["if"])).toContain("needs.desk-proof.result == 'success'");
+  const early = job(blood, "desk-quick");
+  expect(needsOf(early)).toEqual(["plan", "desk"]);
+  expect(early["if"]).toBe("needs.plan.outputs.quick == 'true'");
   const proof = job(blood, "desk-proof");
   expect(needsOf(proof)).toEqual(["plan", "desk", "cli", "cli-mac"]);
-  expect(proof["if"]).toBe("${{ !failure() && !cancelled() && needs.desk.result == 'success' }}");
+  expect(proof["if"]).toBe(
+    "${{ !failure() && !cancelled() && needs.desk.result == 'success' && needs.plan.outputs.quick != 'true' }}",
+  );
+  expect(table(early["with"])).toEqual({ ...table(proof["with"]), phux: false });
   expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
   for (const way of [publish, quick]) {
     for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"])
@@ -226,6 +241,58 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
       .flatMap((each) => needsOf(job(blood, each)));
     expect([id, below.filter((each) => !direct.includes(each))]).toEqual([id, []]);
   }
+});
+
+test("a phux with the same Rust is taken in the place of compiling, and all else is done to it again", () => {
+  const build = workflow("build-cli.yml");
+  for (const name of ["build", "mac"]) {
+    const all = steps(job(build, name));
+    const at = (what: string): number => {
+      const found = all.flatMap((step, n) => (run(step).includes(what) ? [n] : []));
+      expect([name, what, found.length > 0]).toEqual([name, what, true]);
+      return found[0] ?? -1;
+    };
+    const taking = at("blood-same-rust take");
+    expect(all[taking]?.["if"]).toBe(
+      "inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
+    );
+    const compiling = at("build-release-binaries.sh");
+    expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
+    // It is kept as it was compiled: before Apple's signature, and only when it was compiled here.
+    const kept = all[at("blood-same-rust keep")];
+    expect(kept?.["if"]).toBe("steps.same.outcome == 'success' && steps.same.outputs.run == ''");
+    const after = ["check-binary-portability.sh", "pack-release.sh", "blood-packed"];
+    if (name === "mac") after.unshift("blood-carried take", "sign-macos-desktop.sh --binaries");
+    const order = [taking, compiling, at("blood-same-rust keep"), ...after.map(at)];
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    // Nothing that comes after asks where phux is from.
+    for (const step of all.slice(at(after[0] ?? ""))) {
+      expect(JSON.stringify(step)).not.toMatch(/SAME_RUST|steps\.same/);
+    }
+  }
+});
+
+// One that this run compiled or took does: the packer asks it, and an attach is tried with it.
+test("a published phux never runs in a job that has Apple's keys", () => {
+  const build = workflow("build-cli.yml");
+  const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
+    steps(lane)
+      .filter((step) => run(step).includes("blood-upgrades"))
+      .map((step) => [name, step["if"]]),
+  );
+  const condition =
+    "inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
+  expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
+  // Neither the file, a step nor another job says that it has no keys.
+  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(2);
+  const upgrade = job(build, "mac-upgrade");
+  expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
+  expect(JSON.stringify(upgrade)).not.toContain("secrets");
+  // What people get waits for it, by the whole call.
+  expect(needsOf(upgrade)).toEqual(["mac"]);
+  expect(upgrade["if"]).toBe("inputs.channel == 'blood' && inputs.sign && !inputs.built");
+  expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
 test("only BLOOD signs and publishes", () => {

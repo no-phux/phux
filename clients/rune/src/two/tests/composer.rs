@@ -13,7 +13,7 @@ fn composing() -> Phone {
     let mut phone = Phone::showing(BUILD);
     phone.rt.update(|desk, _| {
         desk.native = Some(crate::mobile::Platform::test());
-        desk.phone.as_mut().unwrap().keyboard = true;
+        desk.phone.keyboard = true;
     });
     phone.rt.update(Desk::toggle_composer);
     phone.turn();

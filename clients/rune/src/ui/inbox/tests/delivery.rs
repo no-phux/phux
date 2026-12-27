@@ -179,30 +179,28 @@ pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
 
 #[test]
 fn answer_receipts_retire_only_the_submitted_untouched_draft() {
-    for phone in [false, true] {
-        for scene in [
-            Scene::Delivered,
-            Scene::Refused,
-            Scene::Unknown,
-            Scene::NewDraft,
-            Scene::OtherQuestion,
-        ] {
-            let (client, mut rt) = super::fixture((393, 852), phone, 1.0);
-            super::prepare(&mut rt, scene, false);
-            let expected = match scene {
-                Scene::Delivered => "",
-                Scene::NewDraft | Scene::OtherQuestion => NEXT,
-                _ => DRAFT,
-            };
-            assert_eq!(rt.state.inbox.reply.text, expected, "{}", scene.name());
-            let notice = crate::test_support::notice(&rt.state);
-            match scene {
-                Scene::Refused => assert!(notice.starts_with("Answer not sent")),
-                Scene::Unknown => assert!(notice.contains("read the pane first")),
-                _ => assert!(notice.starts_with("Answer sent")),
-            }
-            assert_no_typing(&client);
+    for scene in [
+        Scene::Delivered,
+        Scene::Refused,
+        Scene::Unknown,
+        Scene::NewDraft,
+        Scene::OtherQuestion,
+    ] {
+        let (client, mut rt) = super::fixture((393, 852), 1.0);
+        super::prepare(&mut rt, scene, false);
+        let expected = match scene {
+            Scene::Delivered => "",
+            Scene::NewDraft | Scene::OtherQuestion => NEXT,
+            _ => DRAFT,
+        };
+        assert_eq!(rt.state.inbox.reply.text, expected, "{}", scene.name());
+        let notice = crate::test_support::notice(&rt.state);
+        match scene {
+            Scene::Refused => assert!(notice.starts_with("Answer not sent")),
+            Scene::Unknown => assert!(notice.contains("read the pane first")),
+            _ => assert!(notice.starts_with("Answer sent")),
         }
+        assert_no_typing(&client);
     }
 }
 
@@ -294,7 +292,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
         ((393, 420), true),
         ((320, 280), true),
     ] {
-        let (client, mut rt) = super::fixture(size, true, 1.0);
+        let (client, mut rt) = super::fixture(size, 1.0);
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Question, false);
         ask(&mut rt, QUESTION, &super::ANSWERS);
@@ -344,7 +342,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
 #[test]
 fn accessible_send_works_without_taking_the_native_editor() {
     for native in [false, true] {
-        let (client, mut rt) = super::fixture((320, 568), true, 1.0);
+        let (client, mut rt) = super::fixture((320, 568), 1.0);
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Question, false);
         ask(&mut rt, QUESTION, &super::ANSWERS);
@@ -407,7 +405,7 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
     let replica = crate::test_support::terminal::Replica::new(120, 40, 2);
     let client = replica.client.clone();
     let mut desk = crate::test_support::window();
-    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.phone.keyboard = true;
     replica.show(&mut desk);
     desk.connection.topology = client.topology();
     let mut rt = crate::test_support::runtime(
@@ -466,7 +464,7 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
 #[test]
 fn phone_receipt_confirmation_keeps_the_question_and_editor_in_place() {
     for (size, native) in [((320, 568), false), ((393, 420), true), ((320, 280), true)] {
-        let (_, mut rt) = super::fixture(size, true, 1.0);
+        let (_, mut rt) = super::fixture(size, 1.0);
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Reply, false);
         let before = crate::ui::element(&rt, "inbox-scroll").rect;

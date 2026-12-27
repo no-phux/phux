@@ -32,7 +32,7 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let all = shown_rows(s, f)
     if all.is_empty() && s.filtering {
         v.col("tree", ui.Box.fill()) { mut v =>
-            desk.base.one_line("empty", "No matches", .Fill, ink(f, f.look.quiet), mut v)
+            desk.base.one_line("empty", "No matches", .Fill, ui.Style { pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.quiet) }, mut v)
         }
         return
     }
@@ -114,14 +114,15 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
                 v.text("wait-key", key, v.style(ink(f, f.look.quiet)))
             }
             v.stack("wait", ui.Box.fixed(wide, TARGET)) { mut v =>
-                let style = ui.Style { pad: ui.Insets.zero(), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), ..desk.base.button_look(f, .Warns) }
-                v.button_box("press", "Waiting ${n}", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
+                let style = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
+                v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
+                v.describe_label("Waiting ${n}")
                 v.row("badge", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                     v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(11.0, f.look.warn)))
                 }
             }
         }
-        icon_button(f, "find", "Find", .Command, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
+        icon_button(f, "find", "Find", if f.mac { .Command } else { .Lens }, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
         icon_button(f, "new", "+ New pane", .Plus, false, wide, mut v, .Run { name: "new-pane" })
     }
 }
@@ -162,9 +163,9 @@ priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View
     v.stack("arrow", ui.Box { w: .Fixed { pt: ARROW }, h: .Fill }) { mut v =>
         let sign = ui.Style { opacity: if folded { 1.0 } else { 0.7 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..sign }) }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
-        // Its name lies under the sign and has no colour.
-        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
-        v.button_box("press", if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" }, .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
+        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.button_box("press", "", .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
+        v.describe_label(if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" })
     }
 }
 
@@ -191,7 +192,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         row_press(r, attached, mut v)
         let pop = attached && f.focus is .Some(_) && v.hover_within(v.scope_id())
         let narrow = f.list is .Some(at) && at.w < WITH_ICON
-        if r.pane is .Some(_) && !narrow { terminal(f.look, r.count, mut v) }
+        if r.pane is .Some(_) && !narrow { tile(f.look, r.kind, r.count, mut v) }
         row_name(f, r, pop, mut v)
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
         if pop { row_actions(f, r, mut v) } else { row_status(f, r, narrow, mut v) }
@@ -203,9 +204,8 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
 priv fn row_press(r: Row, attached: bool, mut v: ui.View<Msg>) {
     if r.to is .Some(to) {
         v.on_click(.Go { to: to.clone(), put: .Here })
-        if !(r.mark is .Quiet) { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts}".trim()) }
+        if !(r.mark is .Quiet) || !r.muted.is_empty() { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts} ${r.muted}".trim()) }
     }
-    if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
     if attached && r.names && r.pane is .Some(pane) {
         v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
     } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
@@ -213,10 +213,32 @@ priv fn row_press(r: Row, attached: bool, mut v: ui.View<Msg>) {
 
 priv fn row_input(r: Row, i: u64, e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
+        .Down { button: .Right, .. } => if r.depth == 1 && !r.dim { .Send(.SessionMenu { row: r.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass },
+        .Down { button: .Left, clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
         .Move => if r.count > 0 && !r.dim { .Send(.Hover { id: r.same(), y: e.rect.y + e.rect.h / 2.0 }) } else { .Pass },
         .Leave | .Cancel => .Send(.Leave { id: r.same() }),
         _ => scrolled(e.kind),
+    }
+}
+
+/// The session menu shares the panel rows and pointer placement of the pane menu.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let (x, y) = o.at ?? (0.0, 0.0)
+    let wide = std.num.min(220.0, f.window.w)
+    let high = 2.0 * (desk.base.ROW + desk.base.AROUND)
+    let left = std.num.max(std.num.min(x, f.window.w - wide - desk.base.AROUND), 0.0)
+    let top = std.num.max(std.num.min(y, f.window.h - high - desk.base.AROUND), 0.0)
+    v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
+            desk.base.rows(f, 0, 2, .Some(if s.closing { 1 } else { 0 }), mut v) { i, mut v =>
+                desk.base.row(f, i, if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
+            }
+        }
+        v.on_input { move e => match e.kind {
+            .Key { key: .Up, .. } | .Key { key: .Down, .. } | .Key { key: .Tab, .. } => .Send(.PickSession { close: !s.closing }),
+            .Key { key: .Enter, repeat: false } => .Send(.UseSession { close: s.closing }),
+            _ => .Pass,
+        } }
     }
 }
 
@@ -245,6 +267,7 @@ priv fn row_name(f: desk.base.Facts, r: Row, pop: bool, mut v: ui.View<Msg>) {
 priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>) {
     let small = desk.base.words(desk.base.TINY, f.look.quiet)
     if r.count > 1 { v.text("count", "${r.count}", v.style(small)) }
+    if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
     if r.mark is .Quiet { return }
     if !narrow && !r.lasts.is_empty() { v.text("time", r.lasts, v.style(small)) }
     if r.mark is .Working | .Finished {
@@ -259,8 +282,7 @@ priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>
         }
         return
     }
-    let label = if narrow && r.mark is .Lost { "lost" } else { r.mark.word() }
-    v.text("state", label, v.style(desk.base.words(desk.base.TINY, mark_ink(f, r.mark))))
+    v.text("state", r.mark.word(), v.style(desk.base.words(desk.base.TINY, mark_ink(f, r.mark))))
 }
 
 /// `vim · src` is what runs and the folder, and `shell @7` what runs and its number.
@@ -272,17 +294,17 @@ priv fn parts_of(name: str) -> (str, str) {
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     match help {
-        .SignIn => desk.base.small_button(f, "sign", "Sign in", .Calm, mut v, .Sign { computer: computer.clone() }),
-        .TryNow => desk.base.small_button(f, "again", "Try now", .Calm, mut v, .Again { computer: computer.clone() }),
+        .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
+        .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
     }
 }
 
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    let left = if r.folded is .Some(_) { ARROW } else { inset(r.depth) }
+    let left = if r.folded is .Some(_) { ARROW } else if r.depth == 2 && r.pane is .None { inset(r.depth) + ICON + GAP } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
-        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
+        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }
@@ -303,6 +325,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Lost | .Ended | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Ended | .Working => f.look.quiet,
     }
 }

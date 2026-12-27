@@ -8,10 +8,6 @@ use rune::{Key, KeyEvent, PhysicalKeyCode};
 
 use super::Shortcut;
 
-/// Milliseconds before the which-key panel shows, while `[rune]
-/// which-key-delay-ms` is unset: the TUI's default.
-pub(crate) const WHICH_KEY_DELAY_MS: u64 = 400;
-
 /// What a sequence's last key, or a mode's key, does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -24,46 +20,12 @@ pub(crate) enum Target {
     Nothing,
 }
 
-impl Target {
-    /// What the which-key panel says the key does.
-    pub(crate) fn title(&self) -> String {
-        match self {
-            Self::Run(action) => {
-                super::command(*action).map_or_else(String::new, |c| c.title.to_owned())
-            }
-            Self::EnterMode(mode) => format!("{} mode", capitalized(mode)),
-            Self::ExitMode => "Leave the mode".to_owned(),
-            Self::Nothing => "Nothing".to_owned(),
-        }
-    }
-}
-
-/// A mode's name as a heading says it: `resize` is "Resize".
-pub(crate) fn capitalized(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
 /// The sequences and modes a window's `[rune.keys]` binds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Sequences {
     /// Each sequence's keys (two or more), and what its last one does.
     binds: Vec<(Vec<String>, Target)>,
     modes: BTreeMap<String, Vec<(String, Target)>>,
-    /// `[rune] which-key-delay-ms`.
-    pub(crate) delay_ms: u64,
-}
-
-impl Default for Sequences {
-    fn default() -> Self {
-        Self {
-            binds: Vec::new(),
-            modes: BTreeMap::new(),
-            delay_ms: WHICH_KEY_DELAY_MS,
-        }
-    }
 }
 
 /// Where the keys typed so far lead.
@@ -141,38 +103,6 @@ fn shifted_symbol(c: char) -> Option<char> {
         .map(|(_, key)| *key)
 }
 
-/// A step as a person reads it: a printable key as the character it
-/// types (`v`, `V`, `%`), a chord or a named key by its keycaps (`⌃B`).
-/// Modifier glyphs are for chords; `shift+5` is just `%`.
-pub(crate) fn key_label(step: &str) -> String {
-    typed_by(step).map_or_else(|| super::display(step), String::from)
-}
-
-/// The character `step` types, where it is a printable key alone or with
-/// Shift.
-fn typed_by(step: &str) -> Option<char> {
-    let (shift, key) = step
-        .strip_prefix("shift+")
-        .map_or((false, step), |key| (true, key));
-    let mut chars = key.chars();
-    let (Some(c), None) = (chars.next(), chars.next()) else {
-        return None;
-    };
-    if !c.is_ascii_graphic() {
-        return None;
-    }
-    if !shift {
-        return Some(c);
-    }
-    if c.is_ascii_lowercase() {
-        return Some(c.to_ascii_uppercase());
-    }
-    SHIFTED
-        .iter()
-        .find(|(_, k)| *k == c)
-        .map(|(symbol, _)| *symbol)
-}
-
 /// The step a key press spells, chord or plain typing alike; `None` for a
 /// key no sequence can name (a lone modifier). `base` and `physical` as in `typed`.
 pub(crate) fn event_step(
@@ -223,26 +153,24 @@ pub(crate) fn event_step(
     step(&spelled)
 }
 
-fn target(name: &str) -> Result<Target, String> {
-    match name {
-        "none" => Ok(Target::Nothing),
-        "exit-mode" => Ok(Target::ExitMode),
+/// What `name` runs; `None` for a command this app lacks, as the computer's
+/// app reads the same file.
+fn target(name: &str) -> Result<Option<Target>, String> {
+    Ok(match name {
+        "none" => Some(Target::Nothing),
+        "exit-mode" => Some(Target::ExitMode),
         name => match name.strip_prefix("enter-mode:") {
-            Some(mode) if !mode.is_empty() => Ok(Target::EnterMode(mode.to_owned())),
-            Some(_) => Err("enter-mode needs a mode: enter-mode:NAME".to_owned()),
-            None => (super::commands::named(name).map(Target::Run))
-                .ok_or_else(|| format!("no command named {name}")),
+            Some("") => return Err("enter-mode needs a mode: enter-mode:NAME".to_owned()),
+            Some(mode) => Some(Target::EnterMode(mode.to_owned())),
+            None => super::commands::named(name).map(Target::Run),
         },
-    }
+    })
 }
 
 impl Sequences {
     /// The sequences of `[rune.keys]` (keys holding `>`) and its modes,
     /// and a line for each one not understood.
-    pub(crate) fn read(
-        keys: &phux_config_core::RuneKeys,
-        delay: Option<u64>,
-    ) -> (Self, Vec<String>) {
+    pub(crate) fn read(keys: &phux_config_core::RuneKeys) -> (Self, Vec<String>) {
         let mut problems = Vec::new();
         let mut binds = Vec::new();
         for (spelled, name) in keys.iter().filter(|(spelled, _)| spelled.contains('>')) {
@@ -252,7 +180,7 @@ impl Sequences {
                 continue;
             };
             match target(name) {
-                Ok(target) => binds.push((steps, target)),
+                Ok(target) => binds.extend(target.map(|target| (steps, target))),
                 Err(why) => problems.push(format!("{spelled}: {why}")),
             }
         }
@@ -270,7 +198,7 @@ impl Sequences {
             let mut bound = Vec::new();
             for (spelled, name) in table {
                 match (step(spelled), target(name)) {
-                    (Some(key), Ok(target)) => bound.push((key, target)),
+                    (Some(key), Ok(target)) => bound.extend(target.map(|target| (key, target))),
                     (None, _) => problems.push(format!("modes.{mode}.{spelled}: invalid key")),
                     (_, Err(why)) => problems.push(format!("modes.{mode}.{spelled}: {why}")),
                 }
@@ -286,15 +214,7 @@ impl Sequences {
                 problems.push(format!("enter-mode:{mode}: no [rune.keys.modes.{mode}]"));
             }
         }
-        let delay_ms = delay.unwrap_or(WHICH_KEY_DELAY_MS);
-        (
-            Self {
-                binds,
-                modes,
-                delay_ms,
-            },
-            problems,
-        )
+        (Self { binds, modes }, problems)
     }
 
     /// Whether any key starts a sequence.
@@ -317,32 +237,6 @@ impl Sequences {
         }
     }
 
-    /// The keys that can follow `typed`, in order, each with what it does,
-    /// or `None` where more keys must follow it.
-    pub(crate) fn followers(&self, typed: &[String]) -> Vec<(String, Option<&Target>)> {
-        let mut next: Vec<(String, Option<&Target>)> = Vec::new();
-        for (keys, target) in &self.binds {
-            if keys.len() <= typed.len() || !keys.starts_with(typed) {
-                continue;
-            }
-            let key = &keys[typed.len()];
-            let done = (keys.len() == typed.len() + 1).then_some(target);
-            match next.iter_mut().find(|(k, _)| k == key) {
-                Some(at) => at.1 = at.1.or(done),
-                None => next.push((key.clone(), done)),
-            }
-        }
-        next
-    }
-
-    /// What every sequence that runs on past `typed` ends in: what the
-    /// keys after it lead to, a nested group's whole content.
-    pub(crate) fn under<'a>(&'a self, typed: &'a [String]) -> impl Iterator<Item = &'a Target> {
-        (self.binds.iter())
-            .filter(move |(keys, _)| keys.len() > typed.len() && keys.starts_with(typed))
-            .map(|(_, target)| target)
-    }
-
     /// The keys mode `name` binds, if there is such a mode.
     pub(crate) fn mode(&self, name: &str) -> Option<&[(String, Target)]> {
         self.modes.get(name).map(Vec::as_slice)
@@ -361,10 +255,6 @@ impl Sequences {
 pub(crate) struct Typing {
     /// The keys of a sequence typed so far.
     pub(crate) typed: Vec<String>,
-    /// When, on the window's clock, the which-key panel shows.
-    pub(crate) due: f64,
-    /// The panel is up.
-    pub(crate) shown: bool,
     /// The key mode that is on.
     pub(crate) mode: Option<String>,
 }
@@ -374,7 +264,6 @@ impl Typing {
     pub(crate) fn cancel(&mut self) -> bool {
         let was = !self.typed.is_empty();
         self.typed.clear();
-        self.shown = false;
         was
     }
 }

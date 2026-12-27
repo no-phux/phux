@@ -123,13 +123,13 @@ impl World {
     }
 
     fn group_ids(&self, s: SessionKey) -> Vec<[u8; 16]> {
-        let org = self.h.reg.org();
+        let org = &self.h.org;
         groups(org, org.session(&s)).iter().map(|g| g.id).collect()
     }
 
     /// A placement beside any member entry of `s`, stacked ones included.
     fn beside(&self, s: SessionKey, at: usize) -> Option<CreatePlacement> {
-        let org = self.h.reg.org();
+        let org = &self.h.org;
         let shown: Vec<_> = groups(org, org.session(&s))
             .iter()
             .flat_map(entries)
@@ -186,7 +186,7 @@ impl World {
             owner: ArrangementOwner::Session(s),
             expected: session
                 .arrangement
-                .and_then(|k| self.h.reg.org().arrangement(&k))
+                .and_then(|k| self.h.org.arrangement(&k))
                 .map_or(Revision::ZERO, |a| a.revision),
             groups: written,
             slot_tabs: true,

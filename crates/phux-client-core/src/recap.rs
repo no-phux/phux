@@ -10,9 +10,6 @@ use serde::{Deserialize, Serialize};
 /// The largest `phux.recap/v1` payload a reader accepts.
 pub const MAX_RECAP_BYTES: usize = 4 * 1024;
 
-/// The most characters of the agent's last message a recap keeps.
-pub const RECAP_MESSAGE_CHARS: usize = 600;
-
 /// What a finished turn did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recap {

@@ -24,6 +24,20 @@ pub(crate) struct Slot {
     pub(crate) given: Given,
 }
 
+impl Slot {
+    /// The one on the screen, and the one behind it.
+    pub(super) fn all(&self) -> impl Iterator<Item = &OnPhone> {
+        let all = self.on.iter().chain(&self.behind);
+        all.map(|on| &**on)
+    }
+
+    /// Those, and the ones that were left while they owed something.
+    pub(super) fn computers(&mut self) -> impl Iterator<Item = &mut Two> {
+        let on = self.on.iter_mut().chain(&mut self.behind);
+        on.map(|on| &mut on.two).chain(&mut self.given.left)
+    }
+}
+
 impl Phone {
     pub(crate) fn two(&self) -> Option<&OnPhone> {
         self.two.on.as_deref()
@@ -36,20 +50,16 @@ impl Phone {
 
 impl Desk {
     pub(super) fn put_two(&mut self, on: Box<OnPhone>) {
-        if let Some(phone) = &mut self.phone {
-            phone.two.on = Some(on);
-        }
+        self.phone.two.on = Some(on);
     }
 
-    pub(super) fn take_two(&mut self) -> Option<Box<OnPhone>> {
-        self.phone.as_mut()?.two.on.take()
+    pub(super) const fn take_two(&mut self) -> Option<Box<OnPhone>> {
+        self.phone.two.on.take()
     }
 
     /// Ask it to say what waits at `to` once this app is closed.
     pub(in crate::desk) fn two_goes_away(&mut self, device: &str, to: serde_json::Value) -> bool {
-        let Some(slot) = self.phone.as_mut().map(|phone| &mut phone.two) else {
-            return false;
-        };
+        let slot = &mut self.phone.two;
         let paired = slot.behind.as_mut().or(slot.on.as_mut());
         paired.is_some_and(|on| on.two.goes_away(device, to))
     }
@@ -59,19 +69,16 @@ impl Desk {
     pub(crate) fn leave_two(&mut self) {
         self.send_decision_for_two();
         let left = self.take_two().map(|on| on.two.leave());
-        if let Some(phone) = &mut self.phone {
-            let behind = phone.two.behind.take().map(|on| on.two.leave());
-            phone.two.given.left.extend(left.into_iter().chain(behind));
-        }
+        let phone = &mut self.phone;
+        let behind = phone.two.behind.take().map(|on| on.two.leave());
+        phone.two.given.left.extend(left.into_iter().chain(behind));
     }
 
     /// Say what became of the things that were given to computers that are
     /// not on the screen any more.
     pub(super) fn poll_left(&mut self, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let Some(phone) = &mut self.phone else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let given = &mut phone.two.given;
         let mut all = Turn::default();
         for two in &mut given.left {
@@ -83,9 +90,7 @@ impl Desk {
             all.drafts.extend(turn.drafts);
         }
         let changed = self.took_turn(all);
-        let Some(phone) = &mut self.phone else {
-            return changed;
-        };
+        let phone = &mut self.phone;
         let given = &mut phone.two.given;
         let undo = given.undo.filter(|(_, until)| clock < *until);
         let is_kept = |two: &Two| two.owes() || undo.is_some_and(|(undo, _)| two.closed_it(undo));
@@ -98,15 +103,12 @@ impl Desk {
 
     /// Take back the last close, on whichever computer it was.
     pub(super) fn undo_in_two(&mut self) {
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         let slot = &mut phone.two;
         let Some((undo, _)) = slot.given.undo.take() else {
             return;
         };
-        let on = slot.on.iter_mut().chain(&mut slot.behind);
-        let on = on.map(|on| &mut on.two);
-        let mut all = on.chain(&mut slot.given.left);
-        if !all.any(|two| two.take_back(undo)) {
+        if !slot.computers().any(|two| two.take_back(undo)) {
             let words = "Not undone: that computer is not connected";
             self.say(NoticeKind::Error, words);
         }

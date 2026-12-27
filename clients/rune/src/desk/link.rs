@@ -38,10 +38,6 @@ const ENSURE_AFTER: Duration = Duration::from_secs(3);
 /// How long between those starts.
 const ENSURE_EVERY: Duration = Duration::from_secs(30);
 
-/// How long a refusal is put down to the old server after a handoff:
-/// "upgrading" means its re-exec started, not that it finished.
-const HANDOFF_PATIENCE: Duration = Duration::from_secs(30);
-
 /// How the runtime renders a refusal of this client's protocol major.
 const INCOMPATIBLE: &str = "VersionIncompatible";
 
@@ -80,7 +76,6 @@ pub struct Link {
     /// The banner has had its redraw.
     warned: bool,
     last_ensure: Option<Instant>,
-    updater_started: bool,
     /// What the server said when it ended the attach.
     pub ended: Option<String>,
     /// This server's replay has been heard, so what it says next is news.
@@ -110,9 +105,6 @@ pub struct Link {
     /// Counts the servers this window has been on, so what was asked of one
     /// can tell it isn't on that one any more.
     pub(super) server: u64,
-    /// The local server was just handed off: until then, a protocol refusal
-    /// may be the old one on its way out.
-    handoff_until: Option<Instant>,
     /// When typing last probed the link, on the app clock.
     nudged: Option<f64>,
     /// When a phone in front last cut the reconnect backoff short.
@@ -124,8 +116,6 @@ pub struct Link {
     pub(super) restore_ops: std::collections::HashSet<phux_protocol::ids::OperationId>,
     /// Until when (app clock) a new connection's picture lands as it is.
     pub(super) settling_until: f64,
-    /// A failed stage shows the failure's raw words under Details.
-    pub details_shown: bool,
     /// What the stage shows while there is no picture, and how it fades.
     pub(crate) stage: Stage,
 }
@@ -133,9 +123,6 @@ pub struct Link {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SessionUncertainty {
     Operation(phux_protocol::ids::OperationId),
-    /// The panel must not automatically ensure its session again. The old
-    /// runtime's operation and receipt namespace have already been retired.
-    InterruptedQuick,
 }
 
 impl Link {
@@ -172,12 +159,7 @@ impl Link {
         self.last_ensure = None;
         self.ended = None;
         self.incompatible = None;
-        self.handoff_until = None;
         self.hurried = None;
-    }
-
-    fn handing_off(&self) -> bool {
-        self.handoff_until.is_some_and(|until| now(self) < until)
     }
 
     /// What was true of the last server, for a window that has left it.
@@ -238,7 +220,6 @@ impl Desk {
             waker();
         }
         self.connection.resources.images = Some(rune::ImageCache::new(waker.clone()));
-        self.load_ground_art();
         crate::features::listen(self, &waker);
         if self.native.is_some() {
             self.watch(waker);
@@ -248,20 +229,13 @@ impl Desk {
             }
             return;
         }
-        if self.quick.is_none() {
-            self.machines.listen(waker.clone());
-            for link in std::mem::take(&mut self.machines.pending) {
-                self.open_system_link(&link);
-            }
+        self.machines.listen(waker.clone());
+        for link in std::mem::take(&mut self.machines.pending) {
+            self.open_system_link(&link);
         }
-        crate::theme::watch(waker.clone());
         self.watch(waker);
-        if !self.quick_idle() {
-            self.dial();
-        }
-        if !self.launch.can_ensure() {
-            self.start_updater();
-        } else if self.machines.current.is_some() {
+        self.dial();
+        if self.launch.can_ensure() && self.machines.current.is_some() {
             self.find_server();
         }
     }
@@ -269,7 +243,7 @@ impl Desk {
     /// Route this connection's wakes and alerts into Rune's loop.
     pub(super) fn watch(&mut self, waker: rune::Waker) {
         self.waker = Some(waker.clone());
-        self.listen_alerts(&waker);
+        self.inbox.alerts.listen(waker.clone());
         if let Some(client) = &self.connection.client {
             client.set_listener(std::sync::Arc::new(Wake(waker)));
             client.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
@@ -338,19 +312,12 @@ impl Desk {
         self.connect_old(target);
     }
 
-    pub(in crate::desk) fn connect_old(&mut self, mut target: Target) {
+    pub(in crate::desk) fn connect_old(&mut self, target: Target) {
         // The machine the person chose may ask for a password or 2FA code;
         // background watchers never get a dialog and ride its login.
-        target.ssh_askpass = crate::askpass::program();
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let transport = target.transport.label();
         let flood_screens = self.labs.enabled(phux_config_core::labs::FLOOD_SCREENS);
         match sessions::connect(target, flood_screens) {
             Ok(client) => {
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                {
-                    self.connection.action_transport = Some(transport);
-                }
                 self.connection.client = Some(std::sync::Arc::new(client));
                 self.apply_theme();
                 if let Some(waker) = self.waker.clone() {
@@ -368,16 +335,6 @@ impl Desk {
         self.link.retry_at = None;
         self.link.incompatible = None;
         self.attempt();
-    }
-
-    /// The local server was handed off. Until it comes back it may still
-    /// refuse, so that isn't final yet. A remote isn't this server.
-    pub(super) fn server_handed_off(&mut self) {
-        if self.machines.current.is_some() || self.link_is_up() {
-            return;
-        }
-        self.link.handoff_until = Some(now(&self.link) + HANDOFF_PATIENCE);
-        self.reconnect();
     }
 
     fn attempt(&mut self) {
@@ -425,13 +382,12 @@ impl Desk {
             self.inbox.relist = true;
         } else {
             self.inbox.alerts.connected();
-            self.first_run();
         }
     }
 
     /// Note a terminal failure the runtime reported.
     pub(super) fn failed_with(&mut self, error: &str) {
-        self.link.incompatible = incompatible(error).filter(|_| !self.link.handing_off());
+        self.link.incompatible = incompatible(error);
     }
 
     /// Back at the window: try now, whatever the schedule said.

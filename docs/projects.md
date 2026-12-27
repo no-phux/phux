@@ -45,11 +45,17 @@ pick one spelling.
 | `command` | pane | Argv; omit for a shell |
 | `exec` | pane | Close when `command` exits |
 | `integration` | pane | Named launch integration instead of `command`; not with `command`/`exec` |
+| `block` | pane | A block of another kind, by the name of its creator: `FLAVOR` or `CREATOR/FLAVOR`. Not with anything to run |
+| `options` | pane | What the creator of a `block` is told; its own defaults without |
 | `split` | pane | `{ target, direction, ratio? }` beside an earlier pane |
 | `cwd` | tab, pane | Absolute or checkout-relative; pane overrides tab |
 | `env` | top, tab, pane | Variables; inner add to outer; no `PHUX_*` |
 | `panes` | tab | Panes in order; empty/omitted means one shell |
-| `focus` | top | `"TAB.PANE"`; default first pane |
+| `focus` | top | `"TAB.PANE"`; checked, but phux 2.0 begins in the first pane |
+
+A pane is a terminal unless it says `block`: with a creator that shows web pages,
+`{ block = "page", options = { url = "http://localhost:3000" } }` puts the site
+beside its server.
 
 Arguments pass literally; use `sh -c` for expansion. A non-`exec` command
 exits into your shell. Unknown keys, bad ids, targets, ratios or directories,
@@ -64,8 +70,9 @@ phux project open site           # named project configured below
 
 Reopening a running session skips the recipe; edits apply to the next new
 session. `--json` prints the session and first pane without attaching.
-`--prefer-native` lets `integration` panes use native SDKs; raw commands stay
-terminal commands.
+
+A session stays when its last pane closes, and `open` then shows it empty. To
+have the recipe's panes again, end it with `phux kill NAME` and open the project.
 
 ## Trust
 
@@ -78,7 +85,12 @@ phux project status   # 0 trusted, 1 untrusted or absent, 2 unknown
 ```
 
 `phux project untrust` revokes approval. For an unapproved recipe, `open`
-shows it and asks; without a terminal or with `--json` it refuses.
+shows it and asks; without a terminal or with `--json` it refuses. It says when
+an approved one has changed, and shows control and direction characters as
+`\u{9b}`.
+
+Approval covers the recipe, not the scripts it calls: those may do something
+else after a pull. An agent in your pane can type `phux project trust` as you can.
 
 ## Named projects
 
@@ -106,4 +118,12 @@ phux project unlink notes
 ```
 
 A link outranks the repository; `--remote me@mini` links on another machine.
-`phux project inspect` maps a repository's worktrees to their checkouts.
+`phux worktree list` maps a repository's worktrees to their checkouts.
+
+## From phux 1.x
+
+Recipes, trust and `[[projects]]` stay as they were. Three things are other:
+
+- `project open --prefer-native` is gone. A pane may be [any block](#writing-a-recipe).
+- `project inspect` is gone: `phux worktree list --json`.
+- `focus` in a recipe is still checked, but the first pane is in front.

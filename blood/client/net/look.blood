@@ -19,7 +19,7 @@ pub struct Look {
 pub fn Look.open(layers: Vec<str>, theme: Option<bphux.screen.Palette>) -> Look needs { std.sys.Env } {
     let locale = std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_CTYPE") ?? var("LANG")
     let outer = bphux.screen.Outer.from_vars(bphux.screen.Vars { no_color: var("NO_COLOR"), term: var("TERM"), colorterm: var("COLORTERM"), locale, colorfgbg: var("COLORFGBG") })
-    outer.theme = theme
+    outer.theme = theme.clone()
     let screen = bphux.screen.Screen.new(layers, outer)
     screen.shapes = false
     screen.pictures.ties = ties_pictures(var("TERM_PROGRAM"), var("KONSOLE_VERSION"))
@@ -43,7 +43,7 @@ priv fn Look.undo_pictures(mut l: Look) needs { std.os.ExitCleanup } {
 }
 
 pub fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Palette>) {
-    l.outer.theme = theme
+    l.outer.theme = theme.clone()
     l.config = layers.clone()
     l.title = config_word(layers, "chrome", "title") ?? TITLE
     l.screen.restyle(layers, l.outer)
@@ -99,7 +99,7 @@ priv fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.
 }
 
 /// Passes on the cursor colour the program in use chose, and gives the terminal its own back after.
-priv fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+pub fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
     let color: Option<vt.Rgb> = .None
     if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { color = p.replica.screen.palette.cursor_override } }
     if color == l.cursor { return }
@@ -147,13 +147,12 @@ priv fn lay_sections(mut core: bphux.state.Core) {
     core.lay_sections(names)
 }
 
-/// Draws what changed, and tells the server the sizes the drawing came to.
-pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
-    lay_sections(mut core)
+/// Draws what changed, and tells the server the sizes the drawing came to. Unless `whole`, only programs printed.
+pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core, whole: bool) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
+    if whole { lay_sections(mut core) }
     let out = std.mem.take(mut core.tty)
-    if core.placed || core.client.connection is .Lost { .. } {
-        if core.redraw { l.screen.reset() }
-        core.redraw = false
+    let shows = core.placed || core.client.connection is .Lost { .. }
+    if shows && (whole || !l.screen.draw_rows(core.client, mut out)) {
         core.area = l.screen.area(core.client)
         let tiling = l.screen.tiling(core.client)
         if !tiling.too_small() {

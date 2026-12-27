@@ -8,7 +8,7 @@ use super::*;
 /// Terminals `1..=N`, running, laid out as `arrangement` in a window whose
 /// sessions close with their last tab.
 fn closing_sessions<const N: usize>(arrangement: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = held(&running::<N>(), arrangement, false);
+    let (client, mut rt) = held(&running::<N>(), arrangement);
     rt.update(|d, _| d.set_keeps_empty_sessions(false));
     step(&mut rt);
     outbound(&client);
@@ -91,7 +91,7 @@ fn undo_off_ends_the_tab_at_once() {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
-    let (client, mut rt) = held(&running::<3>(), &arrangement, false);
+    let (client, mut rt) = held(&running::<3>(), &arrangement);
     rt.update(|d, _| d.set_undo_close_secs(0));
     close_second_tab(&client, &mut rt);
     let sent = sent_commands(&client);
@@ -103,7 +103,7 @@ fn undo_off_ends_the_tab_at_once() {
 /// not read yet is held like any other.
 #[test]
 fn a_pane_of_a_session_not_read_yet_can_still_be_undone() {
-    let (client, mut rt) = held(&running::<1>(), &doc(LayoutNode::Leaf(id(1))), false);
+    let (client, mut rt) = held(&running::<1>(), &doc(LayoutNode::Leaf(id(1))));
     outbound(&client);
     rt.update(|d, _| {
         let topology = d.connection.topology.as_mut().unwrap();

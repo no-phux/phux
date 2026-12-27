@@ -1,6 +1,5 @@
-//! The `.phux/project.toml` recipe: parse, validate, and compile
-//! into the session archive `phux archive` already knows how to import and
-//! relaunch, so a recipe adds no second session-building engine.
+//! The `.phux/project.toml` recipe: parse, validate, and compile it into the
+//! tabs that `phux project open` asks the server for in one request.
 //!
 //! Everything is checked before any process starts: unknown keys, ids,
 //! split targets, the focus reference, working directories, and the
@@ -13,17 +12,41 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::commands::archive::model::{
-    ARCHIVE_SCHEMA_VERSION, WorkspaceArchive, WorkspaceLayoutNode, WorkspacePane, WorkspaceSession,
-    WorkspaceSplitDir, WorkspaceWindow,
-};
+use phux_core::block::{Axis, LayoutNode, Share};
+
+use crate::commands::two::share;
 use crate::output::quoted;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LaunchPreference {
-    Validate,
-    Terminal,
-    Native,
+/// A tab to make.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TabPlan {
+    pub(crate) name: String,
+    /// Each leaf is an index into `panes`.
+    pub(crate) layout: LayoutNode<usize>,
+    pub(crate) panes: Vec<PanePlan>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PanePlan {
+    /// How a person finds it in the recipe.
+    pub(crate) label: String,
+    pub(crate) cwd: PathBuf,
+    pub(crate) env: BTreeMap<String, String>,
+    pub(crate) what: What,
+}
+
+/// What a pane shows.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum What {
+    /// A command, or without one a shell.
+    Program(Option<Vec<String>>),
+    /// An integration of `phux launch`.
+    Integration(String),
+    /// A block of any other kind, and the options for its creator.
+    Block {
+        flavor: String,
+        options: Option<serde_json::Value>,
+    },
 }
 
 /// The largest recipe file read, in bytes.
@@ -66,7 +89,7 @@ struct RecipeTab {
     panes: Vec<RecipePane>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecipePane {
     /// Recipe-local reference for `focus` and `split.target`.
@@ -75,6 +98,10 @@ struct RecipePane {
     command: Option<Vec<String>>,
     /// Declared plugin integration; mutually exclusive with `command`.
     integration: Option<String>,
+    /// A block of another kind than a terminal: `FLAVOR` or `CREATOR/FLAVOR`.
+    block: Option<String>,
+    /// What its creator is told, as `phux resource flavors` describes it.
+    options: Option<serde_json::Value>,
     /// Make `command` the pane's top-level process: the pane closes when
     /// it exits instead of falling back to a shell.
     #[serde(default)]
@@ -130,16 +157,9 @@ panes = [
 name = \"shell\"
 ";
 
-/// Compile `recipe` into a one-session archive rooted at the canonical
-/// `root`, named `session` and labeled `project`. `None` compiles the
+/// Check `recipe` and compile it for the canonical `root`. `None` compiles the
 /// no-recipe default: one shell at the root.
-pub(crate) fn compile(
-    recipe: Option<&Recipe>,
-    root: &Path,
-    session: &str,
-    project: &str,
-    preference: LaunchPreference,
-) -> Result<WorkspaceArchive, String> {
+pub(crate) fn compile(recipe: Option<&Recipe>, root: &Path) -> Result<Vec<TabPlan>, String> {
     let empty = Recipe {
         env: BTreeMap::new(),
         focus: None,
@@ -171,9 +191,9 @@ pub(crate) fn compile(
         let focus_pane = wants_focus
             .then(|| focus.as_ref().map(|(_, pane)| pane.as_str()))
             .flatten();
-        let compiled = compile_window(recipe, window, &label, root, focus_pane, preference)?;
+        let compiled = compile_window(recipe, window, &label, root, focus_pane)?;
         panes_total += compiled.panes.len();
-        focused |= compiled.active;
+        focused |= focus_pane.is_some();
         windows.push(compiled);
     }
     if let Some((win, pane)) = &focus
@@ -193,25 +213,7 @@ pub(crate) fn compile(
             "the recipe starts {panes_total} panes; the limit is {MAX_PANES}"
         ));
     }
-    if !windows.iter().any(|window| window.active) {
-        windows[0].active = true;
-        if let Some(pane) = windows[0].panes.first_mut() {
-            pane.active = true;
-        }
-    }
-    Ok(WorkspaceArchive {
-        schema_version: ARCHIVE_SCHEMA_VERSION,
-        sessions: vec![WorkspaceSession {
-            name: session.to_owned(),
-            active: true,
-            cwd: None,
-            host: None,
-            project: Some(project.to_owned()),
-            project_link: None,
-            command: None,
-            windows,
-        }],
-    })
+    Ok(windows)
 }
 
 fn tab_label(tab: &RecipeTab, index: usize) -> String {
@@ -223,21 +225,16 @@ fn tab_label(tab: &RecipeTab, index: usize) -> String {
 }
 
 /// One shell pane at the root, carrying the recipe-wide environment.
-fn default_window(recipe: &Recipe, root: &Path) -> Result<WorkspaceWindow, String> {
-    Ok(WorkspaceWindow {
+fn default_window(recipe: &Recipe, root: &Path) -> Result<TabPlan, String> {
+    let label = "the default pane";
+    Ok(TabPlan {
         name: "shell".to_owned(),
-        active: true,
-        layout: None,
-        panes: vec![WorkspacePane {
-            active: true,
-            title: None,
-            cwd: Some(resolve_cwd(root, None, "the default pane")?),
-            command: None,
-            agent_session: None,
-            native_launch: None,
+        layout: LayoutNode::Leaf(0),
+        panes: vec![PanePlan {
+            label: label.to_owned(),
+            cwd: resolve_cwd(root, None, label)?,
             env: recipe.env.clone(),
-            cols: 0,
-            rows: 0,
+            what: What::Program(None),
         }],
     })
 }
@@ -248,38 +245,15 @@ fn compile_window(
     label: &str,
     root: &Path,
     focus_pane: Option<&str>,
-    preference: LaunchPreference,
-) -> Result<WorkspaceWindow, String> {
-    if window.panes.is_empty() {
-        // A tab with no panes is one shell, the same as `panes = [{}]`.
-        let pane = RecipePane {
-            id: None,
-            command: None,
-            integration: None,
-            exec: false,
-            cwd: None,
-            env: BTreeMap::new(),
-            split: None,
-        };
-        return compile_panes(
-            recipe,
-            window,
-            std::slice::from_ref(&pane),
-            label,
-            root,
-            focus_pane,
-            preference,
-        );
-    }
-    compile_panes(
-        recipe,
-        window,
-        &window.panes,
-        label,
-        root,
-        focus_pane,
-        preference,
-    )
+) -> Result<TabPlan, String> {
+    // A tab with no panes is one shell, the same as `panes = [{}]`.
+    let shell = [RecipePane::default()];
+    let panes = if window.panes.is_empty() {
+        &shell[..]
+    } else {
+        &window.panes
+    };
+    compile_panes(recipe, window, panes, label, root, focus_pane)
 }
 
 fn compile_panes(
@@ -289,10 +263,9 @@ fn compile_panes(
     label: &str,
     root: &Path,
     focus_pane: Option<&str>,
-    preference: LaunchPreference,
-) -> Result<WorkspaceWindow, String> {
+) -> Result<TabPlan, String> {
     let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut layout = WorkspaceLayoutNode::Pane { pane: 0 };
+    let mut layout = LayoutNode::Leaf(0);
     let mut compiled = Vec::with_capacity(panes.len());
     for (index, pane) in panes.iter().enumerate() {
         let pane_label = pane.id.as_ref().map_or_else(
@@ -310,37 +283,22 @@ fn compile_panes(
                 ));
             }
         }
-        compiled.push(compile_pane(
-            recipe,
-            window,
-            pane,
-            &pane_label,
-            root,
-            preference,
-        )?);
+        compiled.push(compile_pane(recipe, window, pane, pane_label, root)?);
     }
-    let active = match focus_pane {
-        Some(id) => {
-            let Some(&index) = ids.get(id) else {
-                return Err(format!(
-                    "focus names pane {id}, which {label} does not have",
-                    id = crate::output::quoted(id)
-                ));
-            };
-            compiled[index].active = true;
-            true
-        }
-        None => false,
-    };
+    if let Some(id) = focus_pane.filter(|id| !ids.contains_key(id)) {
+        return Err(format!(
+            "focus names pane {}, which {label} does not have",
+            quoted(id)
+        ));
+    }
     let name = window
         .name
         .clone()
         .or_else(|| window.id.clone())
         .unwrap_or_else(|| default_window_name(&panes[0]));
-    Ok(WorkspaceWindow {
+    Ok(TabPlan {
         name,
-        active,
-        layout: Some(layout),
+        layout,
         panes: compiled,
     })
 }
@@ -349,97 +307,56 @@ fn compile_pane(
     recipe: &Recipe,
     window: &RecipeTab,
     pane: &RecipePane,
-    label: &str,
+    label: String,
     root: &Path,
-    preference: LaunchPreference,
-) -> Result<WorkspacePane, String> {
+) -> Result<PanePlan, String> {
     let mut env = recipe.env.clone();
     env.extend(window.env.clone());
     env.extend(pane.env.clone());
-    if pane.integration.is_some() && (pane.command.is_some() || pane.exec) {
+    let cwd = resolve_cwd(root, pane.cwd.as_deref().or(window.cwd.as_deref()), &label)?;
+    let what = what(pane, &label)?;
+    Ok(PanePlan {
+        label,
+        cwd,
+        env,
+        what,
+    })
+}
+
+fn what(pane: &RecipePane, label: &str) -> Result<What, String> {
+    let runs = pane.command.is_some() || pane.exec;
+    if let Some(flavor) = &pane.block {
+        if runs || pane.integration.is_some() || pane.cwd.is_some() || !pane.env.is_empty() {
+            return Err(format!(
+                "{label}: a `block` takes `options` and nothing to run"
+            ));
+        }
+        let (flavor, options) = (flavor.clone(), pane.options.clone());
+        return Ok(What::Block { flavor, options });
+    }
+    if pane.options.is_some() {
+        return Err(format!("{label}: `options` needs a `block`"));
+    }
+    let Some(integration) = &pane.integration else {
+        return pane_command(pane, label).map(What::Program);
+    };
+    if runs {
         return Err(format!(
             "{label}: `integration` cannot be combined with `command` or `exec`"
         ));
     }
-    let cwd = resolve_cwd(root, pane.cwd.as_deref().or(window.cwd.as_deref()), label)?;
-    let resolved = resolve_pane_integration(pane.integration.as_deref(), &cwd, label, preference)?;
-    let mut compiled = WorkspacePane {
-        active: false,
-        title: None,
-        cwd: Some(cwd),
-        command: None,
-        native_launch: None,
-        agent_session: None,
-        env,
-        cols: 0,
-        rows: 0,
-    };
-    match resolved {
-        Some(launch) => {
-            if let Some(native) = launch.native {
-                compiled.native_launch = Some(phux_protocol::native_agent::SpawnNativeAgent {
-                    session: String::new(),
-                    backend: native.backend.as_str().to_owned(),
-                    provider: native.provider,
-                    command: launch.argv,
-                    cwd: compiled.cwd.clone(),
-                    env: compiled.env.clone(),
-                    native_id: None,
-                    guardian: None,
-                    guardian_key: None,
-                    guardian_expected: None,
-                });
-            } else {
-                compiled.command = Some(launch.argv);
-            }
-        }
-        None => compiled.command = pane_command(pane, label)?,
-    }
-    Ok(compiled)
-}
-
-fn resolve_pane_integration(
-    integration: Option<&str>,
-    cwd: &str,
-    label: &str,
-    preference: LaunchPreference,
-) -> Result<Option<phux_plugin::ResolvedLaunch>, String> {
-    let Some(integration) = integration else {
-        return Ok(None);
-    };
     if integration.is_empty() || integration.contains('\0') {
         return Err(format!(
             "{label}: `integration` must name a declared integration"
         ));
     }
-    let mode = match preference {
-        LaunchPreference::Validate => return Ok(None),
-        LaunchPreference::Terminal => phux_plugin::LaunchMode::Terminal,
-        LaunchPreference::Native => phux_plugin::LaunchMode::Native,
-    };
-    let config = phux_config::loader::config_path();
-    let resolved = phux_plugin::resolve_launch(&config, integration, &[], Path::new(cwd), mode);
-    let resolved = match resolved {
-        Err(phux_plugin::LaunchError::NoNativeLaunch { .. })
-            if preference == LaunchPreference::Native =>
-        {
-            phux_plugin::resolve_launch(
-                &config,
-                integration,
-                &[],
-                Path::new(cwd),
-                phux_plugin::LaunchMode::Terminal,
-            )
-        }
-        result => result,
-    };
-    resolved.map(Some).map_err(|err| format!("{label}: {err}"))
+    Ok(What::Integration(integration.clone()))
 }
 
 /// Splice pane `index` into `layout` beside its split target. The first pane
 /// is the layout's seed and must not split; every later one must.
 fn place_pane(
-    layout: &mut WorkspaceLayoutNode,
+    layout: &mut LayoutNode<usize>,
     ids: &BTreeMap<&str, usize>,
     pane: &RecipePane,
     index: usize,
@@ -466,11 +383,11 @@ fn place_pane(
                     "{label}: split ratio {ratio} must be strictly between 0 and 1"
                 ));
             }
-            let dir = match split.direction {
-                SplitDirection::Right => WorkspaceSplitDir::Horizontal,
-                SplitDirection::Down => WorkspaceSplitDir::Vertical,
+            let axis = match split.direction {
+                SplitDirection::Right => Axis::Row,
+                SplitDirection::Down => Axis::Column,
             };
-            if splice(layout, target, index, dir, ratio) {
+            if splice(layout, target, index, axis, share(ratio)) {
                 Ok(())
             } else {
                 Err(format!("{label}: split target was not placed"))
@@ -480,25 +397,22 @@ fn place_pane(
 }
 
 fn splice(
-    node: &mut WorkspaceLayoutNode,
+    node: &mut LayoutNode<usize>,
     target: usize,
     new: usize,
-    dir: WorkspaceSplitDir,
-    ratio: f32,
+    axis: Axis,
+    part: Share,
 ) -> bool {
     match node {
-        WorkspaceLayoutNode::Pane { pane } if *pane == target => {
-            *node = WorkspaceLayoutNode::Split {
-                dir,
-                ratio,
-                left: Box::new(WorkspaceLayoutNode::Pane { pane: target }),
-                right: Box::new(WorkspaceLayoutNode::Pane { pane: new }),
-            };
+        LayoutNode::Leaf(pane) if *pane == target => {
+            let (kept, added) = (LayoutNode::Leaf(target), LayoutNode::Leaf(new));
+            *node = LayoutNode::split(axis, part, kept, added);
             true
         }
-        WorkspaceLayoutNode::Pane { .. } => false,
-        WorkspaceLayoutNode::Split { left, right, .. } => {
-            splice(left, target, new, dir, ratio) || splice(right, target, new, dir, ratio)
+        LayoutNode::Leaf(_) => false,
+        LayoutNode::Split(split) => {
+            splice(&mut split.first, target, new, axis, part)
+                || splice(&mut split.second, target, new, axis, part)
         }
     }
 }
@@ -545,7 +459,7 @@ fn default_window_name(first: &RecipePane) -> String {
 
 /// An absolute working directory that exists, from a root-relative (or
 /// absolute) `cwd`.
-fn resolve_cwd(root: &Path, cwd: Option<&str>, label: &str) -> Result<String, String> {
+fn resolve_cwd(root: &Path, cwd: Option<&str>, label: &str) -> Result<PathBuf, String> {
     let path = cwd.map_or_else(|| root.to_path_buf(), |cwd| root.join(cwd));
     let resolved: PathBuf = path
         .canonicalize()
@@ -556,7 +470,7 @@ fn resolve_cwd(root: &Path, cwd: Option<&str>, label: &str) -> Result<String, St
             resolved.display()
         ));
     }
-    Ok(resolved.display().to_string())
+    Ok(resolved)
 }
 
 /// Ids are recipe-local references: ASCII letters, digits, `-`, `_`.

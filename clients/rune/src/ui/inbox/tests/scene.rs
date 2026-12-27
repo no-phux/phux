@@ -70,7 +70,7 @@ impl Scene {
             | Self::OtherQuestion => question(desk, &ANSWERS),
         }
         if matches!(self, Self::Inline | Self::InlineNoChoices) {
-            desk.phone.as_mut().unwrap().keyboard = matches!(self, Self::Inline);
+            desk.phone.keyboard = matches!(self, Self::Inline);
             return;
         }
         if matches!(self, Self::NativeReply) {
@@ -78,12 +78,11 @@ impl Scene {
         }
         desk.toggle_inbox();
         desk.inbox.reply.focused = false;
-        if let Some(phone) = desk.phone.as_mut() {
-            phone.keyboard = !matches!(
-                self,
-                Self::Question | Self::Approval | Self::Empty | Self::Scrolled | Self::NativeReply
-            );
-        }
+        let phone = &mut desk.phone;
+        phone.keyboard = !matches!(
+            self,
+            Self::Question | Self::Approval | Self::Empty | Self::Scrolled | Self::NativeReply
+        );
     }
 
     pub(super) fn check(self, rt: &mut Runtime<Desk>) {

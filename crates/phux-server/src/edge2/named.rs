@@ -80,6 +80,7 @@ fn every(op: &Op) -> Vec<Named> {
         Op::SetFront { block }
         | Op::BlockRename { block, .. }
         | Op::BlockTag { block, .. }
+        | Op::BlockNotices { block, .. }
         | Op::SetReach { block, .. }
         | Op::StopRun { block, .. }
         | Op::RunAgain { block, .. } => vec![(*block).into()],
@@ -111,9 +112,7 @@ fn every(op: &Op) -> Vec<Named> {
         // No client can send these: they have no form on the wire. They are
         // listed so that a new request does not compile until someone has
         // decided what it names.
-        Op::SessionArrange { .. }
-        | Op::SessionAwait { .. }
-        | Op::HandOver { .. }
+        Op::HandOver { .. }
         | Op::ForgetIds { .. }
         | Op::CloseExpired { .. }
         | Op::OwedSettled { .. }

@@ -8,15 +8,11 @@ import { filterset } from "../blood/suites.ts";
 export const E2E_BINARIES = [
   "phux::automation_e2e",
   "phux::terminal_e2e",
-  "phux::recording_e2e",
   "phux::lifecycle_e2e",
-  "phux::first_five_minutes_e2e",
   "phux::upload_e2e",
   "phux::download_e2e",
   "phux::cp_e2e",
   "phux::git_e2e",
-  "phux::credentials_e2e",
-  "phux-server::perf",
 ] as const;
 
 export interface E2eSelection {
@@ -63,12 +59,16 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Bash assignments of `e2e_targets`, `e2e_filter` and `e2e_partition_extra`. */
-export function e2eAssignments(selection: E2eSelection): string {
+/**
+ * Bash assignments of `e2e_targets`, `e2e_filter`, `e2e_partition_extra`, and
+ * of `attaching_filter`: the tests that need a terminal client.
+ */
+export function e2eAssignments(selection: E2eSelection, attaching: readonly string[]): string {
   const array = (values: readonly string[]) => `(${values.map(shellQuote).join(" ")})`;
   return [
     `e2e_targets=${array(selection.targets)}`,
     `e2e_filter=${shellQuote(selection.filter)}`,
     `e2e_partition_extra=${array(selection.partitionExtra)}`,
+    `attaching_filter=${shellQuote(filterset(attaching))}`,
   ].join("\n");
 }

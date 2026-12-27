@@ -15,8 +15,8 @@ priv fn settings_page(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui
     let wide = desk.settings.wide(f)
     let pad = ui.Insets { top: desk.base.dialog_top(f, .High), bottom: 0.0, left: 0.0, right: 0.0 }
     v.col("host", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
-        let size = ui.Box.fixed(desk.base.dialog_wide(f, if wide { 780.0 } else { 560.0 }), desk.base.settings_height(f))
-        v.row("sheet", size.with_style(v.style(desk.base.raised(f)))) { mut v =>
+        let size = ui.Box.fixed(desk.base.dialog_wide(f, if wide { 780.0 } else { 560.0 }), desk.base.settings_height(f) + 2.0)
+        v.row("sheet", size.with_style(v.style(ui.Style { pad: ui.Insets.all(1.0), ..desk.base.raised(f) }))) { mut v =>
             if wide {
                 let current = match o.what { "fonts" | "cursors" => "group-terminal", "channels" => "group-app", _ => o.what.clone() }
                 v.scope("nav", |move m: desk.settings.Msg| -> Msg { .Settings(move m) }, |mut v: ui.View<desk.settings.Msg>| desk.settings.sidebar(a.settings, f, current, mut v))
@@ -28,7 +28,7 @@ priv fn settings_page(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui
             }
         }
         v.describe_dialog()
-        v.describe(0, "Settings")
+        v.describe_label("Settings")
         v.on_input { move _e => .Pass }
     }
 }

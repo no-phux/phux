@@ -46,7 +46,7 @@ impl IssuedServerIdentity {
 
     /// The leaf's private key. Secret: write it owner-only, never log it.
     #[must_use]
-    pub fn key_pem(&self) -> &str {
+    pub(crate) fn key_pem(&self) -> &str {
         &self.key_pem
     }
 }

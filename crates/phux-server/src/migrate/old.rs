@@ -14,9 +14,8 @@ use serde_json::Value;
 
 use super::Error;
 use super::report::Note;
-use crate::org_store::v1::{self, Stored};
+use crate::org_store::v1::{self, SCHEMA_VERSION, Stored, decode_row};
 use crate::org_store::v2::Claimed;
-use crate::org_store::{SCHEMA_VERSION, decode_row};
 
 /// 1.x records to convert.
 #[derive(Debug, Clone)]

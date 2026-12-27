@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cases=(
-    ui::settings::navigation_polish::search_lifts_its_glyph_and_keeps_content_gutters_in_both_forms
-    desk::layout::zoom_tests::native::each_split_switches_in_its_own_header_without_changing_its_neighbor
-    desk::layout::zoom_tests::native::closing_a_projected_view_restores_its_terminal_and_keeps_the_other_split
+    ui::settings::navigation_polish::search_lifts_its_glyph_and_leaves_the_editor_in_place
     features::opencode::tests::on::writes::approval_chord_never_grants_persistent_access_on_the_focused_button
     test_support::ui_cycle::settings
-    ui::settings::tests::choices::notification_corner_and_hover_switches_change_independently
     ui::settings::tests::choices::without_native_popups_the_kit_menu_picks
-    ui::settings::tests::pair::a_policy_that_locks_pairing_shows_who_instead_of_a_code
-    ui::settings::tests::pair::search_finds_pairing_and_a_phone_never_offers_it
     ui::settings::tests::overflow::a_changed_search_starts_at_its_first_result_in_both_forms
     test_support::ui_cycle::phone_pages
-    ui::settings::tests::size_controls::phone_hides_noop_interface_size_while_desktop_keeps_it
     handset::tests::the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer
     handset::tests::back_on_the_welcome_with_no_computer_leaves_the_app
     handset::tests::back_cancels_add_and_forget_without_leaving_the_computer_list
@@ -26,8 +20,7 @@ cases=(
     desk::phone::runtime::navigation::render::accessory::behavior::revealed_native_pad_owns_the_drag_without_scrolling_and_releases_on_cancel
     desk::phone::runtime::ergonomics::tapping_the_pad_teaches_without_typing_and_a_round_trip_drag_stops_the_lesson
     desk::phone::runtime::navigation::dismiss::bottom::an_edited_rename_stays_under_a_downward_swipe
-    desk::layout::zoom_tests::native::phone_session_return_ignores_a_reparented_conversation
-    desk::layout::zoom_tests::native::desktop_session_return_ignores_a_reparented_conversation
+    desk::layout::split_tests::native::phone_session_return_ignores_a_reparented_conversation
     desk::phone::runtime::navigation::render::states::connection_states
     desk::phone::runtime::navigation::rune_host::rune_draws_the_controls_the_ios_host_draws_as_glass
     desk::phone::runtime::navigation::rune_host::rune_draws_a_held_rows_menu_and_escape_closes_it
@@ -57,33 +50,14 @@ cases=(
     desk::phone::runtime::navigation::organize::a_late_native_menu_pick_cannot_consume_a_newer_menu
     desk::phone::runtime::navigation::organize::the_native_host_opens_the_systems_menu_once_and_runs_its_pick
     ui::overlay::tests::ui_cycle_overlays
-    ui::gallery_tests::sheets::ui_cycle_sheets
     ui::gallery_tests::palette::ui_cycle_palette
-    ui::tabs::finder::tests::find_an_offscreen_tab_by_name_or_number_without_creating_anything
     ui::tabs::finder::tests::numbers_are_exact_and_shared_labels_are_not_search_terms
-    ui::tabs::finder::tests::up_from_the_first_row_reaches_the_last_tab_beyond_the_general_cap
-    ui::tabs::finder::tests::a_disappearing_search_result_cannot_activate_its_replacement
-    ui::tabs::preview_tests::a_resting_pointer_previews_its_tab_and_the_next_one_at_once
-    ui::tabs::preview_tests::a_replacement_tab_cannot_inherit_the_pending_preview
-    ui::tabs::preview_tests::a_press_sends_the_preview_away_until_the_pointer_leaves
-    ui::tabs::preview_tests::under_reduce_motion_it_comes_and_goes_whole
-    ui::tabs::preview_tests::no_preview_comes_once_previews_are_switched_off
-    ui::onboarding::tests::ui_cycle_onboarding
     features::opencode::tests::on::a_shown_pane_asks_once_and_says_it_is_looking
     features::opencode::tests::on::a_denied_request_says_what_access_it_needs
     features::opencode::tests::on::phone::a_phone_opens_the_timeline_from_its_sessions_row
     features::opencode::tests::on::phone::a_phone_follows_the_live_connection_without_a_terminal_view
-    ui::overlay::tests::help::find_keyboard_help_follows_focus_and_dismisses_without_terminal_input
-    ui::overlay::tests::help::find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds
-    ui::overlay::tests::stack::the_question_and_the_update_stack_over_the_toasts_bottom_left
-    ui::overlay::tests::stack::a_toast_arriving_under_a_question_lifts_it_rather_than_covering_it
     ui::overlay::tests::stack::a_phone_stands_its_notice_and_question_above_the_terminal
-    ui::overlay::tests::stack::the_stack_keeps_to_the_corner_settings_names
     ui::overlay::tests::the_toast_is_a_region_and_an_error_carries_its_mark
-    ui::overlay::tests::stack::a_desktop_toast_is_one_compact_line_until_clicked
-    ui::overlay::tests::stack::desktop_toast_details_are_keyboard_reachable_and_actions_do_not_toggle_them
-    ui::overlay::tests::stack::hovering_multiple_toasts_keeps_them_compact_and_pointer_dismiss_is_isolated
-    desk::resources::tests::closing::undo::closing_a_tab_is_silent_and_reopen_still_works_until_grace_ends
     desk::resources::tests::closing::undo::live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report
     desk::resources::tests::closing::undo::a_disconnected_close_still_reports_failure_and_offers_retry
     ui::overlay::tests::phone_toast_actions_are_separate_full_touch_targets
@@ -97,14 +71,13 @@ cases=(
     desk::phone::runtime::navigation::switcher::cache::a_failed_read_says_so_and_a_session_without_panes_never_waits
     desk::phone::runtime::composer::pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt
     desk::input::runtime::find_clipboard_commands_cannot_escape_to_the_terminal
-    desk::input::runtime::a_cancelled_selection_drag_copies_nothing
     desk::input::runtime::a_paste_needs_the_epoch_of_the_displayed_pane
     desk::input::runtime::a_paste_refused_behind_an_unresolved_one_is_not_reported_sent
     desk::phone::spatial::tests::touch::a_hold_on_a_url_selects_and_copies_it_with_its_scheme
     desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
     desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
     ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
-    ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
+    ui::questions::phone_tests::form::held_actions::pointed_available_acp_submit_and_cancel_send_one_native_answer
     ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
     test_support::review::matrix_tests::each_matrix_keeps_its_size_and_exporter
     test_support::review::matrix_tests::opencode_launch_matrix_keeps_its_size_and_exporter
@@ -122,15 +95,7 @@ cases=(
     features::opencode::native_fields::tests::navigation::read_only_front_falls_back_to_the_normal_none_navigation_path
     features::opencode::native_fields::tests::navigation::done_then_back_still_takes_the_existing_unblocked_path
 )
-expected=120
-if [[ $OSTYPE == darwin* || $OSTYPE == linux* ]]; then
-    cases+=(
-        features::plugins::tests::sections_and_widgets_draw_in_the_window
-        features::plugins::ui::on::tests::prompt::the_prompt_lists_what_it_asks_for_and_denies_by_default
-        features::lua::tests::a_lua_key_runs_its_action_and_the_pick_is_the_window_sheet
-    )
-    expected=123
-fi
+expected=93
 # One invocation. libtest accepts missing names and even zero matches.
 [[ ${#cases[@]} == "$expected" ]] || { echo "ui-test: expected $expected cases" >&2; exit 1; }
 result=$(cargo test --locked --all-features --lib -- --exact --test-threads=2 "${cases[@]}") || { echo "$result"; exit 1; }

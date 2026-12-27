@@ -2,7 +2,6 @@
 
 use serde_json::{Map, Value};
 
-use super::terminal::CREATOR;
 use crate::host::ApiError;
 
 /// What to run in one new block.
@@ -16,15 +15,6 @@ pub(crate) struct Launch {
     pub(crate) label: Option<String>,
     /// Text typed into the block once it starts.
     pub(crate) initial_input: Option<String>,
-}
-
-/// phux makes Terminals only.
-pub(crate) fn check_flavor(flavor: Option<&Value>) -> Result<(), ApiError> {
-    match flavor {
-        None | Some(Value::Null) => Ok(()),
-        Some(Value::String(name)) if name.starts_with(CREATOR) => Ok(()),
-        Some(other) => Err(ApiError::unsupported(&format!("block flavor {other}"))),
-    }
 }
 
 /// A terminal's options: `command`, `shell`, `cwd`, `initial_input`.

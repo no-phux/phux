@@ -38,6 +38,7 @@ Change the keys, the colours and what happens when.
 
 - [Settings file](./config.md): change one thing and reload
 - [Phux Blood](./blood-desktop.md): the new desktop app, on the blood channel
+- [In a browser](./browser.md): the same sessions in a tab, and what a link opens
 - [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
 - [Coming from the old desktop app](./move-desktop.md): what comes along
 - [Keys](./keys.md): bind your own
@@ -62,7 +63,7 @@ Drive terminals and agents from your own code.
 - [Run a command in a pane](https://docs.phux.sh/pane-command): get its output and exit code
 - [Arrange panes](https://docs.phux.sh/arrange-panes): split, move and swap from a script
 - [Scripting](./scripting.md): type, wait, read, watch
-- [Name a session or pane](./targets.md): `@7`, `api:0`, `%reviewer`
+- [Name a session or pane](./targets.md): `@7`, `api:logs`, `%reviewer`
 - [Durable terminals](./durable-terminals.md): safe to retry from a program
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): give any agent a terminal
 - [MCP tools](./mcp-tools.md): what each tool accepts
@@ -70,24 +71,22 @@ Drive terminals and agents from your own code.
 - [Pane and session results](./cli-results.md): JSON fields
 - [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
 - [Host results](./host-results.md): JSON fields for diagnostics, services and access
-- [Agent and share results](./json-results.md): JSON fields
+- [Agent, mission and plugin results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
 ## Machines and access
 
-Connect computers, share things, and decide who gets in.
+Connect computers and decide who gets in.
 
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
-- [Shared files](./share.md): a folder agents can both use
-- [Conversations](./chat.md): message someone without sharing a terminal
+- [Shared files](./share.md): a folder that people and agents work in together
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work
 - [Machine policy](./machine-policy.md): switch features off for everyone
 - [Network plugins](./network-plugins.md): go through your own proxy
-- [Signed work assignments](./fleet-assignments.md): start approved jobs elsewhere
 
 ## Reference
 
@@ -96,7 +95,6 @@ Every command, setting and key, generated from phux itself.
 - [Commands](./reference/cli.md): every flag
 - [Settings](./reference/config.md): every default
 - [Keys in a terminal](./reference/keys.md): what's bound out of the box
-- [Keys in the desktop app](./reference/app-keys.md): the app's shortcuts
 - [Actions](./reference/actions.md): everything a key can do
 - [Status bar widgets](./reference/widgets.md): kinds and options
 - [Hook events](./reference/hooks.md): what you can react to
@@ -118,8 +116,6 @@ Put phux inside something of your own.
 - [Compatibility](./compatibility.md): old and new versions together
 - [Resource kinds](./resource-kinds.md): more than terminals
 - [Embed a terminal](./embedding.md): phux in your own app
-- [Private displays](./private-displays.md): graphical apps out of sight
-- [macOS leases](./macos-leases.md): a throwaway Mac to test on
 
 ## Work on phux
 
@@ -130,14 +126,13 @@ How phux is made, for people who want to help.
 - [Decisions](./decisions.md): what we chose, and why
 - [Sessions and execution](./organization.md): what the server records
 - [Storage](./organization-store.md): how it's kept safe
-- [Pages, windows and displays](./authority.md): who may see and touch what
+- [Authority over pages](./authority.md): who may see and touch them
 - [libghostty](./libghostty.md): the terminal engine
 - [Design language](./design-language.md): colour, type and status
 - [CLI style](./cli-style.md): how phux talks
 - [CI](./ci.md): what runs on a change
 - [Releasing](./releasing.md): from main to a release
 - [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
-- [Decision Inbox](./decision-inbox.md): an experiment, built from source
 
 <a id="get-started"></a>
 <a id="customize"></a>

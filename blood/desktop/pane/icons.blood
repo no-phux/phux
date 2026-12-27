@@ -1,25 +1,25 @@
 namespace desk.pane
 
-priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, here: bool, mut v: ui.View<Msg>) {
-    let ink = if here { f.look.text } else { f.look.quiet }
+priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, mut v: ui.View<Msg>) {
     if count == 5.0 {
-        tool(f, t, "split-right", "Split right", ink, mut v)
-        tool(f, t, "split-down", "Split down", ink, mut v)
+        tool(f, t, "split-right", "Split right", mut v)
+        tool(f, t, "split-down", "Split down", mut v)
     }
-    if f.detached { tool(f, t, "pop-back", "Return pane to original window", ink, mut v) }
-    else { tool(f, t, "move-to-window", "Move pane to new window", ink, mut v) }
+    if f.detached { tool(f, t, "pop-back", "Return pane to original window", mut v) }
+    else { tool(f, t, "move-to-window", "Move pane to new window", mut v) }
     if count >= 3.0 {
-        tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, ink, mut v)
+        tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, mut v)
         let label = if f.detached && f.panes_shown() == 1 { "Close window and return pane" } else { "Close pane" }
-        tool(f, t, "close-pane", label, ink, mut v)
+        tool(f, t, "close-pane", label, mut v)
     }
 }
 
-priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, ink: ui.Color, mut v: ui.View<Msg>) {
+priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, mut v: ui.View<Msg>) {
     v.stack(name, ui.Box.fixed(TOOL, t.head.h)) { mut v =>
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
-        v.button_box("press", label, .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
-        let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { ink }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
+        v.button_box("press", "", .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
+        v.describe_label(label)
+        let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.canvas_static("icon", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(mut p, name, f.filled, ui.canvas.StrokeStyle { width: 1.25, ink: color }) }
         }
@@ -28,13 +28,6 @@ priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, ink: 
 
 priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
     p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), pen)
-}
-
-priv fn prompt(mut p: ui.canvas.Ctx, ink: ui.Color) {
-    let pen = ui.canvas.StrokeStyle { width: 1.5, ink }
-    stroke(mut p, pen, 1.5, 3.5, 6.0, 8.0)
-    stroke(mut p, pen, 6.0, 8.0, 1.5, 12.5)
-    stroke(mut p, pen, 8.0, 12.5, 14.5, 12.5)
 }
 
 priv fn outline(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {

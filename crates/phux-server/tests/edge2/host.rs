@@ -116,7 +116,6 @@ impl Host {
             creators: &self.creators,
             filled: &filled,
             may: &|_, _| true,
-            line1: false,
         };
         let command = Command { operation, op };
         let at = Stamp(self.now);

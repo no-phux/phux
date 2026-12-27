@@ -42,7 +42,6 @@ use crate::hub::adopt::SatelliteAdopter;
 use crate::hub::link::{NetLinkTransport, RawReader, RawWriter, dial_raw};
 use crate::hub::{HubTable, SatelliteSource, SatelliteTarget};
 use crate::policy::{Revocation, WatchedConnection};
-use crate::state::ClientId;
 use crate::transport::{FrameReader, FrameWriter};
 
 /// How long a computer may take to be reached: less than a client waits, so
@@ -238,11 +237,7 @@ impl<'a> Watched<'a> {
         let client = host.with(|server, _| {
             server.last_client += 1;
             let client = server.last_client;
-            let proof = WatchedConnection {
-                client: ClientId(client.into()),
-                grant,
-                bearer,
-            };
+            let proof = WatchedConnection { grant, bearer };
             server.passing.insert(client, Passing { proof, ends: cut });
             server.comes.notify_one();
             client

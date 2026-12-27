@@ -4,7 +4,7 @@
 use std::io;
 use std::path::Path;
 use tokio::net::UnixStream;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use std::os::unix::fs::{
     DirBuilderExt, FileTypeExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
@@ -180,39 +180,6 @@ impl SocketLock {
                 Err(errno) => return Err(errno.into()),
             }
         }
-    }
-}
-
-/// The `(device, inode)` of the entry at `path`, if it can be stat'd.
-pub(in crate::runtime) fn socket_identity(path: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt as _;
-    std::fs::symlink_metadata(path)
-        .ok()
-        .map(|meta| (meta.dev(), meta.ino()))
-}
-
-/// Unlink `path` only when it still resolves to the socket this server bound.
-/// Unprovable ownership leaves the entry: a stale file is reaped by the next
-/// stale probe, but deleting a live server's socket strands it.
-pub(in crate::runtime) fn unlink_socket_if_ours(path: &Path, bound: Option<(u64, u64)>) {
-    let Some(bound) = bound else {
-        return;
-    };
-    match socket_identity(path) {
-        Some(current) if current == bound => {
-            if let Err(err) = std::fs::remove_file(path)
-                && err.kind() != io::ErrorKind::NotFound
-            {
-                warn!(path = %path.display(), error = %err, "failed to unlink socket");
-            }
-        }
-        Some(_) => {
-            warn!(
-                path = %path.display(),
-                "socket path now belongs to another server; leaving it in place",
-            );
-        }
-        None => {}
     }
 }
 

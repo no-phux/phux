@@ -23,9 +23,6 @@ impl Desk {
     /// Once per poll: keep trying while the connection is down. True when
     /// the window should redraw.
     pub(in crate::desk) fn tend_link(&mut self, tx: &mut Tx) -> bool {
-        if self.quick_idle() {
-            return false;
-        }
         // The view of 1.x has nothing to connect while protocol 2 is shown.
         let link = !self.shows_two() && self.tend_link_state(tx);
         // Also tended mid-poll (`animate_arrivals`): what changed there
@@ -71,7 +68,7 @@ impl Desk {
         let Some(client) = &self.connection.client else {
             return;
         };
-        if self.phone.is_none() || !self.focused || self.link.is_down_for(HURRY_FOR) {
+        if !self.focused || self.link.is_down_for(HURRY_FOR) {
             return;
         }
         let now = now(&self.link);

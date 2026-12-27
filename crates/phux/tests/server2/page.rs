@@ -32,7 +32,7 @@ use crate::server::{Server, built, until};
 pub mod ends;
 mod film;
 mod guest;
-mod moves;
+pub mod moves;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.
@@ -93,7 +93,7 @@ pub fn shown_by_chrome() -> String {
 }
 
 /// The browser that this was started for.
-fn chrome() -> Vec<String> {
+pub fn chrome() -> Vec<String> {
     let chrome = std::env::var("CHROME").unwrap_or_else(|_| "chrome".to_owned());
     let args = std::env::var("CHROME_ARGS").unwrap_or_default();
     let args = args.split_whitespace().map(str::to_owned);
@@ -554,6 +554,33 @@ fn the_command_line_has_pages_by_the_same_words() {
         "1",
     ];
     assert_eq!(phux(&server, &never).code, Some(124));
+    let other = spawn("chromium", &[]).json();
+    let other = format!("@{}", other["terminal_id"]);
+    let waits = [
+        "agent",
+        "tree",
+        "follow",
+        &other,
+        "--until",
+        "nowhere",
+        "--json",
+        "--timeout",
+        "60",
+    ];
+    let over = std::thread::scope(|scope| {
+        let over = scope.spawn(|| phux(&server, &waits));
+        until("the page", || {
+            let tree = phux(&server, &["agent", "tree", "snapshot", &other, "--json"]).json();
+            tree["document"]
+                .to_string()
+                .contains("textbox")
+                .then_some(())
+        });
+        assert_eq!(phux(&server, &["kill", &other, "--yes"]).code, Some(0));
+        over.join().unwrap()
+    });
+    assert!(over.err.contains("the tree closed"), "{over:?}");
+    assert!(over.err.contains("\"cause_code\":\"closed\""), "{over:?}");
     page_does(&["click", &page, "20", "20"]);
     page_does(&["type", &page, "by hand"]);
     tree("by hand at 0");

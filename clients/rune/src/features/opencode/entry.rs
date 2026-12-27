@@ -1,9 +1,7 @@
 //! Sessions lists conversations directly. The terminal also offers a
 //! short path back to the conversation just left, or its only companion.
 
-use phux_client_core::layout::LayoutNode;
 use phux_config_core::labs::OPENCODE_TIMELINE;
-use phux_config_core::rune::TitleBar;
 use phux_protocol::ids::ResourceId;
 use rune::{El, text};
 
@@ -61,36 +59,11 @@ pub(super) fn current<'a>(
         .map(|(_, id)| id)
 }
 
-pub(super) const fn pane_header(desk: &Desk) -> bool {
-    desk.phone.is_none()
-        && (desk.connection.zoomed.is_some()
-            || matches!(desk.connection.layout, Some(LayoutNode::Split { .. })))
-}
-
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
-    desk.phone.as_ref()?;
     conversation(desk, desk.shown_resource()?, t)
 }
 
-pub(super) fn in_title_bar(desk: &Desk, id: &ResourceId) -> bool {
-    desk.has_desktop_toolbar()
-        && desk.title_bar() == TitleBar::Shown
-        && desk.shown_resource() == Some(id)
-}
-
-/// Desktop switches always belong to the pane, independent of window chrome.
-pub(super) fn local(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    if desk.phone.is_some() || desk.held_switch().is_some() {
-        return None;
-    }
-    if super::shows(desk, id) {
-        return open_terminal(desk, id, t);
-    }
-    conversation(desk, id, t)
-}
-
 pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    desk.phone.as_ref()?;
     open_terminal(desk, id, t)
 }
 
@@ -108,12 +81,6 @@ fn still_visible(desk: &Desk, source: &ResourceId, epoch: u64) -> bool {
         return false;
     }
     desk.shown_resource() == Some(source)
-        || (pane_header(desk)
-            && desk
-                .connection
-                .layout
-                .as_ref()
-                .is_some_and(|tree| tree.contains(source)))
 }
 
 fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
@@ -135,15 +102,7 @@ fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
                 d.show(&terminal, &session);
             }
         });
-    Some(pane_mode(
-        true,
-        PaneMode::OpenCode,
-        desk,
-        pane_header(desk),
-        action,
-        &suffix,
-        t,
-    ))
+    Some(pane_mode(true, PaneMode::OpenCode, action, &suffix, t))
 }
 
 fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
@@ -163,20 +122,12 @@ fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
                 d.show(&target.id, &target.session);
             }
         });
-    Some(pane_mode(
-        false,
-        PaneMode::OpenCode,
-        desk,
-        pane_header(desk),
-        action,
-        &suffix,
-        t,
-    ))
+    Some(pane_mode(false, PaneMode::OpenCode, action, &suffix, t))
 }
 
 fn guidance(desk: &Desk) -> Option<&'static str> {
     let topology = desk.connection.topology.as_ref()?;
-    let query = desk.phone.as_ref().map_or("", |p| p.query.text.trim());
+    let query = desk.phone.query.text.trim();
     let searching = query.eq_ignore_ascii_case(super::PROVIDER);
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return searching

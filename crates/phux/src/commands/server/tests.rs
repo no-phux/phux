@@ -1,4 +1,4 @@
-use super::run::{broken_config_message, build_server_config, open_server_log, select_connectors};
+use super::run::{broken_config_message, open_server_log, select_connectors};
 use super::spawn::{SpawnLock, parse_auto_spawn_idle, server_is_older};
 use super::*;
 
@@ -41,7 +41,7 @@ fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
     assert_eq!(doc["running"], true);
     assert_eq!(doc["socket"], socket.display().to_string());
     assert_eq!(doc["disposition"], "supervised_started");
-    assert_eq!(doc["cli_version"], env!("PHUX_VERSION_LABEL"));
+    assert_eq!(doc["cli_version"], phux_config::build_name::label());
     assert!(doc["server_log"].is_string());
     assert!(doc.get("protocol").is_none());
     assert!(doc.get("server_version").is_none());
@@ -122,33 +122,6 @@ fn the_auto_spawn_idle_backstop_accepts_what_the_flag_accepts() {
     assert_eq!(parse_auto_spawn_idle("1.5"), None);
     assert_eq!(parse_auto_spawn_idle("-1"), None);
     assert_eq!(parse_auto_spawn_idle("forever"), None);
-}
-
-#[test]
-fn metadata_value_bytes_is_clamped_to_the_agent_session_record_floor() {
-    let floor = u32::try_from(phux_protocol::wire::frame::MAX_AGENT_SESSION_RECORD_BYTES).unwrap();
-    for (configured, expected) in [
-        (0, floor),
-        (
-            phux_config::DEFAULT_METADATA_VALUE_BYTES,
-            phux_config::DEFAULT_METADATA_VALUE_BYTES,
-        ),
-    ] {
-        let cfg = build_server_config(
-            None,
-            Path::new("/tmp/phux-test.sock"),
-            phux_config::DefaultsCfg::default(),
-            phux_config::VoiceCfg::default(),
-            &phux_config::LimitsCfg {
-                metadata_value_bytes: configured,
-            },
-            phux_server::hooks::HookCatalog::default(),
-            None,
-            None,
-            None,
-        );
-        assert_eq!(cfg.metadata_value_bytes, expected);
-    }
 }
 
 #[test]

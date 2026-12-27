@@ -185,7 +185,7 @@ impl<'a, H: Host> Build<'a, H> {
             self.env.remove(name);
         }
         let env = &self.env;
-        let command = engine::command(Some(target), &|name| env.get(name).map(Into::into))?;
+        let command = engine::command(target, &|name| env.get(name).map(Into::into))?;
         let prefix = engine::prefix(&self.run("engine", 2400, command, true)?)?;
         engine::check(&prefix)?;
         self.env.insert(engine::PREFIX.into(), prefix);

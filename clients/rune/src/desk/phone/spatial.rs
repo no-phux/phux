@@ -185,42 +185,27 @@ pub(crate) fn toward(tree: &LayoutNode, focus: &ResourceId, dir: Direction) -> O
 }
 
 impl Desk {
-    /// Find and confirmation live inside the pane. They block navigation,
-    /// but must not inert their own field along with the terminal canvas.
-    pub fn phone_content_blocked(&self) -> bool {
-        self.modal()
-            .is_some_and(super::super::input::Modal::takes_pointer)
-    }
-
     pub fn phone_picker_visible(&self) -> bool {
         self.modal() == Some(Modal::PhonePicker)
     }
 
     pub const fn phone_stage_laid_out(&mut self, size: [f32; 2]) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.stage = size;
-        }
+        self.phone.stage = size;
     }
 
     pub const fn phone_shell_laid_out(&mut self, rect: [f32; 4]) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.shell = rect;
-        }
+        self.phone.shell = rect;
     }
 
     pub fn phone_picker(&mut self) {
         if self.modal().is_some() {
             return;
         }
-        if let Some(phone) = self.phone.as_mut() {
-            phone.picker = !phone.picker;
-        }
+        self.phone.picker = !self.phone.picker;
     }
 
     pub const fn close_phone_picker(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.picker = false;
-        }
+        self.phone.picker = false;
     }
 
     /// The Rune modal owns physical keys and paste; drawn keys are routed
@@ -250,9 +235,7 @@ impl Desk {
             return;
         }
         self.focus_pane(id);
-        if let Some(phone) = self.phone.as_mut() {
-            phone.picker = false;
-        }
+        self.phone.picker = false;
     }
 
     pub fn phone_has_splits(&self) -> bool {
@@ -294,9 +277,7 @@ impl Desk {
         if self.pane_swipe_blocked() || self.swipe_neighbor(axis, travel).is_none() {
             return false;
         }
-        if let Some(phone) = self.phone.as_mut() {
-            phone.navigation = Some(axis);
-        }
+        self.phone.navigation = Some(axis);
         true
     }
 
@@ -308,19 +289,18 @@ impl Desk {
             self.end_pane_swipe(travel, true, [0.0; 2]);
             return true;
         }
-        let Some(axis) = self.phone.as_ref().and_then(|phone| phone.navigation) else {
+        let Some(axis) = self.phone.navigation else {
             return false;
         };
         let resistance = self.pane_resistance(axis, travel);
-        if let Some(phone) = self.phone.as_mut() {
-            let [dx, dy] = axis.project(travel);
-            let [w, h] = phone.stage;
-            phone.travel = [
-                dx.clamp(-w * 0.65, w * 0.65) * resistance,
-                dy.clamp(-h * 0.65, h * 0.65) * resistance,
-            ];
-            phone.follow.travel_at(phone.travel);
-        }
+        let phone = &mut self.phone;
+        let [dx, dy] = axis.project(travel);
+        let [w, h] = phone.stage;
+        phone.travel = [
+            dx.clamp(-w * 0.65, w * 0.65) * resistance,
+            dy.clamp(-h * 0.65, h * 0.65) * resistance,
+        ];
+        phone.follow.travel_at(phone.travel);
         false
     }
 
@@ -338,15 +318,12 @@ impl Desk {
     /// the canvas springs from there to its place, the next pane's when
     /// the swipe went far enough.
     pub(super) fn end_pane_swipe(&mut self, travel: [f32; 2], cancelled: bool, speed: [f32; 2]) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let axis = phone.navigation.take();
         phone.travel = [0.0; 2];
         let Some(axis) = axis.filter(|_| !cancelled && !self.pane_swipe_blocked()) else {
-            if let Some(phone) = self.phone.as_mut() {
-                phone.follow.travel_home([0.0; 2]);
-            }
+            let phone = &mut self.phone;
+            phone.follow.travel_home([0.0; 2]);
             return;
         };
         let resistance = self.pane_resistance(axis, travel);
@@ -362,9 +339,9 @@ impl Desk {
         if let Some(next) = next {
             self.focus_pane(&next);
         }
-        if let Some(phone) = self.phone.as_mut() {
-            phone.follow.travel_home([vx * resistance, vy * resistance]);
-        }
+        self.phone
+            .follow
+            .travel_home([vx * resistance, vy * resistance]);
     }
 }
 

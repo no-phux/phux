@@ -20,8 +20,8 @@ use std::time::Instant;
 use phux_core::block::{
     ActsFor, Alias, Axis, Block, BlockKey, Caller, Chosen, CloseTarget, Command, CreatorGeneration,
     CreatorName, Detached, EndsWith, Extra, Facts, Filled, FlavorRef, Given, Home, HostKey,
-    LayoutNode, Model, NewBlock, OnEnd, Op, PlaceAt, Reach, Run, RunId, RunState, Session, Share,
-    Side, StartNow, Tab, TabKey, Why, apply,
+    LayoutNode, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Run, RunId, RunState, Session,
+    Share, Side, StartNow, Tab, TabKey, Why, apply,
 };
 use phux_core::{
     Attrs, InstanceId, OperationId, Revision, SequentialKeys, SessionKey, SessionLifetime, Stamp,
@@ -93,6 +93,7 @@ fn block(n: usize, session: SessionKey, host: Option<BlockKey>) -> Block {
         made_by: made_by().into(),
         name: Some(format!("block {n}")),
         tags: BTreeSet::new(),
+        notices: Open::default(),
         detached: host.map(shown),
         bound_to: host,
         runs_in: None,
@@ -180,7 +181,6 @@ impl Host {
             server: SERVER,
             creators: &self.creators,
             filled: &filled[..new],
-            line1: false,
             may: &|_, _| true,
         };
         let now = Stamp(1000 + self.operations as u64);

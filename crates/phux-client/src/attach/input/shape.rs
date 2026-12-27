@@ -48,35 +48,4 @@ impl ShapeCapture {
             self.shape = Some(shape - b'0');
         }
     }
-
-    pub(super) const fn take(&mut self) -> Option<u8> {
-        self.shape.take()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::attach::input::StdinParser;
-
-    #[test]
-    fn only_an_answer_about_the_cursor_is_its_shape() {
-        for (typed, shape) in [
-            (b"\x1bP1$r2 q\x1b\\".as_slice(), Some(2)),
-            (b"\x1bP1$r0 q\x1b\\", Some(0)),
-            (b"\x1bP1$r6 q\x07", Some(6)),
-            (b"\x1bP1$r9 q\x1b\\", None),
-            (b"\x1bP1$r22 q\x1b\\", None),
-            (b"\x1bP1$r2 \x1b\\", None),
-            (b"\x1bP0$r\x1b\\", None),
-            (b"\x1bP1$r0;1m\x1b\\", None),
-            (b"\x1b]1$r2 q\x1b\\", None),
-        ] {
-            let mut parser = StdinParser::new();
-            for byte in typed {
-                assert!(parser.feed(&[*byte]).is_empty(), "{typed:?} is no key");
-            }
-            assert_eq!(parser.take_cursor_shape(), shape, "{typed:?}");
-            assert_eq!(parser.take_cursor_shape(), None, "once");
-        }
-    }
 }

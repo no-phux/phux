@@ -34,18 +34,10 @@ pub(crate) struct MotionPairs {
     /// What a status mark that needs you grows from as it arrives: small
     /// enough to catch the eye, gone in one pop.
     pub(crate) notice_scale: f32,
-    /// What a dragged row grows to as it lifts: the enter scale's step,
-    /// the other way.
-    pub(crate) lift_scale: f32,
     /// Whether these are Reduce Motion's pairs: every spring lands at once,
     /// and views that run their own clocks (the galaxy, the onboarding fox)
     /// hold still.
     pub(crate) reduced: bool,
-    /// Whether loops that only say work is under way run: not under Reduce
-    /// Motion, nor while the window is behind another. A visible window
-    /// draws every display frame for as long as one runs; a hidden or
-    /// covered one Rune stops drawing at all.
-    pub(crate) breathe: bool,
 }
 
 const fn spring(s: tok::Spring) -> Spring {
@@ -75,9 +67,7 @@ impl MotionPairs {
             indeterminate: m.r#loop.indeterminate.period,
             enter_scale: m.enter_scale,
             notice_scale: 0.6,
-            lift_scale: 2.0 - m.enter_scale,
             reduced: false,
-            breathe: true,
         }
     }
 
@@ -101,18 +91,8 @@ impl MotionPairs {
             page: still,
             settle: still,
             reduced: true,
-            breathe: false,
-            ..house
-        }
-    }
 
-    /// [`Self::for_style`] in a window: loops breathe only while it is
-    /// active and anything moves at all.
-    pub(crate) fn for_window(style: MotionStyle, reduce: bool, active: bool) -> Self {
-        let motion = Self::for_style(style, reduce);
-        Self {
-            breathe: active && !motion.reduced,
-            ..motion
+            ..house
         }
     }
 
@@ -182,7 +162,7 @@ mod tests {
             }
         }
         assert!((snappy.fade.duration - k * house.fade.duration).abs() < 1e-6);
-        assert!(!snappy.reduced && snappy.breathe);
+        assert!(!snappy.reduced);
         assert_eq!(MotionPairs::for_style(MotionStyle::Natural, false), house);
         let still = MotionPairs::for_motion(true);
         assert_eq!(MotionPairs::for_style(MotionStyle::Off, false), still);
@@ -191,6 +171,6 @@ mod tests {
             motion: MotionStyle::Off,
             ..Inputs::system(true)
         });
-        assert!(off.motion.reduced && !off.motion.breathe);
+        assert!(off.motion.reduced);
     }
 }

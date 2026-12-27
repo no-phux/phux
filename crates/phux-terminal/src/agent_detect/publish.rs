@@ -7,7 +7,7 @@ use std::time::Instant;
 use tracing::trace;
 
 use super::{
-    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, IDLE_CONFIRMATIONS,
+    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, Held, IDLE_CONFIRMATIONS,
     IDLE_HOLD_CAP, Identified, PendingIdle, VACANT_CONFIRMATIONS, identify,
 };
 
@@ -32,7 +32,7 @@ impl AgentDetector {
         self.pending_idle = None;
         self.current = None;
         self.pending_hook = None;
-        self.hook_holds = false;
+        self.held = Held::No;
         self.vacant_streak = 0;
         // Gate on having had an identity, not on `published`, which may be
         // briefly `None` after any metadata write.
@@ -84,7 +84,7 @@ impl AgentDetector {
         if !replaced {
             return None;
         }
-        self.hook_holds = false;
+        self.held = Held::No;
         let name = self.manifest_name(&kind);
         Some(DetectOutcome::Reidentified { kind, name })
     }
@@ -96,7 +96,7 @@ impl AgentDetector {
         if now.saturating_duration_since(reported_at) <= HOOK_IDENTITY_GRACE {
             return Some(state);
         }
-        self.hook_holds = false;
+        self.held = Held::No;
         None
     }
 
@@ -137,12 +137,6 @@ impl AgentDetector {
         settled
     }
 
-    /// Test seam: the state this detector last published.
-    #[cfg(test)]
-    pub(crate) fn published_state(&self) -> Option<DetectedState> {
-        self.published.as_ref().map(|report| report.state)
-    }
-    #[cfg(test)]
     /// Test seam: force an identity without a live PTY.
     #[cfg(test)]
     pub(crate) fn force_identity(&mut self, kind: &str, now: Instant) {

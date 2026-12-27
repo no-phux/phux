@@ -1,38 +1,29 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
-import {
-  parseInsertPaneResult,
-  parseMovePaneResult,
-  parseScreenState,
-  parseSessionList,
-  parseSpawnResult,
-  parseSwapPaneResult,
-  type AgentEmitResult,
-  type AgentSessionCloseResult,
-  type AgentSessionOpenResult,
-  type AskedEvent,
-  type CellColor,
-  type CellInfo,
-  type CellStyle,
-  type CreateResult,
-  type CursorState,
-  type DocumentEntry,
-  type InsertPaneResult,
-  type KnownResource,
-  type LaunchResult,
-  type MovePaneResult,
-  type ResourceExit,
-  type ResourceWaitFields,
-  type RunResult,
-  type ScreenState,
-  type SessionList,
-  type SessionSummary,
-  type SpawnResult,
-  type SurfaceFacts,
-  type SwapPaneResult,
-  type TreeDocument,
-  type TreeWaitResult,
+import type {
+  AgentEmitResult,
+  AgentSessionCloseResult,
+  AgentSessionOpenResult,
+  AskedEvent,
+  CellColor,
+  CellInfo,
+  CellStyle,
+  CreateResult,
+  CursorState,
+  DocumentEntry,
+  InsertPaneResult,
+  KnownResource,
+  LaunchResult,
+  MovePaneResult,
+  ResourceExit,
+  ResourceWaitFields,
+  RunResult,
+  ScreenState,
+  SessionList,
+  SessionSummary,
+  SpawnResult,
+  SurfaceFacts,
+  SwapPaneResult,
+  TreeDocument,
+  TreeWaitResult,
 } from "../src/schemas.js";
 import type * as Wire from "./wire.generated.js";
 
@@ -92,21 +83,3 @@ export type Conformance = [
   Holds<Covers<DocumentEntry["producer"], Wire.ListedDocument["producer"]>>,
   Holds<Covers<DocumentEntry["control"], Wire.ListedDocument["control"]>>,
 ];
-
-/** A document the Rust MCP contract tests capture from the current CLI. */
-function golden(name: string): unknown {
-  // Tests compile into dist/test, four levels below the checkout root.
-  return JSON.parse(readFileSync(new URL(`../../../../crates/phux-mcp/tests/golden/${name}`, import.meta.url), "utf8"));
-}
-
-test("the parsers accept the documents the current Rust CLI prints", () => {
-  const list = parseSessionList(golden("ls.json"));
-  assert.equal(list.sessions[0]?.name, "work");
-  assert.equal(list.resources.length, 4);
-  assert.equal(parseSessionList(golden("ls_process.json")).resources.length > 0, true);
-  assert.deepEqual(parseScreenState(golden("snapshot_tail_unwrap.json")).scrollback, ["h2", "h3"]);
-  assert.equal(parseSpawnResult(golden("spawn.json")).terminal_id, 7);
-  assert.equal(parseInsertPaneResult(golden("insert_pane.json")).new_terminal_id, 6);
-  assert.equal(parseMovePaneResult(golden("move_pane.json")).source_terminal_id, 6);
-  assert.equal(parseSwapPaneResult(golden("swap_pane.json")).second_terminal_id, 6);
-});

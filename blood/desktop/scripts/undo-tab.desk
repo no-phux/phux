@@ -1,4 +1,4 @@
-# only 2.0: the client chooses the tab to focus after an undo.
+# The client chooses the tab to focus after an undo.
 focus
 size 1000 640
 wait $
@@ -29,7 +29,7 @@ wait restored-15
 # A kept job returns in its own tab and still reads input.
 type /bin/ca?; echo back-$((6+7))
 key enter
-wait group, cat
+wait cat, group
 run close-pane
 gone echo back-
 wait runs on out of sight

@@ -63,9 +63,10 @@ priv fn end_search(mut v: ui.terminal.PaneState, from: u64) {
 
 /// Older lines came in front, or new ones below. The matches keep to their lines, and soon it looks again.
 pub fn Glass.search_again(mut g: Glass, t: vt.Terminal, seq: u64, now_ns: u64) {
-    let .Some(was) = g.seen else { return }
+    if !(g.view.overlay is .Find(_)) { return }
     // Older lines count as ones that were always there, so what the terminal holds is asked as well.
-    if !(g.view.overlay is .Find(_)) || was.held == t.total_rows() && was.all == ever(t) && was.seq == seq { return }
+    // A pane that forgot what it had seen looks again.
+    if g.seen is .Some(was) && was.held == t.total_rows() && was.all == ever(t) && was.seq == seq { return }
     if !g.view.find_dirty { g.view.find_dirty_since_ns = now_ns }
     g.view.find_dirty = true
 }

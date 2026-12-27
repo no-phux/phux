@@ -42,7 +42,7 @@ fn machines(d: &mut Desk) {
     d.toggle_machines();
 }
 
-const CHANGES: [Change; 17] = [
+const CHANGES: [Change; 16] = [
     Change {
         name: "sessions-open",
         before: nothing,
@@ -174,18 +174,10 @@ const CHANGES: [Change; 17] = [
         way: DOWN,
         enters: true,
     },
-    Change {
-        name: "news-open",
-        before: nothing,
-        apply: Desk::toggle_news,
-        page: "news",
-        way: DOWN,
-        enters: true,
-    },
 ];
 
 /// Everything a page is drawn as, whichever is on screen.
-const PAGES: [&str; 18] = [
+const PAGES: [&str; 17] = [
     TERMINAL,
     "phone-navigation-layer",
     "phone-actions-layer",
@@ -199,7 +191,6 @@ const PAGES: [&str; 18] = [
     "settings-content-appearance",
     "rename",
     "machines",
-    "news",
     "find-bar",
     "phone-find",
     "phone-switcher-card",
@@ -250,7 +241,7 @@ fn frames(
         }
         // The large-text case also has the drawn keyboard up, so a sheet with
         // a field shows where it rests above it.
-        d.phone.as_mut().unwrap().keyboard = large;
+        d.phone.keyboard = large;
         tx.instant();
     });
     // The terminal is laid out first, as a page is always opened from it.
@@ -469,7 +460,7 @@ fn switcher_frames(
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
         d.settings.theme = theme;
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         d.open_phone_switcher();
         tx.instant();
     });
@@ -490,7 +481,7 @@ fn switcher_frames(
         };
         let path = directory.join(format!("{name}-{stage}.png"));
         crate::test_support::snap::write(&path, rt, pixels, &image, &name);
-        let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
+        let page = rt.state.phone.switcher.as_ref().unwrap();
         std::fs::write(
             path.with_extension("motion.json"),
             serde_json::to_vec_pretty(&serde_json::json!({

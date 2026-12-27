@@ -150,7 +150,7 @@ function executable(): string {
 }
 
 /** What says who a program speaks as in phux. */
-const IDENTITY = ["PHUX_TERMINAL_ID", "PHUX_AGENT_ADDRESS", "PHUX_CHAT_RECORD"];
+const IDENTITY = ["PHUX_TERMINAL_ID", "PHUX_AGENT_ADDRESS"];
 
 /** This process's environment without its identity in phux (see the file's head). */
 function environment(): NodeJS.ProcessEnv {

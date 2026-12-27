@@ -6,7 +6,7 @@
 //! entries run, taken in `[[plugins]]` order and then manifest order. Later
 //! ones are reported as skipped for the cap, not failed validation.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use phux_config::plugin::{self, MAX_STARTUP_ENTRIES, PluginConfigEntry, PluginManifest};
 
@@ -34,7 +34,7 @@ impl StartupSpec {
     /// Identity used for cap-skip logging: plugin, startup id, and normalized manifest.
     /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
-    pub fn key(&self) -> StartupKey {
+    pub(crate) fn key(&self) -> StartupKey {
         StartupKey {
             plugin_id: self.plugin_id.clone(),
             startup_id: self.startup_id.clone(),
@@ -45,7 +45,7 @@ impl StartupSpec {
 
 /// Identity used to deduplicate cap-skip logs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StartupKey {
+pub(crate) struct StartupKey {
     /// Manifest `id`.
     pub plugin_id: String,
     /// `[[startup]]` id.
@@ -181,18 +181,9 @@ fn command_for(startup: &plugin::PluginManifestStartup) -> Vec<String> {
     if startup.lua.is_some()
         && let (Some(program), Ok(own)) = (command.first_mut(), std::env::current_exe())
     {
-        *program = cli(own).to_string_lossy().into_owned();
+        *program = own.to_string_lossy().into_owned();
     }
     command
-}
-
-/// The `phux` of this server: itself, but for the unfinished 2.0 one, which
-/// is a program beside it that has no commands.
-fn cli(own: PathBuf) -> PathBuf {
-    if own.ends_with("phux2-server") {
-        return own.with_file_name("phux");
-    }
-    own
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {

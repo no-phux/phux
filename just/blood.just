@@ -19,17 +19,34 @@ blood-tui-build: worktree-claim
     "$blood" pkg fetch
     "$blood" build bphux.main --release -o "{{justfile_directory()}}/target/blood/bphux"
 
+# The page that `phux web` gives out, in the browser that CHROME names. PHUX_WEB_PAGE names a built one.
+[group('test')]
+[doc('Check phux web in Chromium, on a server of its own.')]
+web-check: worktree-claim && (worktree-verify "web-check")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
+      cargo build --locked -p phux --bin phux
+    fi
+    if [[ -z "${PHUX_WEB_PAGE:-}" ]]; then
+      export PHUX_WEB_PAGE="{{justfile_directory()}}/target/blood/web"
+      bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
+    fi
+    try=(bun tools/main.ts web-app try target/debug/phux)
+    if [[ -n "${CHROME:-}" ]]; then exec "${try[@]}"; fi
+    # The one page that it opens is ours, and Ubuntu lets no browser make a sandbox.
+    if [[ -n "${CI:-}" ]]; then export CHROME_ARGS=--no-sandbox; fi
+    nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" "$@"' web-check "${try[@]}"
+
 # phux's programs from a `just test-archive` archive, which has them for its tests.
 [private]
 blood-unpack:
-    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux target/debug/phux2-server
+    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux
 
-# Clippy as phux is built: with all there is, with 2.0 alone, and without it. What only one of them
-# compiles, no other sees.
+# Clippy also as phux is built alone, with only the features that it asks for itself.
 [private]
 blood-lint: fmt-check lint
-    cargo clippy -p phux --features line2 --all-targets -- -D warnings
-    cargo clippy -p phux -p phux-server --all-targets -- -D warnings
+    cargo clippy -p phux --all-targets -- -D warnings
 
 # Run phux with its terminal client: `just blood-tui attach`. It is a developer
 # build, so it has a server of its own.
@@ -54,14 +71,13 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     set -euo pipefail
     # Builds target/debug/phux with the tests, so that they share one build.
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
-      cargo nextest run --locked -p phux --features phux/line2 --test terminal_e2e \
-        --test automation_e2e --test lifecycle_e2e --test first_five_minutes_e2e \
+      cargo nextest run --locked -p phux --test terminal_e2e \
+        --test automation_e2e --test lifecycle_e2e \
         --test server2 --no-run
     fi
     bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"
 
-# Drives the Blood client step by step against today's server, then against the 2.0
-# server, beside a second one like it.
+# Drives the Blood client step by step, on its own and next to the server's own client.
 [group('test')]
 [doc('Check the Blood terminal client step by step, and on a server of protocol 2.0.')]
 blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
@@ -69,10 +85,7 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       # As the channel ships it.
-      cargo build --locked -p phux --features phux/line2 \
-        --bin phux --bin phux2-server
+      cargo build --locked -p phux
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
-    bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux --two
-    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
-      target/debug/phux2-server
+    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux

@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use phux_client::blocks::forward::Ports;
 use phux_client_core::keys::key_events_for_text;
 use phux_client_core::shown::Letter;
 use phux_client_runtime::Target;
@@ -19,7 +20,6 @@ use phux_protocol::v2 as wire;
 use rune::{Drag, Mods, Phase, Tx};
 
 use super::super::{Desk, NoticeKind};
-use super::Phone;
 use super::swipe::Across;
 use super::touch::{HOLD, SLOP};
 use crate::keys::{self, Typed};
@@ -30,14 +30,17 @@ mod approvals;
 mod beside;
 mod changes;
 mod choosing;
+mod commands;
 mod composer;
 mod files;
 mod find;
 mod linked;
+mod links;
 mod paste;
 mod scroll;
 mod slot;
 mod swipe;
+mod switcher;
 mod talk;
 mod version;
 
@@ -54,6 +57,8 @@ pub(crate) struct OnPhone {
     pub(crate) two: Two,
     /// Where it is looked for. A test has none.
     pub(crate) target: Option<Target>,
+    /// The ports of it that are had here, from the first page on.
+    pub(crate) ports: Option<Ports>,
     /// Set while the view of 1.x is on the screen.
     pub(crate) aside: Option<Aside>,
     /// How the connection of that view was at the last turn.
@@ -126,6 +131,7 @@ impl OnPhone {
         Self {
             two,
             target: None,
+            ports: None,
             aside: None,
             old: Status::Idle,
             room: [0.0; 2],
@@ -183,10 +189,7 @@ impl Desk {
 
     /// The computer over protocol 2 while that is on the screen.
     pub(crate) fn on_two(&self) -> Option<&OnPhone> {
-        self.phone
-            .as_ref()
-            .and_then(Phone::two)
-            .filter(|on| on.aside.is_none())
+        self.phone.two().filter(|on| on.aside.is_none())
     }
 
     /// The computer on screen, if it speaks protocol 2.
@@ -196,8 +199,11 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left =
-            self.poll_left(tx) | self.poll_behind(tx) | self.tick_held(tx) | self.tick_inbox(tx);
+        let left = self.poll_left(tx)
+            | self.poll_behind(tx)
+            | self.tick_held(tx)
+            | self.tick_inbox(tx)
+            | self.poll_ports_of_two();
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;
@@ -216,7 +222,7 @@ impl Desk {
         self.put_two(on);
         self.keep_find_on_two(tx);
         let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);
-        self.took_turn(turn) | coasted | left
+        self.took_turn(turn) | self.poll_switcher_of_two() | coasted | left
     }
 
     /// Give the picture the colors of the theme that is chosen.
@@ -242,7 +248,7 @@ impl Desk {
         for (why, said) in turn.unheard {
             self.keep_words(&format!("{why}. It was for: {said}"), said);
         }
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
+        if let Some(on) = self.phone.two_mut() {
             if turn.moved {
                 on.touch = None;
                 on.coast = None;
@@ -290,11 +296,7 @@ impl Desk {
     /// The person put something in: they look at where it goes from now on.
     /// False when no computer over protocol 2 is on the screen.
     fn give(&mut self, what: What, to: Option<Place>, events: &[InputEvent]) -> bool {
-        let on = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .filter(|on| on.aside.is_none());
+        let on = self.phone.two_mut().filter(|on| on.aside.is_none());
         let Some(on) = on else {
             return false;
         };
@@ -328,7 +330,7 @@ impl Desk {
     fn land_on_two(&mut self, at: [f32; 2], time: f64) {
         self.choose_nothing_in_two();
         let since = self.clock;
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return;
         };
         // A finger that lands on a coast stops it, which is no tap.
@@ -347,12 +349,7 @@ impl Desk {
 
     fn drag_two(&mut self, at: [f32; 2], drag: &Drag, time: f64, tx: &mut Tx) {
         let across = self.sideways(drag.dx, drag.window_point()[0] - drag.dx);
-        let Some(touch) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.touch.as_mut())
-        else {
+        let Some(touch) = self.phone.two_mut().and_then(|on| on.touch.as_mut()) else {
             return;
         };
         touch.at = at;
@@ -390,7 +387,7 @@ impl Desk {
 
     fn slide_two(&mut self, dx: f32) {
         let cell = self.two_cell();
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut)
+        if let Some(on) = self.phone.two_mut()
             && let Some(pane) = &mut on.two.pane
         {
             pane.slide(dx, cell, on.room);
@@ -405,7 +402,7 @@ impl Desk {
         button: MouseButton,
     ) -> Option<InputEvent> {
         let cell = self.two_cell();
-        let on = self.phone.as_ref().and_then(Phone::two)?;
+        let on = self.phone.two()?;
         let lie = on.two.pane.as_ref()?.lie(cell, on.room)?;
         let scale = f64::from(self.metrics().scale);
         let [x, y] = lie.inside(at).map(|point| f64::from(point) * scale);
@@ -420,19 +417,14 @@ impl Desk {
     }
 
     fn lift_from_two(&mut self, at: [f32; 2], drag: &Drag, time: f64, tx: &mut Tx) {
-        let Some(mut touch) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.touch.take())
-        else {
+        let Some(mut touch) = self.phone.two_mut().and_then(|on| on.touch.take()) else {
             return;
         };
         touch.across.sample(drag.dx, time);
         touch.down.sample(drag.dy, time);
         let cancelled = drag.cancelled();
         match touch.mode {
-            Mode::Pending if !cancelled => self.tap_two(at),
+            Mode::Pending if !cancelled => self.tap_two(at, tx),
             Mode::Choose(_) if cancelled => self.choose_nothing_in_two(),
             Mode::Choose(_) => self.copy_from_two(drag, tx),
             Mode::Scroll => {
@@ -460,9 +452,12 @@ impl Desk {
         }
     }
 
-    /// A tap is a click in a program that takes the pointer, and brings the
-    /// keyboard up everywhere else.
-    fn tap_two(&mut self, at: [f32; 2]) {
+    /// A tap opens a link. Else it is a click in a program that takes the
+    /// pointer, and brings the keyboard up everywhere else.
+    fn tap_two(&mut self, at: [f32; 2], tx: &mut Tx) {
+        if self.follow_in_two(at, tx) {
+            return;
+        }
         let pane = self.two().and_then(|two| two.pane.as_ref());
         // A card has nothing to type into.
         let Some(seen) = pane.and_then(|pane| pane.seen()) else {
@@ -473,8 +468,8 @@ impl Desk {
                 .map(|action| self.pointer_on_two(at, action, MouseButton::Left));
             let click: Vec<_> = click.into_iter().flatten().collect();
             self.give(What::Typing, self.place_of_two(), &click);
-        } else if let Some(phone) = &mut self.phone {
-            phone.keyboard = true;
+        } else {
+            self.phone.keyboard = true;
         }
     }
 }

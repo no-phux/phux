@@ -32,10 +32,11 @@ phux runtime-info --json
    ownership; `phux ls --json` lists sessions. If `PHUX_TERMINAL_ID` is set,
    never send input to that pane: it hosts you. `PHUX_SOCKET` selects its server.
 2. **Choose one target.** Prefer a returned `@N` (or satellite `host/@N`) for
-   writes. `name`, `name:W`, `name:W.P`, and `#tag` may select sets; `.` is
-   focused; `%name` is one named agent; `^key` (six or more base32 digits from
-   `phux ls`) is one session or pane record, even with no running process.
-   Headless `=` is refused.
+   writes. `name`, `name:TAB` (a tab's name; numbers are refused), and `#tag`
+   may select sets; `%name` is one named pane or agent; `^key` (six or more
+   characters from `phux ls -l`) is one session, tab, or pane, even with no
+   running process. `self` is your own pane, `starter` the one that opened it,
+   `left`, `right`, `above`, `below` what is beside it. `=` is refused.
 3. **Read.** `phux snapshot --json @N` before acting. `phux resource show --json @N`
    lists listening TCP ports as `ports`; `phux search --json TEXT` finds panes
    printing TEXT, newest first.
@@ -61,11 +62,8 @@ A timeout or cancellation stops observation, not the process or input already
 sent. Re-observe before acting; do not repeat a command because its response was
 lost.
 
-On a phux 2.0 server (its socket ends in `phux2.sock`) all this is the same,
-but `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
-tab's name, not its number. Shares are not there yet. A command
-or flag that is missing is refused with `unsupported_server`, exit 2, and does
-nothing.
+`ls --json` lists `blocks[]`, whose `at` is the `@N`. A command or flag that is missing is refused with
+`unsupported_server`, exit 2, and does nothing.
 
 ## Safety
 
@@ -166,18 +164,22 @@ own branch: a fix, investigation, or review. Each handoff starts another agent
 on the user's account, so only when the user asked for it. Keep work you are
 already doing in your own turn.
 
-On a phux 2.0 server, give the agent a branch of its own with
-`phux worktree new BRANCH --json -- claude`, then prompt it. On any other, run a
-mission from inside the repository; phux creates the task, worktree,
-branch, and a visible worker session:
+For one agent, give it a branch of its own with
+`phux worktree new BRANCH --json -- claude`, then prompt it. For several on one
+goal, keep a mission, which shows the human who does what:
 
 ```sh
+phux mission new "Ship the login page"   # this session gets the goal
 phux launch --list                       # agent kinds you can start
-phux mission add "Fix the flaky login test" --start --agent claude \
-  --description "Open a PR; don't merge. Evidence: the failing CI run." --json
-phux mission show phux/3 --json          # the alias add printed
-phux mission list --json
+phux mission add "Fix the flaky login test" \
+  -m "Prove it with just test. Evidence: the failing CI run."   # prints its number
+phux mission start 1 claude-code -c ../login-fix   # a new tab with an agent
+phux mission --json                      # who does what, and what is proved
 ```
+
+If you do a task yourself: read it with `phux mission show N`, say in one line how
+it goes with `phux mission say TEXT`, and end with `phux mission done -- CHECK`,
+the command that proves it.
 
 When the human must decide, ask through phux and wait for the answer:
 
@@ -187,9 +189,7 @@ phux ask --wait --id merge-12 --suggest Yes --suggest No @$PHUX_TERMINAL_ID "Mer
 
 It prints the answer. Exit 1 is a question that was taken back, and 124 a
 `--timeout` that ran out: the question stays open, and
-`phux ask --wait --result merge-12 @$PHUX_TERMINAL_ID` waits on. A 1.x server
-refuses `--wait`; ask without it there, and the answer arrives as your next
-input.
+`phux ask --wait --result merge-12 @$PHUX_TERMINAL_ID` waits on.
 
 <!-- phux-skill-region: terminal -->
 ## Driving interactive terminals

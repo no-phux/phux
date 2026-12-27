@@ -61,21 +61,17 @@ fn focus_and_send_initial(
     rt: &mut Runtime<Desk>,
     bridge: &mut Bridge,
     writes: &Receiver<Write>,
-    phone: bool,
 ) -> (String, String) {
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.02);
-    assert!(
-        replace(bridge, rt, INITIAL, INITIAL.len(), INITIAL.len()).unwrap(),
-        "phone={phone}"
-    );
+    assert!(replace(bridge, rt, INITIAL, INITIAL.len(), INITIAL.len()).unwrap());
     assert_eq!(bridge.snapshot(rt).kind, "field");
 
     rt.update(Desk::composer_send);
     let (session, id, sent_text) = take_send(writes);
-    assert_eq!(session, NATIVE, "phone={phone}");
-    assert_eq!(sent_text, INITIAL, "phone={phone}");
-    assert_eq!(rt.state.composer_edit().text, "", "phone={phone}");
+    assert_eq!(session, NATIVE);
+    assert_eq!(sent_text, INITIAL);
+    assert_eq!(rt.state.composer_edit().text, "");
     assert!(rt.state.composer_edit().focused);
     (session, id)
 }
@@ -88,7 +84,6 @@ fn failed_attempt_restores_draft(
     said: &Sender<Incoming>,
     session: &str,
     id: &str,
-    phone: bool,
 ) {
     said.send(Incoming::SendFailed {
         session: session.to_owned(),
@@ -97,13 +92,13 @@ fn failed_attempt_restores_draft(
     })
     .unwrap();
     settle(rt);
-    assert_eq!(rt.state.composer_edit().text, INITIAL, "phone={phone}");
+    assert_eq!(rt.state.composer_edit().text, INITIAL);
     assert!(rt.state.composer_edit().focused);
     let restored = bridge.snapshot(rt);
     assert_eq!(restored.text, INITIAL);
     assert_eq!(restored.kind, "field");
     assert!(restored.wanted);
-    assert!(texts(rt).contains("Delivery unconfirmed"), "phone={phone}");
+    assert!(texts(rt).contains("Delivery unconfirmed"));
 }
 
 /// Late receipts for the timed-out id: the restored words stay put, and
@@ -114,7 +109,6 @@ fn late_receipts_do_not_replay(
     said: &Sender<Incoming>,
     session: &str,
     id: &str,
-    phone: bool,
 ) {
     said.send(Incoming::Event {
         ty: "session.inbox.enqueued".into(),
@@ -127,7 +121,7 @@ fn late_receipts_do_not_replay(
     })
     .unwrap();
     settle(rt);
-    assert_eq!(rt.state.composer_edit().text, INITIAL, "phone={phone}");
+    assert_eq!(rt.state.composer_edit().text, INITIAL);
     assert_eq!(send_count(writes), 0, "late receipts never replay");
 }
 
@@ -137,7 +131,6 @@ fn append_question_and_accept(
     bridge: &mut Bridge,
     writes: &Receiver<Write>,
     said: &Sender<Incoming>,
-    phone: bool,
 ) {
     let concatenated = format!("{INITIAL}{QUESTION}");
     assert!(
@@ -164,7 +157,7 @@ fn append_question_and_accept(
     settle(rt);
 
     let compose = &rt.state.features.opencode.compose;
-    assert!(!compose.sending(NATIVE), "phone={phone}");
+    assert!(!compose.sending(NATIVE));
     assert!(!compose.unconfirmed(NATIVE));
     assert!(!compose.outgoing.contains_key(NATIVE));
     let drawn = texts(rt);
@@ -181,7 +174,6 @@ fn next_draft_sends_alone(
     writes: &Receiver<Write>,
     said: &Sender<Incoming>,
     session: String,
-    phone: bool,
 ) {
     let next = QUESTION.trim();
     assert!(replace(bridge, rt, "", 0, 0).unwrap());
@@ -196,31 +188,26 @@ fn next_draft_sends_alone(
     })
     .unwrap();
     settle(rt);
-    assert!(
-        !rt.state.features.opencode.compose.sending(NATIVE),
-        "phone={phone}"
-    );
+    assert!(!rt.state.features.opencode.compose.sending(NATIVE));
     assert_eq!(send_count(writes), 0);
 }
 
 #[test]
 fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_terminal() {
-    for phone in [false, true] {
-        let (replica, mut rt, writes, said) = fixture(phone, true);
-        let mut bridge = Bridge::default();
+    let (replica, mut rt, writes, said) = fixture(true);
+    let mut bridge = Bridge::default();
 
-        let (session, id) = focus_and_send_initial(&mut rt, &mut bridge, &writes, phone);
-        failed_attempt_restores_draft(&mut rt, &mut bridge, &said, &session, &id, phone);
-        late_receipts_do_not_replay(&mut rt, &writes, &said, &session, &id, phone);
-        append_question_and_accept(&mut rt, &mut bridge, &writes, &said, phone);
-        assert!(
-            replica.client.take_outbound().is_empty(),
-            "phone={phone}: never reaches the terminal"
-        );
-        next_draft_sends_alone(&mut rt, &mut bridge, &writes, &said, session, phone);
-        assert!(
-            replica.client.take_outbound().is_empty(),
-            "phone={phone}: never reaches the terminal"
-        );
-    }
+    let (session, id) = focus_and_send_initial(&mut rt, &mut bridge, &writes);
+    failed_attempt_restores_draft(&mut rt, &mut bridge, &said, &session, &id);
+    late_receipts_do_not_replay(&mut rt, &writes, &said, &session, &id);
+    append_question_and_accept(&mut rt, &mut bridge, &writes, &said);
+    assert!(
+        replica.client.take_outbound().is_empty(),
+        "never reaches the terminal"
+    );
+    next_draft_sends_alone(&mut rt, &mut bridge, &writes, &said, session);
+    assert!(
+        replica.client.take_outbound().is_empty(),
+        "never reaches the terminal"
+    );
 }

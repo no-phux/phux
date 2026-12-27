@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { Server, until } from "./live.ts";
-import type { Two } from "./live-two.ts";
 
 const PANE = "far";
 /** How it starts: a narrow terminal breaks the line further on. */
@@ -28,18 +27,19 @@ exit 1
 `;
 
 export async function twoFarCheck(
-  two: Two,
+  client: string,
   phux: string,
   say: (line: string) => void,
 ): Promise<void> {
   const desk = new Server(phux);
+  desk.againByHand();
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });
   const [pidFile, script] = [join(dir, "link.pid"), join(dir, "ssh")];
   writeFileSync(script, ssh(resolve(phux), join(home, "phux2.sock"), pidFile), { mode: 0o755 });
   const boot = (): Bun.Subprocess =>
-    Bun.spawn([resolve(two.server), "--dir", home, "--name", "there"], {
+    Bun.spawn([resolve(phux), "--socket", join(home, "phux2.sock"), "server", "--no-seed"], {
       env: desk.env,
       stdio: ["ignore", "ignore", "ignore"],
     });
@@ -80,7 +80,7 @@ export async function twoFarCheck(
     await desk.start();
     await until("the server of the other machine", () => existsSync(join(home, "phux2.sock")));
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
-    const env = `PHUX_BLOOD_TUI='${resolve(two.client)}' PHUX_SSH='${script}'`;
+    const env = `PHUX_BLOOD_TUI='${resolve(client)}' PHUX_SSH='${script}'`;
     keys(`clear; ${env} '${resolve(phux)}' attach --ssh far; echo rc=$?`, "Enter");
     await step("a session on another machine", () => text().includes("+ session"));
     keys("Enter");

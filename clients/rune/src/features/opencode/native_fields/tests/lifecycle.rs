@@ -52,7 +52,7 @@ fn reject_successor_client_before_poll(rt: &mut Runtime<Desk>, bridge: &mut Brid
 #[test]
 fn stale_connection_store_form_tab_busy_and_unwritable_events_are_rejected_without_terminal_fallback()
  {
-    let (replica, mut rt, writes, _said) = fixture(false, true);
+    let (replica, mut rt, writes, _said) = dock_fixture();
     let form = custom_question(
         "frm_1",
         vec![
@@ -144,7 +144,7 @@ fn stale_connection_store_form_tab_busy_and_unwritable_events_are_rejected_witho
 
 #[test]
 fn dismiss_and_done_blur_without_losing_draft() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let mut bridge = Bridge::default();
@@ -187,7 +187,7 @@ fn dismiss_and_done_blur_without_losing_draft() {
 
 #[test]
 fn dock_close_retires_q_input_without_auto_raising_keyboard() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     let form = custom_question("frm_close", vec![text_field("note", true, &[])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
@@ -215,7 +215,7 @@ fn dock_close_retires_q_input_without_auto_raising_keyboard() {
 
 #[test]
 fn old_store_cleanup_never_cancels_replacement_stores_preedit() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let mut old_bridge = Bridge::default();
@@ -265,7 +265,7 @@ fn old_store_cleanup_never_cancels_replacement_stores_preedit() {
 
 #[test]
 fn the_native_phone_dock_mounts_only_the_authorized_prompt_field() {
-    let (replica, mut rt, writes, _said) = fixture(true, true);
+    let (replica, mut rt, writes, _said) = fixture(true);
     assert!(!rt.state.phone_keyboard_visible());
     let before = rt.clock;
     let (x, y) = tap_native(&mut rt, PROMPT_KEY);
@@ -301,7 +301,7 @@ fn the_native_phone_dock_mounts_only_the_authorized_prompt_field() {
 
 #[test]
 fn non_custom_and_minimized_questions_refuse_q_input_binding() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     // Preset-only question (`custom: false`, options non-empty) has no q-input.
     let preset_only = custom_question("frm_preset", vec![text_field("pick", false, &["A"])]);
     rt.update(|d, _| {
@@ -326,7 +326,7 @@ fn non_custom_and_minimized_questions_refuse_q_input_binding() {
 
 #[test]
 fn higher_modal_blocks_opencode_field_binding() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     assert!(feature_field_focused(&rt.state));
@@ -345,7 +345,7 @@ fn higher_modal_blocks_opencode_field_binding() {
 
 #[test]
 fn busy_question_form_refuses_q_input_binding() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     let form = custom_question("frm_busy", vec![text_field("note", true, &[])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
@@ -381,7 +381,7 @@ fn busy_question_form_refuses_q_input_binding() {
 
 #[test]
 fn escape_blurs_question_input_without_dismissing_form() {
-    let (_replica, mut rt, writes, _said) = fixture(false, true);
+    let (_replica, mut rt, writes, _said) = dock_fixture();
     let form = custom_question("frm_esc", vec![text_field("note", true, &[])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
@@ -419,7 +419,7 @@ fn escape_blurs_question_input_without_dismissing_form() {
 
 #[test]
 fn empty_prompt_and_question_keys_do_not_match_other_widgets() {
-    let (_replica, rt, _writes, _said) = fixture(false, true);
+    let (_replica, rt, _writes, _said) = dock_fixture();
     let conn = connection_key(&rt.state);
     assert!(resolve(&rt.state, "palette-query", &conn).is_none());
     assert!(resolve(&rt.state, "find-query", &conn).is_none());
@@ -429,7 +429,7 @@ fn empty_prompt_and_question_keys_do_not_match_other_widgets() {
 
 #[test]
 fn direct_text_edit_key_on_feature_field_inserts_newline_on_return() {
-    let (_replica, mut rt, writes, _said) = fixture(false, true);
+    let (_replica, mut rt, writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let conn = connection_key(&rt.state);

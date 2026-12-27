@@ -42,3 +42,41 @@ mod locks;
 mod organization;
 mod process;
 mod sessions;
+
+#[test]
+fn authority_retains_legacy_serialized_designation_key() {
+    let h = Harness::new();
+    let authority = h.org.authority();
+    let value = serde_json::to_value(authority).unwrap();
+    assert!(value.get("inbox_session").is_some());
+    assert!(value.get("intake_session").is_none());
+    let restored: phux_core::Authority = serde_json::from_value(value).unwrap();
+    assert_eq!(restored, *authority);
+    assert_eq!(restored.intake_session(), h.inbox());
+}
+
+#[test]
+fn a_store_with_a_resource_that_no_session_lists_is_refused() {
+    let mut h = Harness::new();
+    let s = h.create_session("work", SessionLifetime::Persistent);
+    h.shell_in(s);
+    let restore = |sessions: Vec<_>| {
+        phux_core::Org::restore(
+            *h.org.authority(),
+            crate::support::INSTANCE,
+            sessions,
+            h.org.resources().cloned(),
+            Vec::new(),
+            Vec::new(),
+        )
+    };
+    let mut sessions: Vec<_> = h.org.sessions().cloned().collect();
+    for session in &mut sessions {
+        session.arrangement = None;
+    }
+    restore(sessions.clone()).expect("consistent records restore");
+    for session in &mut sessions {
+        session.members.clear();
+    }
+    restore(sessions).unwrap_err();
+}

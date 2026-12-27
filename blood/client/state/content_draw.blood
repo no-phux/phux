@@ -24,49 +24,71 @@ pub fn Core.draw_contents(mut c: Core) {
         if !c.client.panes[i].is_content { continue }
         let k = c.content_at(c.client.panes[i].id)
         let p: view Pane = c.client.panes[i]
-        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name}" }, .None => "" }
+        let line = c.has_line(p.id)
+        let you = c.reader_of(p.id)
+        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name} ${p.chosen} ${line} ${m.tells.len()} ${m.line.at} ${m.line.text} ${you}" }, .None => "" }
         let now = "${p.cols} ${p.rows} ${p.replica.cell_size().0} ${p.replica.cell_size().1} ${c.shows_pictures} $of"
         if now == p.drawn { continue }
         let (cols, rows) = (p.cols, p.rows)
-        let sent = match k { .Some(n) => drawing(c.contents[n], p, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
+        let sheet = match k { .Some(n) => drawing(c.contents[n], p, you, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
+        if line && k is .Some(n) { c.contents[n].put_line(mut sheet, cols, rows) }
         c.client.panes[i].drawn = move now
         c.client.panes[i].printed_ns = c.now_ns
-        c.client.panes[i].replica.show(sent, cols, rows)
+        c.client.panes[i].replica.show(sheet.sent, cols, rows, line)
+        c.client.panes[i].chosen = sheet.chosen
+        c.client.panes[i].ways = std.mem.take(mut sheet.ways)
+        c.client.panes[i].heads = std.mem.take(mut sheet.heads)
         c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
         c.touched = true
     }
 }
 
-priv fn drawing(m: Content, p: Pane, shows_pictures: bool) -> std.bytes.Bytes {
+/// Who the person here is to the computer that a tile runs on.
+pub fn Core.reader_of(c: Core, id: PaneId) -> str {
+    let block = c.block_of(id) ?? { return "" }
+    if c.link_of(block) is .Some(l) { l.you.clone() } else { "" }
+}
+
+priv fn drawing(m: Content, p: Pane, you: str, shows_pictures: bool) -> bphux.paper.Sheet {
     let (cols, rows) = (p.cols, p.rows)
     let body = m.body()
     if m.version == 0 && !(body is .Other) { return in_words(if m.gone { "Its program is gone." } else { "Waiting for what this shows." }, cols) }
-    if body is .Paper { if paper(m.bytes, cols, rows) is .Some(b) { return b } }
-    if body is .Picture && shows_pictures { if picture(m.bytes, cols, rows, p.replica.cell_size()) is .Some(b) { return b } }
+    if body is .Paper { if paper(m, p, you) is .Some(s) { return s } }
+    if body is .Picture && shows_pictures { if picture(m.bytes, cols, rows, p.replica.cell_size()) is .Some(b) { return bphux.paper.Sheet.of(b) } }
     let name = if !p.title.is_empty() { p.title.clone() } else if !m.name.is_empty() { m.name.clone() } else { "This" }
     in_words("${one_line(name)} is ${one_line(m.format)}, which cannot be drawn here.", cols)
 }
 
-priv fn in_words(text: str, cols: u64) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(bphux.in_rows(text, cols)); b }
+priv fn in_words(text: str, cols: u64) -> bphux.paper.Sheet { let b = std.bytes.Bytes.new(); b.push_str(bphux.in_rows(text, cols)); bphux.paper.Sheet.of(b) }
 
-/// The text without what a terminal would act on. None when it is no text.
-priv fn paper(bytes: [u8], cols: u64, rows: u64) -> Option<std.bytes.Bytes> {
-    if !std.bytes.is_valid_utf8(bytes) || bytes.any({ b => b == 0 }) { return .None }
-    let text = std.text.from_utf8_lossy(bytes)
-    let out = std.bytes.Bytes.new()
+/// A document, or text as it is written. None when it is no text.
+priv fn paper(m: Content, p: Pane, you: str) -> Option<bphux.paper.Sheet> {
+    if !std.bytes.is_valid_utf8(m.bytes) || m.bytes.any({ b => b == 0 }) { return .None }
+    let text = std.text.from_utf8_lossy(m.bytes)
     // More rows than a pane keeps would push the first ones out.
-    let most = bphux.HISTORY_ROWS - rows
+    let most = bphux.HISTORY_ROWS - p.rows
+    if bphux.paper.By.format(m.format, you) is .Some(by) && text.len() <= MOST_TEXT {
+        let d = bphux.paper.Doc.of(text, by)
+        let to = if p.chosen > 0 && p.chosen <= p.ways.len() { p.ways[p.chosen - 1].to.clone() } else { "" }
+        return .Some(d.in_cells(p.cols, most, d.still(p.chosen, to)))
+    }
+    .Some(bphux.paper.Sheet.of(as_written(text, p.cols, most)))
+}
+
+/// Without what a terminal would act on.
+priv fn as_written(text: str, cols: u64, most: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
     let used: u64 = 0
     let whole = text.trim_end()
     for line in whole.split("\n") {
         used += line.len() / cols + 1
-        if used > most || out.len() + line.len() > MOST_TEXT { out.push_str("\r\n\x1b[7mThe rest is left out here.\x1b[0m"); return .Some(out) }
+        if used > most || out.len() + line.len() > MOST_TEXT { out.push_str("\r\n\x1b[7mThe rest is left out here.\x1b[0m"); return out }
         if used > line.len() / cols + 1 { out.push_str("\r\n") }
         let clean = ""
         for ch in line.chars() { if ch == 9 || ch >= 32 && !(ch >= 127 && ch < 160) { std.text.push_scalar(mut clean, ch) } }
         out.push_str(clean)
     }
-    .Some(out)
+    out
 }
 
 /// All of it, and never larger than it is. None for what is no PNG, the only kind that a terminal takes.
@@ -92,20 +114,13 @@ priv fn picture(bytes: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<s
 /// Does what a key or a paste does in a pane that is no terminal. False for a terminal.
 pub fn Core.use_content(mut c: Core, pane: PaneId, a: Action) -> bool {
     let .Some(i) = c.pane_at(pane) else { return false }
-    if !c.client.panes[i].is_content { return false }
-    // On 2.0 a key is one, whatever it is for.
-    if c.two is .Some(_) && c.client.panes[i].takes { return false }
-    let takes = match c.content_at(pane) { .Some(k) => c.contents[k].takes && !c.contents[k].gone, .None => false }
-    match a {
-        .Paste { text } => if takes { c.drive(pane, .Paste { text: std.text.from_utf8_lossy(text) }) } else { c.takes_nothing(i) },
-        .SendKey { key } => {
-            if key.press is .Release { return true }
-            if takes { if page_input(key) is .Some(input) { c.drive(pane, input) }; return true }
-            if turned(key, c.client.panes[i].rows) is .Some(to) { c.scroll_pane(i, to) } else { c.takes_nothing(i) }
-        },
-        _ => {},
+    if c.types_line(i, a) { return true }
+    // Its program has keys and pastes as they are.
+    if !c.client.panes[i].is_content || c.client.panes[i].takes { return false }
+    if a is .Paste { .. } { c.takes_nothing(i) }
+    if a is .SendKey { key } && !(key.press is .Release) && !c.steps_through(i, key) {
+        if turned(key, c.client.panes[i].rows) is .Some(to) { c.scroll_pane(i, to) } else { c.takes_nothing(i) }
     }
-    if c.content_at(pane) is .Some(k) { let why = c.contents[k].refused.clone(); if takes && !why.is_empty() { c.say(.Warning, why) } }
     true
 }
 
@@ -113,16 +128,6 @@ pub fn Core.only_watches(mut c: Core) { c.say(.Warning, "You only watch here, so
 
 pub fn Core.takes_nothing(mut c: Core, i: u64) {
     c.say(.Warning, "This pane only shows something, so nothing is typed there")
-}
-
-priv fn page_input(k: Key) -> Option<PageInput> {
-    let key: Option<PageKey> = match k.code {
-        bphux.input.K_ENTER => .Some(.Enter), bphux.input.K_TAB => .Some(.Tab), bphux.input.K_BACKSPACE => .Some(.Backspace), bphux.input.K_ESCAPE => .Some(.Escape),
-        bphux.input.K_UP => .Some(.Up), bphux.input.K_DOWN => .Some(.Down), bphux.input.K_LEFT => .Some(.Left), bphux.input.K_RIGHT => .Some(.Right),
-        _ => .None,
-    }
-    if key is .Some(x) { return .Some(.Key { key: x }) }
-    if k.text.is_empty() || (k.mods & bphux.input.CHORD_MODS & ~bphux.input.SHIFT) != 0 { .None } else { .Some(.Type { text: k.text.clone() }) }
 }
 
 /// Where a key takes a text, `rows` high.
@@ -177,12 +182,4 @@ pub fn Core.newest(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) -> b
     if !c.client.panes[i].is_content { return false }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].piece(kind, body) }
     true
-}
-
-/// The panes that the tab in view shows, and the box over it.
-pub fn Core.on_screen(c: Core) -> Vec<PaneId> {
-    let out: Vec<PaneId> = []
-    if c.client.tab() is .Some(t) { if t.zoomed { out.push(t.focus.clone()) } else { for s in t.root.slots() { out.push(s.pane().to_owned()) } } }
-    if c.client.popup is .Some(p) { out.push(p.pane.clone()) }
-    out
 }

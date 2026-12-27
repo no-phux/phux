@@ -20,26 +20,21 @@ pub fn raise() -> bphux.state.Errand {
     bphux.state.Errand { args: ["server", "--ensure", "--no-seed"], then: .SayAfter { before: "the server ended by itself and was started again" }, failed: "the server could not be started again" }
 }
 
-/// Asks a 1.x server for `target`. A 2.0 link greets for itself. `resumes` names the connection before
-/// this one to a server that counts what was typed. What the client can show for itself is left out of `offer`.
-pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], offer: bphux.Offer) {
-    if !(core.two is .None) { return }
-    bphux.hello(mut core.out, "bphux/0.1.0", bphux.Offer { opens: offer.opens, native: !core.plain, packs: offer.packs }, resumes)
-    bphux.attach_to(mut core.out, target, 1, core.role)
-    // The answer follows the attach's own, and saves a far server's line a round trip.
-    core.follow_all()
+/// The client of the next connection, with what of `old` outlives one: what the person saw and set,
+/// and the panes as they were last shown.
+pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let new = fresh(old.client.cols, old.client.rows)
+    carried(move new, mut old, move two, role)
 }
 
-/// The client of the next connection, with what of `old` outlives one: what the person saw and set,
-/// and with a 2.0 link the panes as they were last shown.
-pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
-    let core = fresh(old.client.cols, old.client.rows)
+/// The same for one that has a clock and random bytes of its own.
+pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core {
+    let core = move new
     core.client.sidebar = old.client.sidebar
     core.client.sidebar_from = old.client.sidebar_from
     core.client.linked = std.mem.take(mut old.client.linked)
     core.role = role
     core.locked = old.locked
-    core.plain = old.plain
     core.reads = old.reads
     core.copies = old.copies
     core.gives_notes = old.gives_notes
@@ -47,23 +42,19 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core.opens = old.opens
     core.state_dir = old.state_dir.clone()
     core.client.plugins = std.mem.take(mut old.client.plugins)
-    if two is .Some(_) { core.look_everywhere() }
-    core.visited = old.seen_here()
+    core.look_everywhere()
     core.marks = std.mem.take(mut old.marks)
     // Said of the start, or of the server that was left, and not read yet.
     core.client.notices = std.mem.take(mut old.client.notices)
-    match move two {
-        .Some(l) => {
-            let next = move l
-            next.renew()
-            core.meet(move next)
-            core.client.panes = std.mem.take(mut old.client.panes)
-            core.contents = std.mem.take(mut old.contents)
-            core.keep_answers(mut old)
-            core.keep_shown(mut old)
-        },
-        .None => {},
+    if move two is .Some(l) {
+        l.renew()
+        core.meet(move l)
     }
+    core.client.panes = std.mem.take(mut old.client.panes)
+    core.contents = std.mem.take(mut old.contents)
+    for m in mut core.contents { m.tells_again() }
+    core.keep_answers(mut old)
+    core.keep_shown(mut old)
     core
 }
 
@@ -78,7 +69,7 @@ pub fn overdue(mut core: bphux.state.Core, since_ns: u64, typing: Typing) -> boo
     true
 }
 
-/// A link to the session of a 2.0 server that is meant, from `l` when that server is spoken to already.
+/// A link to the session that is meant, from `l` when its server is spoken to already.
 /// `there` says what to do when nothing is open.
 pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Start) -> bphux.two.Link {
     let (name, start) = match t {
@@ -87,18 +78,6 @@ pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Star
         .Last | .Id { .. } => ("", there.clone()),
     }
     match l { .Some(had) => had.towards(name, start), .None => bphux.two.Link.new(name, start) }
-}
-
-/// What a person asks for next who went to a 1.x server with no session at all: one that the server names, in
-/// `cwd`, and of an older server, which refuses that, one with a name. A 2.0 link sees to it itself.
-pub fn first_session(core: bphux.state.Core, asked: bphux.Target, cwd: str) -> Option<bphux.Target> {
-    if !core.no_session || core.role == bphux.VIEWER { return .None }
-    let name = match asked {
-        .Last => "",
-        .Create { name, .. } if name.is_empty() => bphux.two.FIRST,
-        _ => return .None,
-    }
-    .Some(.Create { name, argv: [], cwd: cwd.clone() })
 }
 
 /// The folder this client was started in, for a server on this machine.

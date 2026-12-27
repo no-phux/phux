@@ -51,7 +51,7 @@ pub fn App.still_in(a: App, p: Past) -> Option<str> {
     for l in a.lines {
         if l.computer != p.computer || !l.core.placed || l.server.left { continue }
         if l.core.session_with(p.pane) is .Some(s) { return .Some(s) }
-        if l.core.knows_all() || l.core.client.session.name == p.session { return .None }
+        if l.core.client.session.name == p.session { return .None }
     }
     if a.lines.any({ l => l.server.left && l.is_to(p.computer, p.session) }) { .None } else { .Some(p.session.clone()) }
 }

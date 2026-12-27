@@ -29,7 +29,7 @@ run waiting
 wait Which colour?
 linux key ctrl-shift-k
 mac key cmd-k
-wait Split Right
+wait Search panes
 key escape
 wait Which colour?
 click Blue

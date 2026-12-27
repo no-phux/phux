@@ -42,9 +42,7 @@ mod parse_error;
 mod parse_hints;
 mod refdocs;
 mod refusals;
-mod replies;
 mod skill;
-mod terminal_browser;
 
 #[cfg(test)]
 mod help_inventory;
@@ -54,8 +52,6 @@ mod help_inventory;
 /// literal of its own (see `AutoSpawnedServer::IDLE_BACKSTOP`).
 pub use commands::server::AUTO_SPAWN_IDLE_ENV;
 pub use commands::server::ENSURE_TIMEOUT_ENV;
-#[cfg(feature = "line2")]
-pub use commands::server::programs;
 
 /// Record this build's source checkout `distros/` directory, searched last
 /// for a bundled `--distro`. The binary passes it so no checkout path keys
@@ -68,7 +64,7 @@ pub fn set_checkout_distros(dir: &'static str) {
 #[derive(Debug, usage::Cli)]
 #[usage(
     bin = "phux",
-    version = env!("PHUX_VERSION_LABEL"),
+    version = env!("CARGO_PKG_VERSION"),
     unknown_flags = "error",
     completion,
     // `--rec` and `--remote` belong to the naked attach; their scope is a
@@ -142,11 +138,13 @@ struct RootRemote {
 /// stderr clean for scripts.
 pub(crate) fn print_banner() {
     // Stable foreground build banner, not a diagnostic.
-    eprintln!("{BANNER}");
+    eprintln!("{}", banner());
 }
 
 /// The banner line: `phux <version>`, nothing else.
-pub(crate) const BANNER: &str = concat!("phux ", env!("PHUX_VERSION_LABEL"));
+pub(crate) fn banner() -> String {
+    format!("phux {}", phux_config::build_name::label())
+}
 
 /// Whether this invocation enters the TUI (raw mode + alt screen) and must
 /// keep logs off stderr: `attach`, `host attach`, naked `phux`, `new` without
@@ -165,12 +163,7 @@ const fn is_interactive_client(cli: &Cli) -> bool {
             }),
         )
         | None => true,
-        Some(
-            Command::New(commands::NewArgs { json, .. })
-            | Command::Project(commands::ProjectArgs {
-                action: commands::ProjectAction::Open { json, .. },
-            }),
-        ) => !*json,
+        Some(Command::New(commands::NewArgs { json, .. })) => !*json,
         _ => false,
     }
 }
@@ -187,12 +180,20 @@ pub(crate) fn json_output_requested() -> bool {
         })
 }
 
+/// `phux mcp`. In a pane of a 1.x server the tools are those of its program.
+fn serve_tools(args: &[std::ffi::OsString]) -> ExitCode {
+    let tools = Command::Mcp(commands::McpArgs {
+        args: args.to_vec(),
+    });
+    commands::own_program::run(Some(&tools), None).unwrap_or_else(|| phux_mcp::run(args))
+}
+
 /// Endpoints answered straight from argv, before clap parses anything.
 fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     // Before the parser, so that every byte after `mcp` belongs to it,
     // including names that overlap root flags.
     if args.first().is_some_and(|arg| arg == "mcp") {
-        return Some(phux_mcp::run(&args[1..]));
+        return Some(serve_tools(&args[1..]));
     }
     // Hidden: a server starts a resumed OSC 7577 command under it. Every byte
     // after it belongs to the shell and the program, `--` included.
@@ -258,8 +259,6 @@ fn init_noninteractive_tracing(
 }
 
 pub fn run() -> ExitCode {
-    // The producers report through this binary's error contract and stdout.
-    phux_producer::install(&commands::agent::tree::ProducerCli);
     let code = run_cli();
     // Under `--json`, a failure reported only as prose becomes the one
     // error document; see `output::machine`.
@@ -267,16 +266,18 @@ pub fn run() -> ExitCode {
     code
 }
 
-fn run_cli() -> ExitCode {
+/// Another phux that asks this program something, and what is refused before
+/// the arguments are parsed.
+fn answered_before_parsing(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     // A server about to hot-swap into this binary asks what kind of build it
     // is (`phux_config::instance::BuildKind`) before anything else runs.
     if std::env::var_os(phux_config::instance::PROBE_BUILD_KIND_ENV).is_some() {
         let kind = phux_config::instance::build_kind();
         output::bytes(format!("{}\n", kind.as_str()).as_bytes());
-        return ExitCode::SUCCESS;
+        return Some(ExitCode::SUCCESS);
     }
     if std::env::var_os(phux_config::instance::PROBE_UPGRADE_BLOB_ENV).is_some() {
-        return commands::server::answer_upgrade_preflight();
+        return Some(commands::server::answer_upgrade_preflight());
     }
     // A development build whose state directory resolves to production
     // (`PHUX_PROFILE=default` outside a temp sandbox) would log, record, and
@@ -285,18 +286,17 @@ fn run_cli() -> ExitCode {
         &phux_config::instance::state_dir_as_found(),
     ) {
         // The refusal carries its own remedies; `--help` would not help.
-        return commands::json_err::emit(
+        return Some(commands::json_err::emit(
             json_output_requested(),
             &commands::json_err::CliError::new(commands::json_err::codes::USAGE_ERROR, refusal, ""),
             2,
-        );
+        ));
     }
-    let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     // Key material never belongs on a `phux workload` command line, and argv is
     // echoed in too many places to scrub, so that verb is refused before parsing
     // (`docs/remote.md#who-can-connect`).
-    if workload_argv_carries_key_material(&raw[1..]) {
-        return commands::json_err::emit(
+    if workload_argv_carries_key_material(args) {
+        return Some(commands::json_err::emit(
             json_output_requested(),
             &commands::json_err::CliError::new(
                 commands::json_err::codes::WORKLOAD,
@@ -304,9 +304,14 @@ fn run_cli() -> ExitCode {
                 "pass certificates and CSRs on stdin or with --file, and keep private keys out of arguments entirely",
             ),
             2,
-        );
+        ));
     }
-    if let Some(code) = preparse_endpoint(&raw[1..]) {
+    preparse_endpoint(args)
+}
+
+fn run_cli() -> ExitCode {
+    let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
+    if let Some(code) = answered_before_parsing(&raw[1..]) {
         return code;
     }
     let raw = rewrite_help_verb(raw);
@@ -316,9 +321,24 @@ fn run_cli() -> ExitCode {
         output::bytes(answer.as_bytes());
         return ExitCode::SUCCESS;
     }
-    let cli = match Cli::parse_from_argv(&refs) {
+    let mut cut = Vec::new();
+    let parsed = Cli::parse_from_argv(&refs).or_else(|err| {
+        cut = parse_error::with_what_is_refused(&refs, &err).ok_or(err)?;
+        Cli::parse_from_argv(&cut)
+    });
+    let cli = match parsed {
         Ok(cli) => cli,
-        Err(err) => return report_parse_error(&refs[1..], err),
+        Err(err) => {
+            // 1.x may know words that are none here, for its own server.
+            let asks = matches!(
+                err,
+                usage::Error::Help { .. } | usage::Error::Version { .. }
+            );
+            let answered = (!asks).then(|| commands::own_program::run_unread(&raw[1..]));
+            return answered
+                .flatten()
+                .unwrap_or_else(|| report_parse_error(&refs[1..], err));
+        }
     };
 
     // Clap's root args intentionally coexist with subcommands so the global
@@ -346,6 +366,12 @@ fn run_cli() -> ExitCode {
 
     // After every refusal, so a usage error stays the only thing on stderr.
     environment::reserved::warn_unknown();
+
+    if cli.root_remote.remote.is_none()
+        && let Some(code) = commands::own_program::run(cli.command.as_ref(), cli.socket.as_deref())
+    {
+        return code;
+    }
 
     // The launcher must be transparent: replace this process before tracing,
     // config, socket, or TTY setup can alter the MCP stdio contract.
@@ -413,7 +439,7 @@ fn run_cli() -> ExitCode {
     dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
-#[cfg(test)]
+/// The command that a line of words asks for.
 pub(crate) fn parse_cli<I, S>(args: I) -> Result<Cli, String>
 where
     I: IntoIterator<Item = S>,

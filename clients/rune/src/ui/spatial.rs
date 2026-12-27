@@ -30,7 +30,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     };
     let page = super::phone::page_look(desk);
     let content = canvas(desk, phone, &all, *focus, ink, &page);
-    let content = if desk.phone_content_blocked() {
+    let content = if desk.is_covered() {
         content.inert()
     } else {
         content
@@ -70,7 +70,7 @@ pub(super) fn picker_panel(desk: &Desk, page: &Look) -> Option<El> {
     if !desk.phone_picker_visible() {
         return None;
     }
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let shown = desk.connection.shown.as_ref()?;
     let fallback = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
     let tree = phone.tree.as_ref().unwrap_or(&fallback);
@@ -133,7 +133,7 @@ fn canvas(
         } else {
             *rect
         };
-        let pane = panes::pane(desk, id, false, ink);
+        let pane = panes::pane(desk, id, ink);
         let pane = if focused { pane } else { pane.inert() };
         zoom = zoom.child(
             el().key(format!("phone-spatial-pane-{id}"))
@@ -418,7 +418,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
                 .child(rune::rule(s.hairline, p.roles.border.muted.paint()).w_full())
                 .child(el().w_full().padding(s.s2).child(controls))
         }));
-    let panel = Surface::menu(p, true).dress(panel, p);
+    let panel = Surface::menu(p).dress(panel, p);
     // Its modal is the frame it stands in (`phone::picker_frame`).
     el().key("phone-picker-scrim")
         .cover()

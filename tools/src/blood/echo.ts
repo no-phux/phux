@@ -1,20 +1,73 @@
-// How long a typed letter takes to be drawn, and how often a flood is: builds of the client in turn, on
-// one server, each on a terminal of ours.
+// How long a typed letter takes to be drawn, and how often a flood is: a phux and its terminal client,
+// next to other ones, in turn. The gate fails when one is slower than another differs from itself.
 import { readFileSync } from "node:fs";
-import { Server, until } from "./live.ts";
-import { clientCommand } from "./outer.ts";
+import { cpus } from "node:os";
+import { join, resolve } from "node:path";
+import { Server } from "./live.ts";
+import { lateServer, type LateWay } from "./late.ts";
+import { describe } from "../lib/command.ts";
+import { table } from "../lib/value.ts";
 
 const WORK = "work";
 /** Letters that no escape sequence and no number has, so that each is found where it is drawn. */
 const LETTERS = Array.from("éøßñçåüþðæ");
 const FLOOD = "while :; do seq 100000 199999; done";
 const FRAME = "\x1b[?2026h";
-/** The pane that is typed into floods, and no other. */
-const OWN = -1;
+const SHELL = ["/bin/bash", "--norc", "--noprofile", "-i"];
+/** Takes back what is on the line, so that no command runs. */
+const FORGET = "\x15";
 /** Clock ticks a second, as `/proc/PID/stat` counts processor time. */
 const TICKS = 100;
 
-interface Measure {
+/** A phux, the client it attaches with unless that is the one it carries, and how many milliseconds
+ * later than it says so it is heard. */
+export interface Side {
+  readonly phux: string;
+  readonly client?: string | undefined;
+  readonly late: number;
+}
+
+export function parseSide(said: string): Side {
+  const [phux = "", client] = said.split("=");
+  return {
+    phux: resolve(phux),
+    client: client === undefined ? undefined : resolve(client),
+    late: 0,
+  };
+}
+
+type Room = readonly [middle: number, slow: number];
+
+interface Scene {
+  readonly name: string;
+  /** What is typed into. */
+  readonly typed: readonly string[];
+  readonly panes: number;
+  readonly floods: number;
+  /** In a flood of its own pane a letter can be gone before anything is drawn. */
+  readonly lost?: boolean;
+  /** What the gate allows here: how many milliseconds longer the middle letter, and the slowest of
+   * twenty, may take than with the old phux. Nobody feels as much. */
+  readonly room?: Room;
+}
+
+// On four cores of a machine with twice the work it can do, 2.0 took up to 0.35 and 0.46 longer at a
+// prompt. Next to a flood the slow letters say only who got a core: 1.x differed from itself by 20.
+const SCENES: readonly Scene[] = [
+  { name: "at a prompt", typed: SHELL, panes: 1, floods: 0, room: [1, 5] },
+  { name: "another pane floods", typed: SHELL, panes: 2, floods: 1, room: [1, Infinity] },
+  { name: "at a prompt, twelve panes", typed: SHELL, panes: 12, floods: 0 },
+  { name: "one of twelve floods", typed: SHELL, panes: 12, floods: 1 },
+  {
+    name: "the typed pane floods",
+    typed: ["/bin/sh", "-c", `(${FLOOD}) & exec cat`],
+    panes: 1,
+    floods: 0,
+    lost: true,
+  },
+];
+
+export interface Measure {
   /** Milliseconds from a key to its letter, sorted. */
   readonly echo: readonly number[];
   /** Frames, bytes and processor share while nobody types. */
@@ -34,15 +87,17 @@ class Terminal {
   frames = 0;
   bytes = 0;
 
-  constructor(command: string[], env: Record<string, string>, cols: number, rows: number) {
+  constructor(command: string[], env: Record<string, string>) {
     this.#child = Bun.spawn(command, {
       env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
-      terminal: { cols, rows, data: (_, bytes) => this.#take(Buffer.from(bytes)) },
+      terminal: { cols: 160, rows: 48, data: (_, bytes) => this.#take(Buffer.from(bytes)) },
     });
   }
 
   #take(bytes: Buffer): void {
     this.bytes += bytes.length;
+    // A client that asks waits for the answer.
+    if (bytes.includes("\x1b[c")) this.type("\x1b[?62;22c");
     const text = this.#carry + bytes.toString("latin1");
     this.frames += text.split(FRAME).length - 1;
     // A mark can be cut in two, and is not to be counted twice.
@@ -75,9 +130,14 @@ class Terminal {
 
   /** Processor time so far, in seconds. */
   spent(): number {
-    const stat = readFileSync(`/proc/${this.#child.pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    return (Number(fields[11]) + Number(fields[12])) / TICKS;
+    // phux starts the client that it carries, and waits for it.
+    const all = [this.#child.pid, ...children(this.#child.pid)];
+    const ticks = all.map((pid) => {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return Number(fields[11]) + Number(fields[12]);
+    });
+    return ticks.reduce((a, b) => a + b, 0) / TICKS;
   }
 
   async leave(): Promise<void> {
@@ -88,17 +148,53 @@ class Terminal {
   }
 }
 
+const children = (pid: number): number[] =>
+  readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").split(" ").filter(Boolean).map(Number);
+
 const at = (sorted: readonly number[], share: number): number =>
   sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? Number.NaN;
 
-async function measure(
-  command: string[],
-  server: Server,
-  letters: number,
-  lost: boolean,
-): Promise<Measure> {
-  const terminal = new Terminal(command, server.env, 160, 48);
-  try {
+/** Somebody who types into the first pane of a scene, on a server of their own. */
+class Typist {
+  readonly echo: number[] = [];
+  #terminal: Terminal | undefined;
+  #way: LateWay | undefined;
+  #from = { frames: 0, bytes: 0, spent: 0 };
+
+  private constructor(readonly server: Server) {}
+
+  static async at(side: Side, scene: Scene): Promise<Typist> {
+    const typist = new Typist(new Server(side.phux));
+    try {
+      await typist.#open(side, scene);
+      return typist;
+    } catch (error) {
+      await typist.close();
+      throw error;
+    }
+  }
+
+  async #open(side: Side, scene: Scene): Promise<void> {
+    const server = this.server;
+    // Readline takes a letter as one only where letters may be more than ASCII.
+    server.env["LC_ALL"] = "C.UTF-8";
+    if (side.client !== undefined) server.env["PHUX_BLOOD_TUI"] = side.client;
+    await server.start();
+    const made = (...args: string[]): string =>
+      `@${String(table(JSON.parse(server.run(...args)))["terminal_id"])}`;
+    const panes = [made("new", "--json", "-s", WORK, "--", ...scene.typed)];
+    for (let i = 1; i < scene.panes; i++) {
+      const program = i <= scene.floods ? ["/bin/sh", "-c", FLOOD] : ["/bin/cat"];
+      const way = i % 2 === 1 ? "vertical" : "horizontal";
+      // Always the first or a later one that has room.
+      const beside = panes[i > 3 ? i - 3 : 0] ?? "";
+      panes.push(made("spawn", "--json", "--target", beside, "--split", way, "--", ...program));
+    }
+    if (side.late > 0)
+      this.#way = await lateServer(server.socket, join(server.dir, "late"), side.late);
+    const socket = this.#way?.socket ?? server.socket;
+    const terminal = new Terminal([side.phux, "--socket", socket, "attach", WORK], server.env);
+    this.#terminal = terminal;
     await Bun.sleep(2500);
     // The card of a first attach goes with a key.
     terminal.type("\r");
@@ -106,80 +202,159 @@ async function measure(
     // The first pane is the one at the top left.
     terminal.type("\x1b[<0;30;6M\x1b[<0;30;6m");
     await Bun.sleep(500);
-    const from = { frames: terminal.frames, bytes: terminal.bytes, spent: terminal.spent() };
-    await Bun.sleep(3000);
-    const frames = (terminal.frames - from.frames) / 3;
-    const kilobytes = (terminal.bytes - from.bytes) / 3 / 1024;
-    const busy = (terminal.spent() - from.spent) / 3;
-    const echo: number[] = [];
-    const began = performance.now();
-    const before = terminal.frames;
-    for (let i = 0; i < letters; i++) {
-      const letter = LETTERS[i % LETTERS.length] ?? "é";
-      // In a flood of its own pane a letter can be gone before anything is drawn.
-      if (lost) terminal.type(letter);
-      else echo.push(await terminal.echo(letter));
-      // Not in step with anybody's frames.
-      await Bun.sleep(40 + ((i * 7) % 23));
-      if (i % 40 === 39) terminal.type("\r");
-    }
-    const typing = ((terminal.frames - before) * 1000) / (performance.now() - began);
-    return { echo: echo.toSorted((a, b) => a - b), frames, kilobytes, busy, typing };
-  } finally {
-    await terminal.leave();
+  }
+
+  get terminal(): Terminal {
+    if (this.#terminal === undefined) throw new Error("nobody has attached");
+    return this.#terminal;
+  }
+
+  /** From now on what is drawn counts. */
+  begins(): void {
+    const { frames, bytes } = this.terminal;
+    this.#from = { frames, bytes, spent: this.terminal.spent() };
+  }
+
+  drew(seconds: number): { frames: number; kilobytes: number; busy: number } {
+    return {
+      frames: (this.terminal.frames - this.#from.frames) / seconds,
+      kilobytes: (this.terminal.bytes - this.#from.bytes) / seconds / 1024,
+      busy: (this.terminal.spent() - this.#from.spent) / seconds,
+    };
+  }
+
+  async close(): Promise<void> {
+    await this.#terminal?.leave();
+    this.#way?.listener.close();
+    await this.server.close();
   }
 }
 
-/** Every scene for each client, `rounds` times in turn: measured one after another, a busy moment of the
- * machine would count for one of them alone. */
+/** All sides at once, and a letter to each in turn: whatever else the machine does, it does to all. */
+async function measure(
+  sides: readonly Side[],
+  scene: Scene,
+  letters: number,
+  unattended: number,
+): Promise<Measure[]> {
+  const typists: Typist[] = [];
+  try {
+    for (const side of sides) typists.push(await Typist.at(side, scene));
+    for (const one of typists) one.begins();
+    await Bun.sleep(unattended * 1000);
+    const alone = typists.map((one) => one.drew(unattended));
+    for (const one of typists) one.begins();
+    const began = performance.now();
+    for (let i = 0; i < letters; i++) await letterEach(typists, i, scene.lost === true);
+    const seconds = (performance.now() - began) / 1000;
+    return typists.map((one, nth) => ({
+      ...(alone[nth] ?? one.drew(unattended)),
+      echo: one.echo.toSorted((a, b) => a - b),
+      typing: one.drew(seconds).frames,
+    }));
+  } finally {
+    for (const one of typists) await one.close();
+  }
+}
+
+/** The `i`th letter of each, who do not always come in the same order. */
+async function letterEach(typists: readonly Typist[], i: number, lost: boolean): Promise<void> {
+  const letter = LETTERS[i % LETTERS.length] ?? "é";
+  for (let k = 0; k < typists.length; k++) {
+    const one = typists[(i + k) % typists.length];
+    if (lost) one?.terminal.type(letter);
+    else one?.echo.push(await one.terminal.echo(letter));
+    // Not in step with anybody's frames.
+    await Bun.sleep(20 + ((i * 7 + k * 5) % 23));
+  }
+  if (i % 40 !== 39) return;
+  for (const one of typists) one.terminal.type(FORGET);
+  // Else a letter may come again where it still stands, and is not drawn.
+  await Bun.sleep(100);
+}
+
+/** Every scene for each side, `rounds` times. */
 export async function echoCheck(
-  clients: readonly string[],
-  phux: string,
+  sides: readonly string[],
   rounds: number,
   letters: number,
   say: (line: string) => void,
 ): Promise<void> {
-  for (const [scene, floods, panes] of [
-    ["idle, one pane", 0, 1],
-    ["idle, twelve panes", 0, 12],
-    ["another pane floods", 1, 2],
-    ["one of twelve floods", 1, 12],
-    ["the typed pane floods", OWN, 1],
-  ] as const) {
-    const server = new Server(phux);
-    const all = clients.map((): Measure[] => []);
-    try {
-      await server.start();
-      server.run(
-        "new",
-        "--json",
-        "-s",
-        WORK,
-        "--",
-        ...(floods === OWN ? ["/bin/sh", "-c", `(${FLOOD}) & exec cat`] : ["/bin/cat"]),
-      );
-      const first = server.panes(WORK)[0] ?? "";
-      let split = first;
-      for (let i = 1; i < panes; i++) {
-        const program = i <= floods ? ["/bin/sh", "-c", FLOOD] : ["/bin/cat"];
-        const way = i % 2 === 1 ? "vertical" : "horizontal";
-        server.run("spawn", "--json", "--target", split, "--split", way, "--", ...program);
-        await until("a pane", () => server.panes(WORK).length === i + 1);
-        // Always the first or a later one that has room.
-        split = server.panes(WORK)[i > 3 ? i - 3 : 0] ?? first;
-      }
-      for (let round = 0; round < rounds; round++) {
-        for (const [i, client] of clients.entries()) {
-          const command = clientCommand(client, server, WORK);
-          all[i]?.push(await measure(command, server, letters, floods === OWN));
-        }
-      }
-      for (const [i, client] of clients.entries())
-        say(`${client} · ${scene} · ${summary(all[i] ?? [])}`);
-    } finally {
-      await server.close();
+  for (const scene of SCENES) {
+    const all: Measure[][] = [];
+    for (let round = 0; round < rounds; round++)
+      all.push(await measure(sides.map(parseSide), scene, letters, 3));
+    for (const [nth, side] of sides.entries()) {
+      const own = all.flatMap((round) => round[nth] ?? []);
+      say(`${side} · ${scene.name} · ${summary(own)}`);
     }
   }
+}
+
+/** The old one twice, and the new one: the milliseconds for one share of the letters of a round. */
+export type Round = readonly [was: number, again: number, is: number];
+
+/** The new one is slower when, in the middle round, it takes longer than the old one by more than
+ * `room` and by more than the old one differs from itself. */
+export function verdict(
+  rounds: readonly Round[],
+  room: number,
+): { extra: number; may: number; slower: boolean } {
+  const extra = median(rounds.map(([was, again, is]) => is - (was + again) / 2));
+  const may = Math.max(room, median(rounds.map(([was, again]) => Math.abs(was - again))));
+  return { extra, may, slower: !(extra <= may) };
+}
+
+/** Whether somebody who types waits longer at `after` than at `before`. */
+export async function echoGate(
+  before: Side,
+  after: Side,
+  { rounds, letters, beside }: { rounds: number; letters: number; beside?: Side | undefined },
+  say: (line: string) => void,
+): Promise<boolean> {
+  let slower = false;
+  // GitHub gives one or another, and a letter takes longer on some.
+  say(`on ${cpus()[0]?.model ?? "an unknown processor"}`);
+  let sides = [before, before, after, ...(beside === undefined ? [] : [beside])];
+  const measured = async (scene: Scene): Promise<Measure[]> => {
+    try {
+      return await measure(sides, scene, letters, 1);
+    } catch (error) {
+      if (sides.length === 3) throw error;
+      // It decides nothing, so it may not fail for the others either.
+      say(`once more without the one beside it: ${describe(error)}`);
+      sides = sides.slice(0, 3);
+      return measure(sides, scene, letters, 1);
+    }
+  };
+  for (const scene of SCENES) {
+    if (scene.room === undefined) continue;
+    const [middle, slow] = scene.room;
+    const all: Measure[][] = [];
+    for (let round = 0; round < rounds; round++) all.push(await measured(scene));
+    say(`${scene.name}: ms of before, before again and after, in rounds of ${letters} letters`);
+    for (const [share, room] of [
+      [0.5, middle],
+      [0.95, slow],
+      [0.99, Infinity],
+    ] as const) {
+      const each = all.map((round): Round => {
+        const [was, again, is] = round.map((one) => at(one.echo, share));
+        return [was ?? Number.NaN, again ?? Number.NaN, is ?? Number.NaN];
+      });
+      const found = verdict(each, room);
+      slower ||= found.slower;
+      const lines = each.map((round) => round.map((ms) => ms.toFixed(2)).join(" "));
+      const may = Number.isFinite(room) ? `, may be ${found.may.toFixed(2)}` : "";
+      say(
+        `  ${found.slower ? "SLOWER " : ""}p${share * 100} ${lines.join(" | ")} · ` +
+          `${found.extra.toFixed(2)} more${may}`,
+      );
+      const other = all.flatMap((round) => (round[3] ? [at(round[3].echo, share).toFixed(2)] : []));
+      if (other.length > 0) say(`    beside it ${other.join(" | ")}`);
+    }
+  }
+  return slower;
 }
 
 const median = (values: readonly number[]): number =>
@@ -194,7 +369,7 @@ function summary(rounds: readonly Measure[]): string {
   const echo = (share: number): string => at(letters, share).toFixed(2);
   const each = (what: (m: Measure) => number): string => median(rounds.map(what)).toFixed(0);
   return [
-    ...(letters.length > 0 ? [`echo p50 ${echo(0.5)} p90 ${echo(0.9)} p99 ${echo(0.99)} ms`] : []),
+    ...(letters.length > 0 ? [`echo p50 ${echo(0.5)} p95 ${echo(0.95)} p99 ${echo(0.99)} ms`] : []),
     `unattended ${each((m) => m.frames)} frames/s ${each((m) => m.kilobytes)} KiB/s`,
     `${each((m) => m.busy * 100)}% cpu`,
     `typing ${each((m) => m.typing)} frames/s`,

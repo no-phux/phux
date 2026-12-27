@@ -17,10 +17,13 @@ use super::rows::{
     tab_key, text_value,
 };
 use super::table::{self, Raw, Shape};
-use crate::org_store::{RECEIPT_CAP, RECEIPT_HORIZON_MS, TOMBSTONE_HORIZON_MS};
+use super::{RECEIPT_CAP, RECEIPT_HORIZON_MS};
 
 /// How long a run that is over and no longer on its block is kept.
 const PAST_RUN_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+
+/// How long it is known of a block that it was here and is gone.
+const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// The creators' bytes that travel beside a request. The transition names
 /// them only by digest.

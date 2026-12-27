@@ -21,6 +21,20 @@ test "a bell nobody looked at marks the row, louder than work and quieter than a
     assert mark_of(p) == .Asks
 }
 
+test "what is muted keeps its mark, and neither waits nor counts nor is told when it ends" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?" })
+    assert a.waiting().len() == 1 && !a.waiting()[0].silent
+    a.lines[0].core.client.panes[0].notices = .UnreadOnly
+    assert a.waiting().len() == 1 && a.waiting()[0].silent
+    a.lines[0].core.client.panes[0].notices = .Off
+    assert a.waiting().is_empty()
+    let _ = a.settle()
+    let p = tabs_of(a.lines[0])[0].panes[0].clone()
+    assert p.asks && p.mark is .Asks && p.notices is .Off
+}
+
 test "a program that ended is no shell: its row says so, here and in another session" {
     let id = bphux.state.PaneId.local(1)
     let p = bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(20, 4), flavor: "command", stopped: "This ended." }

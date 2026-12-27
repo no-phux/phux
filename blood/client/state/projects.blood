@@ -26,8 +26,8 @@ pub enum Block {
 /// What a session record says of where it was made, and the label stored for it.
 priv struct Origin { id: str = "", name: str = "", host: str = "", linked: bool = false, link: str = "", label: str = "" }
 
-priv fn origin_of(attrs: [(str, str)], label: str) -> Origin {
-    let o = Origin { label: if label.trim().is_empty() { "" } else { label.clone() } }
+priv fn origin_of(attrs: [(str, str)]) -> Origin {
+    let o = Origin {}
     let named = false
     let placed = false
     for a in attrs {
@@ -35,7 +35,6 @@ priv fn origin_of(attrs: [(str, str)], label: str) -> Origin {
         if key == "project.id" { o.id = value.clone() }
         else if key == "project.name" { o.name = value.clone(); named = true }
         else if key == "project.checkout" { placed = true }
-        // Only 2.0 keeps the label with the session.
         else if key == "project.label" { if !value.trim().is_empty() { o.label = value.clone() } }
         else if key == "project.host" { o.host = value.clone() }
         else if key == "project.linked_worktree" { o.linked = value == "true" }
@@ -116,27 +115,13 @@ pub fn Core.fold_project(mut c: Core, key: str) {
 pub fn Core.place_projects(mut c: Core) {
     let all: Vec<Origin> = []
     for s in c.client.sessions {
-        let label = if s.name == c.tag_of { c.tag.clone() } else { "" }
         let none: Vec<(str, str)> = []
         let attrs = if c.origins.find_index({ o => o.0 == s.id }) is .Some(i) { c.origins[i].1.clone() } else { none }
-        all.push(origin_of(attrs, label))
+        all.push(origin_of(attrs))
     }
     let found = projects(all)
     for i in 0..found.len() {
         if c.client.sessions[i].id == c.client.session.id { c.client.session.project = found[i].clone() }
         c.client.sessions[i].project = found[i].clone()
     }
-}
-
-/// The stored label: a session's name, a zero byte, and what it is filed under.
-pub fn Core.project_tag(mut c: Core, value: [u8]) {
-    c.tag_of = ""
-    c.tag = ""
-    if value.find_index({ b => b == 0 }) is .Some(i) {
-        if i > 0 && i + 1 < value.len() {
-            c.tag_of = std.text.from_utf8_lossy(value[0..i])
-            c.tag = std.text.from_utf8_lossy(value[i + 1..value.len()])
-        }
-    }
-    c.place_projects()
 }

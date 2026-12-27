@@ -13,6 +13,7 @@ use super::super::ids::Alias;
 use super::super::layout::{LayoutNode, Stack};
 use super::super::map::Map;
 use super::super::model::External;
+use super::super::open::Open;
 use super::super::ops::Caller;
 use super::super::party::{ActsFor, Party, Reach};
 use super::super::record::{Detached, OnEnd, Why};
@@ -190,6 +191,7 @@ fn sound() -> Option<Model> {
             .into(),
             name: None,
             tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: (n > 3).then(|| Detached { why, since }.into()),
             bound_to: match n {
                 4 => Some(block(1)),

@@ -1,6 +1,9 @@
 //! What a client asks again of the server that took over, because it did not
 //! hear the answer of the one before, happens once.
 
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
 use phux_client_core::blocks::{Ask, Holder, OpenTab, Request};
 use phux_core::OperationId;
 use phux_core::block::{BlockKey, OnEnd, RunState};
@@ -13,6 +16,9 @@ use crate::cli::{claude, phux, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session, state};
 use crate::server::{Server, until};
+
+/// How often a person who types strikes a key.
+const EVERY: Duration = Duration::from_millis(100);
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
@@ -262,7 +268,21 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
         shown["agents"][0]["agent"]["id"] == "claude"
     };
     until("it is seen", || is_there().then_some(()));
+    let (next, turns) = mpsc::channel();
     let said = std::thread::scope(|scope| {
+        // By itself, as a program that starts beside it may take longer than the quiet.
+        let client = &mut client;
+        scope.spawn(move || {
+            let mut goes_on = |first, key| {
+                types(client, block, id(), first);
+                while turns.recv_timeout(EVERY) == Err(RecvTimeoutError::Timeout) {
+                    types(client, block, id(), key);
+                }
+            };
+            goes_on("x", "x");
+            // The line is wiped, so that the shell has none.
+            goes_on("\r", "\u{15}");
+        });
         let prompt = scope.spawn(|| {
             let text = format!("touch {}", ran.display());
             let args = [
@@ -277,16 +297,13 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
             phux(&server, &[&args[..], &["work", &text]].concat())
         });
         for _ in 0..20 {
-            types(&mut client, block, id(), "x");
             assert!(is_there());
         }
-        types(&mut client, block, id(), "\r");
-        until("it is gone", || {
-            // The line is wiped, so that the shell has none.
-            types(&mut client, block, id(), "\u{15}");
-            (!is_there()).then_some(())
-        });
-        prompt.join().unwrap()
+        next.send(()).unwrap();
+        until("it is gone", || (!is_there()).then_some(()));
+        let said = prompt.join().unwrap();
+        drop(next);
+        said
     });
     assert_ne!(said.code, Some(0), "{said:?}");
     let after = server.home.path().join("after");

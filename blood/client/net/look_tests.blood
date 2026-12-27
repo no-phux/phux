@@ -18,3 +18,24 @@ test "the terminals that tie pictures to text are known by their names" {
     assert ties_pictures("WezTerm", "") && ties_pictures("", "240800")
     assert !ties_pictures("ghostty", "") && !ties_pictures("", "")
 }
+
+priv fn Look.passes(mut l: Look, c: bphux.state.Client) -> str {
+    let out = std.bytes.Bytes.new()
+    l.colour_cursor(c, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "the cursor has the colour of the program in use, until that gives it back" {
+    let c = bphux.state.Client.new(80, 24)
+    let one = bphux.state.PaneId.local(1)
+    c.panes.push(bphux.state.Pane { id: one.clone(), replica: bphux.Replica.new(80, 24) })
+    c.tabs.push(bphux.state.Tab { id: [1], root: .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [1], pane: one.clone() }] } }, focus: one })
+    let outer = bphux.screen.Outer.from_vars(bphux.screen.Vars { no_color: "", term: "xterm", colorterm: "", locale: "", colorfgbg: "" })
+    let l = Look { screen: bphux.screen.Screen.new([], outer), outer, config: [] }
+    assert l.passes(c) == ""
+    let red = vt.Rgb { r: 255, g: 0, b: 0 }
+    c.panes[0].replica.screen.palette.cursor_override = .Some(red)
+    assert l.passes(c) == "\x1b]12;#ff0000\x07" && l.passes(c) == ""
+    c.panes[0].replica.screen.palette.cursor_override = .None
+    assert l.passes(c) == "\x1b]112\x07" && l.passes(c) == ""
+}

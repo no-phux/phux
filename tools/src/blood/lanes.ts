@@ -9,12 +9,13 @@ import { str, table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
 import { proofs, without } from "./proof.ts";
 import { diffPaths } from "../routing/detect.ts";
+import { NATIVE_SETUP_PATHS } from "../routing/plan.ts";
 import { matchesAny } from "../routing/routes.ts";
 
 /** The engine is below everything, and these decide how it is built or tested. */
 const ENGINE = [
   ".github/workflows/blood.yml",
-  ".github/actions/{blood-engine,setup-rust-lane}/**",
+  ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
   "tools/src/dev/blood.ts",
@@ -23,7 +24,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{client,dev,model}/**",
+  "blood/{client,web,dev,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
@@ -32,7 +33,7 @@ const CLIENT = [
 const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
-  "blood/{desktop,client,dev}/**",
+  "blood/{desktop,client,web,dev}/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
 ];
@@ -42,8 +43,12 @@ const WINDOWS = [
   ".github/workflows/desk-ui-linux.yml",
   "blood/desktop/patches/{*.patch,bindings.sh}",
 ];
-/** What a push may hold and still have its app out before the whole list is over. */
-const APP_ONLY = ["blood/desktop/**", "docs/**", "**/*.md"];
+/** What a new machine is set up with, and Neovim's plugin, which is tried there. */
+const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
+/** Values alone. The app has a copy of its own of them, and phux's tests try them. */
+const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
+/** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
+const APP_ONLY = ["blood/desktop/**", "clients/rune/**", "docs/**", "**/*.md", ...COLOURS];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
@@ -59,57 +64,68 @@ export interface Lanes {
   readonly desktop: boolean;
   /** Blood's own tests of its windows, with our patches and without. */
   readonly windows: boolean;
-  readonly browser: boolean;
   readonly rune: boolean;
+  /** What only ci.yml tries else, by the names of the jobs in blood-rest.yml. */
+  readonly rest: string;
   /** How many instructions the server's hot paths take, against the baseline. Only by the clock. */
   readonly counts: boolean;
   /** Any of the above, or a release: they all start from the engine. */
   readonly engine: boolean;
+  /** With phux's tests also those that start its programs, `just e2e`. */
+  readonly e2e: boolean;
   /** For `just test-archive`. */
   readonly unit_mode: UnitMode;
   readonly unit_targets: string;
 }
 
-/** The browser job itself. ENGINE has the workflow that calls it. */
-const BROWSER = ".github/workflows/blood-browser.yml";
+const REST = ".github/workflows/blood-rest.yml";
+/** The jobs of phux's own tests. */
+const POOL = ".github/workflows/blood-pool.yml";
 
 /** `paths` is undefined when everything has to run. `released` has the release archives built too. */
 export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
-  const { needed, unitMode, unitTargets } = new Classifier().classify(paths ?? []);
-  const isNarrow = !all && unitMode === "narrow";
-  const pool = all || (needed.has("phux") && unitMode !== "skip");
+  const { needed, unitMode, unitTargets, e2eNeeded } = new Classifier().classify(paths ?? []);
+  const isPool = all || paths.includes(POOL);
+  const isNarrow = !isPool && unitMode === "narrow";
+  const pool = isPool || (needed.has("phux") && unitMode !== "skip");
   const own = paths?.some((path) => matchesAny(path, CLIENT)) === true;
   // A test's own change says nothing about the client, unless the client is judged by it.
   const client =
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
-  const browser = all || needed.has("web") || paths.includes(BROWSER);
   const rune = all || needed.has("rune");
-  const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
-    ? {
-        unit_mode: isNarrow && !client && !desktop ? unitMode : "workspace",
-        unit_targets: unitTargets,
-      }
-    : { unit_mode: "narrow", unit_targets: CLIENT_TARGETS };
+  const isWhole = paths === undefined || paths.includes(REST);
+  const rest = Object.entries({
+    integrations: isWhole || needed.has("integrations"),
+    native: isWhole || paths.some((path) => matchesAny(path, NATIVE)),
+  })
+    .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
+    .join(" ");
+  // `just e2e` goes by the targets whatever the mode, and a proof of the whole has to have tried it.
+  const whole = { unit_mode: "workspace", unit_targets: "" } as const;
+  const few = { unit_mode: "narrow", unit_targets: pool ? unitTargets : CLIENT_TARGETS } as const;
+  const archive = !pool || (isNarrow && !client && !desktop) ? few : whole;
   return {
     pool,
-    pool_x86: all || (pool && paths.some((path) => matchesAny(path, CALLS))),
+    pool_x86: isPool || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
     desktop,
     windows,
-    browser,
     rune,
+    rest,
     counts: paths === undefined,
-    engine: pool || client || desktop || windows || browser || rune || released,
+    e2e: isPool || (pool && e2eNeeded),
+    engine: pool || client || desktop || windows || rune || rest !== "" || released,
     ...archive,
   };
 }
 
 /**
- * Whether the app may be out as soon as it has passed itself, with the phux that is out: nothing but the app
- * has changed since BASE, the last green commit, and no push after that came to a red end.
+ * Whether the app may be out as soon as it has passed itself, with the phux that is out: nothing but the app has
+ * changed since BASE, the last green commit, or what is in neither the app nor how phux works, and no push after
+ * that came to a red end.
  */
 export function isQuick(paths: readonly string[], runs: readonly unknown[], base: string): boolean {
   const later = runs.map(table).filter((run) => run["event"] === "push");
@@ -131,12 +147,12 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
-    browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
+    rest: wants("rest") ? chosen.rest : "",
     counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
-  return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : narrow) };
+  return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : { ...narrow, e2e: false }) };
 }
 
 /** The commits that the workflow passed, newest first. RUNS are of one branch, as `gh run list` tells them. */
@@ -155,7 +171,7 @@ export function greens(runs: readonly unknown[]): string[] {
 
 /** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
 function lastGreen(branch: string): { on: string; base: string; runs: unknown[] } | undefined {
-  for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
+  for (const name of new Set([branch, "BLOOD"])) {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
     const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
     const runs = ghLines([...query, ...fields]);
@@ -195,12 +211,14 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune. */
+  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest. */
   readonly names: readonly string[];
 }
 
 function choose(chosen: Lanes, released: boolean): number {
-  const some = Object.entries(chosen).some(([name, value]) => name !== "engine" && value === true);
+  const some =
+    chosen.rest !== "" ||
+    Object.entries(chosen).some(([name, value]) => name !== "engine" && value === true);
   const all = { ...chosen, engine: some || released };
   console.error(all);
   writeOutputs({ ...all });

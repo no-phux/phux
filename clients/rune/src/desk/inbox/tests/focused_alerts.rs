@@ -10,7 +10,7 @@ use phux_protocol::wire::frame::{PaneNotify, PaneUnseen};
 use rune::Tx;
 
 use super::*;
-use crate::alerts::{Policy, Sound, Target, take_posted};
+use crate::alerts::{Policy, Target, take_posted};
 use crate::desk::settings::{Category, Settings};
 
 fn focused_desk() -> (Arc<Client>, Desk, ResourceId, ResourceId) {
@@ -26,7 +26,6 @@ fn focused_desk() -> (Arc<Client>, Desk, ResourceId, ResourceId) {
     desk.focused = true;
     desk.settings.notifications = true;
     let _ = take_posted();
-    let _ = crate::dock::record::take();
     (client, desk, id1, id2)
 }
 
@@ -142,31 +141,6 @@ fn muted_panes_and_disabled_notifications_stay_silent_even_when_focused() {
     assert!(
         take_posted().is_empty(),
         "master notifications off stays silent"
-    );
-}
-
-#[test]
-fn sound_only_policy_plays_sound_without_a_banner_in_the_focused_pane() {
-    let (client, mut desk, focused, _) = focused_desk();
-    let config = phux_config_core::loader::parse_client(
-        "[notifications]\nsuppress-focused = false\n\
-         [rune.activity.done]\nnotify = false\nsound = \"Glass\"\n",
-        std::path::Path::new("config.toml"),
-    )
-    .expect("parses");
-    desk.settings = desk
-        .settings
-        .clone()
-        .over_notifications(config.notifications);
-    desk.inbox.alerts.policy = Policy::new(&config.rune.activity, config.notifications);
-    assert!(desk.settings.alert_focused);
-
-    deliver(&client, &mut desk, agent(&focused, "working"));
-    deliver(&client, &mut desk, agent(&focused, "done"));
-    assert!(take_posted().is_empty(), "notify = false posts no banner");
-    assert_eq!(
-        crate::dock::record::take().played,
-        vec![Sound::Named("Glass".into())]
     );
 }
 

@@ -24,7 +24,6 @@ pub mod enroll;
 pub mod handshake;
 pub mod hardware_key;
 pub mod local_forward;
-pub mod organize;
 pub mod outline;
 pub mod pairing;
 pub mod perf;
@@ -40,7 +39,7 @@ pub mod reverse_forward;
 pub mod runtime;
 pub mod session;
 pub mod session_order;
-#[cfg(all(feature = "engine", feature = "line2"))]
+#[cfg(feature = "engine")]
 pub mod shown;
 pub mod target;
 #[cfg(test)]

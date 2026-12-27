@@ -6,6 +6,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 |---|---|---|
 | [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
 | [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
+| [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
 | [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
@@ -21,6 +22,8 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/model && $BLOOD test .)             # the models of the server
 bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
+bun tools/main.ts web-app check               # the client in a browser, and its page
+bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phux web` use it
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
@@ -55,7 +58,7 @@ release, `roll-blood` and the workflow leave the pin where it is.
 `bun tools/main.ts install-blood DIRECTORY` takes the compiler that the `blood` workflow built; `gh`
 has to be signed in. While a run is still building it, the command waits, for half an hour at most.
 Without any it stops, unless `PHUX_BUILD_BLOOD=1` tells it to build the compiler,
-which can take over an hour. To try another commit, push its pin to
+three minutes on 32 cores and longer on fewer. To try another commit, push its pin to
 a branch of this repository and start the workflow there: the compiler is ready in about ten minutes.
 
 The desktop app changes Blood's `ui`: `desktop/patches/` holds the changes, and `bun tools/main.ts desk-patches`

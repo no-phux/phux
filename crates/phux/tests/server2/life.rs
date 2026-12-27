@@ -1,5 +1,6 @@
 //! A terminal from its opening to after a restart.
 
+use std::path::Path;
 use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
@@ -68,7 +69,12 @@ pub fn session(client: &mut Client, name: &str) -> SessionKey {
 
 /// "work" with one tab, whose shell is the same for everyone who runs this.
 pub fn with_sh(server: &Server) -> Client {
-    let mut client = Client::new(&server.socket());
+    with_sh_at(&server.socket())
+}
+
+/// The same on whatever serves there.
+pub fn with_sh_at(socket: &Path) -> Client {
+    let mut client = Client::new(socket);
     let key = session(&mut client, "work");
     client.done(&Request::open_tab(key, None, &OpenTab::of(sh())));
     client
@@ -93,7 +99,7 @@ pub fn number(client: &mut Client, stream: phux_protocol::ids::StreamId, mark: &
 
 #[test]
 fn a_terminal_from_hello_to_after_a_restart() {
-    let mut server = Server::new();
+    let mut server = Server::that_waits();
     let mut client = Client::new(&server.socket());
     let intake = client.host_view().intake;
     assert!(
@@ -204,7 +210,7 @@ fn a_terminal_from_hello_to_after_a_restart() {
 
 #[test]
 fn a_crash_loses_programs_and_no_records() {
-    let mut server = Server::new();
+    let mut server = Server::that_waits();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     // One goes with its terminal. The other does not care.
@@ -238,7 +244,7 @@ fn a_crash_loses_programs_and_no_records() {
 #[test]
 fn a_program_that_nobody_collects_has_ended() {
     nix::sys::prctl::set_child_subreaper(true).unwrap();
-    let mut server = Server::new();
+    let mut server = Server::that_waits();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(sh()))));
@@ -342,7 +348,7 @@ fn the_persons_shell_needs_no_options() {
 fn a_block_closed_while_it_runs_ends_quietly() {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().join("two");
-    let mut server = program(home.path(), &dir).spawn().unwrap();
+    let mut server = program(home.path()).spawn().unwrap();
     let socket = dir.join(SOCKET);
     let mut client = Client::new(&socket);
     let key = session(&mut client, "work");

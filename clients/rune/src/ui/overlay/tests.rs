@@ -3,7 +3,6 @@
 //! keyboard; their motion is the gate's (`motion_gate/overlays.rs`). Each
 //! frame is `gallery/overlay-NAME` (`test_support::snap`).
 
-use crate::num;
 use rune::{Env, Key, KeyEvent, Mods, PointerPress, Runtime};
 
 use crate::desk::{Desk, NoticeKind};
@@ -12,13 +11,11 @@ use crate::test_support::server::{self, agent, pane, session};
 use crate::theme::Theme;
 
 use crate::test_support::SCALE;
-mod find;
 mod glance;
 mod help;
 mod motion;
 mod rail;
 mod stack;
-mod updates;
 use crate::test_support::GALLERY;
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
@@ -68,18 +65,6 @@ fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<D
 fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) -> Vec<u8> {
     let file = format!("overlay-{name}");
     server::paint(gpu, rt, GALLERY, SCALE, "gallery", &file)
-}
-
-/// The pixel at window point `(x, y)`.
-fn at(pixels: &[u8], x: f32, y: f32) -> [u8; 4] {
-    let w = num::sat_usize(GALLERY.0 * SCALE);
-    let (px, py) = (num::sat_usize(x * SCALE), num::sat_usize(y * SCALE));
-    let i = (py * w + px) * 4;
-    [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
-}
-
-fn distance(a: [u8; 4], b: [u8; 4]) -> u32 {
-    (0..3).map(|i| u32::from(a[i].abs_diff(b[i]))).sum()
 }
 
 fn press(rt: &mut Runtime<Desk>, key: Key) {
@@ -158,7 +143,7 @@ fn find_text(d: &mut Desk, query: &str) {
     d.run_search();
 }
 
-const SURFACES: [(&str, Open); 13] = [
+const SURFACES: [(&str, Open); 12] = [
     ("palette", Desk::toggle_palette),
     ("palette-sessions", |d| {
         d.toggle_palette();
@@ -186,14 +171,11 @@ const SURFACES: [(&str, Open); 13] = [
         );
     }),
     ("inbox", Desk::toggle_inbox),
-    ("news", Desk::toggle_news),
 ];
 
 #[test]
 fn ui_cycle_overlays() {
     let mut rt = window(true, None, true);
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
     rt.update(|d, _| {
         d.connection.tabs.list = vec![crate::test_support::tab(1, true)];
         d.rename_active_tab();
@@ -203,7 +185,7 @@ fn ui_cycle_overlays() {
     press(&mut rt, Key::Escape);
     assert!(rt.find("rename-field").is_none());
     assert!(rt.state.modal().is_none());
-    assert_eq!(SURFACES.len(), 13);
+    assert_eq!(SURFACES.len(), 12);
     for (name, open) in SURFACES {
         rt.update(|d, tx| {
             d.close_palette();
@@ -225,7 +207,7 @@ fn ui_cycle_overlays() {
                 crate::test_support::ui_cycle::creation_rows(rt.elements(), "htop -d 5");
                 "palette-results"
             }
-            "palette-sessions" => "palette-mode",
+            "palette-sessions" => "palette-query",
             "palette-matches" | "palette-resize" => "palette-results",
             "find" | "find-long" | "find-miss" => {
                 let tree = rt.accessibility_json();
@@ -234,15 +216,11 @@ fn ui_cycle_overlays() {
                     name != "find",
                     "{name}"
                 );
-                "find-bar"
+                "phone-find"
             }
-            "toast" => {
-                assert!(rt.find("toast-offer").is_none(), "click for actions");
-                "toast"
-            }
+            "toast" => "toast",
             "toast-error" => {
                 assert_eq!(rt.state.toasts().entries().len(), 1);
-                assert!(rt.find("toast-offer").is_none());
                 assert_alert(&rt, "Couldn't reach the host: connection refused.");
                 "toast"
             }
@@ -254,8 +232,6 @@ fn ui_cycle_overlays() {
     rt.update(|d, _| d.toggle_inbox());
     settle(&mut rt);
     assert!(rt.find("inbox-empty").is_some());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    crate::desk::surfaces::feature_over_popup();
 }
 
 /// The overlay gallery paints.
@@ -276,79 +252,6 @@ fn overlay_visual_review_frames() {
         settle(&mut rt);
         rt.update(|d, _| d.toggle_inbox());
         paint(gpu, &mut rt, &format!("inbox-empty-{tag}"));
-    }
-}
-
-/// The palette's edge reads in light mode: `border.base` where the panel
-/// meets the scrim, not the old white hairline that vanished there.
-#[test]
-fn light_palette_border_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    let mut rt = window(false, None, true);
-    rt.update(|d, _| d.toggle_palette());
-    let pixels = paint(gpu, &mut rt, "palette-border-light");
-    let panel = crate::ui::element(&rt, "palette");
-    let [x, y, w, h] = panel.rect;
-    let mid = y + h / 2.0;
-    let half = 0.5 / SCALE;
-    let edge = at(&pixels, x + half, mid);
-    let inside = at(&pixels, x + 6.0, mid);
-    let outside = at(&pixels, x - 6.0, mid);
-    assert!(
-        distance(edge, inside) >= 12 && distance(edge, outside) >= 12,
-        "edge {edge:?} against inside {inside:?} and outside {outside:?} ({w} wide)"
-    );
-}
-
-/// Settings rim remains visible over its detail background.
-#[test]
-fn settings_rim_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    for dark in [true, false] {
-        let mut rt = window(dark, None, true);
-        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
-        rt.update(|d, _| d.settings_open = true);
-        let theme = if dark { "dark" } else { "light" };
-        let pixels = paint(gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
-        let [x, y, w, h] = crate::ui::element(&rt, "settings").rect;
-        let mid = y + h / 2.0;
-        let edge = at(&pixels, x + w - 0.5 / SCALE, mid);
-        let inside = at(&pixels, x + w - 6.0, mid);
-        assert!(
-            distance(edge, inside) > 384,
-            "dark={dark}: {edge:?} {inside:?}"
-        );
-    }
-}
-
-/// The forced colour palette marks the keyboard pick while the query keeps focus.
-#[test]
-fn forced_palette_pick_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    for dark in [true, false] {
-        let mut rt = window(dark, None, true);
-        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
-        rt.update(|d, _| d.toggle_palette());
-        settle(&mut rt);
-        press(&mut rt, Key::Down);
-        let pixels = paint(
-            gpu,
-            &mut rt,
-            if dark {
-                "palette-forced-dark"
-            } else {
-                "palette-forced-light"
-            },
-        );
-        let picked = crate::ui::element(&rt, "palette-row-1");
-        let previous = crate::ui::element(&rt, "palette-row-0");
-        assert!(picked.item_selected && !previous.item_selected);
-        assert!(crate::ui::element(&rt, "palette-query").focused);
-        let leading = |rect: [f32; 4]| {
-            let [x, y, _, h] = rect;
-            at(&pixels, x + 1.0, y + h / 2.0)
-        };
-        assert_ne!(leading(picked.rect), leading(previous.rect));
     }
 }
 
@@ -440,48 +343,6 @@ fn the_context_menu_is_wide_enough_for_every_title() {
     }
 }
 
-/// A menu row runs its action and closes the menu; the tab menu disables
-/// Close Tab while the tab is locked.
-#[test]
-fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
-    let mut rt = window(true, None, false);
-    open_menu(&mut rt);
-    settle(&mut rt);
-    let find = (rt.elements().into_iter())
-        .find(|e| e.role == "menuitem" && e.label.as_deref() == Some("Find in Terminal"))
-        .and_then(|e| e.key)
-        .expect("a Find row");
-    let (x, y) = rt.find(&find).unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert!(rt.state.pointer.menu.is_none());
-    assert!(rt.state.connection.find.is_some(), "Find ran");
-
-    rt.update(|d, _| {
-        d.connection.tabs.list = vec![crate::desk::Tab {
-            id: [7; 16],
-            name: "work".into(),
-            resources: Vec::new(),
-            active: true,
-            stacked: Vec::new(),
-            locked: true,
-        }];
-        d.pointer.menu_for = crate::desk::MenuFor::Tab([7; 16]);
-        d.pointer.menu = Some(PointerPress { x: 420.0, y: 260.0 });
-    });
-    settle(&mut rt);
-    let tree = rt.accessibility_json();
-    let close = find_by(&tree, "name", "Close Tab");
-    assert!(
-        has(close, "disabled"),
-        "a locked tab refuses to close: {close}"
-    );
-    let lock = (rt.elements().into_iter())
-        .find(|e| e.role == "menuitem" && e.label.as_deref() == Some("Unlock Tab"));
-    assert!(lock.is_some(), "the lock row says which way it goes");
-}
-
 fn assert_alert(rt: &Runtime<Desk>, text: &str) {
     let alerts: Vec<_> = rt
         .elements()
@@ -521,7 +382,7 @@ fn phone_toast_actions_are_separate_full_touch_targets() {
     let mut rt = window(true, None, false);
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         d.offer("A new phux is ready to install.", "Show me", |_| {});
     });

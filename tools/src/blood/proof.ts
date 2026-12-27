@@ -10,9 +10,9 @@ import { git } from "../lib/git.ts";
 import { api, gh } from "../lib/github.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
-import type { Lanes } from "./lanes.ts";
+import { PARTIAL, type Lanes } from "./lanes.ts";
 
-const WORKFLOW = ".github/workflows/blood.yml";
+export const WORKFLOW = ".github/workflows/blood.yml";
 /** The jobs of blood.yml that a lane consists of. */
 const JOBS = {
   pool: ["tests"],
@@ -20,8 +20,8 @@ const JOBS = {
   client: ["client", "terminal"],
   desktop: ["app-tests", "desktop"],
   windows: ["windows"],
-  browser: ["browser"],
   rune: ["rune"],
+  rest: ["rest"],
   counts: ["counts"],
 } as const;
 type Name = keyof typeof JOBS;
@@ -55,8 +55,13 @@ function has(proof: Proof, name: Name, needed: Lanes): boolean {
   const needs = table(proof.needs);
   // A skipped job has proven nothing.
   if (JOBS[name].some((id) => table(needs[id])["result"] !== "success")) return false;
-  if (!name.startsWith("pool")) return true;
   const ran = table(table(needs["plan"])["outputs"]);
+  if (name === "rest") {
+    const tried = (str(ran["rest"]) ?? "").split(" ");
+    return needed.rest.split(" ").every((part) => tried.includes(part));
+  }
+  if (!name.startsWith("pool")) return true;
+  if (needed.e2e && ran["e2e"] !== "true") return false;
   return (
     ran["unit_mode"] === "workspace" ||
     (ran["unit_mode"] === needed.unit_mode && ran["unit_targets"] === needed.unit_targets)
@@ -66,7 +71,16 @@ function has(proof: Proof, name: Name, needed: Lanes): boolean {
 /** What is left of NEEDED when what the proofs show is taken away. */
 export function without(needed: Lanes, proofs: readonly Proof[]): Lanes {
   const done = NAMES.filter((name) => proofs.some((proof) => has(proof, name, needed)));
-  return { ...needed, ...Object.fromEntries(done.map((name) => [name, false])) };
+  const left: Lanes = {
+    ...needed,
+    ...Object.fromEntries(done.map((name) => [name, name === "rest" ? "" : false])),
+  };
+  return { ...left, e2e: left.e2e && (left.pool || left.pool_x86) };
+}
+
+/** What RUN built may be published. With chosen jobs it may have had any branch's compiler (blood-engine). */
+export function enginesOf(run: unknown, engines: unknown): unknown {
+  return str(table(run)["display_title"])?.startsWith(PARTIAL) === false ? engines : {};
 }
 
 /** Of the runs on the files of SHA. Without an answer there are none. */
@@ -79,10 +93,11 @@ export function proofs(sha: string): Proof[] {
     return list(found["artifacts"]).flatMap((each) => {
       const run = String(table(table(each)["workflow_run"])["id"]);
       if (table(each)["expired"] !== false || !/^\d+$/.test(run)) return [];
-      if (!counts(api.json(`${repository()}/actions/runs/${run}`), tree)) return [];
+      const ran = api.json(`${repository()}/actions/runs/${run}`);
+      if (!counts(ran, tree)) return [];
       gh(["run", "download", run, "-R", repository().slice(6), "-n", name, "-D", join(work, run)]);
       const said = table(JSON.parse(readFileSync(join(work, run, "proof.json"), "utf8")));
-      return [{ run, needs: said["needs"], engines: said["engines"] }];
+      return [{ run, needs: said["needs"], engines: enginesOf(ran, said["engines"]) }];
     });
   } catch (error) {
     console.error(`nothing counts as proven: ${describe(error)}`);

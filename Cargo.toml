@@ -16,7 +16,6 @@ rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/no-phux/phux"
 authors = ["phall <phallsignup@gmail.com>"]
-homepage = "https://github.com/no-phux/phux"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -62,10 +61,10 @@ phux-record = { path = "crates/phux-record" }
 phux-vt = { path = "crates/phux-vt" }
 phux-core = { path = "crates/phux-core" }
 phux-agent-rules = { path = "crates/phux-agent-rules" }
-phux-agent-host = { path = "crates/phux-agent-host" }
 phux-agent-session = { path = "crates/phux-agent-session" }
-phux-server = { path = "crates/phux-server" }
+phux-chat = { path = "crates/phux-chat" }
 phux-page = { path = "crates/phux-page" }
+phux-share = { path = "crates/phux-share" }
 phux-resource = { path = "crates/phux-resource" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }
 phux-terminal-api = { path = "crates/phux-terminal-api" }
@@ -90,10 +89,9 @@ phux-plugin = { path = "crates/phux-plugin" }
 phux-lua = { path = "crates/phux-lua" }
 phux-mcp = { path = "crates/phux-mcp" }
 phux-usage = { path = "crates/phux-usage" }
-phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }
-# Dev-only scaffolding, compiled once for the server integration tests.
-phux-server-testkit = { path = "crates/phux-server-testkit" }
+# Dev-only: a released 1.x server for the tests of the 1.x client.
+phux-old-server = { path = "crates/phux-old-server" }
 # Dev-only frame builders for client-side tests; wasm-safe.
 phux-wire-fixtures = { path = "crates/phux-wire-fixtures" }
 
@@ -107,7 +105,6 @@ tracing-appender = "0.2"
 # One CLI spec supplies parsing, help, completions, and generated docs.
 usage = { package = "usage-rs", version = "7.1", features = ["completions", "validation"] }
 bytes = "1"
-slotmap = "1"
 proptest = "1"
 insta = "1"
 tempfile = "3"
@@ -162,20 +159,6 @@ codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
 opt-level = 3
-
-# Production profile for the mobile FFI artifacts. Workspace binaries keep the
-# release profile's abort policy; UniFFI turns a Rust panic into a foreign
-# error only when it can unwind.
-[profile.ffi-release]
-inherits = "release"
-panic = "unwind"
-
-# Mobile FFI iteration keeps the panic boundary without whole-program LTO.
-[profile.ffi-dev]
-inherits = "dev"
-panic = "unwind"
-lto = false
-codegen-units = 256
 
 [profile.dev]
 opt-level = 1

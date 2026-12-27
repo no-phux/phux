@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionView, card, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TabKey};
+use phux_core::block::{Block, BlockKey, TabKey};
 use phux_design::State;
 use rune::{El, col, el, row, text};
 
@@ -47,9 +47,7 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
         row()
             .key("phone-top")
             .on_layout(|d: &mut Desk, r| {
-                if let Some(phone) = d.phone.as_mut() {
-                    phone.top_bar_h = r[3];
-                }
+                d.phone.top_bar_h = r[3];
             })
             .w_full()
             .px(s.s3)
@@ -59,14 +57,31 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
             .window_drag()
             .child(back)
             .child(place(desk, p))
+            .children(chat(desk, p))
             .children(find(desk, p))
             .child(inbox),
     )
 }
 
+/// Between what an agent shows and what it said, where its hooks tell that.
+fn chat(desk: &Desk, p: &Look) -> Option<El> {
+    let two = desk.two()?;
+    two.chat()?;
+    let toggle = |d: &mut Desk| {
+        if let Some(on) = d.phone.two_mut() {
+            on.two.toggle_chat();
+        }
+    };
+    Some(crate::ui::conversation::switch(two.reads_chat(), toggle, p))
+}
+
 /// Looks for words in what the block showed. A second tap has it away.
 fn find(desk: &Desk, p: &Look) -> Option<El> {
-    desk.two()?.pane.as_ref()?.seen()?;
+    let two = desk.two()?;
+    two.pane.as_ref()?.seen()?;
+    if two.reads_chat() {
+        return None;
+    }
     let look = floating_round(
         desk,
         "phone-find-open",
@@ -97,7 +112,7 @@ fn place(desk: &Desk, p: &Look) -> El {
             .color(ink.paint())
             .truncate()
     };
-    let label = format!("{title}, {detail}. Sessions");
+    let label = format!("{title}, {detail}. Switch session");
     let lines = col()
         .min_w(0.0)
         .shrink()
@@ -113,7 +128,7 @@ fn place(desk: &Desk, p: &Look) -> El {
         .radius(p.radius.md)
         .items_center()
         .label(label)
-        .on_press(Desk::open_phone_sessions)
+        .on_press(Desk::open_phone_switcher)
         .child(lines);
     touchable(place, p)
 }
@@ -207,6 +222,7 @@ fn tab_chips(view: &SessionView, own: &Own) -> Vec<(TabKey, Chip)> {
     let shown = own.focused(view).and_then(|block| view.tab_of(block));
     let chip = |tab: TabKey| {
         let marks = rows.iter().filter(|row| row.tab == Some(tab));
+        let marks = marks.filter(|row| view.block(row.block).is_none_or(Block::is_counted));
         Chip {
             key: format!("phone-two-tab-{tab}"),
             label: own.tab_title(view, tab),

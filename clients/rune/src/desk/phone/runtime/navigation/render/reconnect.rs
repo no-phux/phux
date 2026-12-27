@@ -3,19 +3,16 @@ use super::*;
 use phux_client_runtime::control::Status;
 use std::time::Duration;
 
-const SIZES: [((u32, u32), u32, bool, bool); 6] = [
-    ((393, 852), 1, true, false),
-    ((320, 568), 1, true, false),
-    ((393, 480), 2, true, true),
-    ((320, 340), 2, true, true),
-    ((1100, 720), 1, false, false),
-    ((640, 360), 1, false, false),
+const SIZES: [((u32, u32), u32, bool); 4] = [
+    ((393, 852), 1, false),
+    ((320, 568), 1, false),
+    ((393, 480), 2, true),
+    ((320, 340), 2, true),
 ];
 
-fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state: &str) {
+fn arrange(rt: &mut Runtime<Desk>, native: bool, large: bool, state: &str) {
     rt.update(|d, tx| {
-        if phone {
-            d.phone.as_mut().unwrap().keyboard = false;
+        { d.phone.keyboard = false;
             if native {
                 d.native = Some(crate::mobile::Platform::test());
             }
@@ -23,9 +20,6 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
                 false,
                 text_size(large),
             );
-        } else {
-            d.phone = None;
-            d.settings.interface_size = if large { 140 } else { 100 };
         }
         d.machines.current = Some("studio — build and review".into());
         d.connection.status = Status::Connecting;
@@ -57,7 +51,7 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
 #[test]
 fn reconnect_feedback_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (size, scale, phone, native) in SIZES {
+    for (size, scale, native) in SIZES {
         for large in [false, true] {
             for (appearance, theme) in [
                 ("dark", crate::theme::find("phux")),
@@ -67,17 +61,14 @@ fn reconnect_feedback_visual_review_frames() {
                     let (client, mut rt) = detailed_at(size, scale as f32);
                     rt.set_system_reduced_motion(true);
                     rt.update(|d, _| d.settings.theme = theme);
-                    arrange(&mut rt, native, phone, large, state);
+                    arrange(&mut rt, native, large, state);
                     settle_for_snapshot(&mut rt);
                     assert!(rt.find("reconnect-banner").is_some());
                     let mut renderer = app_renderer(gpu);
                     let name = format!(
-                        "reconnect-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{scale}x"
+                        "reconnect-{state}-{appearance}-large-{large}-native-{native}-{scale}x"
                     );
                     for phase in ["top", "bottom", "focused"] {
-                        if !phone && phase != "top" {
-                            continue;
-                        }
                         reveal(&mut rt, phase);
                         renderer.paint(
                             &mut rt,
@@ -121,15 +112,12 @@ fn keyboard_focus(rt: &mut Runtime<Desk>, key: &str) {
 
 #[test]
 fn reconnect_feedback_keeps_copy_and_recovery_reachable_above_the_canvas_dock() {
-    for (size, scale, phone, native) in SIZES {
-        if !phone {
-            continue;
-        }
+    for (size, scale, native) in SIZES {
         for large in [false, true] {
             for state in ["reconnecting", "long", "pair", "update"] {
                 let (client, mut rt) = detailed_at(size, scale as f32);
                 rt.set_system_reduced_motion(true);
-                arrange(&mut rt, native, phone, large, state);
+                arrange(&mut rt, native, large, state);
                 settle_for_snapshot(&mut rt);
                 check_recovery_actions(&mut rt, native, state);
                 no_terminal_events(&client);
@@ -154,9 +142,6 @@ fn check_recovery_actions(rt: &mut Runtime<Desk>, native: bool, state: &str) {
     let mut actions = vec!["banner-retry"];
     if native && state == "pair" {
         actions.push("banner-pair");
-    }
-    if !native && state == "update" {
-        actions.push("banner-update");
     }
     for key in actions {
         rt.update(|_, tx| tx.scroll_to_instant("reconnect-content", 0.0, 0.0));
@@ -193,7 +178,7 @@ fn assert_complete_action(rt: &Runtime<Desk>, key: &str) {
 fn reconnect_feedback_pair_touch_opens_only_the_native_connection_sheet() {
     let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
-    arrange(&mut rt, true, true, true, "pair");
+    arrange(&mut rt, true, true, "pair");
     settle_for_snapshot(&mut rt);
     keyboard_focus(&mut rt, "banner-pair");
     tap(&mut rt, "banner-pair", 3.0);
@@ -207,7 +192,7 @@ fn reconnect_feedback_touch_scroll_reveals_retry_without_moving_the_terminal() {
     let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.set_system_reduced_motion(true);
-    arrange(&mut rt, true, true, true, "long");
+    arrange(&mut rt, true, true, "long");
     settle_for_snapshot(&mut rt);
     let pane = crate::ui::element(&rt, "phone-spatial-stage").rect;
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
@@ -215,7 +200,7 @@ fn reconnect_feedback_touch_scroll_reveals_retry_without_moving_the_terminal() {
     for swipe in 0..10 {
         let at = 3.0 + f64::from(swipe);
         rt.touch(1, TouchPhase::Started, 160.0, 240.0, at);
-        assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+        assert!(rt.state.phone.touch.is_none());
         rt.touch(1, TouchPhase::Moved, 160.0, 80.0, at + 0.1);
         rt.touch(1, TouchPhase::Ended, 160.0, 80.0, at + 0.2);
         settle_for_snapshot(&mut rt);
@@ -250,7 +235,7 @@ fn reconnect_feedback_retry_touch_runs_the_existing_recovery_handler() {
     let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.set_system_reduced_motion(true);
-    arrange(&mut rt, true, true, true, "update");
+    arrange(&mut rt, true, true, "update");
     settle_for_snapshot(&mut rt);
     assert!(rt.state.link.incompatible.is_some());
     keyboard_focus(&mut rt, "banner-retry");
@@ -265,7 +250,7 @@ fn phone_notice_stays_below_the_reconnect_banner_and_takes_its_tap() {
     for (size, large) in [((320, 568), false), ((393, 852), true)] {
         let (client, mut rt) = detailed_at(size, 2.0);
         rt.set_system_reduced_motion(true);
-        arrange(&mut rt, false, true, large, "reconnecting");
+        arrange(&mut rt, false, large, "reconnecting");
         let words = "Draft kept. Check the pane before sending again. End of notice.";
         rt.update(|d, _| d.say(crate::desk::NoticeKind::Error, words));
         settle_for_snapshot(&mut rt);
@@ -312,7 +297,7 @@ fn reconnect_feedback_padding_shields_a_nonoverflowing_card_from_the_terminal() 
     let (client, mut rt) = detailed();
     rt.set_viewport((393.0, 480.0), 2.0);
     rt.set_system_reduced_motion(true);
-    arrange(&mut rt, true, true, false, "reconnecting");
+    arrange(&mut rt, true, false, "reconnecting");
     settle_for_snapshot(&mut rt);
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
     let selection_before = client.engine().unwrap().view_selection_text(view);
@@ -324,11 +309,11 @@ fn reconnect_feedback_padding_shields_a_nonoverflowing_card_from_the_terminal() 
     let card = crate::ui::element(&rt, "reconnect-banner").rect;
     let (x, y) = (card[0] + 2.0, card[1] + 2.0);
     rt.touch(1, TouchPhase::Started, x, y, 3.0);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     rt.touch(1, TouchPhase::Ended, x, y, 3.1);
     settle_for_snapshot(&mut rt);
     rt.touch(1, TouchPhase::Started, x, y + 70.0, 4.0);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     rt.touch(1, TouchPhase::Moved, x, y + 10.0, 4.1);
     rt.touch(1, TouchPhase::Ended, x, y + 10.0, 4.2);
     settle_for_snapshot(&mut rt);
@@ -341,7 +326,7 @@ fn reconnect_feedback_padding_shields_a_nonoverflowing_card_from_the_terminal() 
         format!("{selection_before:?}"),
         format!("{selection_after:?}")
     );
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     assert!(!rt.state.native.as_ref().unwrap().connection_requested);
     no_terminal_events(&client);
 }

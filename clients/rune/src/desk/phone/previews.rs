@@ -21,7 +21,7 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use super::super::{Desk, Shown};
 
 mod ask;
-mod screen;
+pub(crate) mod screen;
 
 pub(crate) use ask::{LOADING_DELAY, Picture};
 
@@ -47,6 +47,12 @@ impl PreviewKey {
         let session = session
             .key
             .map_or_else(|| Named::Name(session.name.clone()), Named::Key);
+        Self { namespace, session }
+    }
+
+    #[cfg(feature = "line2")]
+    pub(crate) const fn keyed(namespace: u64, key: SessionKey) -> Self {
+        let session = Named::Key(key);
         Self { namespace, session }
     }
 
@@ -81,7 +87,7 @@ impl Preview {
     }
 
     /// The grid on screen, which changes in place: no revision to tell.
-    fn live(frame: Arc<GridFrame>) -> Self {
+    pub(crate) fn live(frame: Arc<GridFrame>) -> Self {
         Self {
             anchor: anchor(&frame),
             revision: 0,
@@ -166,7 +172,7 @@ impl Desk {
     /// switcher and a swipe show while the live grid is on its way.
     pub(crate) fn cached_session_preview(&self, session: &SessionDescriptor) -> Option<&Preview> {
         let key = PreviewKey::of(self.connection.namespace(), session);
-        self.phone.as_ref()?.previews.get(&key)
+        self.phone.previews.get(&key)
     }
 
     pub(super) fn preview_key(&self, session: &SessionDescriptor) -> PreviewKey {
@@ -174,9 +180,7 @@ impl Desk {
     }
 
     pub(super) fn keep_preview(&mut self, key: PreviewKey, frame: Arc<GridFrame>) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.previews.put(key, Preview::new(frame));
-        }
+        self.phone.previews.put(key, Preview::new(frame));
     }
 
     /// The shown terminal's live frame, when it has one.
@@ -188,6 +192,10 @@ impl Desk {
     /// The selected session's picture, from its live frame: kept as it
     /// is now, before a switch takes it off screen.
     pub(super) fn keep_current_preview(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.keep_picture_of_two();
+        }
         let Some(frame) = self.shown_frame() else {
             return;
         };
@@ -202,9 +210,6 @@ impl Desk {
     /// `old` leaves the screen for `target`: when that leaves its session,
     /// the session's last frame is kept, to show while it is away.
     pub(in crate::desk) fn remember_leaving(&mut self, old: &Shown, target: &ResourceId) {
-        if self.phone.is_none() {
-            return;
-        }
         let Some(topology) = self.connection.topology.as_ref() else {
             return;
         };

@@ -55,12 +55,12 @@ fn centre(rt: &Runtime<Desk>, key: &str) -> [f32; 2] {
 
 /// How far Pane actions' list is scrolled, as it reported.
 fn actions_top(rt: &Runtime<Desk>) -> f32 {
-    let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
+    let dismiss = &rt.state.phone.dismiss;
     dismiss.list_offset(Away::Sheet(Page::Actions))
 }
 
 fn shift(rt: &Runtime<Desk>) -> [f32; 2] {
-    rt.state.phone.as_ref().unwrap().dismiss.shift.get()
+    rt.state.phone.dismiss.shift.get()
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_left_swipe_anywhere_on_sessions_closes_it_without_pressing_the_row_under_it
     // The page is where the finger has it, one to one.
     assert_eq!(shift(&rt), [-90.0, 0.0]);
     assert_eq!(rt.state.swipe_away(), Some(Away::Sessions));
-    let shown = rt.state.phone.as_ref().unwrap().dismiss.shown.get();
+    let shown = rt.state.phone.dismiss.shown.get();
     assert!((shown - (1.0 - 90.0 / 393.0)).abs() < 1e-4, "{shown}");
     finger(&mut rt, Moved, [from[0] - 160.0, from[1] + 3.0], 1.2);
     finger(&mut rt, Ended, [from[0] - 160.0, from[1] + 3.0], 1.6);
@@ -147,7 +147,7 @@ fn vertical_drags_scroll_sessions_taps_still_open_rows_and_fields_keep_their_dra
     // Up the list: Rune's pan, never the swipe.
     drag(&mut rt, [200.0, 450.0], [-4.0, -200.0], 1.0);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert!(rt.state.phone.as_ref().unwrap().sessions_scroll.get() > 50.0);
+    assert!(rt.state.phone.sessions_scroll.get() > 50.0);
     assert_eq!(shift(&rt), [0.0, 0.0]);
     // Sideways from the search field: its drag, not the page's.
     rt.update(|_, tx| {
@@ -164,7 +164,7 @@ fn vertical_drags_scroll_sessions_taps_still_open_rows_and_fields_keep_their_dra
 fn a_tap_through_the_swipe_path_still_opens_a_row() {
     let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
-    rt.update(|d, _| d.phone.as_mut().unwrap().query.replace_text("build"));
+    rt.update(|d, _| d.phone.query.replace_text("build"));
     settle_ticks(&mut rt);
     let row = centre(&rt, "phone-session-pane-@3");
     finger(&mut rt, Started, row, 4.0);
@@ -175,10 +175,7 @@ fn a_tap_through_the_swipe_path_still_opens_a_row() {
     rt.update(crate::desk::Desk::pass_pick_hold);
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
-    assert!(
-        rt.state.phone.as_ref().unwrap().query.text.is_empty(),
-        "picked"
-    );
+    assert!(rt.state.phone.query.text.is_empty(), "picked");
 }
 
 #[test]
@@ -294,11 +291,6 @@ fn children_a_page_opens_return_to_it_on_closing() {
     tap(&mut rt, "inbox-close", 0.7);
     poll(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Actions));
-    tap(&mut rt, "phone-action-news", 0.9);
-    assert!(rt.state.news.open);
-    rt.update(|d, _| d.close_news());
-    poll(&mut rt);
-    assert_eq!(rt.state.phone_page(), Some(Page::Actions));
     // The desktop-hosted phone's Machines sheet takes the page's place.
     tap(&mut rt, "phone-action-Machines", 1.1);
     assert!(rt.state.machines.open);
@@ -342,7 +334,7 @@ fn a_child_that_left_for_another_pane_or_page_does_not_come_back() {
     rt.update(|d, _| d.close_palette());
     poll(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
-    assert!(rt.state.phone.as_ref().unwrap().return_to.is_none());
+    assert!(rt.state.phone.return_to.is_none());
 }
 
 #[test]
@@ -361,7 +353,7 @@ fn the_inbox_sending_you_to_a_terminal_does_not_bring_the_page_back() {
         assert!(!rt.state.inbox.open, "current={current}");
         poll(&mut rt);
         assert_eq!(rt.state.phone_page(), None, "current={current}");
-        assert!(rt.state.phone.as_ref().unwrap().return_to.is_none());
+        assert!(rt.state.phone.return_to.is_none());
         rt.update(|d, _| d.connection.shown.as_mut().unwrap().resource = ResourceId::local(1));
     }
     // Needs you, from Sessions, the same.
@@ -388,7 +380,7 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
     rt.set_viewport((320.0, 568.0), 2.0);
     page(&mut rt, Page::Sessions);
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.replace_text("workspace");
+        d.phone.query.replace_text("workspace");
         d.phone_search_edited(tx);
     });
     settle_ticks(&mut rt);
@@ -397,15 +389,15 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
         tx.instant();
     });
     settle_ticks(&mut rt);
-    let kept = rt.state.phone.as_ref().unwrap().sessions_scroll.get();
+    let kept = rt.state.phone.sessions_scroll.get();
     assert!(kept > 0.0, "the filtered list must scroll: {kept}");
     tap(&mut rt, "phone-navigation-close", 0.1);
     assert_eq!(rt.state.phone_page(), None);
     page(&mut rt, Page::Sessions);
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert_eq!(phone.query.text, "workspace", "the search survives Done");
     assert!(!phone.query.focused);
-    let back = rt.state.phone.as_ref().unwrap().sessions_scroll.get();
+    let back = rt.state.phone.sessions_scroll.get();
     assert!((back - kept).abs() < 1.0, "{back} vs {kept}");
     // Picking a row is done with the search.
     let (x, y) = rt.find("phone-session-pane-@5").unwrap();
@@ -415,7 +407,7 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
     rt.update(crate::desk::Desk::pass_pick_hold);
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
-    assert!(rt.state.phone.as_ref().unwrap().query.text.is_empty());
+    assert!(rt.state.phone.query.text.is_empty());
 }
 
 #[test]
@@ -426,7 +418,7 @@ fn sessions_opens_on_the_pane_on_screen() {
     page(&mut rt, Page::Sessions);
     let list = crate::ui::element(&rt, "phone-session-list");
     let row = crate::ui::element(&rt, "phone-session-pane-@1");
-    let scrolled = rt.state.phone.as_ref().unwrap().sessions_scroll.get();
+    let scrolled = rt.state.phone.sessions_scroll.get();
     assert!(scrolled > 0.0, "it scrolled to the pane: {scrolled}");
     assert!(
         row.rect[1] >= list.visible[1] - 0.5
@@ -454,7 +446,7 @@ fn sessions_opens_on_the_pane_on_screen() {
     let band = crate::ui::element(&rt, "phone-needs-you");
     assert_eq!(band.scrolled[1], 0.0, "a pane in sight needs no scroll");
     assert!(band.rect[1] >= list.visible[1], "{band:?} in {list:?}");
-    assert_eq!(rt.state.phone.as_ref().unwrap().reveal, None);
+    assert_eq!(rt.state.phone.reveal, None);
 }
 
 #[test]
@@ -465,7 +457,7 @@ fn a_session_headers_more_opens_its_menu_in_one_tap() {
     assert!(more.rect[2] >= 44.0 && more.rect[3] >= 44.0, "{more:?}");
     assert_eq!(more.label.as_deref(), Some("More for phux"));
     tap(&mut rt, "phone-session-more-1", 0.1);
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert_eq!(
         phone.menu.as_ref().map(|m| m.held.clone()),
         Some(Held::Session(1))
@@ -498,4 +490,17 @@ fn back_carries_a_dot_while_a_pane_elsewhere_needs_you() {
     detailed_inventory(&mut rt);
     settle_ticks(&mut rt);
     assert_eq!(label(&rt), "Sessions, 2 need you");
+    // The native host draws the same dot on its glass.
+    rt.update(|d, tx| {
+        d.native = Some(crate::mobile::Platform::test());
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let controls = crate::mobile::controls(&rt);
+    let badge = |id: &str| {
+        let control = controls.as_array().unwrap().iter().find(|c| c["id"] == id);
+        control.unwrap()["badge"].as_array().map(Vec::len)
+    };
+    assert_eq!(badge("phone-back"), Some(3));
+    assert_eq!(badge("phone-more"), None);
 }

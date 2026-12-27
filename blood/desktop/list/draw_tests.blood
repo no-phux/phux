@@ -23,7 +23,7 @@ priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
     let n: u64 = 0
     let worst: f32 = 0.0
     for i in 0..v.decl.len() {
-        if !(v.decl.kind[i] is .Text | .Button) { continue }
+        if !(v.decl.kind[i] is .Text | .Button) || v.decl.text_len[i] == 0 { continue }
         n += 1
         let middle = ui.engine.resolved_base(v.decl, laid, i, laid.target[i].h) - m.cap_height / 2.0
         worst = std.num.max(worst, (middle - laid.target[i].h / 2.0).abs())
@@ -35,8 +35,8 @@ test "the letters are in the middle of every button and row, whatever the font" 
     // One with much room below the letters, one with much above.
     for m in [ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 }, ui.FontMetrics { ascent: 15.0, descent: 2.0, leading: 0.0, cap_height: 8.0 }] {
         let (n, worst) = off_centre(m)
-        // Seven action names, the waiting count, computer, session, pane and its state.
-        std.test.assert_eq("texts", n, 12)
+        // The waiting count, computer, session, pane and its state.
+        std.test.assert_eq("texts", n, 5)
         assert worst < 0.01
     }
 }
@@ -162,6 +162,41 @@ test "a click on the arrow before a name folds, and goes nowhere" {
     std.test.assert_eq("arrow", pulled((x, y), (x, y)), "fold b true")
 }
 
+priv fn right_click() -> ui.InputEvent {
+    ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 40.0, y: 8.0, rect: ui.Rect.new(8.0, 100.0, 200.0, 32.0), mods: ui.Mods {}, time_ns: 0 }
+}
+
+test "right click asks to end the inactive session on its own computer without showing it" {
+    for computer in ["", "other box"] {
+        let f = three()
+        f.focus = .Some(pane_row(HERE, 1).pane.clone())
+        f.computers[0].name = computer.clone()
+        f.computers[0].sessions[1].name = "two words"
+        let all = rows(f)
+        assert row_input(all[2], 2, right_click()) is .Pass
+        let .Send(msg) = row_input(all[3], 3, right_click()) else { assert false; return }
+        let s = State {}
+        let out = desk.base.Out {}
+        update(mut s, f, move msg, mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .Open { over } && over.area == "list" && over.at == .Some((48.0, 108.0))
+        f.computers[0].sessions[0].folded = true
+        update(mut s, f, .UseSession { close: true }, mut out)
+        assert out.asks.len() == 3 && out.asks[1] is .Close
+        let .Run { act, on: .None } = out.asks[2] else { assert false; return }
+        assert act.name == "end-session" && act.args.len() == 2
+        assert desk.base.argument(act, "session") == "two words" && desk.base.argument(act, "computer") == computer
+    }
+}
+
+test "a replaced session cannot be closed through an old menu" {
+    let f = three()
+    let s = State { menu: .Some(rows(f)[3].clone()) }
+    f.computers[0].sessions[1].id += 1
+    let out = desk.base.Out {}
+    update(mut s, f, .UseSession { close: true }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Close
+}
+
 test "hover close addresses the pane under the pointer and leaves a split heading intact" {
     let p = Pulled { f: attached_rows() }
     p.f.focus = .Some(pane_row(HERE, 1).pane.clone())
@@ -212,8 +247,8 @@ test "each split adds one back card until the icon is full" {
     let f = facts()
     for n in [1u64, 2, 3, 4, 5, 200] {
         let v = ui.View.new<Msg>(64, 220.0, 600.0)
-        let icon = v.scope_id().child("terminal")
-        terminal(f.look, n, mut v)
+        let icon = v.scope_id().child("tile")
+        tile(f.look, .Terminal, n, mut v)
         for i in 0..5u64 {
             let id = icon.child("behind").index(i)
             assert v.decl.id.contains(id) == (i + 1 < n && i < 4)

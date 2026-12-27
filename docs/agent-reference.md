@@ -130,10 +130,6 @@ name a pane can write it.
 
 ## Mail and path claims
 
-For a quick, separately scoped conversation with a friend or their agent,
-see [conversations](./chat.md). `phux chat run` selects that process's mail
-without moving ordinary local mail or claims to another hub.
-
 Agents leave each other messages and mark the paths they work on. Both
 persist on this machine across server restarts.
 
@@ -159,6 +155,10 @@ returns at most 16. See
 inbox integration must read it explicitly. `read --peek` leaves mail unread;
 `read` marks it read. `mail ack ID` marks it handled in your inbox. To confirm
 receipt to the sender, reply in the same thread.
+
+Mail to the number of a [chat](./chat.md) is said there. What others say in a chat
+reaches the agents that were added to it as mail from that number, on the thread
+`chat`.
 
 With their integrations enabled, pi, Oh My Pi and OpenCode start a turn when
 idle; Claude Code and Grok deliver at their next hook; Codex reads on demand
@@ -194,23 +194,22 @@ says how, and what happens in a sandbox, in a container and in tmux.
 
 ## Hand off through a share
 
-Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes. A phux 2.0 server has no shares yet: mail the path.
+Agents pass files through a [share](./share.md) instead of typing into each
+other's panes.
 
-1. `phux_claim_take` the path; `phux_share_read` the file and keep `rev`.
-2. Create with `phux_share_write` + `if_absent: true`, or edit with
-   `phux_share_edit` + `base_rev` set to `rev` (`old` must match once).
-3. `phux_mail_send` the share name, path and `rev`; `phux_claim_release`
-   when done.
+1. `phux_share_read` the file and keep its `version`.
+2. Write with `phux_share_edit`, whose `old` has to be there once, or with
+   `phux_share_write` and `base` set to that version. For a new file give
+   `if_absent: true`.
+3. `phux_mail_send` the name of the share and the path.
 
-A stale `base_rev` fails with `stale_revision` and `current_rev`. On the
-owner socket, poll `phux_share_changes` with the previous page's `seq` as
-`since_seq`. `phux_share_grep` takes a regex `pattern`; when `truncated`,
-narrow with a file or directory `path`. Share tools require
-`[share] enabled`.
+When somebody changed the file meanwhile, nothing is written, and `cause_code` is
+`version_differs`: read it again. `phux_share_changes` says what is new; give its
+`next` as `since_seq` the next time.
 
-**`PHUX_SHARE_KEY` filters the tool list. It does not restrict file access.**
-The [share tools](./share.md#mcp) still use the owner's Unix socket.
+For an agent in a sandbox, start `phux mcp` with `PHUX_SHARE_KEY` set: it serves
+the tools for shares, but for `phux_share_changes`, and none of the others.
+**That limits the tools, not the shares.**
 
 ## MCP
 
@@ -377,16 +376,12 @@ phones included.
 
 The [CLI reference](./reference/cli.md) has their arguments and
 [parity](./reference/parity.md) names each one's MCP tool.
-`terminal create` and `terminal operation` are the durable creation
-workflow in [scripting](./scripting.md#durable-terminal-creation).
 
-`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`, `api list`,
+`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`,
 `approvals`, `ask`, `channel`, `config agents`, `config run`, `host add`,
 `host discover`, `host ls`, `host renew`, `host upgrade`, `kill`, `launch`,
-`logs`, `ls`, `mcp`, `new`, `organize`, `play`, `rec mark`, `relaunch`, `resize`,
+`logs`, `ls`, `mcp`, `new`, `play`, `rec mark`, `relaunch`, `resize`,
 `resource methods`, `resource show`, `resource wait`, `restore`, `rm`,
-`run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
-`terminal operation`, `update`, `wait`, `watch`,
+`run`, `signal`, `snapshot`, `spawn`, `status`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`, `share ls`, `share read`, `share grep`,
-`share write`, `share rm`.
+`claim release`, `claim list`.

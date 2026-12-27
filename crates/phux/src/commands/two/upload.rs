@@ -6,15 +6,13 @@ use phux_client::upload::{UploadError, UploadOutcome, UploadReceipt, infer_exten
 use phux_protocol::ids::ResourceId;
 use tokio::time::{Instant, timeout_at};
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, connect};
+use super::pieces::End;
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::UploadArgs;
 use crate::commands::upload::{print_receipt, source_error};
 
 pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
     let deadline = Instant::now() + args.timeout.get();
-    if let Some(message) = source_error(&args.file, args.extension.as_deref()) {
-        return Err(not_begun(message, EXIT_USAGE));
-    }
     let target = two.block(&args.target).await?;
     let extension = args.extension;
     let extension = extension.unwrap_or_else(|| infer_extension(&args.file));
@@ -22,7 +20,9 @@ pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
     let data = data.unwrap_or(Err(UploadError::Deadline));
     let data = data.map_err(|why| not_begun(&why.to_string(), EXIT_FAILURE))?;
     let upload = Upload::new(extension, data.into());
-    let sent = timeout_at(deadline, send(upload, &mut two)).await;
+    let json = two.json;
+    let mut to = End::new(two, None);
+    let sent = timeout_at(deadline, send(upload, &mut to)).await;
     let sent = sent.unwrap_or_else(|_| Err(LinkError::Nonsense("it took too long".to_owned())));
     let (outcome, path, code, message) = match sent {
         Ok(path) => (UploadOutcome::Completed, Some(path), None, String::new()),
@@ -41,26 +41,23 @@ pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
         code,
         message,
     };
-    Ok(print_receipt(&receipt, two.json))
+    Ok(print_receipt(&receipt, json))
+}
+
+/// Whether an upload can start with that file and extension.
+pub(super) fn check(args: &UploadArgs) -> Result<(), Refusal> {
+    source_error(&args.file, args.extension.as_deref())
+        .map_or(Ok(()), |message| Err(not_begun(message, EXIT_USAGE)))
 }
 
 fn not_begun(message: &str, status: u8) -> Refusal {
     Refusal::new(codes::TRANSPORT, message, "nothing was sent", status)
 }
 
-/// Send all of it, and where it is there. A connection that breaks is made
-/// again once.
-async fn send(mut upload: Upload, two: &mut Two) -> Result<String, LinkError> {
-    let mut is_new = false;
+/// Send all of it, and where it is there.
+async fn send(mut upload: Upload, to: &mut End) -> Result<String, LinkError> {
     loop {
-        let ack = match two.link.put_file(&upload.piece()).await {
-            Err(why) if why.is_lost() && !is_new => {
-                is_new = true;
-                two.link = connect(&two.socket).await.map_err(|_| why)?;
-                continue;
-            }
-            ack => ack?,
-        };
+        let ack = to.put(&upload.piece()).await?;
         if let Some(path) = upload.went(ack)? {
             return Ok(path);
         }

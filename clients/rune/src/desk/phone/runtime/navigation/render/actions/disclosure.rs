@@ -40,7 +40,7 @@ fn session_disclosure_ends_the_row_and_opens_over_search_matches() {
     settle_for_snapshot(&mut rt);
     assert!(rt.find("phone-session-pane-@2").is_none(), "folded");
     assert!(turn(&rt, 1).abs() < 0.01, "folded points right");
-    rt.update(|d, _| d.phone.as_mut().unwrap().query.replace_text("review"));
+    rt.update(|d, _| d.phone.query.replace_text("review"));
     rt.update(Desk::phone_search_edited);
     settle_for_snapshot(&mut rt);
     assert!(

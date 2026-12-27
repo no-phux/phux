@@ -59,7 +59,7 @@ permissions:
     effect: deny
 ---
 
-**Ship native OpenCode sessions in Phux Rune on desktop and iOS.**
+**Ship native OpenCode sessions in Phux Rune on iOS and Android.**
 Read `clients/rune/OPENCODE_NATIVE.md` for the milestones and evidence,
 and `clients/rune/upstream/README.md` for the job. Use the embeddable
 session crates in OpenCode's `packages/desktop`. Keep the newest qualified
@@ -113,8 +113,7 @@ result and cleans up delegated worktrees.
    see the job README) and list open `rune-*` PRs.
 2. **Finish open work first.** Reuse its worktree. Rebase an open
    `rune-upstream/` PR, advance to the compatible head and get it green
-   before starting another. Finish a `rune-release/` PR through its tag
-   before bumping again; finish an open phone or session slice before
+   before starting another. Finish an open phone or session slice before
    starting a competing one.
 3. **Pick a task before editing.** Select the next demonstrable session UX
    improvement; use `rune-opencode/SLUG` for a quiet run. Rotate the review
@@ -134,8 +133,8 @@ result and cleans up delegated worktrees.
    No speculative shims.
 6. **Prove it.** Run `just rune-check`, `just rune-deny`, behavior and native
    gates. Follow `clients/rune/VISUAL_REVIEW.md`: `just rune-review` before
-   and after in fresh scratch dirs; new fixtures on baseline; paired live
-   `1100x720` and `--phone --size 393x852` captures for changed layout,
+   and after in fresh scratch dirs; new fixtures on baseline; live
+   `--phone --size 393x852` captures for changed layout,
    motion, input or rendering. Inspect all applicable whole frames,
    light/dark/keyboard/2×. Fill `judgments.md`; get a fresh-context independent
    Neon image regression verdict and re-review fixes. Keep fixture, live,
@@ -149,11 +148,7 @@ result and cleans up delegated worktrees.
    `bun tools/main.ts pr-ready-ci PR SHA` on the current head, then
    `gh pr merge --auto --squash`. Draft skips are not proof. Read failed
    logs; rerun a flaky job at most once.
-8. **Release only if `release: auto`.** Reconcile the automatic release
-   PR; use `docs/releasing.md#phux-rune` for the manual fallback. Apply
-   step 7, wait for exact-main green `ci`, then tag and watch
-   `rune-client.yml`. Recover a bad release via `docs/runbooks/bad-rune-release.md`.
-9. **Close.** Journal date, pins, PRs, adoptions, category/next category,
+8. **Close.** Journal date, pins, PRs, adoptions, category/next category,
    evidence and judgments, independent verdict, findings and next session
    test. Trim past ~200 lines. Remove merged trees and branches; run
    `just worktree-release` for open PRs. End with three private lines:

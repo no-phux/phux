@@ -31,25 +31,22 @@ pub use client::{
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
     stored_credential_id,
 };
-pub(crate) use kind::CredentialId;
 pub use kind::{CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
-pub use org_roots::ClientRoots;
+pub(crate) use org_roots::ClientRoots;
 #[cfg(test)]
 use org_roots::org_roots_dir;
-pub use phux_protocol::scope::ScopeGrammarError;
-pub use reload::{BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry};
-pub use server_identity::{
-    IssuedServerIdentity, Rotation, ServerPair, issue_server_identity, rotate_authority,
-};
+pub(crate) use phux_protocol::scope::ScopeGrammarError;
+pub(crate) use reload::BrokenRegistry;
+pub use reload::{RegistryObservation, ReloadingWorkloadRegistry};
+pub use server_identity::{Rotation, ServerPair, issue_server_identity, rotate_authority};
 
 use std::io;
 use std::path::PathBuf;
 
 #[cfg(test)]
 use jiff::Timestamp;
-#[cfg(feature = "line2")]
 use phux_protocol::scope::{EffectiveClause, EffectiveScopeSet};
 use serde::{Deserialize, Serialize};
 
@@ -74,9 +71,6 @@ const DIGEST_PREFIX: &str = "sha256:";
 /// Latest expiry a credential may carry, as seconds from now (20 years).
 /// Also keeps an issued certificate's validity inside X.509's date range.
 pub(crate) const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
-
-/// Default lifetime of a share grant: one hour.
-pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
 
 /// Longest lifetime of a share grant: twelve hours. A share grant has no
 /// non-expiring form.
@@ -157,6 +151,10 @@ pub enum WorkloadError {
         "a share grant is read@share:NAME or rw@share:NAME[/prefix]: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder"
     )]
     InvalidShareGrant,
+    /// Somebody can't be invited to a block like this
+    /// ([`tickets::invite`]).
+    #[error("{0}")]
+    Guest(String),
     /// A credential id that is not in the canonical spelling.
     #[error("a workload credential id is `sha256:` followed by 64 lowercase hexadecimal digits")]
     InvalidCredentialId,
@@ -326,7 +324,6 @@ pub(crate) const LEGACY_PAIRED_DEVICE_SCOPE: &str =
 /// Whether these are the rights of a device that was paired with
 /// [`LEGACY_PAIRED_DEVICE_SCOPE`] and not repaired since. It may have been
 /// given the watch grants later.
-#[cfg(feature = "line2")]
 pub(crate) fn is_legacy_pairing(clauses: &[EffectiveClause]) -> bool {
     let gives = |scope: &str| {
         let scope = parse_ceiling(&[scope.to_owned()]).ok()?;

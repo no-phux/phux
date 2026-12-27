@@ -182,11 +182,9 @@ test "one goes below another, and takes its place when that goes" {
 priv fn leaf(id: u32) -> bphux.state.Node { .Leaf(bphux.state.Slot { entries: [bphux.state.Entry { entry: [id.to_u8()], pane: bphux.state.PaneId.local(id) }] }) }
 
 /// Gives a line one tab with these panes beside each other. The first has the keyboard.
+/// Its server shows these panes, side by side, in the session that was asked for.
 priv fn with_panes(mut a: App, n: u64, ids: [u32]) {
-    let root = leaf(ids[0])
-    for i in 1..ids.len() { root = .Split { dir: .Horizontal, ratio: 0.5, first: root, second: leaf(ids[i]) } }
-    for id in ids { a.lines[n].core.client.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(id), key: [id.to_u8()], replica: bphux.Replica.new(80, 24) }) }
-    a.lines[n].core.client.tabs = [bphux.state.Tab { id: [1], name: "", root, focus: bphux.state.PaneId.local(ids[0]) }]
+    a.lines[n].core.serves(a.lines[n].core.client.session.name.clone(), ids)
     let _ = a.settle()
 }
 
@@ -248,7 +246,7 @@ test "a window comes back with its size and place" {
 test "a pane says how its program ended, and whether that is as it should be" {
     assert ending(.Some(bphux.state.Ended { status: .Some(3), ran_ms: .Some(1200) }), false, "") == (.Some("exited 3 \u{b7} 1.2 s"), false)
     assert ending(.Some(bphux.state.Ended { status: .Some(0) }), false, "") == (.Some("exited 0"), true)
-    assert ending(.None, true, "box") == (.Some("box does not answer"), false)
+    assert ending(.None, true, "box") == (.Some("box is not reached"), false)
     assert ending(.None, false, "") == (.None, true)
 }
 
@@ -332,12 +330,10 @@ test "the window with the keyboard sizes a tab that two show, and the other leav
 test "a pane that was closed is not shown at the next start, though the server has it still" {
     let a = app_with("")
     attached(mut a, 0, [1, 2])
-    a.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
     a.gone = [a.lines[0].core.key_name(bphux.state.PaneId.local(2))]
     let again = app_with(a.kept())
     attached(mut again, 0, [1])
-    again.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: "last" }]
-    again.lines[0].core.members = [bphux.state.Member { key: [2], session: [], live: .Some(bphux.state.PaneId.local(2)) }]
+    again.lines[0].core.has_panes("last", [[1]], [2])
     let _ = again.settle()
     assert !again.windows[0].facts.kept()
     again.gone = []

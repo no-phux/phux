@@ -22,10 +22,10 @@
 //! pairs, so a restart or a recycled pgid is a new occupant.
 
 pub(crate) mod identify;
-pub use phux_agent_session::agent_record as record;
 
 mod detector;
 mod edge;
+mod held;
 mod identity;
 mod publish;
 mod tick;
@@ -39,6 +39,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub(crate) use edge::Edge;
+use held::Held;
 use identity::IdentitySource;
 use rules::RuleSet;
 
@@ -200,9 +201,8 @@ pub(crate) struct AgentDetector {
     ports_unanswered: u8,
     /// Latest hook edge received just before process identity resolved.
     pending_hook: Option<(DetectedState, Instant)>,
-    /// A hook's `Blocked` or `Done` stands until something is known to have
-    /// changed; see [`Self::let_go`].
-    hook_holds: bool,
+    /// How firmly the last hook's word stands.
+    held: Held,
     /// Which evidence rung wrote [`Self::published`]. Only the hook and
     /// stream paths consult it; the screen is ranked by the live-session
     /// probe instead. `Screen` is the floor.

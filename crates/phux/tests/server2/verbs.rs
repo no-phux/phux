@@ -1,12 +1,15 @@
 //! The verbs of `phux` that change, move or end something on a 2.0 server, and
 //! those that run something in it.
 
+use phux_client_core::blocks::{OpenStack, OpenTab, Request};
+use phux_core::block::LayoutNode;
 use phux_protocol::v2::client::Showing;
 use phux_protocol::v2::server::ToClient;
 use serde_json::Value;
 
 use crate::cli::{phux, shows, with};
 use crate::client::Client;
+use crate::life::{command, session};
 use crate::server::{Server, until};
 
 /// The blocks of a session as `phux ls` says it.
@@ -135,6 +138,107 @@ fn what_runs_is_only_ended_on_purpose() {
     assert_eq!(whole["members"], 1);
     let gone = phux(&server, &["ls", "--json", "work"]).refusal();
     assert_eq!(gone.0, "no_such_target");
+}
+
+/// By its name, with what is behind another block in it, and nothing beside
+/// it. The session of the last tab stays.
+#[test]
+fn a_tab_is_tagged_locked_and_ended_as_a_whole() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let stack = OpenStack {
+        blocks: vec![command(&["cat"]), command(&["cat"])],
+        front: 0,
+    };
+    let notes = OpenTab {
+        name: Some("notes".to_owned()),
+        locked: false,
+        layout: LayoutNode::Leaf(stack),
+    };
+    client.done(&Request::open_tab(work, None, &notes));
+    let beside = another(&server, "work");
+
+    done(&server, &["tag", "add", "work:notes", "mine"]);
+    let tagged = phux(&server, &["tag", "ls", "--json", "#mine"]).json();
+    let rows = tagged["terminals"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{tagged}");
+    assert!(rows.iter().all(|row| row["terminal"] != beside.as_str()));
+
+    done(&server, &["lock", "work:notes"]);
+    let locked = phux(&server, &["kill", "--yes", "--json", "work:notes"]);
+    assert_ne!(locked.code, Some(0), "{locked:?}");
+    assert_eq!(blocks(&server, "work").len(), 3);
+    done(&server, &["unlock", "work:notes"]);
+    done(&server, &["kill", "--yes", "work:notes"]);
+    let left = blocks(&server, "work");
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["at"], beside.as_str());
+    done(&server, &["kill", "--yes", &beside]);
+    assert!(blocks(&server, "work").is_empty(), "the session stays");
+}
+
+/// Until it has a name there is only its key, which `ls` tells.
+#[test]
+fn a_tab_without_a_name_is_meant_by_its_key() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    let blocks = blocks(&server, "work");
+    for (at, name) in [(first, "notes"), (second, "logs")] {
+        let tab = tab(&blocks, &at);
+        let key = format!("^{}", tab.as_str().unwrap());
+        done(&server, &["rename", &key, name]);
+        done(&server, &["lock", &format!("work:{name}")]);
+        done(&server, &["unlock", &key]);
+        done(&server, &["tag", "add", &key, name]);
+        let tagged = phux(&server, &["tag", "ls", "--json", &format!("#{name}")]).json();
+        assert_eq!(
+            tagged["terminals"].as_array().map(Vec::len),
+            Some(1),
+            "{tagged}"
+        );
+    }
+    let none = phux(&server, &["rename", "--json", "^777777", "x"]);
+    assert_ne!(none.code, Some(0), "{none:?}");
+}
+
+/// Only that is ended which the key means, and a session with something in it
+/// is not removed.
+#[test]
+fn a_key_ends_a_tab_and_leaves_the_rest() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    with(&server, "other", &["cat"]);
+    let session = blocks(&server, "work")[0]["session"].clone();
+    let session = format!("^{}", session.as_str().unwrap());
+    let key = tab(&blocks(&server, "work"), &second);
+    let key = format!("^{}", key.as_str().unwrap());
+
+    let asked = phux(&server, &["kill", &key]);
+    assert!(asked.err.contains(&format!("kill tab {key}")), "{asked:?}");
+    let asked = phux(&server, &["kill", &session]);
+    let whole = format!("kill session {session}");
+    assert!(asked.err.contains(&whole), "{asked:?}");
+    assert_eq!(blocks(&server, "work").len(), 2);
+
+    done(&server, &["kill", "--yes", &key]);
+    let left = || Some(blocks(&server, "work")).filter(|left| left.len() == 1);
+    let left = until("one of them ends", left);
+    assert_eq!(
+        (&left[0]["at"], &left[0]["state"]),
+        (&first.into(), &"running".into())
+    );
+
+    let refused = phux(&server, &["rm", "--yes", &session]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert_eq!(blocks(&server, "work").len(), 1);
+    done(&server, &["kill", "--yes", &session]);
+    until("the session ends", || {
+        (!phux(&server, &["ls"]).out.contains("work")).then_some(())
+    });
+    assert_eq!(blocks(&server, "other")[0]["state"], "running");
 }
 
 #[test]
@@ -278,13 +382,73 @@ fn the_server_says_what_it_is_and_ends_when_asked() {
     });
 }
 
-/// It starts its worker on a 1.x server alone, and says so before it adds the
-/// task.
+/// Only 1.x has these. Each says so, and where to have it, whatever follows.
 #[test]
-fn a_mission_is_not_begun_by_half() {
+fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
     let server = Server::new();
-    let args = ["mission", "add", "Tidy", "--repo", "a", "--json"];
-    let start = ["--start", "--agent", "claude"];
-    let said = phux(&server, &[&args[..], &start].concat());
+    // The same list says what `--help` leaves out.
+    for line in include_str!("../../src/tests/refused.txt").lines() {
+        // It wants a code first: `run_join_refuses_share_only_before_a_full_code_is_redeemed`.
+        if line == "phux host join --share-only" {
+            continue;
+        }
+        let args: Vec<&str> = line.split(' ').skip(1).chain(["box", "--json"]).collect();
+        let said = phux(&server, &args);
+        assert_eq!(said.refusal().0, "unsupported_server", "{line}: {said:?}");
+        let named = line.strip_prefix("phux host ticket ").unwrap_or(line);
+        let sentence = format!("`{named}` is not in phux 2.0 yet");
+        assert!(said.err.contains(&sentence), "{line}: {said:?}");
+        assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
+    }
+    for line in ["agent app run xterm", "agent tree follow @1 --json"] {
+        let args: Vec<&str> = line.split(' ').collect();
+        let said = phux(&server, &args);
+        assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
+    }
+}
+
+/// It reads a plan that only a 1.x server has.
+#[test]
+fn what_a_restart_would_bring_back_is_not_looked_into_yet() {
+    let server = Server::new();
+    let said = phux(&server, &["doctor", "--reboot", "--json"]);
     assert_eq!(said.refusal().0, "unsupported_server");
+    assert!(said.err.contains("phux restore --dry-run"), "{said:?}");
+}
+
+/// For a while, also when the command that took it is over.
+#[test]
+fn a_person_takes_the_keyboard_and_gives_it_back() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let taken = phux(&server, &["take", "--json", "--ttl", "5m", &at]).json();
+    assert_eq!(
+        (&taken["held"], &taken["ttl_secs"]),
+        (&true.into(), &300.into())
+    );
+    let mut client = Client::new(&server.socket());
+    let listed = blocks(&server, "work")[0]["id"].as_str().unwrap().parse();
+    let block = listed.unwrap();
+    let session = client.host_view().sessions;
+    let session = session.iter().find(|line| line.session.name == "work");
+    client.watch(crate::client::same(&session.unwrap().session.key));
+    let holds = |client: &Client| {
+        let live = client.mirror.view().unwrap().live_of(block).unwrap();
+        live.typed_by(None) != phux_client_core::blocks::Holder::Nobody
+    };
+    assert!(holds(&client));
+    done(&server, &["give", &at]);
+    client.until("it is free", |client| !holds(client));
+}
+
+/// The shell offers what a target may be: the sessions and what is in them.
+#[test]
+fn tab_completes_sessions_and_blocks() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let line = format!("phux kill --socket {} ", server.socket().display());
+    let asked = ["__complete_word__", "--shell", "bash", "--line", &line];
+    let said = phux(&server, &asked);
+    let offered: Vec<_> = said.out.lines().collect();
+    assert_eq!(offered, [at.as_str(), "work"], "{said:?}");
 }

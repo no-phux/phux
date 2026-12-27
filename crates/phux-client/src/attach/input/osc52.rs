@@ -55,38 +55,4 @@ impl Osc52Capture {
         }
         self.body = Vec::new();
     }
-
-    pub(super) const fn take(&mut self) -> Option<Vec<u8>> {
-        self.reply.take()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::StdinParser;
-
-    #[test]
-    fn the_answer_is_kept_and_keys_around_it_still_arrive() {
-        let mut parser = StdinParser::new();
-        let events = parser.feed(b"a\x1b]52;c;aGk=\x1b\\b");
-        assert_eq!(events.len(), 2);
-        assert_eq!(parser.take_clipboard_reply().as_deref(), Some(&b"aGk="[..]));
-        assert_eq!(parser.take_clipboard_reply(), None);
-    }
-
-    #[test]
-    fn a_split_answer_with_bel_is_kept() {
-        let mut parser = StdinParser::new();
-        parser.feed(b"\x1b]5");
-        parser.feed(b"2;p;eA");
-        parser.feed(b"==\x07");
-        assert_eq!(parser.take_clipboard_reply().as_deref(), Some(&b"eA=="[..]));
-    }
-
-    #[test]
-    fn other_strings_are_dropped() {
-        let mut parser = StdinParser::new();
-        parser.feed(b"\x1b]11;rgb:0/0/0\x07\x1bP52;c;x\x1b\\\x1b]5;c;x\x07");
-        assert_eq!(parser.take_clipboard_reply(), None);
-    }
 }

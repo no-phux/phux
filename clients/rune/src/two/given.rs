@@ -115,7 +115,7 @@ impl Two {
         self.host() == Some(place.block.host)
     }
 
-    pub(super) fn host(&self) -> Option<wire::HostKey> {
+    pub(crate) fn host(&self) -> Option<wire::HostKey> {
         let host = self
             .computer
             .records(|records| Some(records.host()?.host()))?;

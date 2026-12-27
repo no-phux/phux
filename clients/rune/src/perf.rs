@@ -14,21 +14,17 @@
 //! `RUNE_PERF_JSON=FILE` keeps a report in `FILE`, and `RUNE_PERF_DIR=DIR`
 //! records every frame's timing there with `rune-perf`. `PHUX_ECHO_HOPS`
 //! adds Rune's hops to the keystroke-echo trace (DEVELOP.md).
-//! `RUNE_LAUNCH_JSON=FILE` keeps the launch's marks, from process start to
-//! the first key's echo, in `FILE` ([`launch`], `just rune-launch`).
 //! `RUNE_SOAK_JSON=FILE` reports what the release soak checks ([`soak`]).
 
-pub(crate) mod launch;
 pub(crate) mod soak;
 
-use crate::ui::Paint;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use phux_perf::{Counter, Histogram, Metric, Unit};
-use rune::{El, FrameEncoded, FrameOutcome, text};
+use rune::{FrameEncoded, FrameOutcome};
 
 /// Terminal panes built: one per pane per view build.
 pub(crate) static RENDERS: Counter = Counter::new();
@@ -79,7 +75,6 @@ pub(crate) static TABLE: &[Metric] = &[
 ];
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
-static HUD: LazyLock<bool> = LazyLock::new(|| std::env::var_os("RUNE_PERF_HUD").is_some());
 /// Developer mode's overlay, beside `RUNE_PERF_HUD`.
 static DEVELOPER: AtomicBool = AtomicBool::new(false);
 
@@ -130,11 +125,9 @@ static BUILT_SEQ: AtomicU64 = AtomicU64::new(u64::MAX);
 static UNDRAWN: AtomicBool = AtomicBool::new(false);
 
 /// The focused pane built a frame: `build` when it carries a publication
-/// the last build didn't, so a cursor blink is not an echo. The launch's
-/// first terminal frame and first echo too ([`launch`]).
+/// the last build didn't, so a cursor blink is not an echo.
 pub(crate) fn built(last_seq: u64) {
     let new = BUILT_SEQ.swap(last_seq, Ordering::Relaxed) != last_seq;
-    launch::terminal_built(new);
     if new {
         phux_perf::echo_hop::record("build");
         UNDRAWN.store(true, Ordering::Relaxed);
@@ -175,37 +168,10 @@ pub(crate) fn frame_hook() -> Option<impl FnMut(&FrameEncoded) + 'static> {
 )]
 fn frame_recorder() -> Option<rune_perf::Recorder> {
     let directory = path_from("RUNE_PERF_DIR")?;
-    let config = rune_perf::Config::new(directory, "phux-rune").build(crate::updates::VERSION);
+    let config = rune_perf::Config::new(directory, "phux-rune").build(crate::VERSION);
     rune_perf::Recorder::start(config)
         .inspect_err(|error| eprintln!("RUNE_PERF_DIR: {error}"))
         .ok()
-}
-
-/// What the last view build came to, for `RUNE_PERF_HUD`. It redraws only
-/// with the view, so it never keeps an idle window awake.
-pub(crate) fn hud(t: &crate::ui::Tokens) -> Option<El> {
-    if !*HUD && !DEVELOPER.load(Ordering::Relaxed) {
-        return None;
-    }
-    let prepare = PREPARE.snapshot().mean();
-    let line = format!(
-        "panes {}  reused {}  patched {}  rows {}  text {}  prepare {prepare}µs",
-        RENDERS.get(),
-        PREPARE_REUSED.get(),
-        PREPARE_PATCHED.get(),
-        ROWS_BUILT.get(),
-        SHAPED.get(),
-    );
-    Some(
-        text(line)
-            .key("perf-hud")
-            .absolute(t.space.s2, t.space.s1)
-            // A readout: the chrome's mono face, figures that hold still.
-            .font(t.ty.mono.features("'tnum' 1"))
-            .color(t.roles.text.dim.paint())
-            .single_line()
-            .inert(),
-    )
 }
 
 #[cfg(test)]

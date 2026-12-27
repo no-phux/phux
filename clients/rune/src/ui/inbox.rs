@@ -3,17 +3,13 @@
 //! is asking.
 
 use crate::ui::controls::Surface;
-use crate::ui::tokens::Voice;
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
 use rune::{El, TextStyle, col, el, row, text};
 
-use super::overlay::{EXTENTS, notice_words, shortcut_text};
+use super::overlay::{EXTENTS, notice_words};
 use super::tokens::{Paint, Tokens};
-use super::{CloseAt, close_button};
-use super::{
-    Cover, MOD, Pressable, Rule, badge, empty_state, footer_hints, form_type, icons, lifted,
-};
+use super::{Pressable, Rule, badge, empty_state, icons, lifted};
 use crate::activity::{Ask, Mark};
 use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
@@ -33,10 +29,9 @@ pub(super) use inline::{ask_card, ask_editing, asking};
 const IN_ITS_PANE: &str =
     "Phux can't send an answer to this question. Open its pane and answer there.";
 
-/// What an ask says: the label role on the desktop, the body role on a
-/// phone, where it is read at arm's length.
-const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
-    if phone { t.ty.body } else { t.ty.label }
+/// What an ask says: the body role, as it is read at arm's length.
+const fn words_font(t: &Tokens) -> TextStyle {
+    t.ty.body
 }
 
 /// `mark`'s vector mark and tone, colour and shape together.
@@ -51,17 +46,9 @@ fn mark_icon(mark: Mark, t: &Tokens) -> El {
     )
 }
 
-/// One suggested answer, with its shortcut while the row is picked.
-/// Pending answers remain visible; phone answers wrap in a full-width target.
-fn chip(
-    terminal: &ResourceId,
-    question: &str,
-    answer: &str,
-    index: Option<usize>,
-    busy: bool,
-    phone: bool,
-    t: &Tokens,
-) -> El {
+/// One suggested answer, wrapping in a full-width target. Pending answers
+/// remain visible.
+fn chip(terminal: &ResourceId, question: &str, answer: &str, busy: bool, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
     let (terminal, question, send) = (terminal.clone(), question.to_owned(), answer.to_owned());
@@ -84,57 +71,28 @@ fn chip(
     } else {
         chip
     };
-    let chord = index
-        .filter(|i| !phone && *i < 9)
-        .map(|i| format!("{MOD}{}", i + 1));
-    let chip = if phone {
-        chip.w_full().min_h(s.touch_min).py(s.s1).child(
-            text(answer.to_owned())
-                .w_full()
-                .font(t.ty.body)
-                .color(ink.paint())
-                .wrap()
-                .a11y_hidden(),
-        )
-    } else {
-        chip.min_h(s.pointer_min)
-            .child(
-                text(answer.to_owned())
-                    .font(t.ty.caption)
-                    .color(ink.paint())
-                    .wrap()
-                    .min_w(0.0)
-                    .shrink()
-                    .a11y_hidden(),
-            )
-            .children(chord.as_ref().map(|key| shortcut_text(key, t)))
-    };
+    let chip = chip.w_full().min_h(s.touch_min).py(s.s1).child(
+        text(answer.to_owned())
+            .w_full()
+            .font(t.ty.body)
+            .color(ink.paint())
+            .wrap()
+            .a11y_hidden(),
+    );
     if busy {
         return chip.disabled(true);
     }
-    let chip = match chord {
-        Some(key) => chip.shortcut_hint(key),
-        None => chip,
-    };
     chip.fill(r.wash.hover.paint())
         .pressable(t)
         .focusable(true)
         .on_press(move |d: &mut Desk| d.answer(&terminal, &question, &send))
 }
 
-fn chips(terminal: &ResourceId, ask: &Ask, keyed: bool, busy: bool, phone: bool, t: &Tokens) -> El {
-    let line = if phone { col() } else { row().flex_wrap() };
+fn chips(terminal: &ResourceId, ask: &Ask, busy: bool, t: &Tokens) -> El {
+    let line = col();
     let mut line = line.w_full().gap(t.space.icon_gap);
-    for (index, answer) in ask.suggestions.iter().enumerate() {
-        line = line.child(chip(
-            terminal,
-            &ask.id,
-            answer,
-            keyed.then_some(index),
-            busy,
-            phone,
-            t,
-        ));
+    for answer in &ask.suggestions {
+        line = line.child(chip(terminal, &ask.id, answer, busy, t));
     }
     line
 }
@@ -142,32 +100,11 @@ fn chips(terminal: &ResourceId, ask: &Ask, keyed: bool, busy: bool, phone: bool,
 /// A card's top line: the mark, who, and the state word with its age. A
 /// send in flight shows the kit spinner beside its word. On a phone the
 /// word sits beside the name ([`phone::header`]).
-fn header(mark: Mark, title: String, detail: String, busy: bool, phone: bool, t: &Tokens) -> El {
+fn header(mark: Mark, title: String, detail: &str, busy: bool, t: &Tokens) -> El {
     let r = &t.roles;
     let icon = mark_icon(mark, t);
     let spinner = busy.then(|| super::delay::indicator(t.icon.size.sm, r.text.dim.paint(), t));
-    if phone {
-        return phone::header(icon, title, &detail, spinner, t);
-    }
-    let name = text(title)
-        .font(t.ty.label.medium())
-        .color(r.text.text.paint())
-        .truncate()
-        .min_w(0.0)
-        .shrink();
-    let detail = text(detail)
-        .font(t.ty.caption)
-        .color(r.text.dim.paint())
-        .min_w(0.0);
-    row()
-        .w_full()
-        .gap(t.space.s2)
-        .items_center()
-        .child(icon)
-        .child(name)
-        .child(el().grow(1.0))
-        .children(spinner)
-        .child(detail.shrink().truncate())
+    phone::header(icon, title, detail, spinner, t)
 }
 
 /// Where a waiting pane is: its machine, its label (when an agent's name
@@ -184,8 +121,8 @@ fn place(waiting: &Waiting) -> String {
         .join(" · ")
 }
 
-/// A waiting card's header row, with the pointer's clear button on the desktop.
-fn waiting_head(waiting: &Waiting, phone: bool, busy: bool, t: &Tokens) -> El {
+/// A waiting card's header row.
+fn waiting_head(waiting: &Waiting, busy: bool, t: &Tokens) -> El {
     let who = waiting
         .agent
         .clone()
@@ -208,9 +145,8 @@ fn waiting_head(waiting: &Waiting, phone: bool, busy: bool, t: &Tokens) -> El {
     let head = header(
         waiting.mark,
         who,
-        format!("{word}{background}{age}"),
+        &format!("{word}{background}{age}"),
         busy,
-        phone,
         t,
     );
     row()
@@ -218,49 +154,41 @@ fn waiting_head(waiting: &Waiting, phone: bool, busy: bool, t: &Tokens) -> El {
         .gap(t.space.s2)
         .items_center()
         .child(head.grow(1.0).min_w(0.0))
-        .children((!phone).then(|| clear_button(waiting, t)))
 }
 
-/// Where a waiting pane is, wrapping on a phone and clipping with help on the desktop.
-fn place_line(waiting: &Waiting, phone: bool, t: &Tokens) -> El {
+/// Where a waiting pane is, wrapped.
+fn place_line(waiting: &Waiting, t: &Tokens) -> El {
     let place = place(waiting);
-    let line = text(place.clone())
+    let line = text(place)
         .font(t.ty.caption)
         .color(t.roles.text.dim.paint());
-    if phone {
-        line.w_full().wrap()
-    } else {
-        line.truncate().help_when_truncated(place)
-    }
+    line.w_full().wrap()
 }
 
-fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El {
-    let phone = desk.phone.is_some();
+fn waiting_card(desk: &Desk, waiting: &Waiting, t: &Tokens) -> El {
     let busy = desk.answering(&waiting.terminal);
     let mut body = col()
         .busy(busy)
         .w_full()
         .gap(t.space.s2)
-        .child(waiting_head(waiting, phone, busy, t))
-        .child(place_line(waiting, phone, t));
+        .child(waiting_head(waiting, busy, t))
+        .child(place_line(waiting, t));
     let Some(ask) = &waiting.ask else {
         let hint = (waiting.mark == Mark::Blocked).then(|| {
             text("Waiting on you in its pane.")
-                .font(words_font(t, phone))
+                .font(words_font(t))
                 .color(t.roles.text.text.paint())
                 .wrap()
         });
-        return body
-            .children(hint)
-            .children(recap::lines(waiting, phone, t));
+        return body.children(hint).children(recap::lines(waiting, t));
     };
     body = body.child(
         text(ask.text.clone())
-            .font(words_font(t, phone))
+            .font(words_font(t))
             .color(t.roles.text.text.paint())
             .wrap(),
     );
-    body = body.children(inline::open_surface(ask, &waiting.session, phone, t));
+    body = body.children(inline::open_surface(ask, &waiting.session, t));
     if !ask.typed() {
         let panel = super::questions::panel(desk, &waiting.terminal, ask, t);
         return body.child(panel);
@@ -274,11 +202,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         );
     }
     if !ask.suggestions.is_empty() {
-        body = body.child(chips(&waiting.terminal, ask, picked, busy, phone, t));
-    }
-    // A phone pins the reply under the list, above the keyboard.
-    if picked && !phone {
-        body = body.child(reply::reply(desk, t));
+        body = body.child(chips(&waiting.terminal, ask, busy, t));
     }
     body.children(held_reply(desk, &waiting.terminal, t))
 }
@@ -290,18 +214,6 @@ fn held_reply(desk: &Desk, terminal: &ResourceId, t: &Tokens) -> Option<El> {
         |send| matches!(send, crate::desk::HeldSend::Reply { terminal: to, .. } if to == terminal),
         t,
     )
-}
-
-/// A desktop waiting row's clear: the item goes without a visit to its
-/// pane (the pointer's; the keyboard clears the picked row with the deny
-/// chord). A phone clears from its header's Clear all.
-fn clear_button(waiting: &Waiting, t: &Tokens) -> El {
-    let item = Item::Terminal(waiting.clone());
-    let key = item.key();
-    let name = format!("{}-clear", item_key(&item));
-    close_button(name, "Clear", CloseAt::Row, t, move |d: &mut Desk| {
-        d.dismiss_item(&key);
-    })
 }
 
 /// What a screen reader names an Inbox item: the agent or terminal and
@@ -329,8 +241,8 @@ pub(crate) fn item_key(item: &Item) -> String {
 
 fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) -> El {
     let body = match item {
-        Item::Approval(approval) => approval_card(desk, approval, picked, t),
-        Item::Terminal(waiting) => waiting_card(desk, waiting, picked, t),
+        Item::Approval(approval) => approval_card(desk, approval, t),
+        Item::Terminal(waiting) => waiting_card(desk, waiting, t),
     };
     let row = el()
         .key(item_key(item))
@@ -338,13 +250,8 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .arrives_whole()
         .w_full()
         .py(t.space.s3);
-    // A phone's row is its card's, its content on the card's inset; a
-    // desktop's is a rounded row of the list.
-    let row = if desk.phone.is_some() {
-        row.px(t.space.s4)
-    } else {
-        row.px(t.space.s2).radius(t.radius.md)
-    };
+    // The row is its card's, its content on the card's inset.
+    let row = row.px(t.space.s4);
     let row = if picked { lifted(row, t) } else { row };
     // One item of the list to a screen reader, named by who asks and what
     // state it is in; its buttons and chips stay reachable inside it.
@@ -357,16 +264,12 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .child(body.role("group"))
 }
 
-/// The drawer's page inset: a phone's page margin, a desktop's header inset.
-const fn page_inset(phone: bool, t: &Tokens) -> f32 {
-    if phone {
-        crate::ui::tokens::phone::page_margin()
-    } else {
-        t.space.s4
-    }
+/// The drawer's page inset.
+const fn page_inset() -> f32 {
+    crate::ui::tokens::phone::page_margin()
 }
 
-/// What the empty Inbox says lands in it, on every form.
+/// What the empty Inbox says lands in it.
 const EMPTY_DETAIL: &str = "Questions, approvals and finished agents land here.";
 
 mod footer;
@@ -374,28 +277,10 @@ use footer::footer;
 /// The items, each under a rule: they grow in and close out, the rest
 /// sliding to fill the gap.
 fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> El {
-    let s = &t.space;
-    if desk.phone.is_some() {
-        let rows = (items.iter().enumerate())
-            .map(|(index, item)| item_row(desk, item, index, Some(index) == picked, t))
-            .collect();
-        return phone::list(items, rows, t);
-    }
-    let mut list = col()
-        .key("inbox-list")
-        .role("list")
-        .label("Inbox")
-        .w_full()
-        .padding(s.s2)
-        .growth(super::motion::rows(t));
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            let rule = Rule::Muted.inset(s.s2, t);
-            list = list.child(rule.key(format!("{}-rule", item_key(item))));
-        }
-        list = list.child(item_row(desk, item, index, Some(index) == picked, t));
-    }
-    list
+    let rows = (items.iter().enumerate())
+        .map(|(index, item)| item_row(desk, item, index, Some(index) == picked, t))
+        .collect();
+    phone::list(items, rows, t)
 }
 
 /// The drawer, on the trailing edge: it slides in on the drawer spring,
@@ -410,29 +295,21 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let s = &t.space;
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
-    let phone = desk.phone.is_some();
-    let inset = page_inset(phone, t);
+    let inset = page_inset();
     let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
-    let mut list = item_list(desk, &items, picked, t);
-    // A phone centres its empty state on the drawer; a desktop's sits atop
-    // its list.
-    let centred = items.is_empty() && phone;
+    let list = item_list(desk, &items, picked, t);
+    let centred = items.is_empty();
     let empty = || {
         empty_state(
             Some(&icons::INBOX),
             "Nothing needs you",
             Some(EMPTY_DETAIL.to_owned()),
-            &form_type(t.touch(), t),
             t,
         )
         .key("inbox-empty")
     };
-    if items.is_empty() && !centred {
-        list = list.child(empty());
-    }
     let reply = reply::phone_reply(desk, &items, picked, t);
-    let picked_item = picked.and_then(|index| items.get(index));
-    let footer = footer(desk, picked_item, items.is_empty(), t);
+    let footer = footer(desk, t);
     let drawer = col()
         .key("inbox")
         // The phone form is narrower than the drawer.
@@ -441,7 +318,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .h_full();
     let drawer = drawer
         .child(title(desk, items.len(), t))
-        .children((!phone).then(|| rule("inbox-header-rule".to_owned(), inset)))
         .child(if centred {
             el().key("inbox-scroll")
                 .w_full()
@@ -471,29 +347,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .children(reply)
         .children(footer);
     // A phone's Inbox is a sheet ([`phone::sheet`]).
-    if phone {
-        return phone::sheet(desk, drawer, top, t);
-    }
-    // A desktop's slides in from its edge, rimmed.
-    let drawer = Surface::drawer(t).dress(drawer.transition(super::motion::family::drawer(t)), t);
-    // A desktop's drawer is the modal itself, pinned to the trailing edge,
-    // with the dim behind it a sibling (`dim`): each comes and goes on its
-    // own, the drawer sliding in and back out while the dim fades.
-    drawer
-        .pin(None, Some(0.0), Some(0.0), Some(0.0))
-        .label("Inbox")
-        .modal(true, Desk::close_inbox)
-}
-
-/// What a desktop's open Inbox dims the window with, behind its drawer:
-/// a press on it closes the Inbox, as any press outside the drawer does.
-pub(super) fn dim(t: &Tokens) -> El {
-    el().key("inbox-scrim")
-        .cover()
-        .fill(t.roles.layer.scrim.paint())
-        .transition(super::motion::family::dim(t))
-        .clip_rounded(0.0)
-        .a11y_hidden()
+    phone::sheet(desk, drawer, top, t)
 }
 
 #[cfg(test)]

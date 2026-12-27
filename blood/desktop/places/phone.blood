@@ -11,7 +11,8 @@ priv const TAILSCALE: str = "https://tailscale.com/download"
 /// A code that is up. `link` is a secret, and what the code says.
 pub struct Code { pub link: str, pub credential: str, pub lines: Vec<Vec<bool>>, pub way: str }
 
-pub struct Device { pub id: str, pub seen: str }
+/// `zone` is how far this computer was from UTC when the device was seen last, once that is looked up.
+pub struct Device { pub id: str, pub seen: str, pub zone: Option<i64> = .None }
 
 /// Why there is no code yet, as far as the person can do something about it.
 @derive(Copy, Eq, Show)
@@ -122,15 +123,28 @@ pub fn State.watch_phones(s: State, mut out: desk.base.Out) {
 /// phux keeps no names of them.
 priv fn called(id: str) -> str { "Device ${id[..std.num.min(id.len(), 8)]}" }
 
-/// A time as phux writes it, `2026-12-25T03:11:44Z`, for a person.
-priv fn when(seen: str) -> str { if seen.is_empty() { "was not here yet" } else if seen.len() < 16 { "was here ${seen}" } else { "was here ${seen[..10]} at ${seen[11..16]} UTC" } }
+/// Looks up the zones, which the clock alone knows.
+pub fn State.look_up_zones(mut s: State) needs { std.sys.Clock } {
+    for d in mut s.phones.devices {
+        if d.zone is .Some(_) { continue }
+        if (try std.time.parse_rfc3339(d.seen)) is .Ok(t) { if (try std.sys.Clock.zone_offset(t)) is .Ok(z) { d.zone = .Some(z) } }
+    }
+}
+
+/// When it was here, by the clock on the wall.
+priv fn when(d: Device) -> str {
+    if d.seen.is_empty() { return "was not here yet" }
+    let t = std.time.parse_rfc3339(d.seen) ?? { return "was here ${d.seen}" }
+    let at = std.time.format_civil(std.time.at_offset(t, d.zone ?? 0), "%Y-%m-%d at %H:%M")
+    if d.zone is .None { "was here ${at} UTC" } else { "was here ${at}" }
+}
 
 pub fn phone_rows(s: State, what: str) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     let out: Vec<Row> = []
     if what == "phones" {
         out.push(Row { title: "Pair a Phone", detail: "shows a code to scan", run: .Some(desk.base.named("pair-phone")) })
-        for d in s.phones.devices { out.push(Row { title: called(d.id), detail: when(d.seen), run: with("paired-device", "id", d.id) }) }
+        for d in s.phones.devices { out.push(Row { title: called(d.id), detail: when(d), run: with("paired-device", "id", d.id) }) }
         return out
     }
     if what.starts_with("phone ") { return [Row { title: "Take It Back", detail: "it cannot come again until it is paired again", run: with("unpair-device", "id", what[6..].clone()), leaves: true }] }
@@ -172,7 +186,7 @@ priv fn phone_code(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
                 v.canvas_static("line ${y}", ui.Size { w: one * c.lines.len().to_f32(), h: one }) { mut p => squares(c.lines[y], one, mut p) }
             }
         }
-        v.describe(0, "The code for the phone")
+        v.describe_image("The code for the phone")
     }
 }
 

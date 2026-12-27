@@ -159,7 +159,7 @@ impl Stage {
     /// The phone over a session the server laid out as two panes side by
     /// side, the first on screen: what a sideways swipe moves between.
     fn phone_split() -> Self {
-        let doc = super::tabs_of(&[super::panes::two(0.5)], 0);
+        let doc = super::tabs_of(&[super::two(0.5)], 0);
         Self::arranged_in(&doc, PHONE, as_phone)
     }
 
@@ -240,7 +240,7 @@ impl Stage {
                 if k == 0 {
                     // As the keyboard control's press changes it.
                     rt.update(|d, tx| {
-                        d.phone.as_mut().expect("a phone").keyboard = typing;
+                        d.phone.keyboard = typing;
                         tx.animated();
                     });
                 }
@@ -268,9 +268,7 @@ impl Stage {
 /// The desk as the phone app holds it: the keyboard down, as the iOS app
 /// opens.
 fn as_phone(d: &mut Desk) {
-    let mut phone = crate::desk::phone::Phone::default();
-    phone.keyboard = false;
-    d.phone = Some(phone);
+    d.phone.keyboard = false;
 }
 
 const MID_Y: f32 = PHONE.1 * 0.5;

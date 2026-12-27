@@ -55,8 +55,7 @@ pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
 }
 
 /// What input to the mirror controls: `display` or `display:OUTPUT` is a
-/// whole screen, anything else one window
-/// (`docs/resource-kinds.md#authority`).
+/// whole screen, anything else one window.
 fn control_class(window: &str, window_id: Option<u32>) -> phux_protocol::wire::frame::ControlClass {
     use phux_protocol::wire::frame::ControlClass;
     let display = window == "display" || window.starts_with("display:");

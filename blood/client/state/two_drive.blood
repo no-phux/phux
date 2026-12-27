@@ -24,6 +24,7 @@ pub fn Core.drive_two(mut c: Core, id: PaneId, input: PageInput) {
         .Paste { text } => c.put_two(id, .Paste { text: std.bytes.of_str(text), trusted: true }),
         .SelectAll => c.press(id, Key { code: bphux.KEY_A, mods: bphux.MOD_CTRL }),
         .Copy => c.ask_tile(id, "copy", "{}"),
+        .Do { method, args } => c.ask_tile(id, method, args),
         .Visit { url } => c.ask_tile(id, "navigate", "{\"url\":${std.json.encode(url)}}"),
     }
 }
@@ -46,18 +47,22 @@ priv fn Core.points(mut c: Core, id: PaneId, kind: MouseKind, x: u32, y: u32) { 
 /// Has it do what it declares by this name.
 priv fn Core.ask_tile(mut c: Core, id: PaneId, method: str, args: str) {
     let k = c.block_of(id) ?? { return }
-    let copies = method == "copy"
-    let n = c.ask(.Drive { id: id.clone(), copies })
-    if c.two is .Some(l) { l.ask_block(mut c.out, c.seed, n, k, method, args, copies) }
+    let (copies, seed) = (method == "copy", c.seed.clone())
+    let n: u32 = 0
+    c.on_link(k) { mut l, mut out => { n = l.number(); l.ask_block(mut out, seed, n, k, method, args, copies) } }
+    if n > 0 { c.waiting.push(Waiting { request: n, why: .Drive { id: id.clone(), copies } }) }
 }
 
-/// Takes the answer to one of them. False when it answers something else.
-pub fn Core.drove_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+/// The computer that the tile runs on, when it is another one.
+priv fn Core.far_with(c: Core, id: PaneId) -> Option<u64> { c.far_of(c.block_of(id)?) }
+
+/// Takes the answer to one of them, from here or from that other computer. False when it answers something else.
+pub fn Core.drove_two(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let request = bphux.uint(body, 1).to_u32()
-    let i = c.waiting.find_index({ w => w.request == request && w.why is .Drive { .. } }) ?? { return false }
+    let i = c.waiting.find_index({ w => w.request == request && w.why is .Drive { id, .. } && c.far_with(id) == far }) ?? { return false }
     let w = c.waiting.remove(i) ?? { return false }
     let .Drive { id, copies } = w.why else { return false }
-    if kind == bphux.ERROR { if c.content_at(id) is .Some(k) { c.contents[k].says = one_line(text_of(body, 3)) }; return true }
+    if kind == bphux.ERROR { c.tile_says(id, one_line(text_of(body, 3))); return true }
     if !copies { return true }
     let got = std.json.decode_bytes<std.json.Value>(bphux.two.block_result(body)?.1) ?? std.json.Value.Null
     c.drove(id, true, .Some(word(got, "text")))

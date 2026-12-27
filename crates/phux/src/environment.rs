@@ -10,10 +10,7 @@
 mod identity;
 pub(crate) mod reserved;
 
-pub(crate) use identity::{
-    caller, caller_address, default_target_on, own_pane_on, own_terminal_id, own_terminal_id_on,
-    surely_own_pane_on,
-};
+pub(crate) use identity::{caller, caller_address, own_pane_on, own_terminal_id_on};
 
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.
@@ -66,9 +63,9 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_SOCKET",
         lines: &[
             "Server socket. `--socket` wins. The `default` profile",
-            "uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR",
-            "is unset, /run/user/<uid>/phux/phux.sock if that directory",
-            "exists, else /tmp/phux-$USER/phux.sock.",
+            "uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR",
+            "is unset, /run/user/<uid>/phux/phux2.sock if that directory",
+            "exists, else /tmp/phux-$USER/phux2.sock.",
         ],
     },
     EnvVarSpec {
@@ -88,14 +85,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
             "verb exits 4; a value that is not a number exits 2. Streams",
             "(attach, watch, forward) are bounded only until their",
             "handshake.",
-        ],
-    },
-    EnvVarSpec {
-        name: phux_client::conversation::CONTEXT_ENV,
-        lines: &[
-            "Private record selected by `phux chat run` (absolute path).",
-            "Scopes mail only, never path claims or terminal authority.",
-            "A bad record fails closed; no fallback to another store.",
         ],
     },
     EnvVarSpec {
@@ -167,8 +156,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_WORKLOAD_KEYS",
         lines: &[
             "Registry of the client keys the server admits. Default:",
-            "workload-keys in the state directory. enrollment-tickets and",
-            "workload-org-roots/ move with it.",
+            "workload-keys in the state directory. enrollment-tickets,",
+            "guests and workload-org-roots/ move with it.",
         ],
     },
     EnvVarSpec {
@@ -415,20 +404,6 @@ mod tests {
         }
         for line in section.lines() {
             assert!(line.len() <= 80, "wider than 80 columns: {line:?}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod terminal_id_tests {
-    use phux_client::spawn::parse_terminal_id;
-
-    #[test]
-    fn terminal_id_reads_bare_and_at_prefixed_ids_only() {
-        assert_eq!(parse_terminal_id("5"), Some(5));
-        assert_eq!(parse_terminal_id("@5"), Some(5));
-        for invalid in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
-            assert_eq!(parse_terminal_id(invalid), None, "{invalid:?}");
         }
     }
 }

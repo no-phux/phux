@@ -8,7 +8,7 @@ fn effective(rt: &mut rune::Runtime<Desk>, client: &Client) -> ArrangementDoc {
 
 #[test]
 fn desks_sharing_the_same_runtime_still_have_independent_geometry() {
-    let (client, mut a) = fixture(false);
+    let (client, mut a) = fixture();
     let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(client.clone());
@@ -16,11 +16,11 @@ fn desks_sharing_the_same_runtime_still_have_independent_geometry() {
     // sibling already drained the initial topology observation.
     desk.connection.topology = client.topology();
     desk.connection.status = client.status();
-    a.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    a.update(|d, _| d.set_divider(&[], 0.4));
     let b_doc = desk.effective_arrangement(&client).unwrap().1;
     assert!((ratio(&a) - 0.4).abs() < 1e-6);
     assert!((root_ratio(b_doc.groups[0].state.tree.as_ref().unwrap()) - 0.25).abs() < 1e-6);
-    desk.drag_divider(Vec::new(), 0.7, true);
+    desk.set_divider(&[], 0.7);
     poll(&mut a);
     let b_doc = desk.effective_arrangement(&client).unwrap().1;
     assert!((ratio(&a) - 0.4).abs() < 1e-6);
@@ -30,27 +30,9 @@ fn desks_sharing_the_same_runtime_still_have_independent_geometry() {
 }
 
 #[test]
-fn cancellation_discards_only_preview_and_a_later_drop_commits_without_a_write() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
-    assert!((ratio(&rt) - 0.6).abs() < 1e-6);
-    rt.update(|d, _| d.cancel_divider());
-    assert!(
-        (ratio(&rt) - 0.4).abs() < 1e-6,
-        "cancel keeps prior local commit"
-    );
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.7, false));
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.7, true));
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.7).abs() < 1e-6);
-    no_write(&client, &rt);
-}
-
-#[test]
 fn a_route_replacement_clears_ratios_even_when_all_numeric_ids_match() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     rt.state.left_server();
     rt.update(|d, _| {
         d.refresh_layout(&client);
@@ -60,50 +42,21 @@ fn a_route_replacement_clears_ratios_even_when_all_numeric_ids_match() {
 }
 
 #[test]
-fn a_release_after_route_replacement_discards_the_old_preview_immediately() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
-    assert!((ratio(&rt) - 0.6).abs() < 1e-6);
-    rt.state.left_server();
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, true));
-    assert!(
-        (ratio(&rt) - 0.25).abs() < 1e-6,
-        "no later poll needed to clear the preview"
-    );
-    no_write(&client, &rt);
-}
-
-#[test]
-fn a_release_after_topology_replacement_never_retargets_the_old_path() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
-    let mut doc = stored(&client);
-    doc.groups[0].state.tree =
-        phux_client_core::layout::kill_pane(doc.groups[0].state.tree.as_ref().unwrap(), &id(2))
-            .unwrap();
-    install(&client, &doc, 2);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, true));
-    assert!((ratio(&rt) - 0.25).abs() < 1e-6);
-    no_write(&client, &rt);
-}
-
-#[test]
-fn an_unattached_window_cannot_start_a_preview_on_cached_handles() {
-    let (client, mut rt) = fixture(false);
+fn an_unattached_window_moves_no_divider_on_cached_handles() {
+    let (client, mut rt) = fixture();
     rt.state.connection.status = phux_client_runtime::control::Status::Closed;
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
-    assert!(!rt.state.connection.divider.dragging());
+    rt.update(|d, _| d.set_divider(&[], 0.6));
     assert!((ratio(&rt) - 0.25).abs() < 1e-6);
     no_write(&client, &rt);
 }
 
 /// The window loses sight of its session (no topology row names it), then
 /// sees it again, with `meanwhile` run in between. Nothing is owned, and so
-/// nothing can be dragged, while it is out of sight.
+/// nothing can be moved, while it is out of sight.
 fn out_of_sight(client: &Client, rt: &mut rune::Runtime<Desk>, meanwhile: impl FnOnce()) {
     let topology = rt.state.connection.topology.take();
     assert!(rt.state.effective_arrangement(client).is_none());
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.8, true));
+    rt.update(|d, _| d.set_divider(&[], 0.8));
     meanwhile();
     rt.state.connection.topology = topology;
     rt.update(|d, _| {
@@ -113,8 +66,8 @@ fn out_of_sight(client: &Client, rt: &mut rune::Runtime<Desk>, meanwhile: impl F
 
 #[test]
 fn an_unavailable_session_sets_geometry_aside_and_takes_it_up_unchanged() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     out_of_sight(&client, &mut rt, || {});
     assert!((ratio(&rt) - 0.4).abs() < 1e-6);
     no_write(&client, &rt);
@@ -122,8 +75,8 @@ fn an_unavailable_session_sets_geometry_aside_and_takes_it_up_unchanged() {
 
 #[test]
 fn a_tree_replaced_while_its_session_was_unavailable_retires_its_geometry() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let original = stored(&client);
     let mut replaced = original.clone();
     let tree = replaced.groups[0].state.tree.as_ref();
@@ -144,8 +97,8 @@ fn a_tree_replaced_while_its_session_was_unavailable_retires_its_geometry() {
 
 #[test]
 fn topology_in_another_group_does_not_discard_the_resized_group() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let mut doc = stored(&client);
     doc.groups[1].state.tree = Some(split(
         SplitDir::Horizontal,
@@ -161,13 +114,13 @@ fn topology_in_another_group_does_not_discard_the_resized_group() {
 
 #[test]
 fn slot_choice_keeps_ratios_but_slot_membership_invalidates_them() {
-    let (client, mut rt) = fixture(false);
+    let (client, mut rt) = fixture();
     let mut doc = stored(&client);
     doc.groups[1].state.tree = None;
     doc.add_tab(&id(5), &id(1)).unwrap();
     install(&client, &doc, 2);
     poll(&mut rt);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let mut doc = stored(&client);
     doc.show_tab(&id(5));
     install(&client, &doc, 3);
@@ -186,7 +139,7 @@ fn slot_choice_keeps_ratios_but_slot_membership_invalidates_them() {
 
 #[test]
 fn the_private_interface_accepts_banked_endpoints_without_changing_native_defaults() {
-    let (client, mut rt) = fixture(false);
+    let (client, mut rt) = fixture();
     let doc = effective(&mut rt, &client);
     let group = &doc.groups[0];
     let candidate =
@@ -210,8 +163,8 @@ fn the_private_interface_accepts_banked_endpoints_without_changing_native_defaul
 
 #[test]
 fn changed_leaves_and_missing_captured_groups_are_refused_atomically() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let group = stored(&client).groups[0].id;
     assert!(
         rt.state
@@ -234,8 +187,8 @@ fn changed_leaves_and_missing_captured_groups_are_refused_atomically() {
 
 #[test]
 fn canonical_native_tab_submission_after_resize_contains_only_shared_ratios() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     no_write(&client, &rt);
     rt.state.write_tab(&client, &id(6)).expect("tab admitted");
     let writes: Vec<_> = outbound(&client)

@@ -87,9 +87,7 @@ impl<'a> Work<'a> {
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
             | Op::SessionMove { .. }
-            | Op::SessionAccept { .. }
-            | Op::SessionAwait { .. }
-            | Op::SessionArrange { .. } => self.session_op(op),
+            | Op::SessionAccept { .. } => self.session_op(op),
             Op::TabOpen { .. }
             | Op::TabRename { .. }
             | Op::TabLock { .. }
@@ -101,6 +99,7 @@ impl<'a> Work<'a> {
             Op::Swap { a, b } => self.swap(*a, *b),
             Op::BlockRename { .. }
             | Op::BlockTag { .. }
+            | Op::BlockNotices { .. }
             | Op::SetReach { .. }
             | Op::SetActsFor { .. }
             | Op::Rebind { .. }

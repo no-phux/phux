@@ -9,22 +9,8 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
 use rune::{ElementInfo, Runtime};
 
-/// Keep an in-memory refresh pending so opening the desktop palette never
-/// starts a worker to read the developer's plugin configuration.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn hold_plugin_catalog(
-    desk: &mut Desk,
-) -> Option<std::sync::mpsc::Sender<crate::features::plugins::Catalog>> {
-    if desk.phone.is_some() {
-        return None;
-    }
-    let (sender, receiver) = std::sync::mpsc::channel();
-    assert!(desk.plugins.actions.loading.replace(receiver).is_none());
-    Some(sender)
-}
-
-fn window(phone: bool) -> Runtime<Desk> {
-    let mut rt = Scene::new(str::to_owned, false).window(phone);
+fn window() -> Runtime<Desk> {
+    let mut rt = Scene::new(str::to_owned, false).window();
     settle_ticks(&mut rt);
     rt
 }
@@ -82,47 +68,41 @@ fn settings() {
         actual.retain(|key| all.contains(&key.as_str()));
         actual
     };
-    for (phone, count) in [(false, 8), (true, 7)] {
-        let mut rt = window(phone);
-        rt.set_system_reduced_motion(true);
-        rt.update(|d, _| {
-            d.toggle_galaxy();
-            d.toggle_settings();
-        });
+    let mut rt = window();
+    rt.set_system_reduced_motion(true);
+    rt.update(|d, _| {
+        d.toggle_galaxy();
+        d.toggle_settings();
+    });
+    settle(&mut rt);
+    let categories = Category::ALL.into_iter();
+    let rows: Vec<_> = categories.clone().map(Category::key).collect();
+    assert_eq!(rows.len(), 7);
+    assert_eq!(destinations(&rt), rows);
+    for category in categories {
+        assert!(
+            rt.accessibility_action(category.key(), Click, None),
+            "{category:?}"
+        );
+        // Category changes can combine both ticks. Back needs the second scroll pass.
+        let _ = rt.frame_snapshot(2.0 * TICK);
+        let content = keys(rt.elements(), "settings-content-");
+        assert_eq!(content, [category.scroller()]);
+        assert!(rt.accessibility_action("settings-back", Click, None));
         settle(&mut rt);
-        let categories = Category::ALL
-            .into_iter()
-            .filter(|c| !phone || *c != Category::Keyboard);
-        let rows: Vec<_> = categories.clone().map(Category::key).collect();
-        assert_eq!(rows.len(), count);
-        assert_eq!(destinations(&rt), rows);
-        for category in categories {
-            assert!(
-                rt.accessibility_action(category.key(), Click, None),
-                "{category:?}"
-            );
-            // Category changes can combine both ticks. Back needs the second scroll pass.
-            let _ = rt.frame_snapshot(2.0 * TICK);
-            let content = keys(rt.elements(), "settings-content-");
-            assert_eq!(content, [category.scroller()]);
-            if phone {
-                assert!(rt.accessibility_action("settings-back", Click, None));
-                settle(&mut rt);
-                assert_eq!(destinations(&rt), rows, "after {category:?}");
-            }
-        }
-        assert!(rt.accessibility_action("settings-close", Click, None));
-        settle(&mut rt);
-        assert!(!rt.state.settings_open);
-        assert!(rt.find("galaxy-sky").is_some());
-        assert_eq!(rt.state.surfaces().collect::<Vec<_>>(), [Surface::Galaxy]);
+        assert_eq!(destinations(&rt), rows, "after {category:?}");
     }
+    assert!(rt.accessibility_action("settings-close", Click, None));
+    settle(&mut rt);
+    assert!(!rt.state.settings_open);
+    assert!(rt.find("galaxy-sky").is_some());
+    assert_eq!(rt.state.surfaces().collect::<Vec<_>>(), [Surface::Galaxy]);
 }
 
 #[test]
 fn phone_pages() {
     use super::drive::{poll_at, pull_sessions, settle_layout};
-    let mut rt = window(true);
+    let mut rt = window();
     settle_layout(&mut rt);
     let y = pull_sessions(&mut rt);
     assert_eq!(rt.state.surfaces().next_back(), Some(Surface::PhonePull));
@@ -184,7 +164,7 @@ struct Frame {
 }
 
 fn replay(inputs: &[Input]) -> Vec<Frame> {
-    let mut rt = window(true);
+    let mut rt = window();
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
         d.native = Some(mobile::Platform::test());
