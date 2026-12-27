@@ -18,7 +18,7 @@ impl PredictionState {
         self.predict_key_with_grid_at(event, now_ms, |_, _| None)
     }
 
-    /// [`Self::predict_key`] with a read closure into the authoritative
+    /// [`Self::predict_key_at`] with a read closure into the authoritative
     /// grid, consulted only for the width of the glyph an arrow steps over.
     #[cfg(test)]
     pub(crate) fn predict_key_with_grid<F>(
@@ -32,7 +32,7 @@ impl PredictionState {
         self.predict_key_with_grid_at(event, 0, read_cell)
     }
 
-    /// [`Self::predict_key`] with a grid read and a caller-supplied monotonic
+    /// [`Self::predict_key_at`] with a grid read and a caller-supplied monotonic
     /// clock.
     pub fn predict_key_with_grid_at<F>(
         &mut self,
