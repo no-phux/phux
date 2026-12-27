@@ -2,9 +2,22 @@
 /// what it means, the way to another block, and what its own block can be asked to do.
 namespace bphux.paper
 
-/// Who wrote it. A file has no block that could do something.
-@derive(Copy, Eq)
-pub enum By { File, Block }
+/// Who wrote it. Only the words of a block's creator can act: a block may also show a file that a guest or a program wrote.
+@derive(Eq)
+pub enum By {
+    /// `you` is the person who reads it, as `phux:who/` names one, or empty when that is not known.
+    Creator { you: str },
+    Other,
+}
+
+/// The format of what a creator says is all its own words.
+pub const OWN: str = "text/markdown;by=creator"
+
+/// Who wrote what a block shows in that format, for the reader `you`. None when it is no document.
+pub fn By.format(format: str, you: str) -> Option<By> {
+    let name = format.lower()
+    if name == OWN { .Some(.Creator { you: you.clone() }) } else if name == "text/markdown" || name.starts_with("text/markdown;") { .Some(.Other) } else { .None }
+}
 
 @derive(Eq, Show)
 pub enum Goal {
@@ -20,6 +33,7 @@ pub enum Goal {
 
 priv const DO: str = "phux:do/"
 priv const AS: str = "phux:as/"
+priv const WHO: str = "phux:who/"
 
 pub fn goal_of(link: str) -> Goal {
     if link.starts_with("#") { return .Row { name: link[1..].clone() } }
@@ -40,23 +54,52 @@ priv fn deed(link: str) -> Option<(str, str)> {
     let rest = link[DO.len..]
     let cut = rest.find("?") ?? rest.len()
     let method = rest[..cut].clone()
-    if method.is_empty() || !std.bytes.of_str(method).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) { return .None }
+    if !is_method(method) { return .None }
+    .Some((method, args_of(if cut < rest.len() { rest[cut + 1..].clone() } else { "" })?))
+}
+
+priv fn is_method(name: str) -> bool { !name.is_empty() && std.bytes.of_str(name).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) }
+
+/// `task=3&why=late` as JSON. None when one of them has no name, or comes twice.
+priv fn args_of(asked: str) -> Option<str> {
     let args: Map<str, str> = Map.new()
-    let asked = if cut < rest.len() { rest[cut + 1..].clone() } else { "" }
+    if asked.is_empty() { return .Some(std.json.encode(args)) }
     for pair in std.text.split(asked, "&") {
-        if asked.is_empty() { break }
         let eq = pair.find("=") ?? { return .None }
         let name = bphux.state.unescaped(pair[..eq])?
         if name.is_empty() || args.contains(name) { return .None }
         args.insert(name, bphux.state.unescaped(pair[eq + 1..])?)
     }
-    .Some((method, std.json.encode(args)))
+    .Some(std.json.encode(args))
 }
 
-/// How a link is shown: the ink of its words, and whether it leads anywhere. What somebody else wrote stands in a quote,
-/// and there no word is coloured, no button made and no block named.
-priv fn shown_as(link: str, by: By, quoted: bool) -> (Option<Ink>, bool) {
-    if link.starts_with(AS) { return (if quoted { .None } else { meaning(link) }, false) }
-    if link.starts_with(DO) { let does = by is .Block && !quoted && deed(link) is .Some(_); return (if does { .Some(.Button) } else { .None }, does) }
-    (.None, !(quoted && goal_of(link) is .Place { .. }))
+/// What a link does to its words.
+@derive(Copy)
+priv enum Turn {
+    /// Nothing: they are only words.
+    Words,
+    /// They lead somewhere.
+    Way,
+    Colour { ink: Ink },
+    Button,
+    /// They are the name of the person who reads, which the words of every reader are the same for.
+    You,
+}
+
+/// `own` is a link that the creator itself wrote out in its own words. No other one of phux's acts, in any document.
+priv fn turn_of(link: str, by: By, own: bool) -> Turn {
+    if !link.lower().starts_with("phux:") { return .Way }
+    let .Creator { you } = by else { return .Words }
+    if !own { return .Words }
+    if link.starts_with(WHO) { return if !you.is_empty() && bphux.state.unescaped(link[WHO.len..]) == .Some(you.clone()) { .You } else { .Words } }
+    if meaning(link) is .Some(ink) { return .Colour { ink } }
+    match goal_of(link) { .Do { .. } => .Button, .Place { .. } => .Way, .Row { .. } | .Out { .. } => .Words }
+}
+
+/// Which link the one with the number `n` is among these, when it led `to` there before. What it does counts and not its number:
+/// 0 when it is gone.
+pub fn Doc.still(d: Doc, n: u64, to: str) -> u64 {
+    if n == 0 { return 0 }
+    if n <= d.links.len() && d.links[n - 1] == to { return n }
+    if d.links.find_index({ l => l == to }) is .Some(i) { i + 1 } else { 0 }
 }

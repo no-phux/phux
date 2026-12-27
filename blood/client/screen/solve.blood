@@ -42,6 +42,8 @@ pub struct Palette {
     pub selection: Option<Rgb> = .None,
     pub cursor: Option<Rgb> = .None,
     pub dark: bool,
+    /// How many of these its file leaves out. They are another theme's.
+    pub filled: u64 = 0,
 }
 
 priv fn light(v: u8) -> f64 { std.f64.from_bits(LINEAR[v.to_u64()]) }

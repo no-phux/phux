@@ -75,9 +75,10 @@ Your own themes are files in a `themes` folder beside `config.toml`
 (`.itermcolors`) and OpenCode's (`.json`). They stand in Settings, Color
 schemes, by the name of the file; in `desktop.toml` it is
 `theme = "file:<name>"`. An OpenCode file with both modes is `<name>` and
-`<name>-light`. A theme follows its file within a second of a save. A file
-that can't be read is listed with the reason: it needs a background, a text
-colour and the six hues. The terminal client takes the same files:
+`<name>-light`. A theme follows its file a few seconds after a save. Only a
+background is needed: a text colour or a hue that is missing comes from
+Catppuccin, Mocha or Latte, and the list says how many did. A file that can't be
+read is listed with the reason. The terminal client takes the same files:
 `[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
 Bring a theme of your own, from a Ghostty or OpenCode file too, with
 [`phux theme install`](./themes.md#install-and-select).

@@ -114,14 +114,14 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
-        .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, media, text) } },
+        .Published { on, version, media, text, you } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, bphux.paper.By.format(media, you), media, text) } },
         _ => {},
     }
 }
 
-priv fn Page.read(mut p: Page, f: desk.base.Facts, media: str, text: Option<str>) {
+priv fn Page.read(mut p: Page, f: desk.base.Facts, by: Option<bphux.paper.By>, media: str, text: Option<str>) {
     p.note = if text is .Some(t) { if t.is_empty() { "This document is empty." } else { "" } } else { "This document has no text to show (${bphux.state.one_line(media)})." }
-    p.reader.set(f, p.room, text ?? "", media.lower().starts_with("text/markdown"))
+    p.reader.set(f, p.room, text ?? "", by)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg: Msg, mut out: desk.base.Out) {

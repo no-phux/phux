@@ -19,7 +19,7 @@ pub struct Reader {
     /// As it came, to copy and to look at.
     pub raw: str = "",
     pub paper: Paper = Paper {},
-    priv markdown: bool = false,
+    priv by: Option<bphux.paper.By> = .None,
     pub shows: Shows = .Drawn,
     /// The first row in view, how many have room, and what the wheel turned of the next.
     pub top: u64 = 0,
@@ -63,19 +63,20 @@ pub enum Reading {
 }
 
 /// A newer one of the same document stays where the person reads.
-pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, markdown: bool) {
+pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by: Option<bphux.paper.By>) {
     let ends = r.ends() || r.follows && r.paper.rows.is_empty()
     r.raw = raw.clone()
-    r.markdown = markdown
+    r.by = by.clone()
     r.lay(f, room)
     if ends { r.go(r.paper.rows.len()) }
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
-    r.paper = if r.markdown && r.shows is .Drawn { Paper.of(r.raw, .Block) } else { Paper.plain(r.raw) }
+    let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
+    r.paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
     r.marked = .None
     r.begun = .None
-    r.chosen = std.num.min(r.chosen, r.paper.doc.links.len())
+    r.chosen = r.paper.doc.still(r.chosen, to)
     r.look()
     r.fit(f, room)
 }
@@ -92,7 +93,7 @@ pub fn Reader.fit(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 /// One that is not laid out yet has no rows, and so no end.
 priv fn Reader.ends(r: Reader) -> bool { r.follows && !r.paper.rows.is_empty() && r.top + r.fits >= r.paper.rows.len() }
 
-pub fn Reader.is_markdown(r: Reader) -> bool { r.markdown }
+pub fn Reader.is_markdown(r: Reader) -> bool { r.by is .Some(_) }
 
 priv fn Reader.go(mut r: Reader, row: u64) {
     r.top = std.num.min(row, r.paper.last_top(r.high))
@@ -109,7 +110,7 @@ pub fn update(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: Readi
         .Page { rows } => r.scroll(rows * std.num.max(r.fits, 2).to_i64() - rows),
         .Turn { points } => { let rest = r.rest; let to = r.paper.turned(r.top, mut rest, points); r.rest = rest; r.go(to) },
         .End { last } => r.go(if last is .Top { 0 } else { r.paper.rows.len() }),
-        .Source => if r.markdown { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
+        .Source => if r.by is .Some(_) { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
         .Copy => r.give(mut out),
         .Find => if r.sought is .None { r.sought = .Some(Sought {}) },
         .Finding(m) => r.finds(move m),

@@ -59,8 +59,20 @@ pub fn is_markdown(path: str) -> bool {
 
 pub fn Doc.of(source: str, by: By) -> Doc {
     let out = Doc {}
-    let b = Builder { newlines: newlines(source), by }
-    md.parse_events(source, .Gfm) { batch, mut inlines => b.batch(mut out, batch, mut inlines) }
+    if by is .Other {
+        let b = Builder { newlines: newlines(source), by: by.clone() }
+        md.parse_events(source, .Gfm) { batch, mut inlines => b.batch(mut out, batch, mut inlines) }
+        return out
+    }
+    // A line may end in ways that a creator doesn't think of when it quotes one.
+    let text = source.replace("\r\n", "\n").replace("\r", " ")
+    let b = Builder { newlines: newlines(text), by: by.clone() }
+    // The inlines of another document know none of the definitions in this one, which may stand in a quote: only a link that is
+    // written out is one.
+    let begun = false
+    md.parse_events("-", .Gfm) { _, mut apart =>
+        if !begun { begun = true; md.parse_events(text, .Gfm) { batch, mut _ => b.batch(mut out, batch, mut apart) } }
+    }
     out
 }
 
@@ -169,47 +181,61 @@ priv fn Builder.words(mut b: Builder, mut p: Doc, line: u64, kind: Kind, text: [
 }
 
 /// `tone` is the ink that a link gives its words, whatever is marked in them.
-priv struct Words { base: Ink, by: By, quoted: bool, open: Vec<Ink> = [], link: u64 = 0, tone: Option<Ink> = .None }
+priv struct Words { base: Ink, by: By, quoted: bool, open: Vec<Ink> = [], link: u64 = 0, tone: Option<Ink> = .None, you: bool = false, pictured: bool = false }
 
-priv fn Builder.begun(b: Builder, base: Ink) -> Words { Words { base, by: b.by, quoted: b.quotes > 0 } }
+priv fn Builder.begun(b: Builder, base: Ink) -> Words { Words { base, by: b.by.clone(), quoted: b.quotes > 0 } }
 
 /// Room at both ends of a button. It is no blank, so a button is never broken there.
 priv const ROOM: str = "\u{A0}"
 
 priv fn Words.enter(mut w: Words, mut p: Doc, link: str) {
-    let (tone, leads) = shown_as(link, w.by, w.quoted)
-    w.tone = tone
-    if leads { w.link = p.link_to(link) }
-    if tone == .Some(.Button) { p.add(.Button, w.link, std.bytes.of_str(ROOM).view_of()) }
+    match turn_of(link, w.by, !w.quoted) {
+        .Words => {},
+        .Way => w.link = p.link_to(link),
+        .Colour { ink } => w.tone = .Some(ink),
+        .Button => { w.link = p.link_to(link); w.tone = .Some(.Button); p.add(.Button, w.link, std.bytes.of_str(ROOM).view_of()) },
+        .You => { w.add(mut p, w.ink(), b"you"); w.you = true },
+    }
 }
 
 priv fn Words.leave(mut w: Words, mut p: Doc) {
     if w.tone == .Some(.Button) { p.add(.Button, w.link, std.bytes.of_str(ROOM).view_of()) }
     w.tone = .None
     w.link = 0
+    w.you = false
 }
 
 priv fn Words.take(mut w: Words, mut p: Doc, e: md.Inline) {
+    // Their name is said already.
+    if w.you && !(e is .EndLink) { return }
     match e {
         .Text { text } => w.add(mut p, w.ink(), text),
         .Code { text } => w.add(mut p, .Code, text),
         .Html { text } => w.add(mut p, .Quiet, text),
         .Autolink { kind, text, .. } => {
             let to = std.text.from_utf8_lossy(text)
-            w.link = p.link_to(match kind { .Www => "http://${to}", .Email => "mailto:${to}", .Uri | .Address => to })
+            let was = w.link
+            if was == 0 { w.link = w.bare(mut p, match kind { .Www => "http://${to}", .Email => "mailto:${to}", .Uri | .Address => to }) }
             w.add(mut p, w.ink(), text)
-            w.link = 0
+            w.link = was
         },
         .Open { tag } => w.open.push(match tag { .Em => .Slant, .Strong => .Strong, .Del => .Struck }),
         .Close { .. } => { let _ = w.open.pop() ?? .Plain },
         .Link { dest, .. } => w.enter(mut p, std.text.from_utf8_lossy(dest)),
         .EndLink => w.leave(mut p),
         // It is not fetched. Its name leads to where it is.
-        .Image { dest, .. } => { if w.link == 0 { w.link = p.link_to(std.text.from_utf8_lossy(dest)) }; w.add(mut p, .Quiet, b"picture: ") },
-        .EndImage => w.link = 0,
+        .Image { dest, .. } => {
+            w.pictured = w.link == 0
+            if w.pictured { w.link = w.bare(mut p, std.text.from_utf8_lossy(dest)) }
+            w.add(mut p, .Quiet, b"picture: ")
+        },
+        .EndImage => { if w.pictured { w.link = 0 }; w.pictured = false },
         .Break { .. } => w.add(mut p, w.ink(), b" "),
     }
 }
+
+/// The number of a link that has no words of its own, 0 for one of phux's.
+priv fn Words.bare(w: Words, mut p: Doc, link: str) -> u64 { if turn_of(link, w.by, false) is .Way { p.link_to(link) } else { 0 } }
 
 /// The innermost mark counts, and in a heading only what strikes out.
 priv fn Words.ink(w: Words) -> Ink {

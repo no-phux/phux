@@ -11,7 +11,7 @@ priv const ROOM: ui.Size = ui.Size { w: 416.0, h: 100.0 }
 
 priv fn reader(text: str, markdown: bool) -> Reader {
     let r = Reader {}
-    r.set(facts(), ROOM, text, markdown)
+    r.set(facts(), ROOM, text, if markdown { .Some(.Creator { you: "" }) } else { .None })
     r
 }
 
@@ -111,7 +111,7 @@ test "keys go through the links, bring the chosen one into view and follow it" {
 
 test "a short conversation stands at the end of its tile, and is marked where it is seen" {
     let r = Reader { follows: true }
-    r.set(facts(), ui.Size { w: 416.0, h: 400.0 }, "word\n", true)
+    r.set(facts(), ui.Size { w: 416.0, h: 400.0 }, "word\n", .Some(.Creator { you: "" }))
     let by = r.above()
     assert by > 300.0 && by + r.paper.high() <= 400.0
     let _ = update(mut r, facts(), ui.Size { w: 416.0, h: 400.0 }, .Press { x: 30.0, y: by + 15.0, clicks: 2 }, mut desk.base.Out {})
@@ -120,7 +120,7 @@ test "a short conversation stands at the end of its tile, and is marked where it
 
 test "a table may be wider than what is read, and what is read begins where it does" {
     let table = "| a | b |\n|---|---|\n| ${std.text.join(["word" for _ in 0..12], " ")} | ${std.text.join(["word" for _ in 0..12], " ")} |\n"
-    let p = Paper.of("${std.text.join(["word" for _ in 0..90], " ")}\n\n${table}", .Block)
+    let p = Paper.of("${std.text.join(["word" for _ in 0..90], " ")}\n\n${table}", .Creator { you: "" })
     let _ = p.fit(facts(), 1600.0)
     let far: f32 = 0.0
     for r in p.rows { for x in p.parts[r.from..r.to] { if r.kind is .Cells { .. } { far = std.num.max(far, x.at + x.wide) } else { assert x.at + x.wide <= p.edge } } }
@@ -128,7 +128,7 @@ test "a table may be wider than what is read, and what is read begins where it d
 }
 
 test "a table is copied as it was written, however narrow the tile is" {
-    let p = Paper.of("|  | name | what |\n|---|---|---|\n|  | one | many words that need two lines |\n| 3 |  | end |\n", .File)
+    let p = Paper.of("|  | name | what |\n|---|---|---|\n|  | one | many words that need two lines |\n| 3 |  | end |\n", .Other)
     let _ = p.fit(facts(), 200.0)
     let all = p.words_in(Span { from: 0, to: p.doc.text.len() })
     assert all == "\tname\twhat\n\tone\tmany words that need two lines\n3\t\tend"
@@ -142,14 +142,14 @@ test "who is at the end of a conversation stays there, and who reads above it st
     let some = "# Plan\n\n${std.text.join(["A line that is long enough to be broken in a narrow tile, number ${i}." for i in 0..12], "\n\n")}\n"
     let more = "${some}\n## Later\n\nOne more that is long enough to be broken in a narrow tile.\n"
     let r = Reader { follows: true }
-    r.set(facts(), ROOM, some, true)
+    r.set(facts(), ROOM, some, .Some(.Creator { you: "" }))
     assert at_end(r)
-    r.set(facts(), ROOM, more, true)
+    r.set(facts(), ROOM, more, .Some(.Creator { you: "" }))
     assert at_end(r)
     r.fit(facts(), ui.Size { w: 260.0, h: 100.0 })
     assert at_end(r)
     let _ = update(mut r, facts(), ui.Size { w: 260.0, h: 100.0 }, .Scroll { rows: -3 }, mut desk.base.Out {})
     let (top, line) = (r.top, r.paper.rows[r.top].line)
-    r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", true)
+    r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", .Some(.Creator { you: "" }))
     assert !at_end(r) && r.top == top && r.paper.rows[r.top].line == line
 }

@@ -58,12 +58,18 @@ priv const THEME: u64 = 262144
 priv fn themes_in(path: str) -> Vec<str> needs { std.sys.Fs } {
     let names = [x.name.clone() for x in std.sys.Fs.list(path) ?? [] if bphux.screen.is_theme_file(x.name)]
     names.sort()
-    names.truncate(THEMES)
     names
 }
 
+priv fn stamp_of_all(path: str, names: [str]) -> str needs { std.sys.Fs } {
+    let read = names[..std.num.min(names.len, THEMES)]
+    "${names.len}\n${std.text.join(["${x}\n${stamp_of("${path}/${x}")}" for x in read], "\n")}"
+}
+
 priv fn read_folder(path: str, names: [str], what: str) -> desk.base.News needs { std.sys.Fs } {
-    .Folder { what: what.clone(), files: [(n.clone(), read_theme("${path}/${n}")) for n in names] }
+    let files = [(n.clone(), read_theme("${path}/${n}")) for n in names[..std.num.min(names.len, THEMES)]]
+    if names.len > THEMES { files.push(("${names.len - THEMES} more", .Err("only the first $THEMES files are read"))) }
+    .Folder { what: what.clone(), files }
 }
 
 priv fn read_theme(path: str) -> Result<str, str> needs { std.sys.Fs } {

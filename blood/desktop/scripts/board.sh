@@ -3,7 +3,7 @@
 sent() { base64 | tr -d '\n'; }
 method() { printf '{"name":"%s","effect":"write","need":{"verbs":["input"]},"repeat":"once","timeout_ms":5000}' "$1"; }
 show() {
-  printf '{"type":"block_output","block":"%s","run":1,"generation":%s,"output":"view","item":{"snapshot":{"format":"text/markdown","body":"%s"}}}\n' "$block" "$generation" "$(sent)"
+  printf '{"type":"block_output","block":"%s","run":1,"generation":%s,"output":"view","item":{"snapshot":{"format":"text/markdown;by=creator","body":"%s"}}}\n' "$block" "$generation" "$(sent)"
 }
 board() {
   show <<EOF
@@ -22,7 +22,7 @@ EOF
 }
 
 pane=$1
-printf '{"type":"creator_register","declaration":{"name":"acme.board","version":"1","contract":1,"flavors":[{"name":"document","title":"Board","opens":false,"options_format":"none/1","methods":[%s,%s],"outputs":[{"name":"view","delivery":"snapshot","formats":["text/markdown"],"watch":{"verbs":["observe"]}}],"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":false,"controllable":false,"ends_with":"itself","holds_server":false,"converses":false}}]}}\n' \
+printf '{"type":"creator_register","declaration":{"name":"acme.board","version":"1","contract":1,"flavors":[{"name":"document","title":"Board","opens":false,"options_format":"none/1","methods":[%s,%s],"outputs":[{"name":"view","delivery":"snapshot","formats":["text/markdown;by=creator","text/markdown"],"watch":{"verbs":["observe"]}}],"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":false,"controllable":false,"ends_with":"itself","holds_server":false,"converses":false}}]}}\n' \
   "$(method take)" "$(method drop)"
 while read -r line; do
   request=$(printf '%s\n' "$line" | sed -n 's/.*"request":\([0-9]*\).*/\1/p')
@@ -39,7 +39,7 @@ while read -r line; do
   *block_call*'"method":"take"'*)
     printf '%s\n' "$line" | sed -n 's/.*"args":{\([^}]*\)}.*/\1/p' > "$HOME/asked"
     printf '{"type":"block_result","request":%s,"answer":{"ok":{"format":"application/json","bytes":"e30="}}}\n' "$request"
-    board 1 "[working](phux:as/busy)" "you" "2 min"
+    board 1 "[working](phux:as/busy)" "[Pat Hall](phux:who/owner)" "2 min"
     ;;
   *block_call*)
     printf '{"type":"block_result","request":%s,"answer":{"failed":{"refused":{"why":"somebody else has task 3"}}}}\n' "$request"

@@ -25,16 +25,17 @@ pub fn Core.draw_contents(mut c: Core) {
         let k = c.content_at(c.client.panes[i].id)
         let p: view Pane = c.client.panes[i]
         let line = c.has_line(p.id)
-        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name} ${p.chosen} ${line} ${m.tells.len()} ${m.line.at} ${m.line.text}" }, .None => "" }
+        let you = c.reader_of(p.id)
+        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name} ${p.chosen} ${line} ${m.tells.len()} ${m.line.at} ${m.line.text} ${you}" }, .None => "" }
         let now = "${p.cols} ${p.rows} ${p.replica.cell_size().0} ${p.replica.cell_size().1} ${c.shows_pictures} $of"
         if now == p.drawn { continue }
         let (cols, rows) = (p.cols, p.rows)
-        let sheet = match k { .Some(n) => drawing(c.contents[n], p, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
+        let sheet = match k { .Some(n) => drawing(c.contents[n], p, you, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
         if line && k is .Some(n) { c.contents[n].put_line(mut sheet, cols, rows) }
         c.client.panes[i].drawn = move now
         c.client.panes[i].printed_ns = c.now_ns
         c.client.panes[i].replica.show(sheet.sent, cols, rows, line)
-        c.client.panes[i].chosen = std.num.min(c.client.panes[i].chosen, sheet.ways.len())
+        c.client.panes[i].chosen = sheet.chosen
         c.client.panes[i].ways = std.mem.take(mut sheet.ways)
         c.client.panes[i].heads = std.mem.take(mut sheet.heads)
         c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
@@ -42,11 +43,17 @@ pub fn Core.draw_contents(mut c: Core) {
     }
 }
 
-priv fn drawing(m: Content, p: Pane, shows_pictures: bool) -> bphux.paper.Sheet {
+/// Who the person here is to the computer that a tile runs on.
+pub fn Core.reader_of(c: Core, id: PaneId) -> str {
+    let block = c.block_of(id) ?? { return "" }
+    if c.link_of(block) is .Some(l) { l.you.clone() } else { "" }
+}
+
+priv fn drawing(m: Content, p: Pane, you: str, shows_pictures: bool) -> bphux.paper.Sheet {
     let (cols, rows) = (p.cols, p.rows)
     let body = m.body()
     if m.version == 0 && !(body is .Other) { return in_words(if m.gone { "Its program is gone." } else { "Waiting for what this shows." }, cols) }
-    if body is .Paper { if paper(m, p) is .Some(s) { return s } }
+    if body is .Paper { if paper(m, p, you) is .Some(s) { return s } }
     if body is .Picture && shows_pictures { if picture(m.bytes, cols, rows, p.replica.cell_size()) is .Some(b) { return bphux.paper.Sheet.of(b) } }
     let name = if !p.title.is_empty() { p.title.clone() } else if !m.name.is_empty() { m.name.clone() } else { "This" }
     in_words("${one_line(name)} is ${one_line(m.format)}, which cannot be drawn here.", cols)
@@ -55,12 +62,16 @@ priv fn drawing(m: Content, p: Pane, shows_pictures: bool) -> bphux.paper.Sheet 
 priv fn in_words(text: str, cols: u64) -> bphux.paper.Sheet { let b = std.bytes.Bytes.new(); b.push_str(bphux.in_rows(text, cols)); bphux.paper.Sheet.of(b) }
 
 /// A document, or text as it is written. None when it is no text.
-priv fn paper(m: Content, p: Pane) -> Option<bphux.paper.Sheet> {
+priv fn paper(m: Content, p: Pane, you: str) -> Option<bphux.paper.Sheet> {
     if !std.bytes.is_valid_utf8(m.bytes) || m.bytes.any({ b => b == 0 }) { return .None }
     let text = std.text.from_utf8_lossy(m.bytes)
     // More rows than a pane keeps would push the first ones out.
     let most = bphux.HISTORY_ROWS - p.rows
-    if m.format.lower().starts_with("text/markdown") && text.len() <= MOST_TEXT { return .Some(bphux.paper.Doc.of(text, .Block).in_cells(p.cols, most, p.chosen)) }
+    if bphux.paper.By.format(m.format, you) is .Some(by) && text.len() <= MOST_TEXT {
+        let d = bphux.paper.Doc.of(text, by)
+        let to = if p.chosen > 0 && p.chosen <= p.ways.len() { p.ways[p.chosen - 1].to.clone() } else { "" }
+        return .Some(d.in_cells(p.cols, most, d.still(p.chosen, to)))
+    }
     .Some(bphux.paper.Sheet.of(as_written(text, p.cols, most)))
 }
 

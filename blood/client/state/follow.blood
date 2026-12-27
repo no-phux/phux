@@ -10,7 +10,7 @@ pub fn Core.steps_through(mut c: Core, i: u64, key: Key) -> bool {
     let n = c.client.panes[i].ways.len()
     if n == 0 { return false }
     let at = c.client.panes[i].chosen
-    if key.code == bphux.KEY_ENTER && at > 0 { c.follow(c.client.panes[i].id.clone(), at); return true }
+    if key.code == bphux.KEY_ENTER && at > 0 { c.follow(c.client.panes[i].id.clone(), c.client.panes[i].ways[at - 1].to.clone()); return true }
     if key.code != bphux.input.K_TAB { return false }
     let back = key.mods & bphux.input.SHIFT != 0
     c.client.panes[i].chosen = if back { if at <= 1 { n } else { at - 1 } } else { at % n + 1 }
@@ -30,10 +30,11 @@ priv fn Core.shows_from(mut c: Core, i: u64, row: u64) {
     c.scroll_pane(i, .Delta(-(row.to_i64())))
 }
 
-pub fn Core.follow(mut c: Core, pane: PaneId, way: u64) {
+/// `to` is what was chosen or pressed. When the document has no such link any more nothing happens.
+pub fn Core.follow(mut c: Core, pane: PaneId, to: str) {
     let i = c.pane_at(pane) ?? { return }
-    if way == 0 || way > c.client.panes[i].ways.len() { return }
-    match bphux.paper.goal_of(c.client.panes[i].ways[way - 1].to) {
+    if !c.client.panes[i].ways.any({ w => w.to == to }) { return }
+    match bphux.paper.goal_of(to) {
         .Row { name } => match c.client.panes[i].heads.find_index({ h => h.0 == name }) {
             .Some(k) => c.shows_from(i, c.client.panes[i].heads[k].1),
             .None => c.say(.Info, "There is no such heading"),

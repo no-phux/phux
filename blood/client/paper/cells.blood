@@ -17,7 +17,7 @@ pub struct Sheet {
     priv wide: u64 = 0,
     priv across: u64 = 0,
     /// The link that keys chose.
-    priv chosen: u64 = 0,
+    pub chosen: u64 = 0,
 }
 
 /// What was written elsewhere, which has no ways out.
@@ -199,7 +199,9 @@ priv fn Sheet.words(mut s: Sheet, d: Doc, kind: Kind, all: [Glyph]) {
         // A mark is no run.
         if line[from].run >= d.runs.len() { s.sent.push_str(text); continue }
         let r = d.runs[line[from].run]
-        let look = look_of(r, kind, r.link > 0 && r.link == s.chosen)
+        let chosen = r.link > 0 && r.link == s.chosen
+        let look = look_of(r, kind, chosen)
+        if chosen && text == ROOM { text = if from > 0 && d.runs[line[from - 1].run].link == r.link { "‹" } else { "›" } }
         if r.link > 0 {
             if s.ways[r.link - 1].row == 0 { s.ways[r.link - 1].row = s.rows - 1 }
             s.sent.push_str("\x1b]8;;#${r.link}\x1b\\")
@@ -210,13 +212,14 @@ priv fn Sheet.words(mut s: Sheet, d: Doc, kind: Kind, all: [Glyph]) {
     if all.len > line.len { s.sent.push_str(" ") }
 }
 
-/// The numbers of its colour and face.
+/// The numbers of its colour and face. A button and what is chosen have the colours of plain text the other way round,
+/// which can be read in every theme.
 priv fn look_of(r: Run, kind: Kind, chosen: bool) -> str {
-    if chosen { return "7;34" }
+    if chosen { return "1;7" }
     let ink = match r.ink {
         .Plain | .Open => "", .Strong | .Head => "1", .Slant => "3", .Struck => "9", .Quiet => "2",
         .Code => if kind is .Code { "" } else { "36" },
-        .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "7",
+        .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "1;7",
     }
     if r.link == 0 || r.ink is .Button { ink } else if ink.is_empty() { "4" } else { "4;${ink}" }
 }

@@ -16,6 +16,14 @@ pub struct Theme {
     pub cursor: vt.Rgb = vt.Rgb { r: 236, g: 233, b: 226 },
     pub dark: bool = true,
     pub ansi: [vt.Rgb; 16] = [vt.Rgb { r: 236, g: 233, b: 226 }; 16],
+    /// How many colours its file leaves out.
+    pub filled: u64 = 0,
+}
+
+/// What is said of it beside its name.
+pub fn Theme.said(t: Theme) -> str {
+    let mode = if t.dark { "dark" } else { "light" }
+    match t.filled { 0 => mode, 1 => "$mode, 1 colour filled in", _ => "$mode, ${t.filled} colours filled in" }
 }
 
 pub fn Theme.ink(t: Theme) -> desk.base.Ink {
@@ -146,7 +154,7 @@ priv fn theme_lost(s: State) -> Option<str> {
 }
 
 priv fn of_palette(id: str, title: str, from: Origin, p: bphux.screen.Palette) -> Theme {
-    Theme { title: title.clone(), from, id: id.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.cursor ?? p.ansi[15]), dark: p.dark, ansi: ansi_of(p.ansi) }
+    Theme { title: title.clone(), from, id: id.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.cursor ?? p.ansi[15]), dark: p.dark, ansi: ansi_of(p.ansi), filled: p.filled }
 }
 
 priv fn got_theme(mut s: State, name: str, text: str, mut out: desk.base.Out) {
