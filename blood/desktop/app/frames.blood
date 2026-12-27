@@ -35,6 +35,7 @@ pub struct Window {
     pub list_w: f32 = 220.0,
     /// Keep the last measured panel while it slides out, including the width allowed by the dock.
     priv last_list: Option<ui.Rect> = .None,
+    priv last_dock: Option<ui.Rect> = .None,
     /// Of the changes, once the person has dragged them. 0: a part of the window.
     pub dock_w: f32 = 0.0,
     pub facts: desk.base.Facts,

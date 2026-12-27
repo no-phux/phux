@@ -256,8 +256,7 @@ priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
-    let target: f32 = if f.list is .Some(_) { 0.0 } else { 1.0 }
-    let out = if f.smoothing.level is .Off { target } else { v.spring("side", target, f.smoothing.token(desk.base.SIDEBAR)) }
+    let out = gone_by(f, "side", f.list is .Some(_), mut v)
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
     let visible = at.w * (1.0 - out)
@@ -272,6 +271,25 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
     }
 }
 
+/// How far one of the sides is out of the window: 0 when it is there, 1 when it is not.
+priv fn gone_by(f: desk.base.Facts, key: str, there: bool, mut v: ui.View<Msg>) -> f32 {
+    let target: f32 = if there { 0.0 } else { 1.0 }
+    if f.smoothing.level is .Off { target } else { v.spring(key, target, f.smoothing.token(desk.base.SIDEBAR)) }
+}
+
+/// The changes, at the other edge. They move as the list does.
+priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let there = f.dock is .Some(_)
+    let out = gone_by(f, "docked", there, mut v)
+    if out >= 1.0 { return }
+    let at = f.dock ?? w.last_dock ?? { return }
+    let place = ui.Insets { left: at.x + at.w * out, top: at.y, right: 0.0, bottom: 0.0 }
+    v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: place }))) { mut v =>
+        v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
+    }
+    untouched(there, mut v)
+}
+
 priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
         if was.glass { surfaces(was, w.frosted, mut v) }
         bar(w, mut v)
@@ -280,11 +298,7 @@ priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
         if f.show is .Some(at) { back(f, at, mut v) }
         side(w, mut v)
-        if f.dock is .Some(at) {
-            v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
-                v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
-            }
-        }
+        dock(w, f, mut v)
         // Above all panes, since these are about them.
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
         w.draw_return(mut v)
