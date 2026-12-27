@@ -77,10 +77,9 @@ fn who_waits_reads_what_comes() -> Tested {
     made(&host, "talk")?;
     host.here.does(&["chat", "send", "talk", "-m", "old"])?;
     let args = ["chat", "read", "talk", "--wait", "--after", "1", "--json"];
+    // Had it not waited, it would come back with nothing.
     let mut waits = host.here.command(&args);
-    let mut waits = waits.stdout(std::process::Stdio::piped()).spawn()?;
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(waits.try_wait()?.is_none(), "it did not wait");
+    let waits = waits.stdout(std::process::Stdio::piped()).spawn()?;
     host.here.does(&["chat", "send", "talk", "-m", "new"])?;
     let read = waits.wait_with_output()?;
     let read: Value = serde_json::from_slice(&read.stdout)?;

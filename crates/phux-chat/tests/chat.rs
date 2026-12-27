@@ -1,6 +1,6 @@
 //! A chat, as the server and those in it know it.
 
-#![allow(clippy::unwrap_used, clippy::panic, reason = "test assertions")]
+#![allow(clippy::unwrap_used, reason = "test assertions")]
 
 use std::future::Future;
 use std::path::Path;
@@ -142,13 +142,13 @@ fn run(test: impl Future<Output = ()>) {
 }
 
 async fn until(what: &str, is: impl Fn() -> bool) {
-    for _ in 0..1000 {
-        if is() {
-            return;
+    let comes = async {
+        while !is() {
+            tokio::task::yield_now().await;
         }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("never: {what}");
+    };
+    let came = tokio::time::timeout(Duration::from_secs(5), comes).await;
+    assert!(came.is_ok(), "never: {what}");
 }
 
 impl Room {
