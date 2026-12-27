@@ -15,7 +15,7 @@ use phux_protocol::v2::words::Target;
 use super::aim::{SessionLine, read};
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
-use crate::commands::attach::far::on_there;
+use crate::commands::attach::far::{as_written, on_there};
 use crate::commands::confirm::confirmed_for;
 use crate::commands::kill::nothing_to_kill;
 use crate::commands::new::check_name;
@@ -317,7 +317,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     let ends = two.view()?.takes_along(thing.close()).ends.len();
     if matches!(thing, Thing::Session(_)) && ends > 0 {
         let message = format!("there are still {ends} blocks in {}", quoted(target));
-        let kill = phux_core::escape_command(&["phux", "kill", target].map(str::to_owned));
+        let kill = kill_command(target);
         let remedy = format!("remove them first, or end all of it with `{kill}`");
         let refusal = Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE);
         return Err(refusal);
@@ -339,10 +339,15 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+/// What ends `target`, to be run on this computer.
+fn kill_command(target: &str) -> String {
+    phux_core::escape_command(&["phux".to_owned(), "kill".to_owned(), as_written(target)])
+}
+
 impl Two {
     /// The command that ends what `rm` leaves alone, and what stays then.
     fn ends_what_runs(&self, thing: &Thing, target: &str) -> String {
-        let kill = phux_core::escape_command(&["phux", "kill", target].map(str::to_owned));
+        let kill = kill_command(target);
         let block = match thing {
             Thing::Block(key) => self.view().ok().and_then(|view| view.block(*key)),
             _ => None,
