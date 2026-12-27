@@ -136,8 +136,6 @@ Agent-facing verbs that have no MCP tool yet:
 - `phux host upgrade`: operator host-registry transport upgrade, not an agent action.
 - `phux pair`: mints a pairing secret; credential handling stays outside the model-facing set.
 - `phux mcp`: launches this adapter itself.
-- `phux agent respond-question`: structured responses require a human principal.
-- `phux agent question-receipt`: operator recovery for the structured response workflow.
 - `phux on`: foreground shell subscription invokes an explicit local program; MCP does not run event handlers.
 - `phux deny`: `phux_approve` decides both ways: `decision: deny` is `phux deny`.
 - `phux resize`: not exposed over MCP yet; a known parity gap.

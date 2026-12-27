@@ -67,7 +67,6 @@ each run as a process with no shell:
 | Questions | `phux agent questions TARGET` for up to 32 targets per read, rotating through waiting panes and their conversations |
 | Held actions | `phux approvals --json` |
 | Answer a pane's question | `phux agent answer --id=ID --choice=N --json TARGET` |
-| Answer a structured question | `phux agent respond-question --request-json=…` with the question's exact reference |
 | Decide a held action | `phux approve --yes --json ID`, `phux deny --json ID` |
 | New session, jump | `phux new --json --session=NAME --cwd=DIR`, `phux attach NAME` |
 

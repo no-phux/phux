@@ -180,7 +180,6 @@ impl Host {
             server: SERVER,
             creators: &self.creators,
             filled: &filled[..new],
-            line1: false,
             may: &|_, _| true,
         };
         let now = Stamp(1000 + self.operations as u64);

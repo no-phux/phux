@@ -178,8 +178,7 @@ phux resource wait --timeout 60 @7           # until the process exits
 ```
 
 A timeout exits 124. If the stream ends before the requested event, `watch`
-exits 1. Without `--until`, a pane closing normally exits 0. If stderr ends
-with a [resume cursor](./building.md#follow-events), pass it to `--after`.
+exits 1. Without `--until`, a pane closing normally exits 0.
 
 `resource wait` exits 0 when the process exits, 1 when the pane is gone, and
 124 on timeout.
@@ -195,7 +194,7 @@ phux on command_finished --target @7 -- jq -r '"\(.terminal) exited \(.exit_code
 
 No shell expansion. Handlers run one at a time, with only `PATH` inherited
 and a 30-second limit. It is a live subscription, not a queue: no history,
-no `--after`, no reconnect; a gap, disconnect, or handler failure exits
+no reconnect; a gap, disconnect, or handler failure exits
 nonzero. It follows one pane, so server-wide events such as
 `session_created` are refused (exit 2). Run only handlers you trust and
 treat event fields as data. For server-side rules, use [hooks](./hooks.md).
@@ -385,7 +384,7 @@ refused by name with `unsupported_server`, exit 2.
 | A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
 | `work:1`, `work:1.0`: a tab's number | `work:logs`, the tab's name, or a key |
 | `phux restore`, `phux relaunch` | Start shells again, and agents whose conversation phux knows. Any other command waits for a person: Enter in the pane, or `phux relaunch --approve-raw @N` outside of phux |
-| `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
+| `watch` words `agent_state`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#watch-events) |
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
 | `agent set --state` | Refused. The hook of an agent says it with `agent report-state` |
@@ -393,7 +392,7 @@ refused by name with `unsupported_server`, exit 2.
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
 | `share`, `mission start`, `project`, `organize`, `chat`, `credentials`, `fleet`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
-| [terminal-browser](./client-options.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
+| [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and

@@ -1,5 +1,5 @@
 //! [`DocumentInput`]: a viewer's typed input intent for a document's
-//! producer (`docs/resource-kinds.md#authority`), carried by
+//! producer, carried by
 //! `SEND_DOCUMENT_INPUT` and relayed to the producer as the unjournaled
 //! `document_input` event.
 
@@ -64,7 +64,7 @@ impl DocumentKey {
 }
 
 wire_enum! { to_u8 / from_u8;
-/// What input to a document controls (`docs/resource-kinds.md#authority`):
+/// What input to a document controls:
 /// its producer declares it when it opens the document. A document with
 /// none takes input only from the owner socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -167,8 +167,7 @@ pub const CONTROL_UNRESTRICTED: u8 = 0xff;
 /// Most UTF-8 bytes in each [`OnBehalfOf`] field.
 pub const MAX_ON_BEHALF_OF: usize = 255;
 
-/// Who a relaying hub sends a `SEND_DOCUMENT_INPUT` for
-/// (`docs/authority.md#relayed-identity`). Informational only: a satellite
+/// Who a relaying hub sends a `SEND_DOCUMENT_INPUT` for. Informational only: a satellite
 /// shows and logs it when the link may vouch for it, and never authorizes
 /// by it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

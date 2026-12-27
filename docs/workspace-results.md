@@ -23,7 +23,7 @@ and grant results out of logs.
 | --- | --- |
 | `share`, `workload` | Parent option inherited by the selected subcommand. Both parents require a subcommand. |
 | `snapshot` | Pane v3: `pane`, `cols`, `rows`, `cursor`, `lines`, `scrollback`; optional `title`, `cells`, `soft_wrap`, `truncated`, `truncated_reason`, `rendered`, `rendered_error`. Rendered view v1: `cols`, `rows`, `cursor`, dense `cells[]`. See [snapshot JSON](./scripting.md#snapshot-json) for resource variants. |
-| `watch` | One [watch event](./resource-kinds.md#watch-events) per line. Optional final stderr resume record: `cursor`, `cursor_void`. |
+| `watch` | One [watch event](./resource-kinds.md#watch-events) per line. |
 | `whoami` | Server record: `principal`, `credential_id`, `auth_route`, `peer_uid`, `serving_user`, `host`, `server_version`, `ssh_client`, `peer_pane`; `pane`, `pane_problem`, `pane_doubt`. |
 | `cp` | `src`, `dst_host`, `dst_path`, `bytes`, `sha256`. |
 | `notify`, `seen` | Respectively `terminal` and `note`; `terminals`. |

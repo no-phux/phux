@@ -5,8 +5,7 @@
 // matching on kinds.
 // -----------------------------------------------------------------------------
 
-/// How a kind's live output reaches a viewer
-/// (`docs/resource-kinds.md#delivery-modes`).
+/// How a kind's live output reaches a viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Delivery {
     /// Records, resumed from a cursor or fenced by an explicit gap.
@@ -179,7 +178,7 @@ pub struct SpawnContract {
     /// Whether a scoped grant may open it beside a parent it may bind, on
     /// the parent rows (`CREATE` on the parent's Group, `BIND` on the
     /// parent). A new kind leaves this `false` and starts denied to every
-    /// grant but the owner socket's (`docs/resource-kinds.md#authority`). A
+    /// grant but the owner socket's. A
     /// root ignores it: a Terminal has rows of its own.
     pub scoped_child: bool,
     /// The kind's own check, after the presence rules.

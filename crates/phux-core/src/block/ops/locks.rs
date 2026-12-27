@@ -49,13 +49,7 @@ impl Work<'_> {
         for key in tabs {
             let (was, is) = (self.before.tab(*key), self.model.tab(*key));
             let Some(was) = was.filter(|tab| tab.locked) else {
-                // 1.x locks a tab that is about to empty itself, and nothing
-                // else about it differs.
-                let nothing = |tab: &Tab| {
-                    tab.locked
-                        && !self.is_kept(&self.model, tab)
-                        && !(self.given.line1 && self.holds_open(tab))
-                };
+                let nothing = |tab: &Tab| tab.locked && !Self::is_kept(&self.model, tab);
                 if is.is_some_and(nothing) {
                     return Err(Refusal::NothingToLock(*key));
                 }
@@ -64,7 +58,7 @@ impl Work<'_> {
             // A tab with nothing staying already is not what this emptied,
             // unless it takes the tab itself.
             let emptied =
-                |tab: &Tab| !self.is_kept(&self.model, tab) && self.is_kept(self.before, was);
+                |tab: &Tab| !Self::is_kept(&self.model, tab) && Self::is_kept(self.before, was);
             if is.is_none_or(emptied) {
                 return Err(Refusal::TabLocked(*key));
             }
@@ -73,9 +67,9 @@ impl Work<'_> {
     }
 
     /// Whether any of a tab's blocks is neither closing nor on its way out.
-    fn is_kept(&self, model: &Model, tab: &Tab) -> bool {
+    fn is_kept(model: &Model, tab: &Tab) -> bool {
         tab.blocks()
-            .any(|key| !self.leaves(model, key) && !model.is_closing(key))
+            .any(|key| !Self::leaves(model, key) && !model.is_closing(key))
     }
 
     fn is_stopping(&self, key: BlockKey) -> bool {
@@ -85,19 +79,12 @@ impl Work<'_> {
 
     /// Whether a block's record goes once what is stopping has stopped: its
     /// own run, or that of one it is bound to.
-    fn leaves(&self, model: &Model, key: BlockKey) -> bool {
+    fn leaves(model: &Model, key: BlockKey) -> bool {
         let goes = |block: &Block| {
             let state = block.run.as_ref().map(|run| run.state);
-            // In 1.x what is bound to one that ends goes even if that is kept.
-            let ends = block.on_end == OnEnd::Remove || (self.given.line1 && block.key != key);
-            state == Some(RunState::Stopping) && ends
+            state == Some(RunState::Stopping) && block.on_end == OnEnd::Remove
         };
         model.block(key).is_none() || model.chain(key, |block| block.bound_to).any(goes)
-    }
-
-    /// Whether a tab holds a block nobody is closing, stopping or not.
-    fn holds_open(&self, tab: &Tab) -> bool {
-        tab.blocks().any(|key| !self.model.is_closing(key))
     }
 
     /// Looking at every tab must find what looking at a few did.

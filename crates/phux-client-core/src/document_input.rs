@@ -1,6 +1,6 @@
 //! Input to a document pane (`SEND_DOCUMENT_INPUT`).
 //!
-//! Which documents take it (`docs/resource-kinds.md#authority`), where a
+//! Which documents take it, where a
 //! pointer lands in a contain-fit frame, and which refusals turn a pane
 //! view-only. Native clients share it; each maps its own toolkit's keys.
 //! Frame sides are bounded far below `f32`'s exact integers (decoders cap

@@ -62,7 +62,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
             creators: if speaks { &self.up } else { &self.ready },
             filled,
             may,
-            line1: false,
         };
         let mut applied = apply(
             &self.model,
@@ -110,7 +109,6 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     creators: &self.ready,
                     filled: &[],
                     may: &|_, _| true,
-                    line1: false,
                 };
                 let applied = apply(&model, &command, &given, &caller, now, self.keys.source());
                 Some((op, applied.ok()?))

@@ -75,9 +75,6 @@ fields. These modes change what to expect:
 | `agent prompt --wait` | A delivered prompt can exit 124 with its receipt. `matched_by` is `transition` or null; without a wait, `waited_ms` is null. |
 | `agent log --follow` | Each line is a record (`seq`, `ts_ms`, `type`, `data`), not the enclosing document. |
 | `agent tree click --wait-until` | Read the click receipt first. A match produces a second JSON document with the tree. |
-| `agent tree mirror` | Initial `schema_version: 1`, `resource`, `pid`, `app`. |
-| `agent surface mirror` | Initial `schema_version: 1`, `resource`, `target`. |
-| `agent page mirror` | Initial `schema_version: 1`, `tree`, `surface`, `title`, `url`. |
 
 ## Snapshot cells
 

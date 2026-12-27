@@ -93,7 +93,6 @@ impl Host {
             creators: &BTreeMap::from([("acme.local".parse()?, generation)]),
             filled: &filled,
             may: &|_, _| true,
-            line1: false,
         };
         let operation = OperationId::from_bytes(self.sent.to_be_bytes());
         let command = Command { operation, op };

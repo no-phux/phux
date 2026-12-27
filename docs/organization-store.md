@@ -89,6 +89,4 @@ lose it. Restart can only reconcile the committed process identity, not
 recover a lost diagnostic. See
 [public durable inspection](./scripting.md#lost-replies-and-retry-scope).
 
-[Reconciliation](../crates/phux-server/src/reconcile.rs),
-[activation reports and policy tests](../crates/phux-server/src/state/org/lifecycle.rs)
-and [core refusal rules](../crates/phux-core/src/apply.rs) own these decisions.
+The [core refusal rules](../crates/phux-core/src/apply.rs) own these decisions.

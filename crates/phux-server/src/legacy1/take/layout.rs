@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Alias, Axis, Block, BlockKey, Extra, Facts, Home, Kept, LayoutNode, OnEnd, Reach, RemoteEntry,
-    Share, Stack, Tab,
+    Alias, Axis, Block, BlockKey, Extra, Facts, Home, Kept, LayoutNode, OnEnd, Reach, Share, Stack,
+    Tab,
 };
 use phux_core::{
     EntryRef, EntryTarget, Group, ResourceKind, Revision, Session, SessionKey, SplitDir, Stamp,
@@ -23,32 +23,35 @@ pub(in crate::legacy1) struct Layout {
 }
 
 /// What a 1.x layout shows from another host.
-pub(in crate::legacy1) struct Remote(pub(in crate::legacy1) RemoteEntry);
+/// All that is known of it is where it was.
+pub(in crate::legacy1) struct Remote {
+    key: BlockKey,
+    host_name: String,
+    old_id: u32,
+}
 
 impl Remote {
     fn new(session: SessionKey, entry: [u8; 16], host: &str, id: u32) -> Self {
-        Self(RemoteEntry {
+        Self {
             key: BlockKey::from_bytes(derived("remote", &[session.as_bytes(), &entry])),
-            // All a 1.x layout could show from elsewhere.
-            made_by: flavor_of(ResourceKind::Terminal, "shell"),
             host_name: host.to_owned(),
             old_id: id,
-        })
+        }
     }
 
     pub(in crate::legacy1) fn block(&self, session: SessionKey) -> Block {
-        let entry = &self.0;
         Block {
-            key: entry.key,
+            key: self.key,
             alias: Alias(0),
             session,
             home: Home::Unmatched {
-                host_name: entry.host_name.clone(),
-                old_id: entry.old_id,
+                host_name: self.host_name.clone(),
+                old_id: self.old_id,
             },
             borrowed: true,
             facts: Facts::UNSEEN.into(),
-            made_by: entry.made_by.clone().into(),
+            // All a 1.x layout could show from elsewhere.
+            made_by: flavor_of(ResourceKind::Terminal, "shell").into(),
             name: None,
             tags: BTreeSet::new(),
             detached: None,
@@ -162,7 +165,7 @@ impl Reader<'_> {
                 }
                 EntryTarget::Satellite { host, id } => {
                     let entry = Remote::new(session, entry.entry, host, *id);
-                    let key = entry.0.key;
+                    let key = entry.key;
                     out.remote.push(entry);
                     Some(key)
                 }

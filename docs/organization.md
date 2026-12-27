@@ -240,10 +240,7 @@ execution; it never resurrects the old PTY.
   cold relaunches. Provider permission requests still require their own
   explicit interactive answers; recipe approval does not answer them.
 
-Enforced by the host's
-[`launch_admission`](../crates/phux-server/src/runtime/organization/launch_admission.rs)
-and native relaunch transaction, not by an archive trust flag. Fresh
-explicitly requested shell/argv launches remain separate authorized
+The host enforces this, not an archive trust flag. Fresh explicitly requested shell/argv launches remain separate authorized
 operations.
 
 ## Durable inspection

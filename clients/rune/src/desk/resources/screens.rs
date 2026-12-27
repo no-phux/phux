@@ -1,7 +1,7 @@
 //! "Mirror a screen or window…": ask every host (this one and a hub's
 //! satellites) which displays and windows it can mirror (`MIRROR`), list
 //! them, then start the picked one and open its surface. A Mac answers only
-//! while Rune runs there (`docs/resource-kinds.md#standing-mirrors`).
+//! while Rune runs there.
 
 use std::sync::{Arc, Mutex};
 
