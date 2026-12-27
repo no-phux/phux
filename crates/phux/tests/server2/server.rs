@@ -23,8 +23,13 @@ use crate::person::configure;
 pub const SOON: Duration = Duration::from_secs(30);
 
 /// Try until it gives something.
-pub fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + SOON;
+pub fn until<T>(what: &str, look: impl FnMut() -> Option<T>) -> T {
+    until_within(SOON, what, look)
+}
+
+/// The same for what takes longer.
+pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + most;
     loop {
         if let Some(found) = look() {
             return found;
@@ -41,6 +46,8 @@ pub fn built(name: &str) -> OsString {
     binary.expect("cargo says where it built it")
 }
 
+/// The settings of a server that starts nothing again by itself.
+pub const STAYS_ENDED: &str = "[restore]\non-start = false\n";
 /// Where the server of a test has its socket, in its home.
 const AT: &str = "two";
 
@@ -121,7 +128,7 @@ impl Server {
     /// One that starts nothing again by itself.
     pub fn that_waits() -> Self {
         let home = tempfile::tempdir().unwrap();
-        configure(home.path(), "[restore]\non-start = false\n").unwrap();
+        configure(home.path(), STAYS_ENDED).unwrap();
         Self::at(home)
     }
 

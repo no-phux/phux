@@ -13,7 +13,7 @@ use phux_protocol::v2::server::ToClient;
 use serde_json::{Value, json};
 
 use crate::cli::{phux, with};
-use crate::server::{Server, in_this_thread, until};
+use crate::server::{SOON, Server, in_this_thread, until, until_within};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -169,7 +169,10 @@ fn a_block_that_asked_for_too_much_splits_nothing_either() -> Tested {
         "method": "split",
         "params": splits(&pane(&wild)?),
     });
-    let said = heard(&starts(&server, &wild, does)?)?;
+    let said = starts(&server, &wild, does)?;
+    // It asks thousands of times before.
+    until_within(SOON * 4, "all it may ask", || said.exists().then_some(()));
+    let said = heard(&said)?;
     let why = said["error"]["message"].as_str().unwrap_or_default();
     assert!(why.contains("too many requests"), "{said}");
     hears(&server, &calm, "split", &splits(&pane(&calm)?))?;

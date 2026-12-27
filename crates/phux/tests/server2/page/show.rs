@@ -8,6 +8,8 @@ use phux_core::block::Open;
 use super::*;
 use crate::cli::Said;
 use crate::data::{read_at, write_at};
+use crate::life::with_sh;
+use crate::server::STAYS_ENDED;
 
 /// It has a button, asks for something from elsewhere, and tries a socket and a
 /// link. Its title says how far it got.
@@ -78,11 +80,11 @@ fn a_document_is_shown_and_shown_anew_in_the_same_tile() {
     });
     assert!(server.end().success());
     server.again();
-    phux(&server, &["relaunch", &at]).ok();
     until("it after a restart", || {
         (shown(&server, &at) == "# Two").then_some(())
     });
     assert!(server.end().success());
+    configure(server.home.path(), STAYS_ENDED).unwrap();
     server.again();
     // Whoever shows it again does not have to know that it ended.
     assert_eq!(tile(&show(&server, &[&path])), at);
@@ -90,7 +92,8 @@ fn a_document_is_shown_and_shown_anew_in_the_same_tile() {
 }
 
 /// Have the session say that `block` shows everything that is shown in it.
-fn says_all_is_in(client: &mut Client, session: SessionKey, block: BlockKey) {
+fn says_all_is_in(server: &Server, session: SessionKey, block: BlockKey) {
+    let client = &mut Client::new(&server.socket());
     let at = wire::DataAt::Session(same(&session));
     let rows = read_at(client, at, "show.", true);
     let block = block.to_string();
@@ -103,18 +106,18 @@ fn says_all_is_in(client: &mut Client, session: SessionKey, block: BlockKey) {
 #[test]
 fn a_tile_that_is_something_else_is_not_written_into() {
     let server = Server::new();
-    let mut client = Client::new(&server.socket());
-    let session = session(&mut client, "work");
+    let mut client = with_sh(&server);
+    client.until("its shell", |client| {
+        client.mirror.view().unwrap().blocks().next().is_some()
+    });
+    let view = client.mirror.view().unwrap();
+    let shell = view.blocks().next().unwrap();
+    let (session, shell) = (shell.session, shell.key);
     let plan = server.home.path().join("plan.md");
     fs::write(&plan, "# One").unwrap();
     let path = plan.to_str().unwrap();
     let at = tile(&show(&server, &[path]));
-    let shell = client.mirror.view().unwrap();
-    let shell = shell
-        .blocks()
-        .find(|block| block.made_by.creator.as_str() != phux_page::CREATOR);
-    let shell = shell.unwrap().key;
-    says_all_is_in(&mut client, session, shell);
+    says_all_is_in(&server, session, shell);
     let again = show(&server, &[path]);
     assert_eq!(again.json()["new"], true, "{again:?}");
     assert_ne!(tile(&again), at);
@@ -216,7 +219,6 @@ fn html_is_a_page_without_network() {
     assert!(here.server.end().success());
     here.server.again();
     here.join();
-    phux(&here.server, &["relaunch", &at_of(&here, page)]).ok();
     says(&mut here.client, page, "two");
 
     fs::write(&report, REPORT.replace("SITE", &here.site)).unwrap();
@@ -226,7 +228,7 @@ fn html_is_a_page_without_network() {
         title(client, open).is_some_and(|title| title.contains("got"))
     });
     // What is meant to have none never gets it, whatever the session says.
-    says_all_is_in(&mut here.client, here.session, open);
+    says_all_is_in(&here.server, here.session, open);
     fs::write(&report, "<title>alone</title>").unwrap();
     let no = show(&here.server, &[path]);
     assert!(no.err.contains("this page has the network"), "{no:?}");
