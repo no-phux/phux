@@ -1,3 +1,3 @@
-**Phux app 0.1.107**: 1 change since 0.1.106.
+**Phux app 0.1.108**: 1 change since 0.1.107.
 
-- Name agent tabs and split panes after their task
+- Scroll the onboarding themes with a mouse wheel (#4002)
