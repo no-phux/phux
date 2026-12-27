@@ -9,6 +9,7 @@ mod creator;
 mod document;
 mod import;
 mod open;
+mod person;
 mod proof;
 mod record;
 mod start;
@@ -18,21 +19,18 @@ mod watch;
 use std::io::{IsTerminal as _, Read as _};
 use std::process::ExitCode;
 
-use phux_client::blocks::{Asker, LinkError, same};
+use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::Request;
-use phux_core::block::Open;
-use phux_core::{PrincipalId, SessionLifetime};
+use phux_core::SessionLifetime;
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::now_unix_ms;
 use serde_json::{Value, json};
 
 use self::board::Board;
-use self::creator::{A_DEVICE, owner};
-use self::record::{Finished, Mission, Person, Task, no_task};
+use self::record::{Finished, Mission, Task, no_task};
 use self::steps::is_to_do;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
-use crate::commands::attach::far;
 use crate::commands::{LaunchArgs, MissionAction, MissionArgs, SpawnSplit};
 use crate::output::quoted;
 
@@ -144,25 +142,6 @@ impl Two {
     async fn own_at(&mut self) -> Result<Option<String>, Refusal> {
         let own = self.own_block().await?;
         Ok(own.map(|own| format!("@{}", own.alias.0)))
-    }
-
-    /// Who types this outside of every block. None when the server can't tell.
-    fn person(&self) -> Option<Person> {
-        let Asker::NoBlock { name, credential } = self.link.asker() else {
-            return None;
-        };
-        let name = name.as_deref().map(phux_chat::plain);
-        let name = name.map(|name| name.replace('\n', " "));
-        let (is, called) = match credential {
-            Some(id) => (PrincipalId::Credential(id.clone()), A_DEVICE.to_owned()),
-            // `USER` is no name on another computer.
-            None if far::asked().is_some() => (PrincipalId::Owner, "owner".to_owned()),
-            None => (PrincipalId::Owner, owner()),
-        };
-        Some(Person {
-            name: name.unwrap_or(called),
-            principal: Open::Known(is),
-        })
     }
 
     /// All missions of this computer that this one may read.

@@ -109,7 +109,7 @@ fn a_person_takes_a_task_and_says_that_it_is_done() -> Tested {
     assert_eq!(done["done"]["proof"], Value::Null);
     board.shows(&server, "**1** of 2 done");
     let no = board.press(&server, "done", "2");
-    assert_eq!(no.as_deref(), Some("refused: task 2 is done"));
+    assert_eq!(no.as_deref(), Some("task 2 is done"));
     assert_eq!(board.press(&server, "reopen", "2"), None);
     assert_eq!(task(&server, 2)["state"], "open");
 

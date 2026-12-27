@@ -9,21 +9,19 @@
 //! the same change needs of a client: `Organize`, and `Create` to start an
 //! agent.
 
+mod acts;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError, same};
-use phux_core::block::{
-    Attribution, BlockKey, EndsWith, Facts, FlavorName, Opaque, Open, Outcome, Party, RunId,
-};
-use phux_core::{OperationId, PrincipalId};
+use phux_core::OperationId;
+use phux_core::block::{BlockKey, EndsWith, Facts, FlavorName, Opaque, Outcome, RunId};
 use phux_protocol::kinds::Verb;
-use phux_protocol::v2 as wire;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
     CreatorPort, Declaration, Delivery, Effect, Flavor, Gone, Hold, Input, InputVerdict, Local,
@@ -32,13 +30,13 @@ use phux_resource::creator::{
 };
 use phux_resource::now_unix_ms;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::watch;
 
 use super::super::{Refusal, Two};
 use super::document;
-use super::record::{Finished, Mission, Person, Task};
-use super::steps::is_to_do;
+use super::person::owner;
+use super::record::Mission;
 
 pub(super) const CREATOR: &str = "phux.mission";
 /// Its flavor.
@@ -56,8 +54,6 @@ const SHOWN: &str = "page";
 /// All words in it are the creator's own or were made plain, so its buttons
 /// work. Who doesn't know that takes the second.
 const OWN: &str = "text/markdown;by=creator";
-/// A person whose device has no name.
-pub(super) const A_DEVICE: &str = "a paired device";
 const MARKDOWN: &str = "text/markdown";
 /// Times on the board, and blocks of other sessions, are looked at again while
 /// somebody looks, and while nobody does.
@@ -81,15 +77,6 @@ pub(super) struct Options {
     /// The folder that those agents work in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) folder: Option<PathBuf>,
-}
-
-/// What the person is called whose server this is.
-pub(super) fn owner() -> String {
-    let owner = std::env::var("USER").unwrap_or_default();
-    if owner.is_empty() {
-        return "owner".to_owned();
-    }
-    phux_chat::plain(&owner)
 }
 
 /// The creator of boards, for the server that listens at `socket`.
@@ -145,26 +132,11 @@ fn named<T: FromStr>(text: &str) -> T {
     name.unwrap_or_else(|_| unreachable!("{text} is a good name"))
 }
 
-/// In the words of a command that was refused.
-fn refused(why: &Refusal) -> CallFailed {
-    let why = why.err.message.clone();
-    CallFailed::Refused { why }
-}
-
 fn options(from: &Opaque) -> Result<Options, Refused> {
     if from.bytes.is_empty() {
         return Ok(Options::default());
     }
     serde_json::from_slice(&from.bytes).map_err(|why| Refused::new(why.to_string()))
-}
-
-/// Which task is meant. A button says every value as a text.
-fn task(call: &Call) -> Result<u32, Refused> {
-    let args: Value = serde_json::from_slice(&call.args.bytes).unwrap_or_default();
-    let task = &args["task"];
-    let number = task.as_u64().and_then(|number| u32::try_from(number).ok());
-    let number = number.or_else(|| task.as_str()?.parse().ok());
-    number.ok_or_else(|| Refused::new("say which task: {\"task\": \"3\"}"))
 }
 
 fn method(name: &str, verbs: &[Verb]) -> MethodSpec {
@@ -350,13 +322,6 @@ async fn follow(room: Weak<Room>, mut told: watch::Receiver<Sees>) {
     }
 }
 
-/// Who pressed.
-enum Who {
-    /// A program, in this block that is called so.
-    Block(wire::BlockRef, String),
-    Person(Person),
-}
-
 impl Room {
     async fn reach(&self) -> Result<Two, Refusal> {
         let link = Link::connect(&self.socket, CREATOR).await?;
@@ -408,98 +373,6 @@ impl Room {
             size: None,
             body: page.as_bytes().to_vec().into(),
         });
-    }
-
-    async fn who(&self, two: &mut Two, from: &Attribution) -> Result<Who, Refusal> {
-        if let Some(Party::Block(block)) = from.party.known() {
-            let block: wire::BlockKey = same(&block.block).map_err(LinkError::from)?;
-            let target = super::super::aim::read(&format!("^{block}"))?;
-            // One on another computer is not known here.
-            let found = two.link.resolve(&target).await.unwrap_or_default();
-            if let Some(found) = found.into_iter().next() {
-                return Ok(Who::Block(found.block, format!("@{}", found.alias.0)));
-            }
-        }
-        let label = from.label.as_deref().map(phux_chat::plain);
-        let label = label.map(|label| label.replace('\n', " "));
-        let principal = match from.party.known() {
-            Some(Party::Principal(principal)) => principal.clone(),
-            _ => Open::Known(PrincipalId::Owner),
-        };
-        let name = match (&principal, label) {
-            (_, Some(label)) => label,
-            (Open::Known(PrincipalId::Owner), None) => self.owner.clone(),
-            _ => A_DEVICE.to_owned(),
-        };
-        Ok(Who::Person(Person { name, principal }))
-    }
-
-    async fn act(&self, call: &Call) -> Result<(), CallFailed> {
-        let number = task(call)?;
-        let mut two = self.reach().await.map_err(|why| refused(&why))?;
-        let mission = self.mission(&mut two).await.map_err(|why| refused(&why))?;
-        let mission = mission.ok_or_else(|| Refused::new("this session has no mission"))?;
-        if call.method.as_str() == START {
-            return self.start(&mission, number).await;
-        }
-        let who = self.who(&mut two, &call.from).await;
-        let who = who.map_err(|why| refused(&why))?;
-        let (name, principal) = match &who {
-            Who::Block(_, at) => (at.clone(), None),
-            Who::Person(person) => (person.name.clone(), Some(person.principal.clone())),
-        };
-        let change = |task: &mut Task| match call.method.as_str() {
-            TAKE => {
-                is_to_do(number, task)?;
-                match &who {
-                    Who::Block(block, _) => task.is_done_by(Some(*block)),
-                    Who::Person(person) => task.is_taken_by(person.clone()),
-                }
-                Ok(())
-            }
-            DONE => {
-                let done = Finished {
-                    at: now_unix_ms(),
-                    note: None,
-                    by: Some(name.clone()),
-                    principal: principal.clone(),
-                    proof: None,
-                };
-                task.finish(number, done)
-            }
-            _ => {
-                task.reopen(Some(name.clone()));
-                Ok(())
-            }
-        };
-        let changed = two.change_task(mission.at, number, change).await;
-        changed.map(drop).map_err(|why| refused(&why))
-    }
-
-    /// As it is typed. That is a program of its own, for it reads settings and
-    /// looks for programs, and nothing may wait in the server for that.
-    async fn start(&self, mission: &Mission, number: u32) -> Result<(), CallFailed> {
-        let failed = |why: String| CallFailed::Failed { why };
-        let Some(with) = &self.options.with else {
-            let why = "this board was opened without an integration to start";
-            return Err(Refused::new(why).into());
-        };
-        let program = phux_config::instance::running_executable();
-        let mut run = tokio::process::Command::new(program.map_err(|why| failed(why.to_string()))?);
-        run.env("PHUX_SOCKET", &self.socket)
-            .args(["mission", START, &number.to_string(), "--json"])
-            .arg(format!("--session={}", mission.session));
-        if let Some(folder) = &self.options.folder {
-            run.arg("--cwd").arg(folder);
-        }
-        run.arg(with).stdin(Stdio::null());
-        let ran = run.output().await.map_err(|why| failed(why.to_string()))?;
-        if ran.status.success() {
-            return Ok(());
-        }
-        let said: Value = serde_json::from_slice(&ran.stdout).unwrap_or_default();
-        let why = said["error"]["message"].as_str();
-        Err(failed(why.unwrap_or("the agent did not start").to_owned()))
     }
 
     /// Draw it now: whoever pressed sees what came of it.
