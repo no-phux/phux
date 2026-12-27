@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::os::unix::net::UnixListener;
 
 use phux_config::socket::LINE_ONE_SOCKET;
+use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::RemoteListenerTransport::Quic;
 
 use super::site::listens;
@@ -87,6 +88,29 @@ async fn no_other_port_is_opened() -> Tested {
         let slot = listens(&site.place, Quic, |slot| slot.instead_of.is_some()).await?;
         assert!(!slot.bound && !slot.is_unhealthy(), "{slot:?}");
         assert_eq!(slot.addr, Some(taken.local_addr()?.to_string()));
+        Ok(())
+    })
+    .await
+}
+
+/// Somebody had it only for a while.
+#[tokio::test(start_paused = true)]
+async fn the_port_beside_it_is_taken_once_it_is_free() -> Tested {
+    local(async {
+        let mut site = Site::new().await?;
+        let (held, beside) = held()?;
+        let taken = UdpSocket::bind(beside)?;
+        let _old = site.has_an_old_one()?;
+        site.waits_for(held.local_addr()?).await?;
+        let slot = listens(&site.place, Quic, |slot| slot.instead_of.is_some()).await?;
+        assert!(!slot.bound && slot.waiting.is_some(), "{slot:?}");
+        drop(taken);
+        let is_open = |slot: &RemoteListenerSlot| slot.instead_of.is_some() && slot.bound;
+        let slot = listens(&site.place, Quic, is_open).await?;
+        assert_eq!(slot.addr, Some(beside.to_string()));
+        site.addr = beside;
+        let (way, _) = site.pair("phone", &["*@global"])?;
+        Far::dial(&way).await?.greet().await?;
         Ok(())
     })
     .await

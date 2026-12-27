@@ -6,20 +6,22 @@
 //! certificate, records and rights, and only where the port is held.
 
 use std::convert::Infallible;
+use std::io;
 use std::net::SocketAddr;
 
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
 use tracing::{info, warn};
 
+use super::Home;
 use super::remote::{build_quic_listener_for, build_ws_listener};
-use super::{Home, retry};
+use super::retry::{Retried, Waits, is_transient, probe_bind, retry_until_bindable};
 
 /// How far it is from the configured port. Next to it is often the port of the
 /// other transport.
 const BESIDE: u16 = 2;
 
-/// Take devices in there until this is dropped, which ends no connection. It
-/// looks for no third port when that one can't be had.
+/// Take devices in there until this is dropped, which ends no connection. While
+/// that one is held too it waits for it, and looks for no third.
 pub(super) async fn serve(
     transport: RemoteListenerTransport,
     held: SocketAddr,
@@ -38,11 +40,20 @@ async fn listen(
     home: &impl Home,
 ) {
     let record = |slot: RemoteListenerSlot| home.record(slot.standing_in_for(held.to_string()));
-    if let Err(error) = retry::probe_bind(transport, addr) {
-        warn!(%transport, %addr, %held, %error, "phux 1.x has the port, and the one beside it can't be had");
-        let reason = ListenerDisabledReason::BindFailed;
-        let slot = RemoteListenerSlot::disabled(transport, Some(addr.to_string()), reason);
-        return record(slot);
+    let waits = |error: &io::Error| {
+        warn!(%transport, %addr, %held, %error, "phux 1.x has the port, and the one beside it can't be had yet");
+        let (addr, why) = (addr.to_string(), error.to_string());
+        record(RemoteListenerSlot::waiting(transport, addr, why));
+    };
+    match until_free(transport, addr, waits, home).await {
+        Retried::Bindable => {}
+        Retried::Cancelled => return,
+        Retried::GaveUp(error) => {
+            warn!(%transport, %addr, %held, %error, "phux 1.x has the port, and the one beside it can't be had");
+            let reason = ListenerDisabledReason::BindFailed;
+            let slot = RemoteListenerSlot::disabled(transport, Some(addr.to_string()), reason);
+            return record(slot);
+        }
     }
     info!(%transport, %addr, %held, "phux 1.x has the port; listening beside it until that is free");
     let (paired, env) = (home.workload_mtls_required(), home.env());
@@ -60,4 +71,24 @@ async fn listen(
     if let Err(error) = ended {
         warn!(%transport, %addr, %error, "the port beside the one of phux 1.x is closed");
     }
+}
+
+/// Wait for a port that somebody has, without an end: no 1.x server is served
+/// there, so it is taken as soon as it is free. `waits` hears why, once for
+/// each reason.
+async fn until_free(
+    transport: RemoteListenerTransport,
+    addr: SocketAddr,
+    waits: impl Fn(&io::Error),
+    home: &impl Home,
+) -> Retried {
+    let probe = || probe_bind(transport, addr);
+    let error = match probe() {
+        Ok(()) => return Retried::Bindable,
+        Err(error) if !is_transient(&error) => return Retried::GaveUp(error),
+        Err(error) => error,
+    };
+    waits(&error);
+    let nobody_first = Waits::Behind(Box::new(|| false));
+    retry_until_bindable(error.kind(), nobody_first, probe, &waits, home.stops()).await
 }
