@@ -93,7 +93,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|entry| entry["code"] == "selector_miss")
+                .any(|entry| entry["code"] == "same_pane")
         );
     }
 

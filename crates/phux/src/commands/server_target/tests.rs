@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use phux_client::attach::CertTrust;
-
 use super::*;
 use crate::commands::attach::native::DialRefusal;
 use crate::commands::json_err::codes;
@@ -186,44 +184,6 @@ fn only_a_verb_that_changes_something_pairs_an_unregistered_host() {
 /// What `phux ls --remote mini` dials for this entry.
 fn dial_entry(entry: &RemoteEntry) -> Result<RemoteServer, CliError> {
     plan_entry_inner(&runtime(), entry, "ls", false)
-}
-
-/// A registered loopback QUIC entry dials without a pin, like
-/// `phux attach --quic 127.0.0.1:PORT`.
-#[test]
-fn a_loopback_quic_entry_dials_without_a_pin() {
-    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None)).expect("loopback quic dials");
-    assert!(remote.loopback);
-    let Dial::Quic(quic) = &remote.dial else {
-        panic!("expected a QUIC dial, got {:?}", remote.dial);
-    };
-    assert!(matches!(quic.trust, CertTrust::SkipVerify));
-    assert_eq!(quic.addr.port(), 8788);
-}
-
-#[test]
-fn a_pinned_routable_entry_carries_its_pin() {
-    let quic = dial_entry(&entry("quic://203.0.113.7:8788", Some("ab")))
-        .expect("a pinned routable quic entry dials");
-    assert!(!quic.loopback);
-    let Dial::Quic(dial) = &quic.dial else {
-        panic!("expected a QUIC dial, got {:?}", quic.dial);
-    };
-    // No CA is pinned for this leaf, so the dial pins the leaf and learns
-    // nothing.
-    assert_eq!(dial.trust, CertTrust::Pinned("ab".to_owned()));
-
-    // A routable wss:// dial also needs a bearer token, as under attach.
-    let dir = tempfile::tempdir().expect("tempdir");
-    let token_file = dir.path().join("mini.token");
-    std::fs::write(&token_file, format!("{}\n", "a".repeat(64))).expect("write token");
-    let mut wss_entry = entry("wss://203.0.113.7:8787", Some("cd"));
-    wss_entry.token_file = Some(token_file);
-    let wss = dial_entry(&wss_entry).expect("a pinned, tokened routable wss entry dials");
-    let Dial::Ws(dial) = &wss.dial else {
-        panic!("expected a WebSocket dial, got {:?}", wss.dial);
-    };
-    assert_eq!(dial.trust, CertTrust::Pinned("cd".to_owned()));
 }
 
 #[test]

@@ -124,7 +124,7 @@ impl AttachError {
     /// A command's `ERROR` reply: [`Self::WrongResourceKind`] for
     /// `WRONG_RESOURCE_KIND`, else [`Self::Refused`].
     #[must_use]
-    pub fn refusal(code: phux_protocol::wire::frame::ErrorCode, message: String) -> Self {
+    pub(crate) fn refusal(code: phux_protocol::wire::frame::ErrorCode, message: String) -> Self {
         if code == phux_protocol::wire::frame::ErrorCode::WrongResourceKind {
             Self::WrongResourceKind(message)
         } else {
@@ -181,16 +181,6 @@ impl AttachError {
             _ => false,
         }
     }
-}
-
-/// Human phrase for a `RESOURCE_CLOSED` exit status, shared by every surface
-/// that reports a pane exit.
-#[must_use]
-pub fn describe_exit(exit_status: Option<i32>) -> String {
-    exit_status.map_or_else(
-        || "killed (signal or unknown)".to_owned(),
-        |code| format!("exited {code}"),
-    )
 }
 
 #[cfg(test)]
