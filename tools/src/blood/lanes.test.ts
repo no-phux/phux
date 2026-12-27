@@ -29,6 +29,17 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
   expect(chosen(["blood/desktop/main.blood"])).toBe("desktop engine");
 });
 
+test("a round of the desktop app alone waits neither for phux's programs nor for the rest", () => {
+  const app = ["blood/desktop/app/app.blood", "blood/desktop/main.blood", "docs/install.md"];
+  expect(lanes(app, true)).toMatchObject({ pool: false, pool_x86: false, e2e: false, rest: "" });
+});
+
+test("a candidate's tests on x86_64 can be asked for alone, with phux's programs", () => {
+  const one = only(lanes(undefined, false), ["pool_x86"]);
+  expect(one).toMatchObject({ pool: false, pool_x86: true, e2e: true, rest: "" });
+  expect(one).toMatchObject({ client: false, desktop: false, unit_mode: "workspace" });
+});
+
 test("the engine, an unknown path and no known base run everything", () => {
   const all = "pool pool_x86 client desktop windows browser rune e2e engine";
   // The counts do not hold back a push.
