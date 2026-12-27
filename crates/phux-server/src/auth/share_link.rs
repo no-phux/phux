@@ -3,15 +3,15 @@
 //! A share link is a pairing-store credential: a SHA-256 verifier in the
 //! owner-only `remote-tokens` file, compared in constant time, listed by
 //! `phux pair ls` and ended by `phux pair revoke`. What sets it apart is its
-//! principal, [`SHARE_LINK_PRINCIPAL`], and one scope naming one session by
-//! its persistent key. Only the WebSocket listener admits one, and without a
+//! principal, [`SHARE_LINK_PRINCIPAL`], and one scope naming one session or
+//! one block, of any kind, by its persistent key. Only the WebSocket listener admits one, and without a
 //! client certificate; the `paired` engine then mints the view-only grant
 //! [`share_link_ceiling`] allows and nothing else.
 
 use std::path::Path;
 
 use jiff::Timestamp;
-use phux_protocol::ids::SessionKey;
+use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::scope::{ScopeGrant, Selector, TerminalScopeSet};
 
@@ -20,11 +20,40 @@ use super::{AuthError, AuthenticatedCredential, MintedCredential, mint_credentia
 /// The principal every share link is minted with.
 pub(crate) const SHARE_LINK_PRINCIPAL: &str = "share-link";
 
-/// What a share link may do on its session: list it and read it. Never
+/// What a link shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkTo {
+    /// One session and all that is in it.
+    Session(SessionKey),
+    /// One block, of whatever kind, and nothing beside it.
+    Block(ResourceKey),
+}
+
+impl LinkTo {
+    /// The one thing a stored scope names. A server older than links to blocks
+    /// refuses the scope of one, for it knows only `session:`.
+    const fn of(selector: &Selector) -> Option<Self> {
+        match selector {
+            Selector::Session(key) => Some(Self::Session(*key)),
+            Selector::Resource(key) => Some(Self::Block(*key)),
+            _ => None,
+        }
+    }
+
+    const fn grant(self) -> ScopeGrant {
+        let selector = match self {
+            Self::Session(key) => Selector::Session(key),
+            Self::Block(key) => Selector::Resource(key),
+        };
+        ScopeGrant::new(SHARE_LINK_VERBS, selector)
+    }
+}
+
+/// What a share link may do on what it shows: list it and read it. Never
 /// `bind`, `input`, `create`, `signal` or anything on another selector.
 const SHARE_LINK_VERBS: Verbs = Verbs::of(&[Verb::Inventory, Verb::Observe]);
 
-/// Mint a share link for the session `key` that stops admitting at
+/// Mint a share link that shows `to` and stops admitting at
 /// `expires_at`. The bearer is returned once and stored only as a verifier.
 ///
 /// # Errors
@@ -32,10 +61,10 @@ const SHARE_LINK_VERBS: Verbs = Verbs::of(&[Verb::Inventory, Verb::Observe]);
 /// As for any minted credential: the store could not be read, locked or written.
 pub fn mint_share_link(
     path: &Path,
-    key: &SessionKey,
+    to: LinkTo,
     expires_at: Timestamp,
 ) -> Result<MintedCredential, AuthError> {
-    let scope = ScopeGrant::new(SHARE_LINK_VERBS, Selector::Session(*key)).to_string();
+    let scope = to.grant().to_string();
     mint_credential(path, Some(SHARE_LINK_PRINCIPAL), &[scope], Some(expires_at))
 }
 
@@ -46,19 +75,17 @@ pub(crate) fn is_share_link(credential: &AuthenticatedCredential) -> bool {
 }
 
 /// The ceiling a share link's connection holds: [`SHARE_LINK_VERBS`] on the
-/// one session its scope names, rebuilt from the key alone so a widened
-/// record still grants no more. `None` (refuse) for anything but exactly
-/// one `session:` scope on a credential that expires.
+/// one session or block its scope names, rebuilt from the key alone so a
+/// widened record still grants no more. `None` (refuse) for anything but
+/// exactly one `session:` or `resource:` scope on a credential that expires.
 #[must_use]
 pub(crate) fn share_link_ceiling(credential: &AuthenticatedCredential) -> Option<TerminalScopeSet> {
     credential.expires_at?;
     let [scope] = credential.scopes.as_slice() else {
         return None;
     };
-    let Selector::Session(key) = ScopeGrant::parse(scope).ok()?.selector else {
-        return None;
-    };
-    TerminalScopeSet::from_grants([ScopeGrant::new(SHARE_LINK_VERBS, Selector::Session(key))]).ok()
+    let to = LinkTo::of(&ScopeGrant::parse(scope).ok()?.selector)?;
+    TerminalScopeSet::from_grants([to.grant()]).ok()
 }
 
 #[cfg(test)]
@@ -80,23 +107,48 @@ mod tests {
         ttl: jiff::SignedDuration,
     ) -> Result<(String, Vec<u8>), Box<dyn std::error::Error>> {
         let key = SessionKey::new([7; 16]).ok_or("a nonzero key")?;
-        let minted = mint_share_link(path, &key, Timestamp::now() + ttl)?;
+        let minted = mint_share_link(path, LinkTo::Session(key), Timestamp::now() + ttl)?;
         Ok((minted.id.clone(), hex::decode(minted.secret())?))
     }
 
+    /// Whatever a stored record says, a link reads one session or one block.
     #[test]
-    fn only_one_expiring_session_scope_mints_a_ceiling_and_never_more_than_read() -> Outcome {
-        let key = SessionKey::new([7; 16]).ok_or("a nonzero key")?;
-        let wide = format!("*@session:{key}");
-        let ceiling = share_link_ceiling(&link(&[&wide], true));
-        assert!(
-            matches!(ceiling.as_ref().map(TerminalScopeSet::grants), Some([grant])
-                if grant.verbs == SHARE_LINK_VERBS && matches!(grant.selector, Selector::Session(_))),
-            "{ceiling:?}"
-        );
-        assert!(share_link_ceiling(&link(&[&wide], false)).is_none());
-        assert!(share_link_ceiling(&link(&["observe@global"], true)).is_none());
-        assert!(share_link_ceiling(&link(&[&wide, &wide], true)).is_none());
+    fn a_link_is_never_wider_than_one_thing_to_look_at() -> Outcome {
+        let session = SessionKey::new([7; 16]).ok_or("a nonzero key")?;
+        let block = ResourceKey::new([8; 16]).ok_or("a nonzero key")?;
+        for to in [LinkTo::Session(session), LinkTo::Block(block)] {
+            let selector = to.grant().selector;
+            let wide = format!("*@{selector}");
+            let ceiling = share_link_ceiling(&link(&[&wide], true));
+            assert!(
+                matches!(ceiling.as_ref().map(TerminalScopeSet::grants), Some([grant])
+                    if grant.verbs == SHARE_LINK_VERBS && grant.selector == selector),
+                "{ceiling:?}"
+            );
+            assert!(share_link_ceiling(&link(&[&wide], false)).is_none());
+            assert!(share_link_ceiling(&link(&[&wide, &wide], true)).is_none());
+        }
+        let both = [session.to_string(), block.to_string()];
+        let both = [
+            format!("observe@session:{}", both[0]),
+            format!("observe@resource:{}", both[1]),
+        ];
+        assert!(share_link_ceiling(&link(&[&both[0], &both[1]], true)).is_none());
+        for other in [
+            "global",
+            "host",
+            "terminal:1",
+            "group:1",
+            "page",
+            "window",
+            "display",
+        ] {
+            let scope = format!("observe@{other}");
+            assert!(
+                share_link_ceiling(&link(&[&scope], true)).is_none(),
+                "{scope}"
+            );
+        }
         assert!(share_link_ceiling(&link(&[], true)).is_none());
         Ok(())
     }

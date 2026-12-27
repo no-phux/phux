@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::SessionKey;
+use phux_server::auth::LinkTo;
 
 use super::super::duration::{DAY_MS, DurationArg, Secs};
 use super::super::json_err::{CliError, codes};
@@ -43,7 +44,7 @@ pub(super) fn run(
     let tokens = std::env::var_os("PHUX_WS_TOKENS")
         .map_or_else(phux_server::auth::default_token_store_path, PathBuf::from);
     let expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(ttl.secs_i64());
-    let minted = phux_server::auth::mint_share_link(&tokens, &key, expires_at)
+    let minted = phux_server::auth::mint_share_link(&tokens, LinkTo::Session(key), expires_at)
         .map_err(|error| refused(format!("could not mint a share link: {error}"), ""))?;
     let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", minted.secret());
     Ok(Report {

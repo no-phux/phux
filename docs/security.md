@@ -84,8 +84,9 @@ its live connections end at once, with no overlap.
 ## Share links
 
 A [share link](./remote-reference.md#sharing-a-session-read-only) is a pairing-store
-bearer granting only `inventory,observe@session:KEY`, rebuilt from the key
-at each connection. Only WSS admits it, with no certificate. Each attach
+bearer granting only `inventory,observe` on one `session:KEY` or one
+`resource:KEY`, rebuilt from the key at each connection. An older phux refuses a
+link to a block. Only WSS admits it, with no certificate. Each attach
 becomes a `VIEWER` with no viewport; the server refuses input, leases,
 resize, other sessions, forwards and files. Expiry and `phux pair revoke`
 end open views. Its holder sees all the session shows.

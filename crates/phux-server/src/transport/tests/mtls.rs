@@ -139,7 +139,8 @@ async fn wss_admits_a_share_link_without_a_certificate() -> Result<(), Box<dyn s
     let tokens = dir.path().join("tokens.json");
     let key = phux_protocol::ids::SessionKey::new([7; 16]).ok_or("a nonzero key")?;
     let expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
-    let minted = crate::auth::mint_share_link(&tokens, &key, expires_at)?;
+    let minted =
+        crate::auth::mint_share_link(&tokens, crate::auth::LinkTo::Session(key), expires_at)?;
     let ca = crate::workload::authority_certificate(&paths.ca_cert)?.into();
     let acceptor =
         crate::transport::tls::acceptor_from_pem_with_client_ca(&leaf, &leaf_key, Some(&ca))?;
