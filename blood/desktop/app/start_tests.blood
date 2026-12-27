@@ -15,11 +15,12 @@ priv fn starts(a: App) -> u64 {
 test "a server that is not there when the app opens is started once" {
     let a = app_with("")
     a.local = .New
+    a.lines[0].server.stands = .Lost
     stopped(mut a)
     let _ = a.settle()
     assert starts(a) == 1
     assert a.windows[0].facts.frames[0].notice == .Some("Starting phux on this computer")
-    assert a.windows[0].facts.frames[0].help is .None
+    assert a.windows[0].facts.frames[0].help is .None && a.computers()[0].stands is .Trying
 }
 
 test "a server that stopped is started by the person only" {

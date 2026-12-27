@@ -183,3 +183,18 @@ test "a line stays where nothing is open, for as long as it can, and tries again
         assert named.follow(mut core) && named.left
     } }
 }
+
+test "once the server is there, it is not said any more that none answers" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "", "/tmp/desk-line-${std.sys.Clock.now()}", .Last)
+        let _ = l.turn()
+        assert l.server.absent && l.notice() is .Some(_)
+        let listens = std.os.unix_listen(l.server.path, 1)?
+        l.server.try_now()
+        let _ = l.turn()
+        assert l.server.is_open() && l.notice() is .None && l.server.stands is .Trying
+        l.server.close()
+        std.os.close_quiet(move listens)
+        std.os.unlink(l.server.path)?
+    } }
+}
