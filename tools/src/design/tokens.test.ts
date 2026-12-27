@@ -22,7 +22,7 @@ import { lowerCamel } from "./emit/model.ts";
 import { committed, tokenExports } from "./exports.ts";
 import { fitParams, paramsSha256 } from "./fit.ts";
 import { validate } from "./schema.ts";
-import { loadSources, validateDensity } from "./sources.ts";
+import { loadSources, validateCatalog, validateDensity, validateFinishes } from "./sources.ts";
 import { plural, toneOf } from "./status.ts";
 import { resolveTokens, rolesDiff } from "./tokens.ts";
 import { EDGES, vectors as goldenVectors } from "./vectors.ts";
@@ -343,6 +343,51 @@ describe("motion", () => {
 });
 
 describe("catalog", () => {
+  test("Cyber Terminal colours and Angular geometry ship independently", () => {
+    const cyber = R.catalog.themes.find((t) => t.id === "cyber-terminal")!;
+    expect(cyber.ships).toContain("rune");
+    expect(cyber.ships).toContain("mobile");
+    expect(cyber).toMatchObject({ accent: cyber.cursor, good: "#78FFAB", quiet: "#83BCAB" });
+    expect(R.finishes.angular).toEqual({
+      control: 0,
+      panel: 0,
+      pill: 0,
+      icon: 0,
+      depth: 0,
+    });
+    const ex = Object.fromEntries(tokenExports(R, S).map((e) => [e.path, e.bytes]));
+    expect(ex["blood/catalog.blood"]).toContain('"angular" => desk.base.Finish {');
+    expect(ex["blood/catalog.blood"]).toContain(
+      '"cyber-terminal" => (.Some(0x26FF82), .Some(0x78FFAB), .Some(0x83BCAB))',
+    );
+    expect(ex["swift/PhuxThemes.swift"]).toContain('case "angular": return Finish(');
+    expect(ex["swift/PhuxThemes.swift"]).toContain("good: 0x78FFAB, quiet: 0x83BCAB");
+    expect(ex["kotlin/PhuxThemes.kt"]).toContain('"angular" -> Finish(');
+    expect(ex["kotlin/PhuxThemes.kt"]).toContain("good = 0x78FFAB, quiet = 0x83BCAB");
+  });
+  test("finishes accept only geometry and reserve classic for platform defaults", () => {
+    const finish = { control: 1, panel: 2, pill: 3, icon: 4, depth: 0.5 };
+    const check = (override: object) => validateFinishes({ test: { ...finish, ...override } });
+    expect(check({}).test).toEqual(finish);
+    expect(() => validateFinishes({ classic: finish })).toThrow("reserved");
+    for (const invalid of [
+      { depth: 1.1 },
+      { depth: -1 },
+      { panel: -1 },
+      { icon: undefined },
+      { quiet: "#123456" },
+      { good: "#123456" },
+      { accent: "#123456" },
+      { typo: 0 },
+    ])
+      expect(() => check(invalid)).toThrow("finishes.json");
+  });
+  test("palettes reject finishes and translucent chrome overrides", () => {
+    for (const extra of [{ finish: R.finishes.angular }, { quiet: "#123456FF" }, { good: null }])
+      expect(() =>
+        validateCatalog({ schema: 1, themes: [{ ...S.catalog.themes[0], ...extra }] }),
+      ).toThrow("themes.json");
+  });
   test("one id namespace with the collision fixes and icon flags", () => {
     const ids = R.catalog.themes.map((t) => t.id);
     expect(new Set(ids).size).toBe(ids.length);

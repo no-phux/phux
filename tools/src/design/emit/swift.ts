@@ -1,6 +1,7 @@
 /** tokens/swift/PhuxTokens.swift (PhuxUI) and tokens/swift/PhuxThemes.swift (PhuxProtocol). */
-import type { CatalogTheme, Resolved, Sources } from "../tokens.ts";
-import { HEADER, lowerCamel, modelFor, quote, rgbaHex } from "./model.ts";
+import { FINISH_SIZES, type CatalogTheme, type Finishes } from "../sources.ts";
+import type { Resolved, Sources } from "../tokens.ts";
+import { HEADER, float, lowerCamel, modelFor, quote, rgbaHex } from "./model.ts";
 import { literalPrinter, scalarLiterals, typePrinter } from "./render.ts";
 
 const KEYWORDS = new Set([
@@ -130,6 +131,7 @@ const u32 = (c: string) => `0x${c.slice(1)}`;
 export function emitSwiftThemes(
   themes: CatalogTheme[],
   catalog: { aliases: Record<string, string>; legacy: any },
+  finishes: Finishes,
 ): string {
   const entry = (t: CatalogTheme) =>
     [
@@ -146,6 +148,7 @@ export function emitSwiftThemes(
       "            ],",
       `            foreground: ${u32(t.fg)}, background: ${u32(t.bg)}, cursor: ${u32(t.cursor)},`,
       `            accent: ${t.accent ? u32(t.accent) : "nil"}, selectionBackground: ${t.selection_bg ? u32(t.selection_bg) : "nil"},`,
+      `            good: ${t.good ? u32(t.good) : "nil"}, quiet: ${t.quiet ? u32(t.quiet) : "nil"},`,
       `            icon: ${t.icon}`,
       "        )",
     ].join("\n");
@@ -160,6 +163,21 @@ export function emitSwiftThemes(
     "// swiftlint:disable all",
     "",
     "public enum PhuxThemes {",
+    "    /// Corner radii in points and depth from 0 to 1.",
+    "    public struct Finish: Equatable, Sendable {",
+    ...FINISH_SIZES.map((k) => `        public let ${k}: Double`),
+    "    }",
+    "",
+    "    public static func finish(id: String) -> Finish? {",
+    "        switch id {",
+    ...Object.entries(finishes).map(
+      ([id, f]) =>
+        `        case ${quote(id)}: return Finish(${FINISH_SIZES.map((k) => `${k}: ${float(f[k])}`).join(", ")})`,
+    ),
+    "        default: return nil",
+    "        }",
+    "    }",
+    "",
     "    /// One catalog theme: palette entries 0..15 and the defaults, each 0xRRGGBB.",
     "    public struct Entry: Equatable, Sendable {",
     "        public let id: String",
@@ -171,6 +189,8 @@ export function emitSwiftThemes(
     "        public let cursor: UInt32",
     "        public let accent: UInt32?",
     "        public let selectionBackground: UInt32?",
+    "        public let good: UInt32?",
+    "        public let quiet: UInt32?",
     "        /// Whether an alternate app icon exists for it.",
     "        public let icon: Bool",
     "    }",
