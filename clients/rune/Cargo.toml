@@ -47,6 +47,8 @@ rune-perf = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e
 # Least-squares lift velocity for the phone's gestures (`VelocityTracker`);
 # already in Rune's graph, which does not re-export it.
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d" }
+# What a creator wrote out itself in a document; also in Rune's graph already.
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", optional = true }
 # Themable components.
 rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "931dfda4a78aff4e7e8454e705b74c1185a0097d", features = ["studio", "markdown", "mermaid", "math"] }
 serde_json = "1"
@@ -92,6 +94,7 @@ opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:opencode-pickers",
 line2 = [
     "dep:phux-client",
     "dep:phux-core",
+    "dep:rune-markdown",
 ]
 
 [dev-dependencies]

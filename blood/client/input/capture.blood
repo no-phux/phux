@@ -17,7 +17,7 @@ priv fn codes(want: Reports) -> str {
 }
 
 /// None while the focus is in a pane that was opted out: the terminal's own selection works there.
-/// All motion only while a program in view asks for it.
+/// All motion only while a program in view asks for it, or a document there has buttons.
 priv fn Input.reports(i: Input, c: bphux.state.Client, s: bphux.screen.Screen) -> Reports {
     if !i.map.mouse { return .None }
     if focus_of(c) is .Some(id) { if i.quiet.contains(id) { return .None } }
@@ -25,7 +25,7 @@ priv fn Input.reports(i: Input, c: bphux.state.Client, s: bphux.screen.Screen) -
     if c.popup is .Some(b) { seen.push(b.pane.clone()) }
     for id in seen {
         let .Some(p) = c.pane(id) else { continue }
-        if !i.quiet.contains(p.id) && wants_moves(p) { return .Motion }
+        if !i.quiet.contains(p.id) && (wants_moves(p) || has_buttons(p)) { return .Motion }
     }
     .Presses
 }

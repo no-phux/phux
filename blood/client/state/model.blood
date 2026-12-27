@@ -85,6 +85,10 @@ pub struct Pane {
     pub ways: Vec<bphux.paper.Way> = [],
     pub heads: Vec<(str, u64)> = [],
     pub chosen: u64 = 0,
+    /// The way of a button under the pointer.
+    pub under: u64 = 0,
+    /// How many of its last rows are a line that is typed on.
+    pub line_rows: u64 = 0,
     /// How large it is drawn here.
     pub cols: u64 = 80,
     pub rows: u64 = 24,
@@ -264,6 +268,12 @@ pub enum Action {
     SendKey { key: Key },
     /// Bytes from the terminal's bracketed paste.
     Paste { text: Vec<u8> },
+    /// To the line of a tile that converses.
+    EditLine { pane: PaneId, edit: bphux.input.Edit },
+    /// The pointer on it, in the cells of `pane`. No `clicks` when it is dragged.
+    PointLine { pane: PaneId, row: u64, col: u64, clicks: u64 },
+    /// The pointer is over that button, or none.
+    Hover { pane: PaneId, way: u64 },
     /// Cells within `pane`.
     SendMouse { pane: PaneId, mouse: Mouse },
     /// The terminal window gained or lost the focus.

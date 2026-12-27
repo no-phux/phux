@@ -166,6 +166,8 @@ pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
+    /// The client's session number on `line`, for commands on a background session.
+    pub id: u32 = 0,
     /// The folder that most of its panes are in, when it says more than the name. Their names leave it out.
     pub folder: str = "",
     /// Where the server puts what no session was named for. Nobody made it, and it holds nothing else.
@@ -427,9 +429,10 @@ pub struct Share {
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
-    /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
-    /// no answer.
-    pub line: Option<(str, u64)> = .None,
+    /// What is typed on the line at its end, when it has one, and what was told and has no answer.
+    pub line: Option<bphux.input.Line> = .None,
+    /// Something was typed there that can be taken back.
+    pub undoes: bool = false,
     /// Letters that an input method still puts together, at the cursor of that line.
     pub composing: str = "",
     pub tells: Vec<str> = [],

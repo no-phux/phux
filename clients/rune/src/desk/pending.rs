@@ -32,6 +32,9 @@ pub enum Pending {
     ClipboardRead(ResourceId, phux_client_core::engine::ClipboardSelection),
     /// A pane's request to open a link here.
     OpenUrl(Box<super::open_url::Asked>),
+    /// A link in a text that anybody may have written.
+    #[cfg(feature = "line2")]
+    Visit(phux_config::open_url::WebLink),
     /// A `phux://folder` link: a new shell in that folder.
     Folder(std::path::PathBuf),
     /// A program's clipboard write (OSC 52) and the text it would set.
@@ -65,6 +68,12 @@ impl Desk {
     pub fn confirm_pending_tx(&mut self, tx: &mut Tx) {
         if self.retire_unobserved_pending() {
             return;
+        }
+        #[cfg(feature = "line2")]
+        if let Some(Pending::Visit(link)) = &self.pending {
+            let link = link.clone();
+            self.pending = None;
+            return self.visit(&link, tx);
         }
         match self.pending {
             Some(Pending::ClipboardRead(..) | Pending::ClipboardWrite(..)) => {
@@ -112,6 +121,8 @@ impl Desk {
                 | Pending::SshSign(_),
             )
             | None => {}
+            #[cfg(feature = "line2")]
+            Some(Pending::Visit(_)) => {}
             Some(Pending::Folder(folder)) => self.terminal_at_folder(&folder),
             Some(Pending::Close(terminal)) => self.close_now(&terminal),
             Some(Pending::CloseTab(terminals)) => {

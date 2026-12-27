@@ -188,6 +188,13 @@ pub fn Link.give_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], bl
 
 /// Applies one frame. `seed` is random and this process's own.
 pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
+    let news = l.hears(mut out, seed, kind, body)?
+    // Any other news goes first, and the next frame brings this.
+    if !(news is .Nothing | .Changed) { return news }
+    if l.start_changed(mut out, seed) is .Some(text) { .Say { text } } else { news }
+}
+
+priv fn Link.hears(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
     if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
     if l.heard_clipboard(mut out, kind, body)? is .Some(news) { return news }
     if kind == bphux.ERROR { if l.take_reply(bphux.uint(body, 1).to_u32()) is .Some(_) { return .Say { text: not_answered(body) } } }
@@ -278,6 +285,7 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
+    if reason_in(body) == .Some("changed") && l.starts_later(request) { return .Nothing }
     if l.mirror.view is .Some(v) { l.own.answered(v, request, .None) }
     l.went_on(mut out, seed, request, .None)
     // The server says it in its own terms, with all that it would have known.

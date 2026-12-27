@@ -55,6 +55,7 @@ test "Find fits the window and scrolls by the height of a result" {
     f.window.w = 320.0
     f.window.h = 300.0
     assert desk.base.dialog_wide(f, FINDER_W) == 296.0 && room(f) == 5
+    for i in 3..8 { f.computers[0].sessions[0].tabs[0].panes.push(desk.base.PaneRow { pane: pane(i.to_u32()), name: "shell" }) }
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Turn { dy: 27.0 }, mut out)
@@ -72,11 +73,52 @@ test "the selection stays legible on light and dark accents" {
     assert on_accent(ui.Color.srgb(90, 210, 255, 1.0)) == black
 }
 
-test "an empty finder shows what waits, then panes, sessions and commands, and not the one that is open" {
+test "Return goes straight to the previous live pane even when a namesake is waiting" {
     let f = some_facts()
-    let all = rows(State {}, f, open_all())
-    assert names(all) == "Waiting desk Panes desk Commands Split Right"
-    assert all[1].go is .Show { .. }
+    f.computers[0].sessions[0].tabs[0].panes.push(desk.base.PaneRow { pane: pane(3), name: "desk" })
+    f.recent = [pane(3), pane(2), pane(3), pane(4), pane(1)]
+    let s = State {}
+    let all = rows(s, f, open_all())
+    assert names(all) == "Recent desk desk"
+    assert all[2].detail.contains("which file?")
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .None }, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Close
+    assert out.asks[1] is .Show { place, put: .Here } && place.pane == .Some(pane(3).pane.clone())
+}
+
+test "arrows skip headings and clearing the query restores the previous destination" {
+    let f = some_facts()
+    f.computers[0].sessions.push(desk.base.Session { name: "other", line: line() })
+    let s = State {}
+    let out = desk.base.Out {}
+    let all = rows(s, f, open_all())
+    assert names(all) == "Recent desk Sessions other"
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert all[s.at].title == "other" && out.asks.is_empty()
+    update(mut s, f, .Typed { text: "split" }, mut out)
+    update(mut s, f, .Typed { text: "" }, mut out)
+    assert all[picked(all, s.at)].title == "desk"
+}
+
+test "fuzzy results mix commands and places until a prefix narrows them" {
+    let f = some_facts()
+    f.computers[0].sessions[0].tabs[0].panes[1].name = "srt"
+    let all = rows(State { query: "srt" }, f, open_all())
+    assert names(all) == "srt Split Right"
+    assert names(rows(State { query: "> srt" }, f, open_all())) == "Split Right"
+    assert names(rows(State { query: "@srt" }, f, open_all())) == "srt"
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: ">quit" }, mut out)
+    assert out.asks[0] is .Search { text } && text.is_empty()
+}
+
+test "close session finds the command that asks for confirmation" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    let all = rows(State { query: "close session" }, f, open_all())
+    assert all[0].go is .Run { name } && name == "end-session"
 }
 
 test "typing finds a pane, a session, a computer and a command, best first, and marks the match" {

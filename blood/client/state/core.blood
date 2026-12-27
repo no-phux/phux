@@ -44,6 +44,7 @@ pub struct Core {
     /// What is shown that is no terminal, and what was copied from it, for the app to take.
     pub contents: Vec<Content> = [],
     pub content_copy: Option<str> = .None,
+    priv buttons: bphux.paper.Buttons = bphux.paper.Buttons {},
     /// The server announced an approval, and the list has not been read since.
     pub approvals_due: bool = false,
     pub reach: Option<Reach> = .None,

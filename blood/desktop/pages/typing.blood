@@ -3,8 +3,9 @@
 namespace desk.pages
 
 /// Rows of it that are shown, those that wait first. `waits` is how many wait, and `before` what the row of the cursor
-/// has before it. `marks` is what an input method still puts together: a row, what it has before that, and the part itself.
-pub struct Typing { rows: Vec<str> = [], waits: u64 = 0, row: u64 = 0, before: str = "", marks: Vec<(u64, str, str)> = [] }
+/// has before it. `marks` is what an input method still puts together, or what is selected: a row, what it has before
+/// that, and the part itself. `from` is the byte that each row begins with.
+pub struct Typing { whole: str = "", rows: Vec<str> = [], from: Vec<u64> = [], waits: u64 = 0, row: u64 = 0, before: str = "", marks: Vec<(u64, str, str)> = [] }
 
 /// More rows than this are not shown at a time, nor more than half of the tile.
 priv const MOST_ROWS: u64 = 8
@@ -15,27 +16,30 @@ priv const AROUND: f32 = 10.0
 
 /// None where there is no such line.
 pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> Option<Typing> {
-    let .Some((text, at)) = x.line else { return .None }
+    let l: view bphux.input.Line = x.line?
+    let (first_at, last_at) = l.span()
     let (from, to) = desk.paper.column(f, wide)
     let room = to - from - 2.0 * PAD
     let out = Typing {}
-    for t in x.tells { for s in desk.paper.lines_of(f, t, room) { out.rows.push(t[s.0..s.1].clone()) } }
+    for t in x.tells { for s in desk.paper.lines_of(f, t, room) { out.rows.push(t[s.0..s.1].clone()); out.from.push(0) } }
     let waits = out.rows.len()
-    let whole = "${text[..at]}${x.composing}${text[at..]}"
-    let end_at = at + x.composing.len()
+    // What is put together takes the place of what is selected.
+    let whole = if x.composing.is_empty() { l.text.clone() } else { "${l.text[..first_at]}${x.composing}${l.text[last_at..]}" }
+    let (at, end_at, cursor) = if x.composing.is_empty() { (first_at, last_at, l.at) } else { let end = first_at + x.composing.len(); (first_at, end, end) }
     let row = waits
     for s in desk.paper.lines_of(f, whole, room) {
-        if end_at >= s.0 { row = out.rows.len(); out.before = whole[s.0..std.num.min(end_at, s.1)].clone() }
+        if cursor >= s.0 { row = out.rows.len(); out.before = whole[s.0..std.num.min(cursor, s.1)].clone() }
         let (from, to) = (std.num.max(at, s.0), std.num.min(end_at, s.1))
         if from < to { out.marks.push((out.rows.len(), whole[s.0..from].clone(), whole[from..to].clone())) }
         out.rows.push(whole[s.0..s.1].clone())
+        out.from.push(s.0)
     }
     // The row of the cursor is always among them.
     let most = std.num.clamp((high / 2.0 / tall(f)).to_u64(), 1, MOST_ROWS)
     let first = std.num.min(out.rows.len().saturating_sub(most), row)
     let end = std.num.min(first + most, out.rows.len())
     let marks = [(m.0 - first, m.1.clone(), m.2.clone()) for m in out.marks if m.0 >= first && m.0 < end]
-    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks })
+    .Some(Typing { whole, rows: out.rows[first..end].to_vec(), from: out.from[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks })
 }
 
 /// Where the next letter comes on the line of a tile, in the window. None where there is no such line.
@@ -53,33 +57,111 @@ priv fn tall(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
 
 pub fn Typing.high(t: Typing, f: desk.base.Facts) -> f32 { t.rows.len().to_f32() * tall(f) + 2.0 * (ABOVE + AROUND) }
 
-pub fn line(t: Typing, f: desk.base.Facts, here: bool, wide: f32, mut v: ui.View<Msg>) {
+pub fn line(t: Typing, f: desk.base.Facts, x: desk.base.Share, wide: f32, points: bool, mut v: ui.View<Msg>) {
     let (from, to) = desk.paper.column(f, wide)
-    let size = desk.paper.prose(f)
+    let here = f.focus == .Some(x.on.clone())
     v.col("line", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: t.high(f) }, style: v.style(ui.Style { pad: ui.Insets { left: from, top: AROUND, right: wide - to, bottom: AROUND } }) }) { mut v =>
         let field = ui.Style { pad: ui.Insets.xy(PAD, ABOVE), ..desk.base.field_look(f, here, f.look.text) }
-        v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v =>
-            for i in 0..t.rows.len() {
-                v.stack_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: tall(f) } }) { mut v =>
-                    for m in t.marks { if m.0 == i { marked(m.1, m.2, f, size, mut v) } }
-                    if i == t.row { cursor(t.before, f, here, size, mut v) }
-                    let empty = i == t.row && t.rows[i].is_empty() && t.rows.len() == t.waits + 1
-                    let ink = if i < t.waits || empty { f.look.quiet } else { f.look.text }
-                    v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => v.text_box("text", if empty { "Write a message" } else { t.rows[i] }, .Fill, .Hug, v.style(desk.base.words(size, ink))) }
-                }
-            }
+        v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            told(x, f, here, t.whole, mut v)
+            v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v => for i in 0..t.rows.len() { row(t, i, f, here, x.composing.is_empty(), mut v) } }
         }
     }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, clicks } => .Send(.Point { x: e.x, y: e.y, clicks: if e.mods.shift { 0 } else { clicks.to_u64() } }),
+        .Move => if points { .Send(.Point { x: e.x, y: e.y, clicks: 0 }) } else { .Pass },
+        .Up { button: .Left } | .Cancel => if points { .Send(.Leave) } else { .Pass },
+        _ => .Pass,
+    } }
 }
 
-/// A line under what is not yet said.
-priv fn marked(before: str, part: str, f: desk.base.Facts, size: f32, mut v: ui.View<Msg>) {
-    v.row("marked", ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v =>
+priv const HINT: str = "Write a message"
+
+priv fn row(t: Typing, i: u64, f: desk.base.Facts, here: bool, selects: bool, mut v: ui.View<Msg>) {
+    let size = desk.paper.prose(f)
+    v.stack_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: tall(f) } }) { mut v =>
+        for m in t.marks { if m.0 == i { marked(m.1, m.2, f, size, selects, mut v) } }
+        if i == t.row { cursor(t.before, f, here, size, mut v) }
+        let empty = i == t.row && t.rows[i].is_empty() && t.rows.len() == t.waits + 1
+        let ink = if i < t.waits || empty { f.look.quiet } else { f.look.text }
+        v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => v.text_box("text", if empty { HINT } else { t.rows[i] }, .Fill, .Hug, v.style(desk.base.words(size, ink))) }
+    }
+    // The field below says these.
+    if i >= t.waits { v.decorative() }
+}
+
+/// The field of `ui` has one row and draws itself. It is below ours without ink, since it is what tells a screen
+/// reader of the text, the cursor and what is selected. Blood's own `View.editor` has many rows,
+/// but `ui.app` hands on no edit of it (anomalyco/blood#2249).
+priv fn told(x: desk.base.Share, f: desk.base.Facts, here: bool, whole: str, mut v: ui.View<Msg>) {
+    let l: view bphux.input.Line = x.line ?? { return }
+    let field = ui.TextField {}
+    field.set(l.text)
+    field.select(l.from, l.at)
+    v.text_field("message", HINT, field, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(desk.base.words(desk.paper.prose(f), ui.Color.clear())) }) { move change => .Edit { change: move change } }
+    // Announce the visible composition without committing it to the editable draft.
+    if here { v.describe(ui.FOCUSED, whole) }
+}
+
+/// What `ui` says was done in it.
+pub fn edits_of(c: ui.FieldChange) -> Vec<bphux.input.Edit> {
+    let out: Vec<bphux.input.Edit> = [.Select { from: c.selection.anchor, to: c.selection.caret }]
+    match c.operation {
+        .Select => {},
+        .Type | .Commit | .Paste => out.push(.Insert { text: c.text.clone() }),
+        .Backspace => out.push(.Delete { unit: .Letter, right: false }),
+        .ForwardDelete => out.push(.Delete { unit: .Letter, right: true }),
+        .Cut => out.push(.Cut),
+        .Undo => out.push(.Undo),
+        .Redo => out.push(.Redo),
+    }
+    out
+}
+
+/// The byte of the line that is nearest to a point of the field.
+priv fn Typing.byte_at(t: Typing, f: desk.base.Facts, x: f32, y: f32) -> u64 {
+    let k = std.num.clamp(((y - AROUND - ABOVE) / tall(f)).floor().to_i64(), t.waits.to_i64(), t.rows.len().to_i64() - 1).to_u64()
+    t.from[k] + desk.paper.nearest(f, t.rows[k], x)
+}
+
+pub fn State.points(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, at: (f32, f32), clicks: u64, mut out: desk.base.Out) {
+    let (i, x, t) = (s.index(on) ?? { return }, f.share(on) ?? { return }, f.tile(on) ?? { return })
+    let l: view bphux.input.Line = x.line ?? { return }
+    if !s.pages[i].points { take_keys(f, on, mut out); s.pages[i].reader.marked = .None }
+    s.pages[i].points = true
+    // Letters that are still put together stand in no text yet.
+    let line = typing(f, x, t.at.w, t.at.h) ?? { return }
+    if !x.composing.is_empty() { return }
+    let (from, _) = desk.paper.column(f, t.at.w)
+    edits(on, l.pointed(line.byte_at(f, at.0 - from - PAD, at.1), clicks), mut out)
+}
+
+pub fn edits(on: desk.base.PaneRef, move edit: bphux.input.Edit, mut out: desk.base.Out) { out.input(on.line, .EditLine { pane: on.pane.clone(), edit }) }
+
+pub fn desk.base.Share.selects(x: desk.base.Share) -> bool { if x.line is .Some(l) { l.at != l.from } else { false } }
+
+/// What is for the line before it is for the text above. One thing is selected at a time.
+pub fn to_line(f: desk.base.Facts, on: desk.base.PaneRef, does: desk.paper.Reading, mut out: desk.base.Out) -> bool {
+    let x = f.share(on) ?? { return false }
+    let l: view bphux.input.Line = x.line ?? { return false }
+    match does {
+        .Copy if x.selects() => edits(on, .Copy, mut out),
+        .All if !l.text.is_empty() => edits(on, .All, mut out),
+        .Press { .. } if x.selects() => { edits(on, .Select { from: l.at, to: l.at }, mut out); return false },
+        _ => return false,
+    }
+    true
+}
+
+/// A line under what is not yet said, or the ground of what is selected.
+priv fn marked(before: str, part: str, f: desk.base.Facts, size: f32, selected: bool, mut v: ui.View<Msg>) {
+    v.row("marked", ui.Box { w: .Fill, h: .Fill, align: if selected { .Center } else { .End } }) { mut v =>
         let clear = v.style(desk.base.words(size, ui.Color.clear()))
         if !before.is_empty() { v.text("before", before, clear) }
-        v.col("part", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        let ground = if selected { f.look.accent.with_alpha(0.28) } else { ui.Color.clear() }
+        v.col("part", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { bg: .Some(ground) }) }) { mut v =>
             v.text("text", part, clear)
-            v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) })
+            if !selected { v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
         }
     }
 }

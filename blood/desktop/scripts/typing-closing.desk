@@ -30,17 +30,22 @@ run close-pane
 type echo "[$old]t{n}x$((1+1))"
 key enter
 wait [old]t{n}x2
-# One that is asked about, since something runs in it. Only its name has the word, once the server knows.
+# A running job goes out of sight. Only its name has the word, once the server knows.
 run new-pane
-type /bin/ca?
+type /bin/ca?; exit
 key enter
 wait cat
 sh "$HOME/hold"
 wait ended 0
-run close-pane
-wait still running
-key left enter
+mac key cmd-w
+linux key ctrl-shift-w
 type echo "[$old]q{n}x$((1+1))"
 key enter
 wait [old]q{n}x2
+# Clear this job so the next wait for cat cannot match a hidden pane.
+run undo
+wait /bin/ca?
+key ctrl-d
+wait [old]q{n}x2
+gone cat
 end

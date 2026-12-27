@@ -11,11 +11,30 @@ test "ending a session names what goes with it, and Return by itself ends nothin
         desk.base.Session { name: "other", line: pane.line, tabs: [desk.base.Tab { index: 0, name: "b", panes: [desk.base.PaneRow { pane: pane.clone(), name: "sh", runs: .Some("top") }] }] },
     ] }]
     let _ = run(mut s, mut f, "end-session")
-    std.test.assert_eq("text", ending_text(s, f), "End work? Its 3 panes close, with vim. This cannot be undone.")
+    assert ending_title(s) == "Close work?"
+    std.test.assert_eq("text", ending_text(s, f), "All 3 panes close, stopping vim. This cannot be undone.")
     let kept = say(mut s, f, .Answer { ends: .None })
     assert kept.asks.len() == 1 && kept.asks[0] is .Close
     let ended = say(mut s, f, .Answer { ends: .Some(true) })
-    assert ended.asks[1] is .Input { line, act: .KillSession } && line == pane.line
+    assert ended.asks[1] is .Input { line, act: .KillSessionId { id: 0 } } && line == pane.line
+}
+
+test "closing an inactive session targets its host and cannot close a replacement" {
+    let s = State {}
+    let f = one_pane("")
+    let line = desk.base.LineId { n: 7, gen: 2 }
+    f.computers = [
+        desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", id: 1, line: f.frames[0].line }] },
+        desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", id: 4, line, key: .Some("one") }] },
+    ]
+    let opened = run(mut s, mut f, "end-session computer=box session=work")
+    assert opened.asks.len() == 1 && opened.asks[0] is .Open { .. }
+    assert ending_title(s) == "Close work on box?"
+    let ended = say(mut s, f, .Answer { ends: .Some(true) })
+    assert ended.asks[1] is .Input { line: at, act: .KillSessionId { id: 4 } } && at == line
+    f.computers[1].sessions[0].key = .Some("two")
+    assert say(mut s, f, .Answer { ends: .Some(true) }).asks.len() == 1
+    assert run(mut s, mut f, "end-session session=missing").asks.is_empty()
 }
 
 test "there is no session to end where none is shown" {

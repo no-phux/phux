@@ -97,6 +97,14 @@ priv fn push_style(mut out: std.bytes.Bytes, s: vt.Style) {
     out.push_byte('m')
 }
 
+/// The numbers that set a pen to exactly `s`.
+pub fn codes_of(s: vt.Style) -> str {
+    let out = std.bytes.Bytes.new()
+    push_style(mut out, s)
+    let all = std.text.from_utf8_lossy(out.view_of())
+    all[2..all.len() - 1].clone()
+}
+
 /// Where the terminal's cursor and pen are while one frame is written.
 @derive(Copy)
 priv struct Pen {

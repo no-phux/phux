@@ -11,6 +11,8 @@ priv enum Drag {
     /// Selecting text. `moved` once it left the first cell.
     /// `to` is where the link leads that was pressed.
     Copy { pane: bphux.state.PaneId, moved: bool, to: Option<str> },
+    /// Selecting on the line that is typed on there.
+    Line { pane: bphux.state.PaneId },
     /// A session in the sidebar. `moved` once it was over another row.
     Session { name: str, moved: bool },
 }
@@ -95,6 +97,7 @@ pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, 
     if c.popup is .Some(p) { i.drag = .None; i.over_popup(c, p.pane, bphux.state.popup_box(s.area(c)), m); return }
     if !(i.drag is .None) { i.dragged(c, s, m); return }
     let hit = s.hit(c, m.col, m.row)
+    if m.kind is .Move { i.hovers(c, hit) }
     match hit {
         .Pane { pane, col, row } => i.on_pane(c, pane, bphux.state.Mouse { col, row, ..m }, now_ns),
         .Divider { path, upright, area } => {
@@ -113,6 +116,25 @@ pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, 
             if m.button == B_RIGHT && !bphux.screen.holds(s.area(c), m.col, m.row) { i.offer(c, chrome_actions(c, i.map)) }
         },
     }
+}
+
+/// The button under the pointer looks different, wherever it is.
+priv fn Input.hovers(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
+    for p in c.panes {
+        if !has_buttons(p) { continue }
+        let way: u64 = if hit is .Pane { pane, col, row } && pane == p.id { button_at(p, row, col) } else { 0 }
+        if way != p.under { i.out.push(.Hover { pane: p.id.clone(), way }) }
+    }
+}
+
+priv fn is_button(w: bphux.paper.Way) -> bool { bphux.paper.goal_of(w.to) is .Do { .. } }
+
+priv fn has_buttons(p: bphux.state.Pane) -> bool { p.is_content && p.ways.any({ w => is_button(w) }) }
+
+/// The way of the button that is drawn there, or 0.
+priv fn button_at(p: bphux.state.Pane, row: u64, col: u64) -> u64 {
+    let n = way_no(p, row, col) ?? { return 0 }
+    if is_button(p.ways[n - 1]) { n } else { 0 }
 }
 
 /// The box over the panes has the mouse: its program inside the border, and a press outside closes it.
@@ -165,6 +187,12 @@ priv fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.Pan
     }
     if m.button != B_LEFT || !p.replica.drawable() { return }
     let n = i.click.press(pane, m.col, m.row, now_ns)
+    if p.scroll == 0 && m.row + p.line_rows >= p.rows {
+        if c.copy is .Some(_) { i.leave_in_place(p) }
+        i.drag = .Line { pane: pane.clone() }
+        i.out.push(.PointLine { pane: pane.clone(), row: m.row, col: m.col, clicks: if m.mods & SHIFT != 0 { 0 } else { n } })
+        return
+    }
     let at = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + m.row, col: m.col }
     i.copy_keys.taking = n
     i.drag = .Copy { pane: pane.clone(), moved: false, to: seen_at(p, m.row, m.col, now_ns) }
@@ -213,6 +241,10 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if ends { i.drag = .None }
             if cell_in(c, s, pane, m.col, m.row) is .Some(at) { i.out.push(.SendMouse { pane: pane.clone(), mouse: bphux.state.Mouse { col: at.0, row: at.1, ..m } }) }
         },
+        .Line { pane } => {
+            if ends { i.drag = .None; i.out.push(.EditLine { pane: pane.clone(), edit: .Copy }); return }
+            if !wheel && cell_in(c, s, pane, m.col, m.row) is .Some(at) { i.out.push(.PointLine { pane: pane.clone(), row: at.1, col: at.0, clicks: 0 }) }
+        },
         .Copy { pane, moved, to } => {
             if ends { i.drag = .None }
             let .Some(was) = c.copy else { i.drag = .None; return }
@@ -246,10 +278,13 @@ priv fn seen_at(p: bphux.state.Pane, row: u64, col: u64, now_ns: u64) -> Option<
 }
 
 /// Where the link of a document leads that is drawn there.
-priv fn way_at(p: bphux.state.Pane, row: u64, col: u64) -> Option<str> {
+priv fn way_at(p: bphux.state.Pane, row: u64, col: u64) -> Option<str> { .Some(p.ways[way_no(p, row, col)? - 1].to.clone()) }
+
+/// Which one of its ways that is, from 1.
+priv fn way_no(p: bphux.state.Pane, row: u64, col: u64) -> Option<u64> {
     if !p.is_content { return .None }
     let uri = (p.replica.screen.hyperlink_at(row, col)?).uri
     if !uri.starts_with("#") { return .None }
     let n = std.num.parse_u64(uri[1..]) ?? { return .None }
-    if n > 0 && n <= p.ways.len() { .Some(p.ways[n - 1].to.clone()) } else { .None }
+    if n > 0 && n <= p.ways.len() { .Some(n) } else { .None }
 }

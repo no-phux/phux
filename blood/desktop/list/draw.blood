@@ -96,18 +96,13 @@ priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// Naming is `rename-pane`, drawn on the row. This area opens nothing of its own.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let _ = s
-    let _ = f
-    let _ = o
-    let _ = v
-}
+/// The toggle and three targets, including room for a waiting badge before it appears.
+pub fn toolbar_width() -> f32 { desk.base.PICTURE + 3.0 * 24.0 + PAD }
 
 /// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    let room = width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE
+    let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE, 0.0)
     let wide = std.num.min(TARGET, room / if n > 0 { 3.0 } else { 2.0 })
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
@@ -144,10 +139,10 @@ priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start
     let pad = ui.Insets { left: 0.0, top: top + 1.0, right: 0.0, bottom: 0.0 }
     v.col("picked", ui.Box { style: v.style(ui.Style { pad }) }) { mut v =>
         let rim = ui.Gradient { from: look.picked.mix_srgb(light, 0.24 * finish.depth), to: look.picked.mix_srgb(look.side, finish.depth), vertical: true }
-        let style = ui.Style { gradient: .Some(rim), radius: finish.pill, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.24 * finish.depth, pad: ui.Insets.xy(0.5, 0.75), animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
+        let style = ui.Style { gradient: .Some(rim), radius: finish.control, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.16 * finish.depth, pad: ui.Insets.xy(0.5, 0.75), animate: true, transition: if s.slides { f.smoothing.curve(desk.base.MOVES) } else { .Snap } }
         v.stack("ground", ui.Box { h: .Fixed { pt: row_h(look.size) - 2.0 }, style: v.style(style) }) { mut v =>
             let face = ui.Gradient { from: look.picked.mix_srgb(light, 0.045 * finish.depth), to: look.picked, vertical: true }
-            v.rect("face", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(face), radius: std.num.max(finish.pill - 0.5, 0.0) }) })
+            v.rect("face", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(face), radius: std.num.max(finish.control - 0.5, 0.0) }) })
         }
     }
 }
@@ -163,11 +158,10 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     v.on_input { move e => scrolled(e.kind) }
 }
 
-/// Folds the session or unfolds it. It lies in the room before the name, and is seen while the session is folded or the
-/// pointer is in its row.
+/// Keep the disclosure visible even before the pointer reaches the heading.
 priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View<Msg>) {
     v.stack("arrow", ui.Box { w: .Fixed { pt: ARROW }, h: .Fill }) { mut v =>
-        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
+        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.7 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..sign }) }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
         let look = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
         v.button_box("press", "", .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
@@ -191,42 +185,104 @@ priv fn scrolled(kind: ui.InputKind) -> ui.Reply<Msg> {
     .Send(.Scroll { by: if dy > 0.0 { by } else if dy < 0.0 { -by } else { 0 } })
 }
 
-/// The folder gives way to what is told of the pane.
+/// The actions take the place of the status, leaving the name room to shrink.
 priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone(), r.muted.clone()] if !x.is_empty()], " ")
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
-        if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
-        // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
         let attached = attached_tab(f, r)
-        if attached && r.names && r.pane is .Some(pane) {
-            v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
-        } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
-        if r.pane is .Some(_) { tile(f.look, r.kind, r.count, mut v) }
+        row_press(r, attached, mut v)
         let pop = attached && f.focus is .Some(_) && v.hover_within(v.scope_id())
-        let close = pop && r.names
-        // What runs stands out from the folder it runs in.
-        let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
-        let need = (what.len() + place.len() + state.len()).to_f32() * desk.base.LETTER + inset(r.depth) + ICON + 6.0 * PAD + if close { desk.base.ASKS + GAP } else { 0.0 }
-        let where = if (close || !state.is_empty()) && f.list is .Some(at) && need > at.w { "" } else { place }
-        desk.base.one_line("name", what, if where.is_empty() { .Fill } else { .Hug }, name_style(f, r), mut v)
-        if !where.is_empty() { desk.base.one_line("pane", where, .Fill, ink(f, f.look.quiet), mut v) }
+        let narrow = f.list is .Some(at) && at.w < WITH_ICON
+        if r.pane is .Some(_) && !narrow { tile(f.look, r.kind, r.count, mut v) }
+        row_name(f, r, pop, mut v)
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
-        if !state.is_empty() { v.text("state", state, v.style(ink(f, mark_ink(f, r.mark)))) }
-        if r.count > 1 { v.text("count", "${r.count}", v.style(desk.base.words(desk.base.SMALL, f.look.quiet))) }
-        if pop && r.pane is .Some(pane) {
-            icon_button(f, "pop", "Move tab to new window", .Pop, false, TARGET, mut v, .PopOut { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
-        }
-        if close && r.pane is .Some(pane) {
-            desk.base.cross_button(f, "close", "Close ${r.text}", desk.base.ASKS, desk.base.ASKS, mut v, .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
-        }
+        if pop { row_actions(f, r, mut v) } else { row_status(f, r, narrow, mut v) }
     }
     // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.
-    if r.to is .Some(_) { v.on_input { move e => match e.kind {
-        .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
+    if r.to is .Some(_) { v.on_input { move e => row_input(r, i, e) } }
+}
+
+priv fn row_press(r: Row, attached: bool, mut v: ui.View<Msg>) {
+    if r.to is .Some(to) {
+        v.on_click(.Go { to: to.clone(), put: .Here })
+        if !(r.mark is .Quiet) || !r.muted.is_empty() { v.describe_click_label("${r.text} ${r.also}, ${r.mark.word()} ${r.lasts} ${r.muted}".trim()) }
+    }
+    if attached && r.names && r.pane is .Some(pane) {
+        v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
+    } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
+}
+
+priv fn row_input(r: Row, i: u64, e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button: .Right, .. } => if r.depth == 1 && !r.dim { .Send(.SessionMenu { row: r.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass },
+        .Down { button: .Left, clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
         .Move => if r.count > 0 && !r.dim { .Send(.Hover { id: r.same(), y: e.rect.y + e.rect.h / 2.0 }) } else { .Pass },
         .Leave | .Cancel => .Send(.Leave { id: r.same() }),
         _ => scrolled(e.kind),
-    } } }
+    }
+}
+
+/// The session menu shares the panel rows and pointer placement of the pane menu.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let (x, y) = o.at ?? (0.0, 0.0)
+    let wide = std.num.min(220.0, f.window.w)
+    let high = 2.0 * (desk.base.ROW + desk.base.AROUND)
+    let left = std.num.max(std.num.min(x, f.window.w - wide - desk.base.AROUND), 0.0)
+    let top = std.num.max(std.num.min(y, f.window.h - high - desk.base.AROUND), 0.0)
+    v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
+        v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
+            desk.base.rows(f, 0, 2, .Some(if s.closing { 1 } else { 0 }), mut v) { i, mut v =>
+                desk.base.row(f, i, if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
+            }
+        }
+        v.on_input { move e => match e.kind {
+            .Key { key: .Up, .. } | .Key { key: .Down, .. } | .Key { key: .Tab, .. } => .Send(.PickSession { close: !s.closing }),
+            .Key { key: .Enter, repeat: false } => .Send(.UseSession { close: s.closing }),
+            _ => .Pass,
+        } }
+    }
+}
+
+priv fn row_actions(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let .Some(pane) = r.pane else { return }
+    let on = desk.base.PaneRef { line: r.line, pane: pane.clone() }
+    v.row("actions", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+        icon_button(f, "pop", "Move tab to new window", .Pop, false, TARGET, mut v, .PopOut { on: on.clone() })
+        if r.names { icon_button(f, "close", "Close ${r.text}", .Close, false, TARGET, mut v, .Close { on: on.clone() }) }
+    }
+}
+
+priv fn row_name(f: desk.base.Facts, r: Row, pop: bool, mut v: ui.View<Msg>) {
+    let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
+    // Long names get the flexible column. Keep the folder in the same line when space is tight.
+    let need = what.len().to_f32() * desk.base.LETTER + inset(r.depth) + ICON + 8.0 * PAD
+    if pop || place.is_empty() || !(r.mark is .Quiet) || f.list is .Some(at) && need > at.w {
+        let full = if r.also.is_empty() { r.text.clone() } else { "${r.text} · ${r.also}" }
+        desk.base.one_line("name", full, .Fill, name_style(f, r), mut v)
+        return
+    }
+    desk.base.one_line("name", what, .Hug, name_style(f, r), mut v)
+    desk.base.one_line("pane", place, .Fill, desk.base.words(f.look.size - 1.0, f.look.quiet), mut v)
+}
+
+priv fn row_status(f: desk.base.Facts, r: Row, narrow: bool, mut v: ui.View<Msg>) {
+    let small = desk.base.words(desk.base.TINY, f.look.quiet)
+    if r.count > 1 { v.text("count", "${r.count}", v.style(small)) }
+    if !r.muted.is_empty() { v.text("muted", r.muted, v.style(small)) }
+    if r.mark is .Quiet { return }
+    if !narrow && !r.lasts.is_empty() { v.text("time", r.lasts, v.style(small)) }
+    if r.mark is .Working | .Finished {
+        v.canvas_static("state", ui.Size { w: 12.0, h: 12.0 }) { mut p =>
+            if r.mark is .Working {
+                p.arc(ui.canvas.Pt.new(6.0, 6.0), 4.0, -1.571, 3.142, ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent })
+            } else {
+                let pen = ui.canvas.StrokeStyle { width: 1.7, ink: f.look.good }
+                stroke(mut p, pen, 1.5, 6.0, 4.75, 9.25)
+                stroke(mut p, pen, 4.25, 9.25, 10.5, 2.5)
+            }
+        }
+        return
+    }
+    v.text("state", r.mark.word(), v.style(desk.base.words(desk.base.TINY, mark_ink(f, r.mark))))
 }
 
 /// `vim · src` is what runs and the folder, and `shell @7` what runs and its number.
@@ -245,11 +301,10 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
 
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    // What stands for no pane has no picture, and begins where the names beside them do.
     let left = if r.folded is .Some(_) { ARROW } else if r.depth == 2 && r.pane is .None { inset(r.depth) + ICON + GAP } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
-        radius: f.look.finish.pill, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
+        radius: f.look.finish.control, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }
@@ -257,8 +312,8 @@ priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
 /// Keep headings quiet and give the pane with the keyboard the strongest type.
 priv fn name_style(f: desk.base.Facts, r: Row) -> ui.Style {
     if r.here { return ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) } }
-    if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size - 1.0, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) } }
-    if r.depth == 0 { return ui.Style { font: ui.Font.sized(f.look.size - 1.0, ui.FACE_MEDIUM), ..ink(f, f.look.quiet) } }
+    if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size - 1.0, ui.FACE_MEDIUM), ..ink(f, f.look.text.mix_srgb(f.look.quiet, 0.25)) } }
+    if r.depth == 0 { return ui.Style { font: ui.Font.sized(f.look.size - 2.0, ui.FACE_SEMIBOLD), ..ink(f, f.look.quiet) } }
     ink(f, if r.dim { f.look.quiet } else if r.idle { f.look.text.mix_srgb(f.look.quiet, 0.4) } else { f.look.text })
 }
 

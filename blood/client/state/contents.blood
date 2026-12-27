@@ -82,7 +82,7 @@ pub struct Content {
     /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
     pub bytes: Vec<u8> = [],
     /// What is typed at its end, and what of that was told and has no answer.
-    pub line: bphux.input.Line = bphux.input.Line {},
+    pub draft: bphux.input.Draft = bphux.input.Draft.new(),
     pub tells: Vec<Telling> = [],
     /// Counts what came. 0 before the first.
     pub version: u64 = 0,

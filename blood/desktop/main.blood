@@ -112,7 +112,7 @@ pub fn main() -> u8 needs { Io } {
             let front = shown(r, a)
             if front is .Some(win) {
                 waits = std.mem.take(mut early)
-                for e in edge.turn(mut a, now) { waits.push(e.clone()) }
+                waits.append_move(edge.turn(mut a, now))
                 let was = a.look.kind
                 if hosted { waits.append_move(hear_system(mut a, mut edge, win)) }
                 if a.look.kind != was { changed = true }
@@ -129,7 +129,7 @@ pub fn main() -> u8 needs { Io } {
             if hosted && mac && front is .Some(_) { edge.show_menus(a); edge.show_outside(a) }
             if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
-            if deliver(mut r, mut a, front, waits) { changed = true }
+            if deliver(mut r, mut a, front, move waits) { changed = true }
             for w in mut a.windows { w.areas.places.look_up_zones() }
             attached = tui_turn(move attached, mut a, edge.phux, served, mut changed)
             a.hear_programs()
@@ -150,10 +150,10 @@ pub fn main() -> u8 needs { Io } {
             schedule(mut r, mut a, mut pace, changed, scripted, now)
             due = if soon { .Some(now) } else { wake_of(edge, a, now) }
             let wake = due
-            for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
-            if pace.wake() is .Some(t) { wake = sooner(wake, t) }
+            for l in a.lines { consider(mut wake, l.wake()) }
+            consider(mut wake, pace.wake())
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
-            if alone.wake() is .Some(t) { wake = sooner(wake, t) }
+            consider(mut wake, alone.wake())
             let open = open_files(a, system, alone.watch())
             if attached is .Some(p) {
                 if p.1.wait_handle().as_raw_fd() is .Some(fd) { open.push(fd) }
@@ -231,13 +231,14 @@ priv fn clipped(mut r: ui.app.Runner<u32, desk.app.Event>, win: u32, now: u64, m
 }
 
 /// Gives the app what came from outside. True when there was something.
-priv fn deliver(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: Option<u32>, waits: [desk.app.Event]) -> bool needs { ui.WindowHost } {
+priv fn deliver(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: Option<u32>, move waits: Vec<desk.app.Event>) -> bool needs { ui.WindowHost } {
     if std.mem.take(mut a.opened) is .Some(win) { give(mut r, mut a, win, .Focus { win }) }
     let any = false
-    for e in waits {
+    for item in mut waits {
+        let e = std.mem.replace(mut item, .Woke)
         // The app's own answers belong to no window.
         let win = if e is .Heard { to, .. } && r.is_open(to.win) { to.win } else { front ?? { continue } }
-        give(mut r, mut a, win, e.clone())
+        give(mut r, mut a, win, move e)
         any = true
     }
     any

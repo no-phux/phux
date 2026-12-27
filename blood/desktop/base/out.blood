@@ -275,4 +275,12 @@ pub fn Out.run(mut o: Out, name: str) { o.asks.push(.Run { act: named(name), on:
 
 pub fn Out.run_on(mut o: Out, name: str, on: Option<PaneRef>) { o.asks.push(.Run { act: named(name), on: on.clone() }) }
 
+/// Keep names with spaces intact when asking about a session without visiting it.
+pub fn Out.ask_close(mut o: Out, computer: str, session: str) {
+    let act = named("end-session")
+    act.args.push(toml.Entry { key: "session", value: .Str(session.clone()) })
+    act.args.push(toml.Entry { key: "computer", value: .Str(computer.clone()) })
+    o.asks.push(.Run { act, on: .None })
+}
+
 pub fn Out.input(mut o: Out, line: LineId, move act: bphux.state.Action) { o.asks.push(.Input { line, act }) }

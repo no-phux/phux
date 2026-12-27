@@ -26,8 +26,13 @@ mac key cmd-shift-]
 gone first-2
 run next-session
 wait other-3
-run end-session
-wait End other? Its pane closes
+run find
+wait Search panes
+type close session
+wait Close Session
+key enter
+wait Close other?
+wait Its pane closes
 key enter
 wait other-3
 run end-session

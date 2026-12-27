@@ -120,7 +120,6 @@ pub fn Areas.heard(mut a: Areas, f: desk.base.Facts, area: str, move news: desk.
 /// Draws what an area has open over the window. The node of it that takes the keys is called `keys`.
 priv fn draw_over(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     if o.area == "pane" { v.scope("area", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.over(a.pane, f, o, mut v)) }
-    else if o.area == "splits" { v.scope("area", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.over(a.splits, f, o, mut v)) }
     else if o.area == "list" { v.scope("area", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.over(a.list, f, o, mut v)) }
     else if o.area == "waiting" { v.scope("area", |move m: desk.waiting.Msg| -> Msg { .Waiting(move m) }, |mut v: ui.View<desk.waiting.Msg>| desk.waiting.over(a.waiting, f, o, mut v)) }
     else if o.area == "finder" { v.scope("area", |move m: desk.finder.Msg| -> Msg { .Finder(move m) }, |mut v: ui.View<desk.finder.Msg>| desk.finder.over(a.finder, f, o, mut v)) }

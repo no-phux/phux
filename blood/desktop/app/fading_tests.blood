@@ -44,12 +44,12 @@ test "the picture of a closed dialog has no password" {
     assert c.areas.places.signing is .Some(x) && x.secret.is_empty()
 }
 
-/// Asks before the pane with the keyboard is closed, with "End" picked.
+/// Closing a whole session still asks. Select the destructive answer explicitly.
 priv fn asks_to_end() -> Desk fails { std.Malformed } {
     let s = met()?
     for _ in 0..4u64 { let _ = s.app.settle() }
-    let on = s.app.windows[0].facts.focus.clone()
-    s.app.windows[0].facts.over.push(desk.base.Over { area: "make", what: "close-pane", on })
+    s.app.command("end-session")
+    assert s.app.windows[0].top() is .Some(o) && o.what == "end-session"
     s.app.windows[0].areas.make.ends = true
     let d = desk_of(s.app)
     d.app.motion = .Full
@@ -58,7 +58,7 @@ priv fn asks_to_end() -> Desk fails { std.Malformed } {
 
 priv fn closes_one(a: App) -> bool { a.lines[0].core.client.panes.any({ p => !p.going.is_empty() }) }
 
-test "Return ends a pane while the question is up, and nothing while it fades" {
+test "Return closes a session while the question is up, and nothing while it fades" {
     let d = asks_to_end()?
     d.press(.Enter, ui.Mods {})
     assert closes_one(d.app)

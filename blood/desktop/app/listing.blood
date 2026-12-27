@@ -31,7 +31,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         let intake = l.intake()
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
-                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, intake: intake == .Some(s.name.clone()), key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
+                out[at].sessions.push(desk.base.Session { name: s.name.clone(), id: s.id, line: l.id, intake: intake == .Some(s.name.clone()), key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
                 out[at].sessions.len() - 1
             }
             if out[at].sessions[i].key is .None { out[at].sessions[i].key = desk.base.if_any(l.core.order_key(s.id)); out[at].sessions[i].place = s.place }
@@ -41,6 +41,8 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
             let hidden = hidden_elsewhere(l, s.id, a.gone)
             if tabs.is_empty() && hidden.is_empty() { continue }
             out[at].sessions[i].line = l.id
+            out[at].sessions[i].id = s.id
+            out[at].sessions[i].key = desk.base.if_any(l.core.order_key(s.id))
             out[at].sessions[i].tabs = move tabs
             out[at].sessions[i].hidden = move hidden
         }
@@ -53,6 +55,8 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         if !l.core.placed && l.core.client.tabs.is_empty() || had.contains((c, s)) { continue }
         had.push((c, s))
         out[c].sessions[s].line = l.id
+        out[c].sessions[s].id = l.core.client.session.id
+        out[c].sessions[s].key = desk.base.if_any(l.core.order_key(l.core.client.session.id))
         out[c].sessions[s].tabs = tabs_of(l)
         out[c].sessions[s].known = true
         out[c].sessions[s].hidden = a.hidden_of(l)

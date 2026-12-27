@@ -244,6 +244,13 @@ pub fn Theme.ground(t: Theme) -> vt.PackedColor {
     if !t.grounded && (t.depth == .True || t.depth == .Palette256) { t.slots[SURFACE] } else { vt.PackedColor.default() }
 }
 
+/// How the buttons of a document look: the ink of a link on a quiet ground, or in brackets where no ground is safe.
+pub fn Theme.buttons(t: Theme) -> bphux.paper.Buttons {
+    let plain = t.reverses()
+    let style = vt.Style { bg: if plain { vt.PackedColor.default() } else { t.slots[SURFACE] }, ..if t.depth is .Mono { t.bold(ACCENT) } else { t.fg(ACCENT) } }
+    bphux.paper.Buttons { look: codes_of(style), brackets: plain }
+}
+
 pub fn Theme.reverses(t: Theme) -> bool { t.depth == .Named16 || t.depth == .Mono }
 
 /// `s` as a selected row.

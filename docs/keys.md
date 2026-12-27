@@ -156,6 +156,22 @@ Unrebound built-ins keep working; while typing a search, keys are text.
 
 <a id="rune-shortcuts"></a>
 
+### Message keys
+
+A pane that talks with you, such as a chat, has a line at its end. These work
+there in the terminal, the app and the browser:
+
+| Keys | Do |
+| --- | --- |
+| <kbd>S-Left</kbd>, <kbd>S-Right</kbd>, <kbd>S-Home</kbd>, <kbd>S-End</kbd> | Select. A drag does too, two clicks take a word and three take all. |
+| <kbd>C-Left</kbd>, <kbd>C-Right</kbd> or with <kbd>M-</kbd> | Go by words, and select with <kbd>S-</kbd>. |
+| <kbd>C-c</kbd>, <kbd>C-x</kbd> | Copy or cut what is selected. |
+| <kbd>C-z</kbd> | Undo. In a terminal also <kbd>C-_</kbd>. |
+| <kbd>C-y</kbd>, <kbd>C-S-z</kbd> | Redo. |
+
+On a Mac the app takes <kbd>Cmd</kbd> for the last three, and in the app on Linux
+<kbd>C-S-z</kbd> undoes. The Emacs keys of a shell work as well.
+
 ## Desktop app shortcuts
 
 The desktop app has its own chords in `[rune.keys]`, separate from

@@ -32,11 +32,15 @@ pub struct Look {
     priv meant: Option<u64> = .None,
     /// Its picture was asked for with older lines. Once is enough when nothing new can come.
     priv has_older: bool = false,
-    /// It was asked to run again, by that request, and this was its run before. What is typed waits.
-    priv starts: Option<(u32, u64)> = .None,
+    /// It was asked to run again. What is typed waits.
+    priv starts: Option<Again> = .None,
     /// Its view is over because what runs it went away. That may come back and go on with the same run.
     priv left: bool = false,
 }
+
+/// The request to run a block again, with its run before, and the revision and the words that the person saw. Without a
+/// `request` it waits for a newer one. `twice`: that was the second try.
+priv struct Again { request: u32, run: u64, seen: u64, said: str, twice: bool = false }
 
 /// What a client that is no terminal draws on. It can draw every picture, and not PNG alone.
 @derive(Copy, Eq)
@@ -214,7 +218,7 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
     l.looks[i].of = of
     l.looks[i].left = false
     l.open_view(mut out, i, b"")
-    if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
+    if l.looks[i].starts is .Some(s) { if s.run != of.0 { l.looks[i].starts = .None } }
 }
 
 /// Asks for a view, and with `up` for a picture that is not the usual one.
@@ -310,9 +314,49 @@ pub fn Link.color(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
 /// Starts a block again. What is typed from now on is for the program that starts.
 pub fn Link.start(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, r: Request) {
     let request = l.ask(mut out, seed, r)
-    let run: u64 = if l.records(block) is .Some(v) { run_of(v, block).0 } else { 0 }
+    let (run, seen) = l.last_run(block)
     if l.look_at(block) is .None { l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, false) }) }
-    if l.look_at(block) is .Some(i) { l.looks[i].starts = .Some((request, run)) }
+    if l.look_at(block) is .Some(i) { l.looks[i].starts = .Some(Again { request, run, seen, said: l.says(block) }) }
+}
+
+/// Its last run and its revision.
+priv fn Link.last_run(l: Link, block: Key) -> (u64, u64) {
+    let v = l.records(block) ?? { return (0, 0) }
+    (run_of(v, block).0, if v.row(block) is .Some(r) { r.block.revision } else { 0 })
+}
+
+/// What a person reads on it while it does not run.
+priv fn Link.says(l: Link, block: Key) -> str {
+    let v = l.records(block) ?? { return "" }
+    if v.stopped(block) is .Some(s) { s.text } else { "" }
+}
+
+/// The block changed before the server was asked to start it. True when it was that, and waits for what it is now.
+pub fn Link.starts_later(mut l: Link, request: u32) -> bool {
+    for look in mut l.looks { if look.starts is .Some(s) { if s.request == request && request != 0 { look.starts = .Some(Again { request: 0, ..s.clone() }); return true } } }
+    false
+}
+
+/// Goes on with those that waited, once they are known as they are now. One that runs is what was wanted. Enter holds
+/// for the words that were read, and for one more try: else the text says why nothing starts.
+pub fn Link.start_changed(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> Option<str> {
+    let known: Vec<(Key, u64, bool)> = []
+    for look in l.looks {
+        let .Some(s) = look.starts else { continue }
+        let (run, seen) = l.last_run(look.block)
+        let says = l.says(look.block)
+        if s.request == 0 && run == s.run && seen > s.seen && !says.is_empty() { known.push((look.block, seen, !s.twice && says == s.said)) }
+    }
+    let why: Option<str> = .None
+    for (block, seen, again) in known {
+        if again {
+            l.start(mut out, seed, block, run_again(block, seen))
+            if l.look_at(block) is .Some(i) { if l.looks[i].starts.clone() is .Some(s) { l.looks[i].starts = .Some(Again { twice: true, ..s }) } }
+        } else {
+            why = .Some("It changed just then, so it was not started${if l.not_started_at(block) { ". What was typed for it is left out" } else { "" }}")
+        }
+    }
+    why
 }
 
 /// Whether it was asked to start, and has not.
@@ -322,15 +366,22 @@ pub fn Link.is_starting(l: Link, block: Key) -> bool { if l.look_at(block) is .S
 pub fn Link.not_started(mut l: Link, request: u32) -> bool {
     for look in mut l.looks {
         if look.starts is .Some(s) {
-            if s.0 == request {
-                look.starts = .None
-                let typed = look.waits()
-                let _ = look.take_held()
-                return typed
-            }
+            if s.request == request { return look.drops_start() }
         }
     }
     false
+}
+
+priv fn Link.not_started_at(mut l: Link, block: Key) -> bool {
+    for look in mut l.looks { if look.block == block { return look.drops_start() } }
+    false
+}
+
+priv fn Look.drops_start(mut look: Look) -> bool {
+    look.starts = .None
+    let typed = look.waits()
+    let _ = look.take_held()
+    typed
 }
 
 /// Tells the server what the person sees, when that changed.

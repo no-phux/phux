@@ -387,6 +387,10 @@ impl Desk {
     /// Keep the terminal's keyboard preference when visiting a viewless
     /// resource, but don't mount its keyboard over that resource.
     fn terminal_keyboard_requested(&self) -> bool {
+        #[cfg(feature = "line2")]
+        if self.reads_paper() {
+            return false;
+        }
         self.phone.keyboard && !self.shown_resource().is_some_and(|id| self.is_document(id))
     }
 
@@ -398,7 +402,7 @@ impl Desk {
                 || self.shows_two()
                 || self.keyboard().is_some_and(|(_, view)| view.is_some()));
         terminal_keyboard
-            || self.active_composer().is_some()
+            || self.composer_is_typed_in()
             || super::native_input::feature_field_focused(self)
     }
 

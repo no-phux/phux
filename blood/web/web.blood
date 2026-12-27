@@ -267,6 +267,7 @@ priv fn Tab.paint(mut t: Tab, local_secs: i64) {
         let spots: Vec<bphux.state.Spot> = []
         for p in tiling.tiles { spots.push(bphux.state.Spot { pane: p.pane.clone(), rect: p.rect }) }
         t.core.fit(spots)
+        t.core.dress(t.screen.look.theme.buttons())
     }
     t.screen.pictures.now_ns = t.core.now_ns
     t.screen.show(t.core.client, whole, local_secs, mut t.cells, mut t.told)

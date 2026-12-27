@@ -56,6 +56,8 @@ pub struct Welcome {
     pub host: wire::HostKey,
     /// This client's number there.
     pub client: u32,
+    /// Who it knows this person to be.
+    pub you: Option<wire::Attribution>,
     /// The version of the protocol.
     pub protocol: Version,
     /// The program's version, to show.
@@ -129,6 +131,15 @@ pub enum Once {
         revision: u64,
         /// The answer.
         reply: wire::Reply,
+    },
+    /// Have a block do something that its creator offers.
+    Call {
+        /// The block.
+        block: wire::BlockRef,
+        /// What.
+        method: String,
+        /// What for, in a format that it takes.
+        args: wire::Opaque,
     },
     /// Decide what waits for the owner's yes.
     Decide {

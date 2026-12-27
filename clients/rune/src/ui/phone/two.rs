@@ -31,6 +31,7 @@ const WHOLE: u16 = 10_000;
 
 mod bars;
 pub(in crate::ui) mod inbox;
+mod paper;
 pub(super) use bars::{tabs, top_bar};
 
 /// How a block is, as the marks of every list show it.
@@ -192,7 +193,8 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
     }
     let card = on.two.look(|view, _| card(view, pane.block));
     let wants = card.filter(|card| pane.wants_card(card));
-    let picture = picture(desk, on, pane, p);
+    let text = paper_of(on, pane, p);
+    let picture = text.or_else(|| picture(desk, on, pane, p));
     let has_picture = picture.is_some();
     let room = room.children(picture);
     match wants {
@@ -207,6 +209,13 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
         None if has_picture => room.children(fit_button(desk, on, pane, p)),
         None => sideways(room.child(waits("Opening…".to_owned(), None, p))),
     }
+}
+
+/// The text that a block shows. One that converses is read from its end.
+fn paper_of(on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
+    let paper = pane.paper.as_ref()?;
+    let key = format!("phone-two-paper-{}", pane.block);
+    Some(sideways(paper::view(key, paper, on.two.converses(), p)))
 }
 
 /// A page without a picture, which a finger carries to the one beside as it

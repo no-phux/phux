@@ -18,6 +18,10 @@ priv const QUOTE: f32 = 1.2
 priv const AROUND: f32 = 0.8
 /// Between two columns of a table.
 priv const APART: f32 = 1.6
+/// And when not every cell has room for all it says.
+priv const CLOSE: f32 = 1.0
+/// A cell that is no wider stays in one line where that is possible.
+priv const SHORT: f32 = 5.0
 /// As it is written, a line has this many letters at most.
 priv const LETTERS: f32 = 100.0
 
@@ -29,6 +33,14 @@ pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {
     let most = WIDEST * prose(f)
     let edge = std.num.max(std.num.clamp((wide * 0.035).round(), 10.0, 28.0), ((wide - most) / 2.0).floor())
     (edge, edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * prose(f)))
+}
+
+/// The byte between two letters that is nearest to `x`.
+pub fn nearest(f: desk.base.Facts, text: str, x: f32) -> u64 {
+    let at: f32 = 0.0
+    let all = plain_glyphs(f, text)
+    for g in all { if g.wide > 0.0 && at + g.wide / 2.0 > x { return g.at }; at += g.wide }
+    text.len()
 }
 
 /// How far plain words go that are set like a document.
@@ -82,12 +94,12 @@ pub fn Paper.fit(mut p: Paper, f: desk.base.Facts, wide: f32) -> bool {
     p.begin = edge
     p.edge = edge + end - was
     p.far = p.edge + more
-    let widths: Vec<f32> = []
+    let columns = bphux.paper.Columns {}
     for i in 0..items.len() {
         let x = items[i]
-        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { widths = p.widths(f, items[i..], table, p.right_of(x.kind) - p.left_of(x, edge, size)) }
+        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { columns = p.columns(f, items[i..], table, p.right_of(x.kind) - p.left_of(x, edge, size)) }
         let near = (if i > 0 { items[i - 1].kind } else { bphux.paper.Kind.Space }, if i + 1 < items.len() { items[i + 1].kind } else { bphux.paper.Kind.Space })
-        p.place(f, x, near, edge, widths)
+        p.place(f, x, near, edge, columns)
     }
     p.doc.items = move items
     true
@@ -134,7 +146,7 @@ priv fn Paper.heights(p: Paper, f: desk.base.Facts, x: bphux.paper.Item, begins:
 }
 
 /// `near` is what comes before it and after it.
-priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, near: (bphux.paper.Kind, bphux.paper.Kind), edge: f32, widths: [f32]) {
+priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, near: (bphux.paper.Kind, bphux.paper.Kind), edge: f32, columns: bphux.paper.Columns) {
     let size = prose(f)
     let left = p.left_of(x, edge, size)
     let (begins, ends) = (near.0 != x.kind, near.1 != x.kind)
@@ -142,7 +154,7 @@ priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, near:
     let row = Row { kind: x.kind, line: x.line, quotes: x.quotes, from: p.parts.len(), to: p.parts.len(), text: line, left }
     if x.kind is .Rule | .Space { p.stack(f, Row { high: line, ..row }); return }
     if x.kind is .Cells { table } {
-        p.place_cells(f, x, table, row, (above, below), (begins, ends), widths)
+        p.place_cells(f, x, table, row, (above, below), (begins, ends), columns)
         return
     }
     let how: bphux.paper.Breaks = if x.kind is .Code || p.doc.plain { .Anywhere } else { .AtBlanks }
@@ -175,30 +187,13 @@ priv fn Paper.stack(mut p: Paper, f: desk.base.Facts, r: Row) {
 
 pub fn Paper.high(p: Paper) -> f32 { if p.rows.is_empty() { 0.0 } else { let r = p.rows[p.rows.len() - 1]; r.y + r.high } }
 
-priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, table: u32, row: Row, around: (f32, f32), ends: (bool, bool), widths: [f32]) {
-    let all: Vec<Vec<bphux.paper.Glyph>> = []
-    let lines: Vec<Vec<(u64, u64)>> = []
-    let high: u64 = 1
-    for i in x.from..x.to {
-        let glyphs = p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to)
-        let of = bphux.paper.broken(glyphs, widths[i - x.from], .AtBlanks)
-        high = std.num.max(high, of.len())
-        all.push(move glyphs)
-        lines.push(move of)
-    }
-    for k in 0..high {
+priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, table: u32, row: Row, around: (f32, f32), ends: (bool, bool), columns: bphux.paper.Columns) {
+    let all = [p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to) for i in x.from..x.to]
+    let lines = columns.lines_of(all, p.doc.tables[table.to_u64()].aligns)
+    for k in 0..lines.len() {
         let begun = p.parts.len()
-        let at = row.left
-        for c in 0..all.len() {
-            // One that has no room at all is left out.
-            if k < lines[c].len() && at < p.far {
-                let line = lines[c][k]
-                let blank = std.num.max(widths[c] - bphux.paper.wide_in(all[c][line.0..line.1]), 0.0)
-                p.lay(all[c][line.0..line.1], at + match p.doc.tables[table.to_u64()].aligns[c] { .Right => blank, .Center => blank / 2.0, .None | .Left => 0.0 })
-            }
-            at += widths[c] + APART * prose(f)
-        }
-        let (first, last) = (k == 0, k + 1 == high)
+        for c in lines[k] { p.lay(all[c.cell][c.from..c.to], row.left + c.at) }
+        let (first, last) = (k == 0, k + 1 == lines.len())
         let pad = if first { around.0 } else { 0.0 }
         p.stack(f, Row { from: begun, to: p.parts.len(), last, begins: ends.0 && first, ends: ends.1 && last, pad, high: pad + row.text + if last { around.1 } else { 0.0 }, ..row })
     }
@@ -214,34 +209,25 @@ priv fn Paper.widest_table(p: Paper, f: desk.base.Facts, items: [bphux.paper.Ite
         let x = items[i]
         if x.kind is .Cells { table } && x.quotes + x.lists == 0 && (i == 0 || items[i - 1].kind != x.kind) {
             let wants = p.wanted(f, items[i..], table)
-            let sum = gaps(f, wants.len())
-            for w in wants { sum += w.0 }
+            let sum = APART * prose(f) * wants.len().saturating_sub(1).to_f32()
+            for w in wants { sum += w.whole }
             most = std.num.max(most, sum.ceil())
         }
     }
     most
 }
 
-/// The room between so many columns.
-priv fn gaps(f: desk.base.Facts, columns: u64) -> f32 { APART * prose(f) * columns.saturating_sub(1).to_f32() }
-
-/// Every column gets what it needs, and the widest ones give when that is too much.
-priv fn Paper.widths(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32, room: f32) -> Vec<f32> {
-    let wants = p.wanted(f, items, table)
-    bphux.paper.shared_out(wants, std.num.max(room - gaps(f, wants.len()), 0.0), 3.0 * prose(f))
+/// The columns of the table that these begin with.
+priv fn Paper.columns(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32, wide: f32) -> bphux.paper.Columns {
+    let size = prose(f)
+    bphux.paper.columns_in(p.wanted(f, items, table), bphux.paper.Room { wide, apart: APART * size, close: CLOSE * size, short: SHORT * size })
 }
 
-/// The widest cell and the widest word of each column of the table that these begin with.
-priv fn Paper.wanted(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32) -> Vec<(f32, f32)> {
-    let t: view bphux.paper.Table = p.doc.tables[table.to_u64()]
-    let wants = Vec.filled(t.aligns.len(), (1.0f32, 1.0f32))
+priv fn Paper.wanted(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32) -> Vec<bphux.paper.Want> {
+    let wants = Vec.filled(p.doc.tables[table.to_u64()].aligns.len(), bphux.paper.Want {})
     for x in items {
         if x.kind != (.Cells { table }) { break }
-        for i in x.from..x.to {
-            let all = p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to)
-            let was = wants[i - x.from]
-            wants[i - x.from] = (std.num.max(was.0, bphux.paper.wide_in(all)), std.num.max(was.1, bphux.paper.widest_word(all)))
-        }
+        for i in x.from..x.to { wants[i - x.from].hears(p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to)) }
     }
     wants
 }

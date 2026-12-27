@@ -1,0 +1,73 @@
+namespace bphux.input
+
+priv fn typed(text: str) -> Draft {
+    let d = Draft.new()
+    for ch in text.chars() { d.does(.Insert { text: std.text.from_scalar(ch) }) }
+    d
+}
+
+priv fn pressed(mut d: Draft, code: u32, mods: u16) { d.does(edit_of(bphux.state.Key { code, mods }) ?? { assert false; return }) }
+
+test "what is typed is taken back by words, and comes again" {
+    let d = typed("one two")
+    let seen: Vec<str> = []
+    while d.undoes() { pressed(mut d, K_Z, CTRL); seen.push(d.line.text.clone()) }
+    std.test.assert_eq("back", seen, ["one ", "one", ""])
+    for _ in 0..3 { pressed(mut d, K_Z, CTRL | SHIFT) }
+    assert d.line.text == "one two" && d.line.at == 7
+    pressed(mut d, K_Z, CTRL)
+    d.does(.Insert { text: "x" })
+    pressed(mut d, K_Y, CTRL)
+    assert d.line.text == "one x"
+}
+
+test "shift selects, what is typed takes its place, and one step brings it back" {
+    let d = typed("say hello")
+    pressed(mut d, K_LEFT, SHIFT | CTRL)
+    assert d.line.selected() == "hello"
+    d.does(.Insert { text: "b" })
+    d.does(.Insert { text: "y" })
+    assert d.line.text == "say by" && d.line.selected() == ""
+    pressed(mut d, K_Z, CTRL)
+    assert d.line.text == "say hello" && d.line.selected() == "hello"
+    // Without shift it goes to the end of what was selected, and with it the other end stays.
+    pressed(mut d, K_LEFT, 0)
+    assert d.line.at == 4 && d.line.selected() == ""
+    pressed(mut d, K_END, SHIFT)
+    pressed(mut d, K_LEFT, SHIFT)
+    assert d.line.selected() == "hell"
+    pressed(mut d, K_BACKSPACE, 0)
+    assert d.line.text == "say o"
+}
+
+test "a word is taken without the signs beside it, and a letter is what one sees" {
+    let l = Line.of("say hello, \u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467} e\u{301}!", 0)
+    for (at, want) in [(5u64, "hello"), (9u64, ","), (3u64, " "), (99u64, "!")] { l.does(.Word { at }); std.test.assert_eq("at $at", l.selected(), want) }
+    let n: u64 = 0
+    l.does(.Move { unit: .Line, right: false, extend: false })
+    while l.at < l.text.len() { l.does(.Move { unit: .Letter, right: true, extend: false }); n += 1 }
+    assert n == 15
+    l.does(.Delete { unit: .Letter, right: false })
+    l.does(.Delete { unit: .Letter, right: false })
+    assert l.text == "say hello, \u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467} "
+}
+
+test "a huge paste is not kept a hundred times" {
+    let d = Draft.new()
+    d.does(.Insert { text: "x".repeat(600000) })
+    for _ in 0..5 { d.does(.Delete { unit: .Letter, right: false }) }
+    let n: u64 = 0
+    while d.undoes() { d.does(.Undo); n += 1 }
+    assert n == 1
+}
+
+test "a place inside a letter is the place before it" {
+    // Whoever points may have seen another text.
+    let cases: Vec<(Edit, str)> = [(.Select { from: 2, to: 2 }, "axüb"), (.Select { from: 2, to: 99 }, "ax"), (.Word { at: 2 }, "x")]
+    for (edit, want) in cases {
+        let l = Line.of("aüb", 0)
+        l.does(edit)
+        l.does(.Insert { text: "x" })
+        std.test.assert_eq("text", l.text, want)
+    }
+}

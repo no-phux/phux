@@ -12,7 +12,7 @@ type echo back-$((2+2))
 key enter
 wait back-4
 click Find
-wait Split Right
+wait Search panes
 shot commands.png
 type split right
 wait Split Right

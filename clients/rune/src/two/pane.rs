@@ -11,11 +11,12 @@ use phux_core::block::BlockKey;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::ViewUp;
-use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::server::{Failure, ToClient};
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::Say;
 use super::find::Find;
+use super::paper::{self, Paper};
 
 /// The smallest a picture is drawn that has another's size. Smaller, its
 /// letters are hard to read on a phone: the rest is a drag away.
@@ -46,6 +47,10 @@ pub(crate) struct Pane {
     at: Option<[f32; 2]>,
     /// What is looked for in it, while the bar for that is open.
     pub(crate) find: Option<Find>,
+    /// The text that it shows, if it is one.
+    pub(crate) paper: Option<Paper>,
+    /// Who reads it.
+    pub(super) you: Option<String>,
 }
 
 /// Where a picture lies in its room.
@@ -111,7 +116,7 @@ impl Pane {
         };
         Some(Self {
             block,
-            shown: Shown::new(nothing),
+            shown: Shown::new(nothing).with_texts(paper::FORMATS),
             frames: Frames::new(ResourceId::local(number)).ok()?,
             frame: None,
             stale: false,
@@ -122,13 +127,15 @@ impl Pane {
             rise: 0.0,
             at: None,
             find: None,
+            paper: None,
+            you: None,
         })
     }
 
     /// Take a message of the server, if it is about this view.
     pub(super) fn hear(&mut self, message: &ToClient) -> bool {
-        let is_none =
-            matches!(message, ToClient::Failed(failed) if failed.code == ErrorCode::NotFound);
+        let is_none = matches!(message, ToClient::Failed(failed)
+            if failed.code == ErrorCode::NotFound || failed.outcome == Some(Failure::NoFormat));
         match self.shown.hear(message) {
             Ok(Heard::Other) => return false,
             Ok(Heard::Opened) => {
@@ -139,6 +146,16 @@ impl Pane {
             Ok(Heard::Quiet) => {}
             // Without an engine there is no picture, and the card says so.
             Ok(Heard::Draw) | Err(_) => self.stale = true,
+        }
+        if matches!(message, ToClient::CutReady(_)) {
+            self.paper = self
+                .shown
+                .text()
+                .map(|text| Paper::read(text, self.you.as_deref()));
+            if self.paper.is_some() {
+                self.frame = None;
+            }
+            self.no_picture = false;
         }
         self.no_picture |= is_none && self.frame.is_none();
         true
@@ -226,13 +243,28 @@ impl Pane {
 
     /// Whether what is typed has somewhere to go, or may soon.
     pub(crate) fn takes_typing(&self) -> bool {
-        self.frame.is_some() || self.shown.why().is_none()
+        !self.is_only_read() && (self.frame.is_some() || self.shown.why().is_none())
+    }
+
+    /// Whether it is a text that nothing is typed into.
+    pub(crate) const fn is_only_read(&self) -> bool {
+        self.paper.is_some() && !self.shown.takes_input()
+    }
+
+    /// Whether it can be told something: it runs, or did when it was last
+    /// heard of.
+    pub(super) fn is_told(&self) -> bool {
+        self.is_only_read() && self.shown.why().is_none()
     }
 
     /// Whether the card says more than the picture: there is none, or it is
     /// not the block's any more.
     pub(crate) fn wants_card(&self, card: &Card) -> bool {
-        self.shown.why().is_some() || (self.frame.is_none() && card.note.is_some())
+        self.shown.why().is_some() || (self.is_blank() && card.note.is_some())
+    }
+
+    const fn is_blank(&self) -> bool {
+        self.frame.is_none() && self.paper.is_none()
     }
 
     /// Where the picture lies in a `room`, at cells of `cell` points.

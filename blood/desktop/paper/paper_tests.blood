@@ -27,7 +27,7 @@ test "lines break between words, code anywhere, and a table keeps its columns" {
     assert seen("aaaa bbbb cccc dddd eeee", 16) == ["aaaa bbbb cccc", "dddd eeee"]
     assert seen("```\nabcdefghijklmnopqrstuvwxyz\n```", 16) == [" abcdefghijklm", " nopqrstuvwxyz"]
     assert seen("| Name | Cost |\n| --- | ---: |\n| apple | 5 |\n| fig | 120 |\n", 40) == ["Name   Cost", "apple     5", "fig     120"]
-    assert seen("| a | b |\n| --- | --- |\n| one two three four | x |\n", 16) == ["a              b", "one two        x", "three four"]
+    assert seen("| a | b |\n| --- | --- |\n| one two three four | x |\n", 16) == ["a              b", "one two three  x", "four"]
 }
 
 test "nothing in a document hides, and HTML and pictures are only text" {

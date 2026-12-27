@@ -1,8 +1,10 @@
 namespace bphux.paper
 
 /// The rows as a person sees them, in so many cells.
-priv fn rows(text: str, cols: u64) -> Vec<str> {
-    let t = drawn(Doc.of(text, .Creator { you: "" }).in_cells(cols, 500, 0), cols)
+priv fn rows(text: str, cols: u64) -> Vec<str> { seen_in(Doc.of(text, .Creator { you: "" }).in_cells(cols, 500, 0), cols) }
+
+priv fn seen_in(s: Sheet, cols: u64) -> Vec<str> {
+    let t = drawn(s, cols)
     let out = [t.row_text(i).trim_end().clone() for i in 0..t.rows()]
     while out.len() > 0 && out[out.len() - 1].is_empty() { let _ = out.pop() ?? "" }
     out
@@ -29,7 +31,7 @@ test "every row of a quote has its bar, so a heading in one can't pass for a lin
 
 test "a word in a table keeps its width before a sentence does, and a path is broken where its parts end" {
     let table = "| what | where |\n|---|---|\n| the rows of a long table are set in here | `paper/lay.blood` |\n"
-    std.test.assert_eq("whole", rows(table, 34), ["what               where", "──────────────────────────────────", "the rows of a      paper/lay.blood", "long table are", "set in here"])
+    std.test.assert_eq("whole", rows(table, 34), ["what               where", "──────────────────────────────────", "the rows of a long paper/lay.blood", "table are set in", "here"])
     let all = [g for g in glyphs("crates/phux/lay.blood")]
     std.test.assert_eq("parts", broken(all, 12.0, .AtBlanks), [(0, 12), (12, 21)])
     std.test.assert_eq("point", broken(all[12..], 6.0, .AtBlanks), [(0, 3), (3, 9)])
@@ -37,12 +39,25 @@ test "a word in a table keeps its width before a sentence does, and a path is br
 
 priv fn glyphs(text: str) -> Vec<Glyph> { [Glyph { at: 0, len: 1, wide: 1.0, end: end_at(ch) } for ch in text.chars()] }
 
-test "a table that has no room for all its words shares what there is" {
-    assert shared_out([(10.0, 5.0), (4.0, 4.0)], 20.0, 3.0) == [10.0, 4.0]
-    let some = shared_out([(30.0, 5.0), (4.0, 4.0), (30.0, 12.0)], 24.0, 3.0)
-    assert some[1] == 4.0 && some[0] >= 7.9 && some[0] <= 8.0 && some[2] == 12.0
-    let few = shared_out([(30.0, 20.0), (4.0, 4.0)], 10.0, 3.0)
-    assert few[1] == 4.0 && few[0] > 5.9 && few[0] <= 6.0
+priv const BOARD: str = "|   | task | state | who | since | |   |\n|--:|---|---|---|---|---|---|\n| 1 | Draw the form | done | owner | 2 min | not checked, says owner | Reopen |\n| 2 | Check the password on the server | open | | | | Take |\n"
+
+test "in a narrow table what is short stays whole, and the long texts share the rest by their length" {
+    std.test.assert_eq("half a window", rows(BOARD, 54), [
+        "   task          state who   since", " ────────────────────────────────────────────────────",
+        " 1 Draw the form done  owner 2 min not         Reopen", "                                   checked,", "                                   says owner",
+        " 2 Check the     open                          Take", "   password on", "   the server",
+    ])
+}
+
+test "where not even the words have room for columns, a row runs on and no word is broken" {
+    std.test.assert_eq("running", rows(BOARD, 40), [
+        " task  state  who  since", " ──────────────────────────────────────", " 1  Draw the form  done  owner  2 min", "    not checked, says owner  Reopen",
+        " 2  Check the password on the server", "    open  Take",
+    ])
+    for wide in 14u64..90 {
+        let all = std.text.join(rows(BOARD, wide), "\n")
+        for word in ["password", "checked,", "Reopen", "owner", "server"] { std.test.assert_eq("$word in $wide", all.contains(word), true) }
+    }
 }
 
 test "a word is in the colour of its meaning, a button calls its own block, and a quote does neither" {
@@ -55,11 +70,25 @@ test "a word is in the colour of its meaning, a button calls its own block, and 
     assert d.runs.any({ r => r.ink is .Busy && r.link == 0 }) && !d.runs.any({ r => r.ink is .Good })
 }
 
-test "a button has the colours of the text the other way round, and the one that keys chose is marked too" {
+test "a button is seen by its ground or its brackets, and is reversed when keys chose it or the pointer is there" {
     let d = Doc.of("[Take it](phux:do/take) [out](https://a.b)", .Creator { you: "" })
-    let sent = [std.text.from_utf8_lossy(d.in_cells(40, 100, n).sent.view_of()) for n in 0..3]
-    assert sent[0].contains("\x1b[1;7mTake\u{A0}it") && !sent[0].contains("›") && sent[0].contains("\x1b[4mout")
-    assert sent[1].contains("›") && sent[1].contains("‹") && sent[2].contains("\x1b[1;7mout") && !sent[2].contains("›")
+    let ground = Buttons { look: "36;48;5;236", brackets: false }
+    let cases: Vec<(u64, Buttons, str, bool)> = [
+        (0, Buttons {}, "[Take\u{A0}it] out", false), (1, Buttons {}, "›Take\u{A0}it‹ out", true), (2, Buttons {}, "[Take\u{A0}it] out", false),
+        (0, Buttons { under: 1 }, "[Take\u{A0}it] out", true), (0, ground.clone(), "\u{A0}Take\u{A0}it\u{A0} out", false), (0, Buttons { under: 1, ..ground }, "\u{A0}Take\u{A0}it\u{A0} out", true),
+    ]
+    for (chosen, buttons, want, reversed) in cases {
+        let s = d.in_cells(40, 100, chosen, buttons)
+        let sent = std.text.from_utf8_lossy(s.sent.view_of())
+        assert sent.contains("\x1b[1;7mTake") == reversed && sent.contains("\x1b[${buttons.look}mTake") != reversed
+        std.test.assert_eq("seen", std.text.join(seen_in(s, 40), "").trim(), want)
+    }
+}
+
+test "the buttons of a column are as wide as each other" {
+    let d = Doc.of("| a | |\n|---|---|\n| x | [Reopen](phux:do/reopen) |\n| y | [Take](phux:do/take) |\n| z | [No](phux:do/no) now |\n", .Creator { you: "" })
+    let all = seen_in(d.in_cells(60, 100, 0), 60)
+    std.test.assert_eq("rows", all[2..].to_vec(), [" x  [Reopen]", " y  [Take  ]", " z  [No] now"])
 }
 
 test "what a link says of itself never reaches the terminal" {

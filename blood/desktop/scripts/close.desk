@@ -1,4 +1,4 @@
-# Name a pane, close it and have it back, and be asked about one that runs something.
+# Close a named shell and a running job without a question. Undo restores both.
 size 1000 640
 focus
 wait $
@@ -11,33 +11,30 @@ wait Name of the pane
 type my build
 key enter
 wait my build, text
-run close-pane
+move 900 15
+click Close pane
 wait Closed my build
 gone b2
 run undo
 wait b2
 gone Closed
 run split-right
-type /bin/ca?
+type /bin/ca?; echo done-$((1+2))
 key enter
 # Only the name of the pane has this word, once the server knows what runs.
 wait cat
-run close-pane
-wait still running
-shot close.png
-# Return keeps it: it is off the screen and not ended.
-key enter
-gone still running
+mac key cmd-w
+linux key ctrl-shift-w
 gone /bin/ca?
 wait runs on out of sight
-run undo
+shot close.png
+click Undo
 wait /bin/ca?
 gone out of sight
 # Kept again, and brought back by name from the panes out of sight.
 wait cat
-run close-pane
-wait still running
-key enter
+mac key cmd-w
+linux key ctrl-shift-w
 gone /bin/ca?
 run bring-back
 wait Out of sight
@@ -45,3 +42,6 @@ wait cat
 key enter
 gone Out of sight
 wait /bin/ca?
+# The original shell resumes when the restored job reads EOF.
+key ctrl-d
+wait done-3

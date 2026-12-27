@@ -13,7 +13,7 @@ pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut 
     v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
         body(p, f, x, mut v)
         v.spacer("rest", .Fill, .Fill)
-        if typing(f, x, room.w, room.h) is .Some(t) { line(t, f, f.focus == .Some(x.on.clone()), room.w, mut v) }
+        if typing(f, x, room.w, room.h) is .Some(t) { line(t, f, x, room.w, p.points, mut v) }
         if !has_words(x) { return }
         v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
             let (words, ink) = how(f, x)
@@ -42,7 +42,7 @@ priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
 priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
     let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", "Waiting for the first picture…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = fitted(room, p.w, p.h)
+    let size = desk.base.fitted(room, p.w, p.h)
     let scale = p.w.to_f32() / size.w
     let uses = may_use(x)
     v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>

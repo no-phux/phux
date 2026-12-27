@@ -354,7 +354,7 @@ fn pad_caption(phone: &Phone, p: &Look) -> El {
 fn leading_tools(desk: &Desk, p: &Look) -> El {
     let command = command_tool(desk, p);
     let is_open = desk.active_composer().is_some();
-    let composer = desk.composer_owner();
+    let composer = desk.composer_owner().filter(|_| !desk.composer_stands());
     let composer = composer.map(|_| super::composer::toggle(desk, is_open, p));
     row().items_center().child(command).children(composer)
 }
@@ -412,7 +412,7 @@ fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
 }
 
 fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
-    if desk.active_composer().is_some() {
+    if desk.active_composer().is_some() && !desk.composer_stands() {
         let key = "phone-native-done";
         let label = "Direct terminal keyboard";
         let button = icon_key(key, label, &icons::KEYBOARD, false, p)

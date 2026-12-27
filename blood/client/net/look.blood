@@ -159,6 +159,7 @@ pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core, wh
             let spots: Vec<bphux.state.Spot> = []
             for p in tiling.tiles { spots.push(bphux.state.Spot { pane: p.pane.clone(), rect: p.rect }) }
             core.fit(spots)
+            core.dress(l.screen.look.theme.buttons())
         }
         let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
         l.second = seconds()

@@ -34,7 +34,7 @@ test "a click lands where the page shows it, and a longer way is a drag" {
     let f = facts()
     let s = opened(mut f, 12)
     let room = s.pages[0].room
-    assert fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
+    assert desk.base.fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && desk.base.fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
     assert does(mut s, f, 12, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
     assert does(mut s, f, 12, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
     let _ = does(mut s, f, 12, .Press { x: 10.0, y: 10.0, scale: 2.0 })
@@ -116,7 +116,7 @@ priv fn pressed(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind
 test "one that converses keeps its last line in view, over a line to type on" {
     let (f, s) = tiled(11)
     let out = desk.base.Out {}
-    f.shares[0].line = .Some(("", 0))
+    f.shares[0].line = .Some(bphux.input.Line.of("", 0))
     s.pages.clear()
     look(mut s, f)
     let high = s.pages[0].room.h
@@ -132,7 +132,7 @@ test "one that converses keeps its last line in view, over a line to type on" {
     let up = s.pages[0].reader.top
     heard(mut s, f, .Published { on: at(11), version: 3, media: "text/markdown", text: .Some("${text}\n\nlast\n\nof all") }, mut out)
     assert s.pages[0].reader.top == up
-    f.shares[0].line = .Some(("a line that is far longer than one row of this tile and goes on in the next one and the one after that", 5))
+    f.shares[0].line = .Some(bphux.input.Line.of("a line that is far longer than one row of this tile and goes on in the next one and the one after that", 5))
     look(mut s, f)
     assert s.pages[0].reader.top > up && s.pages[0].room.h < high
 }
@@ -140,26 +140,26 @@ test "one that converses keeps its last line in view, over a line to type on" {
 test "what is typed where a tile converses goes on its line" {
     let (f, s) = tiled(11)
     assert key(s, f, pressed(.Text { text: "j" })) is .Some(_)
-    f.shares[0].line = .Some(("", 0))
+    f.shares[0].line = .Some(bphux.input.Line.of("", 0))
     assert key(s, f, pressed(.Text { text: "j" })) is .None && key(s, f, pressed(.Text { text: " " })) is .None
     assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .Some(_) && key(s, f, pressed(.Key { key: .Up, repeat: false })) is .Some(_)
-    f.shares[0].line = .Some(("a", 1))
+    f.shares[0].line = .Some(bphux.input.Line.of("a", 1))
     assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .None && key(s, f, pressed(.Key { key: .PageUp, repeat: false })) is .Some(_)
 }
 
 test "the row with the cursor is shown of a line with many" {
     let f = facts()
-    let x = desk.base.Share { on: at(11), picture: false, line: .Some(("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
+    let x = desk.base.Share { on: at(11), picture: false, line: .Some(bphux.input.Line.of("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
     let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
     assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
-    x.line = .Some(("one", 3))
+    x.line = .Some(bphux.input.Line.of("one", 3))
     let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
     assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
 }
 
 test "what an input method puts together stands on the line, marked, with the cursor after it" {
     let (f, s) = tiled(11)
-    f.shares[0].line = .Some(("ab", 1))
+    f.shares[0].line = .Some(bphux.input.Line.of("ab", 1))
     let before = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
     f.shares[0].composing = "に"
     let line = typing(f, f.shares[0], 400.0, 160.0) ?? { assert false; Typing {} }
@@ -177,4 +177,38 @@ test "what an input method puts together stands on the line, marked, with the cu
     assert s.pages[0].room.h < room
     f.shares[0].line = .None
     assert types_at(f, f.frames[0].tiles[0]) is .None
+}
+
+/// What it does to the line, as the core would.
+priv fn on_line(mut s: State, mut f: desk.base.Facts, move m: Msg) -> str {
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), move m, mut out)
+    let l = f.shares[0].line.clone() ?? { return "" }
+    for x in out.asks { if x is .Input { act: .EditLine { edit, .. }, .. } { l.does(edit) } }
+    let said = "${l.selected()} ${l.at}"
+    f.shares[0].line = .Some(move l)
+    said
+}
+
+test "the pointer selects on the line, in any of its rows" {
+    let (f, s) = tiled(11)
+    f.shares[0].line = .Some(bphux.input.Line.of("${std.text.join(["word" for _ in 0..20], " ")} end", 0))
+    look(mut s, f)
+    let t = f.frames[0].tiles[0]
+    let line = typing(f, f.shares[0], t.at.w, t.at.h) ?? { assert false; Typing {} }
+    assert line.rows.len() == 2 || line.rows.len() == 3
+    let low = line.high(f) - 20.0
+    std.test.assert_eq("a press", on_line(mut s, mut f, .Point { x: 0.0, y: 20.0, clicks: 1 }), " 0")
+    std.test.assert_eq("dragged past the end", on_line(mut s, mut f, .Point { x: 999.0, y: 900.0, clicks: 0 }).ends_with("word end 103"), true)
+    assert s.selected(f, at(11), true) && s.pages[0].points
+    let _ = on_line(mut s, mut f, .Leave)
+    assert !s.pages[0].points
+    let word = on_line(mut s, mut f, .Point { x: 60.0, y: low, clicks: 2 })
+    std.test.assert_eq("a word", word, "word ${line.from[line.rows.len() - 1] + 9}")
+    // What is selected there is what is copied, and a press above ends it.
+    let out = desk.base.Out {}
+    assert touch(mut s, f, at(11), .Input { input: .Copy }, mut out) && out.asks[0] is .Input { act: .EditLine { edit: .Copy, .. }, .. }
+    let marks = (typing(f, f.shares[0], t.at.w, t.at.h) ?? { assert false; Typing {} }).marks
+    assert marks.len() == 1 && marks[0].2 == "word"
+    assert on_line(mut s, mut f, .Read(.Press { x: 20.0, y: 20.0, clicks: 1 })).starts_with(" ") && !s.selected(f, at(11), true)
 }
