@@ -37,7 +37,7 @@ priv fn draw_tui(f: desk.base.Facts, t: Tui, mut v: ui.View<Msg>) {
         v.rect("band", ui.Box { w: .Fill, h: .Fixed { pt: TUI_TOP } })
         v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Take } }
         v.stack("terminal", ui.Box.fill()) { mut v => ui.terminal.view_pane(t.view, mut v) }
-        v.describe(0, "Phux TUI")
+        v.describe_label("Phux TUI")
         v.on_input { move e => tui_pointer(t, f.mac, e) }
     }
 }

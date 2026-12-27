@@ -170,7 +170,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
     v.row("row${i}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
         if can { v.on_click(.Take { row: .Some(i) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
-        v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, spoken(r))
+        v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
+        v.describe_label(spoken(r))
         if finder {
             v.canvas_static("symbol", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(r.go, quiet, mut p) }
         }

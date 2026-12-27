@@ -42,7 +42,7 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
             v.col("keys", ui.Box.fill()) { mut v =>
                 v.col("box", ui.Box { w: .Fill, h: .Fill, gap, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
             }
-            v.describe(0, name)
+            v.describe_label(name)
             keys(mut v)
             v.on_input { move _e => .Pass }
         }
@@ -56,7 +56,7 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
             v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
         }
         v.describe_dialog()
-        v.describe(0, name)
+        v.describe_label(name)
         keys(mut v)
         // Of two the first counts, so this is for a dialog that takes none of its own.
         v.on_input { move _e => .Pass }

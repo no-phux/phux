@@ -27,7 +27,7 @@ pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) 
         destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, current == "update", .Browse { name: "check-update" }, mut v)
     }
     v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
-    v.describe(0, "Settings navigation")
+    v.describe_label("Settings navigation")
 }
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -46,7 +46,7 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.on_key(.Enter, ui.Mods {}, .Take)
         if !s.query.is_empty() {
             desk.base.small_button(f, "clear", "×", .Bare, mut v, .Search { text: "" })
-            v.describe(0, "Clear search")
+            v.describe_label("Clear search")
         }
     }
     v.rect("space", ui.Box { h: .Fixed { pt: 10.0 } })
@@ -56,7 +56,8 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
     let style = ui.Style { pad: ui.Insets.xy(desk.base.AROUND, 0.0), ..desk.base.row_ground(f, here) }
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 9.0, style: v.style(style) }) { mut v =>
         v.on_click(move msg)
-        v.describe(if here { ui.SELECTED } else { 0 }, title)
+        v.describe(if here { ui.SELECTED } else { 0 }, "")
+        v.describe_label(title)
         let (mark, color) = match key {
             "group-look" => ("Aa", f.look.accent),
             "group-terminal" => (">_", f.look.good),

@@ -60,7 +60,7 @@ priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: 
 
 priv fn target(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
     v.rect("target", ui.Box.fixed(t.at.w, t.at.h))
-    v.describe(0, t.name)
+    v.describe_label(t.name)
     v.on_input { move e => match e.kind {
         .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
@@ -120,7 +120,8 @@ priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.p
         body(f, t, panes, pages, false, mut v)
         pale(f, t, AWAY, mut v)
     }
-    v.describe(0, "${t.name}, not connected")
+    v.describe(0, "not connected")
+    v.describe_label(t.name)
 }
 
 /// Whether the program with the keyboard wants to know that a key came up.

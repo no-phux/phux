@@ -13,18 +13,18 @@ wait first step
 wait not in a session yet
 click Drawing
 gone not in a session yet
-wait Drawing, a picture
+wait Drawing, image
 wait Plan hidden
 sh phux insert-pane @2 @3 --split vertical && phux insert-pane @3 @4 --split horizontal
 gone hidden
 wait first step
-wait Drawing, a picture
+wait Drawing, image
 shot tiles.png
 click first step
 run fill-window
-gone Drawing, a picture
+gone Drawing, image
 run fill-window
-wait Drawing, a picture
+wait Drawing, image
 sh touch "$HOME/go"
 wait all done
 run close-pane
@@ -32,11 +32,11 @@ wait Closed Plan
 gone all done
 run undo
 wait all done
-click Drawing, a picture
+click Drawing, image
 run close-pane
 wait Closed Drawing
 run undo
-wait Drawing, a picture
+wait Drawing, image
 gone Not all that was typed
 shot tiles-back.png
 sh kill $(cat "$HOME/creator"); echo let go

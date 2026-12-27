@@ -192,7 +192,8 @@ priv fn theme_row(f: desk.base.Facts, t: Theme, title: str, value: str, i: u64, 
     let style = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }
     v.row("theme${i}", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 4.0, style: v.style(style) }) { mut v =>
         v.on_click(.Pick { row: i })
-        v.describe(0, "${title}, ${value}")
+        v.describe(0, value)
+        v.describe_label(title)
         desk.base.one_line("name", title, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
         for k in 1..6 {
             let fill = ui.Style { bg: .Some(swatch(t.ansi[k])), radius: f.look.finish.control }
