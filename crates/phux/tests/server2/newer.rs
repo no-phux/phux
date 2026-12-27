@@ -170,6 +170,7 @@ fn a_server_of_another_version_is_not_taken_for_one() -> Result<(), Box<dyn std:
         &["server", "--ensure"][..],
         &["server", "--ensure", "--json"],
         &["ls"],
+        &["kill", "--server"],
     ] {
         let said = here.phux(args)?;
         let all = said.out + &said.err;
