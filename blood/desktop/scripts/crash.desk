@@ -10,7 +10,7 @@ type answer=$(~/ask --id crash-q . "Which way?") && echo heard:$answer
 key enter
 wait Waiting 1
 run split-right
-wait 5 of 5
+wait shell @3
 click Answer
 wait send the answer
 type to-the-left
