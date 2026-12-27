@@ -71,7 +71,3 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         }
     }
 }
-
-/// Run `phux agent` as parsed.
-#[cfg(test)]
-mod client_contract;

@@ -136,17 +136,17 @@ phux agent list --json
       "state": "blocked",
       "confidence": 1.0,
       "attention": "high",
-      "title": "phux-ask[deploy-7]:Deploy to staging??s=yes|no",
+      "title": "Deploy the app",
       "cwd": "/home/me/src/app",
       "sources": [
         {
           "kind": "agent_record",
-          "signal": "phux.agent/v1 record published for this pane",
+          "signal": "what `phux agent set` said",
           "confidence": 1.0,
-          "observed": "{\"name\":\"reviewer\",\"kind\":\"claude\",\"state\":\"blocked\"}"
+          "observed": "{\"name\":\"reviewer\",\"kind\":\"claude\",\"state\":\"unknown\"}"
         }
       ],
-      "explanation": "the phux.agent/v1 record for this pane (ADR-0040)",
+      "explanation": "its creator says blocked",
       "agent_session": { "resource": "@2", "provider": "claude", "native_id": "4f0c2a9e" },
       "address": "%reviewer",
       "address_refusal": null
@@ -176,17 +176,16 @@ or `phux ask`. Every watcher of the pane gets:
 
 <!-- contract: asked-event -->
 ```json
-{"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"],"elapsed_seconds":null,"seq":12,"ts_ms":1794690502155}
+{"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"]}
 ```
 
-`phux ask --json` acknowledges with `schema_version: 1` and the question
-fields above (no `seq`/`ts_ms`). Omitted/empty `--id` becomes `ask-<pid>`.
+`phux ask --json` acknowledges with `schema_version: 1`, the
+fields above and a nullable `elapsed_seconds`. Omitted/empty `--id` becomes `ask-<pid>`.
 Limits: ID 128 UTF-8 bytes, question 4096, at most 16 suggestions of 512 bytes,
 each with non-whitespace text. SDK-owned panes require their native
 controller. A pane whose shell is at its prompt refuses a question: nothing there
-would read the answer. While a title question is open, `title` is the `phux-ask` line; a
-`phux ask` question sets no title and is read with `phux agent questions @1`.
-There, on a 2.0 server, `question` is one line, and one that does not fit in it
+would read the answer. Either kind sets no `title` and is
+read with `phux agent questions @1`. There `question` is one line, and one that does not fit in it
 is whole in `body`.
 
 On a 2.0 server whoever asks reads the answer, and phux types it nowhere:
@@ -222,7 +221,7 @@ phux agent answer --id deploy-7 --choice 1 --json @1
   "ask": { "id": "deploy-7", "question": "Deploy to staging?", "suggestions": ["yes", "no"] },
   "answer": "yes",
   "source": "choice",
-  "operation_id": "59d77208-06fb-4a80-98c6-57a532297c49",
+  "operation_id": "citu7teqxjeuhbrqeaixcet3rm",
   "delivered": true
 }
 ```
@@ -380,7 +379,7 @@ Adding an item or field keeps `schema_version`; renaming or removing bumps it.
 `phux watch` lines carry no `schema_version` but follow the same rule. The
 wire follows [Compatibility](./compatibility.md). Each `contract:` block on
 this page is checked by
-[`client_contract.rs`](../crates/phux/src/commands/agent/client_contract.rs).
+[`building.rs`](../crates/phux/tests/server2/building.rs).
 
 ## Not shipped
 

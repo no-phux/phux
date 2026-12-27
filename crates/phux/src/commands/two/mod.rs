@@ -87,6 +87,7 @@ use tokio::time::error::Elapsed;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
+use crate::commands::approvals::read_id;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::new::check_name;
 use crate::commands::status::not_running;
@@ -142,7 +143,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         && json.json
         && why.err.code == codes::NO_SERVER
     {
-        return Ok(not_running((*why.err).clone(), &socket));
+        return Ok(not_running(&why.err, &socket));
     }
     Ok(done(runtime, two, |two| verb(two, command)))
 }
@@ -155,6 +156,8 @@ fn misused(command: &Command) -> Option<ExitCode> {
         Command::Upload(args) => upload::check(args).err()?,
         Command::Cp(args) => cp::ends(args).err()?,
         Command::Download(args) => return download::asked(args, json).err(),
+        Command::Approve(args) => read_id("approve", &args.id).err()?,
+        Command::Deny(args) => read_id("deny", &args.id).err()?,
         _ => return None,
     };
     Some(why.emit(json))
