@@ -65,13 +65,14 @@ fn the_machine_is_named_by_the_app_the_route_or_the_endpoint() {
 
 /// A port below the ephemeral range offers skip, held on both loopbacks
 /// until the returned listeners drop, so nothing else takes it before the
-/// test lets a forward bind it.
+/// test lets a forward bind it. Tests run in processes with neighbouring ids:
+/// each looks in sixteen ports of its own first.
 fn reserved() -> (u16, Vec<std::net::TcpListener>) {
     use std::sync::atomic::{AtomicU16, Ordering};
     static NEXT: AtomicU16 = AtomicU16::new(0);
     const FROM: u16 = 20_000;
     const SPAN: u16 = 12_000;
-    let start = u16::try_from(std::process::id() % u32::from(SPAN)).unwrap();
+    let start = u16::try_from(std::process::id() * 16 % u32::from(SPAN)).unwrap();
     for _ in 0..SPAN {
         let port = FROM + (start + NEXT.fetch_add(1, Ordering::Relaxed)) % SPAN;
         let v4 = std::net::TcpListener::bind(("127.0.0.1", port));

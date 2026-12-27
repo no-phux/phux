@@ -6,6 +6,7 @@ import { readSuites } from "../blood/suites.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
 import { claim, DEFAULT_LEASE_SECONDS, release, verify } from "./lease.ts";
 import { healMbxTarget } from "./mbx-target.ts";
+import { oldPhux } from "./old-phux.ts";
 import { prune } from "./prune.ts";
 import { installZig, isRustScope, nativeSmoke, RUST_SCOPES, setupRust } from "./setup.ts";
 import { testReport } from "./test-report.ts";
@@ -54,6 +55,14 @@ export const commands: Record<string, Command> = {
         throw new UsageError("takes one DIRECTORY (prints the compiler directory)");
       }
       return installBlood(directory);
+    },
+  },
+  "old-phux": {
+    summary:
+      "Download the released phux 1.x that the old client's tests start; prints only its path.",
+    run() {
+      console.log(oldPhux());
+      return 0;
     },
   },
   "blood-engine": {

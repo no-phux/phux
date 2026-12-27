@@ -6,14 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::device;
 use phux_client_runtime::control::{ControlOptions, Event, SpawnRequest, Status};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Listener, Runtime, Target};
+use phux_old_server::{OldServer, recv_until, run_local, send_frame, spawn, spawned};
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{AttachTarget, FrameKind, SpawnResult, ViewportInfo};
-use phux_server_testkit::{
-    Spawn, SpawnedServer, recv_until, run_local, send_frame, wait_for_socket,
-};
+use phux_protocol::wire::frame::{AttachTarget, FrameKind, ViewportInfo};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
@@ -26,11 +25,11 @@ mod approvals_live;
 mod fixtures;
 use fixtures::*;
 #[cfg(feature = "engine")]
-mod flood_probe;
-#[cfg(feature = "engine")]
 mod geometry_live;
 #[cfg(feature = "engine")]
 mod idle_history;
+#[cfg(feature = "engine")]
+mod quic_live;
 mod roster_live;
 mod scoped_live;
 #[cfg(feature = "engine")]
@@ -43,7 +42,7 @@ mod organize_live;
 /// (topology, input eligibility). [`DEADLINE`] is still the failure bound.
 async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     let poll = Duration::from_millis(10);
-    phux_server_testkit::eventually(what, DEADLINE, poll, || ready().then_some(())).await;
+    phux_old_server::eventually(what, DEADLINE, poll, || ready().then_some(())).await;
 }
 
 /// [`DEADLINE`] is idle time since the status last moved. The attach wait
@@ -60,7 +59,11 @@ async fn wait_for_status(client: &Client, status: Status) {
             seen = now;
             idle = Instant::now();
         }
-        assert!(idle.elapsed() < DEADLINE, "timed out awaiting {status:?}");
+        assert!(
+            idle.elapsed() < DEADLINE,
+            "timed out awaiting {status:?}: {:?}",
+            client.last_error()
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -193,7 +196,7 @@ impl Listener for Wakes {
 #[test]
 fn attaches_spawns_types_and_observes_the_published_frame() {
     run_local(async {
-        let live = SpawnedServer::builder().session("main").start();
+        let live = OldServer::start();
         let client = Runtime::connect(Target::uds(&live.socket), options()).expect("connect");
         let wakes = Arc::new(Wakes {
             count: AtomicUsize::new(0),
@@ -246,13 +249,13 @@ fn attaches_spawns_types_and_observes_the_published_frame() {
 )]
 fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
-        let proxy_socket = server.tmp.path().join("proxy.sock");
+        let server = OldServer::start();
+        let proxy_socket = server.dir().join("proxy.sock");
 
         // A second real client creates and owns beta. Its spawn below is
         // foreign to the runtime client, so only ATTACH_RESOURCE can open
         // that pane's stream on the runtime's existing socket.
-        let mut controller = wait_for_socket(&server.socket, DEADLINE).await;
+        let mut controller = phux_old_server::connect(&server.socket).await;
         send_frame(
             &mut controller,
             &FrameKind::Attach {
@@ -269,11 +272,11 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
             },
         )
         .await;
-        recv_until(&mut controller, |_, frame| {
+        recv_until(&mut controller, |frame| {
             matches!(frame, FrameKind::Attached { .. }).then_some(())
         })
         .await;
-        recv_until(&mut controller, |_, frame| {
+        recv_until(&mut controller, |frame| {
             matches!(frame, FrameKind::AttachReady { attach_id: 77 }).then_some(())
         })
         .await;
@@ -305,9 +308,16 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
         .await;
         assert_eq!(dials.load(Ordering::SeqCst), 1);
 
+        let id = |name: &str| {
+            client
+                .topology()?
+                .session_named(name)
+                .map(|session| session.id)
+        };
+        let (main, beta) = (id("main"), id("beta"));
         client.attach_session(AttachTarget::ByName("beta".to_owned()));
         wait_until("beta's per-terminal stream", || {
-            client.selected_session() == Some(2) && client.input_ready(&beta_live)
+            client.selected_session() == beta && client.input_ready(&beta_live)
         })
         .await;
         assert!(send_text(&client, &beta_live, "BETA-READY\n"));
@@ -315,10 +325,7 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
         assert_eq!(dials.load(Ordering::SeqCst), 1, "switch must not redial");
 
         client.attach_session(AttachTarget::ByName("main".to_owned()));
-        wait_until("main selected again", || {
-            client.selected_session() == Some(1)
-        })
-        .await;
+        wait_until("main selected again", || client.selected_session() == main).await;
 
         let foreign = controller_spawn_cat(&mut controller, 88).await;
         wait_until("foreign pane pickup", || client.input_ready(&foreign)).await;
@@ -336,16 +343,14 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
 #[test]
 fn reconnects_through_the_ladder_after_a_server_restart() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::start();
+        let socket = server.socket.clone();
         let client = Runtime::connect(Target::uds(&socket), options()).expect("connect");
         wait_for_status(&client, Status::Attached).await;
         let first = client.connection_epoch();
         assert_eq!(first, 1, "one connection has opened");
 
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         wait_for_status(&client, Status::Connecting).await;
         let lost = wait_for_event(&client, "ConnectionLost", |event| {
             matches!(event, Event::ConnectionLost { .. }).then_some(())
@@ -353,7 +358,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
         .await;
         assert_eq!(lost, ());
 
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::setup().start_in(tmp);
         wait_for_status(&client, Status::Attached).await;
         assert!(client.with_control(|c| c.attached_once()));
         // The handle outlived the socket, so the epoch is what a consumer
@@ -369,8 +374,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
         wait_for_text(&client, &terminal, "back").await;
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
@@ -384,9 +388,8 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
 fn acknowledged_input_across_a_server_restart_always_resolves() {
     use phux_client_runtime::control::DeliveryOutcome;
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::start();
+        let socket = server.socket.clone();
         let client = Runtime::connect(Target::uds(&socket), options()).expect("connect");
         wait_for_status(&client, Status::Attached).await;
         let terminal = spawn_cat(&client).await;
@@ -394,13 +397,13 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
 
         // The server dies; the first line goes out before the client can
         // have read the hangup.
-        drop(shutdown);
+        server.end();
         let as_it_dies = client.apply_line(&terminal, "as-it-dies");
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         wait_for_status(&client, Status::Connecting).await;
         let while_down = client.apply_line(&terminal, "while-down");
 
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::setup().start_in(tmp);
         wait_for_status(&client, Status::Attached).await;
 
         let mut outcomes = std::collections::HashMap::new();
@@ -430,8 +433,7 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
         );
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 
@@ -443,9 +445,9 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
 fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
     use phux_client_runtime::control::DeliveryOutcome;
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
-        let relay = server.tmp.path().join("relay.sock");
-        drop(wait_for_socket(&server.socket, DEADLINE).await);
+        let server = OldServer::start();
+        let relay = server.dir().join("relay.sock");
+        drop(phux_old_server::connect(&server.socket).await);
         let frozen_below = freezable_relay(server.socket.clone(), &relay);
         // options() keeps the production probe timeout, so the bound below is
         // the real one.
@@ -492,11 +494,8 @@ fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
 #[test]
 fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let seed = || phux_server::LaunchCommand::new("/bin/cat");
-        let (shutdown, server) =
-            phux_server_testkit::spawn_server_with_seed_cmd(socket.clone(), "main", seed());
+        let server = OldServer::start();
+        let socket = server.socket.clone();
         let mut opts = options();
         opts.control.attach = None;
         let client = Runtime::connect(Target::uds(&socket), opts).expect("connect");
@@ -519,11 +518,9 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
         assert!(send_text(&client, &seed_id, "before-restart\r"));
         wait_for_text(&client, &seed_id, "before-restart").await;
 
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await;
         wait_for_status(&client, Status::Connecting).await;
-        let (shutdown, server) =
-            phux_server_testkit::spawn_server_with_seed_cmd(socket.clone(), "main", seed());
+        let server = OldServer::setup().start_in(tmp);
         wait_until("the reconnect to attach", || {
             client.connection_epoch() > 1 && client.status() == Status::Attached
         })
@@ -544,8 +541,7 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
         );
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
 

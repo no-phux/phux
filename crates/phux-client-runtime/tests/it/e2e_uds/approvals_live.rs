@@ -3,27 +3,11 @@
 //! and a second decision on the same id comes back stale, not retried.
 
 use super::*;
-use std::sync::atomic::AtomicBool;
 
 use phux_client_runtime::approvals::{Decision, DecisionOutcome};
-use phux_client_runtime::session::{Dial, Session, control_caps};
+use phux_client_runtime::session::{Session, control_caps};
 use phux_protocol::ids::ApprovalId;
 use phux_protocol::wire::frame::{Command, CommandResult};
-use phux_server::policy::{ConnectionGrant, PolicyEngine};
-use phux_server_testkit::{FnPolicy, parse_scopes};
-
-/// The owner's grant until `held` is set; a held-`signal` grant for every
-/// later HELLO.
-fn held_signal(held: Arc<AtomicBool>) -> FnPolicy {
-    let set = parse_scopes(&["observe,bind,?signal@global"]);
-    FnPolicy::new(move |_, _| {
-        Ok(if held.load(Ordering::SeqCst) {
-            ConnectionGrant::scoped(set.clone(), None).unwrap()
-        } else {
-            ConnectionGrant::owner()
-        })
-    })
-}
 
 async fn decision_outcome(client: &Client, id: ApprovalId) -> DecisionOutcome {
     wait_for_event(client, "the decision's outcome", |event| match event {
@@ -40,29 +24,19 @@ async fn decision_outcome(client: &Client, id: ApprovalId) -> DecisionOutcome {
 #[test]
 fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let held = Arc::new(AtomicBool::new(false));
-        let engine: Arc<dyn PolicyEngine> = Arc::new(held_signal(Arc::clone(&held)));
-        let (shutdown, server) =
-            phux_server_testkit::spawn_server_with(socket.clone(), Some("main"), move |cfg| {
-                cfg.policy_engine = Some(engine);
-            });
-        let owner = Runtime::connect(Target::uds(&socket), options()).unwrap();
+        let server = OldServer::setup().listen().start();
+        let owner = Runtime::connect(Target::uds(&server.socket), options()).unwrap();
         wait_for_status(&owner, Status::Attached).await;
         owner.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
         let victim = spawn_cat(&owner).await;
         assert!(owner.approvals_supported());
         assert!(owner.approvals().is_empty());
 
-        held.store(true, Ordering::SeqCst);
-        let mut requester = Session::connect(
-            &Dial::uds(&socket),
-            "held-requester".to_owned(),
-            control_caps(),
-        )
-        .await
-        .unwrap();
+        let target = device::quic(&server, &["observe,bind,?signal@global"]);
+        let mut requester =
+            Session::connect_target(&target, "held-requester".to_owned(), control_caps())
+                .await
+                .unwrap();
         requester
             .send(&FrameKind::Command {
                 request_id: 7,
@@ -118,7 +92,6 @@ fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
 
         requester.shutdown().await;
         owner.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        server.stop().await;
     });
 }
