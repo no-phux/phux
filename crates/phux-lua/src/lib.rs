@@ -5,12 +5,12 @@
 //! run with `rex do`. This crate runs that Lua on phux. It implements the
 //! global `rex` table as Rex documents it, in a PUC Lua 5.1 like Rex's own,
 //! and turns every call into a [`Host`] call in Rex's vocabulary. A host
-//! maps those onto phux: [`PhuxHost`] covers what a phux server can do, and
+//! maps those onto phux: [`BlocksHost`] covers what a phux server can do, and
 //! a client adds what only a client can, such as focus, zoom, floating
 //! panes, and prompts.
 //!
 //! The runtime core (the Lua state, the `rex` table and its phase rules)
-//! knows phux only through [`Host`]. [`PhuxHost`] and phux's `rex` command
+//! knows phux only through [`Host`]. [`BlocksHost`] and phux's `rex` command
 //! sit behind the default `phux` feature; a host that brings its own
 //! [`Host`], such as Rune or the server, turns it off and builds without
 //! the phux client library.
@@ -29,12 +29,11 @@ pub mod host;
 pub mod json;
 pub mod keys;
 #[cfg(feature = "phux")]
-mod phux;
-#[cfg(feature = "phux")]
 mod rex;
 mod runtime;
 mod sandbox;
 pub mod shim;
+#[cfg(feature = "phux")]
 mod two;
 pub mod worker;
 
@@ -44,11 +43,10 @@ pub use host::{
     PromptText, Scope,
 };
 #[cfg(feature = "phux")]
-pub use phux::PhuxHost;
-#[cfg(feature = "phux")]
-pub use phux::ids::{block_id, parse_block, session_id};
+pub use rex::ids::{block_id, parse_block};
 #[cfg(feature = "phux")]
 pub use rex::{CLIENT_METHODS, default_socket};
+#[cfg(feature = "phux")]
 pub use two::BlocksHost;
 
 /// The revision of the `rex` API this crate implements.

@@ -96,10 +96,10 @@
     "sleep": 1
   },
   "phux-lua": {
-    "allow": 14,
-    "unwrap": 48,
+    "allow": 12,
+    "unwrap": 21,
     "expect": 6,
-    "sleep": 2
+    "sleep": 0
   },
   "phux-mcp": {
     "allow": 9,
