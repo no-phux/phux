@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread", start_paused = true)]
-    async fn a_pane_that_never_stops_printing_takes_in_all_of_its_history() -> Tested {
+    async fn a_pane_that_never_stops_printing_stops_filling() -> Tested {
         on_local!(async {
             let mut actor = goes_on(&pane(9_000)?)?;
             let mut turns = 0;
