@@ -48,8 +48,15 @@ pub(super) async fn full(to: OwnedWriteHalf) {
     only(to, refusal).await;
 }
 
-/// Serve one program. Its first byte is already in `reader`.
-pub(super) async fn serve(host: Host, reader: Reader, to: OwnedWriteHalf, deadline: Instant) {
+/// Serve one program, whose process is `pid`. Its first byte is already in
+/// `reader`.
+pub(super) async fn serve(
+    host: Host,
+    reader: Reader,
+    to: OwnedWriteHalf,
+    deadline: Instant,
+    pid: i32,
+) {
     let (from, bytes) = reader.into_parts();
     let mut lines = Lines {
         from,
@@ -87,7 +94,7 @@ pub(super) async fn serve(host: Host, reader: Reader, to: OwnedWriteHalf, deadli
     }
     // No await between checking and taking the name: this thread cannot interleave
     // another door here.
-    let id = host.with(|server, _| server.registry.connect(&name, Box::new(line)));
+    let id = host.with(|server, _| server.open_door(&name, line, pid));
     read_by.set(Some(id));
     if !hear(&host, id, bytes).await {
         return finish(&host, id, writer).await;
@@ -172,6 +179,14 @@ fn registration(bytes: &[u8]) -> Result<(CreatorName, bool), Refusal> {
 }
 
 impl Server {
+    fn open_door(&mut self, name: &CreatorName, line: Line, pid: i32) -> ConnId {
+        let id = self.registry.connect(name, Box::new(line));
+        if let Some(within) = self.caller(pid).block {
+            self.registry.runs_in(id, within.block);
+        }
+        id
+    }
+
     pub(super) const fn take_door(&mut self) -> bool {
         if self.doors >= MAX_DOORS {
             return false;

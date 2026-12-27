@@ -88,9 +88,9 @@ Say what you offer. Leave `proof` out the first time.
   `true`, phux may also ask you to start one ([below](#when-phux-starts-things)).
 - `controllable`: true only if something can be typed into it, or a method
   has `"drives": true`.
-- A method with an argument that is another block's key declares it:
-  `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks the
-  caller's rights there. Take the block from `names` in the call, not from `args`.
+- A method whose argument is another block's key declares
+  `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks that
+  right there. Take the block from the call's `names`, not from `args`.
 - `converses`: true if it can be told things or asks questions. What is
   `controllable` may ask without it, as a program in a terminal does.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.
@@ -695,6 +695,8 @@ The exact JSON of each is in the
   address in `open_in`. On `{"confirm": true}` their client opens it.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
+- **`bound_to` and `runs_in`** name a block of yours, or the one you run in.
+  `block_rebind` adds neither across sessions nor to a shared block.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
 - **Events are for what happens now and then.** Beyond 400 `block_event` at once

@@ -69,6 +69,8 @@ pub(super) struct Conn {
     pub(super) said: Option<Said>,
     /// What piled up for it and is not sent yet.
     pub(super) unsent: Unsent,
+    /// The block that its program runs in ([`super::Registry::runs_in`]).
+    pub(super) runs_in: Option<BlockKey>,
 }
 
 /// A connection's registration.
@@ -317,6 +319,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             events: 0,
             said: None,
             unsent: Unsent::default(),
+            runs_in: None,
         };
         self.conns.insert(id, conn);
         id

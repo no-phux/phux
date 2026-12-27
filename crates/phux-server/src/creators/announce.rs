@@ -92,6 +92,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 label: None,
             },
         };
+        self.may_tie(id, (announce.bound_to, announce.runs_in))?;
         self.check_room(&name, 1)?;
         if let Some(row) = &row
             && let Some(closed) = row.closed

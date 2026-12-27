@@ -23,4 +23,5 @@ mod pace;
 mod puppet;
 mod store;
 mod stored;
+mod ties;
 mod trust;

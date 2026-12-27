@@ -116,10 +116,11 @@ pub struct Announce {
     /// there. Only the first announcement decides.
     #[serde(default)]
     pub session: Option<String>,
-    /// The block it lives and dies with.
+    /// The block it lives and dies with: one of the creator's own, or the one
+    /// that its program runs in. Any other is refused.
     #[serde(default)]
     pub bound_to: Option<BlockKey>,
-    /// The block it can be seen running in.
+    /// The block it can be seen running in, which is one of the same.
     #[serde(default)]
     pub runs_in: Option<BlockRef>,
     /// Who started it. Only the first announcement decides.
@@ -579,7 +580,9 @@ impl CreatorPort {
     }
 
     /// Tie a block to others anew, as when a conversation goes on somewhere
-    /// else. Both links are replaced; one left out is removed.
+    /// else. Both links are replaced; one left out is removed. A new one goes
+    /// only to a block that [`Announce::bound_to`] could name, in the same
+    /// session, and not while the block is shared with others.
     pub fn rebind(&self, at: RunAt, bound_to: Option<BlockKey>, runs_in: Option<BlockRef>) {
         self.core.rebind(at, bound_to, runs_in);
     }
