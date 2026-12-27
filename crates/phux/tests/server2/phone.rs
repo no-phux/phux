@@ -30,7 +30,7 @@ use phux_protocol::v2::client::{Act, ViewClose, ViewOpen};
 use phux_protocol::v2::host::JSON;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::TYPED;
-use phux_protocol::v2::{self as wire, OperationId, Reply};
+use phux_protocol::v2::{self as wire, OperationId};
 use serde_json::Value;
 
 use crate::line::Computer;
