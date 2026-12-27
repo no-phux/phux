@@ -21,8 +21,7 @@ the screen; input returns as key/mouse/focus/paste events, encoded for the PTY
 by the server. Selection and text extraction belong to libghostty.
 
 The browser runs the [Blood engine](../blood/engine/README.md), which implements
-libghostty-vt's C interface: [phux-web](../clients/phux-web/README.md) loads it
-as `ghostty-vt.wasm` and paints its grid on a canvas.
+libghostty-vt's C interface.
 
 Both engines follow one libghostty revision. `bun tools/main.ts ghostty-pin`
 checks that the Cargo lock's libghostty-rs rev resolves to the commit in

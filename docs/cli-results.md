@@ -9,8 +9,8 @@ nav: CLI results
 JSON fields for sessions, panes, runs and inventory.
 
 Arguments are in the [CLI reference](./reference/cli.md). Agents, mail,
-claims, chat, missions, shares, configuration, plugins and Lua are in
-[JSON results](./json-results.md). Layout, projects, recordings and setup
+claims, configuration, plugins and Lua are in
+[JSON results](./json-results.md). Layout, repositories, recordings and setup
 are in [Workspace results](./workspace-results.md). Read stdout separately
 from [errors on stderr](./scripting.md#json-output-and-errors).
 
@@ -97,10 +97,9 @@ can exit 2 with `server_too_old` or `no_agent_record`.
 See [Workspace results](./workspace-results.md#resources-and-layout) for
 snapshots, watch, tags, pane placement and organization commits.
 
-## Projects and repositories
+## Repositories
 
-See [Workspace results](./workspace-results.md#projects-and-repositories)
-for projects, worktrees and git.
+See [Workspace results](./workspace-results.md#repositories) for worktrees and git.
 
 ## Recordings and setup
 

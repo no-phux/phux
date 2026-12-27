@@ -5,20 +5,21 @@ order: 3
 
 # Server protocol
 
-Clients exchange binary frames with a phux server and negotiate features when they connect.
+Every phux client talks to a server in binary messages, and so can yours.
 
-[`phux-protocol`](../crates/phux-protocol) defines the wire format.
-Look up frames and fields in [`wire-schema.json`](./spec/wire-schema.json)
-and permissions in the [kinds reference](./reference/kinds.md).
-The [web client](../clients/phux-web) uses the same Rust codec in WebAssembly.
+This is protocol 2, of phux 2.0. Each message, with its fields and what they
+mean, is in [`wire-schema-2.json`](./spec/wire-schema-2.json) and, as Rust, in
+[`phux_protocol::v2`](../crates/phux-protocol/src/v2). The
+[1.x protocol](#the-1x-protocol) is further down: the iPhone app
+still speaks it to a 1.x server.
+
+If you can run `phux`, you may not need any of this:
+[its JSON](./building.md) has the same.
 
 ## Transports
 
-A Unix socket locally; QUIC or WebSocket (one binary message per frame) under
-TLS remotely; `phux stdio-bridge` over SSH stdio. Servers predating the
-WebTransport removal served it too; the wire keeps its listener kind, policy
-transport, and `auth_route` values so older reports decode, and no server
-since sends them.
+A Unix socket called `phux2.sock` locally; QUIC or WebSocket (one binary message
+per frame) under TLS remotely; `phux stdio-bridge` over SSH stdio.
 
 ## Framing
 
@@ -28,20 +29,133 @@ length = 1..=16 MiB (1..=16 KiB before HELLO completes)
 field = id:varint | wire_type:u8 (=4) | length:varint | value
 ```
 
-A connection whose first byte is `{` is a creator program speaking JSON lines, not a frame; before HELLO a frame is at most 16 KiB, so its first byte is 0.
+Both protocols have these frames. In 2.0:
 
-- Match fields by id in any order; skip unknown ids.
-- Nested records are positional big-endian (`u32 length || bytes` strings),
-  except organization records and some event bodies, which nest tagged fields
-  ([codec](../crates/phux-protocol/src/wire/frame/org.rs)). Top-level UTF-8
-  values are raw bytes.
-- A non-final record carries `u32` length; readers skip bytes past known
-  fields. Field ids are append-only and never reused.
-- `FRAME_COMPRESSED` wraps one deflated inner frame body when the client
-  offered compression, never for a frame that settles a request, and only
-  when it shrinks the body.
+- Match fields by id in any order; skip unknown ids. A field that is not there
+  was not said, which is not the same as zero or no.
+- Field 1 is the request that is asked or answered, 2 the view's stream number,
+  3 the caller that speaks, and 15 who asked another host for it. The greeting
+  has its own.
+- Records are JSON; output, input and pictures are bytes in the format that the
+  message names.
+- A request with a type that the server does not know gets an `ERROR`, and any
+  other message `UNSUPPORTED`. The connection stays.
 
-## Handshake
+## Greeting
+
+1. The client sends `HELLO`: its name, the version, and what it can do.
+2. A server of another major version answers with an `ERROR` that says what to
+   update, and closes. Any minor or patch is let in.
+3. `HELLO_OK` has the host's key, the number of this client, who the server takes
+   it for, and `features`: names of what it can do beyond 2.0.0. Do not send what
+   an absent one stands for. An older server would pass over the field and do
+   more than you asked.
+
+Only `HELLO`, `PING`, and `TO`, which asks for a linked computer, may come before
+that. A server ends the connection with `DETACHED`.
+
+## Reading, and what changes
+
+A host has sessions, those have tabs, and tabs have blocks. A block is anything
+that phux can show, and its creator says what: a terminal is one, a
+[web page](./creator-tiles.md) another. Skip none because you do not know its
+creator; show its name.
+
+- `HOST_READ` and `SESSION_READ` answer the whole of a host or a session. An answer
+  with `more` goes on in the next one.
+- `SUBSCRIBE` first, then read. Each `EVENT` has the next number of `view` (what is
+  stored) or of `live` (what is true just now). If one is missing, read again.
+- Events with `more` belong to one change. Apply them together.
+- `RESOLVE` says which blocks some words mean, such as `@7` or `%tests`. If it is
+  more than one, ask the person.
+
+## Requests
+
+`APPLY` changes sessions, tabs and blocks. It names only what changes, never a
+whole layout. `BLOCK_READ` runs a method that only reads and `BLOCK_CALL` one that
+may change something, on a block or on the host. The methods of the host are in
+[`v2/host.rs`](../crates/phux-protocol/src/v2/host.rs): files, folders, Git, and `host.search`, whose
+answer has the [form it has in 1.x](#searching-what-panes-hold).
+
+Whatever changes something has an operation id that you choose:
+
+- Send the same request again with the same id, never with a new one. The server
+  does it once and gives the first answer.
+- It remembers that for two hours, also after a restart. `RECEIPT_READ` asks what
+  became of one. A caller that sends more than 10,000 in that time has to wait.
+- An `ERROR` says in `outcome` whether nothing happened, it failed, or nobody
+  knows. If it says nothing, or that nobody knows, look before you do it again.
+
+## Views
+
+`VIEW_OPEN` watches one output of a block. It lists the formats that you can draw,
+best first, and `VIEW_OPENED` says how the output comes:
+
+| Delivery | What comes |
+| --- | --- |
+| Stream | A picture, then every byte after it, such as a terminal |
+| Snapshot | Only the newest picture, such as a web page. Say `VIEW_SHOWN` for the next |
+| Log | Numbered records, such as what an agent did. `LOG_GAP` names those that are gone |
+
+- A picture is `CUT_BEGIN`, its `CUT_CHUNK`s and `CUT_READY`. Show the last one until
+  the new one is complete. `OUTPUT` names the picture it goes on from; drop what
+  goes on from another.
+- A new picture may come at any time, such as after a new size or when you were too
+  slow. It replaces everything before it.
+- A terminal comes as `terminal.vt/1`, what any terminal emulator reads. Do not
+  answer the questions in it: the server's own terminal has. `VIEW_UP` asks for more
+  of the lines above the screen.
+- `RESIZE` says how large the block is drawn at your end. Whose size counts is the
+  server's choice; `SIZE_CLAIM` changes it.
+
+## Typing
+
+`INPUT` types into a view, without an answer. `VIEW_REFUSED` names one that did
+nothing. A terminal takes `terminal.event/1`, a key as such: only the server knows
+which bytes the program wants for it.
+
+`SEND_INPUT` types once, whatever happens to the connection, and says what became
+of it. Use it for scripts, for answers, and on a network that breaks. Its
+conditions are `quiet_ms` (nobody typed there for so long), `run` and `for_reader`
+(only while that program reads there).
+
+`ASK_ANSWER` answers a block's question. `LEASE_CLAIM` takes the keyboard for one
+client alone.
+
+## Making blocks
+
+A [creator](./creators.md) is a client that also makes blocks: it declares what it
+has, and the server asks it to start, show and end them. `phux-creator-kit` checks
+one against the rules.
+
+## Changing the wire
+
+- Declare a message in `crates/phux-protocol/src/v2`: the struct, its bytes and its
+  row in the schema are one declaration. Ids of messages and fields are never
+  used again.
+- How the protocol grows is in
+  [`v2/rules.rs`](../crates/phux-protocol/src/v2/rules.rs), each rule with its test. A
+  field that makes a request do less needs a name in `features`.
+- Write the schema again with
+  `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`.
+- The 1.x protocol does not change any more. Released servers and apps speak it.
+
+## The 1.x protocol
+
+For the iPhone app, which uses it with a 1.x server. A 2.0 server does not speak it. Frames and fields are in
+[`wire-schema.json`](./spec/wire-schema.json), and permissions in the
+[kinds reference](./reference/kinds.md). [Compatibility](./compatibility.md) says what
+an older or a newer side does.
+
+Its frames are those [above](#framing), but nested records are positional
+big-endian (`u32 length || bytes` strings), except organization records and some
+event bodies, which nest tagged fields
+([codec](../crates/phux-protocol/src/wire/frame/org.rs)). A record that is not
+last has a `u32` length; skip bytes past known fields. `FRAME_COMPRESSED` wraps one
+deflated frame body when the client offered compression, never one that settles
+a request.
+
+### Handshake
 
 1. Client `HELLO`: name, protocol `major.minor.patch`, capabilities (Terminal
    profiles, [resource kinds](./compatibility.md#a-newer-server-an-older-client),
@@ -62,7 +176,7 @@ and `PING` are accepted; `PONG` echoes the `PING` nonce and is server-to-client
 only. Check a feature bit before sending what it gates; degrade that feature
 without it ([compatibility](./compatibility.md)).
 
-## Attach and output
+### Attach and output
 
 ```text
 client ──ATTACH (session or pane, viewport)──▶ server
@@ -82,7 +196,7 @@ client ──ATTACH (session or pane, viewport)──▶ server
 A successful `SPAWN_RESOURCE` subscribes its connection to the new Terminal
 without `ATTACH`; input leases and authorization still apply.
 
-### Generations, publication, and history
+#### Generations, publication, and history
 
 - Attach cuts state at inclusive `base_seq`; live output starts at
   `base_seq + 1`. A generation has nonzero `stream_id` and `bootstrap_id`,
@@ -115,7 +229,7 @@ without `ATTACH`; input leases and authorization still apply.
   page authenticates `FINISH` with no trailing bytes. A history tombstone or
   decode failure never retires a healthy live generation.
 
-### QUIC stream routing
+#### QUIC stream routing
 
 With `QUIC_STREAMS`, control stays on the control stream and terminal traffic
 uses client-opened bidirectional streams, each starting with `STREAM_BIND` (its
@@ -125,7 +239,7 @@ so a viewport update crosses a control `PING`/`PONG`
 [barrier](../crates/phux-client-runtime/src/session.rs) before dependent
 terminal-stream work.
 
-## Input
+### Input
 
 A Terminal takes `INPUT_KEY` (libghostty key vocabulary), `INPUT_MOUSE`,
 `INPUT_FOCUS`, `INPUT_PASTE`, and `VIEWPORT_RESIZE`; the server encodes them
@@ -133,12 +247,12 @@ for the PTY from terminal modes and clients never generate escape sequences.
 `VIEWPORT_COLORS` sends outer terminal colors after a theme switch. A document
 takes `SEND_DOCUMENT_INPUT` ([below](#commands-events-resources)).
 
-### Terminal queries
+#### Terminal queries
 
 The server's terminal answers each child query once; suppress replica replies.
 The server discards `INPUT_TERMINAL_REPLY`.
 
-### Receipts, retries, and backpressure
+#### Receipts, retries, and backpressure
 
 With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
 
@@ -149,17 +263,6 @@ With `ACKNOWLEDGED_INPUT`, one logical batch is one `APPLY_INPUT`.
 - Saturation refuses new ids; it never evicts live receipts. OK means the PTY
   writer flushed, not that the child consumed it. `INPUT_DELIVERY_UNKNOWN` may
   have written bytes: reconcile, never resubmit.
-- With `features_ext2.QUIET_INPUT`, `APPLY_INPUT.quiet_ms` writes only if no
-  attached client typed into the pane for that long and no typed line is
-  unsubmitted; otherwise `PRECONDITION_FAILED`, nothing written, same id may
-  retry. Without the bit never send it: an older server ignores it and writes
-  at once.
-- With `features_ext2.PRINCIPAL_LEASE`, a pane's `ACQUIRE_INPUT` with a
-  `ttl_ms` is held by the caller's principal: any of its connections may type
-  or `RELEASE_INPUT` it, and closing the taker's connection leaves it held.
-  Revoking the principal's credential releases it (`Released`, no actor).
-  `RELEASE_INPUT` answers `INPUT_LEASE_HELD` while someone else holds it. An
-  older server releases a lease when its connection closes.
 - Legacy `INPUT_*` and `ROUTE_INPUT` are ordered by connection backpressure
   with no per-frame receipts; never split one logical command into pastes. To
   confirm ordered input send a protocol `PING` after the frames; only a `PONG`
@@ -179,12 +282,7 @@ per connection, skips replay if the count requires an evicted frame or the drop
 lasted over 30 s, and allows 10 s after reconnect for terminals to accept input
 before reporting remaining queued frames lost.
 
-Events are bounded wakeups over level state; after a journal gap reread state.
-For delayed cleanup use `KILL_RESOURCE_IF` bound to the allocation instance
-token (not `HELLO_OK.server_id`); on refusal never fall back to an
-unconditional kill.
-
-## Commands, events, resources
+### Commands, events, resources
 
 Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
 `EVENT`. Every resource has a kind; tolerate unknown kinds.
@@ -195,11 +293,6 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
   later field stays reachable). The server applies it as that client's
   `RESIZE_TERMINAL` before capturing the first screen, so one screen arrives
   already sized. Without the bit never send it: an older server skips it.
-- With `features_ext2.CREATE_RETAIN`, `RESOURCE_CREATE` may carry
-  `RETAIN_SECS` (`u32`; `0` asks for the server default, every value capped
-  as a spawn's `retain_secs` is): the Terminal stays `Exited`, with its last
-  screen and, when placed, its leaf, for that long after its process exits.
-  Without the bit, never send it: an older server skips it.
 - `AccessibilityTree` and `PixelSurface` are whole documents (≤4 MiB) replaced
   with `PUBLISH_RESOURCE_STATE`: bootstrap gives the newest at `0 x 0`, each
   later one is one `RESOURCE_OUTPUT`; a lapped viewer tombstones
@@ -212,24 +305,15 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT` or a subscribed
 - An `AgentSession` or document has one immutable parent Terminal; purging the
   parent closes children atomically; closing a child never kills the parent
   ([organization](./organization.md)).
-- `REPORT_ASKED` and the `asked` event share one tagged body (`event_asked`);
-  optional tag 5 `RESOURCE` (a tagged `ResourceId`) names a live document on
-  the asking server for the person to open to answer. The server refuses one
-  that is not; a hub re-tags a satellite's. An older peer skips the tag.
 - Organization commands own membership/arrangement; no metadata key
   [carries a layout](./compatibility.md#session-layouts). `RESOURCE_CREATE`
   placement needs `CREATE` and `ORGANIZE` on the destination session, no
   cross-session anchor.
-- `GET_CREATION` returns a retained creation receipt or `NOT_FOUND` (needs
-  `INVENTORY` on the original session; missing does not prove it never ran).
-  `DESCRIBE_API` returns public workflow schemas ([scripting](./scripting.md)).
-- `PERF_CONTROL` (traces, heap accounting) works on the owner socket only;
-  delegated and remote grants cannot enable it.
 
 [Host operations](./protocol-files.md) covers files, checkout, push, shares,
 and agent endpoints.
 
-### Searching what panes hold
+#### Searching what panes hold
 
 `SEARCH` (tag `0x61`, `features_ext2.SEARCH`) looks for plain text on one line,
 1 to 512 bytes, in all that up to 1024 resources of any kind still hold, in the order
@@ -262,28 +346,3 @@ answer is JSON in `CommandValue::Json`:
   left out without a word.
 - All ids are of one server. A hub passes the query to a satellite with
   `SEARCH`, and refuses for one without.
-
-## Changing the wire
-
-- Allocate type bytes in `wire/frame/catalog.rs` and sub-tags in `*tags.rs`
-  beside it; duplicates fail to compile. Append field ids to `tlv_body!` in
-  `wire/field/`.
-- Gate new behavior with an extension capability bit; `features` and published
-  bit positions are frozen. `ServerFeatureExt` owns the first extension word
-  and `ServerFeatureExt2` the next; absent means unsupported, not permission to
-  try. Restore/relaunch admission checks the executing peer's current word,
-  including federation hops. Follow [Making a change
-  compatible](./compatibility.md#making-a-change-compatible).
-- Classify every new command in `kinds.rs`, or dispatch denies it.
-- Regenerate, then fill any `?` types in the schema:
-
-  ```sh
-  PHUX_UPDATE_WIRE_SCHEMA=1 cargo nextest run -p phux-protocol wire_schema_matches
-  just docs-gen
-  ```
-
-- Protocol 2, which the server speaks at a socket called `phux2.sock`, is in
-  `crates/phux-protocol/src/v2`. Its schema is
-  [`wire-schema-2.json`](./spec/wire-schema-2.json), written by
-  `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`.
-- Add roundtrip and snapshot tests in `crates/phux-protocol/tests/it/`.
