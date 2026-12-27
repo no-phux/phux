@@ -207,7 +207,13 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
     let mut ids = Vec::new();
     for (one, name) in [(&ana, "Ana"), (&ben, "Ben")] {
         let pair = host.invites(&["plan", "--as", name]);
-        one.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+        let added = one.phux(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+        // It names what works for them, and nothing that is refused.
+        assert!(added.out.contains("phux ls --remote box"), "{added:?}");
+        assert!(!added.out.contains("phux doctor"), "{added:?}");
+        assert_eq!(one.phux(&["ls", "--remote", "box"])?.code, Some(0));
+        let kill = one.phux(&["kill", "box/@1"])?;
+        assert_eq!(kill.err.matches("on 'box'").count(), 1, "{kill:?}");
         let typed = one.phux(&["send-keys", "box/@1", "x"])?;
         assert_ne!(typed.code, Some(0), "{typed:?}");
         ids.push(
@@ -228,6 +234,14 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
         until("the end of the connection", || watch.try_wait().ok()?);
         let said = one.phux(&["snapshot", "box/@1"])?;
         assert_ne!(said.code, Some(0), "{said:?}");
+        assert!(
+            said.err.contains("doesn't take this computer's key"),
+            "{said:?}"
+        );
+        assert!(
+            said.err.contains("phux host add box --code LINK"),
+            "{said:?}"
+        );
         Ok::<_, Box<dyn Error>>(())
     };
     host.here.does(&["pair", "revoke", &ids[0]])?;

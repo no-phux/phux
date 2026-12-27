@@ -252,11 +252,7 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     if let Err(code) = confirmed_for(
         json,
         args.yes,
-        &format!(
-            "kill {}{target}{}{several}{tasks}",
-            thing.kind(&target),
-            on_there()
-        ),
+        &format!("kill {}{target}{several}{tasks}", thing.kind(&target)),
     ) {
         return Ok(code);
     }
@@ -314,7 +310,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     }
     let thing = two.thing(target).await?;
     let tasks = two.tasks_that_go(&thing, args.yes).await;
-    let action = format!("remove {}{target}{}{tasks}", thing.kind(target), on_there());
+    let action = format!("remove {}{target}{tasks}", thing.kind(target));
     if let Err(code) = confirmed_for(json, args.yes, &action) {
         return Ok(code);
     }
@@ -352,7 +348,7 @@ pub(super) async fn detach(mut two: Two, args: DetachArgs) -> Done {
     let whom = args.session.as_ref().map_or_else(
         || "detach every client".to_owned(),
         |name| format!("detach the clients of {name}"),
-    ) + &on_there();
+    );
     if let Err(code) = confirmed_for(two.json, args.yes, &whom) {
         return Ok(code);
     }

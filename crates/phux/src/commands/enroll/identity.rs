@@ -202,8 +202,12 @@ pub(crate) fn renewal_due(cert: &Path, now: i64) -> Option<String> {
         return None;
     }
     let date = calendar_date(ends);
-    Some(if remaining <= 0 {
+    // Rounded, it says the day alone: until that is over it may still be good.
+    let is_over = phux_server::workload::stored_certificate_expiry(cert) <= Some(now);
+    Some(if is_over {
         format!("expired on {date}")
+    } else if remaining <= 0 {
+        format!("expires on {date} (today)")
     } else {
         match remaining / SECONDS_PER_DAY {
             0 => format!("expires on {date} (in less than a day)"),
