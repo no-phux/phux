@@ -15,7 +15,6 @@ use super::{
     Cover, MOD, Pressable, Rule, badge, empty_state, footer_hints, form_type, icons, lifted,
 };
 use crate::activity::{Ask, Mark};
-use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
 use approval::approval_card;
@@ -404,8 +403,8 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 /// whole and lowers again, its header `top` points down ([`phone::sheet`]).
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     #[cfg(feature = "line2")]
-    if let Some(drawer) = super::phone::two::inbox::drawer(desk, p) {
-        return phone::sheet(desk, drawer, top, p);
+    if let Some(sheet) = phone::over_two(desk, top, p) {
+        return sheet;
     }
     let t = p;
     let s = &t.space;
@@ -452,7 +451,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .pb(s.s12)
                 .child(empty())
         } else {
-            super::phone::swipe_list(
+            phone::swiped(
                 desk,
                 col()
                     .key("inbox-scroll")
@@ -463,7 +462,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                         stick_bottom: false,
                     })
                     .child(list),
-                Away::Inbox,
             )
         })
         .children(

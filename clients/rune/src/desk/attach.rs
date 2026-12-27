@@ -38,7 +38,7 @@ impl Desk {
         }
         #[cfg(feature = "line2")]
         {
-            self.given.paste = None;
+            self.wait_for_paste(None);
             if self.two().is_some() {
                 return self.ask_paste_for_two(tx);
             }
@@ -94,7 +94,7 @@ impl Desk {
     /// under the same confirmation as any other paste.
     pub fn paste_from_host(&mut self, text: &str) {
         #[cfg(feature = "line2")]
-        if let Some(place) = self.given.paste.take() {
+        if let Some(place) = self.take_paste_place() {
             return self.paste_into_place(place, text);
         }
         if !self.pastes_allowed() {

@@ -8,9 +8,10 @@ use phux_client::blocks::{Computer, State, Tries};
 use phux_client_runtime::Target;
 use phux_client_runtime::control::Status;
 
-use super::replacement::Replacement;
+use super::{Aside, OnPhone};
 use crate::desk::Desk;
-use crate::desk::phone::two::{Aside, OnPhone};
+use crate::desk::link::Replacement;
+use crate::desk::phone::Phone;
 use crate::two::Two;
 
 /// What this app calls itself, on either version.
@@ -18,11 +19,11 @@ const NAME: &str = "phux-rune";
 
 impl Desk {
     /// Look for protocol 2 at `target`. `false`: the view of 1.x connects.
-    pub(super) fn meet_two(&mut self, target: &Target) -> bool {
+    pub(in crate::desk) fn meet_two(&mut self, target: &Target) -> bool {
         if self.phone.is_none() {
             return false;
         }
-        if let Some(on) = &self.two
+        if let Some(on) = self.phone.as_ref().and_then(Phone::two)
             && on.target.as_ref() == Some(target)
         {
             on.two.computer.look();
@@ -46,7 +47,7 @@ impl Desk {
             }
         }
         self.leave_two();
-        self.two = Some(Box::new(on));
+        self.put_two(Box::new(on));
         true
     }
 
@@ -54,7 +55,9 @@ impl Desk {
     /// come back when it was updated.
     pub(in crate::desk) fn choose_version(&mut self) {
         let now = self.connection.status;
-        let Some(on) = &mut self.two else { return };
+        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+            return;
+        };
         let was = std::mem::replace(&mut on.old, now);
         match (on.two.computer.state(), on.aside) {
             (State::Old, None) => self.show_old(Aside::OnlyOld),
@@ -72,7 +75,9 @@ impl Desk {
     pub(crate) fn show_old(&mut self, why: Aside) {
         // What was asked is about blocks that go off the screen.
         self.retire_pending();
-        let Some(on) = &mut self.two else { return };
+        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+            return;
+        };
         on.aside = Some(why);
         if let Some(target) = on.target.clone() {
             self.connect_old(target);
@@ -81,7 +86,7 @@ impl Desk {
 
     /// Show protocol 2 again.
     pub(crate) fn show_new(&mut self) {
-        if let Some(on) = &mut self.two {
+        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             on.aside = None;
         }
         self.replace_connection(Replacement::Retry);
@@ -89,8 +94,10 @@ impl Desk {
 
     /// The app is in front again, or on another network. `false`: there is
     /// nothing on protocol 2 to look after.
-    pub(super) fn resume_two(&self) -> bool {
-        let Some(on) = &self.two else { return false };
+    pub(in crate::desk) fn resume_two(&self) -> bool {
+        let Some(on) = self.phone.as_ref().and_then(Phone::two) else {
+            return false;
+        };
         on.two.computer.moved();
         on.aside.is_none()
     }

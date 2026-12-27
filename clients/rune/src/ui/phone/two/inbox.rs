@@ -11,6 +11,7 @@ use rune_kit::ButtonVariant;
 use super::icons;
 use crate::activity::Mark;
 use crate::desk::Desk;
+use crate::desk::phone::Phone;
 use crate::desk::phone::dismiss::Away;
 use crate::two::inbox::{
     AskKey, Draft, NO, Waiting, YES, can_answer, is_one_tap, is_sent, waiting,
@@ -263,7 +264,9 @@ fn option(
     crate::ui::phone::touchable(face, t)
         .focusable(true)
         .on_press(move |d: &mut Desk| {
-            let Some(on) = &mut d.two else { return };
+            let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) else {
+                return;
+            };
             let two = &mut on.two;
             two.answers.choose(&key, ask.revision, &part, (&id, many));
             if at_once {
@@ -314,7 +317,7 @@ fn send(at: &At<'_>, t: &Tokens) -> El {
         .disabled(sending || !is_whole)
         .build(t)
         .on_press(move |d: &mut Desk| {
-            if let Some(on) = &mut d.two {
+            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
                 on.two.answer(block, &ask);
             }
         });
@@ -326,7 +329,11 @@ impl Desk {
     /// which is while there is such a computer.
     #[expect(clippy::expect_used, reason = "the field is drawn only for a computer")]
     fn text_for_two(&mut self, key: &AskKey, part: &str) -> &mut rune::TextEdit {
-        let on = self.two.as_mut().expect("a computer over protocol 2");
+        let on = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .expect("a computer over protocol 2");
         on.two.answers.text_mut(key, part)
     }
 }

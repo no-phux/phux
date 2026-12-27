@@ -23,7 +23,7 @@ impl Desk {
             return;
         };
         if self.native.is_some() && !self.rune_hosted() {
-            self.given.paste = Some(place);
+            self.wait_for_paste(Some(place));
             if let Some(native) = &mut self.native {
                 native.paste_requested = true;
             }
@@ -32,6 +32,18 @@ impl Desk {
         tx.read_clipboard(move |desk: &mut Self, content, _| {
             desk.paste_into_place(place, content.text());
         });
+    }
+
+    /// Where the clipboard's text goes that the system was asked for.
+    pub(crate) const fn wait_for_paste(&mut self, place: Option<Place>) {
+        if let Some(phone) = &mut self.phone {
+            phone.two.given.paste = place;
+        }
+    }
+
+    /// That place, once.
+    pub(in crate::desk) fn take_paste_place(&mut self) -> Option<Place> {
+        self.phone.as_mut()?.two.given.paste.take()
     }
 
     /// Text for `place`.

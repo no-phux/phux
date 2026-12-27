@@ -6,8 +6,10 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use serde_json::{Value, json};
 
-use super::super::diagnostics::{PHASES, row as parse_row, validate_trace, validate_trace_two};
+use super::super::diagnostics::{PHASES, row as parse_row, validate_trace};
 use super::{Fixture, error, ok, read, row, trace, write};
+
+mod two;
 
 /// Both fixture processes launched and reported, each with a sealed trace.
 fn diagnostics_lane() -> Fixture {
@@ -537,20 +539,4 @@ fn preparation_shortcut_never_bypasses_success_or_invalid_completion() {
             assert_eq!(statuses(&status), ["invalid"]);
         }
     }
-}
-
-#[test]
-fn over_protocol_2_the_usable_attempt_was_answered_by_it() {
-    let good = trace(true);
-    let answered = |after: &str| {
-        let row = good.lines().find(|row| row.contains(after)).unwrap();
-        let two = row.replace(after, "answered_two");
-        good.replace(row, &format!("{row}\n{two}"))
-    };
-    let two = |data: &str| validate_trace_two(data.as_bytes(), true);
-    assert!(two(&answered("hello_received")).is_ok());
-    assert!(error(two(&good)).contains("protocol 2 answered"));
-    assert!(two("").is_err(), "the relaunch writes one too");
-    let cut = answered("hello_received").replace("topology_applied", "topology_received");
-    assert!(error(two(&cut)).contains("missing usable inventory"));
 }

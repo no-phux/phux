@@ -12,6 +12,7 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
+use crate::desk::phone::Phone;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
 use crate::ui::tokens::{Paint, Voice};
@@ -142,7 +143,11 @@ pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
         .map(|(tab, chip)| match blocks.take_if(|_| chip.active) {
             Some(blocks) => group(chip, session, blocks, p),
             None => pill(chip, p, move |d: &mut Desk| {
-                let turn = d.two.as_mut().map(|on| on.two.show_tab(tab));
+                let turn = d
+                    .phone
+                    .as_mut()
+                    .and_then(Phone::two_mut)
+                    .map(|on| on.two.show_tab(tab));
                 d.took_turn(turn.unwrap_or_default());
             }),
         });

@@ -4,7 +4,8 @@
 
 use rune::{El, col, el, row, text};
 
-use super::{Away, Desk, Item, Rule, Surface, Tokens, item_key};
+use super::{Desk, Item, Rule, Surface, Tokens, item_key};
+use crate::desk::phone::dismiss::Away;
 use crate::ui::tokens::{Paint, Voice};
 
 /// `rows`, one per item of `items`, as one grouped card on the page margin:
@@ -39,6 +40,18 @@ pub(super) fn list(items: &[Item], rows: Vec<El>, t: &Tokens) -> El {
         .px(crate::ui::tokens::phone::page_margin())
         .py(s.s2)
         .child(card)
+}
+
+/// The list, which a swipe on a phone closes with its sheet.
+pub(super) fn swiped(desk: &Desk, list: El) -> El {
+    crate::ui::phone::swipe_list(desk, list, Away::Inbox)
+}
+
+/// The sheet of a computer over protocol 2, when that is on the phone.
+#[cfg(feature = "line2")]
+pub(super) fn over_two(desk: &Desk, top: f32, t: &Tokens) -> Option<El> {
+    let drawer = crate::ui::phone::two::inbox::drawer(desk, t)?;
+    Some(sheet(desk, drawer, top, t))
 }
 
 /// The phone's Inbox as a sheet: `drawer` under the top inset `top` on
