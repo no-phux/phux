@@ -9,10 +9,10 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | --- | --- |
 | `base/` | What everything knows: facts, asks, commands, keys, colours. No state. |
 | `app/` | The state, the one way it changes, the windows, and `window.blood`, which shares a window out. |
-| `line/` | One connection to one session. Only `app` reads it. |
+| `line/` | One connection to one session. `app` coordinates it; `main` and `edge` drive its I/O. |
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
-| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `plugins` | The areas. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `pages` `plugins` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
@@ -33,7 +33,8 @@ where ours follow the terminal's.
 
 An area is a folder. It changes its own state, and nothing else. It sees `Facts` (`base/facts.blood`), which
 the app works out from the connections, and says what it wants in `Out` (`base/out.blood`). It never
-sees a connection or another area. Every area has these, and `app/areas.blood` calls them:
+sees a connection. `app/areas.blood` routes messages to the areas. Implement the drawing entry
+points the area uses. For example, `changes` and `pages` draw beside the panes and need no `over`.
 
 | | |
 | --- | --- |
@@ -43,11 +44,15 @@ sees a connection or another area. Every area has these, and `app/areas.blood` c
 | `command(...)` | Does one of them. Not called for one with `does`, which names an action of the shared client. |
 | `update(...)` | Changes `State` for a `Msg`, or asks for something. |
 | `heard(...)` | What became of an `Exec`, a `Load`, a `Watch` or an `After` that it asked for. |
-| `over(...)` | Draws what it has open over the window. |
+| `over(...)` | Draws an overlay if the area opens one. |
 | `draw(...)` | Draws its place in the window, if `app/window.blood` gives it one. |
 
 Rules:
 
+- Keep area-specific controls in their area. Put shared presentation rules in `base` when a second
+  area needs them. For example, `base/display.blood` fits images and makes control characters visible.
+- Keep preview reads separate from interactive terminal state. A thumbnail must never claim a
+  terminal size, take focus, acknowledge unseen output or reveal password input.
 - What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,

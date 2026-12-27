@@ -349,8 +349,9 @@ test "a search finds what comes with the older lines, and shows it" {
 }
 
 test "what shows nothing is written out" {
-    assert visible("a\x1bb") == "a^[b"
-    assert visible("a\u{202e}b") == "a?b"
+    assert desk.base.visible("a\x1bb") == "a^[b"
+    assert desk.base.visible("a\u{202e}b") == "a?b"
+    assert desk.base.visible_lines("a\r\nb\r\x7f\u{2066}c") == "a\nb^M^??c"
 }
 
 test "a search counts capitals when one was typed, and ends when it is closed" {

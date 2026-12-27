@@ -56,19 +56,11 @@ priv fn whole_file(s: State, f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.
 priv fn picture(f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.View<Msg>) {
     let .Some(p) = f.picture_of(d.on, .Some(d.path.clone())) else { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = desk.pages.fitted(ui.Size { w: at.w, h: at.h - 2.0 * HEAD - FOOT }, p.w, p.h)
+    let size = desk.base.fitted(ui.Size { w: at.w, h: at.h - 2.0 * HEAD - FOOT }, p.w, p.h)
     v.row("picture", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
         v.image("image", size, p.image)
         v.describe(0, "${parts(d.path).0}, a picture, ${p.w} by ${p.h}")
     }
-}
-
-/// This area has nothing over the window.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let _ = s
-    let _ = f
-    let _ = o
-    let _ = v
 }
 
 /// What a key does while the panel has the keyboard.
