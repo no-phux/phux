@@ -10,7 +10,8 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, here: bool, mut
     else { tool(f, t, "move-to-window", "Move pane to new window", ink, mut v) }
     if count >= 3.0 {
         tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, ink, mut v)
-        tool(f, t, "close-pane", "Close pane", ink, mut v)
+        let label = if f.detached && f.panes_shown() == 1 { "Close window and return pane" } else { "Close pane" }
+        tool(f, t, "close-pane", label, ink, mut v)
     }
 }
 

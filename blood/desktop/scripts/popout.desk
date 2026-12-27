@@ -43,3 +43,19 @@ run close-window
 wait This computer
 wait group, left-4
 wait group, right-5
+run move-to-window
+blur
+wait Close window and return pane
+click Close window and return pane
+wait This computer
+wait group, left-4
+wait group, right-5
+run move-to-window
+blur
+wait Close window and return pane
+focus
+mac key cmd-w
+linux key ctrl-shift-w
+wait This computer
+wait group, left-4
+wait group, right-5

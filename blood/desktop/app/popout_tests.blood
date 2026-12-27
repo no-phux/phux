@@ -114,7 +114,8 @@ test "closing immediately returns a split pane on its own side through the origi
         let on = a.windows[0].facts.frames[0].tiles[i].pane.clone()
         pop_out(mut a, "move-to-window", on)
         a.lines[0].core.out.clear()
-        a.close_window(1)
+        let cmds: ui.Cmds<Event> = ui.Cmds.new()
+        a.update(.In { win: a.windows[1].id, msg: .Close }, mut cmds)
         let sent = std.text.from_utf8_lossy(a.lines[0].core.out.view_of())
         assert sent.contains("beside") && sent.contains(if i == 0 { "\"left\"" } else { "\"right\"" })
         assert a.windows[0].returning == .Some(on.clone()) && !a.quit

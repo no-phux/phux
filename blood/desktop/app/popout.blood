@@ -95,6 +95,13 @@ pub fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef, whole: bool
     a.detach(new, move d)
 }
 
+/// The window shortcut returns the whole pop-out. A targeted close can still
+/// remove an individual split while its siblings remain.
+pub fn Window.closes_popout(w: Window, on: Option<desk.base.PaneRef>) -> bool {
+    if w.detached is .None { return false }
+    return on is .None || w.facts.panes_shown() <= 1
+}
+
 /// Only reinsert a frame into the arrangement it left. A replacement for the
 /// sole frame came from history, so it gives the same place back.
 priv fn Window.restore_frame(mut w: Window, d: Detached) -> bool {
@@ -133,7 +140,8 @@ pub fn App.return_to_origin(mut a: App, w: u64) -> bool {
     if l.server.left || !l.is_up() || l.core.client.session.name != d.session { return false }
     if l.core.lasting(d.on.pane) != d.lasting { return false }
     if !l.core.client.tabs.any({ t => t.root.holds(d.on.pane) }) { return false }
-    if !a.windows[home].restore_frame(d) { return false }
+    // The user may have switched sessions in the original window meanwhile.
+    if !a.windows[home].restore_frame(d) { a.put_frame(home, d.on.line.n, .Here) }
     a.restore_split(n, d)
     a.windows[home].to_panes()
     a.windows[home].unfill(a.lines[n].core.lasting(d.on.pane))
