@@ -5,7 +5,7 @@ Subject: [PATCH] feat(ui): give screen readers on a Mac the text of a terminal
 
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index fdc9e1060734fabb4acca733bcaeaaf3fa6ea422..4ef7c0592badbf49e8785748df90bec25d002e00 100644
+index 8d38e710997164b46f40a4530f3ffef5fef71b3b..e71eeea075eeb419e19e5a0f8a314609937260b7 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
 @@ -88,6 +88,8 @@ pub const SELECTED: u8 = 4u8
@@ -152,10 +152,10 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..90e4710f930b304ac0c62d355fd49b26
  }
  
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index ba8c6979c9039dbabf1afa600f1ff8d897a753ca..e716c601231e15e88277cb02085f6c8ccbc588b5 100644
+index 22a00ba3bb2da90e136b5e8c80e1fa25f8b7fbb3..79762b4c1c478ad21b2fb353ffeaeafbdd0cb1ae 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1707,7 +1707,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1713,7 +1713,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
      BORROW_SHELL(s, self.shellHandle);
      if (!s || !s->a11y) return @[];
      NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);
@@ -165,7 +165,7 @@ index ba8c6979c9039dbabf1afa600f1ff8d897a753ca..e716c601231e15e88277cb02085f6c8c
  
  - (id)accessibilityFocusedUIElement {
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index ab942824208de4a8da451eaee95a54beb499d046..386b26c09c3b7dc9bdda0aefeee956f1f78a7312 100644
+index cb24809cba93b96e7869a1e08cc0e45849259255..a10b5b4109035e55fe5c1ce75013e0ee63c8281f 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -5,6 +5,8 @@
@@ -177,7 +177,7 @@ index ab942824208de4a8da451eaee95a54beb499d046..386b26c09c3b7dc9bdda0aefeee956f1
  priv const rn_CANVAS_KEY_BASE: u64 = 100_000u64
  priv const rn_CURSOR_KEY_BASE: u64 = 200_000u64
  priv const rn_IME_KEY_BASE: u64 = 300_000u64
-@@ -1569,6 +1571,28 @@ pub fn a11y_paste_desc(prompt: SafePastePrompt) -> str {
+@@ -1571,6 +1573,28 @@ pub fn a11y_paste_desc(prompt: SafePastePrompt) -> str {
      std.text.concat("Confirm paste: ", rn_format_paste_detail(prompt))
  }
  
@@ -206,7 +206,7 @@ index ab942824208de4a8da451eaee95a54beb499d046..386b26c09c3b7dc9bdda0aefeee956f1
  priv fn rn_a11y_root_desc(state: PaneState) -> str {
      let title: str = state.published_title()
      let out: str = std.text.with_capacity(96u64 + title.len())
-@@ -1589,32 +1613,10 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
+@@ -1591,32 +1615,10 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
              out.push(", col ")
              std.text.push_u64(mut out, col + 1u64)
              if row < state.snap.rows.len() {
@@ -243,7 +243,7 @@ index ab942824208de4a8da451eaee95a54beb499d046..386b26c09c3b7dc9bdda0aefeee956f1
                  }
              }
          }
-@@ -1669,11 +1671,14 @@ priv fn rn_emit_row<Msg>(
+@@ -1671,11 +1673,14 @@ priv fn rn_emit_row<Msg>(
          w: .Fixed { pt: row_w },
          h: .Fixed { pt: ch },
      }) { mut v =>
@@ -258,7 +258,7 @@ index ab942824208de4a8da451eaee95a54beb499d046..386b26c09c3b7dc9bdda0aefeee956f1
  
              // 1. Background RLE spans.
              for span in row.bg_spans {
-@@ -3307,7 +3312,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -3310,7 +3315,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
          clip_children: true,
      })
      v.stack("term_root", ui.Box.fill().with_style(root_st)) { mut v =>
@@ -288,10 +288,10 @@ index ce8e597dc83b0fb720ec6ab3318a69cbebb8b794..24a61207f24f336c5c472ec8ad9b6cbe
  // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).
  // EV_RESIZE (kind == 2) carries logical client width/height in 1/16 pt in a/b (width = a / 16.0,
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 815b8501afdc42e1a6f09c448a3594692dbc61cc..e839e0cf2d3308cf738178f8ac7d386f3a061be0 100644
+index 170264a909724ceac4b6ee0c32f04a80a1d11ecd..5ec0cdf1be0a3daebc777b149abe910396d9763f 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3209,7 +3209,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3460,7 +3460,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

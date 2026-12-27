@@ -7,20 +7,8 @@ The shell had the code, but not the generated bindings, so it was left out. It
 also sent `enable` with each move of the cursor, which drops what is being
 composed, and did not send it again when a window got its focus back.
 
-diff --git a/pkg/ui/linux/AGENTS.md b/pkg/ui/linux/AGENTS.md
-index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b318375837 100644
---- a/pkg/ui/linux/AGENTS.md
-+++ b/pkg/ui/linux/AGENTS.md
-@@ -32,6 +32,6 @@ Run `blood test pkg/ui/window/wayland_tests.blood` with `DISPLAY` unset and `WAY
- 
- ## Traps
- - `shaders_wgsl.h` embeds `shaders.wgsl.inc` directly with C23 `#embed`. Keep the `.inc` suffix: the native object cache tracks it as a header dependency.
--- `third_party/` is `wayland-scanner` output (1.22 for xdg-shell and xdg-decoration-unstable-v1, 1.23.1 for cursor-shape-v1); regenerate, never hand-edit. The optional text-input-v3 bindings are absent. AT-SPI stays off by default (`UI_LINUX_A11Y_ENABLED = 0`).
-+- `third_party/` is `wayland-scanner` output (1.22 for xdg-shell and xdg-decoration-unstable-v1, 1.23.1 for cursor-shape-v1); regenerate, never hand-edit. text-input-unstable-v3 is of 1.24. AT-SPI stays off by default (`UI_LINUX_A11Y_ENABLED = 0`).
- - WGSL storage carries no f16: each `f16x4` is `vec2<u32>` read by `unpack2x16float`; `meta` is `info` (reserved word).
- - App-specific desktop host pieces (icons, SVG, dictionary, media, notifications, tabs, file watching, daemon socket) stay in each app's own host layer.
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 2093902ad22ed84c29689e7f2e094a9a9e59c22c..817cd08f40b1a8714b3f0b2c63c9916e0fe2ce1b 100644
+index ff522405b019bee05d55702a05f2502272660ffd..a1fb9ba149cdbe6ca6c6877ce827b70c99b36647 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -168,6 +168,10 @@ typedef struct LinuxShell {

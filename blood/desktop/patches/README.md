@@ -35,7 +35,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0010 | `Cmds.unseen`: a message that changed nothing to be seen causes no frame | #6238 |
 | 0011 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters; no "fi" in one cell | #2861, #6234 |
 | 0012 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
-| 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #6243, #4340 |
+| 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
 | 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
 | 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #6419 |
 | 0016 | macOS: a window that nobody sees draws nothing | #6241 |

@@ -5,23 +5,8 @@ Subject: [PATCH] test(ui): Blood's own tests of what the patches change
 
 Most of them compare lines of the source, or count calls.
 
-diff --git a/pkg/ui/input_handler_tests.blood b/pkg/ui/input_handler_tests.blood
-index 8d0691becb2570442a64b9cf3bc2009f6c0deb5d..4d81d8c8a74b3c1f0cb3fa2c2b4d533d929d874c 100644
---- a/pkg/ui/input_handler_tests.blood
-+++ b/pkg/ui/input_handler_tests.blood
-@@ -1142,7 +1142,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
-     assert ui.engine.button_from_mods(0u32) is .Left
-     assert ui.engine.button_from_mods(1u32 << ui.engine.BUTTON_SHIFT) is .Right
-     assert ui.engine.button_from_mods(2u32 << ui.engine.BUTTON_SHIFT) is .Middle
--    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Left
-+    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Back
-+    assert ui.engine.button_from_mods((4u32 << ui.engine.BUTTON_SHIFT) | 2u32) is .Forward
-+    assert ui.engine.button_from_mods(5u32 << ui.engine.BUTTON_SHIFT) is .Left
-     assert ui.engine.ev_needs_routes(host_ev(ui.engine.EV_MODS, 0u32, 0, 0, 0u64))
-     assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
- 
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4ca29a70d0 100644
+index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf19f7bbb83 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -534,6 +534,7 @@ typedef struct LinuxShell {
@@ -262,7 +247,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
      return 0;
  }
  "##
-@@ -7146,6 +7228,7 @@ typedef uint32_t xkb_keysym_t;
+@@ -7173,6 +7255,7 @@ typedef uint32_t xkb_keysym_t;
  #define XKB_KEY_space 0x20u
  struct xkb_state { uint32_t mods; };
  typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
@@ -270,7 +255,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
  static uint64_t mono_ns(void) { return 1uLL; }
-@@ -8008,7 +8091,7 @@ static int test_basic_and_sizing(void) {
+@@ -8622,7 +8705,7 @@ static int test_basic_and_sizing(void) {
      if (er[1].size_milli != (uint16_t)(16u * 64u)) return 13;
      if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
      if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
@@ -279,7 +264,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
      if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
      if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
      linux_oob_filter_free(&oob);
-@@ -8663,7 +8746,7 @@ int main(void) {
+@@ -9277,7 +9360,7 @@ int main(void) {
  }
  
  test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
@@ -288,7 +273,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
          let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
-@@ -8675,7 +8758,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -9289,7 +9372,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -297,7 +282,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
          ] { assert abi.contains(row) }
          assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
          for row in [
-@@ -8690,7 +8773,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -9304,7 +9387,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
              "x11_button_code(bp->detail, &btn)",
              "push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),",
@@ -306,7 +291,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
          ] { assert x11.contains(row) }
  
          let w_ix = wl.find("static inline bool wayland_button_code(") ?? 0
-@@ -8716,11 +8799,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+@@ -9330,11 +9413,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
  _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
  _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
  _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
@@ -320,7 +305,7 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
  
  "##
          c_src.push(wl_helper)
-@@ -8732,13 +8815,19 @@ int main(void) {
+@@ -9346,13 +9429,19 @@ int main(void) {
      if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
      if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
      if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
@@ -356,10 +341,10 @@ index 208ca0a2c9d80968bcd01f7fd24cbe056e1308dc..9af5dc543cfbeb9e3554f8dc48e8854c
          let hl_ix = sh.find("if (s->headless) {") ?? 0
          assert hl_ix > 0 && sh[hl_ix..hl_ix + 64].contains("@autoreleasepool")
 diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
-index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632660f21ee 100644
+index cae61c5ec74bf90678502c4686982a5f1d33b2fa..df99e1bda87218e56c339fc6999c1f909c3c5c95 100644
 --- a/pkg/ui/mac/smoke_mac.m
 +++ b/pkg/ui/mac/smoke_mac.m
-@@ -3268,14 +3268,15 @@ static bool verify_a11y_row_updates(void) {
+@@ -3692,14 +3692,15 @@ static bool verify_a11y_row_updates(void) {
      UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
      if (!ax) return false;
      UiA11yNode tree[] = {
@@ -377,7 +362,7 @@ index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632
      NSArray *roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
      NSAccessibilityElement *group = roots.firstObject;
      NSArray *children = group.accessibilityChildren;
-@@ -3309,13 +3310,13 @@ static bool verify_a11y_row_updates(void) {
+@@ -3733,13 +3734,13 @@ static bool verify_a11y_row_updates(void) {
  
      // A complete reordered declaration restores preorder. No duplicate after fallback.
      UiA11yNode full[] = {tree[0], tree[1], tree[3], next[0], tree[4]};
@@ -393,7 +378,7 @@ index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632
      NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
      ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
          ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
-@@ -3331,6 +3332,66 @@ static bool verify_a11y_row_updates(void) {
+@@ -3755,6 +3756,66 @@ static bool verify_a11y_row_updates(void) {
      return ok;
  }
  
@@ -460,7 +445,7 @@ index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632
  // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
  // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
  static bool verify_a11y_headless(void) {
-@@ -3423,16 +3484,18 @@ static bool verify_a11y_headless(void) {
+@@ -3847,16 +3908,18 @@ static bool verify_a11y_headless(void) {
          // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
          UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
          if (!cax) return false;
@@ -487,7 +472,7 @@ index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632
          NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
          // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
          ok = ok && croots.count == 3;
-@@ -3469,7 +3532,7 @@ static bool verify_a11y_headless(void) {
+@@ -3893,7 +3956,7 @@ static bool verify_a11y_headless(void) {
          ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
          ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
          ui_mac_a11y_destroy(sax);
@@ -497,7 +482,7 @@ index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632
  }
  
 diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
-index 4dcc67238aa59aa281a6a8bc35b85b176f69d85b..8ccfb2e015f0a8cf57a78fc55386c6046b014fe0 100644
+index c4f8e2741f6798dc5ef2c776a0fc53290ae9104c..0fb2ae434cb7ab88a743d6235d0785481ec14dc1 100644
 --- a/pkg/ui/mac_shell_tests.blood
 +++ b/pkg/ui/mac_shell_tests.blood
 @@ -535,7 +535,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
@@ -509,7 +494,7 @@ index 4dcc67238aa59aa281a6a8bc35b85b176f69d85b..8ccfb2e015f0a8cf57a78fc55386c604
              "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
              "if (!start_hidden) blood_ui_set_visible(",
              "static bool            g_app_inited = false;",
-@@ -2480,23 +2480,23 @@ int main(void) {
+@@ -2658,23 +2658,23 @@ int main(void) {
  }
  
  test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_UP and unified button routing keeps modifiers" {
@@ -537,7 +522,7 @@ index 4dcc67238aa59aa281a6a8bc35b85b176f69d85b..8ccfb2e015f0a8cf57a78fc55386c604
              "_Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u",
          ] { assert c.contains(row) }
          for row in [
-@@ -2504,7 +2504,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
+@@ -2682,7 +2682,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -546,11 +531,26 @@ index 4dcc67238aa59aa281a6a8bc35b85b176f69d85b..8ccfb2e015f0a8cf57a78fc55386c604
          ] { assert abi.contains(row) }
          let move_index = c.find("if (t == NSEventTypeMouseMoved || is_btn_drag) {") ?? 0
          let position_index = c.find("if (dst->metal_view && !sibling_drag) {") ?? 0
+diff --git a/pkg/ui/routing/input_handler_tests.blood b/pkg/ui/routing/input_handler_tests.blood
+index 03904b7c48a4e04c9c9518200fc739b3ae8d7c9b..b8f4029ffd33c7b1897b9431e641c72aa2ce83ad 100644
+--- a/pkg/ui/routing/input_handler_tests.blood
++++ b/pkg/ui/routing/input_handler_tests.blood
+@@ -1143,7 +1143,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
+     assert ui.engine.button_from_mods(0u32) is .Left
+     assert ui.engine.button_from_mods(1u32 << ui.engine.BUTTON_SHIFT) is .Right
+     assert ui.engine.button_from_mods(2u32 << ui.engine.BUTTON_SHIFT) is .Middle
+-    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Left
++    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Back
++    assert ui.engine.button_from_mods((4u32 << ui.engine.BUTTON_SHIFT) | 2u32) is .Forward
++    assert ui.engine.button_from_mods(5u32 << ui.engine.BUTTON_SHIFT) is .Left
+     assert ui.engine.ev_needs_routes(host_ev(ui.engine.EV_MODS, 0u32, 0, 0, 0u64))
+     assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
+ 
 diff --git a/pkg/ui/win_shell_tests.blood b/pkg/ui/win_shell_tests.blood
-index 5d029e2d8b849457e5fa45d231272e13e76fdea5..d923fb4597b4b326126a008905637038edbcb988 100644
+index 8a8453ad77980efe7a773134ce7a1298ff4a4e86..5ce2dfefb91f8b8713340fbfa45257941cc0e843 100644
 --- a/pkg/ui/win_shell_tests.blood
 +++ b/pkg/ui/win_shell_tests.blood
-@@ -732,7 +732,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
+@@ -733,7 +733,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
  }
  
  test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse buttons and shares the UI_BUTTON_* wire bits" {
@@ -559,7 +559,7 @@ index 5d029e2d8b849457e5fa45d231272e13e76fdea5..d923fb4597b4b326126a008905637038
      provide { std.sys.FsSys, std.sys.SystemFs } {
          let sh: str = std.sys.Fs.read_text("pkg/ui/win/shell_win.c")?
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
-@@ -763,7 +763,7 @@ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse bu
+@@ -764,7 +764,7 @@ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse bu
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
