@@ -26,9 +26,11 @@ import { put } from "./carried.ts";
 
 /**
  * What cargo does not see. All else counts, so that a new folder makes a build too many and never one too few.
+ * Of .github/, what builds phux counts: a flag may be set there.
  * The engine is of blood/ and tools/. It counts by its name, which is made of its sources, and by what builds it.
  */
-const APART = /^(?:\.beads|\.github|blood|clients|packaging\/blood-desktop|tools)\//;
+const APART =
+  /^(?:\.beads|\.github(?!\/actions\/|\/workflows\/build-cli\.yml$)|blood|clients|packaging\/blood-desktop|tools)\//;
 
 const ENGINE_BUILD = "tools/src/dev/blood.ts";
 

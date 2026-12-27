@@ -13,7 +13,9 @@ test("what cargo does not see makes no other phux", () => {
 });
 
 test("all else does, and so do the engine and the compiler", () => {
-  for (const path of ["crates/phux/src/lib.rs", "docs/building.md", "bloodless/new", "new.toml"]) {
+  const seen = ["crates/phux/src/lib.rs", "docs/building.md", "bloodless/new", "new.toml"];
+  seen.push(".github/workflows/build-cli.yml", ".github/actions/blood-engine/action.yml");
+  for (const path of seen) {
     expect(key(path, "1")).not.toBe(key(path, "2"));
   }
   expect(key("a", "1", "engine-1")).not.toBe(key("a", "1", "engine-2"));
