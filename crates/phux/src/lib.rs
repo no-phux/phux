@@ -350,6 +350,12 @@ fn run_cli() -> ExitCode {
     // After every refusal, so a usage error stays the only thing on stderr.
     environment::reserved::warn_unknown();
 
+    if cli.root_remote.remote.is_none()
+        && let Some(code) = commands::own_program::run(cli.command.as_ref(), cli.socket.as_deref())
+    {
+        return code;
+    }
+
     // The launcher must be transparent: replace this process before tracing,
     // config, socket, or TTY setup can alter the MCP stdio contract.
     if let Some(Command::Mcp(commands::McpArgs { args })) = &cli.command {
