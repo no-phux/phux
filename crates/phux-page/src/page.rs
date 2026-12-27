@@ -4,20 +4,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
+use phux_core::block::{Opaque, Outcome};
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::terminal::read_event;
-use phux_resource::creator::{
-    Activity, Call, CallFailed, Input, InputVerdict, NewSnapshot, Report, Size, Start, StartFailed,
-    Status, Stop, Tag, status_line,
-};
+use phux_resource::creator::{Activity, Call, Report, Size, Start, Status, Stop, Tag, status_line};
+use phux_tile::{Hands, Kind, Order, Outlet, Said, Voice, failed_at, tidy};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::address::is_web;
 use crate::browser::Settings;
-use crate::declare::FORMAT;
-use crate::folder;
+use crate::declare::{FORMAT, declaration};
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::tools::{Event, Tools};
@@ -26,53 +22,50 @@ mod begin;
 mod film;
 
 use begin::begin;
-use film::{Outlet, Pace};
+use film::Pace;
 
-/// Which page: its block and its run.
-pub(crate) type Key = (BlockKey, RunId);
+/// Hold the pages of the server at `socket` until none is left, each in the
+/// browser that `browser` says. If another program does that already, there is
+/// nothing to do.
+///
+/// # Errors
+///
+/// It cannot keep its files beside the socket, or the server says no.
+pub async fn run(socket: &Path, browser: Settings) -> Result<(), String> {
+    phux_tile::run(socket, Pages { browser }).await
+}
 
-/// What a page is told.
+struct Pages {
+    browser: Settings,
+}
+
+impl Kind for Pages {
+    const FOLDER: &'static str = "pages";
+
+    fn declaration(&self) -> Value {
+        declaration()
+    }
+
+    fn begin(
+        &self,
+        start: Start,
+        home: PathBuf,
+        voice: Voice,
+        told: mpsc::UnboundedReceiver<Order>,
+    ) {
+        let browser = self.browser.clone();
+        let place = Place { home, browser };
+        tokio::task::spawn_local(lives(start, place, voice, told));
+    }
+}
+
+/// What a page learns of its own film.
 #[derive(Debug)]
-pub(crate) enum Order {
-    Input(Input),
-    Size(Size),
-    Watched(Tag, bool),
-    /// A method, to be answered with the same number.
-    Call(u64, Box<Call>),
-    /// The server has the picture that was given it last.
-    Taken(Tag),
-    /// The server came back, and knows nothing of what was shown.
-    Again,
-    Stop(Stop),
+enum Film {
     /// It could not be filmed yet.
-    NotFilmed,
+    Fails,
     /// A picture that the page itself asked for.
     Drawn(Tag, Vec<u8>),
-}
-
-/// What a page says.
-#[derive(Debug)]
-pub(crate) enum Said {
-    Started(Result<(), StartFailed>),
-    Report(Report),
-    /// A picture. The next one of that output waits for [`Order::Taken`].
-    Picture(Tag, NewSnapshot),
-    Answer(u64, Result<Opaque, CallFailed>),
-    Over(Outcome),
-}
-
-/// Where a page says it, under its name.
-#[derive(Debug, Clone)]
-pub(crate) struct Voice {
-    pub(crate) key: Key,
-    pub(crate) to: mpsc::UnboundedSender<(Key, Said)>,
-}
-
-impl Voice {
-    pub(crate) fn say(&self, said: Said) {
-        // Nobody hears it when this program ends.
-        let _ = self.to.send((self.key, said));
-    }
 }
 
 /// How long a browser has to come up.
@@ -101,10 +94,10 @@ pub(crate) fn dense(size: &Size) -> f64 {
 struct Page {
     tools: Rc<Tools>,
     voice: Voice,
-    orders: mpsc::UnboundedSender<Order>,
+    film: mpsc::UnboundedSender<Film>,
     size: Size,
     pointer: Pointer,
-    typed: Option<Instant>,
+    hands: Hands,
     outlets: [Outlet; 2],
     /// The picture is this many times smaller than it should be, since a whole
     /// one is too large to send.
@@ -125,26 +118,16 @@ struct Page {
 
 /// Start a page, carry out what it is told, and say what it shows, until it
 /// ends.
-pub(crate) async fn run(
-    start: Start,
-    place: Place,
-    voice: Voice,
-    orders: mpsc::UnboundedSender<Order>,
-    mut told: mpsc::UnboundedReceiver<Order>,
-) {
+async fn lives(start: Start, place: Place, voice: Voice, mut told: mpsc::UnboundedReceiver<Order>) {
     let home = &place.home;
-    let begun = tokio::time::timeout(STARTS_WITHIN, begin(&start, &place, &voice, orders)).await;
+    let (film, mut filmed) = mpsc::unbounded_channel();
+    let begun = tokio::time::timeout(STARTS_WITHIN, begin(&start, &place, &voice, film)).await;
     let begun = begun.unwrap_or_else(|_| Err("the browser does not answer".to_owned()));
     let (mut page, mut events, mut program) = match begun {
         Ok(begun) => begun,
         Err(why) => {
-            let failed = StartFailed {
-                stage: "browser".to_owned(),
-                errno: None,
-                why,
-            };
             tidy(home).await;
-            voice.say(Said::Started(Err(failed)));
+            voice.say(failed_at("browser", why));
             return;
         }
     };
@@ -164,6 +147,10 @@ pub(crate) async fn run(
                 is_asked |= matches!(order, Order::Stop(_));
                 page.does(order);
             }
+            Some(film) = filmed.recv() => match film {
+                Film::Fails => page.film_soon(),
+                Film::Drawn(output, body) => page.drawn(&output, body),
+            },
             () = until(due) => page.film_if_due(),
             () = until(silent) => page.doubts(),
             () = until(page.ends) => {
@@ -185,14 +172,6 @@ pub(crate) async fn run(
     voice.say(Said::Over(outcome));
 }
 
-/// Before anybody hears that the page is over: who waits for that may end this
-/// program then.
-async fn tidy(home: &Path) {
-    if let Err(why) = folder::remove(home).await {
-        tracing::warn!(%why, "the profile of a page is left");
-    }
-}
-
 async fn until(due: Option<Instant>) {
     match due {
         Some(due) => tokio::time::sleep_until(due.into()).await,
@@ -202,39 +181,32 @@ async fn until(due: Option<Instant>) {
 
 impl Page {
     fn does(&mut self, order: Order) {
+        let mut films = false;
+        for one in &mut self.outlets {
+            films |= one.hears(&order);
+        }
+        if films {
+            self.film();
+        }
         match order {
-            Order::Input(input) => self.typed(&input),
+            Order::Input(input) => {
+                if let Some(event) = self.hands.takes(&input, &self.voice) {
+                    self.carry_out(event);
+                }
+            }
             Order::Size(size) if size != self.size => {
                 self.size = size;
                 self.shrunk = 1;
                 self.fits();
                 self.film();
             }
-            Order::Watched(output, watched) => {
-                for one in self.outlets.iter_mut().filter(|one| one.output == output) {
-                    one.is_watched = watched;
-                    one.given.clear();
-                }
-                self.film();
-            }
             Order::Call(request, call) => self.asked(request, *call),
-            Order::Taken(output) => self.outlet(&output).is_busy = false,
-            Order::Again => {
-                for one in &mut self.outlets {
-                    one.is_busy = false;
-                    one.is_watched = false;
-                    one.given.clear();
-                }
-                self.film();
-                self.tell_status();
-            }
-            Order::Drawn(output, body) => self.outlet(&output).newest = Some(body.into()),
-            Order::NotFilmed => self.film_soon(),
+            Order::Again => self.tell_status(),
             Order::Stop(Stop::Ask { within_ms }) => {
                 self.ends_within(Duration::from_millis(within_ms.into()));
             }
             Order::Stop(Stop::Now) => self.ends = Some(Instant::now()),
-            Order::Size(_) => {}
+            Order::Size(_) | Order::Watched(..) | Order::Taken(_) => {}
         }
     }
 
@@ -386,31 +358,11 @@ impl Page {
         self.voice.say(Said::Report(status));
     }
 
-    /// Carry out what a person did, and say so if they gave it a name.
-    fn typed(&mut self, input: &Input) {
-        let verdict = self.takes(input);
-        if let Some(operation) = input.operation {
-            self.voice
-                .say(Said::Report(Report::InputTaken { operation, verdict }));
-        }
-    }
-
-    fn takes(&mut self, input: &Input) -> InputVerdict {
-        let Some(event) = read_event(&input.body.0) else {
-            return InputVerdict::Refused {
-                why: "that is no key and no pointer".to_owned(),
-            };
-        };
+    /// Carry out what a person did.
+    fn carry_out(&mut self, event: InputEvent) {
         let now = Instant::now();
-        let quiet = input.quiet_ms.map(|ms| Duration::from_millis(ms.into()));
-        if quiet.is_some_and(|quiet| self.typed.is_some_and(|at| now - at < quiet)) {
-            return InputVerdict::NotTaken;
-        }
         let asks = match event {
-            InputEvent::Key(key) => {
-                self.typed = Some(now);
-                keys::key(&key)
-            }
+            InputEvent::Key(key) => keys::key(&key),
             InputEvent::Mouse(mouse) => self.pointer.did(&mouse, dense(&self.size), now),
             InputEvent::Paste(paste) => {
                 let text = String::from_utf8_lossy(&paste.data).into_owned();
@@ -422,7 +374,6 @@ impl Page {
         for (method, params) in asks {
             self.tools.say(method, &params);
         }
-        InputVerdict::Taken
     }
 
     fn asked(&self, request: u64, call: Call) {
