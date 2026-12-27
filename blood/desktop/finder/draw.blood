@@ -131,9 +131,7 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
         keys.push(("Esc", "close"))
         let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
         v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            if !below.is_empty() {
-                desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v)
-            }
+            desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v)
             desk.base.keys_row(f, keys, if below.is_empty() { wide } else { wide / 2.0 }, mut v)
         }
         return

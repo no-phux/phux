@@ -1,16 +1,5 @@
-//! `phux resource wait`: wait for one resource's process to end, race-free
-//! and resumable, from the event journal plus a level read (ADR-0123,
+//! How the process of a resource ended, as `phux resource wait` says it (ADR-0123,
 //! ADR-0124).
-//!
-//! Per connection: subscribe (from the cursor's `seq` when it belongs to this
-//! incarnation, else [`NO_REPLAY`]), then `GET_STATE`. An exit facet answers
-//! `exited`; a live pane waits for its exit or close event; an absence is
-//! `gone` once any replay has reached the snapshot's journal head,
-//! since the state answer can overtake the replay. A replay gap marks
-//! evidence lost; a live gap resumes on a fresh connection from the last
-//! `seq` accounted for. Subscribing before the cut means every exit is in the
-//! snapshot, the replay, or the stream. The caller's [`Deadline`] bounds it
-//! all, and the cursor reached rides both the answer and the error.
 
 /// `schema_version` of the `resource wait --json` document.
 pub const WAIT_SCHEMA_VERSION: u32 = 1;

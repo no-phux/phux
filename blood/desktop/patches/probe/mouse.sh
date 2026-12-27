@@ -1,5 +1,5 @@
 # For whole.sh: the mouse reaches the panes, over which lies the clear view that takes what other apps drop.
-panes() { "$phux" ls --json | jq -r '.terminals[]' | sort; }
+panes() { "$phux" ls --json | jq -r '.blocks[].at' | sort; }
 # The pane that is there now and was not in the list $1.
 newest() { comm -13 <(echo "$1") <(panes) | head -1; }
 typed=0

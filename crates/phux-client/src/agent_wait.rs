@@ -175,7 +175,7 @@ impl EdgeTracker {
     }
 }
 
-/// The outcome of one [`wait_for_agent_state`] call.
+/// What came of waiting for the state of one agent.
 #[derive(Debug, Clone)]
 pub struct AgentWaitResult {
     /// The transition that satisfied the wait, or `None` if the deadline
@@ -217,7 +217,7 @@ pub struct FleetAgentMatch {
     pub record: AgentRecord,
 }
 
-/// The outcome of one [`wait_for_any_agent_state`] call.
+/// What came of waiting for the state of any of several agents.
 #[derive(Debug, Clone)]
 pub struct FleetAgentWaitResult {
     /// The first matching transition, or `None` when the deadline elapsed.

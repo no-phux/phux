@@ -10,10 +10,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
     v.describe_label(if s.doc is .Some(_) { "File" } else { "Changes. Type to look for a file" })
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => if f.is_held(e) { .Take } else {
-            let chord = desk.base.Chord.of(key, e.mods)
-            if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.takes(chord) { .Pass } else { .Take }
-        },
+        .Key { key, .. } => if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.takes(desk.base.Chord.of(key, e.mods)) { desk.base.left(f, e) } else { .Take },
         .Text { text } => if typed(s, text) is .Some(m) { .Send(m) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
@@ -116,7 +113,8 @@ priv fn letter(text: str) -> Option<Msg> {
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
-priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
+/// In a row the middle of its capitals counts, as for the letters beside it.
+priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
 
 priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
