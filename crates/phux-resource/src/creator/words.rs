@@ -1,7 +1,8 @@
 //! What somebody else wrote, as part of a creator's own document.
 
-/// `text` as plain words of a Markdown document: a title, a name or a message
-/// that anybody chose. Nothing in it is a mark, a link or the end of a line,
+/// `text` as plain words of a Markdown document.
+///
+/// It is a title, a name or a message that anybody chose. Nothing in it is a mark, a link or the end of a line,
 /// so it can stand in a line, a table cell and the words of a link.
 ///
 /// A document in `text/markdown;by=creator` can have buttons. Put everything
@@ -29,8 +30,31 @@ pub fn words(text: &str) -> String {
 const fn is_mark(c: char) -> bool {
     matches!(
         c,
-        '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '(' | ')' | '#' | '|' | '~'
-            | '!' | '&' | '=' | '$' | '^' | '+' | '-' | '.' | ':' | '@' | '/'
+        '\\' | '`'
+            | '*'
+            | '_'
+            | '{'
+            | '}'
+            | '['
+            | ']'
+            | '<'
+            | '>'
+            | '('
+            | ')'
+            | '#'
+            | '|'
+            | '~'
+            | '!'
+            | '&'
+            | '='
+            | '$'
+            | '^'
+            | '+'
+            | '-'
+            | '.'
+            | ':'
+            | '@'
+            | '/'
     )
 }
 
