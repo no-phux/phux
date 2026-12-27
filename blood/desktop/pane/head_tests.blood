@@ -110,3 +110,59 @@ test "a button in the head stays where it is when the pointer comes to it" {
     let _ = scene.input_serial_with(mut h, .Up { x, y }, 1, draw_header, press_header)
     assert h.out.asks.any({ a => a is .Touch { on, touch: .Bottom } && on == t.pane })
 }
+
+/// The middle of each button in the row, by its name.
+priv fn buttons_in(scene: ui.Scene<Msg>, t: desk.base.Tile) -> Vec<(str, f32)> {
+    let label = strip_id(t).child("label")
+    let at: Vec<(str, f32)> = []
+    for name in ["shares", "answer", "again", "shut", "below"] { if scene.rect_of(label.child(name)) is .Some(r) { at.push((name.clone(), r.x + r.w / 2.0)) } }
+    at
+}
+
+test "no button in the head moves when the keyboard comes, and a second click finds nothing in its place" {
+    let t = tile_of()
+    t.name = "shell"
+    t.state = .Some("working")
+    t.head = ui.Rect.new(0.0, 0.0, 700.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 700.0, 100.0)
+    for ended in [false, true] {
+        if ended { t.over = .Some("exited 0"); t.ended = true; t.below = 0 } else { t.below = 3 }
+        let h = Header { f: facts(t) }
+        let there = desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) }
+        h.f.focus = .Some(there.clone())
+        let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        let was = buttons_in(scene, t)
+        assert was.len() == if ended { 2 } else { 1 }
+        h.f.focus = .Some(t.pane.clone())
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        assert buttons_in(scene, t) == was
+        // Nor does it push them out of a narrow row.
+        let narrow = t.clone()
+        narrow.head.w = 340.0
+        narrow.at.w = 340.0
+        h.f = facts(narrow)
+        h.f.focus = .Some(t.pane.clone())
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        let row = scene.rect_of(strip_id(t).child("label")) ?? { assert false; return }
+        for name in ["again", "shut", "below"] { if scene.rect_of(strip_id(t).child("label").child(name)) is .Some(r) { assert r.right() <= row.right() } }
+        h.f.focus = .Some(there)
+        for b in was {
+            // The first click has done its work, and the button is gone.
+            let gone = t.clone()
+            gone.below = 0
+            gone.over = .None
+            gone.ended = false
+            h.f = desk.base.Facts { focus: h.f.focus.clone(), ..facts(gone) }
+            scene.input_with(mut h, .Move { x: b.1, y: 11.0 }, draw_header, press_header)
+            let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+            assert scene.rect_of(strip_id(t).child("close-pane")) is .Some(_)
+            h.out.asks.clear()
+            let _ = scene.input_serial_with(mut h, .Down { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+            let _ = scene.input_serial_with(mut h, .Up { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+            assert !h.out.asks.any({ a => a is .Run { .. } })
+        }
+    }
+}
