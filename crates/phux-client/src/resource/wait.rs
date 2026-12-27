@@ -28,9 +28,3 @@ pub struct ExitReport {
     /// When it ended, Unix milliseconds.
     pub exited_at_ms: Option<u64>,
 }
-
-#[cfg(test)]
-mod tests {
-
-    use crate::testkit::ScriptSpec;
-}

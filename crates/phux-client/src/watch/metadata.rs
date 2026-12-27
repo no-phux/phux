@@ -121,6 +121,3 @@ pub(super) fn agent_update(
         previous,
     })
 }
-
-#[cfg(test)]
-mod tests {}

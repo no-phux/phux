@@ -200,6 +200,3 @@ pub struct ResourceWaitRequest {
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {}

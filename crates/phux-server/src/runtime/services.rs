@@ -106,6 +106,3 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
         incoming.close().await;
     }))
 }
-
-#[cfg(test)]
-mod tests {}

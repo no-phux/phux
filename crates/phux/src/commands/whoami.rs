@@ -10,6 +10,3 @@
 //! The target is the local socket or a `--remote` host, resolved exactly as
 //! `phux ls` resolves it (`server_target`), so `phux whoami --remote me@mini`
 //! reports what that dial authenticated as there.
-
-#[cfg(test)]
-mod tests {}

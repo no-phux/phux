@@ -181,6 +181,3 @@ impl ElementClickedDocument {
 fn click_path(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["semantic", "pixel"] })
 }
-
-#[cfg(test)]
-mod tests {}

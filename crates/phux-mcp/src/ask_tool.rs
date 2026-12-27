@@ -14,6 +14,3 @@ fn schema() -> Value {
         "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes. Set `wait` to get the person's `answer`.",
     )
 }
-
-#[cfg(test)]
-mod tests {}

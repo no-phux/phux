@@ -115,6 +115,3 @@ impl ColorCapture {
         self.scheme_changed = true;
     }
 }
-
-#[cfg(test)]
-mod tests {}

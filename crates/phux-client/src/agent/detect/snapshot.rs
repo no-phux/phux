@@ -12,9 +12,3 @@ pub const fn agents_document(states: &[AgentStateReport]) -> AgentsDocument<'_> 
         agents: states,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use phux_protocol::ids::SessionId;
-    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
-}

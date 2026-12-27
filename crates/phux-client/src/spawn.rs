@@ -90,6 +90,3 @@ pub fn session_name_for_terminal(
         .find(|candidate| candidate.id == session)
         .map(|session| session.name.clone())
 }
-
-#[cfg(test)]
-mod tests {}

@@ -301,6 +301,3 @@ impl Connection {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests {}

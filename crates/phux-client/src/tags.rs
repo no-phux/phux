@@ -57,6 +57,3 @@ pub fn tag_document(
         terminals,
     })
 }
-
-#[cfg(test)]
-mod tests {}

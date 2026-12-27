@@ -229,9 +229,3 @@ fn readable(fd: &OwnedFd) -> bool {
     };
     matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(n) if n > 0)
 }
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-}

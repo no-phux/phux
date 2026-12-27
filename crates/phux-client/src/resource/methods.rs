@@ -6,6 +6,3 @@
 
 /// `schema_version` of the `resource methods --json` document.
 pub const METHODS_SCHEMA_VERSION: u32 = 1;
-
-#[cfg(test)]
-mod tests {}

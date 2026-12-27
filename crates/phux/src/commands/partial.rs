@@ -14,6 +14,3 @@
 
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal};
-
-#[cfg(test)]
-mod tests {}
