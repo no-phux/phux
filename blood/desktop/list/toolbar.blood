@@ -1,0 +1,4 @@
+namespace desk.list
+
+/// Reserve the waiting badge even when empty so incoming work cannot shift the tree.
+pub fn toolbar_width() -> f32 { desk.base.PICTURE + 3.0 * TARGET + PAD }
