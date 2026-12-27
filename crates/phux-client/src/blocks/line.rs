@@ -113,10 +113,14 @@ async fn is_old(target: &Target, name: &str, within: Duration) -> bool {
     if !matches!(target.transport, Transport::Quic(_) | Transport::Iroh(_)) {
         return false;
     }
-    match target.plan().await {
-        Ok(dial) => connection::is_old(&dial, name, within).await,
-        Err(_) => false,
-    }
+    let asks = Box::pin(async {
+        match target.plan().await {
+            Ok(dial) => connection::is_old(&dial, name, within).await,
+            Err(_) => false,
+        }
+    });
+    // To look its name up takes time too.
+    tokio::time::timeout(within, asks).await.unwrap_or(false)
 }
 
 async fn local(socket: &Path) -> Result<Way, LinkError> {

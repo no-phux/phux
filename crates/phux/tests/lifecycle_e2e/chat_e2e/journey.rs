@@ -141,6 +141,8 @@ fn chat_two_peers_exchange_confirm_and_reopen_without_changing_global_coordinati
         ],
         b"",
         &[
+            // `chat` is refused on a 2.0 server, which the default socket is.
+            ("PHUX_SOCKET", wrong.join("s.sock")),
             ("HOME", wrong.clone()),
             ("TMPDIR", wrong.clone()),
             ("XDG_DATA_HOME", wrong.join("data")),
