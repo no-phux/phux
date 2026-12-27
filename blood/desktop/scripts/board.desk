@@ -8,6 +8,8 @@ wait Round four hidden
 click Round four hidden
 wait Take
 shot board.png
+# A button that has just come where it is can't be pressed at once.
+sleep 400
 click Take
 wait working
 gone Take
@@ -15,6 +17,8 @@ gone Take
 wait you
 gone Pat Hall
 sh base64 -d < "$HOME/asked" 2>/dev/null; cat "$HOME/asked"
+# The table has other columns now, so this one has moved.
+sleep 400
 click Drop
 wait somebody else has task 3
 shot board-said.png
