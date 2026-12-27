@@ -43,6 +43,7 @@ mod open;
 mod open_url;
 mod paste;
 mod place;
+pub(crate) mod play;
 mod rec;
 mod refusals;
 mod reopen;

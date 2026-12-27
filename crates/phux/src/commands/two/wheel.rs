@@ -65,7 +65,7 @@ async fn lease(mut two: Two, target: &str, claim: Hold, secs: Option<u32>) -> Do
 pub(super) async fn resize(mut two: Two, args: ResizeArgs) -> Done {
     let found = two.block(&args.target).await?;
     let (cols, rows) = (args.geometry.cols.get(), args.geometry.rows.get());
-    let view = match two.show(&found, (cols, rows)).await {
+    let (width, height) = match two.sized(&found, (cols, rows)).await {
         Err(LinkError::Refused(why)) if why.outcome == Failure::NoFormat.into() => {
             let message = format!("{} is no terminal", quoted(&args.target));
             let remedy = "only a terminal has a size in columns and rows";
@@ -76,31 +76,8 @@ pub(super) async fn resize(mut two: Two, args: ResizeArgs) -> Done {
                 EXIT_USAGE,
             ));
         }
-        view => view?,
+        sized => sized?,
     };
-    let request_id = two.link.number();
-    let claim = SizeClaim {
-        request_id,
-        caller: None,
-        block: found.block,
-        claim: Hold::Take,
-        asked_by: None,
-    };
-    two.link.send(claim).await?;
-    two.link.finished(request_id).await?;
-    two.link.send(ViewClose { stream: view }).await?;
-    let ended = |message| match message {
-        ToClient::ViewEnd(end) if end.stream == view => Some(()),
-        _ => None,
-    };
-    two.link.answer(request_id, ended).await?;
-    let blocks = two.link.blocks_of(found.session).await?;
-    let is_it = |view: &&wire::BlockView| view.block.key == found.block.block;
-    let owner = blocks
-        .iter()
-        .find(is_it)
-        .and_then(|view| view.size.as_ref());
-    let (width, height) = owner.map_or((0, 0), |owner| (owner.size.width, owner.size.height));
     let held = (width, height) == (cols.into(), rows.into());
     if two.json {
         let said = crate::output::json(&json!({
@@ -127,6 +104,37 @@ pub(super) async fn resize(mut two: Two, args: ResizeArgs) -> Done {
 }
 
 impl Two {
+    /// Show it at that size for a moment, which it keeps unless a client shows
+    /// it. Gives the size it has then.
+    pub(super) async fn sized(
+        &mut self,
+        found: &wire::Match,
+        size: (u16, u16),
+    ) -> Result<(u32, u32), LinkError> {
+        let view = self.show(found, size).await?;
+        let request_id = self.link.number();
+        let claim = SizeClaim {
+            request_id,
+            caller: None,
+            block: found.block,
+            claim: Hold::Take,
+            asked_by: None,
+        };
+        self.link.send(claim).await?;
+        self.link.finished(request_id).await?;
+        self.link.send(ViewClose { stream: view }).await?;
+        let ended = |message| match message {
+            ToClient::ViewEnd(end) if end.stream == view => Some(()),
+            _ => None,
+        };
+        self.link.answer(request_id, ended).await?;
+        let blocks = self.link.blocks_of(found.session).await?;
+        let mut blocks = blocks.iter();
+        let kept = blocks.find(|view| view.block.key == found.block.block);
+        let kept = kept.and_then(|view| view.size.as_ref());
+        Ok(kept.map_or((0, 0), |kept| (kept.size.width, kept.size.height)))
+    }
+
     /// Open a view of a terminal's screen.
     async fn show(
         &mut self,
