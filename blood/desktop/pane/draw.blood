@@ -9,8 +9,7 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
             // Blood skips hits at zero opacity. Keep the terminal's target
             // underneath the picture so a page can still handle its own hits.
             placed(t.pane, "input", t.at, ui.Style {}, mut v) { mut v => target(f, t, mut v) }
-            let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }
-            placed(t.pane, "pane", t.at, desk.base.reveal_pane(f), mut v) { mut v => tile(s, f, t, back, panes, pages, mut v) }
+            painted(s, f, frame, t, panes, pages, mut v)
         }
         for t in frame.still {
             placed(t.pane, "still", t.at, ui.Style {}, mut v) { mut v => still(f, t, panes, pages, mut v) }
@@ -19,9 +18,22 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
     here_mark(f, mut v)
 }
 
-/// A split can insert before a sibling. Fade only the new identity within this
-/// connection. The column fills the window; its padding places text and hits
-/// at their final coordinates from the first frame.
+/// Clip the full-size terminal picture without resizing its grid. Interactive
+/// pages own their own hit targets and stay in the final layout.
+priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }
+    let at = if f.share(t.pane) is .Some(_) { t.at } else { desk.base.pane_bounds(f, frame, t, t.at, mut v) }
+    placed(t.pane, "pane", at, desk.base.reveal_pane(f), mut v) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("crop", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: clip,
+            justify: if at.x > t.at.x && at.w < t.at.w { .End } else { .Start },
+            align: if at.y > t.at.y && at.h < t.at.h { .End } else { .Start } }) { mut v =>
+            tile(s, f, t, back, panes, pages, mut v)
+        }
+    }
+}
+
+/// A split can insert before a sibling. Keep each identity within its connection.
 priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     let look = ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..style }
     v.col_at(place_key(on, name), on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v => body(mut v) }

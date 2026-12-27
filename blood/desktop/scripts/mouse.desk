@@ -10,6 +10,8 @@ click Show the List
 wait This computer
 click Find
 wait Commands
+click > Commands
+wait Settings
 click Settings
 wait Motion smoothing
 click Terminal, button

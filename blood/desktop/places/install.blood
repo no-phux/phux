@@ -1,0 +1,24 @@
+namespace desk.places
+
+/// phux itself is new at once. The app is the old one until it is opened again.
+priv fn installed(mut s: State, said: str) {
+    let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
+    // update_available describes the plan before installation. `to` is what actually landed.
+    if cli_only(v) {
+        s.update = .Current { now: text_at(v, "to") }
+        return
+    }
+    let app = v.get_view("desktop") ?? { s.say("Could not confirm a desktop update. Check for updates again."); return }
+    desktop_result(mut s, app, text_at(v, "to"))
+}
+
+priv fn desktop_result(mut s: State, app: std.json.Value, version: str) {
+    match text_at(app, "result") {
+        "updated" => s.update = .Installed,
+        "current" => s.update = .Current { now: version.clone() },
+        "failed" => s.say("Could not update the app: ${text_at(app, "detail")}"),
+        "not_offered" => s.say("This channel has no desktop update available."),
+        "left_alone" => s.say("The desktop app was left unchanged. Check its installation location."),
+        _ => s.say("CLI version: ${version}. Phux could not locate the desktop app. Check the installation location."),
+    }
+}

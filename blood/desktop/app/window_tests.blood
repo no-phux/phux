@@ -1,5 +1,18 @@
 namespace desk.app
 
+test "large terminal type leaves toolbar buttons beside the traffic lights" {
+    let a = app_with("")
+    let w: view Window = a.windows[0]
+    let corner = Corner { w: 84.0, h: 28.0 }
+    for size in [11.0f32, 24.0] {
+        let p = plan(w.room(), corner, .Some(220.0), size, w.frames, false, true)
+        assert p.corner.w == 90.0 && p.corner.h == 50.0
+        assert p.list is .Some(r) && r.y == 0.0
+    }
+    let narrow = plan(w.room(), Corner {}, .Some(120.0), 24.0, w.frames, false, true)
+    assert narrow.list is .Some(r) && r.y == 0.0
+}
+
 priv fn corners(a: App) -> str {
     let f: view desk.base.Facts = a.windows[0].facts
     let list = if f.list is .Some(r) { "list ${r.y.to_u64()} " } else { "" }

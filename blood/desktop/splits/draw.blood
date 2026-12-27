@@ -39,9 +39,6 @@ pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if s.landing is .Some(l) { desk.base.lands(f, l.at, mut v) }
 }
 
-/// What this area has open over the window.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {}
-
 /// A box at that place of a stack.
 priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
     v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
@@ -96,13 +93,29 @@ priv fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
     }
 }
 
+/// Move the ink inside the stationary drag target. Each divider owns the
+/// springs in its keyed scope, so a drag can reverse before it settles.
+priv fn rule(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) -> ui.Rect {
+    let at = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
+    if f.smoothing.level is .Off { return at }
+    let token = f.smoothing.token(desk.base.REFLOW)
+    let key = "${d.upright}:${f.list is .Some(_)}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
+    at.x += v.spring("x:$key", d.at.x, token) - d.at.x
+    at.y += v.spring("y:$key", d.at.y, token) - d.at.y
+    if d.upright { at.h = v.spring("length:$key", at.h, token) }
+    else { at.w = v.spring("length:$key", at.w, token) }
+    at
+}
+
 priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     // The list and the panel have a ground of their own, and need no line.
     let drawn = d.of is .Split { .. } || d.of is .Frames { .. }
     // Beside the letters of both sides there is the same room.
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
-        let r = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
-        if drawn && !f.glass { let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line }) }
+        if drawn && !f.glass {
+            let r = rule(f, d, mut v)
+            let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line })
+        }
     }
     v.describe_label(if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
     v.on_drag { e =>

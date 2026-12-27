@@ -42,7 +42,7 @@ priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
 priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
     let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", "Waiting for the first picture…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = fitted(room, p.w, p.h)
+    let size = desk.base.fitted(room, p.w, p.h)
     let scale = p.w.to_f32() / size.w
     let uses = may_use(x)
     v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>

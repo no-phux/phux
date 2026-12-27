@@ -21,6 +21,8 @@ pub struct Row {
     pub computer: str = "",
     pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
     pub session: str = "",
+    /// Distinguishes a recreated session from the heading a menu was opened on.
+    pub session_id: u32 = 0,
     pub tab: Option<u64> = .None,
     pub pane: Option<bphux.state.PaneId> = .None,
     /// What that pane is.
@@ -30,7 +32,7 @@ pub struct Row {
     /// A session row can be dragged. A pane row can be named, in place.
     pub drag: bool = false,
     pub names: bool = false,
-    /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
+    /// Closed while busy. Drawn quieter; going to it brings it back.
     pub dim: bool = false,
     /// Nothing runs there.
     pub idle: bool = false,
@@ -52,7 +54,7 @@ priv fn tree_rows(f: desk.base.Facts, query: str) -> Vec<Row> {
             folded = false
             if s.intake { push_intake(f, s, query, mut out); continue }
             let empty = s.tabs.is_empty() && s.hidden.is_empty()
-            let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
+            let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), session_id: s.id, drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
             if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
             if query.is_empty() && head.folded == .Some(true) { folded = true; head.apart = !was; sum_up(f, s, mut head); out.push(head); continue }
             out.push(head)
@@ -131,7 +133,7 @@ priv fn help_for(c: desk.base.Computer) -> Option<Help> {
     match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None }
 }
 
-/// A pane that was closed with "Keep it running". A visit shows it again.
+/// A pane that kept running after close. A visit shows it again.
 priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.base.PaneRow], mut out: Vec<Row>) {
     let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }

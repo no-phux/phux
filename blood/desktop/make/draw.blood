@@ -37,7 +37,13 @@ pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    if o.what == "close-pane" { ask_close(s, f, o, mut v) } else if o.what == "end-session" { question(s, f, ending_text(s, f), "Keep it", mut v) } else if o.what == "close-tabs" { question(s, f, tabs_text(s, f), "Keep them", mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else if o.what == "bring-back" { kept_list(s, f, mut v) } else { name(s, f, o, mut v) }
+    match o.what {
+        "end-session" => question(s, f, ending_title(s), ending_text(s, f), "Close Session", mut v),
+        "close-tabs" => question(s, f, tabs_text(s, f), "", "Close Tabs", mut v),
+        "new-pane-in" => form(s, f, mut v),
+        "bring-back" => kept_list(s, f, mut v),
+        _ => name(s, f, o, mut v),
+    }
 }
 
 /// The name of a pane is typed where it stands. That of a session has a dialog, since it stands in several places.
@@ -65,21 +71,14 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     v.key(.Enter, ui.Mods {}, .Named)
 }
 
-priv fn ask_close(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let .Some(on) = o.on else { return }
-    let runs = runs_in(f, on)
-    let called = name_of(f, on)
-    let text = if runs is .Some(x) && !called.starts_with(x) { "${x} is still running in ${called}." } else { "${called} is still running." }
-    question(s, f, text, "Keep it running", mut v)
-}
-
-/// Whether to end something. `keep` is what the other answer is called.
-priv fn question(s: State, f: desk.base.Facts, text: str, keep: str, mut v: ui.View<Msg>) {
-    desk.base.dialog(f, text, .Middle, ASK_W, desk.base.ASKS, 18.0, mut v, |mut v: ui.View<Msg>| {
-        v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.text)))
+/// Return cancels unless the person explicitly moves to the destructive action.
+priv fn question(s: State, f: desk.base.Facts, title: str, text: str, action: str, mut v: ui.View<Msg>) {
+    desk.base.dialog(f, title, .Middle, ASK_W, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
+        desk.base.dialog_title(f, title, mut v)
+        if !text.is_empty() { v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet))) }
         v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
-            desk.base.button(f, "end", "End", if s.ends { .Main } else { .Calm }, mut v, .Answer { ends: .Some(true) })
-            desk.base.button(f, "keep", keep, if s.ends { .Calm } else { .Main }, mut v, .Answer { ends: .Some(false) })
+            desk.base.button(f, "end", action, if s.ends { .Main } else { .Warns }, mut v, .Answer { ends: .Some(true) })
+            desk.base.button(f, "keep", "Cancel", if s.ends { .Calm } else { .Main }, mut v, .Answer { ends: .Some(false) })
         }
     }) { mut v =>
         v.on_input { move e => match e.kind {

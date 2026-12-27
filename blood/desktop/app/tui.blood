@@ -60,6 +60,11 @@ priv fn tui_pointer(t: Tui, mac: bool, e: ui.InputEvent) -> ui.Reply<Msg> {
     .Send(.TuiInput { input })
 }
 
+priv fn tui_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.on_input { move e => tui_key(f, e) }
+    for k in f.keys { if tui_shortcut(k.1) { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
+}
+
 priv fn tui_key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     if e.kind is .Text { text } { return .Send(.TuiInput { input: .Commit { text: text.clone(), composed: false } }) }
     let .Key { key, repeat } = e.kind else { return .Pass }

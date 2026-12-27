@@ -9,10 +9,10 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 | --- | --- |
 | `base/` | What everything knows: facts, asks, commands, keys, colours. No state. |
 | `app/` | The state, the one way it changes, the windows, and `window.blood`, which shares a window out. |
-| `line/` | One connection to one session. Only `app` reads it. |
+| `line/` | One connection to one session. `app` coordinates it; `main` and `edge` drive its I/O. |
 | `edge/` | Programs, files, clipboard, links. The only I/O beside `line` and `main`. |
 | `drive/` | Reads the scripts that drive the app. |
-| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `plugins` | The areas. |
+| `pane` `splits` `list` `waiting` `finder` `make` `settings` `places` `changes` `pages` `plugins` | The areas. |
 | `patches/` | Our changes to Blood's `ui`, applied by the build. |
 
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
@@ -33,7 +33,8 @@ where ours follow the terminal's.
 
 An area is a folder. It changes its own state, and nothing else. It sees `Facts` (`base/facts.blood`), which
 the app works out from the connections, and says what it wants in `Out` (`base/out.blood`). It never
-sees a connection or another area. Every area has these, and `app/areas.blood` calls them:
+sees a connection. `app/areas.blood` routes messages to the areas. Implement the drawing entry
+points the area uses. For example, `changes` and `pages` draw beside the panes and need no `over`.
 
 | | |
 | --- | --- |
@@ -43,13 +44,21 @@ sees a connection or another area. Every area has these, and `app/areas.blood` c
 | `command(...)` | Does one of them. Not called for one with `does`, which names an action of the shared client. |
 | `update(...)` | Changes `State` for a `Msg`, or asks for something. |
 | `heard(...)` | What became of an `Exec`, a `Load`, a `Watch` or an `After` that it asked for. |
-| `over(...)` | Draws what it has open over the window. |
+| `over(...)` | Draws an overlay if the area opens one. |
 | `draw(...)` | Draws its place in the window, if `app/window.blood` gives it one. |
 
 Rules:
 
+- Keep area-specific controls in their area. Put shared presentation rules in `base` when a second
+  area needs them. For example, `base/display.blood` fits images and makes control characters visible.
+- Keep preview reads separate from interactive terminal state. A thumbnail must never claim a
+  terminal size, take focus, acknowledge unseen output or reveal password input.
 - What a person can do is a command. A key, a menu row, a button and a row of the finder all say its name. Give
   `menu: true` to have it in the menu of a pane, and `given: "session"` when it needs an argument.
+- Cmd-K (Ctrl-Shift-K on Linux) opens recent destinations. Return goes back to the last pane.
+  Type to search destinations and commands together, or choose `>` for commands and `@` for places.
+  To close another session without switching, type `close` and its name or right-click it in the list.
+  The confirmation defaults to Cancel and checks the session identity again before closing.
 - What is known of other computers is in `Facts.computers`. `stands` says how a computer is reached (`Here`, `Trying`, `Lost`,
   `Login`, `Refused`) and `why` in words; ask `Connect` to try again now, and `Computers` after changing the registry.
 - To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and
@@ -84,8 +93,9 @@ Rules:
 - Feedback and Undo stay inside the bottom-right pane without resizing it (`app/cards.blood`, `desk.base.toast`).
   Connection notices stay beside a name (`Frame.aside`) where they fit. Longer notices and requests have their
   own cards beside Find or below the panes. An area gives the words and their height and draws with `desk.base.card`.
-- `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
-  closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
+- Closing one pane takes effect immediately. `Shut` closes an idle pane. `Hide` keeps a busy job running
+  in `Session.hidden`, where `Visit` brings it back. `app/moves.blood` remembers both actions and moves
+  for `undo`. Ending a session or closing several tabs with running jobs still asks first.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
@@ -121,6 +131,14 @@ defines corner radii in points (`control`, `panel`, `pill`, `icon`) and `depth` 
 Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` after editing either catalog.
 
 Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
+
+- Measure toolbar controls in points. `list.toolbar_width()` includes the waiting badge even when it is
+  absent. `app/window.blood` uses that width and the native button bounds to decide where the row fits.
+- Lay out the final terminal grid once. Use `base/reflow.blood` for the moving surface and clip the
+  picture to it. Keep input at the destination throughout. Key motion by connection and pane so a
+  reorder preserves identity. A split has a surviving sibling; selecting another tab may have none.
+- Check the first, intermediate and settled frames. `app/reflow_tests.blood` measures the Glass
+  surfaces; `pane/reveal_tests.blood` checks clipping, opacity and input while the split opens.
 
 ## Polish it live
 

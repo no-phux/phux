@@ -27,7 +27,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         desk.base.dialog(f, if keys { "Keys" } else { "Find" }, .High, if keys { WIDE } else { FINDER_W }, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
             v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: search_height(f) }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
-                let empty = if keys { "Keys — search commands or shortcuts" } else if f.window.w < 330.0 { "Search…" } else { "Search panes and commands…" }
+                let empty = if keys { "Keys — search commands or shortcuts" } else if f.window.w < 360.0 { "Search panes or commands…" } else { "Search panes, sessions and commands…" }
                 let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(desk.base.TITLE, if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
                 v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
@@ -125,13 +125,21 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
     }
     let at = picked(all, s.at)
     let keys: Vec<(str, str)> = []
-    if at < all.len && all[at].why.is_empty() { keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else { "open" })) }
-    if at < all.len && all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
+    let switching = o.what == "all" && s.query.trim().is_empty()
+    if at < all.len && all[at].why.is_empty() { keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else if switching { "switch" } else { "open" })) }
+    if switching && at < all.len && all[at].why.is_empty() { keys.push(("↑↓", "move")) }
+    else if at < all.len && all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
     if o.what == "all" {
-        keys.push(("Esc", "close"))
         let wide = desk.base.dialog_wide(f, FINDER_W) - 2.0 * (desk.base.AROUND + desk.base.PAD)
+        let modes = switching && wide >= 310.0
+        if !modes || keys.is_empty() { keys.push(("Esc", "close")) }
         v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v =>
-            desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v)
+            if modes {
+                let style = v.style(ui.Style { hover_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(5.0, 2.0), ..desk.base.words(desk.base.TINY, f.look.quiet) })
+                v.button_box("commands", "> Commands", .Hug, .Fill, style, .Typed { text: ">" })
+                v.button_box("places", "@ Places", .Hug, .Fill, style, .Typed { text: "@" })
+                v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+            } else { desk.base.one_line("says", below, .Fill, desk.base.words(desk.base.TINY, f.look.quiet), mut v) }
             desk.base.keys_row(f, keys, if below.is_empty() { wide } else { wide / 2.0 }, mut v)
         }
         return

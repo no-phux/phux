@@ -136,7 +136,7 @@ key up
 wait When an agent finishes
 key escape
 run find
-wait Commands
+wait Search panes
 shot finder-light.png
 type update
 wait Check for Updates

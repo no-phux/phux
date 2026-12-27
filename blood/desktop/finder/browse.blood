@@ -1,0 +1,37 @@
+namespace desk.finder
+
+/// Keep a search for a destination free of destructive actions until a verb is typed.
+priv fn close_rows(f: desk.base.Facts, query: str, mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted) {
+    let verb = query.split_whitespace()[0]
+    if verb.len() < 3 { return }
+    let first = bphux.input.Wanted.new(verb)
+    if first.score("Close", "end kill delete destroy quit") is .None { return }
+    for c in f.computers {
+        if !c.up { continue }
+        for s in c.sessions {
+            if s.intake { continue }
+            if f.at < f.frames.len() && f.frames[f.at].line == s.line && f.frames[f.at].session == s.name { continue }
+            let go = Go.End { computer: c.name.clone(), session: s.name.clone() }
+            add(mut rows, mut scored, mut wanted, move Row { title: "Close Session: ${s.name}", detail: c.name.clone(), also: "end kill delete destroy quit", go })
+        }
+    }
+}
+
+/// A person browsing with the pointer can reach every command without typing.
+/// Keep everyday actions at the top, then use the order of the command catalog.
+priv fn browse(rows: [Row], mode: Scope) -> Vec<Row> {
+    let out: Vec<Row> = []
+    if mode is .Commands {
+        for name in ["new-pane", "new-session", "split-right", "split-down", "find-in-pane", "settings", "keys"] {
+            for r in rows {
+                if r.go is .Run { name: command } && command == name && r.why.is_empty() { out.push(r.clone()) }
+            }
+        }
+    }
+    let first = out.len()
+    for r in rows {
+        if r.go is .Run { name } && out[0..first].any({ x => x.go is .Run { name: other } && other == name }) { continue }
+        out.push(r.clone())
+    }
+    out
+}

@@ -61,13 +61,16 @@ pub const PICTURE: f32 = 26.0
 
 /// An arrow leaving the window, shared by pane titles and tab rows.
 pub fn pop_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
-    p.line(ui.canvas.Pt.new(8.0, 4.0), ui.canvas.Pt.new(3.0, 4.0), pen)
-    p.line(ui.canvas.Pt.new(3.0, 4.0), ui.canvas.Pt.new(3.0, 15.0), pen)
-    p.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(14.0, 15.0), pen)
-    p.line(ui.canvas.Pt.new(14.0, 15.0), ui.canvas.Pt.new(14.0, 10.0), pen)
-    p.line(ui.canvas.Pt.new(8.0, 10.0), ui.canvas.Pt.new(15.0, 3.0), pen)
-    p.line(ui.canvas.Pt.new(10.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), pen)
-    p.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 8.0), pen)
+    p.line(ui.canvas.Pt.new(7.0, 3.5), ui.canvas.Pt.new(3.5, 3.5), pen)
+    p.arc(ui.canvas.Pt.new(3.5, 5.5), 2.0, 3.142, 4.712, pen)
+    p.line(ui.canvas.Pt.new(1.5, 5.5), ui.canvas.Pt.new(1.5, 12.0), pen)
+    p.arc(ui.canvas.Pt.new(3.5, 12.0), 2.0, 1.571, 3.142, pen)
+    p.line(ui.canvas.Pt.new(3.5, 14.0), ui.canvas.Pt.new(11.0, 14.0), pen)
+    p.arc(ui.canvas.Pt.new(11.0, 12.0), 2.0, 0.0, 1.571, pen)
+    p.line(ui.canvas.Pt.new(13.0, 12.0), ui.canvas.Pt.new(13.0, 9.0), pen)
+    p.line(ui.canvas.Pt.new(7.0, 9.0), ui.canvas.Pt.new(14.0, 2.0), pen)
+    p.line(ui.canvas.Pt.new(9.5, 2.0), ui.canvas.Pt.new(14.5, 2.0), pen)
+    p.line(ui.canvas.Pt.new(14.0, 2.0), ui.canvas.Pt.new(14.0, 6.5), pen)
 }
 
 /// The same stack and plus on the sidebar and the session prompt.

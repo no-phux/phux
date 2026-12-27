@@ -245,9 +245,3 @@ priv fn follow(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk
 /// The row of words below one that can be used.
 pub const FOOT: f32 = 24.0
 priv const EDGE: f32 = 8.0
-
-/// How large a picture of `w` by `h` pixels is drawn there: all of it, and never larger than it is.
-pub fn fitted(room: ui.Size, w: u64, h: u64) -> ui.Size {
-    let by = std.num.min(std.num.min(std.num.max(room.w, 1.0) / std.num.max(w, 1).to_f32(), std.num.max(room.h, 1.0) / std.num.max(h, 1).to_f32()), 1.0)
-    ui.Size { w: std.num.max((w.to_f32() * by).floor(), 1.0), h: std.num.max((h.to_f32() * by).floor(), 1.0) }
-}

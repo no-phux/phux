@@ -166,6 +166,8 @@ pub const UNPLACED: u64 = 0xFFFFFFFF
 
 pub struct Session {
     pub name: str,
+    /// The client's session number on `line`, for commands on a background session.
+    pub id: u32 = 0,
     /// The folder that most of its panes are in, when it says more than the name. Their names leave it out.
     pub folder: str = "",
     /// Where the server puts what no session was named for. Nobody made it, and it holds nothing else.

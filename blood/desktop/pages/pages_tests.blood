@@ -34,7 +34,7 @@ test "a click lands where the page shows it, and a longer way is a drag" {
     let f = facts()
     let s = opened(mut f, 12)
     let room = s.pages[0].room
-    assert fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
+    assert desk.base.fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && desk.base.fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
     assert does(mut s, f, 12, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
     assert does(mut s, f, 12, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
     let _ = does(mut s, f, 12, .Press { x: 10.0, y: 10.0, scale: 2.0 })

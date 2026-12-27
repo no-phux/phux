@@ -101,7 +101,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 }
 
 priv fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
-    let lines = [visible(l) for l in p.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    let lines = [desk.base.visible(l) for l in p.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     let n = lines.len()
     let name = if f.tile(p.on) is .Some(t) { t.name.clone() } else { "the pane" }
     let title = if n == 1 { "Paste this into ${name}?" } else { "Paste ${n} lines into ${name}?" }
@@ -114,7 +114,7 @@ priv fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
 
 /// It can come while the person types, so Return says no.
 priv fn folder_card(f: desk.base.Facts, path: str, mut v: ui.View<Msg>) {
-    card(f, "Open a shell in this folder?", "A link asks for it. Look where it is before you agree.", [visible(path)], mut v) { mut v =>
+    card(f, "Open a shell in this folder?", "A link asks for it. Look where it is before you agree.", [desk.base.visible(path)], mut v) { mut v =>
         desk.base.button(f, "no", "Cancel", .Main, mut v, .No)
         desk.base.button(f, "yes", "Open", .Calm, mut v, .Yes)
     }
@@ -124,7 +124,8 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
     let title = if !l.host.is_empty() { "Open this link to ${l.host}?" } else if l.file { "Open this file?" } else { "This cannot be opened here" }
     let why = if !l.host.is_empty() { "A program wrote it. Look where it goes before you open it." } else if l.opens { "It opens in the program that this computer has for it." } else if views(f, l) { "It is on the computer of that pane." } else { "You can copy it." }
     let (views, edits) = (views(f, l), edits(f, l))
-    let shown = if l.line is .Some(n) { "${visible(l.shown)}, line ${n}" } else { visible(l.shown) }
+    let shown = desk.base.visible(l.shown)
+    if l.line is .Some(n) { shown.push(", line ${n}") }
     card(f, title, why, [shown], mut v) { mut v =>
         desk.base.button(f, "no", "Cancel", .Calm, mut v, .No)
         desk.base.button(f, "copy", "Copy", if !l.opens && !edits && !views { .Main } else { .Calm }, mut v, .CopyIt)
@@ -153,22 +154,4 @@ priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.V
         let folder = f.over.len() > 0 && f.over[f.over.len() - 1].what == "folder"
         v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(if folder { .No } else { .Yes }), _ => .Pass } }
     }
-}
-
-priv fn caret(ch: u32) -> str { if ch == 127 { "?" } else { "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"[ch.to_u64()..ch.to_u64() + 1].clone() } }
-
-/// The same for text of several lines.
-pub fn visible_lines(text: str) -> str { std.text.join([visible(line) for line in std.text.split(text.replace("\r\n", "\n"), "\n")], "\n") }
-
-/// Characters that show nothing, written out: `^[` for Escape.
-priv fn visible(text: str) -> str {
-    let out = ""
-    for ch in text.chars() {
-        if ch < 32 || ch == 127 { out.push("^"); out.push(caret(ch)) }
-        else if ch > 127 && ch < 160 { out.push("?") }
-        // Marks that turn the direction of what follows would show another text than there is.
-        else if ch == 0x061C || ch >= 0x2028 && ch <= 0x202E || ch >= 0x2066 && ch <= 0x2069 || ch >= 0x200B && ch <= 0x200F { out.push("?") }
-        else { out.push_char(ch) }
-    }
-    out
 }
