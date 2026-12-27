@@ -118,7 +118,7 @@ pub(super) fn document(whom: &Whom) -> Value {
 
 /// What they start, in lines for a person.
 pub(super) fn runs(whom: &Whom) -> Vec<String> {
-    whom.starts.get().map(two::what_it_runs).unwrap_or_default()
+    whom.starts.get().map_or_else(Vec::new, two::what_it_runs)
 }
 
 /// What the link lets them do, in words.
