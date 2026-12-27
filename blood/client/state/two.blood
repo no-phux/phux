@@ -6,6 +6,7 @@ namespace bphux.state
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     let link = move l
     c.client.watches = c.role == bphux.VIEWER
+    if c.client.watches { c.client.arranges = false }
     link.watches = c.client.watches
     link.opens = c.may_open()
     bphux.two.hello(mut c.out, "bphux/0.1.0", link.person())
@@ -16,6 +17,21 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.two = .Some(move link)
     c.tell_colors()
     c.hear_approvals(.None)
+}
+
+/// Whether the server has greeted, and whether it said what this connection may do. An older one does not.
+@derive(Copy, Eq)
+pub enum Told { Nothing, Greeted, Rights }
+
+/// The server knows best what is refused here, so nobody is offered that.
+priv fn Core.learn_rights(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let .Some(may) = bphux.two.may(body)? else { c.greeting = .Greeted; return }
+    c.greeting = .Rights
+    c.client.arranges = may.arranges && c.role != bphux.VIEWER
+    if may.acts || c.role == bphux.VIEWER { return }
+    c.role = bphux.VIEWER
+    c.client.watches = true
+    if std.mem.take(mut c.two) is .Some(l) { l.watches = true; c.two = .Some(move l) }
 }
 
 /// The connection is over. What is typed until the next one waits for the program it is for.
@@ -59,6 +75,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     if (kind == bphux.two.DONE || kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR) && c.talked_two(kind, body) { return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = .Some(other_version(text_of(body, 3))); return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == NOT_REACHED && !c.placed { c.unreached = one_line(text_of(body, 3)); return }
+    if kind == bphux.HELLO_OK { c.learn_rights(body)? }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)

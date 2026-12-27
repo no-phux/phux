@@ -62,6 +62,35 @@ test "only a connection that said that it looks is one that watches" {
     for role in [0u8, bphux.TAKE] { assert !met_as(role)?.client.watches }
 }
 
+/// A list of words, as HELLO_OK has it.
+priv fn word_list(all: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for word in all.split_whitespace() { out.push_u16_be(word.len().to_u16()); out.push_str(word) }
+    out.view_of().to_vec()
+}
+
+test "a client offers what the server says it may do, once the owner agreed too" {
+    // What is free, what the owner is asked for, and whether it then watches and arranges.
+    for (free, held, watches, arranges) in [
+        ("inventory observe create bind input signal organize terminate", "", false, true),
+        ("inventory observe", "", true, false), ("observe input", "", false, false), ("observe", "input", false, false),
+        ("observe create", "", false, true), ("observe", "terminate", false, true), ("", "", true, false), ("observe signal", "", false, false), ("observe", "signal", false, false), ("observe dance", "", false, false),
+    ] {
+        for role in [0u8, bphux.VIEWER] {
+            let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+            c.role = role
+            c.meet(bphux.two.Link.new("work", .Joins))
+            assert c.greeting is .Nothing
+            c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4)), (18, word_list(free)), (19, word_list(held))]))?
+            let looks = watches || role == bphux.VIEWER
+            assert c.greeting is .Rights && c.client.watches == looks && (c.role == bphux.VIEWER) == looks
+            assert c.client.arranges == (arranges && role != bphux.VIEWER)
+        }
+    }
+    let old = met()?
+    assert old.greeting is .Greeted && !old.client.watches && old.client.arranges
+}
+
 /// Both panes are drawn, and the view of the first is open on stream 9.
 priv fn open_first(mut c: Core) fails { std.Malformed } {
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
