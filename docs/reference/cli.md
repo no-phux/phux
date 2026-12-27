@@ -25,7 +25,7 @@ Sessions:
   kill          Kill a session, tab, pane, or the server
   rm            Remove a stopped pane, or delete an empty session
   detach        Detach clients from a session
-  rename        Rename a session or a pane
+  rename        Rename a session, a tab or a pane
   restore       Relaunch every pane a server restart ended
   relaunch      Start a stopped pane again
   worktree      Manage git worktrees and their bound sessions
@@ -3588,14 +3588,14 @@ Examples:
 ```text
 Lock a tab against closing
 
-`TAB` is `SESSION:N` (0-based) or `SESSION:NAME`. A locked tab refuses every
-close, from any client, until `phux unlock`. Killing the whole session still
-ends it.
+`TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it. A locked tab refuses
+every close, from any client, until `phux unlock`. Killing the whole session
+still ends it.
 
 Usage: phux lock [--json] [--remote <HOST>] <TAB>
 
 Arguments:
-  <TAB>  The tab: `SESSION:N` or `SESSION:NAME`.
+  <TAB>  The tab: `SESSION:NAME`, a key, or a pane in it.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -3607,7 +3607,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux lock work:1
+    $ phux lock @7
 
     $ phux lock work:editor
 ```
@@ -5521,16 +5521,17 @@ Global flags:
 ## `phux rename`
 
 ```text
-Rename a session or a pane
+Rename a session, a tab or a pane
 
-`TARGET` is a session name, or a pane selector (`@N`, `name:N.M`, a key
-`^ab23cd`) whose label to set. An unknown `TARGET`, or a session `NEW_NAME`
-already in use, is an error.
+`TARGET` is a session name, a tab as `SESSION:NAME`, a pane (`@N`), or the key
+of any of them (`^ab23cd`). `phux ls --json SESSION` has the key of a tab that
+has no name yet, as `place.tab` of what is in it. An unknown `TARGET`, or a
+session `NEW_NAME` already in use, is an error.
 
 Usage: phux rename [--json] [--remote <HOST>] <TARGET> <NEW_NAME>
 
 Arguments:
-  <TARGET>    Current session name, or a pane selector.
+  <TARGET>    Session name, tab, pane or key.
   <NEW_NAME>  New name.
 
 Flags:
@@ -7308,12 +7309,12 @@ Global flags:
 ```text
 Unlock a tab so it can be closed again
 
-`TAB` is `SESSION:N` (0-based) or `SESSION:NAME`, as for `phux lock`.
+`TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it, as for `phux lock`.
 
 Usage: phux unlock [--json] [--remote <HOST>] <TAB>
 
 Arguments:
-  <TAB>  The tab: `SESSION:N` or `SESSION:NAME`.
+  <TAB>  The tab: `SESSION:NAME`, a key, or a pane in it.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -7325,7 +7326,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux unlock work:1
+    $ phux unlock @7
 
     $ phux unlock work:editor
 ```

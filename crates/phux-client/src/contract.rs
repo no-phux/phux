@@ -95,6 +95,12 @@ impl Refusal {
         self.context.get_or_insert_with(Box::default).cause_code = Some(code.into());
         self
     }
+
+    /// The underlying cause's code.
+    #[must_use]
+    pub fn cause_code(&self) -> Option<&str> {
+        self.context.as_ref()?.cause_code.as_deref()
+    }
 }
 
 /// The JSON error document for `err`. `exit_code` is embedded because a

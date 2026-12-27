@@ -7,8 +7,8 @@ use phux_client::blocks::{LinkError, same};
 use phux_client::kill::KillDocument;
 use phux_client::session::rename_document;
 use phux_client_core::blocks::{Request, SessionView};
-use phux_core::SessionKey;
 use phux_core::block::{BlockKey, CloseTarget, TabKey};
+use phux_core::{Key16 as _, SessionKey};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::Target;
 
@@ -63,7 +63,32 @@ impl Two {
                 _ => {}
             }
         }
-        self.block_in_view(target).await.map(Thing::Block)
+        match self.block_in_view(target).await {
+            Err(why) if why.err.cause_code() == Some("not_one_block") => {
+                self.by_key(&said.target).await?.ok_or(why)
+            }
+            block => block.map(Thing::Block),
+        }
+    }
+
+    /// The session or the tab with this key. The server has said that it is one
+    /// of them, and the only one.
+    async fn by_key(&mut self, target: &Target) -> Result<Option<Thing>, Refusal> {
+        let Target::Key(_, start) = target else {
+            return Ok(None);
+        };
+        let host = self.host().await?;
+        for line in host.sessions.iter().filter(|line| line.host == host.host) {
+            let session = self.watch(line).await?;
+            if session.matches_prefix(start.as_str()) {
+                return Ok(Some(Thing::Session(session)));
+            }
+            let mut tabs = self.view()?.tabs();
+            if let Some(tab) = tabs.find(|tab| tab.key.matches_prefix(start.as_str())) {
+                return Ok(Some(Thing::Tab(tab.key)));
+            }
+        }
+        Ok(None)
     }
 
     /// The one block a target means, with the records of its session read.
@@ -146,7 +171,8 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
     };
     let tab = tab.ok_or_else(|| {
         let message = format!("{} is no tab, and in none", quoted(target));
-        let remedy = "name a tab as `SESSION:NAME`, or a block that is in it, such as `@7`";
+        let remedy =
+            "name a tab as `SESSION:NAME` or by its key, or a block that is in it, such as `@7`";
         Refusal::new(codes::NO_SUCH_TARGET, message, remedy, EXIT_USAGE)
     })?;
     two.done(&Request::lock_tab(tab, locked)).await?;

@@ -178,6 +178,24 @@ fn a_tab_is_tagged_locked_and_ended_as_a_whole() {
     assert!(blocks(&server, "work").is_empty(), "the session stays");
 }
 
+/// Until it has a name there is only its key, which `ls` tells.
+#[test]
+fn a_tab_without_a_name_is_meant_by_its_key() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    let blocks = blocks(&server, "work");
+    for (at, name) in [(first, "notes"), (second, "logs")] {
+        let tab = tab(&blocks, &at);
+        let key = format!("^{}", tab.as_str().unwrap());
+        done(&server, &["rename", &key, name]);
+        done(&server, &["lock", &format!("work:{name}")]);
+        done(&server, &["unlock", &key]);
+    }
+    let none = phux(&server, &["rename", "--json", "^777777", "x"]);
+    assert_ne!(none.code, Some(0), "{none:?}");
+}
+
 #[test]
 fn a_block_has_the_size_it_was_given() {
     let server = Server::new();
