@@ -169,12 +169,11 @@ fn a_share_goes_on_after_the_server_was_away() -> Tested {
         ls().filter(|said| said.err.contains("`phux relaunch`"))
     });
     std::fs::rename(&away, &folder)?;
-    // The server itself may be trying it at that moment.
-    until("it starts", || {
-        let said = here.phux(&["relaunch", "notes"]).ok()?;
-        (said.code == Some(0)).then_some(())
+    // The server itself may be trying it at that moment, and find the folder.
+    until("the share with its folder", || {
+        let _ = here.phux(&["relaunch", "notes"]);
+        is_there()
     });
-    until("the share with its folder", is_there);
 
     // To end it takes nothing away.
     here.does(&["kill", "--yes", "notes"])?;
