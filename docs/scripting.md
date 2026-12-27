@@ -329,10 +329,7 @@ receipts and retry rules. Keep stdout and stderr separate.
 ## Exit codes
 
 `run` passes through child [exit codes](./reference/exit-codes.md), with
-`run` timeout as 125. Code 3 means a partial fleet lookup in most verbs; for
-`agent answer`, 3 is `answer_delivery_unknown`: read the pane and never resend.
-For structured questions, use `agent question-receipt` with the original
-reference and operation ID.
+`run` timeout as 125.
 
 ## Call phux from a program
 

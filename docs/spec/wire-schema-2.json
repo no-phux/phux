@@ -454,7 +454,7 @@
     "terminal.vt/1": {
       "doc": [
         "Output as a terminal reads it. A picture is the lines above the screen, then the screen.",
-        "To have more lines above the screen, send VIEW_UP with the byte 1 and a u32: how many, or 0 for all. One picture comes with that many, or with as many as fit. CUT_BEGIN.leaves_out says whether there are more."
+        "To have more lines above the screen, send VIEW_UP with the byte 1 and a u32: how many, or 0 for all. One picture comes with that many, or with as many as fit, before the view ends because its program did. Others may come before and after it. CUT_BEGIN.leaves_out says whether there are more."
       ]
     }
   },
@@ -4260,7 +4260,7 @@
       "type_byte": "0xd9"
     },
     {
-      "doc": "What a flavor name means.",
+      "doc": "What a flavor name means. A guest hears only of what made a block they see, and of what they may open.",
       "fields": [
         {
           "doc": "The request.",
@@ -4296,7 +4296,7 @@
       "type_byte": "0xda"
     },
     {
-      "doc": "What can make blocks.",
+      "doc": "What can make blocks. A guest hears only of what made a block they see, and of what they may open.",
       "fields": [
         {
           "doc": "The request.",
@@ -7924,6 +7924,13 @@
         "name": {
           "description": "What the host is called.",
           "type": "string"
+        },
+        "opens": {
+          "description": "The name of the session for whoever names none, when the config there\nnames one. It may not be there yet: a `SESSION_ENSURE` without a name makes\nit. Absent: the one shown last. Only the answer to `HOST_READ` says it.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "owed": {
           "description": "Closes another host has not confirmed.",

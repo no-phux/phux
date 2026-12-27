@@ -10,8 +10,7 @@ use toml::{Table, Value};
 
 const UPSTREAM: &str = "https://github.com/anomalyco/rune";
 
-/// Direct Rune crates (`rune-knobs` for the shipping `opencode-view`,
-/// `rune-psychoscript` for the optional `plugin-ui`).
+/// Direct Rune crates (`rune-knobs` for the shipping `opencode-view`).
 const DIRECT: &[&str] = &[
     "rune",
     "rune-notify",
@@ -19,13 +18,7 @@ const DIRECT: &[&str] = &[
     "rune-kit",
     "rune-knobs",
     "rune-motion",
-    "rune-psychoscript",
 ];
-
-/// psychoscript (MIT), `rune-psychoscript`'s JavaScript engine under the
-/// optional `plugin-ui` feature. Our manifest never names it: Rune's
-/// workspace pins it, and that pin is the one commit the lockfile may hold.
-const PSYCHOSCRIPT: &str = "https://github.com/anomalyco/psychoscript";
 
 /// opencode (MIT), whose `session-view` draws an OpenCode timeline
 /// in the shipping `opencode-view` graph. Its crates come from one
@@ -321,61 +314,6 @@ fn opencode_pins_our_rune() {
     // The commit's own manifest, once a build has checked it out.
     if let Some(theirs) = checked_out_rune_rev(&commit) {
         assert!(theirs == ours, "{}", remedy(&theirs));
-    }
-}
-
-#[test]
-fn psychoscript_is_the_commit_our_rune_names() {
-    let manifest = manifest();
-    assert!(
-        entries_of(&manifest, PSYCHOSCRIPT).is_empty(),
-        "name psychoscript only through rune-psychoscript: Rune's workspace pins it"
-    );
-    let ours = one_rev(&manifest, UPSTREAM);
-    let specs = entries_of(&manifest, UPSTREAM)
-        .remove("rune-psychoscript")
-        .unwrap_or_default();
-    assert!(
-        !specs.is_empty()
-            && specs
-                .iter()
-                .all(|spec| spec.get("optional").and_then(Value::as_bool) == Some(true)),
-        "rune-psychoscript is only for the plugin-ui feature"
-    );
-    let prefix = format!("git+{PSYCHOSCRIPT}");
-    let packages = packages();
-    let locked: BTreeSet<&str> = packages
-        .iter()
-        .map(|package| field(package, "source"))
-        .filter(|source| source.starts_with(&prefix))
-        .collect();
-    assert_eq!(locked.len(), 1, "psychoscript at one commit: {locked:?}");
-    let theirs = locked
-        .iter()
-        .find_map(|source| locked_rev(source, PSYCHOSCRIPT))
-        .unwrap_or_default();
-    // Cargo resolved rune-psychoscript from our Rune pin, and its engine
-    // from the commit that pin names.
-    for package in packages
-        .iter()
-        .filter(|package| field(package, "name") == "rune-psychoscript")
-    {
-        assert_eq!(
-            locked_rev(field(package, "source"), UPSTREAM),
-            Some(ours.as_str()),
-            "rune-psychoscript is not at our Rune pin"
-        );
-    }
-    // Rune's own root manifest at our pin, once a build has checked it out.
-    if let Some(named) = checked_out_manifest("rune", "Cargo.toml", &ours)
-        .as_ref()
-        .and_then(|rune| workspace_rev(rune, "psychoscript"))
-    {
-        assert_eq!(
-            named, theirs,
-            "Rune {ours} pins psychoscript {named}, but Cargo.lock holds {theirs}; run \
-             `cargo update --manifest-path clients/rune/Cargo.toml -p rune-psychoscript`"
-        );
     }
 }
 

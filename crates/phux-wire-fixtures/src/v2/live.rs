@@ -189,7 +189,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         (
             "HostView",
             vec![json!({
-                "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "live": 3,
+                "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "opens": "work", "live": 3,
                 "sessions": [session_line()], "hosts": links.map(host_line), "clients": [client_line()], "owed": [owed()], "stops": [stop()],
             })],
         ),

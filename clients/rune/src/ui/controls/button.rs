@@ -84,13 +84,12 @@ impl Size {
 }
 
 /// A button before it is built, for the few that say more than their
-/// label: a chord drawn in it, or a held (disabled) state.
+/// label: an icon, or a held (disabled) state.
 pub(crate) struct Button {
     key: String,
     label: String,
     variant: ButtonVariant,
     size: Size,
-    shortcut: Option<String>,
     disabled: bool,
     icon: Option<&'static Icon>,
     capsule: bool,
@@ -109,7 +108,6 @@ impl Button {
             label: label.into(),
             variant,
             size,
-            shortcut: None,
             disabled: false,
             icon: None,
             capsule: false,
@@ -134,12 +132,6 @@ impl Button {
     /// for a large text size where one line no longer fits.
     pub(crate) fn wrapping(mut self, key: impl Into<String>) -> Self {
         self.wrap_key = Some(key.into());
-        self
-    }
-
-    /// The chord that presses it, drawn in it.
-    pub(crate) fn shortcut(mut self, chord: impl Into<String>) -> Self {
-        self.shortcut = Some(chord.into());
         self
     }
 
@@ -173,10 +165,6 @@ impl Button {
                         .shrink()
                 })
             }
-            None => kit,
-        };
-        let kit = match self.shortcut {
-            Some(chord) => kit.shortcut(chord),
             None => kit,
         };
         let built = kit.build(&t.kit).key(self.key).min_h(self.size.least(t));

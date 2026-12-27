@@ -38,6 +38,8 @@ pub struct Frame {
     priv plain: bool = false,
     priv stood: Vec<Stood> = [],
     priv keys: Vec<vt.RowKey> = [],
+    /// Of the same rows, whether some of its glyphs are in `clusters`, and so mean nothing in another frame.
+    priv tied: Vec<bool> = [],
     /// Of the same rows, for `find_slide`.
     priv marks: Vec<u64> = [],
     priv still: Vec<Still> = [],
@@ -65,6 +67,7 @@ pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
     f.plain = false
     f.stood.clear()
     f.keys.clear()
+    f.tied.clear()
     f.marks.clear()
     f.still.clear()
     f.first_still.clear()

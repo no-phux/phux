@@ -25,7 +25,7 @@ mod section;
 mod states;
 mod switcher;
 #[cfg(feature = "line2")]
-mod two;
+pub(in crate::ui) mod two;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;

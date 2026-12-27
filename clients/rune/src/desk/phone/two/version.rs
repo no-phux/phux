@@ -139,13 +139,12 @@ impl Desk {
         let Some(phone) = &self.phone else {
             return false;
         };
-        if let Some(behind) = &phone.two.behind {
-            behind.two.computer.moved();
+        for on in phone.two.all() {
+            on.two.computer.moved();
+            if let Some(ports) = &on.ports {
+                ports.moved();
+            }
         }
-        let Some(on) = phone.two() else {
-            return false;
-        };
-        on.two.computer.moved();
-        on.aside.is_none()
+        phone.two().is_some_and(|on| on.aside.is_none())
     }
 }

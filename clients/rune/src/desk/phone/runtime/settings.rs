@@ -63,37 +63,31 @@ fn clear_keeps_search_keyboard_and_done_blurs_without_opening_palette() {
 
 #[test]
 fn native_find_focuses_settings_search_instead_of_the_terminal() {
-    for phone in [false, true] {
-        let (client, mut rt) = open(true);
-        if !phone {
-            rt.state.phone = None;
-            rt.set_viewport((1100.0, 720.0), 2.0);
-        }
-        settle_ticks(&mut rt);
-        tap(&mut rt, "settings-terminal", 0.1);
-        rt.key(rune::KeyEvent {
-            key: Key::Command('f'),
-            mods: Mods {
-                cmd: cfg!(target_os = "macos"),
-                ctrl: !cfg!(target_os = "macos"),
-                shift: !cfg!(target_os = "macos"),
-                ..Mods::default()
-            },
-        });
-        settle_ticks(&mut rt);
-        assert!(rt.state.settings_search_focused());
-        assert!(rt.state.connection.find.is_none());
-        rt.update(crate::desk::Desk::blur_settings_search);
-        settle_ticks(&mut rt);
-        rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Find, tx));
-        settle_ticks(&mut rt);
-        assert!(
-            rt.state.settings_search_focused(),
-            "menu Find shares chord policy"
-        );
-        assert!(rt.state.connection.find.is_none());
-        no_terminal_input(&client);
-    }
+    let (client, mut rt) = open(true);
+    settle_ticks(&mut rt);
+    tap(&mut rt, "settings-terminal", 0.1);
+    rt.key(rune::KeyEvent {
+        key: Key::Command('f'),
+        mods: Mods {
+            cmd: cfg!(target_os = "macos"),
+            ctrl: !cfg!(target_os = "macos"),
+            shift: !cfg!(target_os = "macos"),
+            ..Mods::default()
+        },
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.state.settings_search_focused());
+    assert!(rt.state.connection.find.is_none());
+    rt.update(crate::desk::Desk::blur_settings_search);
+    settle_ticks(&mut rt);
+    rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Find, tx));
+    settle_ticks(&mut rt);
+    assert!(
+        rt.state.settings_search_focused(),
+        "menu Find shares chord policy"
+    );
+    assert!(rt.state.connection.find.is_none());
+    no_terminal_input(&client);
 }
 
 #[test]
@@ -163,69 +157,51 @@ fn phone_search_stays_above_its_keyboard_at_both_supported_sizes() {
 
 #[test]
 fn native_enter_escape_and_close_reconcile_settings_focus() {
-    for phone in [false, true] {
-        let (client, mut rt) = open(true);
-        if !phone {
-            rt.state.phone = None;
-            rt.set_viewport((1100.0, 720.0), 2.0);
-        }
-        settle_ticks(&mut rt);
-        tap(&mut rt, "settings-query", 0.1);
-        rt.paste("clipboard");
-        rt.key(crate::keys::plain(Key::Enter));
-        settle_ticks(&mut rt);
-        assert!(!rt.state.settings_search_focused());
-        assert_eq!(rt.state.settings_ui.query.text, "clipboard");
-        assert!(
-            !rt.elements()
-                .iter()
-                .any(|e| e.key.as_deref() == Some("settings-query") && e.focused)
-        );
-        tap(&mut rt, "settings-query", 0.3);
-        rt.key(crate::keys::plain(Key::Escape));
-        settle_ticks(&mut rt);
-        assert!(rt.state.settings_ui.query.text.is_empty());
-        // A phone clears the search first; the desktop closes at once.
-        assert_eq!(rt.state.settings_open, phone);
-        if phone {
-            assert!(rt.state.settings_search_focused());
-            rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Settings, tx));
-            settle_ticks(&mut rt);
-        }
-        assert!(!rt.state.settings_open);
-        assert!(!rt.state.settings_ui.query.focused);
-        assert!(rt.find("settings-query").is_none());
-        assert!(
-            !rt.elements()
-                .iter()
-                .any(|e| e.focused && e.key.as_deref().is_some_and(|k| k.starts_with("settings-")))
-        );
-        rt.update(|d, _| d.settings_open = true);
-        settle_ticks(&mut rt);
-        assert!(
-            rt.find("settings-terminal").is_some(),
-            "reopened phone={phone}, category={:?}, query={:?}, focused={}",
-            rt.state.settings_ui.category,
-            rt.state.settings_ui.query.text,
-            rt.state.settings_ui.query.focused
-        );
-        tap(&mut rt, "settings-terminal", 0.5);
-        rt.key(crate::keys::plain(Key::Escape));
-        settle_ticks(&mut rt);
-        assert_eq!(
-            rt.state.settings_open, phone,
-            "phone backs out before closing"
-        );
-        assert_eq!(
-            rt.state.settings_ui.category,
-            if phone {
-                None
-            } else {
-                Some(crate::desk::SettingsCategory::Terminal)
-            }
-        );
-        no_terminal_input(&client);
-    }
+    let (client, mut rt) = open(true);
+    settle_ticks(&mut rt);
+    tap(&mut rt, "settings-query", 0.1);
+    rt.paste("clipboard");
+    rt.key(crate::keys::plain(Key::Enter));
+    settle_ticks(&mut rt);
+    assert!(!rt.state.settings_search_focused());
+    assert_eq!(rt.state.settings_ui.query.text, "clipboard");
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("settings-query") && e.focused)
+    );
+    tap(&mut rt, "settings-query", 0.3);
+    rt.key(crate::keys::plain(Key::Escape));
+    settle_ticks(&mut rt);
+    assert!(rt.state.settings_ui.query.text.is_empty());
+    // The search clears first, then Settings closes.
+    assert!(rt.state.settings_open);
+    assert!(rt.state.settings_search_focused());
+    rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Settings, tx));
+    settle_ticks(&mut rt);
+    assert!(!rt.state.settings_open);
+    assert!(!rt.state.settings_ui.query.focused);
+    assert!(rt.find("settings-query").is_none());
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.focused && e.key.as_deref().is_some_and(|k| k.starts_with("settings-")))
+    );
+    rt.update(|d, _| d.settings_open = true);
+    settle_ticks(&mut rt);
+    assert!(
+        rt.find("settings-terminal").is_some(),
+        "reopened, category={:?}, query={:?}, focused={}",
+        rt.state.settings_ui.category,
+        rt.state.settings_ui.query.text,
+        rt.state.settings_ui.query.focused
+    );
+    tap(&mut rt, "settings-terminal", 0.5);
+    rt.key(crate::keys::plain(Key::Escape));
+    settle_ticks(&mut rt);
+    assert!(rt.state.settings_open, "phone backs out before closing");
+    assert_eq!(rt.state.settings_ui.category, None);
+    no_terminal_input(&client);
 }
 
 #[test]

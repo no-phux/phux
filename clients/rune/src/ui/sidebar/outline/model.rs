@@ -10,7 +10,7 @@ use phux_client_runtime::project_groups::GroupRow;
 use phux_protocol::ids::{ResourceId, ResourceKind};
 
 use super::super::items::items;
-use crate::addressable::{Addressable, Program};
+use crate::addressable::Addressable;
 use crate::desk::Desk;
 use crate::machines::{Glance, LOCAL};
 use crate::ui::item::Item;
@@ -49,27 +49,6 @@ impl Unit<'_> {
 /// its id, its label and its kind, not by this window's own listing.
 pub(in crate::ui) struct Satellite<'a> {
     pub(in crate::ui) id: &'a ResourceId,
-    label: String,
-    kind: ResourceKind,
-}
-
-impl Satellite<'_> {
-    /// The pane as this window can show it, on machine `host`.
-    pub(in crate::ui::sidebar) fn resource(&self, desk: &Desk, host: &str) -> Addressable {
-        Addressable {
-            id: self.id.clone(),
-            label: self.label.clone(),
-            session_id: 0,
-            session: host.to_owned(),
-            kind: self.kind,
-            mirror: desk.mirror_label(self.id),
-            parent: None,
-            program: (desk.connection.topology.as_ref())
-                .and_then(|t| t.pane(self.id))
-                .map(Program::of),
-            agent: None,
-        }
-    }
 }
 
 /// What a machine's heading says beyond its name.
@@ -156,11 +135,6 @@ impl<'a> Model<'a> {
     }
 
     fn local(&mut self, desk: &'a Desk, all: &'a [Addressable], here: usize) {
-        // Until the first picture lands, rows would show the inventory
-        // before its arrangement: a flat list, another row selected.
-        if desk.holds_rows() {
-            return;
-        }
         let ordered = desk.ordered_sessions();
         let rows: Vec<GroupRow<'_>> = ordered
             .iter()
@@ -223,12 +197,7 @@ impl<'a> Model<'a> {
             self.sources.push(Source::Satellite);
             let terminals = (session.members.iter())
                 .filter(|id| topology.pane(id).is_some())
-                .map(|id| {
-                    let label = topology
-                        .pane(id)
-                        .map_or_else(|| "Pane".to_owned(), crate::palette::pane_label);
-                    (id, label, ResourceKind::Terminal)
-                });
+                .map(|id| (id, ResourceKind::Terminal));
             let mirrors = (topology.documents.iter())
                 .filter(|doc| {
                     session.members.contains(&doc.id)
@@ -237,18 +206,14 @@ impl<'a> Model<'a> {
                             .as_ref()
                             .is_some_and(|p| session.members.contains(p))
                 })
-                .map(|doc| {
-                    let label = doc.name.clone().unwrap_or_else(|| "Mirror".to_owned());
-                    (&doc.id, label, doc.kind)
-                });
-            for (id, label, kind) in terminals.chain(mirrors) {
+                .map(|doc| (&doc.id, doc.kind));
+            for (id, kind) in terminals.chain(mirrors) {
                 self.leaves.push(Leaf {
                     session: index,
                     state: state(desk.activities.mark(id)),
                     kind: kind_of(kind),
                 });
-                self.units
-                    .push(Unit::Satellite(Satellite { id, label, kind }));
+                self.units.push(Unit::Satellite(Satellite { id }));
             }
         }
     }
@@ -277,11 +242,8 @@ impl<'a> Model<'a> {
                 state: state(desk.activities.mark(&resource.id)),
                 kind: kind_of(resource.kind),
             });
-            self.units.push(Unit::Satellite(Satellite {
-                id: &resource.id,
-                label: resource.label.clone(),
-                kind: resource.kind,
-            }));
+            self.units
+                .push(Unit::Satellite(Satellite { id: &resource.id }));
         }
     }
 

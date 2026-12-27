@@ -35,39 +35,37 @@ fn texts(rt: &Runtime<Desk>) -> Vec<String> {
 #[test]
 fn a_finished_agent_shows_its_last_message_and_files_changed() {
     let message = "Fixed the rounding in the money helper.";
-    for phone in [false, true] {
-        let recap = Recap {
+    let recap = Recap {
+        message: message.into(),
+        diff: Some(DiffStat {
+            files: 1,
+            added: 1,
+            deleted: 1,
+        }),
+    };
+    let rt = finished(true, Some(recap));
+    let shown = texts(&rt);
+    assert!(shown.iter().any(|t| t == message), "{shown:?}");
+    assert!(
+        shown.iter().any(|t| t == "1 file changed +1 \u{2212}1"),
+        "{shown:?}"
+    );
+    // Outside a repository: the message, no files row.
+    let rt = finished(
+        true,
+        Some(Recap {
             message: message.into(),
-            diff: Some(DiffStat {
-                files: 1,
-                added: 1,
-                deleted: 1,
-            }),
-        };
-        let rt = finished(phone, Some(recap));
-        let shown = texts(&rt);
-        assert!(shown.iter().any(|t| t == message), "{shown:?}");
-        assert!(
-            shown.iter().any(|t| t == "1 file changed +1 \u{2212}1"),
-            "{shown:?}"
-        );
-        // Outside a repository: the message, no files row.
-        let rt = finished(
-            phone,
-            Some(Recap {
-                message: message.into(),
-                diff: None,
-            }),
-        );
-        let shown = texts(&rt);
-        assert!(shown.iter().any(|t| t == message));
-        assert!(!shown.iter().any(|t| t.contains("changed")), "{shown:?}");
-        // Before any turn stopped: nothing extra.
-        let rt = finished(phone, None);
-        assert!(
-            !rt.elements()
-                .iter()
-                .any(|e| { e.key.as_deref().is_some_and(|k| k.starts_with("recap-")) })
-        );
-    }
+            diff: None,
+        }),
+    );
+    let shown = texts(&rt);
+    assert!(shown.iter().any(|t| t == message));
+    assert!(!shown.iter().any(|t| t.contains("changed")), "{shown:?}");
+    // Before any turn stopped: nothing extra.
+    let rt = finished(true, None);
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| { e.key.as_deref().is_some_and(|k| k.starts_with("recap-")) })
+    );
 }

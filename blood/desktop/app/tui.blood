@@ -37,7 +37,7 @@ priv fn draw_tui(f: desk.base.Facts, t: Tui, mut v: ui.View<Msg>) {
         v.rect("band", ui.Box { w: .Fill, h: .Fixed { pt: TUI_TOP } })
         v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Take } }
         v.stack("terminal", ui.Box.fill()) { mut v => ui.terminal.view_pane(t.view, mut v) }
-        v.describe(0, "Phux TUI")
+        v.describe_label("Phux TUI")
         v.on_input { move e => tui_pointer(t, f.mac, e) }
     }
 }
@@ -63,7 +63,7 @@ priv fn tui_pointer(t: Tui, mac: bool, e: ui.InputEvent) -> ui.Reply<Msg> {
 priv fn tui_key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
     if e.kind is .Text { text } { return .Send(.TuiInput { input: .Commit { text: text.clone(), composed: false } }) }
     let .Key { key, repeat } = e.kind else { return .Pass }
-    if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) && tui_shortcut(name) { return .Pass }
+    if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) && tui_shortcut(name) { return desk.base.left(f, e) }
     let k: vt.Key = match key {
         .Char { ch } => .Char(ch), .Space => .Char(' '), .Tab => .Tab, .Enter => .Enter, .Escape => .Escape,
         .Backspace => .Backspace, .Delete => .Delete, .Insert => .Insert, .Home => .Home, .End => .End,

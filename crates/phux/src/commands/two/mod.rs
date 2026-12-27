@@ -65,7 +65,9 @@ mod wheel;
 pub(crate) mod worktree;
 
 pub(crate) use refusals::only_in_one;
-use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
+use refusals::{
+    LIST, no_agent_command, no_command, no_execution, no_tree_command, not_yet, without,
+};
 
 pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
@@ -484,7 +486,6 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
-        Command::Api(_) | Command::Terminal(_) => Err(replaced()),
         other => to_keep(two, other).await,
     }
 }

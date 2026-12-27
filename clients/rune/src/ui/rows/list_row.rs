@@ -36,15 +36,6 @@ impl Rhythm {
         if phone { Self::TouchList } else { Self::List }
     }
 
-    /// A grouped list's rhythm on a desktop or a phone.
-    pub(crate) const fn grouped(phone: bool) -> Self {
-        if phone {
-            Self::TouchGrouped
-        } else {
-            Self::List
-        }
-    }
-
     /// A form's rhythm on a desktop or a phone.
     pub(crate) const fn form(phone: bool) -> Self {
         if phone { Self::TouchForm } else { Self::Form }
@@ -147,10 +138,6 @@ type Press = Box<dyn Fn(&mut Desk, &mut rune::Tx)>;
 
 /// One row in a list. Build it with [`ListRow::new`] and the parts it has;
 /// its look (sizes, selection, ring, press) is not the caller's to set.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent parts a row may have"
-)]
 pub(crate) struct ListRow {
     key: String,
     rhythm: Rhythm,
@@ -162,7 +149,6 @@ pub(crate) struct ListRow {
     trailing: Vec<El>,
     indent: f32,
     disclosure: Option<fn(&Tokens) -> El>,
-    flush: bool,
     wrapping: bool,
     selected: bool,
     /// The list whose selection slides between its rows, if it does.
@@ -171,7 +157,6 @@ pub(crate) struct ListRow {
     press: Option<Press>,
     label: Option<String>,
     description: Option<String>,
-    help: Option<String>,
     role: Option<&'static str>,
     #[cfg(test)]
     state: super::forced::State,
@@ -191,7 +176,6 @@ impl ListRow {
             trailing: Vec::new(),
             indent: 0.0,
             disclosure: None,
-            flush: false,
             wrapping: false,
             selected: false,
             slides: None,
@@ -199,7 +183,6 @@ impl ListRow {
             press: None,
             label: None,
             description: None,
-            help: None,
             role: None,
             #[cfg(test)]
             state: super::forced::State::Rest,
@@ -234,14 +217,6 @@ impl ListRow {
     /// row is narrow: a phone's form sets a link's value here.
     pub(crate) fn aside(mut self, value: El) -> Self {
         self.aside = Some(value);
-        self
-    }
-
-    /// Words after the title on its own line. The title shrinks and
-    /// truncates when they leave it too little room; words that should
-    /// give way first take a zero basis that grows (`w(0).grow(1)`).
-    pub(crate) fn inline(mut self, words: impl Into<Option<El>>) -> Self {
-        self.inline = words.into();
         self
     }
 
@@ -284,13 +259,6 @@ impl ListRow {
 
     pub(crate) const fn disclosure_mark(mut self, mark: fn(&Tokens) -> El) -> Self {
         self.disclosure = Some(mark);
-        self
-    }
-
-    /// No inset at the row's edges: a sheet that pads its content already
-    /// sets its rows in.
-    pub(crate) const fn flush(mut self) -> Self {
-        self.flush = true;
         self
     }
 
@@ -344,11 +312,6 @@ impl ListRow {
         self
     }
 
-    pub(crate) fn help(mut self, words: impl Into<String>) -> Self {
-        self.help = Some(words.into());
-        self
-    }
-
     /// The row's role, where it is more than a button: `option`, `switch`.
     pub(crate) const fn role(mut self, role: &'static str) -> Self {
         self.role = Some(role);
@@ -366,13 +329,6 @@ impl ListRow {
 
     pub(crate) fn build(self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
-        self.build_with(m, t)
-    }
-
-    /// Keep the focus, hover and selection contours concentric with an inset tile.
-    pub(crate) fn with_radius(self, radius: f32, t: &Tokens) -> El {
-        let mut m = self.rhythm.metrics(t);
-        m.radius = radius;
         self.build_with(m, t)
     }
 
@@ -477,8 +433,8 @@ impl ListRow {
             .min_w(0.0)
             .min_h(m.min_h)
             .py(m.py)
-            .pl(if self.flush { 0.0 } else { m.pl } + self.indent)
-            .pr(if self.flush { 0.0 } else { m.pr })
+            .pl(m.pl + self.indent)
+            .pr(m.pr)
             .gap(m.gap)
             .radius(m.radius)
             .items_center()
@@ -490,10 +446,6 @@ impl ListRow {
             );
         let e = match self.description.take() {
             Some(words) => e.description(words),
-            None => e,
-        };
-        let e = match self.help.take() {
-            Some(words) => e.help(words),
             None => e,
         };
         let e = if self.wrapping { e.flex_wrap() } else { e };

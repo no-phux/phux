@@ -6,8 +6,9 @@ focus
 size 1100 700
 wait $
 sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault; mkdir -p "$HOME/box"; phux --socket "$HOME/box/$SOCK" new -s vaulted --json -c "$HOME/box"
+wait ended 0: Registered vault
 run reconnect
-wait vaulted
+wait vaulted, text
 run computers
 wait 1 session
 key down enter

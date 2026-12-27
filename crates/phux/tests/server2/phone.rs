@@ -2,8 +2,12 @@
 //! is on.
 
 mod between;
+mod chat;
 mod leads;
 mod limits;
+mod names;
+mod peek;
+mod ports;
 mod record;
 
 use std::error::Error;
@@ -93,6 +97,22 @@ fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, Stri
     (enrolled.credential_id, trust)
 }
 
+/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
+/// server listens there while a 1.x one has these. A system gives none of them to
+/// whoever asks for any port, and tests beside each other look in different places.
+fn doors() -> Option<(SocketAddr, SocketAddr)> {
+    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
+    let is_free = |port| {
+        let at = ("127.0.0.1", port);
+        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
+    };
+    let quic = (first..32_000)
+        .step_by(4)
+        .find(|quic| (*quic..quic + 4).all(is_free))?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    Some((at(quic), at(quic + 1)))
+}
+
 impl Paired {
     fn new() -> Result<Self, Box<dyn Error>> {
         Self::at(Computer::socket, |_| Ok(PHONE.to_owned()))
@@ -106,8 +126,7 @@ impl Paired {
         let home = here.home.path();
         paired::write_paired_policy(&home.join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
-        let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
-        let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+        let (quic, web) = doors().ok_or("no free ports")?;
         let at = socket(&here);
         std::fs::create_dir_all(at.parent().ok_or("no folder")?)?;
         let server = serves(&here, &at, quic, web)?;
@@ -189,7 +208,16 @@ impl Phone {
     /// What the host answers to a read.
     fn reads<T: serde::de::DeserializeOwned>(&mut self, method: &str) -> serde_json::Result<T> {
         let ask = wire::Opaque::new(JSON, "{}");
-        let asked = self.computer.read(wire::Target::Host, method, ask);
+        self.reads_of(wire::Target::Host, method, ask)
+    }
+
+    fn reads_of<T: serde::de::DeserializeOwned>(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        ask: wire::Opaque,
+    ) -> serde_json::Result<T> {
+        let asked = self.computer.read(to, method, ask);
         let bytes = self.hears(method, |news| match news {
             News::Said(said) => match &**said {
                 ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {

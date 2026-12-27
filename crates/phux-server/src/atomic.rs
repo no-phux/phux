@@ -1,0 +1,82 @@
+//! A file that is there whole or not at all.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+
+/// What is written before the rename. It always has the same name, so one that
+/// was cut short is overwritten, not left behind.
+#[must_use]
+pub(crate) fn temp_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    path.with_file_name(name)
+}
+
+/// Replace `path` with `bytes`, crash- and power-loss-safe.
+///
+/// Writes a `0600` sibling temp file, `fsync`s it, renames it over `path`,
+/// then `fsync`s the directory so the rename itself is durable: any instant
+/// leaves either the old file or the new one, never a torn one.
+///
+/// # Errors
+///
+/// Any I/O failure; the previous `path` is then untouched.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(dir)?;
+    let tmp = temp_path(path);
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);
+    }
+    let written = options.open(&tmp).and_then(|mut file| {
+        // `mode` applies only on create; a leftover temp keeps its own.
+        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(err) = written.and_then(|()| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    File::open(dir)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomic_replaces_owner_only_and_a_failure_keeps_the_previous() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("kept.json");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+        assert!(!temp_path(&path).exists());
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // A save killed mid-write leaves its temp file: the next save
+        // truncates and renames it, so none of it survives, not its mode.
+        assert!(fs::write(temp_path(&path), b"a longer, torn save").is_ok());
+        let loose = fs::Permissions::from_mode(0o644);
+        assert!(fs::set_permissions(temp_path(&path), loose).is_ok());
+        assert!(write_atomic(&path, b"two").is_ok());
+        assert_eq!(fs::read(&path).ok().as_deref(), Some(&b"two"[..]));
+        assert!(!temp_path(&path).exists());
+        let mode = fs::metadata(&path).map(|meta| meta.permissions().mode());
+        assert_eq!(mode.ok().map(|mode| mode & 0o777), Some(0o600));
+        // A directory squatting on the temp path makes the open fail.
+        fs::create_dir(temp_path(&path)).unwrap();
+        assert!(write_atomic(&path, b"torn").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+    }
+}

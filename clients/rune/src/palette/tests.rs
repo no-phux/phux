@@ -1,20 +1,5 @@
 use super::*;
 
-/// The essentials read in teaching order and end at the full list, so a
-/// newcomer who runs out of rows is one Return from every chord.
-#[test]
-fn essentials_end_with_the_full_list() {
-    let items = essential_items();
-    assert_eq!(items.len(), ESSENTIALS.len() + 1);
-    for (item, action) in items.iter().zip(ESSENTIALS) {
-        assert_eq!(item.target, Target::Action(*action));
-        assert!(!item.detail.is_empty(), "{} shows no chord", item.title);
-    }
-    let last = items.last().expect("a last row");
-    assert_eq!(last.target, Target::Action(Shortcut::KeyboardShortcuts));
-    assert_eq!(last.title, "All Keyboard Shortcuts");
-}
-
 fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     super::rank::score(&phux_design::palette::Query::parse(query), text)
         .map(|hit| (hit.score, hit.title_positions))
@@ -51,14 +36,28 @@ fn matched_positions_are_title_chars() {
 
 #[test]
 fn ranking_puts_the_best_title_first_and_falls_back_to_details() {
-    let hits = rank(items(None, &[], &[], |_| None), "new tab");
+    let hits = rank(phone::items(None, &[], &[], true, Vec::new()), "new tab");
     assert_eq!(hits[0].item.target, Target::Action(Shortcut::NewTerminal));
+}
+
+/// The words people reach for from other tools find the action.
+#[test]
+fn kill_finds_close() {
+    let top = |query| {
+        rank(phone::items(None, &[], &[], true, Vec::new()), query)[0]
+            .item
+            .target
+            .clone()
+    };
+    assert_eq!(top("kill"), Target::Action(Shortcut::CloseTab));
+    assert_eq!(top("kill pane"), Target::Action(Shortcut::CloseTerminal));
+    assert_eq!(top("kill tab"), Target::Action(Shortcut::CloseTab));
 }
 
 #[test]
 fn undo_close_answers_to_reopening_work_but_not_opencode() {
     let undo = |query| {
-        rank(items(None, &[], &[], |_| None), query)
+        rank(phone::items(None, &[], &[], true, Vec::new()), query)
             .iter()
             .any(|hit| hit.item.target == Target::Action(Shortcut::ReopenClosedTab))
     };
@@ -74,19 +73,10 @@ fn undo_close_answers_to_reopening_work_but_not_opencode() {
 }
 
 #[test]
-fn the_shortcut_list_fits_and_shows_only_bound_commands() {
-    let list = shortcut_items();
-    assert!(list.len() <= ROWS, "{}", list.len());
-    assert!(list.iter().all(|item| !item.detail.is_empty()));
-    let tab = list.iter().find(|i| i.title == "Close tab");
-    assert!(tab.is_some());
-}
-
-#[test]
 fn every_theme_is_a_row_and_its_name_finds_it() {
-    let hits = rank(items(None, &[], &[], |_| None), "nord");
+    let hits = rank(phone::items(None, &[], &[], true, Vec::new()), "nord");
     assert_eq!(hits[0].item.target, Target::Theme(Some("nord")));
-    let themes = items(None, &[], &[], |_| None)
+    let themes = phone::items(None, &[], &[], true, Vec::new())
         .iter()
         .filter(|i| matches!(i.target, Target::Theme(_)))
         .count();
@@ -164,61 +154,10 @@ fn sessions_group_by_project_with_linked_worktrees_marked() {
 
 #[test]
 fn an_empty_query_keeps_list_order() {
-    let items = items(None, &[], &[], |_| None);
+    let items = phone::items(None, &[], &[], true, Vec::new());
     let hits = rank(items.clone(), "");
     assert_eq!(hits.len(), items.len());
     assert_eq!(hits[0].item, items[0]);
-}
-
-#[test]
-fn terminals_sit_under_their_tab_and_a_search_keeps_the_heading() {
-    let terminal = |n: u32, title: &str| Item {
-        title: title.to_owned(),
-        detail: format!("work · @{n}"),
-        kind: "terminal",
-        target: Target::Terminal {
-            id: ResourceId::local(n),
-            session: "work".to_owned(),
-        },
-    };
-    let tab = |title: &str, panes: [u32; 2]| TabGroup {
-        title: title.to_owned(),
-        session: "work".to_owned(),
-        panes: panes.map(ResourceId::local).to_vec(),
-    };
-    let items: Vec<_> = [(1, "vim"), (2, "zsh"), (3, "claude"), (4, "htop")]
-        .map(|(n, title)| terminal(n, title))
-        .into();
-    let tabs = [tab("editor", [1, 2]), tab("agents", [3, 4])];
-    let rows = |query| {
-        let hits = rank_grouped(items.clone(), &tabs, query);
-        hits.into_iter()
-            .map(|hit| (hit.item.kind, hit.item.title))
-            .collect::<Vec<_>>()
-    };
-    let row = |kind, title: &str| (kind, title.to_owned());
-    assert_eq!(
-        rows(""),
-        [
-            row("tab", "editor"),
-            row("pane", "vim"),
-            row("pane", "zsh"),
-            row("tab", "agents"),
-            row("pane", "claude"),
-            row("pane", "htop"),
-        ]
-    );
-    // A pane brings its heading; a tab's title brings all its panes.
-    assert_eq!(rows("htop"), [row("tab", "agents"), row("pane", "htop")]);
-    assert!(rows("tm").is_empty());
-    assert_eq!(
-        rows("terminal vim"),
-        [row("tab", "editor"), row("pane", "vim")]
-    );
-    assert_eq!(
-        rows("editor"),
-        [row("tab", "editor"), row("pane", "vim"), row("pane", "zsh")]
-    );
 }
 
 #[test]
@@ -228,7 +167,7 @@ fn back_and_unread_find_their_commands() -> Result<(), String> {
         ("go back", Shortcut::LastPane),
         ("unread", Shortcut::JumpToAttention),
     ] {
-        let found = rank(items(None, &[], &[], |_| None), query)
+        let found = rank(phone::items(None, &[], &[], true, Vec::new()), query)
             .iter()
             .any(|hit| hit.item.target == Target::Action(action));
         if !found {
@@ -236,17 +175,4 @@ fn back_and_unread_find_their_commands() -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// The words people reach for from other tools find the action.
-#[test]
-fn kill_finds_close() {
-    let top = |query| {
-        rank(items(None, &[], &[], |_| None), query)[0]
-            .item
-            .target
-            .clone()
-    };
-    assert_eq!(top("kill"), Target::Action(Shortcut::CloseTerminal));
-    assert_eq!(top("kill tab"), Target::Action(Shortcut::CloseTab));
 }

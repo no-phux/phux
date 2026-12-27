@@ -1,7 +1,5 @@
 //! Journaled session creation and selection of its receipted session.
 
-use std::path::Path;
-
 use phux_client_core::rename::check_session_name;
 use phux_client_runtime::Client;
 use phux_protocol::wire::frame::SessionLifetime;
@@ -15,30 +13,6 @@ impl Desk {
         }
         let name = self.fresh_session_name(None);
         self.create_session(name);
-    }
-
-    /// A new session whose first terminal starts in the local `folder`,
-    /// named after the folder when that name is free: Finder's "New phux
-    /// Session at Folder" and `AppleScript`'s `new session`. `name` wins
-    /// over the folder's. The name it asked the server for, if it asked.
-    pub fn session_at_folder(
-        &mut self,
-        folder: Option<&Path>,
-        name: Option<&str>,
-    ) -> Option<String> {
-        if folder.is_some() && self.machines.current.is_some() {
-            self.say(
-                NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another host.",
-            );
-            return None;
-        }
-        let base = name.or_else(|| folder?.file_name()?.to_str());
-        let name = self.fresh_session_name(base);
-        let cwd = folder.map_or_else(|| self.focused_cwd(), |f| Some(f.display().to_string()));
-        let lifetime = self.new_session_lifetime();
-        self.create_session_with_lifetime(name.clone(), None, lifetime, cwd);
-        Some(name)
     }
 
     /// Whether a new pane or session can be asked for now: not while the
@@ -106,15 +80,6 @@ impl Desk {
         self.create_session_with_lifetime(name, command, SessionLifetime::Ephemeral, cwd);
     }
 
-    pub(in crate::desk) fn create_persistent_session_running(
-        &mut self,
-        name: String,
-        command: Option<Vec<String>>,
-    ) {
-        let cwd = self.focused_cwd();
-        self.create_session_with_lifetime(name, command, SessionLifetime::Persistent, cwd);
-    }
-
     pub(in crate::desk) fn create_session_with_lifetime(
         &mut self,
         name: String,
@@ -125,22 +90,6 @@ impl Desk {
         let launch =
             phux_protocol::wire::frame::LaunchSpec::new(command.unwrap_or_default()).with_cwd(cwd);
         self.submit_session(name, lifetime, launch);
-    }
-
-    /// The bare window's session (`desk/bare.rs`): ephemeral, its one pane
-    /// running `command` and born at `size`, the grid the window will give
-    /// it, so its program never draws for the host's default grid first.
-    /// The create's operation, when it was submitted.
-    pub(in crate::desk) fn create_bare_session(
-        &mut self,
-        name: String,
-        command: Vec<String>,
-        size: Option<(u16, u16)>,
-    ) -> Option<phux_protocol::ids::OperationId> {
-        let launch = phux_protocol::wire::frame::LaunchSpec::new(command)
-            .with_cwd(self.focused_cwd())
-            .with_size(size);
-        self.submit_session(name, SessionLifetime::Ephemeral, launch)
     }
 
     fn submit_session(
@@ -212,18 +161,11 @@ impl Desk {
         {
             return false;
         }
-        if self.link.uncertain_session == Some(SessionUncertainty::InterruptedQuick) {
-            return false;
-        }
         self.link.creating = None;
         self.link.created = None;
         self.link.created_target = None;
-        self.link.uncertain_session = self
-            .quick
-            .as_ref()
-            .map(|_| SessionUncertainty::InterruptedQuick);
+        self.link.uncertain_session = None;
         self.drop_creation_selection();
-        self.bare_creation_dropped();
         self.say(NoticeKind::Error, "Session selection interrupted by a connection change. Check the server’s sessions before retrying.");
         true
     }
@@ -241,9 +183,6 @@ impl Desk {
         operation: phux_protocol::ids::OperationId,
         outcome: &phux_client_core::org_ops::OrgOutcome,
     ) -> bool {
-        if self.bare_left_create(operation, outcome) {
-            return true;
-        }
         if self.link.creating != Some(operation) {
             return false;
         }
@@ -253,7 +192,6 @@ impl Desk {
                 self.link.created = receipt.session;
                 self.link.created_target = None;
                 self.connection.pending_session_origin = self.connection.callback_fence();
-                self.bare_created(operation, receipt.session);
                 if self.link.created.is_none() {
                     self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
                     self.drop_creation_selection();
@@ -271,15 +209,10 @@ impl Desk {
             other => {
                 if matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. }) {
                     self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
-                } else if self.quick.is_some() {
-                    self.link.uncertain_session = Some(SessionUncertainty::InterruptedQuick);
                 }
                 self.link.created = None;
                 self.link.created_target = None;
                 self.drop_creation_selection();
-                let unknown =
-                    matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. });
-                self.bare_create_failed(operation, unknown);
                 self.connection.error = Some(format!(
                     "The new session didn't finish: {}.",
                     crate::desk::outcome::outcome_words(other)

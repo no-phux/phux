@@ -128,6 +128,9 @@ impl Lane {
             self.line_two,
             &fs::read_to_string(self.out.join("server.log"))?,
         )?;
+        if self.line_two {
+            self.let_guest_in(&env, &address)?;
+        }
         self.pair_server(&env, &address)
     }
 

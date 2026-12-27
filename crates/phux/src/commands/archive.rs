@@ -29,7 +29,7 @@ pub(crate) fn write_out(rendered: &str, output: Option<&Path>) -> ExitCode {
     };
     // Atomic, so an interrupted save never replaces a good archive with a
     // torn one.
-    match phux_server::autosave::write_atomic(path, rendered.as_bytes()) {
+    match phux_server::atomic::write_atomic(path, rendered.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => fail(&format!("could not write {}: {err}", path.display())),
     }

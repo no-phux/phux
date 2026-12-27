@@ -6,7 +6,7 @@ import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { isCommitChannel } from "./manifest.ts";
 import { main as deskPlan } from "./desk-plan.ts";
 import { main as nextPlan } from "./next-plan.ts";
-import { ciGreen, main as publishPlan } from "./publish-plan.ts";
+import { main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
 import { releaseDrift } from "./release-drift.ts";
 import { releaseManifest } from "./release-manifest.ts";
@@ -20,15 +20,6 @@ export const commands: Record<string, Command> = {
     summary:
       "Choose the drafts release.yml ships and delete superseded ones (env in, outputs out).",
     run: () => publishPlan(),
-  },
-  "ci-green": {
-    summary: "Fail unless SHA has green main push ci and exact-tree full native proof.",
-    usage: "SHA",
-    run(args) {
-      const [sha, ...extra] = parseArgs({ args, allowPositionals: true }).positionals;
-      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return ciGreen(sha);
-    },
   },
   "release-manifest": releaseManifest,
   "next-plan": {

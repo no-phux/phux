@@ -210,46 +210,6 @@ fn a_reply_from_a_notification_answers_where_the_question_is() {
     );
 }
 
-#[test]
-fn a_bell_in_view_lights_its_pane_and_one_out_of_view_does_not() {
-    let (client, mut rt) = fixture();
-    let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
-    rt.update(|d, tx| {
-        d.focused = true;
-        // This delivery fixture starts in the reply sheet, not the pane.
-        assert!(d.inbox.open);
-        d.apply(
-            &client,
-            Event::Bell {
-                terminal_id: terminal.clone(),
-            },
-            tx,
-        );
-        assert!(!d.inbox.alerts.bell.lit(&terminal));
-        d.close_inbox();
-        assert!(d.visible_panes().contains(&terminal));
-        let bell = Event::Bell {
-            terminal_id: terminal.clone(),
-        };
-        assert!(d.apply(&client, bell, tx));
-    });
-    assert!(rt.state.inbox.alerts.bell.lit(&terminal));
-    rt.update(|d, _| {
-        d.clock += crate::alerts::bell::FLASH_SECS;
-        d.sync_alerts();
-    });
-    assert!(!rt.state.inbox.alerts.bell.lit(&terminal));
-    // In a window in the background, the bell is the inbox's.
-    rt.update(|d, tx| {
-        d.focused = false;
-        let bell = Event::Bell {
-            terminal_id: terminal.clone(),
-        };
-        d.apply(&client, bell, tx);
-    });
-    assert!(!rt.state.inbox.alerts.bell.lit(&terminal));
-}
-
 /// The runtime's "question was closed" refusal reads as plain words that fit
 /// a collapsed toast's one line (phux-kw8z8.12).
 #[test]

@@ -9,8 +9,9 @@ priv enum Icon { Command, Plus, Stack, Globe, Filter, Pop }
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
     v.stack(key, ui.Box.fixed(wide, TARGET)) { mut v =>
         let ground = if active { f.look.picked } else { ui.Color.clear() }
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
-        v.button_box("press", name, .Fill, .Fill, v.style(style), move msg)
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under) }
+        v.button_box("press", "", .Fill, .Fill, v.style(style), move msg)
+        v.describe_label(name)
         let pad = ui.Insets.xy((wide - 18.0) / 2.0, (TARGET - 18.0) / 2.0)
         let color = if active || v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad }) }) { mut v =>

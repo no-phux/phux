@@ -8,7 +8,7 @@ use std::time::Duration;
 use rustix::process::{Pid, Signal, kill_process};
 
 use crate::box_there::{Any, adds_up};
-use crate::common::PtyAttach;
+use crate::common::{PtyAttach, terminal_client};
 use crate::devices::dials;
 use crate::line::Computer;
 use crate::phone::Paired;
@@ -55,7 +55,8 @@ fn a_signal_gives_the_terminal_back() {
     here.does(&["snapshot", "work"]);
 }
 
-/// A computer that is reached over ssh, whose links are written down.
+/// A computer that is reached over ssh, whose links are written down. There is
+/// no new one while the file `held` is there.
 fn over_ssh() -> Result<(Any, Any), Box<dyn Error>> {
     let (near, far) = (Any::start(2), Any::start(2));
     near.adds(&far);
@@ -68,6 +69,7 @@ fn over_ssh() -> Result<(Any, Any), Box<dyn Error>> {
         "exec env",
         &format!(
             "[ -f '{home}/refusal' ] && {{ cat '{home}/refusal' >&2; exit 255; }}\n\
+             while [ -f '{home}/held' ]; do sleep 0.1; done\n\
              echo $$ >> '{home}/links'\nexec env"
         ),
     );
@@ -94,6 +96,16 @@ fn cuts(near: &Any) -> Tested {
     Ok(())
 }
 
+/// The process that has the terminal, next to which phux runs the link.
+fn client_of(person: &PtyAttach) -> Result<Pid, Box<dyn Error>> {
+    let found = Command::new("pgrep")
+        .args(["-P", &person.pid().to_string(), "-f"])
+        .arg(terminal_client())
+        .output()?;
+    let pid = String::from_utf8(found.stdout)?.trim().parse()?;
+    Pid::from_raw(pid).ok_or_else(|| "no process".into())
+}
+
 /// It is the same shell. Only what differs from the last screen is painted, so no digit may be where
 /// it was before.
 #[test]
@@ -103,9 +115,19 @@ fn a_link_that_breaks_is_made_again() -> Tested {
     let mut person = near.at_a_terminal("attach", &["box/work"]);
     person.send(b"kept=$((30+7)); clear; echo $((kept*3003))\r");
     person.await_painted(&["111111"], SOON);
+    // Typed before the client can know that the link is cut, it is lost with it,
+    // which is said once there is another. phux, which would tell, stands still
+    // until the client has read it.
+    let phux = Pid::from_raw(person.pid().try_into()?).ok_or("no process")?;
+    let client = client_of(&person)?;
+    kill_process(phux, Signal::STOP)?;
+    kill_process(client, Signal::STOP)?;
     cuts(&near)?;
-    // Lost with the link, which is said once there is another.
     person.send(b"exit\r");
+    until("it is typed", || person.has_typed().then_some(()));
+    kill_process(client, Signal::CONT)?;
+    until("it is read", || (!person.has_typed()).then_some(()));
+    kill_process(phux, Signal::CONT)?;
     person.await_painted(&["Keys typed as the link dropped"], SOON);
     // The end of a command is not to run without its start, so typing goes on
     // after a pause (`PAUSE_NS` in blood/client/input/input.blood).
@@ -113,6 +135,24 @@ fn a_link_that_breaks_is_made_again() -> Tested {
     person.send(b"clear; echo $((kept*6006))\r");
     person.await_painted(&["222222"], SOON);
     adds_up(&mut person, "50+5", "55");
+    Ok(())
+}
+
+/// Typed when it is known that there is no link, it comes over the next one.
+#[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
+fn what_is_typed_without_a_link_waits_for_the_next() -> Tested {
+    let (near, _far) = over_ssh()?;
+    let mut person = near.at_a_terminal("attach", &["box/work"]);
+    person.send(b"kept=$((30+7)); clear; echo $((kept*3003))\r");
+    person.await_painted(&["111111"], SOON);
+    let held = near.home().join("held");
+    std::fs::write(&held, "")?;
+    cuts(&near)?;
+    person.await_painted(&["what you type waits"], SOON);
+    person.send(b"clear; echo $((kept*6006))\r");
+    std::fs::remove_file(held)?;
+    person.await_painted(&["222222"], SOON);
     Ok(())
 }
 
@@ -127,8 +167,7 @@ fn a_computer_with_another_key_is_not_shown() -> Tested {
     Ok(())
 }
 
-/// By its address, over QUIC. `terminal_e2e::quic_restore_e2e` does so with a 1.x
-/// server, which is greeted another way.
+/// By its address, over QUIC.
 #[test]
 #[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_server_is_shown_by_its_address() -> Tested {

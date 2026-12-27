@@ -11,7 +11,7 @@ fn remove_nested_leaf(doc: &ArrangementDoc) -> ArrangementDoc {
 
 #[test]
 fn coalesced_topology_roundtrip_retires_only_the_changed_groups_geometry() {
-    let (client, mut rt) = fixture(false);
+    let (client, mut rt) = fixture(true);
     let mut original = stored(&client);
     original.groups[1].state.tree = Some(split(
         SplitDir::Horizontal,
@@ -21,7 +21,7 @@ fn coalesced_topology_roundtrip_retires_only_the_changed_groups_geometry() {
     ));
     install(&client, &original, 2);
     poll(&mut rt);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let projected = rt.state.effective_arrangement(&client).unwrap().1;
     let other = &projected.groups[1];
     let resized =
@@ -49,8 +49,8 @@ fn coalesced_topology_roundtrip_retires_only_the_changed_groups_geometry() {
 
 #[test]
 fn a_candidate_prepared_before_coalesced_topology_folds_is_refused() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture(true);
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let projected = rt.state.effective_arrangement(&client).unwrap().1;
     let group = &projected.groups[0];
     let candidate =
@@ -71,8 +71,8 @@ fn a_candidate_prepared_before_coalesced_topology_folds_is_refused() {
 
 #[test]
 fn another_groups_coalesced_folds_do_not_refuse_an_unaffected_candidate() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (client, mut rt) = fixture(true);
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let projected = rt.state.effective_arrangement(&client).unwrap().1;
     let group = &projected.groups[0];
     let candidate =
@@ -99,13 +99,13 @@ fn another_groups_coalesced_folds_do_not_refuse_an_unaffected_candidate() {
 
 #[test]
 fn coalesced_metadata_reorder_ratios_and_slot_defaults_do_not_retire_geometry() {
-    let (client, mut rt) = fixture(false);
+    let (client, mut rt) = fixture(true);
     let mut doc = stored(&client);
     doc.groups[1].state.tree = Some(LayoutNode::Leaf(id(6)));
     doc.add_tab(&id(5), &id(1)).unwrap();
     install(&client, &doc, 2);
     poll(&mut rt);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    rt.update(|d, _| d.set_divider(&[], 0.4));
     let mut changed = at(&client, 0.6);
     changed.groups[0].name = "renamed".into();
     changed.groups[0].locked = true;

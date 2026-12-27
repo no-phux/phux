@@ -158,15 +158,15 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
-| desktop and mobile app (Rune) | `just rune-check` |
+| phone client (Rune) | `just rune-check` |
 | everything | `just check` |
 
 Run `just doctor <scope>` for the area first.
 
-## Rune desktop
+## Phone client
 
-The [desktop and mobile app](../clients/rune/README.md), code name Rune, is
-its own Cargo workspace in `clients/rune`. It builds on Apple silicon macOS
+The [phone client](../clients/rune/README.md), code name Rune, is its own
+Cargo workspace in `clients/rune`. Its phone window opens on Apple silicon macOS
 and on x86_64/arm64 Linux with X11 or Wayland and a Vulkan driver (lavapipe
 works for tests). Debian-family packages:
 
@@ -176,8 +176,8 @@ sudo apt-get install -y libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
   libvulkan-dev mesa-vulkan-drivers
 ```
 
-Run the app against a disposable dev server on a temp socket, never the
-installed one ([Develop](../clients/rune/README.md#develop)).
+Run it against a disposable dev server on a temp socket, never the
+installed one ([Develop](../clients/rune/DEVELOP.md)).
 
 ## Validating a change
 

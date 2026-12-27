@@ -153,7 +153,7 @@ export function runWith(name: string, answer: unknown): string | undefined {
   return typeof id === "number" ? id.toString() : undefined;
 }
 
-/** Unpacks the compiler that our CI built, which takes seconds and not an hour, if gh finds one. */
+/** Unpacks the compiler that our CI built, which takes seconds, if gh finds one. */
 function fetched(directory: string, stage: string): boolean {
   if (hostName() === undefined) return false;
   const name = `${basename(directory)}-${output(["uname", "-m"])}`;
@@ -172,8 +172,8 @@ function fetched(directory: string, stage: string): boolean {
 }
 
 const NOT_BUILT = `our CI has no build of the pinned Blood compiler for this kind of machine, or gh is not signed in.
-Start the blood workflow on a branch with this pin; it takes about ten minutes. To build it here, which
-can take over an hour and 10 GB, set PHUX_BUILD_BLOOD=1`;
+Start the blood workflow on a branch with this pin; it takes about ten minutes. To build it here, three
+minutes on 32 cores and longer on fewer, with 10 GB free, set PHUX_BUILD_BLOOD=1`;
 
 /** Those runs of this repository's own branches in ANSWER that are not over. */
 export function unfinished(answer: unknown): { id: string; sha: string }[] {

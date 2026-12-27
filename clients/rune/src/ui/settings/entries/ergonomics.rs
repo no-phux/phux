@@ -1,28 +1,18 @@
 //! Saved keyboard tools and session chrome choices.
-use super::{Category, Desk, Row, Spec, always, desktop_only, never};
+use super::{Category, Desk, Row, Spec, always, never};
 
 pub(super) const SQUARE_CORNERS: Spec = Spec {
     category: Category::Appearance,
     title: "Square corners",
     detail: |_| "Give phux's phone controls, cards and sheets square corners.",
     aliases: "ios mobile phone rounding radius shape",
-    shown: |d| d.phone.is_some() && d.settings.phone_style == crate::desk::PhoneStyle::Classic,
+    shown: |d| d.settings.phone_style == crate::desk::PhoneStyle::Classic,
     managed: never,
     row: Row::Switch {
         key: "set-square-phone-corners",
         on: |d| d.settings.square_phone_corners,
         press: Desk::toggle_square_phone_corners,
     },
-};
-
-pub(super) const GLASS: Spec = Spec {
-    category: Category::Appearance,
-    title: "Liquid Glass",
-    detail: |_| "Glass behind the window chrome. Reduce Transparency and Increase Contrast take priority.",
-    aliases: "glass transparent transparency translucent material native macos blur",
-    shown: |d| cfg!(target_os = "macos") && desktop_only(d),
-    managed: |d| d.file.glass.is_some(),
-    row: Row::Choice(super::choice::GLASS_CHOICE),
 };
 
 pub(super) const MOTION: Spec = Spec {
@@ -43,7 +33,7 @@ pub(super) const PIN_ARROWS: Spec = Spec {
          keep it in the scrolling strip for room."
     },
     aliases: "phone keyboard accessory cursor arrows pinned scroll",
-    shown: |d| d.phone.is_some(),
+    shown: always,
     managed: never,
     row: Row::Switch {
         key: "set-pin-arrows",
@@ -60,7 +50,7 @@ pub(super) const ACCESSORY_SYMBOLS: Spec = Spec {
          Control C and Paste stay available."
     },
     aliases: "phone keyboard accessory special keys symbols pipe tilde slash",
-    shown: |d| d.phone.is_some(),
+    shown: always,
     managed: never,
     row: Row::Switch {
         key: "set-accessory-symbols",
@@ -77,7 +67,7 @@ pub(super) const ACCESSORY_NAVIGATION: Spec = Spec {
          draggable arrow pad stays available either way."
     },
     aliases: "phone keyboard accessory special keys home end page up down arrows",
-    shown: |d| d.phone.is_some(),
+    shown: always,
     managed: never,
     row: Row::Switch {
         key: "set-accessory-navigation",
@@ -89,7 +79,7 @@ pub(super) const ACCESSORY_NAVIGATION: Spec = Spec {
 pub(super) const SESSION_ACTIONS: Spec = Spec {
     category: Category::Appearance,
     title: "Always show session actions",
-    detail: session_actions_detail,
+    detail: |_| "Show New pane beside expanded sessions. The session menu always includes it.",
     aliases: "sessions panes add new close hover sidebar buttons",
     shown: always,
     managed: never,
@@ -103,7 +93,7 @@ pub(super) const SESSION_ACTIONS: Spec = Spec {
 pub(super) const SESSION_INDICATORS: Spec = Spec {
     category: Category::Appearance,
     title: "Session indicators",
-    detail: session_indicators_detail,
+    detail: |_| "Show the current session's position. Attention and current-pane marks always stay visible.",
     aliases: "sessions indicators badges position count status",
     shown: always,
     managed: never,
@@ -113,22 +103,3 @@ pub(super) const SESSION_INDICATORS: Spec = Spec {
         press: Desk::toggle_session_indicators,
     },
 };
-
-const fn session_actions_detail(desk: &Desk) -> &'static str {
-    if desk.phone.is_some() {
-        "Show New pane beside expanded sessions. The session menu always includes it."
-    } else {
-        "Keep New pane and Close session visible in the sidebar. Turn off to show them on hover; \
-         menus still offer every action."
-    }
-}
-
-const fn session_indicators_detail(desk: &Desk) -> &'static str {
-    if desk.phone.is_some() {
-        "Show the current session's position. Attention and current-pane marks always stay \
-         visible."
-    } else {
-        "Show pane counts in session headings. Attention and current-pane marks always stay \
-         visible."
-    }
-}

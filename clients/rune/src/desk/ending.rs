@@ -217,7 +217,7 @@ impl Desk {
     /// Say once for each close that it waits: for approval, or for a server
     /// that hasn't answered.
     pub(super) fn tend_endings(&mut self, tx: &mut Tx) -> bool {
-        let own = (self.connection.view_size.own_client).map(phux_protocol::ids::ClientId::get);
+        let own = (self.connection.own_client).map(phux_protocol::ids::ClientId::get);
         let approvals = &self.inbox.approvals;
         let mut waits = Vec::new();
         for ending in &mut self.connection.receipts.endings.0 {

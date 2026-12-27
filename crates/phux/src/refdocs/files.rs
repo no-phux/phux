@@ -91,8 +91,7 @@ pub(crate) fn page() -> Page {
          ├── workload-ca.key     # its private key (owner-only, 0600)\n\
          ├── workload-keys       # client keys the server admits\n\
          ├── workload-org-roots/ # each organization's root certificates (owner-only)\n\
-         ├── org/                # organization store: sessions, panes, and their records\n\
-         │                       # org/v1.scrollback/ keeps `[restore] scrollback` (0700)\n\
+         ├── org/                # the store of phux 1.x\n\
          ├── remotes/            # credentials for each `[[remote]]` host\n\
          ├── satellites/         # credentials for each `[[satellites]]` host\n\
          ├── connectors/         # tunnel tokens for each `[[connector]]` relay\n\
@@ -100,7 +99,7 @@ pub(crate) fn page() -> Page {
          ├── reports/            # local bug-report bundles (TUI C-a B, phux report)\n\
          ├── chats/              # private explicit conversation records and native identity files\n\
          ├── service-wrapper.sh  # `phux service install --restore` wrapper\n\
-         └── workspace.json      # `--restore` archive, kept current by `--autosave`\n\
+         └── workspace.json      # `--restore` archive, written when the service stops\n\
          ```\n\n\
          - `machine-id` names the first machine to use the state \
            directory: its host name and `/etc/machine-id` on Linux, its \
@@ -199,13 +198,14 @@ pub(crate) fn page() -> Page {
            `workload-keys` is the registry of client keys it admits. \
            `PHUX_WORKLOAD_CA`, `PHUX_WORKLOAD_CA_KEY` and \
            `PHUX_WORKLOAD_KEYS` move them.\n\
-         - `org/` is what the server keeps across a restart. The profile's own \
-           socket uses `org/v1.sqlite3`; any other socket uses \
-           `org/sockets/<escaped socket path>.v1.sqlite3`. SQLite keeps `-wal` \
-           and `-shm` files beside each. Before phux changes a store's schema it \
-           copies the store to `org/backups/<store file name>/` (`backups/` \
-           beside any other store, `work/` included); a copy can hold secrets, \
-           such as launch environments, and phux never deletes it.\n\
+         - `org/` is what a 1.x server kept across a restart, and what the first \
+           start of a 2.0 server reads its sessions from. A 2.0 server never \
+           writes there. It has a directory of its own beside this one, \
+           `phux.two/main/` for the usual socket and `phux.two/sockets/<escaped \
+           socket path>/` for any other: `v2.sqlite3` with its `-wal`, `-shm` and \
+           `.lock`, daily copies in `backups/`, the lines that `[restore] \
+           scrollback` keeps in `scrollback/` (0700) and its `audit/`. A copy can \
+           hold secrets, such as launch environments.\n\
          - `remotes/` holds, per host, the bearer token `<name>.token` and the \
            enrolled client identity `<name>.client.<digest>.pem` and `.key`. \
            `satellites/` holds a hub's `<name>.token` files. `connectors/` holds \
@@ -234,13 +234,8 @@ pub(crate) fn page() -> Page {
            `phux report show` prints one.\n\
          - `service-wrapper.sh` and `workspace.json` exist only under \
            `phux service install --restore`. The wrapper starts `phux \
-           server --autosave workspace.json` and saves once more on stop. \
-           The server restores the archive on a fresh start and rewrites \
-           it (owner-only, `0600`) through a synced \
-           `workspace.json.autosave.tmp` and an atomic rename a few \
-           seconds after the workspace changes, so a crash or power loss \
-           leaves the latest layout. An archive that fails to \
-           restore is copied to `workspace.json.unrestored` first.\n\n",
+           server` and writes `workspace.json` with `phux archive export` \
+           when the service stops.\n\n",
     );
     body.push_str(elsewhere::sections());
 

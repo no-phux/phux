@@ -8,8 +8,6 @@ use crate::palette::{self, Hit, Mode, Target};
 mod context;
 mod desktop;
 mod effective_keys;
-mod extensions;
-mod menus;
 mod paths;
 #[cfg(test)]
 mod recent_tests;
@@ -18,15 +16,12 @@ mod split_hosts;
 #[cfg(test)]
 pub(crate) use context::CONTEXT_MENU;
 pub(crate) use context::{MenuEntry, MenuFor, MenuRow};
-pub(crate) use menus::{MenuBar, with_menus};
 pub(super) use paths::PathSearch;
 
 pub(super) enum Selection {
     Initial,
     /// The first keyboard press reveals the phone's highlight.
     Keyed,
-    /// Desktop suggestions may reorder while the user is navigating.
-    Suggestion(Target),
 }
 
 impl Desk {
@@ -36,33 +31,13 @@ impl Desk {
             return;
         }
         self.palette_open = true;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if self.phone.is_none() {
-            self.refresh_plugin_actions();
-        }
+        #[cfg(feature = "line2")]
+        self.ask_pages_of_two();
         self.palette_picked = 0;
         self.palette_selection = Selection::Initial;
         self.palette_query.clear();
         // Ask once; the runtime keeps the field's focus from here.
         self.palette_query.focused = true;
-    }
-
-    pub(crate) fn find_tab(&mut self) {
-        self.open_palette(Mode::Tabs);
-    }
-
-    pub(crate) fn choose_sidebar_view(&mut self) {
-        self.open_palette(Mode::SidebarViews);
-    }
-
-    /// The palette listing every chord; picking one runs it.
-    pub(super) fn show_shortcuts(&mut self) {
-        self.open_palette(Mode::Shortcuts);
-    }
-
-    /// The palette listing the keys worth learning first.
-    pub(super) fn show_essentials(&mut self) {
-        self.open_palette(Mode::Essentials);
     }
 
     /// The palette over everything else, listing `mode`.
@@ -89,9 +64,6 @@ impl Desk {
     /// puts back the theme a preview replaced, and only a move onto a theme
     /// row (an arrow, ⌃N) previews one there.
     pub fn palette_edited(&mut self) {
-        if matches!(self.palette_selection, Selection::Suggestion(_)) {
-            self.palette_selection = Selection::Initial;
-        }
         // Paths keep the rows they had, and so the pick, until the host
         // answers the new query (`install_path_answer`).
         if self.palette_mode != Mode::Paths {
@@ -166,52 +138,18 @@ impl Desk {
         }
     }
 
-    /// Which tab of its session `resource` is in, and which pane of a
-    /// split: `tab 3`, `tab 3, pane 2`.
-    fn tab_place(&self, resource: &crate::addressable::Addressable) -> Option<String> {
-        let tabs = self.connection.tabs.by_session.get(&resource.session_id)?;
-        tabs.iter().enumerate().find_map(|(index, tab)| {
-            let pane = tab.resources.iter().position(|id| id == &resource.id)?;
-            let tab_n = index + 1;
-            Some(if tab.resources.len() > 1 {
-                format!("tab {tab_n}, pane {}", pane + 1)
-            } else {
-                format!("tab {tab_n}")
-            })
-        })
-    }
-
-    /// The tabs of every session that has two or more, for the palette's
-    /// headings; a session whose arrangement hasn't arrived has none.
-    fn palette_tabs(&self, listed: &[phux_protocol::ids::ResourceId]) -> Vec<palette::TabGroup> {
-        let (Some(client), Some(topology)) = (&self.connection.client, &self.connection.topology)
-        else {
-            return Vec::new();
-        };
-        let org = client.organization();
-        let mut out = Vec::new();
-        for session in &topology.sessions {
-            let doc = session.key.and_then(|key| org.arrangement_document(&key));
-            let tabs = doc.map_or_else(Vec::new, |(_, _, doc, _)| super::tabs::list(&doc, listed));
-            if tabs.len() < 2 {
-                continue;
-            }
-            out.extend(tabs.iter().map(|tab| palette::TabGroup {
-                title: self.tab_label(tab),
-                session: session.name.clone(),
-                panes: tab.resources.clone(),
-            }));
-        }
-        out
-    }
-
     /// Full catalog for the current query, including targets available to
     /// direct callers. The field and its keyboard cursor use `palette_rows`.
     pub fn palette_hits(&self) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
         let query = &self.palette_query.text;
         match self.palette_mode {
-            Mode::All if self.phone.is_some() => {
+            Mode::All => {
+                #[cfg(feature = "line2")]
+                if let Some(items) = self.items_on_two() {
+                    let items = self.effective_key_hints(items);
+                    return self.sectioned(palette::rank(items, query), &[]);
+                }
                 let native = self.native.is_some();
                 let shown = self.addressable();
                 let mut items = palette::phone::items(
@@ -227,60 +165,12 @@ impl Desk {
                     &shown,
                 )
             }
-            Mode::All => {
-                // Quick-terminal action leads; mirrors follow the native rows.
-                let mut items: Vec<palette::Item> = self
-                    .quick
-                    .is_some()
-                    .then(Self::move_to_tab_item)
-                    .into_iter()
-                    .collect();
-                let shown = self.addressable();
-                items.extend(palette::items(
-                    topology,
-                    &shown,
-                    self.connection.reorder.order(),
-                    |resource| self.tab_place(resource),
-                ));
-                let server = self.connection.client.as_ref().and_then(|c| c.server());
-                items = self.effective_key_hints(items);
-                for item in &mut items {
-                    if let (Target::Action(action), Some(server)) = (&item.target, &server)
-                        && let Some(feature) = super::compat::too_old(server, *action)
-                    {
-                        item.detail = format!("server too old for {feature}");
-                    }
-                }
-                items.extend(self.extension_items());
-                items.extend(super::keep_awake::items(
-                    self.connection.keep_awake.as_ref(),
-                ));
-                items.push(super::size_lock::item(self.connection.view_size.locked));
-                items.extend(crate::ui::setting_items(self, query));
-                items.extend(super::views::items(&self.views));
-                items.extend(self.pin_command());
-                items.extend(self.forward_items());
-                items.extend(self.port_offer_items());
-                items.extend(Self::resource_items());
-                let listed: Vec<_> = shown.iter().map(|r| r.id.clone()).collect();
-                let tabs = self.palette_tabs(&listed);
-                self.sectioned(palette::rank_grouped(items, &tabs, query), &shown)
-            }
             Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
             Mode::SplitHosts => palette::rank(self.split_host_items(), query),
-            Mode::Shortcuts => palette::rank(self.shortcut_catalog(), query),
-            Mode::Essentials => {
-                palette::rank(self.effective_key_hints(palette::essential_items()), query)
-            }
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Tabs => crate::ui::tab_hits(self, query),
             Mode::Sessions => self.session_hits(query),
-            Mode::SidebarViews => palette::rank(super::views::picker_items(&self.views), query),
-            Mode::Popup => super::popup::item(query)
-                .into_iter()
-                .map(Hit::unranked)
-                .collect(),
             // The host already matched them, best first.
             Mode::Paths => {
                 let Some(search) = &self.connection.paths else {
@@ -352,6 +242,8 @@ impl Desk {
     fn palette_urgent(&self, item: &palette::Item) -> bool {
         match &item.target {
             Target::Terminal { id, .. } => self.activities.mark(id).needs_you(),
+            #[cfg(feature = "line2")]
+            Target::OnTwo(session, Some(block)) => self.waits_on_two(*session, *block),
             _ => false,
         }
     }
@@ -380,17 +272,6 @@ impl Desk {
         self.theme_before.unwrap_or(self.settings.theme)
     }
 
-    /// The point under the focused pane's cursor, in window points, where
-    /// the path picker opens.
-    pub fn cursor_point(&self) -> Option<[f32; 2]> {
-        let shown = self.connection.shown.as_ref()?;
-        let frame = self.connection.client.as_ref()?.acquire_view(shown.view?)?;
-        let [x, y] = *self.connection.origins.get(&shown.resource)?;
-        let m = self.metrics();
-        let (col, row) = (f32::from(frame.cursor.col), f32::from(frame.cursor.row));
-        Some([x + col * m.cell_w, y + (row + 1.0) * m.cell_h])
-    }
-
     /// Select a session and show its focused terminal.
     pub fn show_session(&mut self, name: &str) {
         let Some(topology) = &self.connection.topology else {
@@ -407,7 +288,6 @@ impl Desk {
         self.link.uncertain_session = None;
         let id = self
             .session_pane(session.id)
-            .map(|pane| self.tab_presentation(&pane).clone())
             .or_else(|| self.default_document(session.id));
         let Some(id) = id else {
             if let Some(client) = self.connection.client.clone() {

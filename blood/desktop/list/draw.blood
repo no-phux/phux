@@ -119,8 +119,9 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
                 v.text("wait-key", key, v.style(ink(f, f.look.quiet)))
             }
             v.stack("wait", ui.Box.fixed(wide, TARGET)) { mut v =>
-                let style = ui.Style { pad: ui.Insets.zero(), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), ..desk.base.button_look(f, .Warns) }
-                v.button_box("press", "Waiting ${n}", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
+                let style = ui.Style { pad: ui.Insets.zero(), ..desk.base.button_look(f, .Warns) }
+                v.button_box("press", "", .Fill, .Fill, v.style(style), .Run { name: "waiting" })
+                v.describe_label("Waiting ${n}")
                 v.row("badge", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                     v.text("count", if n > 99 { "99+" } else { "${n}" }, v.style(desk.base.words(11.0, f.look.warn)))
                 }
@@ -168,9 +169,9 @@ priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View
     v.stack("arrow", ui.Box { w: .Fixed { pt: ARROW }, h: .Fill }) { mut v =>
         let sign = ui.Style { opacity: if folded { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..sign }) }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
-        // Its name lies under the sign and has no colour.
-        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
-        v.button_box("press", if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" }, .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
+        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.button_box("press", "", .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
+        v.describe_label(if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" })
     }
 }
 
@@ -219,7 +220,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
             let style = ui.Style { pad: ui.Insets.zero(), radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.text.with_alpha(0.12)), hover_color: .Some(f.look.text), ..ink(f, f.look.quiet) }
             let side = ui.Sizing.Fixed { pt: desk.base.ASKS }
             v.button_box("close", "×", side, side, v.style(style), .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
-            v.describe_click_label("Close ${r.text}")
+            v.describe_label("Close ${r.text}")
         }
     }
     // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.

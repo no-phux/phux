@@ -45,7 +45,6 @@ const base = commit({
     '[package]\nname = "phux-rune"\nversion = "0.1.91"\nedition = "2024"\n[dependencies]\nphux-core = { path = "../../crates/phux-core" }\n',
   "clients/rune/Cargo.lock": runeLock("0.178.0"),
   "clients/rune/src/main.rs": "fn main() {}\n",
-  "clients/rune/news.json": '[{"date":"2026-12-11","title":"Initial","body":"In Rune 0.1.91."}]\n',
   "docs/guide.md": "Initial guide.\n",
   "CHANGELOG.md": "# Changelog\n",
 });
@@ -66,14 +65,9 @@ const afterLockMismatch = commit({
   "clients/rune/Cargo.lock": runeLock("0.179.0"),
 });
 
-const afterNewsChange = commit({
+const afterCodeChange = commit({
   "Cargo.toml": manifest("0.179.0"),
   "clients/rune/Cargo.lock": runeLock("0.179.0"),
-  "clients/rune/news.json": '[{"date":"2026-12-11","title":"New","body":"In Rune 0.1.92."}]\n',
-});
-
-const afterCodeChange = commit({
-  "clients/rune/news.json": '[{"date":"2026-12-11","title":"Initial","body":"In Rune 0.1.91."}]\n',
   "crates/phux-core/src/lib.rs": "pub fn answer() -> u32 { 43 }\n",
 });
 
@@ -98,11 +92,10 @@ test("docs and verified root release-please bumps preserve the Rune content hash
   expect(runeContentHash("HEAD")).toMatch(/^[a-f0-9]{64}$/);
 });
 
-test("code, compiled news.json, lock mismatch, or registry edits move the Rune content hash", () => {
+test("code, lock mismatch, or registry edits move the Rune content hash", () => {
   const classifier = new Classifier();
   const hBase = runeContentHash(base, repo, classifier);
   expect(runeContentHash(afterLockMismatch, repo, classifier)).not.toBe(hBase);
-  expect(runeContentHash(afterNewsChange, repo, classifier)).not.toBe(hBase);
   expect(runeContentHash(afterCodeChange, repo, classifier)).not.toBe(hBase);
   expect(runeContentHash(afterRegistryChange, repo, classifier)).not.toBe(hBase);
 });
@@ -115,7 +108,7 @@ test("content validation reuses verified main-push qualification and fails close
     schema: 2,
     content_hash: hash,
     workflow: ".github/workflows/rune-macos.yml",
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
   let run: Table = {
     conclusion: "success",

@@ -22,7 +22,7 @@ index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecc
  // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
  WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index cdb7eb51c85875f9537f370b09b589e9013e52be..1ffd3fbe1657721dc7930314f195006da9324a6d 100644
+index 13289fbf0c93318f74454bdb87554c7ceb8b0571..058e02208c3f211c98ea50882af1bbee5cdfbf81 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -451,7 +451,17 @@ static void compute_wayland_gpu_dims(
@@ -45,7 +45,7 @@ index cdb7eb51c85875f9537f370b09b589e9013e52be..1ffd3fbe1657721dc7930314f195006d
          wl_surface_set_buffer_scale(s->wl_surf, want_bs);
          s->wl_buffer_scale = want_bs;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 817cd08f40b1a8714b3f0b2c63c9916e0fe2ce1b..e8cc43798d337a9f6ae4bb27530d7aca2c0ffc3a 100644
+index a1fb9ba149cdbe6ca6c6877ce827b70c99b36647..08c6ed1cceb2dec6e3981ad76706f279726df091 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -11,6 +11,8 @@

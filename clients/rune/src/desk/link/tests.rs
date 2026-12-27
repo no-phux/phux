@@ -18,7 +18,6 @@ use phux_protocol::ids::ResourceId;
 use crate::desk::{NoticeKind, Pending, Shown};
 use crate::launch::{self, Options};
 
-mod machine_row;
 mod phone;
 mod timing;
 
@@ -110,18 +109,6 @@ fn a_window_says_where_it_stands() {
         desk.standing(),
         Standing::Incompatible("server speaks 12".to_owned())
     );
-}
-
-#[test]
-fn the_hidden_quick_panel_alone_is_an_empty_main_window() {
-    let replica = crate::test_support::terminal::Replica::new(20, 4, 1);
-    let mut topology = replica.client.topology().unwrap();
-    topology.sessions[0].name = crate::desk::quick::SESSION.to_owned();
-    let mut desk = desk();
-    desk.connection.client = Some(embedded());
-    desk.connection.status = Status::Attached;
-    desk.connection.topology = Some(topology);
-    assert_eq!(desk.standing(), Standing::NoSessions);
 }
 
 #[test]
@@ -380,37 +367,6 @@ fn only_a_real_launch_forgets_only_its_own_machine() {
     assert!(!forgets(false, Some("mini"), "mini", "config unreadable"));
 }
 
-const REFUSED: &str = "server error VersionIncompatible: server speaks 12";
-
-#[test]
-fn a_finished_handoff_outlasts_the_old_servers_refusal() {
-    let mut desk = stale(embedded());
-    desk.connection.status = Status::Failed;
-    desk.failed_with(REFUSED);
-    assert!(desk.stuck());
-    desk.server_handed_off();
-    assert!(!desk.stuck());
-    // The re-exec is still going: that refusal is the old server's.
-    desk.connection.status = Status::Failed;
-    desk.failed_with(REFUSED);
-    assert!(!desk.stuck());
-    assert!(matches!(desk.standing(), Standing::Connecting(_)));
-    // Past that it's the answer, and it says so again.
-    desk.link.handoff_until = Some(Instant::now());
-    desk.failed_with(REFUSED);
-    assert!(desk.stuck());
-    assert!(matches!(desk.standing(), Standing::Incompatible(_)));
-}
-
-#[test]
-fn a_handoff_here_changes_nothing_on_a_remote() {
-    let mut desk = stale(embedded());
-    desk.machines.current = Some("mini".to_owned());
-    desk.failed_with(REFUSED);
-    desk.server_handed_off();
-    assert!(desk.stuck());
-}
-
 #[test]
 fn a_failed_search_keeps_the_last_known_server() {
     let mut desk = desk();
@@ -420,41 +376,6 @@ fn a_failed_search_keeps_the_last_known_server() {
     desk.adopt(failed);
     assert_eq!(desk.launch.socket, aimed);
     assert_eq!(desk.connection.error.as_deref(), Some("timed out"));
-}
-
-#[test]
-fn only_the_main_window_starts_the_updater() {
-    // No waker, so nothing runs: the flag says whether it would.
-    let mut main = desk();
-    main.start_updater();
-    assert!(main.link.updater_started);
-    let mut extra = desk();
-    extra.machines.extra = Some("window-2".to_owned());
-    extra.start_updater();
-    assert!(!extra.link.updater_started, "one updater for the app");
-}
-
-#[test]
-fn a_failed_search_keeps_what_the_updater_manages() {
-    let mut desk = desk();
-    let target = (PathBuf::from("/phux"), PathBuf::from("/sock"));
-    desk.updater.install = Ok(PathBuf::from("/Applications/Phux.app"));
-    desk.updater.target = Some(target.clone());
-    let mut failed = desk.launch.clone();
-    failed.socket = Err("timed out".to_owned());
-    failed.aimed = false;
-    desk.adopt(failed.clone());
-    assert_eq!(desk.updater.target, Some(target));
-    // A search that found one replaces it, and an aimed run still has none.
-    let found = PathBuf::from("/sock2");
-    failed.socket = Ok(found.clone());
-    failed.phux = Some(PathBuf::from("/phux"));
-    desk.adopt(failed.clone());
-    assert_eq!(desk.updater.target.as_ref().map(|t| &t.1), Some(&found));
-    failed.socket = Err("timed out".to_owned());
-    failed.aimed = true;
-    desk.adopt(failed);
-    assert_eq!(desk.updater.target, None);
 }
 
 #[test]

@@ -27,7 +27,7 @@ pub(crate) mod ride;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
 pub(crate) mod swipe;
-mod switcher;
+pub(crate) mod switcher;
 pub(crate) mod talk;
 pub(crate) mod touch;
 #[cfg(feature = "line2")]
@@ -82,6 +82,8 @@ pub struct Phone {
     /// Words that went nowhere, each with its notice, and those to copy.
     kept_words: Vec<(u64, String)>,
     copied_words: Option<String>,
+    /// "Worked" rows of a conversation that are open, by their first step.
+    pub(crate) steps_shown: std::collections::HashSet<String>,
     /// The long-press menu over a Sessions row.
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
@@ -157,6 +159,7 @@ impl Default for Phone {
             agents: std::collections::VecDeque::new(),
             kept_words: Vec::new(),
             copied_words: None,
+            steps_shown: std::collections::HashSet::default(),
             menu: None,
             page_size: [0.0; 2],
             top_bar_h: 0.0,

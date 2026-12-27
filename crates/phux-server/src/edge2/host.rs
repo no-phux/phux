@@ -45,6 +45,7 @@ impl Moment<'_> {
             server: convert::instance(self.server),
             name: name.to_owned(),
             intake: convert::session(model.intake()),
+            opens: None,
             live: host.count,
             sessions: lines
                 .map(|line| line.map(Into::into))

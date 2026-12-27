@@ -4,9 +4,7 @@ use super::*;
 
 fn scene(inline: bool) -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture((1100.0, 720.0), "input");
-    rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
     rt.update(|d, tx| {
-        d.phone = None;
         d.native = None;
         if inline {
             d.close_inbox();
@@ -284,9 +282,6 @@ fn a_focused_answer_field_in_the_stack_takes_the_ime_from_its_pane()
         .ok_or("shown")?
         .resource
         .clone();
-    let region = crate::ui::element(&rt, "toast-region");
-    let card = crate::ui::element(&rt, &format!("ask-{terminal}"));
-    assert!(card.path.starts_with(&region.path), "a member of the stack");
     let field = owner(&rt.state).field_key("text");
     assert!(rt.accessibility_action(&field, rune::a11y::Action::Focus, None));
     settle_animations(&mut rt);

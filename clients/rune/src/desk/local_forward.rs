@@ -21,7 +21,6 @@ use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use super::{Desk, NoticeKind};
-use crate::palette::{Item, Target};
 
 /// This connection's forwards; replaced with it, which stops them all.
 #[derive(Debug, Default)]
@@ -31,6 +30,13 @@ pub(crate) struct Forwards {
     broken: super::worker::Replies<String>,
     /// The panes forwards came from, and the other ports they serve.
     ports: ports::Ports,
+}
+
+/// Why the rules of this machine allow no forward.
+pub(in crate::desk) fn forbidden() -> Option<String> {
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    let refusal = policy.refusal(phux_config::machine_policy::Feature::Forwarding)?;
+    Some(format!("Not forwarded: {refusal}"))
 }
 
 impl Desk {
@@ -79,10 +85,8 @@ impl Desk {
     /// The connection's forwards, started on first use. A machine policy
     /// that turns forwarding off here refuses, as `phux forward` does.
     fn local_forwards(&mut self) -> Result<&LocalForwards, String> {
-        if let Some(refusal) = phux_config::machine_policy::MachinePolicy::read()
-            .refusal(phux_config::machine_policy::Feature::Forwarding)
-        {
-            return Err(format!("Not forwarded: {refusal}"));
+        if let Some(why) = forbidden() {
+            return Err(why);
         }
         if self.connection.forwards.running.is_none() {
             let started = self.start_forwards()?;
@@ -127,7 +131,7 @@ impl Desk {
 
     /// Open a forwarded link. On a phone app it stays in the app: iOS
     /// suspends an app the system browser covers, and the forward with it.
-    fn open_forwarded(&mut self, url: &str, tx: &mut Tx) -> bool {
+    pub(in crate::desk) fn open_forwarded(&mut self, url: &str, tx: &mut Tx) -> bool {
         if let Some(native) = self.native.as_mut() {
             native.in_app_urls.push(url.to_owned());
             return true;
@@ -139,39 +143,6 @@ impl Desk {
                 false
             }
         }
-    }
-
-    /// The palette's rows for the running forwards: each one stops it, and
-    /// one more stops them all.
-    pub(super) fn forward_items(&self) -> Vec<Item> {
-        let Some(running) = &self.connection.forwards.running else {
-            return Vec::new();
-        };
-        let forwards = running.list();
-        let machine = self.machines.label();
-        let mut items: Vec<Item> = forwards
-            .iter()
-            .map(|forward| Item {
-                title: format!(
-                    "Forwarding localhost:{} → {machine}:{}{}",
-                    forward.local.port(),
-                    forward.remote.port,
-                    self.served_mark(forward.remote.port),
-                ),
-                detail: "stop".to_owned(),
-                kind: "forward",
-                target: Target::StopForward(forward.local),
-            })
-            .collect();
-        if forwards.len() > 1 {
-            items.push(Item {
-                title: "Stop all forwards".to_owned(),
-                detail: format!("{} ports from {machine}", forwards.len()),
-                kind: "forward",
-                target: Target::StopForwards,
-            });
-        }
-        items
     }
 
     /// Hand the forwards one of the connection's events: a reconnect
@@ -196,31 +167,5 @@ impl Desk {
             self.say(NoticeKind::Info, words);
         }
         !stopped.is_empty()
-    }
-
-    /// Stop the forward on `local`, or every one.
-    pub(super) fn stop_forward(&mut self, local: Option<SocketAddr>) {
-        let Some(running) = &self.connection.forwards.running else {
-            return;
-        };
-        let stopped_ports: Vec<u16> = local.map_or_else(
-            || running.list().into_iter().map(|f| f.local.port()).collect(),
-            |local| vec![local.port()],
-        );
-        let words = match local {
-            Some(local) if running.close(local) => {
-                format!("Stopped forwarding localhost:{}", local.port())
-            }
-            Some(local) => format!("localhost:{} was not being forwarded", local.port()),
-            None => {
-                running.close_all();
-                "Stopped every forward".to_owned()
-            }
-        };
-        for port in stopped_ports {
-            self.features.opencode.invalidate_forward(port);
-        }
-        self.retire_ports();
-        self.say(NoticeKind::Info, words);
     }
 }

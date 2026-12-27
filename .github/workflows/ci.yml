@@ -44,8 +44,6 @@ jobs:
       integrations: ${{ steps.plan.outputs.integrations }}
       native: ${{ steps.plan.outputs.native }}
       rune: ${{ steps.plan.outputs.rune }}
-      rune_qualify: ${{ steps.plan.outputs.rune_qualify }}
-      rune_release: ${{ steps.plan.outputs.rune_release }}
       release_qualify: ${{ steps.plan.outputs.release_qualify }}
       release_metadata: ${{ steps.plan.outputs.release_metadata }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
@@ -341,17 +339,12 @@ jobs:
       - name: Standalone Neovim and two real TUI clients
         run: bash plugins/nvim/tests/check.sh "${CARGO_TARGET_DIR:-target}/debug/phux"
 
-  # Fast-path PRs skip packaging and the second Linux host.
   rune:
     needs: plan
     if: needs.plan.outputs.rune == 'true'
     uses: ./.github/workflows/rune-build.yml
     with:
       hosts: linux
-      ios: false
-      qualify: ${{ needs.plan.outputs.rune_qualify == 'true' }}
-      release: ${{ needs.plan.outputs.rune_release == 'true' }}
-      split: true
 
   # The required check. The ruleset matches this display name.
   ci:

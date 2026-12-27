@@ -203,3 +203,11 @@ pub struct FlavorRef {
     #[serde(default)]
     pub base: Option<FlavorName>,
 }
+
+impl FlavorRef {
+    /// The flavor of the creator's own that this one is or stands on.
+    #[must_use]
+    pub fn stands_on(&self) -> &FlavorName {
+        self.base.as_ref().unwrap_or(&self.flavor)
+    }
+}

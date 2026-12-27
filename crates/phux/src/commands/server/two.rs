@@ -57,17 +57,17 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// What a 2.0 server can't do yet. `--hub` needs no word: it always reaches the
+/// What a 2.0 server does not do. `--hub` needs no word: it always reaches the
 /// computers that are linked.
 fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
     if args.autosave.is_none() {
         return Ok(());
     }
     if goes_on {
-        tracing::warn!("a 2.0 server can't do `--autosave` yet; it goes on without it");
+        tracing::warn!("phux 2.0 has no `--autosave`: it keeps its sessions itself");
         return Ok(());
     }
-    error!("a 2.0 server can't do `--autosave` yet");
+    error!("phux 2.0 has no `--autosave`: it keeps its sessions itself");
     hint!("start it without `--autosave`");
     Err(ExitCode::from(crate::exit_codes::EXIT_USAGE))
 }

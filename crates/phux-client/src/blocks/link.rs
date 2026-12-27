@@ -144,7 +144,7 @@ impl Link {
         self
     }
 
-    fn new(line: Line) -> Self {
+    pub(super) fn new(line: Line) -> Self {
         Self {
             asker: Asker::new(line.hello.you.as_deref().map(|you| &**you)),
             line,

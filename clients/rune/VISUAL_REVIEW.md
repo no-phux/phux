@@ -29,8 +29,7 @@ phone touch targets; drawn controls vs iOS overlays, clipboard/link requests,
 focus/dismissal, Back+Escape and insets; Find/Tab previews; OpenCode session
 moves, drafts, reconnects and read-only/Done paths; phone key-bar controls and
 practice, Galaxy/Settings actions, close Undo, reconnect cleanup, stale results
-and blocked navigation behind dialogs/pickers/fields; plugin prompt and Lua
-picker on macOS/Linux. Full launch/persistence, UIKit/Metal and Android Compose
+and blocked navigation behind dialogs/pickers/fields. Full launch/persistence, UIKit/Metal and Android Compose
 remain separate checks.
 
 On macOS/Linux the catalogs below cover overlapping entries. Three native menu
@@ -41,19 +40,17 @@ changes.
 
 | Catalog | States checked |
 | --- | --- |
-| Settings | Appearance, Terminal, Notifications, Remote hosts, Labs, Developer, About on both forms; Keyboard desktop only |
+| Settings | Appearance, Terminal, Notifications, Remote hosts, Labs, Developer, About |
 | Phone | Actions, Switcher, Sessions populated/empty/no-match/loading/unavailable |
 | Phone connection | Opening, quiet/slow dial, delayed recovery, unreachable computer, reconnect over retained terminal |
-| Terminal recovery | First row visible through disconnect on both forms; offline typing suppressed; one key reaches recovered pane |
+| Terminal recovery | First row visible through disconnect; offline typing suppressed; one key reaches recovered pane |
 | Phone grid | Hold URL copies full link; tap restores keyboard or sends press+release to tracking program |
-| Desktop clipboard | Escape keeps clipboard; release copies selection; stale pane rejects paste; pending paste cannot be overtaken; Find edits stay out of terminal |
-| ACP answers | Cancelled Submit/Cancel preserve draft on two phone sizes with keyboard shown/hidden; desktop clicks send one matching native answer |
-| Desktop overlays | Palette/sessions matches/no-match/resize; context menu; find/long query/miss; toast/error/inbox/news/empty |
-| Sheets | Machines and news on both forms; chief, grant, raw relaunch on desktop |
-| Palette | Empty/typed/no-match/themes/sessions on both forms; session switch opens phone Sessions |
-| Desktop onboarding | Welcome, Look, Agents, Migrate, Machines, Done; Escape from Machines skips Migrate when no agent migrates |
-| OpenCode | Desktop lookup/access denial; phone Session row before auth and transcript over injected live lanes; empty search + Enter/tap requests launch in exact session/folder |
-| Surface transitions | Close Settings to Galaxy on both forms; cancel partial Sessions pull; focus/dismiss Rename; dismiss extension diagnostics on macOS/Linux |
+| ACP answers | Cancelled Submit/Cancel preserve draft on two phone sizes with keyboard shown/hidden |
+| Overlays | Palette/sessions matches/no-match/resize; context menu; find/long query/miss; toast/error/inbox/empty |
+| Sheets | Machines and raw relaunch |
+| Palette | Empty/typed/no-match/themes/sessions; session switch opens phone Sessions |
+| OpenCode | Session row before auth and transcript over injected live lanes; empty search + Enter/tap requests launch in exact session/folder |
+| Surface transitions | Close Settings to Galaxy; cancel partial Sessions pull; focus/dismiss Rename |
 
 These samples exercise every `desk::surfaces::Surface` variant on macOS/Linux.
 The fast loop samples in-pane states and feature dialogs, not every size,
@@ -85,7 +82,7 @@ screens (box drawing, Powerline seams, blocks/mosaics, underline styles,
 scripts/fallback, 256 colours, cursor shapes) in house dark/light and Nord at
 1x/2x. `just rune-snap DIR terminal_rendering` paints only it; judge rendering
 changes by its before/after frames. Families outside the package (gallery,
-onboarding, toast, composer, …) land unpackaged in the same directory (shared
+toast, composer, …) land unpackaged in the same directory (shared
 phone notice layout is `toast/`).
 
 ## Material checks
