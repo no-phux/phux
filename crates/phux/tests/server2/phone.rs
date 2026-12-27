@@ -39,16 +39,16 @@ type Tested = Result<(), Box<dyn Error>>;
 const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
 
 /// A computer that a phone is paired with, and how it is dialed.
-struct Paired {
-    here: Computer,
-    quic: SocketAddr,
+pub struct Paired {
+    pub here: Computer,
+    pub quic: SocketAddr,
     web: SocketAddr,
     /// The lines of its entry in the phone's config, but for the address.
-    trust: String,
+    pub trust: String,
     /// Of its certificate.
     pin: String,
-    device: String,
-    server: Child,
+    pub device: String,
+    pub server: Child,
 }
 
 /// Start its server, of 1.x or of 2.0.
@@ -76,7 +76,8 @@ impl Computer {
 /// lines of its config.
 fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, String) {
     let home = here.home.path();
-    let enrolled = paired::enroll(home, name, &[scope], |args, stdin| {
+    let scopes: Vec<_> = scope.split(' ').collect();
+    let enrolled = paired::enroll(home, name, &scopes, |args, stdin| {
         let is_key = args.contains(&"add-key");
         let human: &[&str] = if is_key {
             &["--principal", "human"]
@@ -98,7 +99,7 @@ impl Paired {
         Self::at(Computer::socket, |_| Ok(PHONE.to_owned()))
     }
 
-    fn at(
+    pub fn at(
         socket: fn(&Computer) -> PathBuf,
         scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
