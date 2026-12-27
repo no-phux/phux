@@ -220,6 +220,9 @@ pub struct Evaluation {
     pub freeze: bool,
     /// The winning rule's id, for `trace` logs.
     pub matched: Option<String>,
+    /// The winning rule read what the program says beside its screen: its
+    /// title or its progress.
+    pub is_aside: bool,
 }
 
 impl CompiledManifest {
@@ -296,6 +299,7 @@ impl CompiledManifest {
                 best = Some(key);
                 out.state = Some(state);
                 out.matched = Some(rule.id.clone());
+                out.is_aside = matches!(rule.region, Region::Title | Region::OscProgress);
             }
         }
         out

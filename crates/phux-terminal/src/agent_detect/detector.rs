@@ -7,23 +7,22 @@ use super::rules::RuleSet;
 
 use super::identity::KernelIdentity;
 use super::{
-    AgentDetector, AgentReport, Cadence, DetectedState, Edge, TICK_CONFIRMING, TICK_IDENTIFIED,
-    TICK_UNIDENTIFIED,
+    AgentDetector, AgentReport, Cadence, DetectedState, Edge, Held, TICK_CONFIRMING,
+    TICK_IDENTIFIED, TICK_UNIDENTIFIED,
 };
 
 impl AgentDetector {
     /// Inject hook evidence. The actor marks the grid dirty afterwards, so the
     /// next detector tick re-evaluates screen evidence and may supersede it.
-    /// If it `holds`, only a rule that matches does, and not a screen that says
-    /// nothing, and to say the same again is passed on too: somebody may have
-    /// given it more to do since.
+    /// If it `holds`, it stands as [`Held`] says, and to say the same again is
+    /// passed on too: somebody may have given it more to do since.
     pub(crate) fn report_hook_state(
         &mut self,
         state: DetectedState,
         holds: bool,
         now: Instant,
     ) -> Option<AgentReport> {
-        self.hook_holds = holds && matches!(state, DetectedState::Blocked | DetectedState::Done);
+        self.held = if holds { Held::by(state) } else { Held::No };
         if !phux_agent_session::state::EvidenceSource::Hook.outranks(self.published_source) {
             // A live stream carries the same facts in order; keep the hook
             // pending for when the stream retracts.
@@ -46,7 +45,7 @@ impl AgentDetector {
         now: Instant,
     ) -> Option<AgentReport> {
         self.stream_state = state;
-        self.hook_holds = false;
+        self.held = Held::No;
         let Some(state) = state else {
             // Withdrawing a claim publishes nothing by itself.
             self.published_source = phux_agent_session::state::EvidenceSource::Screen;
@@ -96,7 +95,7 @@ impl AgentDetector {
             ports: Edge::default(),
             ports_unanswered: 0,
             pending_hook: None,
-            hook_holds: false,
+            held: Held::No,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,
             live_session_held: false,
@@ -107,7 +106,14 @@ impl AgentDetector {
 
     /// What a hook said is over. Whether it still stood.
     pub(crate) const fn let_go(&mut self) -> bool {
-        std::mem::replace(&mut self.hook_holds, false)
+        !matches!(std::mem::replace(&mut self.held, Held::No), Held::No)
+    }
+
+    /// Somebody may have given it what it waited for, so a title counts again.
+    pub(crate) const fn maybe_answered(&mut self) {
+        if matches!(self.held, Held::Blocked) {
+            self.held = Held::UntilARule;
+        }
     }
 
     /// Forget what we last published because the store changed underneath

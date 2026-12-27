@@ -5,7 +5,43 @@ use std::time::Instant;
 
 use tracing::trace;
 
-use super::{AgentDetector, AgentReport, DetectOutcome, DetectedState, regions, startup_grace};
+use super::rules::Evaluation;
+use super::{
+    AgentDetector, AgentReport, DetectOutcome, DetectedState, Held, regions, startup_grace,
+};
+
+/// What one look at the terminal says of its agent.
+struct Look {
+    state: DetectedState,
+    visible_idle: bool,
+    /// A rule said it: an idle one is not the fail-safe idle, which
+    /// `screen_may_publish` treats differently.
+    matched: bool,
+    /// That rule read what is said beside the screen.
+    is_aside: bool,
+}
+
+impl Look {
+    /// The scan was skipped, so the last one holds. That is no fresh match.
+    const fn again(state: DetectedState) -> Self {
+        Self {
+            state,
+            visible_idle: false,
+            matched: false,
+            is_aside: false,
+        }
+    }
+
+    /// FAIL SAFE: no state-bearing rule matched => Idle, never Blocked.
+    fn of(evaluation: &Evaluation) -> Self {
+        Self {
+            state: evaluation.state.unwrap_or(DetectedState::Idle),
+            visible_idle: evaluation.visible_idle,
+            matched: evaluation.state.is_some(),
+            is_aside: evaluation.is_aside,
+        }
+    }
+}
 
 impl AgentDetector {
     /// One detector tick (test entry; see [`Self::tick_for_pane`]). `screen`
@@ -82,15 +118,13 @@ impl AgentDetector {
         };
         let name = manifest.name.clone();
 
-        // 3. Derive. `matched` separates "a rule said idle" from the
-        //    fail-safe idle, which step 4b treats differently.
-        let (derived, visible_idle, matched) = match screen {
+        // 3. Derive.
+        let look = match (screen, self.current) {
             // Nothing ever derived and no scan: hold. Guessing `idle` here
             // would latch, since `wants_screen` would then never scan.
-            None if self.current.is_none() => return DetectOutcome::Quiet,
-            // Scan skipped: hold the last derivation (not a fresh match).
-            None => (self.current.unwrap_or(DetectedState::Idle), false, false),
-            Some(lines) => {
+            (None, None) => return DetectOutcome::Quiet,
+            (None, Some(state)) => Look::again(state),
+            (Some(lines), _) => {
                 let evaluation = manifest.evaluate(&regions::Screen {
                     title,
                     progress,
@@ -107,30 +141,24 @@ impl AgentDetector {
                     visible_idle = evaluation.visible_idle,
                     "agent-detect: derived",
                 );
-                // FAIL SAFE: no state-bearing rule matched => Idle, never Blocked.
-                (
-                    evaluation.state.unwrap_or(DetectedState::Idle),
-                    evaluation.visible_idle,
-                    evaluation.state.is_some(),
-                )
+                Look::of(&evaluation)
             }
         };
 
-        // 3b. A screen that says nothing does not replace what a hook said.
-        if matched {
-            self.hook_holds = false;
-        }
-        if self.hook_holds {
+        // 3b. What a hook said may outlast this.
+        if !self.held.ends_with(look.matched, look.is_aside) {
             return self.stay();
         }
+        self.held = Held::No;
 
         // 4. Asymmetric hysteresis.
+        let derived = look.state;
         let publishable = match derived {
             DetectedState::Blocked | DetectedState::Working | DetectedState::Done => {
                 self.pending_idle = None;
                 true
             }
-            DetectedState::Idle => self.settle_idle(now, visible_idle),
+            DetectedState::Idle => self.settle_idle(now, look.visible_idle),
         };
         self.current = Some(derived);
         if !publishable {
@@ -141,11 +169,11 @@ impl AgentDetector {
         //     not publish `working`/`blocked`/`done`, and its `idle` only per
         //     `screen_may_publish`. `published` is not advanced by a
         //     suppressed write.
-        if live_session && !self.screen_may_publish(derived, matched) {
+        if live_session && !self.screen_may_publish(derived, look.matched) {
             trace!(
                 %kind,
                 ?derived,
-                matched,
+                look.matched,
                 stream = ?self.stream_state,
                 "agent-detect: a live agent session outranks the screen; not publishing",
             );
