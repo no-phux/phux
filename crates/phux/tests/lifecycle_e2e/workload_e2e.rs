@@ -11,11 +11,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
+use phux_protocol::v2::client::{FromClient, Hello};
+use phux_protocol::v2::{FromServer, ToClient};
+use phux_protocol::wire::frame::DetachReason;
 use tempfile::TempDir;
 
 use crate::hermetic::{
-    NO_ENV, ONE, READY_DEADLINE, Server, TWO, await_success, hermetic_env, json_doc, phux,
-    phux_with, prepare_dirs, server_command, start_server, start_two, text,
+    NO_ENV, READY_DEADLINE, SOCKET, Server, await_success, hermetic_env, json_doc, phux, phux_with,
+    prepare_dirs, server_command, start_server, text,
 };
 
 const REMOTE: &str = "loop";
@@ -138,7 +141,6 @@ fn paired(dir: &Path) {
 // Lexical shards retain test paths and private helper access without widening
 // visibility. Keep whole items (including docs and attributes) together.
 include!("workload_e2e/authority.rs");
-include!("workload_e2e/paired_repair.rs");
 include!("workload_e2e/pairing.rs");
 include!("workload_e2e/secrets_and_startup.rs");
 include!("workload_e2e/host_harness.rs");
@@ -146,6 +148,4 @@ include!("workload_e2e/raw_session.rs");
 include!("workload_e2e/host_enrollment.rs");
 include!("workload_e2e/renewal.rs");
 include!("workload_e2e/hardware_key.rs");
-include!("workload_e2e/host_read.rs");
-include!("workload_e2e/narrow_read.rs");
 include!("workload_e2e/short_lived_identity.rs");

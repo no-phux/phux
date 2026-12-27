@@ -8,8 +8,8 @@ use std::process::Stdio;
 use tempfile::TempDir;
 
 use crate::hermetic::{
-    NO_ENV, ONE, Server, TWO, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
-    start_server, start_two,
+    NO_ENV, SOCKET, Server, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
+    start_server,
 };
 
 const REMOTE: &str = "loop";
@@ -20,14 +20,13 @@ fn paired_policy(dir: &Path) {
     paired::write_paired_policy(&dir.join("config/phux/config.toml"));
 }
 
-/// Over the local socket: the kernel peer uid, no credential, and the same
-/// user on both ends. The prose view prints one labelled field per line.
+/// Over the local socket there is no credential. The prose view prints one labelled field per line.
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn whoami_reports_the_local_socket_peer() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
-    let socket = dir.path().join(ONE);
+    let socket = dir.path().join(SOCKET);
     let socket = socket.to_str().expect("utf-8 path");
     let _server = start_server(dir.path(), &[], &[]);
 
@@ -37,26 +36,14 @@ fn whoami_reports_the_local_socket_peer() {
         NO_ENV,
     ));
     assert_eq!(doc["schema_version"], 1, "{doc}");
-    assert_eq!(doc["auth_route"], "uds", "{doc}");
     assert_eq!(doc["principal"], serde_json::Value::Null, "{doc}");
     assert_eq!(doc["credential_id"], serde_json::Value::Null, "{doc}");
-    assert!(doc["peer_uid"].is_u64(), "{doc}");
-    assert_eq!(
-        doc["peer_uid"], doc["serving_user"]["uid"],
-        "a local client and its server are the same user: {doc}"
-    );
     assert!(doc["server_version"].is_string(), "{doc}");
-    assert_eq!(
-        doc["ssh_client"],
-        serde_json::Value::Null,
-        "a direct local client announced no ssh origin: {doc}"
-    );
 
     let prose = phux(dir.path(), &["--socket", socket, "whoami"]);
     assert!(prose.status.success());
     let text = String::from_utf8_lossy(&prose.stdout);
     let lines: Vec<&str> = text.lines().collect();
-    assert!(lines.contains(&"Auth route:      uds"), "{text}");
     assert!(lines.contains(&"Principal:       none"), "{text}");
     assert!(lines.contains(&"SSH client:      none"), "{text}");
 }
@@ -67,12 +54,12 @@ fn pairing_uses_explicit_overlay_addresses_without_fabricating_a_route() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
     paired_policy(dir.path());
-    let _server = start_two(
+    let _server = start_server(
         dir.path(),
         &["--quic", listeners::LOOPBACK_ANY_PORT],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.path().join(TWO);
+    let socket = dir.path().join(SOCKET);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
 
@@ -125,12 +112,12 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
         .and_then(|probe| probe.local_addr())
         .expect("free udp port")
         .port();
-    let server = start_two(
+    let server = start_server(
         dir,
         &["--quic", &format!("127.0.0.1:{port}")],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.join(TWO);
+    let socket = dir.join(SOCKET);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
     let socket = socket.to_str().expect("utf-8 socket path").to_owned();

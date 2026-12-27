@@ -15,7 +15,7 @@ pub fn phux_on(socket: &Path, args: &[&str]) -> Output {
         .expect("run phux")
 }
 
-/// A server auto-spawned on `<tempdir>/phux.sock`. Drop stops it and then
+/// A server auto-spawned on `<tempdir>/phux2.sock`. Drop stops it and then
 /// removes the directory, so a failing assertion cannot leak a daemon
 /// holding a PTY.
 pub struct LiveServer {

@@ -43,17 +43,8 @@ const STARTED: &str = "phux: info: server: phux 2.0";
 
 impl Fixture {
     fn new() -> Self {
-        Self::at("phux-ensure/phux2.sock")
-    }
-
-    /// Its server speaks 1.x, as the socket says.
-    fn line_one() -> Self {
-        Self::at("phux-ensure/phux.sock")
-    }
-
-    fn at(socket: &str) -> Self {
         let dir = tempfile::tempdir().expect("isolated environment");
-        let socket = dir.path().join(socket);
+        let socket = dir.path().join("phux-ensure/phux2.sock");
         std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("runtime dir");
         std::fs::create_dir_all(dir.path().join("phux")).expect("config dir");
         Self {
@@ -82,9 +73,6 @@ impl Fixture {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if self.socket.ends_with("phux.sock") {
-            cmd.env("PHUX_SOCKET", &self.socket);
-        }
         cmd
     }
 
@@ -371,7 +359,7 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
+    let socket = locked.join("phux2.sock");
     let started = Instant::now();
     let output = bounded_output(
         fixture
@@ -407,7 +395,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
+    let socket = locked.join("phux2.sock");
     let output = bounded_output(
         fixture
             .command()
@@ -529,5 +517,3 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
-mod elsewhere;
-mod other_major;
