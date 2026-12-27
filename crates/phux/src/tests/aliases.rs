@@ -163,8 +163,6 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent hook-transcript",
         // Its recap writer: the finished turn's `phux.recap/v1` record.
         "phux agent hook-recap",
-        // Server-bootstrapped durable ACP guardian, never a human verb.
-        "phux agent host",
         // The Blood client runs it to sign with this machine's ssh-agent for
         // the panes of another one.
         "phux agent-pipe",
