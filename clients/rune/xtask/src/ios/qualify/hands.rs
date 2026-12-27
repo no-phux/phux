@@ -53,7 +53,10 @@ impl Lane {
             of("quic_addr")?,
             of("cert_fingerprint")?,
         )?;
-        self.guest = Some(env.clone());
+        // The name of the socket is what says which protocol a phux speaks.
+        let mut guest = env.clone();
+        guest.insert("PHUX_SOCKET".into(), address.into());
+        self.guest = Some(guest);
         Ok(())
     }
 

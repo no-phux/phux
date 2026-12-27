@@ -56,9 +56,15 @@ final class QualificationHands {
     private var step = Step.idle {
         didSet {
             since = ProcessInfo.processInfo.systemUptime
-            try? probe.write(["schema": 1, "step": step.rawValue, "tries": tries], name: "rune-hands-step.json")
+            walked.append(["step": step.rawValue, "at": since, "tries": tries, "saw": saw])
+            try? probe.write(["schema": 1, "walked": walked], name: "rune-hands-step.json")
         }
     }
+    /// Each step so far with what was seen then, for a run that stops.
+    private var walked: [[String: Any]] = []
+    private var saw: [String: Any] = [:]
+    /// Whether the app ever said that it copied.
+    private var said = false
     /// When this step began, and how often a finger went down.
     private var since = 0.0
     private var tries = 0
@@ -96,6 +102,11 @@ final class QualificationHands {
         let terminal = try bridge.report(marker: "")["terminal_id"] as? String ?? ""
         _ = surface.reader.current()
         let reading = surface.reader.reading
+        said = said || reading.items.contains { $0.label.contains("Copied") }
+        saw = ["terminal": terminal, "screens": reading.screens, "keyboard": input.isFirstResponder,
+               "room": reading.items.first { $0.role == "terminal" }?.frame ?? [],
+               "said": said,
+               "copied": UIPasteboard.general.hasStrings]
         switch step {
         case .fill where input.context?.kind == "terminal":
             first = terminal
