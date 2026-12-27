@@ -103,7 +103,7 @@ export function keep(target: string): number {
 /**
  * The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME.
  * One that TRUSTED knows needs no more than to have left it. FILE is the artifact of that run to take, when NAME
- * only says what is in it.
+ * only says what is in it. It has to be older than NAME: a job that ran again may have put another in its place.
  */
 export function find(
   name: string,
@@ -123,11 +123,18 @@ export function find(
       continue;
     }
     const all = `${repository}/runs/${id}/artifacts?name=${file}&per_page=100`;
-    const left = file === name ? [each] : list(table(github.json(all))["artifacts"]);
+    const left =
+      file === name ? [each] : list(table(github.json(all))["artifacts"]).filter(isBefore(each));
     const { id: zip, digest } = pick(left, file, run);
     return { run: id, zip: `${repository}/artifacts/${zip}/zip`, digest };
   }
   return undefined;
+}
+
+/** Whether an artifact was there when NOTE was written about it. */
+function isBefore(note: unknown): (artifact: unknown) => boolean {
+  const made = (each: unknown): number => Date.parse(str(table(each)["created_at"]) ?? "");
+  return (artifact) => made(artifact) <= made(note);
 }
 
 function doubt(run: Table, landed: (sha: string) => string | undefined): string | undefined {

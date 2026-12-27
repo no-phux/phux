@@ -120,6 +120,33 @@ test("a phux comes from a green run of a push or a candidate, of a commit on BLO
   expect(from({ display_title: "only pool" })).toBeUndefined();
 });
 
+test("a note does not stand for an archive that came after it", () => {
+  const own = { id: 1 };
+  const run = { id: 7, head_sha: "a", created_at: "2026-01-01T10:00:00Z" };
+  const artifact = (id: number, name: string, minute: number): object => ({
+    id,
+    name,
+    created_at: `2026-01-01T10:${minute}:00Z`,
+    expired: false,
+    digest: `sha256:${"0".repeat(64)}`,
+    workflow_run: { id: 7, head_sha: "a" },
+  });
+  const from = (minute: number) => {
+    const github: Api = {
+      json: (path) => {
+        if (path.includes("/runs/7/artifacts"))
+          return { artifacts: [artifact(9, "tests", minute)] };
+        if (path.includes("/runs/")) return { ...run, head_repository: own, repository: own };
+        return { artifacts: [artifact(8, "note", 30)] };
+      },
+      bytes: () => new Uint8Array(),
+    };
+    return find("note", github, () => "files", compilerFrom("7", false), "tests")?.zip;
+  };
+  expect(from(29)).toContain("artifacts/9/zip");
+  expect(() => from(31)).toThrow("not exactly one tests");
+});
+
 test("only a trial takes a compiler that a branch made", () => {
   const of = (id: number, from = 1): object => ({
     id,

@@ -49,6 +49,9 @@ runs:
         PHUX_UNIT_TARGETS: ${{ inputs.unit-targets }}
         PHUX_E2E: ${{ inputs.e2e }}
         PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        # Said here, as this file counts for which tests are the same and blood.yml does not.
+        CARGO_INCREMENTAL: "0"
+        CARGO_PROFILE_DEV_DEBUG: "0"
       run: nix develop -c just test-archive
     - name: Every chosen test is in it
       shell: bash
