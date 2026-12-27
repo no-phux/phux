@@ -3790,7 +3790,6 @@ dependencies = [
  "getrandom 0.4.3",
  "jiff",
  "phux-frozen",
- "phux-protocol",
  "rusqlite",
  "rustix",
  "schemars",
