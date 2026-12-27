@@ -125,26 +125,22 @@ pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
     Ok(summary)
 }
 
-/// Over protocol 2 only pairing writes rows, so the relaunch may be empty.
-/// The app's own report proves protocol 2, ready before input, no refused
-/// input, and the program's answer. Not recorded, and so not proved here: the
-/// steps of the connection itself, which are dialling, `TLS` and the
-/// `WebSocket` upgrade, the greeting, the first records, a deadline, a lost
-/// connection and a changed path. Once it writes them, ask for them here.
-pub(crate) fn validate_trace_two(data: &[u8], prefix: &str, ready: bool) -> Result<Summary> {
-    if data.is_empty() && prefix == "resume-" {
-        return Ok(Summary::default());
+/// Over protocol 2 a run that reported passes the same phases as over 1.x, and
+/// on the attempt that became usable a server of protocol 2 answered.
+pub(crate) fn validate_trace_two(data: &[u8], ready: bool) -> Result<Summary> {
+    let summary = validate_trace(data, ready)?;
+    if ready {
+        let rows = std::str::from_utf8(data)?.lines().map(row);
+        let mut attempts: HashMap<_, BTreeSet<String>> = HashMap::new();
+        for row in rows.collect::<Result<Vec<_>>>()? {
+            let attempt = attempts.entry((row.connection, row.attempt)).or_default();
+            attempt.insert(row.phase);
+        }
+        let answered = attempts.values().any(|phases| {
+            phases.contains("answered_two") && READY.iter().all(|phase| phases.contains(*phase))
+        });
+        ensure!(answered, "no usable attempt that protocol 2 answered");
     }
-    let summary = validate_trace(data, false)?;
-    if ready && prefix.is_empty() {
-        let paired = String::from_utf8_lossy(data).contains("\"enroll_succeeded\"");
-        ensure!(paired, "missing the pairing's diagnostic phases");
-    }
-    let failures = summary.enrollment_failures + summary.enrollment_deadlines;
-    ensure!(
-        !ready || failures == 0,
-        "enrollment failure in a run that reported"
-    );
     Ok(summary)
 }
 
@@ -310,7 +306,7 @@ impl Lane {
         row["sha256"] = sha256(&data).into();
         let reported = self.diagnostic_reports.contains(prefix);
         let summary = if self.line_two {
-            validate_trace_two(&data, prefix, reported)?
+            validate_trace_two(&data, reported)?
         } else {
             validate_trace(&data, reported)?
         };

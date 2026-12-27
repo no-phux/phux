@@ -540,27 +540,17 @@ fn preparation_shortcut_never_bypasses_success_or_invalid_completion() {
 }
 
 #[test]
-fn over_protocol_2_pairing_is_proved_and_only_the_relaunch_may_be_empty() {
-    let rows = |phases: &[&str]| {
-        phases.iter().fold(String::new(), |rows, phase| {
-            rows + &format!(
-                "{{\"connection\":1,\"attempt\":1,\"elapsed_ms\":1,\"process_elapsed_ms\":1,\"phase\":\"{phase}\"}}\n"
-            )
-        })
+fn over_protocol_2_the_usable_attempt_was_answered_by_it() {
+    let good = trace(true);
+    let answered = |after: &str| {
+        let row = good.lines().find(|row| row.contains(after)).unwrap();
+        let two = row.replace(after, "answered_two");
+        good.replace(row, &format!("{row}\n{two}"))
     };
-    let two = |data: &str, prefix| validate_trace_two(data.as_bytes(), prefix, true).is_ok();
-    let paired = rows(&["attempt_started", "enroll_succeeded"]);
-    assert!(two(&paired, ""));
-    assert!(two("", "resume-"));
-    assert!(!two("", ""));
-    assert!(!two(&rows(&["attempt_started"]), ""));
-    assert!(!two(paired.trim_end(), ""), "a cut trace");
-    for fault in ["enroll_failed", "enroll_deadline"] {
-        let failed = rows(&["attempt_started", fault, "enroll_succeeded"]);
-        assert!(!two(&failed, ""), "{fault}");
-    }
-    assert!(
-        validate_trace(paired.as_bytes(), true).is_err(),
-        "1.x wants more"
-    );
+    let two = |data: &str| validate_trace_two(data.as_bytes(), true);
+    assert!(two(&answered("hello_received")).is_ok());
+    assert!(error(two(&good)).contains("protocol 2 answered"));
+    assert!(two("").is_err(), "the relaunch writes one too");
+    let cut = answered("hello_received").replace("topology_applied", "topology_received");
+    assert!(error(two(&cut)).contains("missing usable inventory"));
 }
