@@ -51,6 +51,16 @@ fn greet_as(client: &Client, server: u8) {
     inventory(client, crate::wire_fixture::hello(server, false));
 }
 
+std::thread_local! {
+    /// A session ATTACH the client sent straight after `HELLO_OK`, for
+    /// [`stream`] to answer.
+    pub(super) static HELD_ATTACH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// The server's answer to a new connection's first requests: the
+/// inventory, or (back on the same incarnation with a session attached) the
+/// session's ATTACH, whose snapshot is the inventory. [`stream`] answers
+/// that ATTACH.
 fn inventory(client: &Client, hello: FrameKind) {
     client.feed(hello).expect("hello");
     let read = |frame: &FrameKind| match frame {
@@ -60,17 +70,20 @@ fn inventory(client: &Client, hello: FrameKind) {
         } => Some(*request_id),
         _ => None,
     };
-    let request_id = sent_without_typing(client)
-        .iter()
-        .find_map(read)
-        .expect("an inventory");
-    answer(client, request_id, CommandValue::State(snapshot()));
+    let frames = sent_without_typing(client);
+    if let Some(request_id) = frames.iter().find_map(read) {
+        answer(client, request_id, CommandValue::State(snapshot()));
+        return;
+    }
+    let attach_id = crate::wire_fixture::attach_id(&frames).expect("an inventory or an attach");
+    HELD_ATTACH.with(|held| held.set(Some(attach_id)));
 }
 
 /// The server streams the terminal the window subscribed to, showing `says`.
 fn stream(client: &Client, round: u64, says: &str) {
     let frames = sent_without_typing(client);
-    if let Some(attach_id) = crate::wire_fixture::attach_id(&frames) {
+    let held = HELD_ATTACH.with(std::cell::Cell::take);
+    if let Some(attach_id) = held.or_else(|| crate::wire_fixture::attach_id(&frames)) {
         attached(client, attach_id, snapshot());
         bootstrap(client, &terminal(), [round; 2], [80, 24], says.as_bytes());
         client
@@ -207,12 +220,13 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
     greet(&client);
     poll_at(&mut rt, 1.0);
-    assert_eq!(rt.state.connection.status, Status::Attached);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
 
-    // The stream resumes into what is on screen, and typing reaches it.
+    // The same incarnation re-attached the session straight after HELLO_OK;
+    // its stream resumes into what is on screen, and typing reaches it.
     stream(&client, 2, "\x1b[2J\x1b[Htwo");
     poll_at(&mut rt, 1.0);
+    assert_eq!(rt.state.connection.status, Status::Attached);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("two"));
     assert_no_typing(&client);
     type_x(&mut rt);

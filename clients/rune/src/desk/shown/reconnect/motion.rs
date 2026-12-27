@@ -134,6 +134,8 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
     );
 
     greet(&client);
+    // The same incarnation re-attached the session: its stream answers.
+    stream(&client, 2, "held");
     poll_frame(&mut rt);
     assert_eq!(rt.state.connection.status, Status::Attached);
     assert_eq!(client.selected_session(), Some(1));

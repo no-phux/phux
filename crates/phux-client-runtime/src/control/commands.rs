@@ -204,7 +204,7 @@ impl ControlPlane {
         self.warm_sessions.truncate(WARM_SESSIONS);
     }
 
-    fn session_terminals(&self, session_id: u32) -> HashSet<ResourceId> {
+    pub(super) fn session_terminals(&self, session_id: u32) -> HashSet<ResourceId> {
         self.topology
             .iter()
             .flat_map(|topology| &topology.panes)
