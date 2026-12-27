@@ -2,7 +2,8 @@
 
 use phux_client::blocks::{News, State};
 
-use super::{Paired, Phone, Tested, an_agent_asks, answers};
+use super::asked::{an_agent_asks, answers};
+use super::{Paired, Phone, Tested};
 use crate::line::Computer;
 
 /// It is not the person whom the agent asks.
