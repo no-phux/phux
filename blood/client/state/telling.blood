@@ -10,7 +10,7 @@ pub struct Telling {
 }
 
 /// Whether the person here types on such a line there.
-pub fn Core.has_line(c: Core, id: PaneId) -> bool { c.role != bphux.VIEWER && (if c.client.pane(id) is .Some(p) { p.has_line() } else { false }) }
+pub fn Core.has_line(c: Core, id: PaneId) -> bool { !c.only_looks() && (if c.client.pane(id) is .Some(p) { p.has_line() } else { false }) }
 
 priv fn Pane.has_line(p: Pane) -> bool { p.is_content && p.converses && !p.takes && p.stopped.is_empty() }
 

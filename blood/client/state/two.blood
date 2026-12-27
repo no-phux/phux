@@ -19,21 +19,6 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.hear_approvals(.None)
 }
 
-/// Whether the server has greeted, and whether it said what this connection may do. An older one does not.
-@derive(Copy, Eq)
-pub enum Told { Nothing, Greeted, Rights }
-
-/// The server knows best what is refused here, so nobody is offered that.
-priv fn Core.learn_rights(mut c: Core, body: [u8]) fails { std.Malformed } {
-    let .Some(may) = bphux.two.may(body)? else { c.greeting = .Greeted; return }
-    c.greeting = .Rights
-    c.client.arranges = may.arranges && c.role != bphux.VIEWER
-    if may.acts || c.role == bphux.VIEWER { return }
-    c.role = bphux.VIEWER
-    c.client.watches = true
-    if std.mem.take(mut c.two) is .Some(l) { l.watches = true; c.two = .Some(move l) }
-}
-
 /// The connection is over. What is typed until the next one waits for the program it is for.
 pub fn Core.line_over(mut c: Core) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -359,7 +344,7 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) {
     match a {
         .SendKey { key } => {
-            if c.role == bphux.VIEWER {
+            if c.only_looks() {
                 for p in c.typed_into() { if !c.use_content(p, a) && key.press is .Down { c.only_watches() } }
                 return
             }
