@@ -81,38 +81,6 @@ fn an_unrendered_focus_intent_is_bound_to_its_original_runtime_allocation() {
 }
 
 #[test]
-fn the_latest_focus_choice_wins_over_an_older_pending_open_and_spawn_receipt() {
-    let replica = Replica::new(80, 24, 2);
-    let client = &replica.client;
-    let mut desk = replica.window();
-    desk.new_terminal();
-    let request = desk.connection.pending_spawns[0];
-    desk.want(id(2));
-    desk.want(id(1));
-    assert!(desk.open_wanted(client));
-    client
-        .feed(phux_protocol::wire::frame::FrameKind::ResourceSpawned {
-            request_id: request,
-            result: phux_protocol::wire::frame::SpawnResult::Ok(id(2)),
-        })
-        .unwrap();
-    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-    rt.update(|desk, tx| {
-        desk.observe(client, client.take_activity(), tx);
-        desk.open_wanted(client);
-    });
-    assert_eq!(
-        rt.state
-            .connection
-            .shown
-            .as_ref()
-            .map(|shown| &shown.resource),
-        Some(&id(1))
-    );
-    assert!(rt.state.connection.pending_spawns.is_empty());
-}
-
-#[test]
 fn a_retained_offline_publication_can_open_and_close_an_independent_view_without_ending_execution()
 {
     let replica = Replica::new(80, 24, 1);

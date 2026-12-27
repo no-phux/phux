@@ -7,25 +7,23 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::ids::ResourceId;
-use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row, text};
+use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row};
 use session_view::TimelineHost;
-use session_view::working::Waiting;
 
 use super::compose;
 use super::live::{Seen, Stream};
 use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
-use crate::ui::Rule;
-use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::tokens::Tokens;
 
 mod chrome;
 mod connect;
 mod phone;
 
 use chrome::{
-    drop_hint, looking, open_terminal, quiet, reconnecting_dock, status_dot, status_tone,
-    stopped_banner, timeline_stamp, waiting_note,
+    looking, open_terminal, quiet, reconnecting_dock, status_dot, status_tone, stopped_banner,
+    timeline_stamp,
 };
 
 /// OpenCode's id for the session the resource `id` is, when this window
@@ -105,14 +103,7 @@ pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
     let shown = desk.shown_resource();
     // A phone paints one resource. Its retained group is not asked for: only
     // the timeline on screen connects.
-    let leaves = if desk.phone.is_some() {
-        Vec::new()
-    } else {
-        desk.connection
-            .layout
-            .as_ref()
-            .map_or_default(phux_client_core::layout::LayoutNode::leaves)
-    };
+    let leaves = Vec::new();
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
     for id in shown.into_iter().chain(leaves) {
         let Some(native) = drawn(desk, id) else {
@@ -288,9 +279,8 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
 fn palette(desk: &Desk, t: &Tokens) -> Arc<session_view::palette::Pal> {
     theme::apply(t, &desk.features.opencode.theme);
     session_view::scroller::set_device_scale(desk.scale.get());
-    let phone = desk.phone.is_some();
-    session_view::style::set_narrow(phone);
-    session_view::style::set_pointer(phone, phone);
+    session_view::style::set_narrow(true);
+    session_view::style::set_pointer(true, true);
     session_view::palette::pal(t.dark())
 }
 
@@ -343,90 +333,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     let p = palette(desk, t);
     let writes = compose::writable(desk, id);
     let body = transcript_area(desk, native, writes, &p, t);
-    if desk.phone.is_some() {
-        return phone::timeline(desk, id, seen, writes, body, &p, t);
-    }
-    let dock = timeline_dock(desk, id, writes, t, || Some(write_dock(desk, id, &p, t)));
-    let focused = id.clone();
-    let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
-    let pane = col()
-        .key(format!("opencode-{id}"))
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .fill(t.roles.layer.ground.paint())
-        .cursor(rune::Cursor::Default)
-        .on_press(move |d: &mut Desk| d.focus_pane(&focused))
-        .child(header(
-            desk,
-            id,
-            seen,
-            desk.session_waiting(native),
-            connection(seen, writes),
-            t,
-        ))
-        .child(body)
-        .children(dock)
-        .children(drop_hint);
-    if !writes {
-        return pane;
-    }
-    // Files dropped anywhere on the pane join the prompt.
-    pane.on_drop_files(|d: &mut Desk, paths, _| {
-        d.features.opencode.compose.drop_over = false;
-        compose::attach::paths(d, paths);
-    })
-    .on_drop_hover(|d: &mut Desk, over, _| d.features.opencode.compose.drop_over = over)
-}
-
-fn header(
-    desk: &Desk,
-    id: &ResourceId,
-    seen: Seen<'_>,
-    waiting: Option<Waiting>,
-    status: &str,
-    t: &Tokens,
-) -> El {
-    let mut caption = String::new();
-    if !super::entry::pane_header(desk)
-        && !super::entry::in_title_bar(desk, id)
-        && let Some(row) = desk.addressable_of(id)
-    {
-        caption.push_str(&row.label);
-        caption.push_str(" · ");
-    }
-    caption.push_str("OpenCode · ");
-    caption.push_str(status);
-    if let Some(waiting) = waiting {
-        caption.push_str(" · ");
-        caption.push_str(waiting_note(waiting));
-    }
-    let line = row()
-        .w_full()
-        .items_center()
-        .gap(t.space.s2)
-        .px(crate::ui::PAD)
-        .pt(t.space.s2)
-        .pb(t.space.s1)
-        .child(status_dot(status_tone(seen, waiting), t))
-        .child(
-            text(caption)
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .children(open_terminal(desk, id, t));
-    let header = col().w_full().child(line);
-    let header = match seen {
-        Seen::Stopped(why) => header.child(col().w_full().px(crate::ui::PAD).pb(t.space.s2).child(
-            stopped_banner(&why.sentence(desk.machines.label()), t.ty.caption, t),
-        )),
-        _ => header,
-    };
-    header.child(Rule::Muted.inset(crate::ui::PAD, t))
+    phone::timeline(desk, id, seen, writes, body, &p, t)
 }
 
 /// Phone headers and narrow splits keep each choice visible, even without hover.
@@ -485,7 +392,7 @@ fn write_dock(desk: &Desk, id: &ResourceId, p: &session_view::palette::Pal, t: &
         .px(t.space.s3)
         .pb(t.space.s3)
         .child(
-            crate::ui::card(crate::ui::CardSize::Compact, t)
+            crate::ui::card(t)
                 .key("opencode-acp-question")
                 .w_full()
                 .max_w(session_view::style::dock_w())
@@ -536,11 +443,6 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
     if writes {
         for overlay in compose::slash::layer(desk, p, cx) {
             crate::ui::kit_overlay(overlay);
-        }
-        if desk.phone.is_none() {
-            for overlay in opencode_pickers::view::layer(desk, p) {
-                crate::ui::kit_overlay(overlay);
-            }
         }
     }
 }

@@ -151,7 +151,7 @@ impl Desk {
         self.keep_pick(&self.inbox_items());
         self.inbox.clear_reply();
         // A phone shows its questions; the keyboard waits for a tap.
-        self.inbox.reply.focused = self.phone.is_none();
+        self.inbox.reply.focused = false;
     }
 
     pub fn close_inbox(&mut self) {
@@ -320,8 +320,7 @@ impl Desk {
                 ..
             } => {
                 let detail = detail.as_deref();
-                self.chief.receipt(*operation_id, *disposition, detail)
-                    || (self.inbox.questions).receipt(*operation_id, *disposition, detail)
+                (self.inbox.questions).receipt(*operation_id, *disposition, detail)
             }
             Event::AgentPublication { .. }
             | Event::AgentSessionClosed { .. }
@@ -329,7 +328,6 @@ impl Desk {
             | Event::StatusChanged(_) => {
                 let lost = matches!(event, Event::StatusChanged(s) if *s != Status::Attached);
                 let unknown = lost && self.inbox.questions.disconnected();
-                let unknown = (lost && self.chief.disconnected()) | unknown;
                 self.inbox
                     .questions
                     .refresh(client, self.connection.topology.as_ref());

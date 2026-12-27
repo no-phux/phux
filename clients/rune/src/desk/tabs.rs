@@ -94,17 +94,11 @@ pub struct Tabs {
     pub(super) zoom_server: Option<Vec<u8>>,
     /// The tab the keyboard left last (`last-tab`).
     pub left_tab: Option<[u8; 16]>,
-    /// The tab the stage drew when news last arrived: news that draws
-    /// another lands whole (`Desk::animate_arrivals`).
-    pub(super) drawn: Option<[u8; 16]>,
     pub renaming: Option<Renaming>,
     pub rename_field: TextEdit,
     /// The name the rename sheet opened with: an edit away from it is not
     /// swiped away by accident.
     pub rename_from: String,
-    /// The title bar's room for the strip, in points, once it is laid out:
-    /// what each tab's share is cut from.
-    pub room: f32,
     strip: strip::Strip,
     /// Closed tabs whose terminals still run, newest last (Cmd+Shift+T).
     closed: Vec<reopen::Closed>,
@@ -160,7 +154,6 @@ impl Desk {
         let connection = &mut self.connection;
         (connection.reorder).hold_tab_order(&mut connection.tabs.list);
         self.note_tab_strip(shown);
-        self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
         let shown = self.shown_layout_owner().cloned();
         if let (Some(tab), Some(shown)) =
@@ -266,37 +259,6 @@ impl Desk {
         // (`Desk::carry_zoom`).
         if let (Some(target), Some(session)) = (target, session) {
             self.show(&target, &session);
-        }
-    }
-
-    /// The tab holding the pane on screen, as soon as a switch picks it,
-    /// before the session's arrangement says so.
-    pub(crate) fn shown_tab(&self) -> Option<[u8; 16]> {
-        let shown = self.shown_layout_owner()?;
-        let list = &self.connection.tabs.list;
-        list.iter().find(|t| t.holds(shown)).map(|t| t.id)
-    }
-
-    /// Land this poll's commit in its frame when the stage now draws
-    /// another tab than it did at the last: a new tab, or the panes of a
-    /// tab a key or another client switched to, show whole.
-    pub(crate) fn land_drawn_tab(&mut self, tx: &mut rune::Tx) {
-        let drawn = self.drawn_tab();
-        let before = std::mem::replace(&mut self.connection.tabs.drawn, drawn);
-        if before != drawn && self.phone.is_none() {
-            tx.instant();
-        }
-    }
-
-    /// Land this commit in its frame when it put another tab on screen
-    /// than `before`: a switch, a new tab or another session's tab shows
-    /// whole, its panes, rims, pill and sidebar row already in place, while
-    /// a split or a close within the tab keeps its short motion
-    /// (`ui::motion::stage`). A phone pages between tabs on its own
-    /// springs instead.
-    pub(crate) fn land_tab_change(&self, before: Option<[u8; 16]>, tx: &mut rune::Tx) {
-        if self.phone.is_none() && self.shown_tab() != before {
-            tx.instant();
         }
     }
 
@@ -412,10 +374,6 @@ impl Desk {
     /// vouches for, after asking otherwise. Closing is not undoable, so
     /// "unknown" asks too.
     pub fn close_terminal(&mut self) {
-        // A popup is closed before anything under it.
-        if self.connection.popup.command().is_some() {
-            return self.dismiss_popup();
-        }
         let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
@@ -473,14 +431,6 @@ impl Desk {
     }
 
     pub(super) fn close_now(&mut self, terminal: &ResourceId) {
-        if self.connection.popup.terminal() == Some(terminal) {
-            if let Some(client) = self.connection.client.clone() {
-                self.close_popup(&client, true);
-            } else {
-                self.report_close_submission(None);
-            }
-            return;
-        }
         if self.is_document(terminal) {
             return self.hide_documents(std::slice::from_ref(terminal));
         }

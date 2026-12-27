@@ -25,7 +25,6 @@ fn real_blocking_enrollment_is_captured_and_sealed_before_any_consumer() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        return;
     }
     let path = std::env::temp_dir().join(format!("rune-enroll-trace-{}.jsonl", std::process::id()));
     start(&path).unwrap();

@@ -95,37 +95,6 @@ fn written(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
     find(&logical_line(frame, row), row, col)
 }
 
-/// The word under the cell, across soft wraps, without the quotes, brackets
-/// and sentence punctuation around it: a candidate file path, as the `url`.
-pub(crate) fn word_at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
-    let cells = logical_line(frame, row);
-    let at = cells
-        .iter()
-        .position(|c| c.1 == row && c.2 == col && !c.0.is_whitespace())?;
-    let start = at
-        - cells[..at]
-            .iter()
-            .rev()
-            .take_while(|c| !c.0.is_whitespace())
-            .count();
-    let end = at
-        + cells[at..]
-            .iter()
-            .take_while(|c| !c.0.is_whitespace())
-            .count();
-    let wrap = |c: char| matches!(c, '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '<' | '>');
-    let word = &cells[start..end];
-    let first = word.iter().position(|c| !wrap(c.0))?;
-    let last = word
-        .iter()
-        .rposition(|c| !wrap(c.0) && !matches!(c.0, '.' | ',' | ';' | ':'))?;
-    let word = &word[first..=last];
-    word.iter().any(|c| c.1 == row && c.2 == col).then(|| Link {
-        url: word.iter().map(|c| c.0).collect(),
-        spans: spans(word),
-    })
-}
-
 /// The file the text around the cell names, as `accept` judges a candidate:
 /// the longest run of words joined by single spaces that it accepts (a name
 /// with spaces in it, as `ls` prints one), else the word under the cell.
@@ -352,11 +321,7 @@ pub(crate) fn open_other(
             reason,
         ));
     }
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
+    let opener = "xdg-open";
     open_with(opener, url, failed)
 }
 

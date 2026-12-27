@@ -28,7 +28,7 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | mobile FFI (xcframework, Android), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
-| The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
+| The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |
 | `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml` |
 | channel manifests `stable.json`, `next.json`, `blood.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
@@ -165,45 +165,9 @@ key before newly signed packages install.
 
 ## The desktop app (Rune)
 
-Rune skips Release Please. Every two hours `rune-auto-release.yml` opens a
-draft patch bump when feat, fix or perf commits touched `clients/rune`, marks
-it ready once, and arms auto-merge through the same `pr-ready-ci` gate; then
-it tags the merged bump once `ci-green` passes
-(`cargo xtask release` in `clients/rune`). The bump also puts each of those
-changes on top of `clients/rune/news.json`, the notes behind the bell's
-What's new panel; edit a title there in the bump PR to polish it.
-A bump the gate still refuses three hours after it was cut is rebuilt on
-`main` by the next run of the train, which fails once to report it; edits made
-in that PR are lost. `RUNE_AUTO_RELEASE=false` stops it; merge your own bump
-to ship hand-written notes. Clients read only `X.Y.Z` and `X.Y.Z-alpha.N`
-versions.
-
-By hand:
-
-1. On a branch, set `version` in `clients/rune/Cargo.toml`, run
-   `cargo update --workspace` in `clients/rune`, and rewrite
-   `clients/rune/RELEASE_NOTES.md`, starting with
-   `**Phux app VERSION**` (the feed check requires it), and add the bell's
-   notes to the top of `clients/rune/news.json`. Merge it.
-2. Once `bun tools/main.ts ci-green <sha>` passes, push `rune-vVERSION`.
-3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with
-   `Cargo.toml` or the notes, or fails `ci-green`; a refused tag costs its
-   number, unless `ci` or `rune-macos` was still running on the commit:
-   then rerun the job. Because `ci-green` already proved exact-SHA full Apple
-   qualification, `rune-client.yml` builds desktop hosts only (`ios: false`),
-   packages, signs, notarizes, and launches the final archive against a
-   same-source server (`cargo xtask qualify`). The feed moves last; rerunning
-   an older tag leaves it alone.
-
-**Floors.** Linux archives need glibc 2.39 (the `ubuntu-24.04` build host).
-macOS needs 14.0 (`LSMinimumSystemVersion`); qualification fails if the
-binary's Mach-O floor rises above it.
-
-### A bad Rune release
-
-Clients refuse older versions, so the way out is forward: put the last good
-feed back, say so on the bad release, and ship a higher version. The steps
-are in [the bad Rune release runbook](./runbooks/bad-rune-release.md).
+The older desktop app is built and tagged from `main` alone; its source, its
+release train and its packaging are not on this branch. For a bad build, follow [the bad Rune release
+runbook](./runbooks/bad-rune-release.md) from a checkout of `main`.
 
 ## Doing things by hand
 

@@ -1,6 +1,5 @@
-//! `cargo xtask`: the phux app's release, feed, packaging,
-//! qualification and iOS drivers, as one typed tool that builds with the
-//! client (clients/rune/.cargo/config.toml names the alias).
+//! `cargo xtask`: the phone apps' iOS and Android drivers, as one typed tool
+//! that builds with the client (clients/rune/.cargo/config.toml names the alias).
 //!
 //! Run from clients/rune: `cargo xtask <command> ...`. CI runs the built
 //! binary (clients/rune/target/debug/xtask) the same way.
@@ -10,22 +9,13 @@
 
 mod android;
 mod cli;
-mod demo;
 mod engine;
-mod feed;
 mod ios;
-mod isolated;
-mod launch;
-mod package;
 mod paths;
 mod process;
-mod qualify;
-mod release;
 #[cfg(test)]
 #[path = "../../src/test_support/script.rs"]
 mod script;
-mod tmd;
-mod wayland;
 
 use std::process::ExitCode;
 
@@ -33,16 +23,6 @@ use cli::{Exit, Usage};
 
 const USAGE: &str = "usage: cargo xtask <command> [args...]
 
-  release                                  one step of the Rune release train
-  feed build|newest|preflight|release-flags   the release rules of a rune-v tag
-  bundle-tmd BINARIES NOTICES              bundle the pinned, verified tmd viewer
-  package VERSION OUT_DIR [APP_DIR]        build and package Rune for this host
-  qualify ARCHIVE PHUX [EVIDENCE_DIR]      launch a packaged archive, isolated
-  launch BINARY PHUX [RUNS] [OUT_DIR]      time launch to an interactive terminal, gated
-  qualify-wayland BINARY PHUX SOCKET SCRATCH   use the app on a headless sway
-  wayland-pointer WIDTH HEIGHT WORDS...    a virtual pointer on a wlroots compositor
-  wayland-ime SCRATCH BINARY PHUX SOCKET SESSION   the private-bus IME diagnostic
-  demo PHUX [OUT_DIR]                      film the themes demo headless
   ios build|qualify|package-ota|serve-ota|license-sources ...   the native iOS app
   android build [--release] [--abi ABI]... --out DIR   the Android app's kit";
 
@@ -74,17 +54,7 @@ fn run(command: &str, args: Vec<String>) -> anyhow::Result<u8> {
             println!("{USAGE}");
             Ok(0)
         }
-        "release" => Ok(release::main(&args)?),
-        "feed" => Ok(feed::main(&args)?),
-        "bundle-tmd" => Ok(tmd::main(&args)?),
-        "package" => Ok(package::main(&args)?),
         "android" => Ok(android::main(args)?),
-        "qualify" => Ok(qualify::main(&args)?),
-        "launch" => Ok(launch::main(&args)?),
-        "qualify-wayland" => Ok(wayland::qualify::main(&args)?),
-        "wayland-pointer" => Ok(wayland::pointer::main(args)?),
-        "wayland-ime" => Ok(wayland::ime::main(args)?),
-        "demo" => Ok(demo::main(&args)?),
         "ios" => Ok(ios::main(args)?),
         _ => Err(Usage(USAGE).into()),
     }

@@ -223,16 +223,13 @@ impl Desk {
         }
     }
 
-    /// Whether `r` is a place to go in this window at all: a popup's
-    /// terminal is its box's and the quick terminal's the panel's, and a
+    /// Whether `r` is a place to go in this window at all: a
     /// closed tab's wait out their grace unlisted.
     pub(crate) fn shows_resource(
         &self,
         id: &phux_protocol::ids::ResourceId,
         session: &str,
     ) -> bool {
-        self.connection.popup.terminal() != Some(id)
-            && !self.recently_closed(id)
-            && !(self.quick.is_none() && crate::desk::quick::hidden(session))
+        !self.recently_closed(id) && !(crate::desk::home::hidden(session))
     }
 }

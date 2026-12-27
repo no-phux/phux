@@ -18,11 +18,7 @@ pub(crate) const KEEPS: &str = "Your panes keep running; this window reconnects 
 
 /// This computer as a sentence names it mid-way: "this Mac".
 pub(crate) const fn here() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "this Mac"
-    } else {
-        "this computer"
-    }
+    "this computer"
 }
 
 /// A failure in words, without the transport's. `host` is the machine
@@ -207,20 +203,6 @@ impl Desk {
         }
     }
 
-    /// The failure `standing` came from, in the transport's own words, for
-    /// Details: `None` where there is no failure or no words.
-    pub fn raw_failure(&self, standing: &Standing) -> Option<String> {
-        if !matches!(
-            standing,
-            Standing::Unreachable(_) | Standing::Connecting(_) | Standing::Closed(_)
-        ) {
-            return None;
-        }
-        let last = || self.connection.client.as_ref()?.last_error();
-        let raw = self.connection.error.clone().or_else(last)?;
-        (!raw.is_empty()).then_some(raw)
-    }
-
     /// A failure in this window's words: a desktop's, or the phone app's.
     fn in_words(&self, error: &str) -> String {
         match &self.native {
@@ -263,7 +245,7 @@ impl Desk {
             None if topology
                 .sessions
                 .iter()
-                .all(|s| s.name == crate::desk::quick::SESSION) =>
+                .all(|s| crate::desk::home::hidden(&s.name)) =>
             {
                 Standing::NoSessions
             }
@@ -283,7 +265,7 @@ impl Desk {
     /// on a Restore tap. True when it started.
     pub(super) fn restore_on_return(&mut self) -> bool {
         let epoch = self.connection.view_epoch;
-        if self.phone.is_none() || self.link.restoring.is_some_and(|(at, _)| at == epoch) {
+        if self.link.restoring.is_some_and(|(at, _)| at == epoch) {
             return false;
         }
         if !matches!(self.inventory(), Standing::Ended(_)) {

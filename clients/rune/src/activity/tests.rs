@@ -44,7 +44,7 @@ fn a_blocked_agent_needs_you_until_it_moves_on() {
     assert!(a.mark(&id(1)).needs_you());
     a.apply(&record("working"), &[]);
     assert_eq!(a.mark(&id(1)), Mark::Working);
-    assert!(a.mark(&id(1)).live());
+    assert!(matches!(a.mark(&id(1)), Mark::Working | Mark::Running));
     assert_eq!(a.agent_name(&id(1)), Some("claude"));
 }
 
@@ -216,7 +216,9 @@ fn an_idle_agent_with_work_in_the_background_is_told_apart() {
     a.apply(&record("idle"), &[]);
     assert!(a.apply(&background(true), &[]));
     assert_eq!(a.mark(&id(1)), Mark::Background);
-    assert!(!a.mark(&id(1)).needs_you() && !a.mark(&id(1)).live());
+    assert!(
+        !a.mark(&id(1)).needs_you() && !matches!(a.mark(&id(1)), Mark::Working | Mark::Running)
+    );
     // Working outranks it; it shows again once the agent settles.
     a.apply(&record("working"), &[]);
     assert_eq!(a.mark(&id(1)), Mark::Working);

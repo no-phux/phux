@@ -6,11 +6,7 @@
 //! pane already writes to. Nothing else receives them, and nothing is kept
 //! once the prompt has gone.
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::path::Path;
 use std::path::PathBuf;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 use opencode_kit::model::{Attachment, ModelInputs, ModelRef};
 use opencode_kit::prompt::FileInput;
@@ -31,125 +27,10 @@ pub(in crate::features::opencode) const TOGETHER_MB: usize = 30;
 const MB: usize = 1 << 20;
 const _: () = assert!(MOST_MB * MB == kit::MAX_BYTES, "OpenCode's limit moved");
 
-/// One batch of files read for a session.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) struct Read {
-    session: String,
-    model: FileModel,
-    files: Vec<Result<Attachment, Unattached>>,
-}
-
-/// Where batches read off the window's thread land.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) struct Reads {
-    to: Sender<Read>,
-    from: Receiver<Read>,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Default for Reads {
-    fn default() -> Self {
-        let (to, from) = channel();
-        Self { to, from }
-    }
-}
-
-/// A file from disk, read whole when it is one the prompt can carry.
-/// Blocks: off the window's thread only.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn load(path: &Path) -> Result<Attachment, Unattached> {
-    let name = kit::name_of(path);
-    let unreadable = || Unattached::Unreadable(name.clone());
-    let meta = std::fs::metadata(path).map_err(|_| unreadable())?;
-    if meta.is_dir() {
-        return Err(Unattached::Folder(name));
-    }
-    let fits = usize::try_from(meta.len()).is_ok_and(|len| len <= kit::MAX_BYTES);
-    if !fits {
-        return Err(Unattached::TooBig(name));
-    }
-    let head = kit::head(path).map_err(|_| unreadable())?;
-    let mime = kit::mime_for(path, &head);
-    if mime == "application/octet-stream" {
-        return Err(Unattached::Kind(name));
-    }
-    let bytes = std::fs::read(path).map_err(|_| unreadable())?;
-    if bytes.len() > kit::MAX_BYTES {
-        return Err(Unattached::TooBig(name));
-    }
-    Ok(Attachment {
-        mime: mime.to_owned(),
-        name,
-        bytes: bytes.into(),
-        media: None,
-    })
-}
-
-/// Read `paths` for the session in front, off the window's thread; they
-/// join its prompt as they land (`drain`). False when nothing in front
-/// takes files.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(in crate::features::opencode) fn paths(desk: &Desk, paths: &[PathBuf]) -> bool {
-    let oc = &desk.features.opencode;
-    let writes = oc
-        .front
-        .as_ref()
-        .is_some_and(|front| super::writable(desk, front));
-    let Some(session) = oc.active.clone().filter(|_| writes) else {
-        return false;
-    };
-    let to = oc.compose.reads.to.clone();
-    let model = FileModel::picked(desk, &desk.selection().model);
-    let wake = oc.waker.clone();
-    let paths = paths.to_vec();
-    std::thread::Builder::new()
-        .name("opencode-attach".to_owned())
-        .spawn(move || {
-            let files = paths.iter().map(|p| load(p)).collect();
-            let _ = to.send(Read {
-                session,
-                model,
-                files,
-            });
-            if let Some(wake) = wake {
-                wake();
-            }
-        })
-        .is_ok()
-}
-
-/// Files are read only on the desktop.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(in crate::features::opencode) const fn paths(_desk: &Desk, _paths: &[PathBuf]) -> bool {
     false
 }
 
-/// Each poll: what was read joins its session's prompt, and the first
-/// file that couldn't says why. True when any landed.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn drain(desk: &mut Desk) -> bool {
-    let reads: Vec<Read> = desk
-        .features
-        .opencode
-        .compose
-        .reads
-        .from
-        .try_iter()
-        .collect();
-    let landed = !reads.is_empty();
-    for read in reads {
-        let mut why = None;
-        for file in read.files {
-            if let Err(no) = file.and_then(|a| admit(desk, &read.session, &read.model, a)) {
-                why.get_or_insert(no);
-            }
-        }
-        say(desk, &read.session, why.as_ref());
-    }
-    landed
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) const fn drain(_desk: &mut Desk) -> bool {
     false
 }

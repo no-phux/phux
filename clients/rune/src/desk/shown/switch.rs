@@ -110,26 +110,15 @@ impl Desk {
             .or_else(|| self.shown_resource())
     }
 
-    /// The sidebar selection's group: it changes whenever the selection
-    /// crosses sessions, so the pill fades out and in rather than slides.
-    pub(crate) const fn selection_parity(&self) -> bool {
-        self.connection.opening.switch.parity
-    }
-
     /// Note a selection about to move from `from` to `to`'s session.
     pub(in crate::desk) fn selection_moves(&mut self, to: &ResourceId) {
         // A second tap can return to the same destination before the next
         // poll. Retire the first switch's keys as soon as we leave it.
-        if self
-            .connection
+        self.connection
             .opening
             .switch
             .held
-            .take_if(|held| &held.target != to)
-            .is_some()
-        {
-            refuse();
-        }
+            .take_if(|held| &held.target != to);
         let topology = self.connection.topology.as_ref();
         let session = |id: &ResourceId| {
             topology.and_then(|t| super::super::view_intent::resource_session(t, id))
@@ -157,7 +146,6 @@ impl Desk {
             .is_some_and(|held| held.target != target || held.epoch != epoch)
         {
             self.connection.opening.switch.held = None;
-            refuse();
         }
         let held = self
             .connection
@@ -171,7 +159,6 @@ impl Desk {
                 bytes: 0,
             });
         if held.bytes + weight(typed) > HOLD_BYTES {
-            refuse();
             return true;
         }
         held.bytes += weight(typed);
@@ -185,7 +172,6 @@ impl Desk {
     pub(in crate::desk) fn refuse_paste_while_switching(&mut self) -> bool {
         let switching = self.switching_session() || self.switch_covers();
         if switching {
-            refuse();
             self.say(super::super::NoticeKind::Error, SWITCHING_PASTE);
         }
         switching
@@ -206,7 +192,6 @@ impl Desk {
             return;
         };
         if !current || self.shown_resource() != Some(&held.target) {
-            refuse();
             return;
         }
         for typed in &held.keys {
@@ -247,15 +232,6 @@ impl Desk {
         (super::super::view_intent::resource_session(topology, id) == Some(session)).then_some(id)
     }
 
-    /// The session the stage shows, and whether it began showing it in
-    /// this very frame: a new session's panes then mount whole.
-    pub(crate) fn stage_session(&self) -> Option<(u32, bool)> {
-        let session = self.displayed_session()?;
-        let landing = (self.connection.opening.switch.stage)
-            .is_some_and(|(at, since)| at == session && since >= self.clock);
-        Some((session, landing))
-    }
-
     /// A switch to `target` that never arrived: the selection goes back to
     /// what is on screen and the row says why for a while.
     pub(in crate::desk) fn switch_failed(&mut self, target: &ResourceId) {
@@ -272,28 +248,6 @@ impl Desk {
         self.connection.opening.switch.failed = Some((target.clone(), self.clock + FAILED_FOR));
         self.connection.opening.switch.spun = None;
         self.tend_held();
-    }
-
-    /// Whether `id`'s switch failed a moment ago.
-    pub fn switch_failed_for(&self, id: &ResourceId) -> bool {
-        self.connection
-            .opening
-            .switch
-            .failed
-            .as_ref()
-            .is_some_and(|(failed, until)| failed == id && self.clock < *until)
-    }
-
-    /// Whether the row of `id` says its pane is on its way: the pending
-    /// switch to it has waited long enough to say so, or said so a moment
-    /// ago (`SPIN_AT_LEAST`). The spinner stays until `Self::tend_spinner`
-    /// lets it go, never on the clock alone: a view built at a later clock
-    /// before then would swap it for the tile in a commit that asked for no
-    /// motion, where the crossfade the tile comes back on needs one.
-    pub fn switch_spinning(&self, id: &ResourceId) -> bool {
-        let pending = self.pending().is_some_and(|(_, target)| target == id);
-        (pending && self.opening_visible(id))
-            || (self.connection.opening.switch.spun.as_ref()).is_some_and(|(spun, _)| spun == id)
     }
 
     /// Note when the pending switch's spinner first showed, and let it go
@@ -334,18 +288,6 @@ impl Desk {
     pub(in crate::desk) fn forget_failed_switch(&mut self) {
         self.connection.opening.switch.failed = None;
     }
-}
-
-/// The alert sound for input a switch can't take.
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(
-        clippy::missing_const_for_fn,
-        reason = "only the Mac plays a sound; elsewhere `dock::play` is const"
-    )
-)]
-fn refuse() {
-    crate::dock::play(&crate::alerts::Sound::Alert);
 }
 
 mod prefetch;

@@ -12,7 +12,7 @@ fn schedule_zone(mut label: String, zone: Option<&str>) -> String {
 
 impl DockHost for Desk {
     fn dock_refocus(&self) -> bool {
-        self.phone.is_none()
+        false
     }
 
     fn dock(&self) -> &dock::Dock {

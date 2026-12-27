@@ -23,10 +23,6 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/spec/wire-schema{,-2}.json": ["phux"],
   "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
-  // Rune's app-keys reference tests compare app-keys.md and check the
-  // desktop shortcuts taught in getting-started.md.
-  "docs/reference/app-keys.md": ["rune"],
-  "docs/getting-started.md": ["rune"],
   "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
@@ -54,8 +50,6 @@ const ROUTES: Record<string, Surface[]> = {
   // Standalone workspace: native CI runs its real Neovim/two-TUI gate.
   "plugins/nvim/**": ["phux", "native"],
   "examples/**": ["phux"],
-  // Rune's plugin UI tests load the agent board example as shipped.
-  "examples/plugins/agent-board/**": ["rune"],
   // Workflow infrastructure is compile-free (guards only), except ci.yml and
   // shared actions: route each action to the lanes that actually consume it.
   ".github/workflows/*.{yml,yaml}": [],
@@ -71,8 +65,6 @@ const ROUTES: Record<string, Surface[]> = {
   ".github/actions/setup-rust-lane/**": ["phux"],
   ".github/actions/setup-web-cache/**": ["web"],
   ".github/actions/rune-host/**": ["rune"],
-  // The Rune tag and release-train jobs build the xtask with it.
-  ".github/actions/rune-xtask/**": ["rune"],
   // Also used by release workflows outside the lane model.
   ".github/actions/setup-bun/**": [...SURFACES],
   ".github/actions/setup-jdix/**": ["integrations"],

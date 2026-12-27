@@ -90,7 +90,7 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
             pane_focus(terminal)
         },
         held: questions.held(owner),
-        phone: desk.phone.is_some(),
+        phone: true,
         sending: questions.sending_from(owner),
         waits: &desk.waits,
     };

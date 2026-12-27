@@ -9,10 +9,6 @@ impl Desk {
         request: u32,
         outcome: phux_client_runtime::control::TerminalCreationOutcome,
     ) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if self.plugin_creation(client, request, &outcome) {
-            return true;
-        }
         self.apply_connection(
             client,
             phux_client_runtime::control::Event::TerminalCreation {
@@ -29,9 +25,6 @@ impl Desk {
         id: Option<ResourceId>,
         error: Option<String>,
     ) -> bool {
-        if self.popup_spawned(client, request, id.as_ref(), error.as_deref()) {
-            return true;
-        }
         let Some(follow) = self.qualify_spawn_receipt(client, request, id.as_ref()) else {
             return true;
         };

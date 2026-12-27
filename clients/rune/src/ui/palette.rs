@@ -5,33 +5,27 @@
 //! phone it is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
-use crate::ui::controls::Surface;
 use std::ops::Range;
 
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::overlay::EXTENTS;
 use super::state_marks::attention_count;
 use super::tokens::{Paint, Tokens, Type};
 use super::{Rule, element_keys, empty_state, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
-use crate::ui::Cover;
 
-mod footer;
 mod header;
-use footer::{footer, return_verb};
 mod marks;
 pub(in crate::ui) use marks::action_mark;
 mod menu;
 mod page;
 mod rows;
-use header::desktop_header;
 pub(super) use menu::context_menu;
+use rows::Rows;
 #[cfg(test)]
 use rows::details_keys;
-use rows::{Rows, detail_max};
 
 /// The palette's one column grid. Every leading edge (the field's glyph,
 /// the rows' marks, the section headings, the footer's keys) sits
@@ -50,45 +44,28 @@ pub(super) struct Grid {
     pub slot: f32,
     /// Between a mark and its title.
     pub gap: f32,
-    pub row_h: f32,
     /// The form's type roles: a phone's are its own.
     pub ty: Type,
-    pub phone: bool,
 }
 
 impl Grid {
-    fn new(t: &Tokens, phone: bool) -> Self {
+    fn new(t: &Tokens) -> Self {
         let s = &t.space;
         // The rows' own padding and gaps are the list rhythm's: the grid
         // only adds the marks' column and the list's inset.
-        let m = super::Rhythm::grouped(phone).metrics(t);
-        if phone {
-            Self {
-                // A card's rows run to its edges, as an iOS grouped list's
-                // cells do: the row pads its mark in.
-                inset: super::tokens::phone::page_margin(),
-                pad: m.pl,
-                end_pad: m.pr,
-                // The Sessions page's leading column: its step up to the
-                // grid's text cap, then as wide as the grown mark and a step.
-                slot: ((s.s5 + s.s1) * t.type_scale.min(crate::desk::accessibility::GRID_CAP))
-                    .max(t.icon.size.md + s.s1),
-                gap: m.gap,
-                row_h: m.min_h,
-                ty: t.phone,
-                phone,
-            }
-        } else {
-            Self {
-                inset: s.s2,
-                pad: m.pl,
-                end_pad: m.pr,
-                slot: s.s6,
-                gap: m.gap,
-                row_h: m.min_h,
-                ty: t.phone,
-                phone,
-            }
+        let m = super::Rhythm::grouped(true).metrics(t);
+        Self {
+            // A card's rows run to its edges, as an iOS grouped list's
+            // cells do: the row pads its mark in.
+            inset: super::tokens::phone::page_margin(),
+            pad: m.pl,
+            end_pad: m.pr,
+            // The Sessions page's leading column: its step up to the
+            // grid's text cap, then as wide as the grown mark and a step.
+            slot: ((s.s5 + s.s1) * t.type_scale.min(crate::desk::accessibility::GRID_CAP))
+                .max(t.icon.size.md + s.s1),
+            gap: m.gap,
+            ty: t.phone,
         }
     }
 
@@ -102,38 +79,11 @@ impl Grid {
         self.lead() + self.slot + self.gap
     }
 
-    /// Where the list's rows are inset from: the panel on a desktop, the
-    /// page's margin on a phone.
-    const fn list_edge(&self) -> f32 {
-        if self.phone {
-            super::tokens::phone::page_margin()
-        } else {
-            self.inset
-        }
-    }
-
     /// The marks' column cell for `mark`: a square centred on the title's
     /// line on a desktop; on a phone at the column's leading edge, as the
     /// Sessions page sets its marks.
     pub(super) fn mark_cell(&self, key: String, mark: El) -> El {
-        if self.phone {
-            row().key(key).w(self.slot).items_center().child(mark)
-        } else {
-            el().key(key)
-                .size(self.slot, self.slot)
-                .center()
-                .child(mark)
-        }
-    }
-
-    /// A row's corners, nested in what holds it by the list's inset. A
-    /// phone's rows are square: their card's corners clip them.
-    pub(super) fn row_radius(&self, t: &Tokens) -> f32 {
-        if self.phone {
-            0.0
-        } else {
-            t.nested(t.radius.lg, self.inset)
-        }
+        row().key(key).w(self.slot).items_center().child(mark)
     }
 }
 
@@ -152,7 +102,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .min_w(0.0);
     // Whole, wrapped, at the accessibility sizes, as the Sessions page
     // sets a section's name; one line otherwise.
-    let name = if g.phone && t.large_text() {
+    let name = if t.large_text() {
         name.wrap()
     } else {
         name.truncate()
@@ -162,7 +112,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .w_full()
         .pl(g.pad)
         .pr(g.end_pad)
-        .pt(heading_top(at, g, t))
+        .pt(heading_top(at, t))
         .pb(s.s1)
         .gap(s.s2)
         .items_center()
@@ -242,27 +192,19 @@ fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El
             .focus_group(),
     )
     .w_full();
-    results = if g.phone {
+    results = {
         let margin = super::tokens::phone::page_margin();
         // An unsectioned list (Themes) keeps a heading's room above it.
         let top = if headings.is_empty() { t.space.s4 } else { 0.0 };
         // Headings carry their own spacing; do not add it twice between
         // every heading and card in a short keyboard viewport.
         results.px(margin).pt(top).pb(t.space.s4)
-    } else {
-        results.padding(g.inset)
     };
     for (title, range) in runs(headings, hits.len()) {
         if let Some(title) = title {
             results = results.child(heading(title, range.clone(), g, t));
         }
-        if g.phone {
-            results = results.child(card(rows, hits, range));
-        } else {
-            for index in range {
-                results = results.child(rows.row(&hits[index], index));
-            }
-        }
+        results = results.child(card(rows, hits, range));
     }
     results
 }
@@ -285,7 +227,6 @@ fn empty_note(desk: &Desk) -> Option<&str> {
     Some(match desk.palette_mode {
         Mode::Screens => desk.connection.resources.screens.empty_text(),
         Mode::SplitHosts => "No other host is reachable. Add one in Settings → Remote hosts.",
-        Mode::Popup => "Type the shell command to run in a popup.",
         _ => "Nothing matches",
     })
 }
@@ -293,7 +234,7 @@ fn empty_note(desk: &Desk) -> Option<&str> {
 /// A search's note under the rows, on the titles' column.
 fn note_line(note: String, g: &Grid, t: &Tokens) -> El {
     el().w_full()
-        .pl(g.text() - g.list_edge())
+        .pl(g.text() - super::tokens::phone::page_margin())
         .pr(g.end_pad)
         .py(t.space.s1)
         .child(
@@ -321,27 +262,15 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
     }
 }
 
-fn rows<'a>(
-    desk: &'a Desk,
-    t: &'a Tokens,
-    g: &Grid,
-    hits: &[Hit],
-    bare_themes: bool,
-    detail_max: f32,
-) -> Rows<'a> {
+fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: &Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
     let current_terminal = desk.shown_resource().cloned();
     Rows {
         desk,
         t,
         grid: *g,
         picked: desk.selected_row(hits),
-        ground: if g.phone {
-            card_fill(t)
-        } else {
-            t.roles.layer.overlay.paint()
-        },
+        ground: card_fill(t),
         bare_themes,
-        detail_max,
         shown: desk.addressable(),
         current_terminal,
         current_session: desk.selected_session_name(),
@@ -350,10 +279,9 @@ fn rows<'a>(
     }
 }
 
-/// The list that scrolls: up to its cap on a desktop, the page's height
-/// on a phone. A row cut by the edge fades rather than slicing mid-glyph,
-/// and says more lies below.
-fn scroller(content: El, g: &Grid, cap: f32, t: &Tokens) -> El {
+/// The list that scrolls, the page's height. A row cut by the edge fades
+/// rather than slicing mid-glyph, and says more lies below.
+fn scroller(content: El, t: &Tokens) -> El {
     let list = col()
         .key("palette-scroll")
         .w_full()
@@ -363,177 +291,29 @@ fn scroller(content: El, g: &Grid, cap: f32, t: &Tokens) -> El {
             stick_bottom: false,
         })
         .child(content);
-    if g.phone {
-        list.grow(1.0)
-            .scroll_edge_fade(t.space.s4)
-            .scroll_margin(t.space.s4)
-    } else {
-        // The fade spans the half row the cap leaves, so it reads as a
-        // row going on, not a smudge.
-        list.max_h(cap).scroll_edge_fade(t.space.s4)
-    }
-}
-
-/// The desktop list's height: `base`, moved up to the middle of the row
-/// it would end in, so half a row always says more lies below, whatever
-/// the headings above it took.
-fn half_row_cap(
-    base: f32,
-    hits: &[Hit],
-    headings: &[(usize, &'static str)],
-    g: &Grid,
-    t: &Tokens,
-) -> f32 {
-    let s = &t.space;
-    let row_h = g.row_h.max(g.ty.body.line_px() + 2.0 * s.s1);
-    let mut y = g.inset;
-    let mut last_mid = None;
-    for (title, range) in runs(headings, hits.len()) {
-        if title.is_some() {
-            y += heading_top(range.start, g, t) + g.ty.caption.line_px() + s.s1;
-        }
-        for _ in range {
-            let mid = y + row_h / 2.0;
-            if y + row_h > base {
-                // A heading the cut would split gives way to the row above.
-                return if mid <= base {
-                    mid
-                } else {
-                    last_mid.unwrap_or(base)
-                };
-            }
-            last_mid = Some(mid);
-            y += row_h;
-        }
-    }
-    base
+    list.grow(1.0)
+        .scroll_edge_fade(t.space.s4)
+        .scroll_margin(t.space.s4)
 }
 
 /// The room over a section's heading: less over the list's first.
-const fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
-    if g.phone {
-        return if at == 0 { t.space.s1 } else { t.space.s2 };
-    }
-    if at > 0 { t.space.s3 } else { t.space.s1 }
+const fn heading_top(at: usize, t: &Tokens) -> f32 {
+    if at == 0 { t.space.s1 } else { t.space.s2 }
 }
 
 /// `top` is the room above the panel (a phone's top inset); a short window
 /// scrolls its rows.
 pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
-    let s = &t.space;
-    let phone = desk.phone.is_some();
     let mode = desk.palette_mode;
-    let g = Grid::new(t, phone);
+    let g = Grid::new(t);
     let hits = desk.palette_rows();
-    // Counted before the list is cut to its rows. What a search that
-    // found nothing offers to create are no results.
-    let offers = |hit: &Hit| {
-        crate::palette::sections::section(&hit.item) == crate::palette::sections::CREATE
-    };
-    let found = if mode == Mode::All && hits.iter().all(offers) {
-        0
-    } else {
-        hits.len()
-    };
     let hits = &hits[..mode.rendered_rows(hits.len())];
     let headings = desk.palette_headings(hits);
-    let bare = matches!(mode, Mode::Themes | Mode::SidebarViews) || !headings.is_empty();
-    let (width, rows_h) = if mode == Mode::Paths {
-        (EXTENTS.paths_w, EXTENTS.paths_rows_h)
-    } else {
-        (EXTENTS.palette_w, EXTENTS.palette_rows_h)
-    };
-    let rows = rows(desk, t, &g, hits, bare, detail_max(desk, width, t));
+    let bare = matches!(mode, Mode::Themes) || !headings.is_empty();
+    let rows = rows(desk, t, &g, hits, bare);
     let results = notes(desk, list(&rows, hits, &headings), hits, &g, t);
-    let cap = half_row_cap(rows_h, hits, &headings, &g, t);
-    if phone {
-        return page::view(&rows, scroller(results, &g, cap, t), top);
-    }
-    let scrim = el()
-        .key("palette-scrim")
-        .cover()
-        .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
-        .modal(true, |d: &mut Desk| d.close_palette());
-    let scrim = super::motion::family::menu(scrim);
-    let verb = rows.picked.map(|i| return_verb(&hits[i].item.target, mode));
-    let multiple = hits.len() > 1;
-    let panel = col()
-        .key("palette")
-        // A narrow window takes what it has.
-        .w_full()
-        .max_w(width)
-        .shrink()
-        .min_h(0.0)
-        .radius(t.radius.lg)
-        .clip_rounded(t.radius.lg)
-        // Its height eases to what the results take (the query's commits
-        // animate on a desktop, `header::field`), the footer with it.
-        .token_motion(t.motion.select.enter)
-        .child(super::motion::typed(desktop_header(
-            &rows, found, verb, multiple,
-        )))
-        .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
-        .child(scroller(results, &g, cap, t))
-        .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
-        .child(super::motion::typed(footer(&g, t, verb, multiple)));
-    let panel = Surface::menu(t, false).dress(panel, t);
-    // Paths open where they'll land.
-    if mode == Mode::Paths
-        && let Some([x, y]) = desk.cursor_point()
-    {
-        return scrim.child(at_cursor(desk, panel, x, y, t));
-    }
-    scrim.child(glance_wash(t)).child(
-        col()
-            .w_full()
-            .h_full()
-            .pt(desktop_top(desk))
-            .px(s.s3)
-            .pb(s.s3)
-            .items_center()
-            .child(panel),
-    )
-}
-
-/// The palette is a glance, not a sheet: the window stays in sight under
-/// it, behind a third of the modal scrim (`layer.scrim`, which the
-/// blocking sheets keep), whole with the panel as a menu is
-/// ([`super::motion::family::menu`]).
-fn glance_wash(t: &Tokens) -> El {
-    let scrim = t.roles.layer.scrim.paint();
-    el().key("palette-wash")
-        .cover()
-        .fill(t.alpha(scrim, scrim.a / 3.0))
-        .inert()
-        .transition(super::motion::fade(t))
-}
-
-/// The room above the desktop panel: its usual drop, or a share of a short
-/// window, as Spotlight sits a fifth of the way down.
-fn desktop_top(desk: &Desk) -> f32 {
-    let [_, window_h] = desk.pointer.window;
-    let top = EXTENTS.palette_top;
-    if window_h <= 0.0 {
-        return top;
-    }
-    top.min(window_h * EXTENTS.palette_top_share)
-        .max(EXTENTS.palette_top_min)
-}
-
-/// The path picker under the cursor's line, or above it where there is no
-/// room below.
-fn at_cursor(desk: &Desk, panel: El, x: f32, y: f32, t: &Tokens) -> El {
-    let [window_w, window_h] = desk.pointer.window;
-    let gap = t.space.s1;
-    let below = y + gap;
-    let tall = EXTENTS.paths_h;
-    let y = if window_h > 0.0 && below + tall > window_h {
-        (y - desk.metrics().cell_h - tall - gap).max(0.0)
-    } else {
-        below
-    };
-    panel.absolute(fit(x, EXTENTS.paths_w, window_w, gap), y)
+    page::view(&rows, scroller(results, t), top)
 }
 
 /// What a mode lists, for the hint under a search that found nothing.
@@ -543,13 +323,10 @@ const fn try_hint(mode: Mode) -> &'static str {
         Mode::Tabs => "Try another tab name or number.",
         Mode::Sessions => "Type a new session name or search for a conversation.",
         Mode::Themes => "Try a theme name.",
-        Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
-        Mode::SidebarViews => "Try a view name, like Projects or Sessions.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
         Mode::SplitHosts => "Try a host name, Right or Down.",
         Mode::Mirror(_) => "Try a pane name.",
-        Mode::Popup => "Try a command to run.",
     }
 }
 
@@ -564,16 +341,5 @@ fn no_results(query: &str, mode: Mode, g: &Grid, t: &Tokens) -> El {
         .key("palette-no-results")
 }
 
-/// `at` moved back so `size` fits in `window`, `gap` from its edge. A
-/// window not measured yet (zero) leaves it where the press was.
-fn fit(at: f32, size: f32, window: f32, gap: f32) -> f32 {
-    if window <= 0.0 {
-        return at;
-    }
-    at.min(window - size - gap).max(0.0)
-}
-
-#[cfg(test)]
-mod motion_tests;
 #[cfg(test)]
 mod tests;

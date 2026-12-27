@@ -28,8 +28,6 @@ pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
 pub(crate) use ink::{Bold, INCREASED_CONTRAST, Ink, color, read_as_p3, srgb};
 pub(crate) use metrics::Metrics;
 pub(crate) use metrics::{DEFAULT_LINE_HEIGHT, LINE_HEIGHTS, Typography};
-#[cfg(test)]
-pub(crate) use reader::builds as reader_builds;
 pub(crate) use reader::{Reader, beneath as beneath_reader};
 
 mod caret;

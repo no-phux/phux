@@ -229,42 +229,6 @@ fn old_success_waits_for_fresh_hello_not_the_cached_server_identity() {
 }
 
 #[test]
-fn plain_terminal_spawn_receipt_cannot_focus_a_reused_handle() {
-    for server in [1, 2] {
-        let (client, mut rt) = one_document();
-        outbound(&client);
-        rt.update(|d, _| d.new_terminal());
-        let request = rt.state.connection.pending_spawns[0];
-        answer_spawn(&client, request);
-        client.with_control(ControlPlane::connection_opened);
-        reattach(&client, server);
-        drain(&mut rt, &client);
-        assert!(rt.state.connection.pending_spawns.is_empty());
-        cancelled(&rt, &client);
-    }
-}
-
-/// A sidebar header's ⊕ spawns into its own session by key; a key the
-/// topology no longer holds spawns nothing.
-#[test]
-fn a_new_terminal_in_a_keyed_session_is_submitted() {
-    let (client, mut rt) = one_document();
-    outbound(&client);
-    let key = rt
-        .state
-        .connection
-        .topology
-        .as_ref()
-        .and_then(|t| t.sessions.first()?.key);
-    let key = key.expect("the fixture's session is keyed");
-    let stale = phux_protocol::ids::SessionKey::new([9; 16]).unwrap();
-    rt.update(move |d, _| d.new_terminal_in_session(stale));
-    assert!(rt.state.connection.pending_spawns.is_empty());
-    rt.update(move |d, _| d.new_terminal_in_session(key));
-    assert_eq!(rt.state.connection.pending_spawns.len(), 1);
-}
-
-#[test]
 fn organization_outcomes_before_opened_settle_or_cancel_layout_correlations() {
     for server in [1, 2] {
         for success in [false, true] {

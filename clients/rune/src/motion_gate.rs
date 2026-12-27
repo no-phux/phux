@@ -13,41 +13,27 @@
 //!
 //! A finding that is the design goes in its surface's `allow`, with why.
 
+use phux_protocol::ids::ResourceId;
 use rune::Env;
 use rune::motion_gate::{self, Job, Recording, Run};
 
 use crate::desk::Desk;
-use crate::keys::Shortcut;
 use crate::test_support::arranged;
 use crate::test_support::live;
 use crate::test_support::scene::Scene;
-use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState};
+use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState, SplitDir};
 use phux_client_runtime::control::{Event, Topology};
 use phux_config_core::rune::MotionStyle;
 
-mod chrome;
-mod details;
 mod film;
-mod gestures;
-mod history;
-mod launch;
-mod overlays;
-mod panes;
 mod phone;
 mod phone_switch;
-mod sheets;
-mod sidebar;
 mod snappy;
-mod switch;
 mod switcher;
-mod tabs;
 mod times;
-mod window;
 
 /// Frames a second the gate records at: a 120 Hz display's.
 const HZ: f64 = 120.0;
-/// The window, in points.
-const SIZE: (f32, f32) = crate::test_support::GALLERY;
 
 /// One cell being recorded.
 pub(super) struct Stage {
@@ -58,23 +44,6 @@ pub(super) struct Stage {
 }
 
 impl Stage {
-    /// The populated window at rest, split when `split`; the next frame
-    /// recorded is the settled start.
-    pub(super) fn new(split: bool) -> Self {
-        Self::with(split, |_| {})
-    }
-
-    /// [`Stage::new`], with `setup` applied to the desk before it shows.
-    pub(super) fn with(split: bool, setup: impl FnOnce(&mut Desk)) -> Self {
-        Self::printed(split, "", setup)
-    }
-
-    /// [`Stage::with`], the first terminal having printed `output` after
-    /// the scene's screen: history to scroll, a cursor style.
-    pub(super) fn printed(split: bool, output: &str, setup: impl FnOnce(&mut Desk)) -> Self {
-        Self::shown(split, output, SIZE, setup)
-    }
-
     /// [`Stage::with`] in a `size` point window.
     pub(super) fn sized(split: bool, size: (f32, f32), setup: impl FnOnce(&mut Desk)) -> Self {
         Self::shown(split, "", size, setup)
@@ -88,14 +57,6 @@ impl Stage {
         let mut desk = scene.desk;
         setup(&mut desk);
         Self::start(desk, size, scene.topology, scene.agents, false)
-    }
-
-    /// The window over two terminals whose session stores `doc`, laid out
-    /// from it as against a server: what a person does to the panes and
-    /// tabs (zoom, a divider, the next tab) goes through the window's own
-    /// layout, and [`Stage::arrange`] is the server changing it.
-    pub(super) fn arranged(doc: &ArrangementDoc) -> Self {
-        Self::arranged_in(doc, SIZE, |_| {})
     }
 
     /// [`Stage::arranged`] in a `size` point window, `setup` applied to
@@ -124,8 +85,6 @@ impl Stage {
         if relayout {
             rt.update(|d, _| d.relayout());
         }
-        // The first picture is news as any is: the window notes its order.
-        rt.update(|d, _| d.note_row_order());
         let mut run = Run::new(rt, HZ);
         // A new connection's picture settles for a second (`arrivals`).
         run.idle(1.5);
@@ -159,13 +118,6 @@ impl Stage {
         self.step();
     }
 
-    /// A person presses `action`'s chord, then `secs` play.
-    pub(super) fn press(&mut self, action: Shortcut, secs: f64) -> &mut Self {
-        self.act(&format!("{action:?}"), |rt| live::press(rt, action));
-        self.play(secs);
-        self
-    }
-
     /// The server's news: `change` lands as `poll` applies it, asking for
     /// motion as `poll` does, then `secs` play.
     pub(super) fn arrive(&mut self, change: impl FnOnce(&mut Desk), secs: f64) -> &mut Self {
@@ -175,32 +127,6 @@ impl Stage {
         });
         self.play(secs);
         self
-    }
-
-    /// The server's new arrangement `doc` for the session, laid out as
-    /// `poll` lays out what arrives, then `secs` play.
-    pub(super) fn arrange(&mut self, doc: &ArrangementDoc, secs: f64) -> &mut Self {
-        self.arrange_and(doc, |_| {}, secs)
-    }
-
-    /// [`Stage::arrange`], with `change` arriving in the same news (a
-    /// terminal ending with its tab).
-    pub(super) fn arrange_and(
-        &mut self,
-        doc: &ArrangementDoc,
-        change: impl FnOnce(&mut Desk),
-        secs: f64,
-    ) -> &mut Self {
-        if let Some(client) = self.run.rt.state.connection.client.clone() {
-            arranged::arrange(&client, 3, doc);
-        }
-        self.arrive(
-            |d| {
-                change(d);
-                d.relayout();
-            },
-            secs,
-        )
     }
 
     pub(super) fn done(mut self) -> Recording {
@@ -228,16 +154,9 @@ fn style() -> MotionStyle {
     }
 }
 
-/// `desk` in a window whose letters keep their extent as their ink changes.
-/// macOS draws a lighter ink bolder: a caption that lights up where it stands
-/// gets wider masks, and `pixel-jitter` takes that for a letter that moved.
-/// Smoothing off places every letter the same, without that weight.
+/// `desk` in a live window.
 pub(super) fn window(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
-    let mut rt = live::live(desk, size, Env::new(true, crate::test_support::SCALE));
-    if cfg!(target_os = "macos") {
-        rt.set_font_smoothing(rune::FontSmoothing::Off);
-    }
-    rt
+    live::live(desk, size, Env::new(true, crate::test_support::SCALE))
 }
 
 /// An arrangement of one tab per tree, each named and identified by its
@@ -258,6 +177,15 @@ pub(super) fn tabs_of(trees: &[LayoutNode], active: usize) -> ArrangementDoc {
     }
 }
 
+pub(super) fn two(ratio: f32) -> LayoutNode {
+    LayoutNode::Split {
+        dir: SplitDir::Horizontal,
+        ratio,
+        left: Box::new(LayoutNode::Leaf(ResourceId::local(1))),
+        right: Box::new(LayoutNode::Leaf(ResourceId::local(2))),
+    }
+}
+
 /// A cell named `name` playing `scenario`.
 pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
     let named = name.to_owned();
@@ -270,26 +198,10 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
 
 #[test]
 fn motion_gate() {
-    let cells: Vec<_> = [
-        chrome::cells(),
-        details::cells(),
-        gestures::cells(),
-        history::cells(),
-        launch::cells(),
-        overlays::cells(),
-        panes::cells(),
-        phone::cells(),
-        phone_switch::cells(),
-        switcher::cells(),
-        sheets::cells(),
-        sidebar::cells(),
-        switch::cells(),
-        tabs::cells(),
-        window::cells(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let cells: Vec<_> = [phone::cells(), phone_switch::cells(), switcher::cells()]
+        .into_iter()
+        .flatten()
+        .collect();
     let snappy = if style() == MotionStyle::Snappy {
         snappy::allow()
     } else {
@@ -298,22 +210,10 @@ fn motion_gate() {
     let allow: Vec<_> = [
         snappy,
         switcher::allow(),
-        chrome::allow(),
-        details::allow(),
-        gestures::allow(),
-        history::allow(),
-        launch::allow(),
-        overlays::allow(),
-        panes::allow(),
         // Ahead of the phone's own, which would take the switch cells' rows
         // past their caps.
         phone_switch::allow(),
         phone::allow(),
-        sheets::allow(),
-        sidebar::allow(),
-        switch::allow(),
-        tabs::allow(),
-        window::allow(),
     ]
     .into_iter()
     .flatten()

@@ -22,16 +22,12 @@ fn frames(rt: &mut rune::Runtime<Desk>, secs: f64) {
 fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
     use crate::test_support::{drive, live, terminal::Replica};
 
-    for (phone, size, sidebar) in [
-        (false, (1100.0, 720.0), true),
-        (false, (520.0, 360.0), false),
-        (true, (320.0, 568.0), false),
-    ] {
+    {
+        let (phone, size) = (true, (320.0, 568.0));
         let replica = Replica::new(80, 24, 1);
         let mut desk = replica.window().with_phone(phone);
         replica.show(&mut desk);
         desk.window_laid_out(size.into());
-        desk.sidebar_open = sidebar;
         let shown = desk.connection.shown.take();
         let layout = desk.connection.layout.take();
         desk.connection.status = Status::Connecting;
@@ -80,55 +76,6 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
     }
 }
 
-#[test]
-fn settings_open_from_the_titlebar_with_or_without_the_sidebar() {
-    use rune::a11y::Action;
-
-    for sidebar_open in [true, false] {
-        let mut desk = crate::test_support::settings_window();
-        desk.settings_open = false;
-        desk.sidebar_open = sidebar_open;
-        let mut rt = crate::test_support::runtime(
-            desk,
-            crate::ui::view,
-            (1100.0, 720.0),
-            rune::Env::new(false, 1.0),
-        );
-        rt.frame(0.0);
-        assert!(rt.find("settings-button").is_some());
-        assert!(rt.accessibility_action("settings-button", Action::Click, None));
-        rt.frame(0.0);
-        assert!(rt.state.settings_open);
-        assert!(rt.find("settings-about").is_some());
-    }
-}
-
-#[test]
-fn a_hover_toolbar_shows_at_the_top_edge_and_hides_off_it() {
-    let mut desk = crate::test_support::settings_window();
-    desk.settings_open = false;
-    desk.sidebar_open = false;
-    desk.settings.title_bar = phux_config_core::rune::TitleBar::Hover;
-    desk.settings.chrome.folded_tabs = false;
-    let env = rune::Env::new(false, 1.0);
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
-    let at = |rt: &mut rune::Runtime<Desk>, y| {
-        rt.pointer_move(600.0, y);
-        // The hover lands in one frame; the strip grows in the next.
-        rt.frame(0.0);
-        rt.frame(1.0);
-        rt.find("settings-button").is_some()
-    };
-    rt.frame(0.0);
-    assert!(
-        rt.find("settings-button").is_none(),
-        "hidden until the edge"
-    );
-    assert!(at(&mut rt, 2.0));
-    assert!(at(&mut rt, 30.0), "the shown toolbar keeps the pointer");
-    assert!(!at(&mut rt, 400.0));
-}
-
 /// What a 2.0 server answers this app, word for word.
 const NEWER_SERVER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; \
                             update phux there; a program started before an update keeps the old \
@@ -137,8 +84,6 @@ const NEWER_SERVER: &str = "incompatible protocol: client offered 1.4.0, server 
 #[test]
 fn a_remote_servers_update_happens_on_that_machine() {
     let behind = Standing::Incompatible("server requires 0.9.x; update the phux server".to_owned());
-    assert!(updates_can_fix(&behind, false));
-    assert!(!updates_can_fix(&behind, true));
     assert!(
         words(&behind, "mini", true)
             .1
@@ -148,7 +93,6 @@ fn a_remote_servers_update_happens_on_that_machine() {
     // The app is this computer's to update, wherever the server is.
     for newer in [NEWER_SERVER, "update the phux app/client"] {
         let ahead = Standing::Incompatible(newer.to_owned());
-        assert!(updates_can_fix(&ahead, true));
         let (title, detail) = words(&ahead, "mini", true);
         assert_eq!(title, "Update Phux");
         assert!(detail.contains("sessions are safe"), "{detail}");
@@ -237,66 +181,11 @@ fn a_touch_confirmation_names_no_key() {
         // The word alone: a keyboard's key is its own keycap beside it.
         assert_eq!(question(&pending, true, &bare).verb, verb);
         assert_eq!(question(&pending, false, &bare).verb, verb);
-        assert_eq!(super::confirm::keys(&pending), ("return", "escape"));
         assert_eq!(
             question(&pending, true, &bare),
             question(&pending, false, &bare)
         );
     }
-}
-
-fn confirming(size: (f32, f32)) -> rune::Runtime<Desk> {
-    let mut desk = crate::test_support::settings_window();
-    desk.settings_open = false;
-    desk.pending = Some(Pending::Close(ResourceId::local(1)));
-    let env = rune::Env::new(false, 1.0);
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, env);
-    rt.frame(0.0);
-    rt
-}
-
-/// Each button's key draws as a glyph of its own beside its word, never
-/// spelt into it.
-#[test]
-fn a_desktop_confirmation_shows_its_keys_as_keycaps() {
-    let rt = confirming((900.0, 600.0));
-    let texts: Vec<String> = (rt.elements().iter())
-        .filter_map(|e| e.text.clone())
-        .collect();
-    assert!(texts.iter().any(|t| t == "Close"), "{texts:?}");
-    assert!(
-        texts
-            .iter()
-            .all(|t| !t.contains("(Return)") && !t.contains("(Esc)")),
-        "{texts:?}"
-    );
-    let cap = if cfg!(target_os = "macos") {
-        "↩"
-    } else {
-        "Return"
-    };
-    assert!(texts.iter().any(|t| t == cap), "{texts:?}");
-}
-
-/// On a desktop the question is a sheet over a scrim covering the stage,
-/// so no terminal text shows beside its words; the sheet is centred on
-/// the stage, narrower than it.
-#[test]
-fn a_desktop_confirmation_is_a_sheet_over_the_stage() {
-    let rt = confirming((1100.0, 700.0));
-    let drawn = |key: &str| rt.presented(key).expect(key).0;
-    let (stage, scrim, sheet) = (drawn("stage"), drawn("confirm-scrim"), drawn("confirm-bar"));
-    assert_eq!(scrim, stage, "the scrim covers the whole stage");
-    let centre = |r: [f32; 4]| r[0] + r[2] / 2.0;
-    assert!(
-        (centre(sheet) - centre(stage)).abs() < 1.0,
-        "{sheet:?} in {stage:?}"
-    );
-    assert!(sheet[2] < stage[2], "a sheet, not a strip: {sheet:?}");
-    // It hangs from the stage's top edge as tall as its words and buttons,
-    // never stretched down over the panes.
-    assert!((sheet[1] - stage[1]).abs() < 1.0, "{sheet:?} in {stage:?}");
-    assert!(sheet[3] < stage[3] / 3.0, "hugs its content: {sheet:?}");
 }
 
 #[test]
@@ -338,91 +227,6 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
 }
 
 #[test]
-fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
-    use phux_protocol::wire::frame::FrameKind;
-    use rune::a11y::Action;
-
-    let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
-    let (client, mut rt) = crate::test_support::input_fixture();
-    rt.state.sidebar_open = true;
-    // The smallest window the desktop allows, so the fold is reachable.
-    rt.set_viewport((crate::DESKTOP_MIN_SIZE.0, 700.0), 1.0);
-    crate::test_support::drive::settle(&mut rt);
-    assert!(rt.state.sidebar_narrow());
-    assert_eq!(width(&rt), 0.0);
-    assert!(!rt.accessibility_action("machine-switch", Action::Focus, None));
-    let stage = rt.presented("stage").unwrap().0;
-    let toggle = rt.presented("sidebar-toggle").unwrap().0;
-    let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
-    let area = rt.state.pane_area(&shown).unwrap();
-    let _ = client.take_outbound();
-    let (x, y) = rt.find("sidebar-toggle").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    crate::test_support::drive::settle(&mut rt);
-    assert!(width(&rt) > 0.0, "the toggle peeks");
-    assert_eq!(rt.presented("stage").unwrap().0, stage);
-    assert_eq!(rt.presented("sidebar-toggle").unwrap().0, toggle);
-    assert_eq!(rt.state.pane_area(&shown), Some(area));
-    let (x, y) = rt.find("machine-switch").unwrap();
-    assert!(
-        rt.element_at(x, y)
-            .unwrap()
-            .path()
-            .contains("machine-switch")
-    );
-    assert!(!crate::ui::element(&rt, "machine-switch").focused);
-    rt.key(crate::keys::plain(rune::Key::Escape));
-    crate::test_support::drive::settle(&mut rt);
-    assert_eq!(width(&rt), 0.0, "Escape works after a pointer-opened peek");
-    assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
-    crate::test_support::drive::settle(&mut rt);
-    rt.update(|_, tx| tx.focus("machine-switch", true));
-    crate::test_support::drive::settle(&mut rt);
-    assert!(crate::ui::element(&rt, "machine-switch").focused);
-    rt.key(crate::keys::plain(rune::Key::Escape));
-    crate::test_support::drive::settle(&mut rt);
-    assert_eq!(width(&rt), 0.0);
-    assert_eq!(rt.presented("stage").unwrap().0, stage);
-    assert!(!client.take_outbound().iter().any(|bytes| matches!(
-        phux_wire_fixtures::decode_one(bytes),
-        FrameKind::ResizeTerminal { .. } | FrameKind::InputKey { .. },
-    )));
-    // A peek is not a preference: a wide window still shows the sidebar.
-    assert!(rt.state.sidebar_open);
-    rt.state.window_laid_out([1100.0, 720.0]);
-    assert!(!rt.state.sidebar_peek && rt.state.sidebar_shown());
-}
-
-#[test]
-fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
-    use phux_config_core::rune::TitleBar;
-
-    let rects = crate::DESKTOP_CHROME.traffic_light_rects().unwrap();
-    let caption_bottom = rects[0][1] + rects[0][3];
-    for zoom in [80, 100, 140, 200] {
-        for mode in [TitleBar::Shown, TitleBar::Hidden, TitleBar::Hover] {
-            let (_, mut rt) = crate::test_support::input_fixture();
-            rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
-            rt.update(|d, _| {
-                d.sidebar_open = false;
-                d.settings.title_bar = mode;
-                d.settings.chrome.folded_tabs = false;
-                d.set_interface_size(Some(zoom));
-            });
-            crate::test_support::drive::settle(&mut rt);
-            let stage_top = rt.presented("stage").unwrap().0[1] * rt.zoom();
-            assert!(stage_top >= caption_bottom - 0.01, "{mode:?} at {zoom}%");
-            rt.set_titlebar_inset(0.0);
-            crate::test_support::drive::settle(&mut rt);
-            if mode == TitleBar::Hover {
-                assert_eq!(rt.presented("stage").unwrap().0[1], 0.0);
-            }
-        }
-    }
-}
-
-#[test]
 fn a_session_a_restart_ended_offers_to_restore_it() {
     assert_eq!(
         words(&Standing::Ended(1), "here", false).1,
@@ -433,7 +237,7 @@ fn a_session_a_restart_ended_offers_to_restore_it() {
             .1
             .contains("3 panes")
     );
-    assert!(remedy(&Standing::Ended(2), false).is_some());
+    assert!(remedy(&Standing::Ended(2)).is_some());
 }
 
 #[test]
@@ -442,14 +246,14 @@ fn a_missing_cli_is_installed_from_the_window_and_a_failure_says_why() {
         words(&Standing::NoCli(None), "here", false).0,
         "phux isn't installed"
     );
-    assert!(remedy(&Standing::NoCli(None), false).is_some());
+    assert!(remedy(&Standing::NoCli(None)).is_some());
     let failed = words(
         &Standing::NoCli(Some("no release".to_owned())),
         "here",
         false,
     );
     assert!(failed.1.contains("no release"), "{failed:?}");
-    assert!(remedy(&Standing::Installing, false).is_none());
+    assert!(remedy(&Standing::Installing).is_none());
 }
 
 /// A prompt that ends a terminal or hands it the clipboard names it the

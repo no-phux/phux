@@ -197,17 +197,6 @@ impl Default for Terminal {
     }
 }
 
-/// Whether this launch reads colours as Display P3: macOS only, where the
-/// window can open wide-colour; `[rune] display-p3`, else the saved choice.
-pub(crate) fn display_p3_at_launch(file: Option<&RuneCfg>) -> bool {
-    cfg!(target_os = "macos")
-        && file.and_then(|file| file.display_p3).unwrap_or_else(|| {
-            Prefs::open(crate::desk::PREFS_ID)
-                .get("display_p3")
-                .unwrap_or(false)
-        })
-}
-
 /// A saved or configured minimum contrast, 1 (off) to 21.
 fn contrast(ratio: Option<f32>) -> f32 {
     ratio

@@ -18,15 +18,10 @@ pub enum Surface {
     Settings,
     Machines,
     News,
-    /// macOS permissions, over the panes (Manage Permissions). Onboarding
-    /// draws the same sheet in its own stage.
-    Grant,
-    Popup,
     /// A feature's sheet (`features::sheet`), above terminal popups it may control.
     FeatureSheet,
     Rename,
     Palette,
-    Chief,
     /// A terminal's or a tab's context menu at the pointer.
     ContextMenu,
     /// The toast region: painted, but never the keyboard's owner.
@@ -46,12 +41,9 @@ impl Surface {
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
             Self::News => Modal::News,
-            Self::Grant => Modal::Grant,
             Self::FeatureSheet => Modal::FeatureSheet,
-            Self::Popup => Modal::Popup,
             Self::Rename => Modal::Rename,
             Self::Palette => Modal::Palette,
-            Self::Chief => Modal::Chief,
             Self::ContextMenu => Modal::ContextMenu,
             Self::RawRelaunch => Modal::RawRelaunch,
             Self::Toasts | Self::PhonePull => return None,
@@ -64,18 +56,14 @@ impl Desk {
     /// Settings is a page in the stage, below its floating navigation.
     pub fn surfaces(&self) -> impl DoubleEndedIterator<Item = Surface> {
         [
-            (self.phone.is_some() && self.settings_open).then_some(Surface::Settings),
+            (self.settings_open).then_some(Surface::Settings),
             self.phone_page()
                 .map(|_| Surface::PhoneNavigation)
                 .or_else(|| self.phone_pulling().then_some(Surface::PhonePull)),
             self.inbox.open.then_some(Surface::Inbox),
-            (self.galaxy.open && (self.phone.is_none() || !self.settings_open))
-                .then_some(Surface::Galaxy),
-            (self.phone.is_none() && self.settings_open).then_some(Surface::Settings),
+            (self.galaxy.open && (!self.settings_open)).then_some(Surface::Galaxy),
             self.machines.open.then_some(Surface::Machines),
             self.news.open.then_some(Surface::News),
-            (self.onboarding.grant_sheet && !self.onboarding.open).then_some(Surface::Grant),
-            self.connection.popup.command().map(|_| Surface::Popup),
             crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection
                 .tabs
@@ -83,7 +71,6 @@ impl Desk {
                 .as_ref()
                 .map(|_| Surface::Rename),
             self.palette_open.then_some(Surface::Palette),
-            self.chief.open.then_some(Surface::Chief),
             self.toasts_surface(),
             self.pointer.menu.map(|_| Surface::ContextMenu),
             self.raw_relaunch.open().then_some(Surface::RawRelaunch),
@@ -100,16 +87,9 @@ impl Desk {
     }
 
     pub(super) fn foreground(&self) -> Option<Modal> {
-        let surface = self.surfaces().rev().find(|s| s.modal().is_some())?;
-        // A popup asks inside its own box, above its terminal, not behind it.
-        if surface == Surface::Popup && self.pending.is_some() {
-            return Some(Modal::Confirm);
-        }
-        surface.modal()
+        self.surfaces().rev().find_map(Surface::modal)
     }
 }
 
 #[cfg(test)]
 mod tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-pub(crate) use tests::feature_over_popup;

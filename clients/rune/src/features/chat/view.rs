@@ -29,7 +29,7 @@ pub(super) fn switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
         .label(label)
         .help(help)
         .on_press(move |d: &mut Desk| d.features.chat.toggle(&id));
-    pane_mode(on, PaneMode::Chat, desk, false, action, "-chat", t)
+    pane_mode(on, PaneMode::Chat, action, "-chat", t)
 }
 
 /// The transcript, newest at the bottom, and a way to reply under it.

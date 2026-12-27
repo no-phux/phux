@@ -2,19 +2,16 @@
 use super::*;
 
 mod behavior;
-mod case;
 mod empty;
 mod recovery;
 
-const SIZES: [((u32, u32), bool, bool); 8] = [
+const SIZES: [((u32, u32), bool, bool); 6] = [
     ((320, 568), true, false),
     ((393, 852), true, false),
     ((320, 478), true, true),
     ((393, 759), true, true),
     ((320, 340), true, true),
     ((393, 480), true, true),
-    ((640, 360), false, false),
-    ((1100, 720), false, false),
 ];
 
 #[expect(
@@ -44,7 +41,6 @@ fn scene(
     rt.update(|d, tx| {
         if !phone {
             d.phone = None;
-            d.settings.interface_size = if large { 140 } else { 100 };
         }
         if native {
             d.native = Some(crate::mobile::Platform::test());

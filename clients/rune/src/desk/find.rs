@@ -195,21 +195,6 @@ impl Desk {
         self.show_match();
     }
 
-    pub fn toggle_find_case(&mut self) {
-        // A confirmation lives inside the pane, not in Rune's modal tree.
-        // A held toolbar press must not change its search after input moved.
-        if self
-            .modal()
-            .is_some_and(|owner| owner != super::input::Modal::FindField)
-        {
-            return;
-        }
-        if let Some(find) = &mut self.connection.find {
-            find.case_sensitive = !find.case_sensitive;
-        }
-        self.run_search();
-    }
-
     /// Recover an empty result in place, ready to type a replacement query.
     pub fn clear_find_search(&mut self, tx: &mut Tx) {
         if !self.is_finding()

@@ -98,6 +98,6 @@ just brand-restore                        # repair local drift from the public a
 - The wordmark is artwork, not a font; do not recreate it with a monospace
   face. `docs/assets/logo-light.svg` and `logo-dark.svg` back the README's
   `picture`; keep clearspace and alternative text.
-- `clients/rune/packaging/AppIcon.{svg,png}` is the app icon, not a wordmark.
+- `packaging/AppIcon.png` is the app icon, not a wordmark.
   CLI, TUI, JSON and diagnostics output stay plain text: no splash or terminal
   art.

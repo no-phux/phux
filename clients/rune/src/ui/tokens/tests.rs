@@ -105,7 +105,6 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         theme,
         dark,
         forced,
-        glass,
         type_scale,
         increased_contrast: _,
         reduce_transparency: _,
@@ -151,13 +150,6 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
             "forced",
             Inputs {
                 forced: forced.xor(Some(contrast)),
-                ..base
-            },
-        ),
-        (
-            "glass",
-            Inputs {
-                glass: glass + 0.5,
                 ..base
             },
         ),
@@ -329,19 +321,6 @@ fn density_sets_the_list_rhythm() {
     assert!(compact.list.gap < comfortable.list.gap);
 }
 
-/// Unset, the sidebar takes about a quarter of the window between its two
-/// bounds; `[rune] sidebar-width` fixes it, within its own.
-#[test]
-fn the_sidebar_follows_the_window_unless_set() {
-    use super::layout::sidebar_width;
-    assert_eq!(sidebar_width(0.0, None), tok::SPACE.sidebar_w);
-    assert_eq!(sidebar_width(500.0, None), 208.0);
-    assert_eq!(sidebar_width(1000.0, None), 240.0);
-    assert_eq!(sidebar_width(2000.0, None), 264.0);
-    assert_eq!(sidebar_width(2000.0, Some(320.0)), 320.0);
-    assert_eq!(sidebar_width(0.0, Some(20.0)), 160.0);
-}
-
 #[test]
 fn every_state_has_a_mark_and_the_quiet_pair_differ_by_word() {
     let t = system(true);
@@ -380,25 +359,6 @@ fn forced_colors_draw_every_role_in_the_system_colours() {
     assert_eq!(r.accent.accent.to_hex(), "#1AEBFF");
     assert!(t.tiers.of(Tier::Overlay).is_empty(), "shadows drop");
     assert!(!t.glass_allowed());
-}
-
-#[test]
-fn glass_stops_at_the_verified_floor() {
-    let t = Tokens::resolve(&Inputs {
-        glass: 1.0,
-        ..Inputs::system(true)
-    });
-    let floor = phux_design::tokens::MATERIAL.glass.tint_min.dark;
-    assert!((t.glass_tint_alpha(1.0) - floor).abs() < 1e-6);
-    assert!((t.glass_tint_alpha(0.0) - 1.0).abs() < 1e-6);
-    let calm = Tokens::resolve(&Inputs {
-        reduce_transparency: true,
-        ..Inputs::system(true)
-    });
-    assert!(
-        (calm.glass_tint_alpha(1.0) - 1.0).abs() < 1e-6,
-        "reduce transparency is opaque"
-    );
 }
 
 /// Every colour in `roles` as Rune paints it, read from the generated

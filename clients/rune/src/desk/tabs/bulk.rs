@@ -109,13 +109,6 @@ impl Desk {
         }
     }
 
-    /// Rename the tab `id`, without showing it.
-    pub fn rename_tab_id(&mut self, id: [u8; 16]) {
-        if let Some(index) = self.tab_index(id) {
-            self.rename_tab(index);
-        }
-    }
-
     /// Every other pane of the focused pane's tab, documents hidden, after
     /// asking when any is busy. A locked tab keeps its panes.
     pub fn close_other_panes(&mut self) {

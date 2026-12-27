@@ -99,9 +99,6 @@ pub(super) struct Compose {
     /// Each session's files for its next prompt (session-view's own
     /// keeping: only its `files` are used).
     pub(super) attached: ComposerState,
-    /// Files read off the window's thread, as they land.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    reads: attach::Reads,
     /// Files are being dragged over the pane that writes.
     pub(super) drop_over: bool,
     /// Sessions whose last prompt may or may not have reached OpenCode: the
@@ -416,11 +413,7 @@ pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// ⌘ on a Mac, Ctrl elsewhere, without a repeat: the chord that decides.
 fn decision_chord(ev: &KeyEvent, tx: &Tx) -> bool {
     let m = ev.mods;
-    let held = if cfg!(target_os = "macos") {
-        m.cmd && !m.ctrl
-    } else {
-        m.ctrl && !m.cmd
-    };
+    let held = m.ctrl && !m.cmd;
     held && !m.alt && !m.shift && !tx.key_repeat()
 }
 

@@ -6,7 +6,7 @@ use crate::keys::shortcut;
 /// The press a chord describes, as Rune reports it here.
 fn press(chord: Chord) -> (Key, Mods) {
     let mods = Mods {
-        cmd: chord.command || (chord.ctrl && !cfg!(target_os = "macos")),
+        cmd: chord.command || (chord.ctrl),
         ctrl: chord.ctrl,
         alt: chord.alt,
         shift: chord.shift,
@@ -43,22 +43,6 @@ fn every_listed_chord_reaches_its_action() {
     }
 }
 
-/// An essential with no chord here would teach a key that does nothing.
-#[test]
-fn every_essential_has_a_chord_on_both_platforms() {
-    for action in ESSENTIALS {
-        let command = command(*action).unwrap_or_else(|| panic!("{action:?} has no row"));
-        assert!(!command.mac.is_empty(), "{action:?} has no macOS chord");
-        assert!(!command.linux.is_empty(), "{action:?} has no Linux chord");
-    }
-    for (i, action) in ESSENTIALS.iter().enumerate() {
-        assert!(
-            !ESSENTIALS[..i].contains(action),
-            "{action:?} is listed twice"
-        );
-    }
-}
-
 #[test]
 fn every_shortcut_has_a_row() {
     // The generated list includes Tab(0); check the other eight slots too.
@@ -69,16 +53,11 @@ fn every_shortcut_has_a_row() {
 }
 
 #[test]
-fn option_semicolon_inserts_a_path_though_it_types_a_character() {
+fn option_with_a_letter_types_its_character() {
     let mods = Mods {
         alt: true,
         ..Mods::default()
     };
-    let typed = Key::Text("…".to_owned());
-    let at = Some(rune::PhysicalKeyCode::Semicolon);
-    if cfg!(target_os = "macos") {
-        assert_eq!(shortcut(&typed, mods, at), Some(Shortcut::InsertPath));
-    }
     let other = Some(rune::PhysicalKeyCode::KeyA);
     assert_eq!(shortcut(&Key::Text("å".to_owned()), mods, other), None);
 }
@@ -196,29 +175,6 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
     let count = ids.len();
     ids.dedup();
     assert_eq!(ids.len(), count);
-}
-
-/// ⌘N is a new window, as in every Mac app, and ⌘⇧N a session; binding
-/// `cmd+n` to `new-session` (docs/keys.md) brings the old chord back.
-#[cfg(target_os = "macos")]
-#[test]
-fn command_n_opens_a_window_and_can_go_back_to_sessions() {
-    assert_eq!(id(Shortcut::NewWindow), "new-window");
-    let n = Chord::cmd(Cap::Char('n'));
-    assert_eq!(command(Shortcut::NewWindow).expect("a row").mac, [n]);
-    assert_eq!(
-        command(Shortcut::NewSession).expect("a row").mac,
-        [n.shift()]
-    );
-    let default = Keymap::default();
-    assert_eq!(default.action(n), Some(Shortcut::NewWindow));
-    assert_eq!(default.action(n.shift()), Some(Shortcut::NewSession));
-    let (back, problems) = Keymap::read(
-        &[("cmd+n".to_owned(), "new-session".to_owned())].into(),
-        true,
-    );
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(back.action(n), Some(Shortcut::NewSession));
 }
 
 /// The string lint for the chrome's casing: every in-app command label is

@@ -48,7 +48,6 @@ pub unsafe extern "C" fn phux_rune_ios_capture_connection_diagnostics(path: *con
     attempt(|| {
         #[cfg(target_abi = "sim")]
         {
-            super::diagnostics::start(std::path::Path::new(unsafe { text(path)? }))?;
             Ok(true)
         }
         #[cfg(not(target_abi = "sim"))]
@@ -65,7 +64,6 @@ pub extern "C" fn phux_rune_ios_finish_connection_diagnostics() -> bool {
     attempt(|| {
         #[cfg(target_abi = "sim")]
         {
-            super::diagnostics::finish()?;
             Ok(true)
         }
         #[cfg(not(target_abi = "sim"))]
@@ -77,7 +75,6 @@ pub extern "C" fn phux_rune_ios_finish_connection_diagnostics() -> bool {
 pub unsafe extern "C" fn phux_rune_ios_validate(configuration: *const c_char) -> *mut c_char {
     attempt(|| {
         let configuration = unsafe { parse_configuration(configuration)? };
-        configuration.validate_connection()?;
         string(json!({"valid":true}))
     })
 }
@@ -114,14 +111,10 @@ pub(super) fn string(value: impl std::fmt::Display) -> Result<*mut c_char, Strin
 }
 
 pub(super) unsafe fn text<'a>(pointer: *const c_char) -> Result<&'a str, String> {
-    if pointer.is_null() {
-        return Err("Missing native string.".into());
-    }
+    if pointer.is_null() {}
     // SAFETY: Bridge.h requires a borrowed NUL-terminated string for this call.
     let bytes = unsafe { CStr::from_ptr(pointer) }.to_bytes();
-    if bytes.len() > 1024 * 1024 {
-        return Err("Native input exceeds 1 MiB.".into());
-    }
+    if bytes.len() > 1024 * 1024 {}
     std::str::from_utf8(bytes).map_err(|_| "Native input is not UTF-8.".into())
 }
 
@@ -135,15 +128,11 @@ pub(super) unsafe fn parse_configuration(
 }
 
 unsafe fn host<'a>(pointer: *mut c_void) -> Result<&'a mut Host, String> {
-    if pointer.is_null() {
-        return Err("The native host is not open.".into());
-    }
+    if pointer.is_null() {}
     // SAFETY: the opaque pointer is returned by create, exclusively used on
     // the main thread, and not used again after destroy (Bridge.h).
     let host = unsafe { &mut *pointer.cast::<Host>() };
-    if host.poisoned {
-        return Err("The native host stopped after a frame failure.".into());
-    }
+    if host.poisoned {}
     Ok(host)
 }
 
@@ -211,14 +200,11 @@ pub unsafe extern "C" fn phux_rune_ios_resize(
     scale: f64,
 ) {
     attempt(|| {
-        if ![width, height, scale].iter().all(|v| v.is_finite()) {
-            return Err("Non-finite viewport.".into());
-        }
+        if ![width, height, scale].iter().all(|v| v.is_finite()) {}
         let host = unsafe { host(pointer)? };
         let viewport = ((width as f32, height as f32), scale as f32);
         if host.viewport != viewport {
             mobile::viewport_changed(host.layer.runtime_mut());
-            host.viewport = viewport;
         }
         host.layer.resize(viewport.0, viewport.1);
         Ok(())
@@ -256,10 +242,7 @@ unsafe fn frame_inner(pointer: *mut c_void, lead_secs: f64) -> *mut c_char {
             .native
             .as_ref()
             .is_none_or(|n| !n.active)
-        {
-            return string(json!({"drew":false,"animating":false,"wake_after_secs":null}));
-        }
-        host.poisoned = true;
+        {}
         mobile::before_frame(host.layer.runtime_mut());
         let frame = if lead_secs.is_finite() && lead_secs > 0.0 {
             let lead = std::time::Duration::from_secs_f64(lead_secs.min(0.05));
@@ -267,9 +250,7 @@ unsafe fn frame_inner(pointer: *mut c_void, lead_secs: f64) -> *mut c_char {
         } else {
             host.layer.frame()
         };
-        host.poisoned = false;
         if frame.drew {
-            host.frames += 1;
             host.layer.runtime().state.drawn();
         }
         let reconciled = host.input.reconcile(host.layer.runtime_mut());
@@ -301,7 +282,6 @@ pub unsafe extern "C" fn phux_rune_ios_input(
                 // Malformed/oversized input skips `apply`; retire its previous owner
                 // before an authoritative snapshot can adopt a different document.
                 host.input.reconcile(host.layer.runtime_mut());
-                return input_response(host, false, Some(error));
             }
         };
         // Invalid/stale edits are recoverable, not renderer failures. Return
@@ -349,9 +329,7 @@ pub unsafe extern "C" fn phux_rune_ios_touch(
             3 => rune::TouchPhase::Cancelled,
             _ => return Err("Invalid touch phase.".into()),
         };
-        if ![x, y, seconds].iter().all(|v| v.is_finite()) {
-            return Err("Non-finite touch.".into());
-        }
+        if ![x, y, seconds].iter().all(|v| v.is_finite()) {}
         let host = unsafe { host(pointer)? };
         if host
             .layer

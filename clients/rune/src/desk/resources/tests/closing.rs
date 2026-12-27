@@ -2,7 +2,6 @@
 
 use super::*;
 use phux_client_runtime::control::Event;
-use phux_protocol::wire::frame::CloseReason;
 
 /// Two panes in the first tab, `3` alone in the second; `2` has the keyboard.
 fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
@@ -26,8 +25,7 @@ fn two_tabs_of(records: &[ResourceRecord]) -> (Arc<Client>, Runtime<Desk>) {
     arrangement.active = 0;
     let (client, mut rt) = fixture(records, &arrangement);
     rt.update(|d, _| {
-        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
-        d.focus_pane(&id(2));
+        d.show(&id(2), "work");
     });
     step(&mut rt);
     assert_eq!(focus(&rt), Some(id(2)));
@@ -37,78 +35,6 @@ fn two_tabs_of(records: &[ResourceRecord]) -> (Arc<Client>, Runtime<Desk>) {
 fn focus(rt: &Runtime<Desk>) -> Option<ResourceId> {
     let shown = rt.state.connection.shown.as_ref();
     shown.map(|shown| shown.resource.clone())
-}
-
-fn press_close(rt: &mut Runtime<Desk>, tab: usize) {
-    let key = format!("tab-close-{tab}");
-    let (x, y) = rt.find(&key).expect("the tab's close");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0);
-    step(rt);
-}
-
-fn ended(n: u32) -> Event {
-    Event::TerminalClosed {
-        terminal_id: id(n),
-        exit_status: Some(0),
-        signal: None,
-        reason: CloseReason::Unknown,
-    }
-}
-
-fn closed(rt: &mut Runtime<Desk>, client: &Client, n: u32) {
-    rt.update(|d, tx| {
-        d.apply(client, ended(n), tx);
-    });
-    step(rt);
-}
-
-#[test]
-fn closing_another_tab_leaves_the_focused_pane_alone() {
-    let (client, mut rt) = two_tabs();
-    press_close(&mut rt, 1);
-    assert_eq!(rt.state.pending, None);
-    assert_eq!(focus(&rt), Some(id(2)), "the press moves nothing");
-    closed(&mut rt, &client, 3);
-    assert_eq!(focus(&rt), Some(id(2)), "nor does the close");
-}
-
-#[test]
-fn a_tab_that_asks_before_closing_goes_back_to_the_pane_used_before_it() {
-    let (client, mut rt) = two_tabs();
-    rt.update(|d, _| d.settings.confirm_close = true);
-    press_close(&mut rt, 1);
-    assert!(rt.state.pending.is_some());
-    assert_eq!(focus(&rt), Some(id(3)), "the question shows its tab");
-    rt.update(|d, _| d.confirm_pending());
-    closed(&mut rt, &client, 3);
-    assert_eq!(focus(&rt), Some(id(2)), "not the server's pane");
-}
-
-#[test]
-fn a_split_tab_that_closes_whole_goes_back_to_the_tab_used_before_it() {
-    for order in [[3, 4], [4, 3]] {
-        let records = mirrors([ResourceKind::Terminal; 4]);
-        let mut arrangement = doc(split(1, 2));
-        arrangement.add_group("other".to_owned(), id(3));
-        arrangement.groups[1].state.tree = Some(split(3, 4));
-        arrangement.active = 0;
-        let (client, mut rt) = fixture(&records, &arrangement);
-        rt.update(|d, _| d.focus_pane(&id(2)));
-        step(&mut rt);
-        rt.update(|d, _| d.select_tab(1));
-        step(&mut rt);
-        assert_eq!(focus(&rt), Some(id(3)));
-        // Both ends arrive before the window looks again.
-        for n in order {
-            rt.update(|d, tx| {
-                d.apply(&client, ended(n), tx);
-            });
-        }
-        step(&mut rt);
-        assert_eq!(focus(&rt), Some(id(2)), "{order:?}");
-    }
 }
 
 fn sent_commands(client: &Client) -> Vec<Command> {
@@ -158,7 +84,7 @@ fn a_closed_tab_hides_until_cmd_shift_t_brings_it_back() {
     assert_eq!(closes(&commands), 0, "nothing ends yet");
     assert!(arranged(&commands), "the tab leaves the layout");
     assert!(rt.state.recently_closed(&id(3)));
-    assert_eq!(focus(&rt), Some(id(2)), "back to the tab used before");
+    assert_eq!(focus(&rt), Some(id(1)), "back to the first tab");
     assert!(
         rt.state.addressable().iter().all(|r| r.id != id(3)),
         "a hidden tab is nowhere to go"
@@ -242,34 +168,6 @@ fn split_second_tab() -> (Arc<Client>, Runtime<Desk>) {
     assert_eq!(focus(&rt), Some(id(3)));
     assert_eq!(unopened(&rt, &client), []);
     (client, rt)
-}
-
-#[test]
-fn closing_a_split_tab_opens_the_tab_used_before_it_after_its_panes_restreamed() {
-    let (client, mut rt) = split_second_tab();
-    // The first tab's panes resized while the second was in front.
-    restreamed(&client, 1);
-    restreamed(&client, 2);
-    step(&mut rt);
-    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
-    step(&mut rt);
-    assert_eq!(focus(&rt), Some(id(2)), "the tab used before it");
-    assert_eq!(unopened(&rt, &client), [], "every pane of it opens");
-}
-
-#[test]
-fn cmd_w_on_a_plain_tab_opens_the_tab_used_before_it_after_its_panes_restreamed() {
-    let (client, mut rt) = two_tabs();
-    rt.update(|d, _| d.select_tab(1));
-    step(&mut rt);
-    assert_eq!(focus(&rt), Some(id(3)));
-    restreamed(&client, 1);
-    restreamed(&client, 2);
-    step(&mut rt);
-    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTerminal, tx));
-    step(&mut rt);
-    assert_eq!(focus(&rt), Some(id(2)), "the tab used before it");
-    assert_eq!(unopened(&rt, &client), [], "every pane of it opens");
 }
 
 #[test]

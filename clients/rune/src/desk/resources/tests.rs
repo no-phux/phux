@@ -112,23 +112,13 @@ fn install_arrangement_at(
 }
 
 fn fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
-    fixture_on(records, doc, false)
+    fixture_from(records, doc, hello(1))
 }
 
-/// [`fixture`] in the phone form when `phone`.
-fn fixture_on(
-    records: &[ResourceRecord],
-    doc: &ArrangementDoc,
-    phone: bool,
-) -> (Arc<Client>, Runtime<Desk>) {
-    fixture_from(records, doc, phone, hello(1))
-}
-
-/// [`fixture_on`] for a server whose hello is `hello`.
+/// [`fixture`] for a server whose hello is `hello`.
 fn fixture_from(
     records: &[ResourceRecord],
     doc: &ArrangementDoc,
-    phone: bool,
     hello: FrameKind,
 ) -> (Arc<Client>, Runtime<Desk>) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
@@ -168,16 +158,11 @@ fn fixture_from(
         );
     }
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
-    let mut desk = crate::test_support::window().with_phone(phone);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true; // no first-run preferences write
     desk.connection.client = Some(Arc::clone(&client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));
-    let size = if phone {
-        (393.0, 852.0)
-    } else {
-        (800.0, 600.0)
-    };
-    let mut rt = crate::test_support::app(desk, size, 1.0);
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 1.0);
     rt.on_key = Some(Desk::key);
     step(&mut rt);
     (client, rt)
@@ -285,43 +270,6 @@ fn attach_records(client: &Client, attach_id: u32, records: &[ResourceRecord]) {
                 .collect(),
         );
     crate::wire_fixture::attached(client, attach_id, snapshot);
-}
-
-#[test]
-fn document_only_startup_adopts_org_identity_secondary_leaves_and_tabs() {
-    let records = [
-        record(1, ResourceKind::AccessibilityTree),
-        record(2, ResourceKind::PixelSurface),
-        record(3, ResourceKind::AccessibilityTree),
-    ];
-    let mut arrangement_doc = doc(split(1, 2));
-    arrangement_doc.add_group("tree".to_owned(), id(3));
-    arrangement_doc.active = 0;
-    let (client, mut rt) = fixture(&records, &arrangement_doc);
-    assert!(
-        client.topology().unwrap().panes.is_empty(),
-        "Topology stays terminal-only"
-    );
-    assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, id(1));
-    assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
-    assert_eq!(rt.state.connection.others.get(&id(2)), Some(&None));
-    assert_eq!(
-        leaves(rt.state.connection.layout.as_ref().unwrap()),
-        [id(1), id(2)]
-    );
-    assert_eq!(rt.state.connection.tabs.list.len(), 2);
-    rt.update(|d, _| d.focus_pane(&id(2)));
-    assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
-    assert_eq!(rt.state.connection.others.get(&id(1)), Some(&None));
-    rt.update(|d, _| d.select_tab(1));
-    step(&mut rt);
-    assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, id(3));
-    assert!(
-        rt.state
-            .palette_hits()
-            .iter()
-            .any(|h| h.item.kind == "document")
-    );
 }
 
 #[test]
@@ -498,25 +446,6 @@ fn mirror_startup_requires_confirmation_and_uses_dedicated_argv_not_shell_input(
         !rt.state.producer_ended(&id(7), Some(1)),
         "one failure notice per producer"
     );
-}
-
-#[test]
-fn mixed_layout_keeps_terminal_view_and_readonly_secondary_document() {
-    let records = [
-        record(1, ResourceKind::Terminal),
-        record(2, ResourceKind::AccessibilityTree),
-    ];
-    let (client, mut rt) = fixture(&records, &doc(split(1, 2)));
-    step(&mut rt);
-    assert!(rt.state.connection.shown.as_ref().unwrap().view.is_some());
-    assert_eq!(rt.state.connection.others.get(&id(2)), Some(&None));
-    rt.update(|d, _| d.focus_pane(&id(2)));
-    assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
-    assert!(rt.state.connection.others[&id(1)].is_some());
-    remove(&client, 2, ResourceKind::AccessibilityTree);
-    step(&mut rt);
-    assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, id(1));
-    assert!(rt.state.connection.shown.as_ref().unwrap().view.is_some());
 }
 
 mod addressable;

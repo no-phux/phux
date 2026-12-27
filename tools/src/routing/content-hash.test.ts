@@ -115,7 +115,7 @@ test("content validation reuses verified main-push qualification and fails close
     schema: 2,
     content_hash: hash,
     workflow: ".github/workflows/rune-macos.yml",
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
   let run: Table = {
     conclusion: "success",

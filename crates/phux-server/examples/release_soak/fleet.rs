@@ -310,7 +310,7 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
             "connect": cfg.connect.as_ref().map(|r| r.addr.to_string()),
             "server_pid": server.as_ref().map(|s| s.announce.pid),
             "server_dir": runtime_dir.path(),
-            "participants": {"rune": cfg.rune, "rune_phone": cfg.rune_phone, "browser": cfg.browser},
+            "participants": {"rune": cfg.rune, "browser": cfg.browser},
             "limits": cfg.limits,
         }),
     )

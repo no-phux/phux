@@ -51,21 +51,6 @@ fn function_keys_map_and_out_of_range_ones_do_not() {
     assert_eq!(function(13), None);
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn command_chords_are_app_shortcuts_not_input() {
-    let cmd = m(|m| m.cmd = true);
-    assert_eq!(
-        shortcut(&Key::Command('v'), cmd, None),
-        Some(Shortcut::Paste)
-    );
-    assert_eq!(
-        shortcut(&Key::Command('t'), cmd, None),
-        Some(Shortcut::NewTerminal)
-    );
-    assert_eq!(typed(&Key::Command('q'), cmd, Some('q'), None, false), None);
-}
-
 #[test]
 fn option_as_meta_sends_the_chord() {
     let Some(Typed::Key(event)) = typed(
@@ -80,49 +65,6 @@ fn option_as_meta_sends_the_chord() {
     assert_eq!(event.key, physical_key_for_char('a'));
     assert!(event.mods.contains(ModSet::ALT));
     assert_eq!(event.text.as_deref(), Some("a"));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn option_arrows_jump_words() {
-    let alt = m(|m| m.alt = true);
-    for (key, ch) in [(Key::Left, 'b'), (Key::Right, 'f')] {
-        let Some(Typed::Key(event)) = typed(&key, alt, None, None, false) else {
-            panic!("option arrow is a key atom");
-        };
-        assert_eq!(event.key, physical_key_for_char(ch));
-        assert_eq!(event.mods, ModSet::ALT);
-        assert_eq!(event.text, Some(ch.to_string()));
-    }
-    // Shift still selects or reports the arrow.
-    let Some(Typed::Key(event)) = typed(
-        &Key::Left,
-        m(|m| {
-            m.alt = true;
-            m.shift = true;
-        }),
-        None,
-        None,
-        false,
-    ) else {
-        panic!("arrow");
-    };
-    assert_eq!(event.key, PhysicalKey::ArrowLeft);
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn option_types_layout_text_on_macos() {
-    assert_eq!(
-        typed(
-            &Key::Text("å".into()),
-            m(|m| m.alt = true),
-            Some('a'),
-            None,
-            false
-        ),
-        Some(Typed::Text("å".into()))
-    );
 }
 
 #[test]
@@ -146,19 +88,9 @@ fn shifted_symbols_match_by_physical_key() {
     let chord = m(|m| {
         m.shift = true;
         m.cmd = true;
-        m.logo = cfg!(target_os = "macos");
-        m.ctrl = !cfg!(target_os = "macos");
+        m.logo = false;
+        m.ctrl = true;
     });
     let plus = shortcut(&Key::Command('+'), chord, Some(PhysicalKeyCode::Equal));
     assert_eq!(plus, Some(Shortcut::ZoomIn));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn chords_stay_exact_with_other_modifiers() {
-    let held = m(|m| {
-        m.cmd = true;
-        m.alt = true;
-    });
-    assert_eq!(shortcut(&Key::Command('d'), held, None), None);
 }

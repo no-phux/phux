@@ -26,7 +26,6 @@ doesn't verify these or the TestFlight delivery path.
 
 Touch input tracks one finger at a time. Native pinch zoom on iOS and
 trackpad scrolling are separate. Clipboard copy supports text only.
-The computer picker still uses the desktop layout with larger touch targets.
 
 ## On a phux 2.0 computer
 

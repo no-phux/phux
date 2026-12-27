@@ -72,7 +72,7 @@ fn shortcut(rt: &mut Runtime<Desk>, letter: char, shift: bool) {
         key: Key::Command(letter),
         mods: Mods {
             cmd: true,
-            ctrl: !cfg!(target_os = "macos"),
+            ctrl: true,
             shift,
             ..Mods::default()
         },

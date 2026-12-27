@@ -3,7 +3,6 @@
 import { expect, test } from "bun:test";
 import { str, table, type Table } from "../lib/value.ts";
 import {
-  action,
   concurrencyGroup,
   evaluate as evaluateIn,
   job,
@@ -15,11 +14,10 @@ import {
   workflow,
 } from "../policy/workflows.ts";
 
-/** The expression context: a run with auto-release on, overridable per case. */
+/** The expression context: a run, overridable per case. */
 function context(github: Table, extra: Table): Table {
   return {
     github,
-    vars: { RUNE_AUTO_RELEASE: "true" },
     cancelled: () => false,
     ...extra,
   };
@@ -88,58 +86,6 @@ test("the native jobs preserve real bridge, transport and signed-byte qualificat
   expect(qualify).toContain('extra=(--opencode "$RUNNER_TEMP/rune-opencode/opencode")');
   expect(qualify).toContain('exit "$status"');
   expect(qualify).not.toContain("${{ matrix.");
-  const desktop = steps(action("rune-host")).map(run).join("\n");
-  for (const command of [
-    "cargo test --locked --all-features",
-    "cargo xtask package",
-    "sign-macos-desktop.sh --check-config",
-    "xcrun stapler validate",
-    "spctl --assess",
-    "cargo xtask qualify",
-  ])
-    expect(desktop).toContain(command);
-  expect(withInput(job(workflow("rune-client.yml"), "build"), "hosts")).toBeUndefined();
-  const inputs = table(table(table(build["on"])["workflow_call"])["inputs"]);
-  expect(table(inputs["hosts"])["default"]).toBe("all");
-  expect(table(inputs["ios"])["default"]).toBe(true);
-  expect(table(inputs["qualify"])["default"]).toBe(true);
-  const host = steps(action("rune-host"));
-  const packaged = host.filter((step) => {
-    const name = str(step["name"]) ?? "";
-    return name === "Package" || name.startsWith("Launch the packaged app");
-  });
-  expect(packaged.map((step) => str(step["if"]))).toEqual([
-    "inputs.qualify == 'true'",
-    "inputs.qualify == 'true'",
-  ]);
-  const signing = host.filter((step) => run(step).includes("sign-macos-desktop.sh"));
-  expect(signing.length).toBe(2);
-  for (const step of signing) expect(str(step["if"])).toContain("inputs.qualify == 'true'");
-  const uploads = host.filter((step) => uses(step).startsWith("actions/upload-artifact@"));
-  expect(uploads.length).toBe(4);
-  for (const [index, id] of ["evidence", "archive"].entries()) {
-    const first = uploads[index * 2] ?? {};
-    const retry = uploads[index * 2 + 1] ?? {};
-    const gate = `${id === "evidence" ? "always() && " : ""}inputs.qualify == 'true'${id === "archive" ? " && inputs.release == 'true'" : ""}`;
-    expect(first["id"]).toBe(id);
-    expect(first["if"]).toBe(gate);
-    expect(first["continue-on-error"]).toBe(true);
-    expect(retry["if"]).toBe(`${gate} && steps.${id}.outcome == 'failure'`);
-    expect(retry["continue-on-error"]).toBeUndefined();
-    expect(retry["with"]).toEqual({ ...table(first["with"]), "if-no-files-found": "error" });
-    expect(withInput(retry, "overwrite")).toBeUndefined();
-  }
-  const x86 = job(build, "linux-x86_64");
-  const arm = job(build, "linux-aarch64");
-  expect(str(x86["name"])).toBe("linux-x86_64");
-  expect(steps(x86).map(run).join("\n")).not.toContain("--package xtask");
-  expect(str(arm["name"])).toBe("linux-aarch64");
-  expect(str(arm["runs-on"])).toBe("ubuntu-24.04-arm");
-  expect(str(arm["if"])).toContain("inputs.qualify");
-  expect(
-    withInput(steps(x86).find((step) => uses(step).includes("rune-host")) ?? {}, "qualify"),
-  ).toBe("${{ inputs.qualify }}");
-  expect(withInput(job(workflow("rune-client.yml"), "build"), "qualify")).toBeUndefined();
 });
 
 test("simulator and device proof share one required uncached native job", () => {
@@ -164,24 +110,6 @@ test("simulator and device proof share one required uncached native job", () => 
   const builds = nativeSteps.filter((step) => run(step).includes("cargo xtask ios build --out"));
   expect(builds.map((step) => step["env"])).toEqual([lints, lints]);
   expect(nativeSteps.some((step) => uses(step).startsWith("Swatinem/rust-cache@"))).toBe(false);
-  // Desktop runs the same driver tests, and lints what only a Mac compiles in the same build.
-  const desktop = job(build, "macos");
-  expect(desktop["runs-on"]).toBe(simulator["runs-on"]);
-  expect(desktop["continue-on-error"]).toBeUndefined();
-  expect(withInput(steps(desktop)[1] ?? {}, "phase")).toBe("test");
-  const driver = steps(action("rune-host")).find(
-    (step) => step["if"] === "inputs.phase == 'test' && inputs.shard == ''",
-  );
-  expect(run(driver ?? {})).toContain("cargo test --locked --package xtask");
-  for (const [os, wrapper, warnings] of [
-    ["macOS", "clippy-driver", "deny"],
-    ["Linux", "", "warn"],
-  ]) {
-    const env = table(driver?.["env"]);
-    const at = { runner: { os } };
-    expect(evaluateIn(env["RUSTC_WORKSPACE_WRAPPER"], at)).toBe(wrapper);
-    expect(evaluateIn(env["CARGO_BUILD_WARNINGS"], at)).toBe(warnings);
-  }
   const uploadByName = (lane: Table, artifactName: string) =>
     steps(lane).find(
       (step) =>
@@ -217,10 +145,6 @@ test("the exact-SHA server is published before either slow native build", () => 
   const script = native.map(run).join("\n");
   expect(script.match(/cargo build --locked -p phux/g)).toHaveLength(1);
   expect(script).toContain('cp "$RUNNER_TEMP/ios-sim-server/phux" "$bundle/phux"');
-  const download = steps(action("rune-host")).find(
-    (step) => str(step["name"]) === "Find the same-run simulator server on macOS",
-  );
-  expect(withInput(download ?? {}, "pattern")).toBe("ios-sim-server");
 });
 
 test("a rune-macos dispatch is isolated from standalone pull requests", () => {

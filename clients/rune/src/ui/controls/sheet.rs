@@ -67,26 +67,6 @@ impl Sheet {
         }
     }
 
-    /// A dialogue: a compact glass sheet that asks one thing, as an
-    /// extension's or a Lua script's prompt does. It says only its title,
-    /// its body and the keys that answer it; `close` is how it is declined.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn dialogue(
-        key: &'static str,
-        title: impl Into<Cow<'static, str>>,
-        close: impl Fn(&mut Desk) + 'static,
-    ) -> Self {
-        Self::new(key, title, SheetWidth::Compact, close).glass()
-    }
-
-    /// Key the close `key` and name it `name` for a screen reader, where
-    /// the sheet's close is known by a name of its own.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) const fn close_as(mut self, key: &'static str, name: &'static str) -> Self {
-        self.close_as = Some((key, name));
-        self
-    }
-
     /// On a phone, rest on the bottom edge as `which` (the keyboard's
     /// room above it, a swipe down to close). Without it a sheet keeps its
     /// desktop form on every window.
@@ -114,25 +94,6 @@ impl Sheet {
         self
     }
 
-    /// Glass over the window where the look puts it, as the palette's.
-    pub(crate) const fn glass(mut self) -> Self {
-        self.glass = true;
-        self
-    }
-
-    /// Fill the panel with `fill` rather than the overlay layer.
-    pub(crate) const fn fill(mut self, fill: Color) -> Self {
-        self.fill = Some(fill);
-        self
-    }
-
-    /// Take `height` (or what the window has) whatever the body holds,
-    /// and leave the body to lay out and scroll its own parts.
-    pub(crate) const fn fixed(mut self, height: f32) -> Self {
-        self.fixed_h = Some(height);
-        self
-    }
-
     /// Let the body run to the panel's edges, for one that divides itself
     /// into panes: Changes' files beside its diff.
     pub(crate) const fn flush(mut self) -> Self {
@@ -140,27 +101,13 @@ impl Sheet {
         self
     }
 
-    /// What Escape and a press on the scrim do instead of the close, with
-    /// the change's `Tx`: Settings clears a search before it closes.
-    pub(crate) fn escape(mut self, escape: fn(&mut Desk, &mut Tx)) -> Self {
-        self.escape = Some(escape);
-        self
-    }
-
-    /// A last touch to the panel itself: the grant sheet reports where it
-    /// lies, so the window can dock System Settings beside it.
-    pub(crate) fn dress(mut self, dress: fn(El) -> El) -> Self {
-        self.dress = Some(dress);
-        self
-    }
-
     /// The sheet around `body`, in the form `desk`'s window takes. The
     /// header and the foot always show, down to the smallest window; the
     /// body scrolls when the window can't hold it.
     pub(crate) fn build(self, desk: &Desk, body: El, t: &Tokens) -> El {
-        match self.bottom.filter(|_| desk.phone.is_some()) {
+        match self.bottom.filter(|_| true) {
             Some(which) => self.phone(desk, which, body, t),
-            None => self.desktop(desk, body, t),
+            None => self.desktop(body, t),
         }
     }
 
@@ -176,7 +123,7 @@ impl Sheet {
         bottom(desk, sheet, t)
     }
 
-    fn desktop(mut self, desk: &Desk, body: El, t: &Tokens) -> El {
+    fn desktop(mut self, body: El, t: &Tokens) -> El {
         let header = self.header(t);
         let foot = self.footer(t);
         let body = self.body(body, t);
@@ -197,12 +144,12 @@ impl Sheet {
             Some(height) => panel.h_full().max_h(height),
             None => panel.shrink().max_h(SHEET.max_h),
         };
-        let panel = self.surface(desk, t).dress(panel, t);
+        let panel = self.surface(t).dress(panel, t);
         let panel = match self.dress {
             Some(dress) => dress(panel),
             None => panel,
         };
-        self.place(desk, panel, t)
+        self.place(panel, t)
     }
 
     /// The title, then `aside` and the close at the trailing edge.
@@ -285,8 +232,8 @@ impl Sheet {
     /// The panel as a dialog: glass where the look puts it, else opaque
     /// (the overlay layer, or the sheet's own fill), since most sheets
     /// hold long reading.
-    fn surface(&self, desk: &Desk, t: &Tokens) -> Surface {
-        let dialog = Surface::dialog(t, desk.phone.is_some());
+    fn surface(&self, t: &Tokens) -> Surface {
+        let dialog = Surface::dialog(t, true);
         if self.glass {
             return dialog;
         }
@@ -295,7 +242,7 @@ impl Sheet {
     }
 
     /// The panel on the scrim, `SHEET.top` down when the window has room.
-    fn place(self, desk: &Desk, panel: El, t: &Tokens) -> El {
+    fn place(self, panel: El, t: &Tokens) -> El {
         let s = &t.space;
         let base = col()
             .key(format!("{}-scrim", self.key))
@@ -306,7 +253,7 @@ impl Sheet {
         let key = format!("{}-modal", self.key);
         let close = self.close;
         let close = move |d: &mut Desk| close(d);
-        let held = held(desk, &key, base, content, &self.title, Some(close), t);
+        let held = held(&key, base, content, &self.title, Some(close), t);
         match self.escape {
             Some(escape) => held.modal_tx(true, escape),
             None => held,

@@ -46,19 +46,6 @@ pub(super) fn marks(desk: &Desk, id: &ResourceId, t: &Tokens) -> Vec<El> {
             .max_w(t.space.s16 + t.space.s16)
             .inert()
     });
-    let secured = desk.secured(id).then(|| {
-        pane_tag(
-            Some(&super::icons::LOCK),
-            "Secure input",
-            t.ty.caption,
-            t.roles.text.text.paint(),
-            t,
-        )
-        .key(format!("pane-secure-{id}"))
-        .pin(None, Some(t.space.s1), Some(t.space.s2), None)
-        .label("Secure keyboard entry: other apps can't read what you type")
-        .inert()
-    });
     let exited = desk.exited(id).map(|exited| {
         let line = exited.line();
         pane_tag(None, &line, t.ty.caption, t.roles.text.text.paint(), t)
@@ -73,7 +60,6 @@ pub(super) fn marks(desk: &Desk, id: &ResourceId, t: &Tokens) -> Vec<El> {
         .chain(exited)
         .chain(sync)
         .chain(host)
-        .chain(secured)
         .collect()
 }
 

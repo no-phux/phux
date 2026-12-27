@@ -8,10 +8,10 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use rune::{Key, Mods, PhysicalKeyCode};
 
 mod commands;
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(test)]
 mod linux_tests;
-pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, Keymap, bind, command, display};
-pub(crate) use commands::{canonical, developer_only, id as command_id};
+pub(crate) use commands::developer_only;
+pub(crate) use commands::{COMMANDS, Command, Keymap, bind, command};
 pub(crate) mod sequence;
 pub(crate) use commands::{Cap, Chord};
 
@@ -47,8 +47,6 @@ shortcuts! {
     Paste,
     NewTerminal,
     NewSession,
-    /// Another window, with its own connection, showing a new session.
-    NewWindow,
     NextTerminal,
     PreviousTerminal,
     /// The shown session's terminals only, tab by tab in pane order.
@@ -61,9 +59,6 @@ shortcuts! {
     ZoomOut,
     ZoomReset,
     /// The sidebar, tabs, palette and Settings, not the terminal's text.
-    InterfaceBigger,
-    InterfaceSmaller,
-    InterfaceReset,
     ScrollToTop,
     ScrollToBottom,
     /// The focused pane's history by a page (its height less a row), or half.
@@ -74,7 +69,6 @@ shortcuts! {
     /// In copy mode, drop the selection and stay where the cursor is.
     ClearSelection,
     Palette,
-    ToggleSidebar,
     JumpToAttention,
     SplitRight,
     SplitDown,
@@ -121,8 +115,6 @@ shortcuts! {
     Inbox,
     /// What Git says changed in the focused terminal's checkout.
     Changes,
-    /// One command in a floating terminal, closed when it exits.
-    Popup,
     /// Opens or closes the galaxy view of the fleet.
     Galaxy,
     Settings,
@@ -135,8 +127,6 @@ shortcuts! {
     /// A region of the screen, picked with the system's own tool, sent to
     /// the focused terminal the way a pasted image is.
     Screenshot,
-    /// Preview the file a path in the output names.
-    QuickLook,
     /// The tab at this index.
     Tab(u8),
     RenameSession,
@@ -144,42 +134,22 @@ shortcuts! {
     /// Lock the active tab against close, or unlock it.
     LockTab,
     CloseSession,
-    CheckForUpdates,
-    InstallUpdate,
     Machines,
     /// This machine's checklist: what works here, why not, and the fix.
     WhatWorksHere,
-    /// Show a code a phone scans to pair with this computer.
-    PairPhone,
     RetryConnection,
     CopyDiagnostics,
-    ToggleFullScreen,
-    KeyboardShortcuts,
-    /// The handful of keys worth learning first, with the full list one row away.
-    EssentialShortcuts,
-    /// First-run onboarding, from the top.
-    GetStarted,
-    /// The macOS permissions sheet, on its own.
-    ManagePermissions,
     SelectAll,
     PromptUp,
     PromptDown,
-    /// One pane, the terminal UI in it, and none of the window's chrome.
-    Bare,
     /// A number over each pane of the tab; the next digit focuses that pane.
     DisplayPanes,
-    /// The keyboard into the sidebar's rows; Esc hands it back.
-    FocusSidebar,
     /// Typing goes to every terminal of the tab, until toggled off.
     SyncPanes,
     /// Back to the terminal the keyboard left last.
     LastPane,
     /// Back to the tab the keyboard left last.
     LastTab,
-    /// The keyboard to the next landmark: the sidebar, the tabs, the
-    /// terminals (`desk::input::regions`).
-    FocusNextRegion,
-    FocusPreviousRegion,
     /// The active tab a place along the strip.
     MoveTabLeft,
     MoveTabRight,
@@ -211,16 +181,10 @@ impl Shortcut {
             Self::Inbox
                 | Self::Galaxy
                 | Self::Settings
-                | Self::PairPhone
                 | Self::ChangeTheme
                 | Self::ZoomIn
                 | Self::ZoomOut
                 | Self::ZoomReset
-                | Self::InterfaceBigger
-                | Self::InterfaceSmaller
-                | Self::InterfaceReset
-                | Self::CheckForUpdates
-                | Self::ToggleFullScreen
         )
     }
 }

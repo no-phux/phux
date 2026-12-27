@@ -68,7 +68,7 @@ fn rail(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> El {
     let thumb = desk.rail_thumb(id, least);
     let (len, top) = thumb.map_or((area[1], 0.0), |thumb| (thumb.len, thumb.top));
     let rail_w = if desk.rail_hovered(id) { s.s2 } else { s.s1 };
-    let pad = terminal_padding(desk);
+    let pad = terminal_padding();
     // On the phone the rail sits just inside the grid's trailing edge.
     let center = if pad == 0.0 { -s.s1 / 2.0 } else { pad / 2.0 };
     // The hit area is wider than the thumb, so a pointer can find it.
@@ -91,28 +91,13 @@ fn rail(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> El {
         .transition(motion::fade(t));
     // On the phone the rail lies over the grid's last points, where a
     // finger scrolls and selects: it only shows.
-    if desk.phone.is_some() {
-        return track.inert();
-    }
-    let (hovered, dragged) = (id.clone(), id.clone());
-    track
-        .cursor(rune::Cursor::Default)
-        .on_hover_change(move |d: &mut Desk, inside, _| d.hover_rail(&hovered, inside))
-        .on_drag(move |d: &mut Desk, drag, tx| {
-            let history = in_history(d, &dragged);
-            d.rail_drag(&dragged, drag, least);
-            // A drag's moved point snaps layout commits by default; the
-            // rail and the way back to live still fade out at the tail.
-            if history != in_history(d, &dragged) {
-                tx.animated();
-            }
-        })
+    track.inert()
 }
 
 /// The way back to the live tail, counting what arrived meanwhile.
 fn pill(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
     let s = &t.space;
-    let pad = terminal_padding(desk);
+    let pad = terminal_padding();
     let unread = desk.unread_rows(id);
     let target = id.clone();
     let variant = if unread > 0 {
@@ -132,7 +117,7 @@ fn pill(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
     // glass over the history it brings you back from.
     // Either way it keeps the button's own corners.
     let pill = if unread == 0 {
-        Surface::bar(t, desk.phone.is_some()).own_corners()
+        Surface::bar(t, true).own_corners()
     } else {
         Surface::new(Tier::Floating).edge(Edging::Shadow)
     }

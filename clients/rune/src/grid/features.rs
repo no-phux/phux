@@ -4,10 +4,10 @@ use std::sync::Mutex;
 
 /// The families Settings offers: the default, the bundled face, and
 /// two the platform ships. Prefs can name any other installed family.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "ios")]
 pub(crate) const FONT_CHOICES: &[&str] =
     &["", "JetBrainsMonoNL Nerd Font Mono", "Menlo", "Courier New"];
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+#[cfg(not(target_os = "ios"))]
 pub(crate) const FONT_CHOICES: &[&str] = &[
     "",
     "JetBrainsMonoNL Nerd Font Mono",

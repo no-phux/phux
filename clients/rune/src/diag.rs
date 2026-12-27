@@ -13,7 +13,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::updates::VERSION;
+use crate::VERSION;
 
 /// Events: startup and every update outcome.
 pub(crate) const EVENTS: &str = "rune.log";
@@ -40,9 +40,6 @@ pub(crate) fn dir() -> Option<PathBuf> {
 }
 
 fn dir_under(home: &Path, state: Option<PathBuf>) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Logs/Phux");
-    }
     state
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/state"))
@@ -171,10 +168,6 @@ mod tests {
     #[test]
     fn logs_go_where_each_platform_keeps_them() {
         let home = Path::new("/home/me");
-        if cfg!(target_os = "macos") {
-            assert_eq!(dir_under(home, None), home.join("Library/Logs/Phux"));
-            return;
-        }
         assert_eq!(dir_under(home, None), home.join(".local/state/phux-rune"));
         assert_eq!(
             dir_under(home, Some("/state".into())),

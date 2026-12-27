@@ -74,8 +74,8 @@ pub(super) fn type_text(rt: &mut Runtime<Desk>, words: &str) {
 /// ⌘ on a Mac, Ctrl elsewhere.
 fn chord() -> Mods {
     Mods {
-        cmd: cfg!(target_os = "macos"),
-        ctrl: !cfg!(target_os = "macos"),
+        cmd: false,
+        ctrl: true,
         ..Mods::default()
     }
 }
@@ -217,7 +217,7 @@ fn a_prompt_typed_in_the_composer_is_sent_and_reaches_no_terminal() {
         "typing sent nothing to the server"
     );
 
-    key(&mut rt, Key::Enter, Mods::default());
+    press(&mut rt, "opencode-phone-send");
     let writes = lanes.taken();
     assert_eq!(
         writes.iter().filter_map(sent).collect::<Vec<_>>(),

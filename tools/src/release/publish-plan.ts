@@ -205,29 +205,7 @@ function runeMacosConclusion(repository: string, sha: string): string {
   return workflowConclusion(repository, sha, "rune-macos.yml", RUNE_MACOS_WORKFLOW);
 }
 
-/** Why `sha` must not ship, or undefined when main's ci passed on that exact commit. */
-export function ciRefusal(state: string, sha: string): string | undefined {
-  if (state === "success") return undefined;
-  if (PENDING.has(state)) return `no finished ci.yml push run on main for ${sha}; rerun when green`;
-  return `ci.yml is ${state} on main for ${sha}`;
-}
-
-/** Why `sha` must not ship, or undefined when that commit's rune-macos push run passed. */
-export function runeMacosRefusal(state: string, sha: string): string | undefined {
-  if (state === "success") return undefined;
-  if (PENDING.has(state))
-    return `no finished full-coverage rune-macos push proof on main for ${sha}; rerun the qualified push when green`;
-  return `rune-macos is ${state} on main for ${sha}`;
-}
-
-/** Both qualified workflows must prove the release commit itself, never an ancestor. */
-export function releaseRefusal(ci: string, sha: string, rune: string): string | undefined {
-  const ciNo = ciRefusal(ci, sha);
-  if (ciNo !== undefined) return ciNo;
-  return runeMacosRefusal(rune, sha);
-}
-
-/** A cheap green workflow without both-leg evidence is still unqualified. */
+/** A cheap green workflow without its receipt is still unqualified. */
 export function nativeReleaseProof(
   sha: string,
   state: string,
@@ -243,7 +221,7 @@ function runeMacosOn(repository: string, sha: string): { evidence: string; state
     schema: 2,
     tree: git(["rev-parse", "--verify", `${sha}^{tree}`]).trim(),
     workflow: RUNE_MACOS_WORKFLOW,
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
   return nativeReleaseProof(
     sha,
@@ -338,17 +316,6 @@ export function scheduledDraftFates(repository: string): Map<string, DraftFate> 
     (commit) => ciConclusion(repository, commit),
     (commit) => runeMacosOn(repository, commit),
   );
-}
-
-/** Fail a tag whose commit main hasn't proved: rune-client.yml's preflight. */
-export function ciGreen(sha: string): number {
-  const repository = process.env["GITHUB_REPOSITORY"];
-  if (!repository) throw new Failure("GITHUB_REPOSITORY is unset");
-  const rune = runeMacosOn(repository, sha);
-  const refusal = releaseRefusal(ciConclusion(repository, sha), sha, rune.state);
-  if (refusal === undefined) return 0;
-  console.error(`::error::${refusal}`);
-  return 1;
 }
 
 const tagSha = (tag: string): string =>

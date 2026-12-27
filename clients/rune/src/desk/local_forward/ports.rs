@@ -12,11 +12,10 @@ use std::collections::BTreeMap;
 use phux_client_runtime::control::ListeningPort;
 use phux_client_runtime::local_forward::Forward;
 use phux_client_runtime::local_forward::open::out_of_reach;
-use phux_client_runtime::local_forward::ports::{PortOffers, forward_called, offer, served};
+use phux_client_runtime::local_forward::ports::{PortOffers, forward_called, offer};
 use phux_protocol::ids::ResourceId;
 
 use super::super::{Desk, NoticeKind};
-use crate::palette::{Item, Target};
 
 /// What this connection knows of the panes its forwards came from.
 #[derive(Debug, Default)]
@@ -114,58 +113,6 @@ impl Desk {
             }
             Err(why) => self.say(NoticeKind::Error, why),
         }
-    }
-
-    /// Forwards stopped: stop following the panes none comes from now.
-    pub(in crate::desk) fn retire_ports(&mut self) {
-        let running = self.running_forwards();
-        let gone = self.connection.forwards.ports.offers.retire(&running);
-        if let Some(client) = &self.connection.client {
-            for terminal in &gone {
-                client.with_control(|control| control.unfollow_ports(terminal));
-            }
-        }
-    }
-
-    /// The palette's rows offering each port a forwarded page's pane serves
-    /// that the page can't reach.
-    pub(in crate::desk) fn port_offer_items(&self) -> Vec<Item> {
-        let running = self.running_forwards();
-        let offers = &self.connection.forwards.ports.offers;
-        let machine = self.machines.label();
-        let mut items = Vec::new();
-        for terminal in offers.panes(&running) {
-            let Some(listening) = listening(self, &terminal) else {
-                continue;
-            };
-            let pane = self.pane_name(&terminal);
-            let ports = offers.offerable(&terminal, &listening, &running);
-            items.extend(ports.into_iter().map(|port| Item {
-                title: format!("Forward localhost:{port} from {pane}"),
-                detail: machine.to_owned(),
-                kind: "forward",
-                target: Target::ForwardPort(terminal.clone(), port),
-            }));
-        }
-        items
-    }
-
-    /// What a forward to `remote_port` adds to its palette row: a mark once
-    /// the pane it came from stops serving that port. Marked, not stopped:
-    /// the dev server may come back.
-    pub(in crate::desk) fn served_mark(&self, remote_port: u16) -> &'static str {
-        if self.forward_served(remote_port) == Some(false) {
-            " (nothing listening there now)"
-        } else {
-            ""
-        }
-    }
-
-    /// Whether the pane the forward to `remote_port` came from still serves
-    /// it; `None` when that is not known.
-    fn forward_served(&self, remote_port: u16) -> Option<bool> {
-        let terminal = self.connection.forwards.ports.offers.origin(remote_port)?;
-        listening(self, terminal).map(|listening| served(&listening, remote_port))
     }
 
     fn running_forwards(&self) -> Vec<Forward> {

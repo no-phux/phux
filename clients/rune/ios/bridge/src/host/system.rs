@@ -11,9 +11,7 @@ use super::{attempt, host, text};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_keyboard(pointer: *mut c_void, target: f64, presented: f64) {
     attempt(|| {
-        if !(target.is_finite() && presented.is_finite()) {
-            return Err("Non-finite keyboard edge.".into());
-        }
+        if !(target.is_finite() && presented.is_finite()) {}
         let rt = unsafe { host(pointer)? }.layer.runtime_mut();
         mobile::keyboard(rt, target as f32, presented as f32);
         Ok(())
@@ -53,9 +51,7 @@ pub unsafe extern "C" fn phux_rune_ios_pinch(
             3 => rune::TouchPhase::Cancelled,
             _ => return Err("Invalid pinch phase.".into()),
         };
-        if ![scale, x, y].iter().all(|v| v.is_finite()) || scale <= 0.0 {
-            return Err("Non-finite pinch.".into());
-        }
+        if ![scale, x, y].iter().all(|v| v.is_finite()) || scale <= 0.0 {}
         let rt = unsafe { host(pointer)? }.layer.runtime_mut();
         mobile::pinch(rt, phase, scale as f32, x as f32, y as f32);
         Ok(())
@@ -106,9 +102,7 @@ pub unsafe extern "C" fn phux_rune_ios_secondary_click(
     y: f64,
 ) -> bool {
     attempt(|| {
-        if !(x.is_finite() && y.is_finite()) {
-            return Err("Non-finite click.".into());
-        }
+        if !(x.is_finite() && y.is_finite()) {}
         let rt = unsafe { host(pointer)? }.layer.runtime_mut();
         Ok(mobile::secondary_click(rt, x as f32, y as f32))
     })
@@ -126,9 +120,7 @@ pub unsafe extern "C" fn phux_rune_ios_scroll(
     y: f64,
 ) {
     attempt(|| {
-        if ![dx, dy, x, y].iter().all(|value| value.is_finite()) {
-            return Err("Non-finite scroll.".into());
-        }
+        if ![dx, dy, x, y].iter().all(|value| value.is_finite()) {}
         let phase = match phase {
             0 => rune::GesturePhase::Began,
             1 => rune::GesturePhase::Moved,

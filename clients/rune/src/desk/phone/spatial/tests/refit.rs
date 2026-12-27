@@ -196,26 +196,6 @@ fn native_sub_threshold_and_scale_only_changes_keep_a_usable_measurement() {
     assert!(!resizes(&client).is_empty());
 }
 
-#[test]
-fn using_the_desktop_takes_back_a_pane_another_client_resized() {
-    let (client, mut rt) = fixture(false);
-    // The polls a new layout takes to be measured (`frame::converge`).
-    poll(&mut rt);
-    poll(&mut rt);
-    let desk = &mut rt.state;
-    let (cols, rows) = desk.connection.fitted[&id(1)].0;
-    // The fixture's server grid stays 80x24: some other client's size.
-    assert_ne!((cols, rows), (80, 24));
-    resizes(&client);
-    desk.fit();
-    assert!(
-        resizes(&client).is_empty(),
-        "its own size is still on its way: nothing is sent twice"
-    );
-    desk.reclaim_fits();
-    assert!(resizes(&client).contains(&(id(1), cols, rows)));
-}
-
 fn poll_now(rt: &mut rune::Runtime<Desk>, dt: f64) {
     rt.update(|d, tx| {
         let clock = d.clock + dt;

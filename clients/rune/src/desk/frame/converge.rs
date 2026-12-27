@@ -61,10 +61,6 @@ pub(crate) struct Converge {
     /// Whether this server has ever named a pane's sizer, this window
     /// included. One that never does keeps no such records.
     told: bool,
-    /// The arrangement the fits wait for (`frame::awaited`).
-    pub(super) awaited: super::awaited::Awaited,
-    /// Which rects are of the layout on screen (`frame::measure`).
-    pub(super) measure: super::measure::Measure,
 }
 
 impl Desk {
@@ -107,7 +103,7 @@ impl Desk {
     pub(in crate::desk) fn in_use(&self) -> bool {
         let used = self.connection.pointer.resize.converge.used;
         let fresh = used.is_some_and(|at| self.clock - at < IN_USE_FOR);
-        self.focused && (self.phone.is_none() || fresh)
+        self.focused && (fresh)
     }
 
     /// Whether this window sends a lost size again with no input: it is
@@ -118,12 +114,6 @@ impl Desk {
     /// names the records, so the server is known by having sent one.
     fn takes_lost_size(&self) -> bool {
         self.connection.pointer.resize.converge.told && self.in_use()
-    }
-
-    /// A server that names sizers, as one that has sent a record is.
-    #[cfg(test)]
-    pub(crate) const fn sizers_named(&mut self) {
-        self.connection.pointer.resize.converge.told = true;
     }
 
     /// Note whether the server names a sizer for `terminal`, whoever it is.
@@ -162,31 +152,6 @@ impl Desk {
         self.takes_lost_size() && self.forget_lost_fit(terminal, live)
     }
 
-    /// Whether `terminal`, new on screen with nothing sent for it, is left
-    /// at the size another live client is driving it at: `fit` is then
-    /// remembered unsent, and using the window, or that client leaving,
-    /// sends it. A phone's pane comes on screen because the phone was
-    /// used, so it takes its size; so does a window just back from its
-    /// terminal UI, whose nested client may not have left yet.
-    pub(super) fn fit_yields(
-        &mut self,
-        client: &Client,
-        terminal: &ResourceId,
-        fit: ((u16, u16), (u16, u16)),
-    ) -> bool {
-        let taking = &self.connection.pointer.resize.converge.taking;
-        let new = !self.connection.fitted.contains_key(terminal) && !taking.contains(terminal);
-        let yields = new
-            && !self.bare_takes_sizes()
-            && self.phone.is_none()
-            && self.sized_by(terminal).is_some()
-            && self.live_grid(client, terminal).is_some();
-        if yields {
-            self.connection.fitted.insert(terminal.clone(), fit);
-        }
-        yields
-    }
-
     /// A size for `terminal` reached the server's queue: remember the grid
     /// it replaces.
     pub(super) fn fit_sent(&mut self, client: &Client, terminal: &ResourceId) {
@@ -209,12 +174,9 @@ impl Desk {
         let connection = &mut self.connection;
         let shown = connection.shown.as_ref().map(|shown| &shown.resource);
         let wanted = connection.wanted.as_ref().map(|(id, _)| id);
-        let popup = connection.popup.terminal();
         let others = &connection.others;
         let viewed = |id: &ResourceId| {
-            others.contains_key(id)
-                || laid.contains(id)
-                || [shown, wanted, popup].contains(&Some(id))
+            others.contains_key(id) || laid.contains(id) || [shown, wanted].contains(&Some(id))
         };
         connection.fitted.retain(|id, _| viewed(id));
         connection.areas.retain(|id, _| viewed(id));

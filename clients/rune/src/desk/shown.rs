@@ -44,7 +44,6 @@ impl Desk {
             return;
         };
         // Window teardown retires presentation, never durable execution.
-        self.close_popup(&client, false);
         if let Some(view) = self.connection.shown.take().and_then(|s| s.view) {
             let _ = client.destroy_view(view);
         }
@@ -465,9 +464,6 @@ mod reconnect;
 
 #[cfg(test)]
 mod unstreamed;
-
-#[cfg(test)]
-mod resubscribed;
 
 #[cfg(test)]
 mod tests;

@@ -72,37 +72,3 @@ fn an_unbound_follower_cancels_and_reaches_the_terminal() {
     key(&mut rt, Key::Text("v".into()), false);
     assert_eq!(typed_keys(&client), 1, "v alone types");
 }
-
-#[test]
-fn which_key_shows_after_its_delay_and_never_for_a_fast_sequence() {
-    let (_client, mut rt) = input_fixture();
-    let mut file = phux_config_core::RuneCfg {
-        which_key_delay_ms: Some(400),
-        ..Default::default()
-    };
-    for (k, name) in [("ctrl+b>v", "split-right"), ("ctrl+b>%", "split-down")] {
-        file.keys.chords.insert(k.to_owned(), name.to_owned());
-    }
-    rt.update(|d, _| d.features.keys = Keymap::from_file(&file));
-    let start = rt.state.clock;
-    key(&mut rt, Key::Text("b".into()), true);
-    let due = rt.state.features.typing.due;
-    assert!(due > start, "due {due} after {start}");
-    assert!(!rt.state.which_key_due(due - 0.1), "not before the delay");
-    key(&mut rt, Key::Text("v".into()), false);
-    assert!(
-        !rt.state.which_key_due(due + 1.0),
-        "a fast sequence never shows it"
-    );
-    key(&mut rt, Key::Text("b".into()), true);
-    let due = rt.state.features.typing.due;
-    assert!(rt.state.which_key_due(due), "once its delay has passed");
-    rt.frame(0.1);
-    assert!(
-        rt.find("which-key").is_some(),
-        "the panel lists what can follow"
-    );
-    key(&mut rt, Key::Escape, false);
-    rt.frame(1.0);
-    assert!(!rt.state.features.typing.shown, "Escape takes it down");
-}

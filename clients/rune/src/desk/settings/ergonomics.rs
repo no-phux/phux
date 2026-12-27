@@ -16,33 +16,12 @@ impl Desk {
     /// reveals New pane and Close on hover, phones keep them shown. An
     /// explicit saved choice always wins over the form's default.
     pub fn session_actions(&self) -> bool {
-        self.settings
-            .session_actions
-            .unwrap_or_else(|| self.phone.is_some())
+        self.settings.session_actions.unwrap_or(true)
     }
 
     pub fn toggle_session_actions(&mut self) {
         let on = !self.session_actions();
         self.settings.session_actions = Some(on);
         let _ = self.prefs.set("session_actions", &on);
-    }
-
-    /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
-    pub fn set_glass(&mut self, percent: u8) {
-        if self.file_managed(self.file.glass.is_some()) {
-            return;
-        }
-        self.settings.glass = percent.min(100);
-        let _ = self.prefs.set("glass", &self.settings.glass);
-    }
-
-    /// The glass fraction to draw: macOS only, where the window is
-    /// transparent and the system draws Liquid Glass behind it.
-    pub fn glass(&self) -> f32 {
-        if cfg!(target_os = "macos") {
-            f32::from(self.settings.glass) / 100.0
-        } else {
-            0.0
-        }
     }
 }

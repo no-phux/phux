@@ -5,31 +5,22 @@ import { action, job, run, steps, workflow } from "../policy/workflows.ts";
 import { executed, RECIPES, runsRecipe } from "./workflow-recipes.fixture.ts";
 
 test("inline Rune recipe parity requires every ordered command and its effective directory", () => {
-  const body = RECIPES["rune-check"] ?? [];
-  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
+  const body = RECIPES["rune-lint"] ?? [];
+  const check = steps(action("rune-host")).find((step) => step["name"] === "Lint the phone client");
   expect(check).toBeDefined();
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(10);
-  expect(commands[6]).toBe("cargo test --locked --all-features");
-  expect(commands[7]).toBe("bash scripts/ui-test.sh");
+  expect(commands).toHaveLength(6);
   expect(commands).toContain(
     "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
   );
-  const split = ["Check the Rune client (lint half)", "Check the Rune client (test half)"].flatMap(
-    (name) =>
-      run(steps(action("rune-host")).find((step) => step["name"] === name) ?? {})
-        .trim()
-        .split("\n"),
-  );
-  expect(split).toEqual(commands);
   expect(cwd).toBe("clients/rune");
   const matches = (script: string, directory = cwd) =>
-    runsRecipe(["rune-check"], body, [{ script, cwd: directory }]);
-  const actual = executed(job(workflow("rune-build.yml"), "linux-x86_64"));
+    runsRecipe(["rune-lint"], body, [{ script, cwd: directory }]);
+  const actual = executed(job(workflow("rune-build.yml"), "linux-checks"));
   expect(actual).toContainEqual({ script, cwd });
-  expect(runsRecipe(["rune-check"], body, actual)).toBe(true);
+  expect(runsRecipe(["rune-lint"], body, actual)).toBe(true);
   expect(matches(script)).toBe(true);
   expect(matches(script, "./clients/rune/")).toBe(true);
   expect(matches(`cd ./clients/rune/\n${script}`, ".")).toBe(true);
@@ -62,8 +53,8 @@ test("inline Rune recipe parity requires every ordered command and its effective
   expect(matches(`${script}\ncd ${cwd}`)).toBe(false);
   expect(matches(`set +e\n${script}`)).toBe(false);
   expect(matches(`#!/usr/bin/env fish\n${script}`)).toBe(false);
-  expect(runsRecipe(["rune-check"], [...body, "echo extra"], [{ script, cwd }])).toBe(false);
-  expect(runsRecipe(["rune-check"], ["cd $RUNE", script], [{ script, cwd }])).toBe(false);
+  expect(runsRecipe(["rune-lint"], [...body, "echo extra"], [{ script, cwd }])).toBe(false);
+  expect(runsRecipe(["rune-lint"], ["cd $RUNE", script], [{ script, cwd }])).toBe(false);
 });
 
 test("recipe parity retains job defaults, step overrides and legacy invocation paths", () => {
@@ -87,8 +78,8 @@ test("recipe parity retains job defaults, step overrides and legacy invocation p
 });
 
 test("recipe parity never inherits job run defaults inside a composite action", () => {
-  const body = RECIPES["rune-check"] ?? [];
-  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
+  const body = RECIPES["rune-lint"] ?? [];
+  const check = steps(action("rune-host")).find((step) => step["name"] === "Lint the phone client");
   const script = run(check ?? {});
   const lane = {
     defaults: { run: { "working-directory": "clients/rune" } },
@@ -99,13 +90,13 @@ test("recipe parity never inherits job run defaults inside a composite action", 
     return { runs: { steps: [{ run: script }] } };
   });
   expect(composite).toEqual([{ script, cwd: "." }]);
-  expect(runsRecipe(["rune-check"], body, composite)).toBe(false);
+  expect(runsRecipe(["rune-lint"], body, composite)).toBe(false);
   const direct = executed({ ...lane, steps: [{ run: script }] });
   expect(direct).toEqual([{ script, cwd: "clients/rune" }]);
-  expect(runsRecipe(["rune-check"], body, direct)).toBe(true);
+  expect(runsRecipe(["rune-lint"], body, direct)).toBe(true);
   const explicit = executed(lane, () => ({
     runs: { steps: [{ run: script, "working-directory": "clients/rune" }] },
   }));
   expect(explicit).toEqual([{ script, cwd: "clients/rune" }]);
-  expect(runsRecipe(["rune-check"], body, explicit)).toBe(true);
+  expect(runsRecipe(["rune-lint"], body, explicit)).toBe(true);
 });

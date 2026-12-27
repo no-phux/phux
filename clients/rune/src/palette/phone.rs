@@ -24,21 +24,8 @@ const FIRST: [Shortcut; 12] = [
     Shortcut::ScrollToBottom,
 ];
 
-/// What needs a desktop's window, sidebar, updater or keyboard.
-const DESKTOP: [Shortcut; 12] = [
-    Shortcut::Popup,
-    Shortcut::ToggleSidebar,
-    Shortcut::ToggleFullScreen,
-    Shortcut::KeyboardShortcuts,
-    Shortcut::EssentialShortcuts,
-    Shortcut::GetStarted,
-    Shortcut::ManagePermissions,
-    Shortcut::CheckForUpdates,
-    Shortcut::InstallUpdate,
-    Shortcut::InsertPath,
-    Shortcut::Screenshot,
-    Shortcut::PairPhone,
-];
+/// What needs a desktop's window, sidebar or keyboard.
+const DESKTOP: [Shortcut; 2] = [Shortcut::InsertPath, Shortcut::Screenshot];
 
 /// A command's name on a phone, in the palette and in Pane actions alike:
 /// its sentence-case label. A native phone pairs with one computer at a

@@ -40,12 +40,6 @@ impl SlotChoice {
         self.show(session, doc);
     }
 
-    /// How many sessions hold a choice.
-    #[cfg(test)]
-    pub(super) fn sessions(&self) -> usize {
-        self.by_session.len()
-    }
-
     /// Keep only the choices of sessions `lives` still vouches for.
     fn forget_departed(&mut self, lives: impl Fn(&SessionKey) -> bool) {
         self.by_session.retain(|session, _| lives(session));

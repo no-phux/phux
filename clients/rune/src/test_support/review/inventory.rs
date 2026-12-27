@@ -29,10 +29,8 @@ pub(crate) fn g(width: u32, height: u32, scale: u32) -> Geometry {
     (f64::from(width), f64::from(height), f64::from(scale))
 }
 
-/// The six forms Settings and its flows render at: name, size and scale.
-const FORMS: [(&str, u32, u32, u32); 6] = [
-    ("desktop", 1100, 720, 1),
-    ("desktop-min", 640, 360, 1),
+/// The four forms Settings and its flows render at: name, size and scale.
+const FORMS: [(&str, u32, u32, u32); 4] = [
     ("phone", 393, 852, 1),
     ("small", 320, 568, 1),
     ("native", 393, 480, 2),
@@ -46,7 +44,7 @@ pub(crate) fn required() -> Inventory {
     cases.extend(settings());
     cases.extend(navigation::inventory());
     cases.extend(palette());
-    cases.insert("resources/mixed.png".to_owned(), g(800, 600, 1));
+    cases.insert("resources/mixed.png".to_owned(), g(393, 852, 1));
     cases.extend(terminal());
     cases
 }
@@ -71,10 +69,7 @@ pub(crate) fn terminal() -> Inventory {
 }
 
 pub(crate) fn inbox() -> Inventory {
-    const VIEWPORTS: [(&str, u32, u32, u32); 7] = [
-        ("desktop", 1100, 720, 1),
-        ("desktop", 640, 360, 1),
-        ("desktop", 520, 360, 1),
+    const VIEWPORTS: [(&str, u32, u32, u32); 4] = [
         ("phone", 393, 852, 1),
         ("phone", 320, 568, 1),
         ("phone", 393, 852, 2),
@@ -189,15 +184,6 @@ pub(crate) fn acp_form() -> Inventory {
             }
         }
     }
-    for (form, w, h) in [("desktop", 1100, 720), ("desktop-min", 640, 360)] {
-        for content in CONTENTS {
-            for theme in THEMES {
-                for stage in ["top", "final-action"] {
-                    case(form, content, "standard", theme, stage, (w, h, 1));
-                }
-            }
-        }
-    }
     for (form, w, _, editing, s) in &PHONES[2..] {
         for theme in THEMES {
             for stage in ["held", "error"] {
@@ -209,49 +195,26 @@ pub(crate) fn acp_form() -> Inventory {
 }
 
 pub(crate) fn settings() -> Inventory {
-    const VIEWPORTS: [(&str, u32, u32); 4] = [
-        ("desktop", 1100, 720),
-        ("desktop-min", 640, 360),
-        ("phone", 393, 852),
-        ("small", 320, 568),
-    ];
+    const VIEWPORTS: [(&str, u32, u32); 2] = [("phone", 393, 852), ("small", 320, 568)];
     let mut cases = Inventory::new();
-    let narrow = ("desktop-narrow", 520, 360);
-    for (form, w, h) in VIEWPORTS.into_iter().chain([narrow]) {
-        for suffix in [
-            "",
-            "-terminal",
-            "-updates",
-            "-dark",
-            "-typed-search",
-            "-no-match",
-        ] {
+    for (form, w, h) in VIEWPORTS {
+        for suffix in ["", "-terminal", "-dark", "-typed-search", "-no-match"] {
             cases.insert(format!("settings/{form}{suffix}.png"), g(w, h, 1));
         }
     }
-    for (form, w, h) in VIEWPORTS[..2].iter().copied().chain([narrow]) {
-        cases.insert(format!("settings/{form}-about-revealed.png"), g(w, h, 1));
-    }
-    for (form, w, h) in &VIEWPORTS[2..] {
+    for (form, w, h) in VIEWPORTS {
         for state in ["before", "chooser", "cancel", "accepted"] {
             cases.insert(
                 format!("settings/{form}-appearance-{state}.png"),
-                g(*w, *h, 1),
+                g(w, h, 1),
             );
         }
     }
     for (form, w, h, s) in FORMS {
-        let size_controls: &[&str] = if form.starts_with("desktop") {
-            &["text-bigger", "interface-bigger"]
-        } else {
-            &["text-bigger"]
-        };
         for theme in THEMES {
             for text in TEXT {
-                for control in size_controls {
-                    let name = format!("settings/size-{form}-{theme}-{text}-{control}-{s}x.png");
-                    cases.insert(name, g(w, h, s));
-                }
+                let name = format!("settings/size-{form}-{theme}-{text}-text-bigger-{s}x.png");
+                cases.insert(name, g(w, h, s));
                 // The selected Theme flow: integrated text scales and real
                 // palette round trips.
                 for state in [
@@ -305,8 +268,6 @@ pub(crate) fn machine_checklist() -> Inventory {
 
 pub(crate) fn machine_setup() -> Inventory {
     let forms = [
-        ("desktop", 1100, 720, 1),
-        ("desktop-min", 640, 360, 1),
         ("phone", 393, 852, 1),
         ("small", 320, 568, 1),
         ("native-keyboard", 393, 480, 2),
@@ -328,9 +289,6 @@ pub(crate) fn machine_setup() -> Inventory {
 
 pub(crate) fn machine_colour() -> Inventory {
     let forms = [
-        ("desktop", 1100, 720, 1),
-        ("desktop-min", 640, 360, 1),
-        ("desktop-narrow", 520, 360, 1),
         ("phone", 393, 852, 1),
         ("small", 320, 568, 1),
         ("phone", 393, 852, 2),
@@ -338,12 +296,7 @@ pub(crate) fn machine_colour() -> Inventory {
     ];
     let mut cases = Inventory::new();
     for (form, w, h, s) in forms {
-        let states: &[&str] = if form.starts_with("desktop") {
-            &["ordinary"]
-        } else {
-            &["ordinary", "large", "keyboard", "large-keyboard"]
-        };
-        for state in states {
+        for state in ["ordinary", "large", "keyboard", "large-keyboard"] {
             for theme in THEMES {
                 for focus in ["", "-focused"] {
                     let name =
@@ -358,7 +311,6 @@ pub(crate) fn machine_colour() -> Inventory {
 
 pub(crate) fn machine_picker_host() -> Inventory {
     let forms = [
-        ("desktop", 1100, 720, 1),
         ("phone", 393, 852, 1),
         ("small", 320, 568, 1),
         ("phone", 393, 852, 2),
@@ -415,29 +367,24 @@ pub(crate) fn machine_retry() -> Inventory {
 
 /// The command palette's frames (`palette_visual_review_frames`), all 2x.
 pub(crate) fn palette() -> Inventory {
-    const WINDOWS: [(&str, u32, u32); 4] = [
-        ("desktop", 1100, 720),
-        ("desktop", 640, 360),
-        ("phone", 393, 852),
-        ("phone", 320, 568),
-    ];
+    const WINDOWS: [(u32, u32); 2] = [(393, 852), (320, 568)];
     let mut cases = Inventory::new();
-    for (form, w, h) in WINDOWS {
+    for (w, h) in WINDOWS {
         for state in ["empty", "typed", "no-match", "themes", "sessions"] {
             for theme in THEMES {
                 cases.insert(
-                    format!("palette/{form}-{w}x{h}-{state}-{theme}.png"),
+                    format!("palette/phone-{w}x{h}-{state}-{theme}.png"),
                     g(w, h, 2),
                 );
             }
         }
     }
-    for (form, w, h) in &WINDOWS[2..] {
+    for (w, h) in WINDOWS {
         for state in ["empty", "typed"] {
             for variant in ["keyboard", "largest"] {
                 for theme in THEMES {
-                    let name = format!("palette/{form}-{w}x{h}-{state}-{variant}-{theme}.png");
-                    cases.insert(name, g(*w, *h, 2));
+                    let name = format!("palette/phone-{w}x{h}-{state}-{variant}-{theme}.png");
+                    cases.insert(name, g(w, h, 2));
                 }
             }
         }

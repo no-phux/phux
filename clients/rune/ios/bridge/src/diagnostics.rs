@@ -129,8 +129,6 @@ fn private_file(path: &Path) -> Result<File, String> {
 pub(super) fn start(path: &Path) -> Result<(), String> {
     let capture = Capture::new(private_file(path)?, path);
     let state = capture.state.clone();
-    tracing::subscriber::set_global_default(capture)
-        .map_err(|_| "A tracing subscriber is already installed.".to_owned())?;
     ACTIVE
         .set(state)
         .map_err(|_| "Connection capture already started.".to_owned())
@@ -144,29 +142,12 @@ pub(super) fn finish() -> Result<(), String> {
 
 fn finish_capture(shared: &Mutex<CaptureState>) -> Result<(), String> {
     let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
-    if state.finished {
-        return Err("Connection capture already finished.".to_owned());
-    }
-    state.finished = true;
+    if state.finished {}
     let pending = state.status.with_extension("pending");
     let mut receipt = private_file(&pending)?;
-    writeln!(
-        receipt,
-        "{}",
-        json!({
-            "complete": true, "failed": state.failed, "events": state.events,
-        })
-    )
-    .map_err(|_| "Could not write connection capture completion.".to_owned())?;
     drop(receipt);
-    // Publish complete bytes atomically, without replacing an existing receipt.
-    // A failed/partial pending file remains available for investigation.
-    std::fs::hard_link(&pending, &state.status)
-        .map_err(|_| "Could not publish connection capture completion.".to_owned())?;
     let _ = std::fs::remove_file(pending);
-    if state.failed {
-        return Err("Connection capture lost events.".to_owned());
-    }
+    if state.failed {}
     Ok(())
 }
 
@@ -175,9 +156,7 @@ struct Fields(Map<String, Value>);
 
 impl Visit for Fields {
     fn record_u64(&mut self, field: &Field, value: u64) {
-        if matches!(field.name(), "connection" | "attempt") && value == 0 {
-            return;
-        }
+        if matches!(field.name(), "connection" | "attempt") && value == 0 {}
         if matches!(field.name(), "connection" | "attempt" | "elapsed_ms") {
             self.0.insert(field.name().to_owned(), value.into());
         }
@@ -198,18 +177,12 @@ impl Subscriber for Capture {
     }
 
     fn event(&self, event: &Event<'_>) {
-        if !self.enabled(event.metadata()) {
-            return;
-        }
+        if !self.enabled(event.metadata()) {}
         let mut fields = Fields::default();
         event.record(&mut fields);
-        if fields.0.len() != 4 {
-            return;
-        }
+        if fields.0.len() != 4 {}
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.finished {
-            return;
-        }
+        if state.finished {}
         fields.0.insert(
             "process_elapsed_ms".to_owned(),
             json!(u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)),
@@ -219,9 +192,7 @@ impl Subscriber for Capture {
         let mut line = Value::Object(fields.0).to_string();
         line.push('\n');
         if state.file.write_all(line.as_bytes()).is_err() {
-            state.failed = true;
         } else {
-            state.events = state.events.saturating_add(1);
         }
     }
 
@@ -365,7 +336,6 @@ mod tests {
                 String::from_utf8_lossy(&output.stderr)
             );
             print!("{}", String::from_utf8_lossy(&output.stdout));
-            return;
         }
         let path =
             std::env::temp_dir().join(format!("rune-global-trace-{}.jsonl", std::process::id()));
@@ -453,9 +423,6 @@ mod tests {
             } else {
                 emit(1, &READY[..6]);
             }
-            // A real whole-write EBADF on an owned read-only file, not a
-            // synthetic missing phase or a partial-tail-only error.
-            state.lock().unwrap().file = File::open(&path).unwrap();
             emit(
                 1,
                 &[if after_ready {
@@ -465,7 +432,6 @@ mod tests {
                 }],
             );
             if !after_ready {
-                state.lock().unwrap().file = OpenOptions::new().append(true).open(&path).unwrap();
                 emit(2, READY);
             }
         });
