@@ -6,17 +6,9 @@ import { classifyRuneMacos, releasePush, reusedMacos, runeMacosPlan } from "./ru
 const classifier = new Classifier();
 
 test("release pushes have their own group without reclassifying native coverage", () => {
-  const paths = [
-    "clients/rune/Cargo.toml",
-    "clients/rune/Cargo.lock",
-    "clients/rune/RELEASE_NOTES.md",
-    "clients/rune/news.json",
-  ];
-  expect(releasePush("push", { kind: "paths", paths })).toBe(true);
+  const paths = [".release-please-manifest.json"];
   expect(releasePush("push", { kind: "release-metadata" })).toBe(true);
-  expect(releasePush("push", { kind: "paths", paths: [".release-please-manifest.json"] })).toBe(
-    true,
-  );
+  expect(releasePush("push", { kind: "paths", paths })).toBe(true);
   expect(releasePush("push", { kind: "paths", paths: ["clients/rune/Cargo.toml"] })).toBe(false);
   expect(releasePush("pull_request", { kind: "paths", paths })).toBe(false);
   expect(releasePush("push", { kind: "full", reason: "missing history" })).toBe(false);
@@ -35,8 +27,8 @@ test.each([
   ["b7719ff05", true],
   // This commit also changed rune-host and rune-build.yml, not only ci.yml.
   ["2639fda47", true],
-])("the real paths of %s select macOS: %p", (rev, wanted) => {
-  expect(standalone(diffPaths(`${rev}^`, rev)).macos).toBe(wanted);
+])("the real paths of %s select the iOS build: %p", (rev, wanted) => {
+  expect(standalone(diffPaths(`${rev}^`, rev)).ios).toBe(wanted);
 });
 
 test("ci.yml is not an Apple input", () => {
@@ -55,18 +47,15 @@ test.each([
   ".github/actions/rune-host/action.yml",
   "new-product/source.xyz",
 ])("an Apple build, toolchain, action or unknown input must start: %s", (path) => {
-  expect(standalone([path]).coverage).toBe("macos,rune_ios");
+  expect(standalone([path]).coverage).toBe("rune_ios");
 });
 
-test("an empty diff and Rune's real release commit start both Apple legs", () => {
-  expect(runeMacosPlan(classifier.classify([]), "push").coverage).toBe("macos,rune_ios");
-  const paths = diffPaths("cb958c31a^", "cb958c31a");
-  expect(releasePush("push", { kind: "paths", paths })).toBe(true);
-  expect(standalone(paths).coverage).toBe("macos,rune_ios");
+test("an empty diff starts the iOS build", () => {
+  expect(runeMacosPlan(classifier.classify([]), "push").coverage).toBe("rune_ios");
 });
 
 describe("the Rune iOS simulator leg", () => {
-  test("marketplace releases keep integration checks and qualify both Apple legs", () => {
+  test("marketplace releases keep integration checks and qualify the iOS build", () => {
     const paths = [
       ".grok-plugin/marketplace.json",
       ".release-please-manifest.json",
@@ -79,7 +68,7 @@ describe("the Rune iOS simulator leg", () => {
     expect(ci.needed.has("integrations")).toBe(true);
     expect(ci.needed.has("rune")).toBe(false);
     const release = classifyDetection(detection, "qualify-rune");
-    expect(runeMacosPlan(release, "push").coverage).toBe("macos,rune_ios");
+    expect(runeMacosPlan(release, "push").coverage).toBe("rune_ios");
     expect(runeMacosPlan(release, "pull_request").coverage).toBe("");
     const plugin = classifyDetection(
       { kind: "paths", paths: ["integrations/grok/package.json"] },
@@ -93,32 +82,30 @@ describe("the Rune iOS simulator leg", () => {
 
   test("a pull request never claims Apple coverage, even when native inputs moved", () => {
     expect(runeMacosPlan(closure, "pull_request")).toMatchObject({
-      macos: false,
       ios: false,
       coverage: "",
     });
   });
 
-  test("main policy always runs both legs, and nothing without Rune does", () => {
+  test("main always runs it, and nothing without Rune does", () => {
     const run = runeMacosPlan(closure, "push");
-    expect(run).toMatchObject({ macos: true, ios: true });
-    expect(run.coverage.split(",")).toEqual(["macos", "rune_ios"]);
+    expect(run).toMatchObject({ ios: true });
+    expect(run.coverage).toBe("rune_ios");
     const docs = classifier.classify(["docs/SETUP.md"]);
     expect(runeMacosPlan(docs, "push")).toMatchObject({
-      macos: false,
       ios: false,
       coverage: "",
     });
   });
 
-  test("a reused main tree launches no macOS leg and keeps the coverage it matched", () => {
+  test("a reused main tree launches nothing and keeps the coverage it matched", () => {
     const planned = runeMacosPlan(direct, "push");
-    expect(reusedMacos(planned)).toMatchObject({ macos: false, ios: false });
+    expect(reusedMacos(planned)).toMatchObject({ ios: false });
     expect(planned.coverage).toContain("rune_ios");
   });
 
-  test("a nightly or dispatch of the whole tree runs both legs", () => {
+  test("a dispatch of the whole tree runs it", () => {
     const full = classifier.classify([]);
-    expect(runeMacosPlan(full, "push")).toMatchObject({ macos: true, ios: true });
+    expect(runeMacosPlan(full, "push")).toMatchObject({ ios: true });
   });
 });

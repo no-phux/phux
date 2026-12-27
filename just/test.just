@@ -227,7 +227,7 @@ stress: worktree-claim
 [group('test')]
 [doc('Long soak of a 2.0 server.')]
 soak-two MINUTES="60": worktree-claim
-    SOAK_MINUTES={{MINUTES}} cargo test --locked --release -p phux \
+    SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
       --test server2 -- --ignored --exact soak::nothing_rises
 
 

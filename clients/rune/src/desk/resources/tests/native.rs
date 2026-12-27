@@ -163,7 +163,7 @@ fn native_resources_visual_review_frames() {
     );
     let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-    let pixels = crate::ui::offscreen(gpu, &mut renderer, &mut rt, (800, 600));
+    let pixels = crate::ui::offscreen(gpu, &mut renderer, &mut rt, (393, 852));
     let accessibility = rt.accessibility_json().to_string();
     assert!(
         accessibility.contains("Native JSON inspector"),
@@ -171,7 +171,7 @@ fn native_resources_visual_review_frames() {
     );
     assert!(accessibility.contains("Read-only mirror"));
     let scenario = "mixed-native-resources";
-    crate::test_support::snap::frame("resources", "mixed", &rt, (800, 600), &pixels, scenario);
+    crate::test_support::snap::frame("resources", "mixed", &rt, (393, 852), &pixels, scenario);
     assert!(
         pixels
             .as_chunks::<4>()

@@ -8,10 +8,9 @@
 //!
 //! So every fit compares the size it wants with the pane's live grid:
 //!
-//! - While another live client is the pane's sizer (`Desk::sized_by`) the
+//! - While another live client is the pane's sizer (`Desk::sized_elsewhere`) the
 //!   size follows whoever is driving, and using this window takes it back
-//!   (`Desk::reclaim_fits`). A pane coming on screen in a window that is
-//!   not being used follows that client too (`Desk::fit_yields`).
+//!   (`Desk::reclaim_fits`).
 //! - With no such sizer, a grid of another size means this window's size
 //!   was lost, and the window in use sends it again, once
 //!   (`Desk::takes_lost_size`): the grid a size was sent over is
@@ -20,20 +19,14 @@
 //!   waits until it is used, so the size goes back to the person and not
 //!   to whichever idle client's packet lands last.
 //!
-//! A pane is only ever fitted from a rect measured in the layout that is
-//! on screen (`frame::measure`). What is remembered of a pane lasts only
-//! while the layout holds it, so one coming back on screen is measured
-//! again first.
+//! What is remembered of a pane lasts only while the layout holds it, so
+//! one coming back on screen is measured again first.
 //!
 //! Only panes on screen are sized. The panes of a tab this window does
 //! not show have no rect here, and working one out would be a second
 //! layout engine beside the one that draws: they keep whatever size they
 //! were last given (a nested terminal UI sizes every tab) and are sized,
 //! with no input, as their tab comes on screen and is measured.
-//!
-//! While the session's arrangement is not known yet, the pane standing in
-//! for it is not sized (`frame::awaited`): that would resize it to the
-//! whole stage and back.
 
 use std::collections::{HashMap, HashSet};
 
@@ -61,10 +54,6 @@ pub(crate) struct Converge {
     /// Whether this server has ever named a pane's sizer, this window
     /// included. One that never does keeps no such records.
     told: bool,
-    /// The arrangement the fits wait for (`frame::awaited`).
-    pub(super) awaited: super::awaited::Awaited,
-    /// Which rects are of the layout on screen (`frame::measure`).
-    pub(super) measure: super::measure::Measure,
 }
 
 impl Desk {
@@ -107,7 +96,7 @@ impl Desk {
     pub(in crate::desk) fn in_use(&self) -> bool {
         let used = self.connection.pointer.resize.converge.used;
         let fresh = used.is_some_and(|at| self.clock - at < IN_USE_FOR);
-        self.focused && (self.phone.is_none() || fresh)
+        self.focused && fresh
     }
 
     /// Whether this window sends a lost size again with no input: it is
@@ -118,12 +107,6 @@ impl Desk {
     /// names the records, so the server is known by having sent one.
     fn takes_lost_size(&self) -> bool {
         self.connection.pointer.resize.converge.told && self.in_use()
-    }
-
-    /// A server that names sizers, as one that has sent a record is.
-    #[cfg(test)]
-    pub(crate) const fn sizers_named(&mut self) {
-        self.connection.pointer.resize.converge.told = true;
     }
 
     /// Note whether the server names a sizer for `terminal`, whoever it is.
@@ -149,7 +132,7 @@ impl Desk {
             return false;
         };
         self.note_sizer(terminal);
-        let driven = self.sized_by(terminal).is_some();
+        let driven = self.sized_elsewhere(terminal);
         let flying = &mut self.connection.pointer.resize.converge.flying;
         if live == size || driven {
             // Arrived, or someone else's to size now: nothing is in flight.
@@ -162,29 +145,12 @@ impl Desk {
         self.takes_lost_size() && self.forget_lost_fit(terminal, live)
     }
 
-    /// Whether `terminal`, new on screen with nothing sent for it, is left
-    /// at the size another live client is driving it at: `fit` is then
-    /// remembered unsent, and using the window, or that client leaving,
-    /// sends it. A phone's pane comes on screen because the phone was
-    /// used, so it takes its size; so does a window just back from its
-    /// terminal UI, whose nested client may not have left yet.
-    pub(super) fn fit_yields(
-        &mut self,
-        client: &Client,
-        terminal: &ResourceId,
-        fit: ((u16, u16), (u16, u16)),
-    ) -> bool {
-        let taking = &self.connection.pointer.resize.converge.taking;
-        let new = !self.connection.fitted.contains_key(terminal) && !taking.contains(terminal);
-        let yields = new
-            && !self.bare_takes_sizes()
-            && self.phone.is_none()
-            && self.sized_by(terminal).is_some()
-            && self.live_grid(client, terminal).is_some();
-        if yields {
-            self.connection.fitted.insert(terminal.clone(), fit);
-        }
-        yields
+    /// Whether another client's view set the pane's grid size.
+    fn sized_elsewhere(&self, terminal: &ResourceId) -> bool {
+        let topology = self.connection.topology.as_ref();
+        topology
+            .and_then(|topology| topology.pane(terminal)?.sized_by.as_ref())
+            .is_some_and(|sizer| !sizer.is_own(self.connection.own_client))
     }
 
     /// A size for `terminal` reached the server's queue: remember the grid
@@ -209,12 +175,9 @@ impl Desk {
         let connection = &mut self.connection;
         let shown = connection.shown.as_ref().map(|shown| &shown.resource);
         let wanted = connection.wanted.as_ref().map(|(id, _)| id);
-        let popup = connection.popup.terminal();
         let others = &connection.others;
         let viewed = |id: &ResourceId| {
-            others.contains_key(id)
-                || laid.contains(id)
-                || [shown, wanted, popup].contains(&Some(id))
+            others.contains_key(id) || laid.contains(id) || [shown, wanted].contains(&Some(id))
         };
         connection.fitted.retain(|id, _| viewed(id));
         connection.areas.retain(|id, _| viewed(id));

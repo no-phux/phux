@@ -99,11 +99,6 @@ pub(super) struct Compose {
     /// Each session's files for its next prompt (session-view's own
     /// keeping: only its `files` are used).
     pub(super) attached: ComposerState,
-    /// Files read off the window's thread, as they land.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    reads: attach::Reads,
-    /// Files are being dragged over the pane that writes.
-    pub(super) drop_over: bool,
     /// Sessions whose last prompt may or may not have reached OpenCode: the
     /// connection ended before it confirmed the attempt. Nothing is
     /// replayed on its own.
@@ -197,7 +192,6 @@ impl Compose {
             || self.shown.is_some()
             || !self.note.is_empty()
             || !self.status.is_empty()
-            || self.drop_over
     }
 
     #[cfg(test)]
@@ -358,7 +352,7 @@ pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tok
 pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &desk.features.opencode;
     let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
-    let mut changed = permission::sync(desk) | pick::sync(desk, tx) | attach::drain(desk);
+    let mut changed = permission::sync(desk) | pick::sync(desk, tx);
     changed |= opencode_pickers::hover::poll(desk, desk.features.opencode.clock, tx);
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();

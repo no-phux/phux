@@ -62,8 +62,7 @@ $XDG_STATE_HOME/<profile-dir>/
 ├── workload-ca.key     # its private key (owner-only, 0600)
 ├── workload-keys       # client keys the server admits
 ├── workload-org-roots/ # each organization's root certificates (owner-only)
-├── org/                # organization store: sessions, panes, and their records
-│                       # org/v1.scrollback/ keeps `[restore] scrollback` (0700)
+├── org/                # the store of phux 1.x
 ├── remotes/            # credentials for each `[[remote]]` host
 ├── satellites/         # credentials for each `[[satellites]]` host
 ├── connectors/         # tunnel tokens for each `[[connector]]` relay
@@ -71,7 +70,7 @@ $XDG_STATE_HOME/<profile-dir>/
 ├── reports/            # local bug-report bundles (TUI C-a B, phux report)
 ├── chats/              # private explicit conversation records and native identity files
 ├── service-wrapper.sh  # `phux service install --restore` wrapper
-└── workspace.json      # `--restore` archive, kept current by `--autosave`
+└── workspace.json      # `--restore` archive, written when the service stops
 ```
 
 - `machine-id` names the first machine to use the state directory: its host name and `/etc/machine-id` on Linux, its hardware UUID on macOS. Another machine sharing the home (a network home directory) keeps its whole state directory in `machines/<its id>/` instead, so two hosts never open one SQLite store; the server log and `phux doctor` say so. A directory without the file is adopted in place, and nothing is moved. A machine renamed after the fact is another machine: write its new id into `machine-id` to keep the shared directory. Each organization store also holds `org/<store>.lock` while a server runs, and a second server, even on another machine, refuses to start on it.
@@ -87,13 +86,13 @@ $XDG_STATE_HOME/<profile-dir>/
 - `remote-tokens` is the versioned verifier-only credential store the server reads and `phux pair`, `phux pair rotate`, and `phux pair revoke` update under an exclusive lock on its owner-controlled, non-group/world-writable parent directory, re-checked after locking so a replaced directory cannot split concurrent writers (a `.remote-tokens.lock` left by an older binary is ignored). Store commits use a synced temporary file and atomic rename. The store must be a regular, non-symlink file of at most 4 MiB owned by the effective user with no group/world permissions, in a directory only that user can change; an integrity failure denies authentication. `PHUX_WS_TOKENS` moves it without weakening those checks. A store of legacy anonymous token lines is refused: remove it and pair again.
 - `enrollment-tickets` holds the SHA-256 of each single-use ticket `phux pair --enroll` minted (never the ticket), with the scope and lifetime the credential it enrolls gets; the first redemption consumes it. It sits beside the workload registry and moves with `PHUX_WORKLOAD_KEYS`. `guests` does the same for `phux pair --only`, and keeps who it was for as long as their credential lasts.
 - `workload-ca.pem` / `workload-ca.key` are the authority that issues client certificates and the auto-provisioned server leaf; `workload-keys` is the registry of client keys it admits. `PHUX_WORKLOAD_CA`, `PHUX_WORKLOAD_CA_KEY` and `PHUX_WORKLOAD_KEYS` move them.
-- `org/` is what the server keeps across a restart. The profile's own socket uses `org/v1.sqlite3`; any other socket uses `org/sockets/<escaped socket path>.v1.sqlite3`. SQLite keeps `-wal` and `-shm` files beside each. Before phux changes a store's schema it copies the store to `org/backups/<store file name>/` (`backups/` beside any other store, `work/` included); a copy can hold secrets, such as launch environments, and phux never deletes it.
+- `org/` is what a 1.x server kept across a restart, and what the first start of a 2.0 server reads its sessions from. A 2.0 server never writes there. It has a directory of its own beside this one, `phux.two/main/` for the usual socket and `phux.two/sockets/<escaped socket path>/` for any other: `v2.sqlite3` with its `-wal`, `-shm` and `.lock`, daily copies in `backups/`, the lines that `[restore] scrollback` keeps in `scrollback/` (0700) and its `audit/`. A copy can hold secrets, such as launch environments.
 - `remotes/` holds, per host, the bearer token `<name>.token` and the enrolled client identity `<name>.client.<digest>.pem` and `.key`. `satellites/` holds a hub's `<name>.token` files. `connectors/` holds the owner-only tunnel token `phux relay connect` wrote for each relay, `<host>-<port>.token`.
 - `relay-cert.pem`, `relay-key.pem` and `relay-tokens` (the route-token store) belong to `phux relay`. They are not profile-scoped: always `$XDG_STATE_HOME/phux`.
 - `workload-org-roots/` holds `<org>.pem`, the root certificates `phux workload sync-managed` was handed for that organization, mode `0600` in a `0700` directory. A paired listener trusts them beside the workload CA and re-reads them when they change. It sits beside the workload registry and moves with `PHUX_WORKLOAD_KEYS`.
 - `audit/` holds the `phux.audit/v1` log (`audit.jsonl`, rotated at 64 MiB to `audit.jsonl.1`..`.4`), its ed25519 signing key `audit-key` (owner-only, `0600`) and the public half `audit-key.pub`. The server appends one hash-chained, signed record per decision; `phux audit tail` and `phux audit verify` read it with no server. See [Audit log](../security.md#audit-log).
 - `reports/` holds local bug-report bundles written by the TUI `report-bug` action (`C-a B`) and by `phux report new`. Each subdirectory is one report (session, pane, version, log tails, optional screen dump, and a `report.md` an agent can open). `latest` points at the newest; `phux report` lists them and `phux report show` prints one.
-- `service-wrapper.sh` and `workspace.json` exist only under `phux service install --restore`. The wrapper starts `phux server --autosave workspace.json` and saves once more on stop. The server restores the archive on a fresh start and rewrites it (owner-only, `0600`) through a synced `workspace.json.autosave.tmp` and an atomic rename a few seconds after the workspace changes, so a crash or power loss leaves the latest layout. An archive that fails to restore is copied to `workspace.json.unrestored` first.
+- `service-wrapper.sh` and `workspace.json` exist only under `phux service install --restore`. The wrapper starts `phux server` and writes `workspace.json` with `phux archive export` when the service stops.
 
 ## Server bundle (macOS)
 
@@ -101,7 +100,7 @@ The install script and `phux update` keep the signed server app under `~/Library
 
 ## Decided: not built
 
-A `server.pid` file and a `journal/` directory of per-pane PTY output for crash recovery are decided: not built. Neither path exists today; a crash loses every pane's scrollback. The `EVENT` stream is a separate, memory-bounded journal that carries no PTY bytes. Workspace archives are written only where `phux archive export` or `phux server --autosave` is pointed.
+A `server.pid` file and a `journal/` directory of per-pane PTY output for crash recovery are decided: not built. Neither path exists today; a crash loses every pane's scrollback. The `EVENT` stream is a separate, memory-bounded journal that carries no PTY bytes. Workspace archives are written only where `phux archive export` is pointed.
 
 ## Plugin packages and state
 

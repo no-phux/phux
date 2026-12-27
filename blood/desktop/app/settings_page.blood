@@ -28,7 +28,7 @@ priv fn settings_page(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui
             }
         }
         v.describe_dialog()
-        v.describe(0, "Settings")
+        v.describe_label("Settings")
         v.on_input { move _e => .Pass }
     }
 }

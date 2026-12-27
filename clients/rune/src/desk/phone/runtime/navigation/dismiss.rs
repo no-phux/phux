@@ -294,11 +294,6 @@ fn children_a_page_opens_return_to_it_on_closing() {
     tap(&mut rt, "inbox-close", 0.7);
     poll(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Actions));
-    tap(&mut rt, "phone-action-news", 0.9);
-    assert!(rt.state.news.open);
-    rt.update(|d, _| d.close_news());
-    poll(&mut rt);
-    assert_eq!(rt.state.phone_page(), Some(Page::Actions));
     // The desktop-hosted phone's Machines sheet takes the page's place.
     tap(&mut rt, "phone-action-Machines", 1.1);
     assert!(rt.state.machines.open);
@@ -498,4 +493,17 @@ fn back_carries_a_dot_while_a_pane_elsewhere_needs_you() {
     detailed_inventory(&mut rt);
     settle_ticks(&mut rt);
     assert_eq!(label(&rt), "Sessions, 2 need you");
+    // The native host draws the same dot on its glass.
+    rt.update(|d, tx| {
+        d.native = Some(crate::mobile::Platform::test());
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let controls = crate::mobile::controls(&rt);
+    let badge = |id: &str| {
+        let control = controls.as_array().unwrap().iter().find(|c| c["id"] == id);
+        control.unwrap()["badge"].as_array().map(Vec::len)
+    };
+    assert_eq!(badge("phone-back"), Some(3));
+    assert_eq!(badge("phone-more"), None);
 }

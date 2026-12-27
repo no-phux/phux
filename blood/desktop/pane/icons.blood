@@ -17,8 +17,9 @@ priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, here: bool, mut
 
 priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, ink: ui.Color, mut v: ui.View<Msg>) {
     v.stack(name, ui.Box.fixed(TOOL, t.head.h)) { mut v =>
-        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
-        v.button_box("press", label, .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
+        v.button_box("press", "", .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
+        v.describe_label(label)
         let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { ink }
         v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.canvas_static("icon", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(mut p, name, f.filled, ui.canvas.StrokeStyle { width: 1.25, ink: color }) }

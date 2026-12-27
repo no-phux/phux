@@ -8,14 +8,8 @@
 //! reply is the outcome.
 
 mod checkout;
-mod create;
-mod empty;
 
 pub use checkout::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
-pub(crate) use create::{CreateOutcome, CreateSessionError, CreateSessionRequest, create_session};
-pub(crate) use empty::{
-    CreateEmptyOutcome, check_session_directory, create_empty_session_with_attrs,
-};
 
 /// The `phux new --json` document for a session started with a seed pane,
 /// and `phux_new`'s output. `phux ls --json` reports the lifetime.

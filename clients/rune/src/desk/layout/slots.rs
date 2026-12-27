@@ -79,7 +79,7 @@ impl Desk {
 
     /// Show the next tab of the focused pane's slot, `step` places on.
     pub fn cycle_slot_tab(&mut self, step: isize) {
-        let Some(shown) = self.shown_layout_owner().cloned() else {
+        let Some(shown) = self.shown_resource().cloned() else {
             return;
         };
         let Some(slot) = self

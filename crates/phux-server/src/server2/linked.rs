@@ -14,7 +14,7 @@ use phux_core::block::HostKey;
 use phux_protocol::v2::{self as wire, HostLine, Link};
 
 use super::host::Server;
-use crate::autosave::write_atomic;
+use crate::atomic::write_atomic;
 
 const FILE: &str = "linked.json";
 

@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub(crate) const USAGE: &str =
-    "usage: phux-rune [--socket PATH] [--session NAME] [--phux PATH] [--phone] [CONNECT-LINK]";
+    "usage: phux-rune [--socket PATH] [--session NAME] [--phux PATH] --phone [CONNECT-LINK]";
 
 /// The line that installs the CLI, for the window that can't find one.
 pub(crate) const INSTALL: &str = "curl -fsSL https://phux.sh/install | sh";
@@ -55,10 +55,6 @@ pub(crate) struct Options {
     /// Links to pair from (`phux://connect?...`) or to show a pane, session,
     /// tab or folder (`desk/reveal.rs`), as a desktop entry's `%u` passes them.
     pub links: Vec<crate::machines::Secret>,
-    /// `--check-applescript REPORT`: the app scripts itself, writes what
-    /// it heard to REPORT, and quits (`cargo xtask qualify`). macOS only,
-    /// and only against the server `--socket` names.
-    pub check_applescript: Option<PathBuf>,
 }
 
 impl Options {
@@ -76,11 +72,6 @@ impl Options {
                 "--session" => options.session = Some(value("--session")?),
                 "--phux" => options.phux = Some(value("--phux")?.into()),
                 "--phone" => options.phone = true,
-                "--check-applescript" => {
-                    options.check_applescript = Some(value("--check-applescript")?.into());
-                }
-                // macOS passes a process serial number to apps Finder opens.
-                arg if arg.starts_with("-psn_") => {}
                 "-h" | "--help" => return Err(USAGE.to_owned()),
                 link if crate::connect::is_link(link) => {
                     options.links.push(crate::machines::Secret(link.to_owned()));
@@ -91,25 +82,11 @@ impl Options {
                 }
             }
         }
-        if let Some(report) = &options.check_applescript {
-            check_report(report, options.socket.is_some())?;
+        if !options.phone {
+            return Err(format!("this window only shows the phone app\n{USAGE}"));
         }
         Ok(options)
     }
-}
-
-/// `--check-applescript`'s report: macOS, a temp server, and a new file.
-fn check_report(report: &Path, socket: bool) -> Result<(), String> {
-    if !cfg!(target_os = "macos") {
-        return Err("--check-applescript is for macOS".to_owned());
-    }
-    if !socket {
-        return Err("--check-applescript needs --socket: it creates sessions".to_owned());
-    }
-    if !report.is_absolute() || report.exists() {
-        return Err("--check-applescript needs an absolute path to a new file".to_owned());
-    }
-    Ok(())
 }
 
 /// Where the window connects, or why it can't.
@@ -118,7 +95,7 @@ pub struct Resolved {
     /// The server's socket once known, else why not.
     pub socket: Result<PathBuf, String>,
     pub session: Option<String>,
-    /// The CLI, for its registry and its updater.
+    /// The CLI, for its registry.
     pub phux: Option<PathBuf>,
     /// A flag or the environment chose the server: this run belongs to
     /// development, so it neither updates phux nor reopens a remembered

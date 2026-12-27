@@ -9,7 +9,7 @@
 //! `audit.jsonl.1` .. `.4`; the chain runs on across files.
 //!
 //! Writing never blocks or fails a command: an error logs a warning and
-//! counts in `audit.write_failures` (`GET_PERF`, `phux doctor`). The reader
+//! is counted, which `phux doctor` says. The reader
 //! half (`read_records`, [`verify_dir`]) needs no server.
 
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,7 @@ pub use sink::{
 };
 #[cfg(test)]
 pub(crate) use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};
-pub(crate) use sink::{record_with_client, registry_loaded};
+pub(crate) use sink::{record_with_client, registry_loaded, write_failures};
 pub(crate) use writer::AuditLog;
 pub use writer::Entry;
 

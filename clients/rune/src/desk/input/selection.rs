@@ -8,7 +8,6 @@ use phux_client_runtime::engine::{BoundedSelectionText, Scroll, SelectionGesture
 use phux_protocol::ids::ResourceId;
 use rune::{Phase, Tx};
 
-use super::Modal;
 use crate::desk::mouse::Press;
 use crate::desk::{Desk, NoticeKind};
 
@@ -231,7 +230,7 @@ impl Desk {
     /// the release, or a modal dropped the press. A window losing focus needs
     /// nothing here, since Rune sends that drag a cancelled release.
     pub(in crate::desk) fn settle_pointer(&mut self) {
-        let covered = self.modal().is_some_and(Modal::takes_pointer);
+        let covered = self.is_covered();
         let dragging = self.pointer.held.as_ref().map(|held| &held.terminal);
         if dragging.is_some_and(|terminal| covered || self.view_of(terminal).is_none()) {
             self.end_drag();

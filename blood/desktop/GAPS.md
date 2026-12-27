@@ -6,7 +6,7 @@ Not on a 2.0 server: keeping the computer awake. A pane learns of another branch
 pane beside it changes the branch. A session that is not back yet is made anew by its name.
 
 As phux wants it: a saved command is started again only by the person (`docs/recovery.md`); text from before a restart needs
-`[restore] scrollback`; theme, notifications and `[rune]` are shared with the Rust app, which also gives its own notices.
+`[restore] scrollback`.
 
 ## The app
 
@@ -24,6 +24,22 @@ As phux wants it: a saved command is started again only by the person (`docs/rec
 - **"What Is New"** opens the page of all releases.
 - **Packages** need macOS 14.4 or glibc 2.35. Nothing older than macOS 15 was tried.
 - **Keep the computer awake** for another computer is set there. A choice made here ends when the server stops.
+
+What the Rust app for Mac and Linux had and this one does not:
+
+- **Quick Look** on a path: a linked picture or text file does not open beside the pane.
+- **AppleScript** and **Shortcuts** (App Intents).
+- **Handoff**: the pane in front is not offered to the iPhone.
+- **Pinned sessions.**
+- **A popup** that runs one command. An old key for `popup` is not taken over.
+- **A trackpad's** pinch and swipe.
+- **A background** picture or gradient behind the terminal.
+- **An agent's conversation** as a view of its own, and with it files dropped on one and earlier prompts on Up. An agent is
+  used in its pane; its questions can be answered on the Waiting cards.
+- **A composer** for the chief of staff, and its key.
+- **First-start pages** for permissions: the app says one line that points to Find.
+- **Secure keyboard entry** has no command to switch it on by hand.
+- **A plugin** cannot draw a panel of its own: it shows words in the list and rows for the panes, and asks with a list or a line.
 
 ## Blood's `ui`
 

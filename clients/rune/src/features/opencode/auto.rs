@@ -81,10 +81,6 @@ pub(super) fn flip(desk: &mut Desk) -> bool {
     let Some(session) = desk.session_of_terminal(&shown) else {
         return false;
     };
-    if desk.phone.is_some() {
-        desk.phone_pick_pane(&chosen, &session);
-    } else {
-        desk.show(&chosen, &session);
-    }
+    desk.phone_pick_pane(&chosen, &session);
     true
 }

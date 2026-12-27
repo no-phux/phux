@@ -17,6 +17,8 @@ pub linear struct Ui {
     priv since_ns: u64 = 0,
     priv pace: bphux.screen.Pace = bphux.screen.Pace.new(),
     priv dirty: bool = true,
+    /// Programs printed something, and that may be all there is to draw.
+    priv printed: bool = false,
     priv asked: Asked = Asked {},
     /// The exit status, when a signal ends this.
     priv status: u8 = 0,

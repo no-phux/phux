@@ -9,7 +9,10 @@ Show phux blocks in your own Rust program, and draw them your way.
 
 Two crates do the work: `phux-client` keeps the connection and the lists, and
 `phux-client-runtime` makes a `draw::DrawList` of a terminal for you to paint.
-Depend on them by path or git. The [phone app](./clients.md#phones) is built on them.
+Depend on them by path or git. The [phone apps](./clients.md#phones) are the
+[Rune client](../clients/rune/README.md), which is built on them. See its
+[iOS bridge](../clients/rune/ios/bridge) and
+[Android library](../clients/rune/android) for native entry points.
 
 ```text
 Computer::open ─▶ news ─┬▶ records: hosts, sessions, tabs, blocks

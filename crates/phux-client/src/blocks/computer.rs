@@ -247,7 +247,13 @@ impl Computer {
     /// The session on the screen, whose records are then kept up to date. Those
     /// of sessions that need somebody are without being asked for.
     pub fn show(&self, session: Option<SessionKey>) {
-        self.inner.tell(|asked| asked.shown = session);
+        self.inner.tell(|asked| asked.shown[0] = session);
+    }
+
+    /// One more session whose records are wanted for now, to say what is in it
+    /// before the person goes there.
+    pub fn peek(&self, session: Option<SessionKey>) {
+        self.inner.tell(|asked| asked.shown[1] = session);
     }
 
     /// Have it done once, however often the connection breaks meanwhile. What

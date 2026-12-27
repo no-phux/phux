@@ -305,6 +305,11 @@ pub fn emit(
     }
 }
 
+/// Records this process could not write.
+pub(crate) fn write_failures() -> u64 {
+    crate::perf::AUDIT_WRITE_FAILURES.get()
+}
+
 fn failed(error: &io::Error) {
     crate::perf::AUDIT_WRITE_FAILURES.incr();
     let count = crate::perf::AUDIT_WRITE_FAILURES.get();

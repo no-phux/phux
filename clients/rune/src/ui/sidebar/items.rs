@@ -1,11 +1,11 @@
 //! What a session's rows are: its tabs, then the resources no tab holds.
 
-use phux_protocol::ids::{ResourceId, SessionKey};
+use phux_protocol::ids::ResourceId;
 use std::collections::{HashMap, HashSet};
 
 use super::super::item::Item;
 use crate::addressable::Addressable;
-use crate::desk::{Desk, Tab};
+use crate::desk::Tab;
 
 /// Rows still waiting for a tab are `Some`; a tab has taken the rest.
 type Placement<'a> = HashMap<&'a ResourceId, Option<&'a Addressable>>;
@@ -95,30 +95,38 @@ fn pair_views<'a>(
     items.retain(|item| !matches!(item.members(), [r] if paired.contains(&r.id)));
 }
 
-/// The row actually drawn for a resource, and its owning local session.
-/// A row's lead is its identity, not the pane its press would activate.
-pub(crate) fn focus_target(
-    desk: &Desk,
-    resource: &ResourceId,
-) -> Option<(ResourceId, Option<SessionKey>)> {
-    // Federated sessions still draw one row per resource, without local folding.
-    if resource.host().is_some() {
-        return Some((resource.clone(), None));
+#[cfg(test)]
+mod tests {
+    use phux_protocol::ids::ResourceId;
+
+    use super::*;
+
+    #[test]
+    fn ancestry_and_cycles_never_invent_tab_membership() {
+        let pane = |id: u32, parent: Option<u32>| crate::addressable::Addressable {
+            id: ResourceId::local(id),
+            label: String::new(),
+            session_id: 1,
+            session: "work".to_owned(),
+            kind: phux_protocol::ids::ResourceKind::Terminal,
+            mirror: "",
+            parent: parent.map(ResourceId::local),
+            program: None,
+            agent: None,
+        };
+        // 3 is 2's child, so it sits with 2 under 1; 4's parent closed; 5 and
+        // 6 name each other.
+        let panes = [
+            pane(1, None),
+            pane(2, Some(1)),
+            pane(3, Some(2)),
+            pane(4, Some(9)),
+            pane(5, Some(6)),
+            pane(6, Some(5)),
+        ];
+        let rows: Vec<_> = panes.iter().collect();
+        let items = items(&[], &rows);
+        assert_eq!(items.len(), 6);
+        assert!(items.iter().all(|item| item.members().len() == 1));
     }
-    let all = desk.addressable();
-    let shown = all.iter().find(|r| &r.id == resource)?;
-    let session = desk
-        .connection
-        .topology
-        .as_ref()?
-        .sessions
-        .iter()
-        .find(|s| s.id == shown.session_id)?;
-    let rows: Vec<_> = all.iter().filter(|r| r.session_id == session.id).collect();
-    let tabs = desk.connection.tabs.by_session.get(&session.id);
-    let item = items(tabs.map_or(&[][..], Vec::as_slice), &rows)
-        .into_iter()
-        .find(|item| item.holds(resource))?;
-    let lead = item.lead(&desk.activities);
-    Some((lead.id.clone(), session.key))
 }

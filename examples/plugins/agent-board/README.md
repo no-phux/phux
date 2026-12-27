@@ -1,7 +1,7 @@
 # Agent board
 
 A plugin that draws in the desktop app's window
-([plugin UI](../../../clients/rune/PLUGIN_UI.md)): a sidebar section listing
+([plugin UI](../../../docs/plugins.md)): a sidebar section listing
 this session's agents and their states, a title-bar count that opens a panel
 of every agent and its folder, and a palette command, **Show the Next Agent**.
 

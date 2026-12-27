@@ -291,7 +291,7 @@ fn prompt_binds_synchronously_return_inserts_newline_and_explicit_send_admits() 
 
     // Explicit Send button owns prompt admission.
     rt.frame(0.6);
-    press(&mut rt, "submit");
+    press(&mut rt, "opencode-phone-send");
     let sent: Vec<Write> = writes.try_iter().collect();
     let kinds: Vec<_> = sent.iter().map(write_kind).collect();
     assert!(

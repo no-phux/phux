@@ -16,27 +16,15 @@ It never takes the keyboard, and the pointer still selects in the terminal.
 - **Read new output aloud** (Settings ▸ Notifications, on by default) speaks
   the lines the focused terminal finishes printing, never the command you
   typed, a full-screen program or scrollback.
-- The sidebar ("Sessions"), the tab strip ("Tabs"), the band over the
-  terminal ("Toolbar") and the panes ("Panes") are landmarks. On a Mac the
-  sidebar is an outline: its rows carry index, nesting level and expanded
-  state.
-- A control with a chord says it as its help after its name ("New Pane
-  (⌘T)"), and the Sidebar button is a toggle that says whether the sidebar is
-  shown.
 - ↑/↓ in the palette say each row they pick: the search field keeps the keys
   and names the picked row as its active descendant.
-- A tab offers Move tab left/right and a session's heading Move session
-  up/down as accessibility actions; each move says where it landed, or that
-  it did not move when nothing was written (offline, say).
 
 None of the screen's words are built while no reader runs:
 `rune.reader_text` counts each screen flattened for one.
 
 ## Keyboard
 
-See [Desktop app shortcuts](../../docs/reference/app-keys.md) for the
-generated shortcut table (including region focus `⌃F6`/`⌃⇧F6` and
-tab/session reordering).
+A keyboard connected to the phone runs the app's shortcuts (`src/keys/commands.rs`).
 
 ## Display
 
@@ -44,11 +32,6 @@ Increase Contrast holds words to 7:1 and controls to 4.5:1 in every catalog
 theme, not only phux's own: a theme whose overlay is too light for that is
 deepened just enough (`phux_design::contrast_more`). Reduce Motion and Reduce
 Transparency are followed too.
-
-On a Mac the sidebar, tabs, palette and Settings also follow System Settings ▸
-Accessibility ▸ Display ▸ Text size, up to 140%, when the app next comes to
-the front. A size under the default leaves them at 100%. The terminal keeps
-its own text size, and Interface size (Settings ▸ Appearance) scales on top.
 
 ## Not yet
 

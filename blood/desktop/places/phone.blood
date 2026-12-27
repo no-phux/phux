@@ -172,7 +172,7 @@ priv fn phone_code(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
                 v.canvas_static("line ${y}", ui.Size { w: one * c.lines.len().to_f32(), h: one }) { mut p => squares(c.lines[y], one, mut p) }
             }
         }
-        v.describe(0, "The code for the phone")
+        v.describe_image("The code for the phone")
     }
 }
 

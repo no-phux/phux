@@ -25,7 +25,7 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
         poll: Some(|desk: &mut Desk, clock, tx| {
             desk.set_clock(clock);
             // The which-key panel's delay is the window's own timer too.
-            let gone = desk.expire_notice(tx) | desk.which_key_due(clock);
+            let gone = desk.expire_notice(tx);
             desk.animate_arrivals(gone, false, tx);
             // A wheel's travel through history is the window's own motion,
             // as is a paged switcher card settling in from the side.
@@ -77,15 +77,9 @@ pub(crate) fn chord(action: Shortcut) -> KeyEvent {
     }
 }
 
-/// Press `action`'s chord: an input, as a person's press is.
-pub(crate) fn press(rt: &mut Runtime<Desk>, action: Shortcut) {
-    rt.key(chord(action));
-}
-
 #[test]
 fn a_chord_reaches_its_command() {
     for action in [
-        Shortcut::ToggleSidebar,
         Shortcut::Palette,
         Shortcut::Settings,
         Shortcut::NextTab,
@@ -98,26 +92,4 @@ fn a_chord_reaches_its_command() {
             "{key:?} {mods:?}"
         );
     }
-}
-
-/// What the live window lands and what it animates: news no input caused
-/// lands at once, a key press's change moves.
-#[test]
-fn the_live_window_lands_news_and_moves_presses() {
-    let mut rt = live(
-        super::window(),
-        super::GALLERY,
-        Env::new(true, super::SCALE),
-    );
-    super::drive::settle(&mut rt);
-    let width = |rt: &Runtime<Desk>| rt.presented("sidebar-host").map_or(0.0, |p| p.0[2]);
-    let open = width(&rt);
-    assert!(open > 100.0, "the sidebar shows, {open}");
-    rt.update(|d, _| d.set_sidebar_open(false));
-    rt.frame(super::drive::TICK);
-    assert!(width(&rt) < 0.5, "news lands, {}", width(&rt));
-    press(&mut rt, Shortcut::ToggleSidebar);
-    super::drive::run_frames(&mut rt, 4);
-    let mid = width(&rt);
-    assert!(mid > 0.5 && mid < open - 0.5, "a press moves, {mid}");
 }

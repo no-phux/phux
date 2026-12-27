@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use phux_core::OperationId;
 use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::input::InputEvent;
+use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::input::paste::ClipboardData;
 use phux_protocol::v2::terminal::{read_colors, read_event, read_events};
 use phux_resource::creator::{BlockPort, Input, InputAct, InputVerdict};
@@ -194,6 +195,18 @@ enum What {
 
 fn refused(why: impl Into<String>) -> InputVerdict {
     InputVerdict::Refused { why: why.into() }
+}
+
+/// Whether someone pressed the button that chooses, and didn't only move.
+pub(super) fn is_click(input: &Input) -> bool {
+    matches!(
+        read(input),
+        Ok(What::Event(TerminalInput::Mouse(MouseEvent {
+            action: MouseAction::Press,
+            button: MouseButton::Left,
+            ..
+        })))
+    )
 }
 
 fn read(input: &Input) -> Result<What, InputVerdict> {

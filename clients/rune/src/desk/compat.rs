@@ -41,11 +41,6 @@ impl Desk {
         };
         let text = format!("The server is too old for {feature}.");
         match &self.machines.current {
-            None if self.updater.can_manage_phux() => self.offer(
-                format!("{text} Upgrading it keeps every pane."),
-                "Upgrade server",
-                Self::upgrade_server,
-            ),
             // ponytail: no remote upgrade path yet (no `phux update --remote`).
             Some(machine) => {
                 let words = format!("{text} Run `phux update` on {machine}.");
@@ -54,10 +49,6 @@ impl Desk {
             None => self.say(NoticeKind::Error, format!("{text} Run `phux upgrade`.")),
         }
         true
-    }
-
-    fn upgrade_server(&mut self) {
-        self.updater.upgrade_server();
     }
 }
 
@@ -107,9 +98,8 @@ mod tests {
     }
 
     #[test]
-    fn an_old_local_server_offers_the_upgrade_and_sends_nothing() {
+    fn an_old_server_is_named_and_sent_nothing() {
         let (client, mut desk) = desk(&[ServerFeatureExt::Organization]);
-        desk.updater.target = Some(("/phux".into(), "/isolated/socket".into()));
         desk.shortcut(Shortcut::LockTab, &mut Tx::default());
         assert!(client.take_outbound().is_empty());
         let notice = desk.notice.as_ref().unwrap();
@@ -118,16 +108,11 @@ mod tests {
             "{}",
             notice.text
         );
-        assert_eq!(
-            notice.action.map(|(label, _)| label),
-            Some("Upgrade server")
-        );
     }
 
     #[test]
     fn an_old_remote_server_says_where_to_update() {
         let (_, mut desk) = desk(&[]);
-        desk.updater.target = Some(("/phux".into(), "/isolated/socket".into()));
         desk.machines.current = Some("mini".to_owned());
         desk.shortcut(Shortcut::Changes, &mut Tx::default());
         let notice = desk.notice.as_ref().unwrap();

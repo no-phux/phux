@@ -437,7 +437,7 @@ index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a
 +    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 1ffd3fbe1657721dc7930314f195006da9324a6d..55095bb2bad04470458db771dc4ce566192c61a2 100644
+index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5371d2355 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -1572,6 +1572,8 @@ static void linux_lower_icons(
@@ -459,7 +459,7 @@ index 1ffd3fbe1657721dc7930314f195006da9324a6d..55095bb2bad04470458db771dc4ce566
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index e8cc43798d337a9f6ae4bb27530d7aca2c0ffc3a..1de2395a42469eff61382f624555f1d3f058f10b 100644
+index 08c6ed1cceb2dec6e3981ad76706f279726df091..a04b9cfcdf7b313135400c8de760c6276274c188 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -178,7 +178,7 @@ typedef struct LinuxShell {
@@ -958,7 +958,7 @@ index 989db31309b195cc4c652405e9c05d2e44e05dcc..b15d0307b555e93feb24deb189a7f905
  // out[0..4] = ascent, descent (positive), leading, cap height in points.
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db5426bdec68 100644
+index b3dd9b1d84e28d972105facc9f1d6f4495f8ec15..e5864bb395185c6ba2f63e3e78aee4832bb53339 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -116,6 +116,9 @@ struct UiGpu {
@@ -1065,7 +1065,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
  
      g->frame_bg = make_frame_group(g);
  
-@@ -1464,6 +1511,7 @@ uint64_t ui_gpu_render_scene(
+@@ -1466,6 +1513,7 @@ uint64_t ui_gpu_render_scene(
          WGPUExtent3D ext = { UI_ATLAS_DIM, dy1 - dy0, 1 };
          wgpuQueueWriteTexture(g->queue, &dst, ui_text_atlas(g->text) + (size_t)dy0 * UI_ATLAS_DIM, (size_t)(dy1 - dy0) * UI_ATLAS_DIM, &lay, &ext);
      }
@@ -1073,7 +1073,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      FrameUniforms u = { .viewport_pt = { (float)g->width_pt, (float)g->height_pt }, .scale = g->scale, .frame_ix = g->frame_ix++ };
      wgpuQueueWriteBuffer(g->queue, g->uni_buf, 0, &u, sizeof(u));
      if (gn) wgpuQueueWriteBuffer(g->queue, g->glyph_buf, 0, g->glyphs, (size_t)gn * sizeof(GlyphInst));
-@@ -1994,6 +2042,8 @@ void ui_gpu_destroy(UiGpu *g) {
+@@ -1996,6 +2044,8 @@ void ui_gpu_destroy(UiGpu *g) {
      if (g->frame_bg) wgpuBindGroupRelease(g->frame_bg);
      if (g->linear) wgpuSamplerRelease(g->linear);
      if (g->nearest) wgpuSamplerRelease(g->nearest);
@@ -1082,7 +1082,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      if (g->atlas_view) wgpuTextureViewRelease(g->atlas_view);
      if (g->atlas_tex) wgpuTextureRelease(g->atlas_tex);
      WGPUBuffer bufs[6] = { g->uni_buf, g->quad_buf, g->glyph_buf, g->clip_buf, g->stroke_buf, g->image_buf };
-@@ -2228,6 +2278,8 @@ UI_LINUX_DEP_LIB("freetype");
+@@ -2230,6 +2280,8 @@ UI_LINUX_DEP_LIB("freetype");
  #include FT_FREETYPE_H
  #include <hb.h>
  #include <hb-ft.h>
@@ -1091,7 +1091,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
  
  #define MEASURE_PATH_CAP  1024u
  #define MEASURE_FONT_CAP  64u
-@@ -2255,6 +2307,8 @@ typedef struct {
+@@ -2257,6 +2309,8 @@ typedef struct {
      uint32_t   px_q4;
      FT_Face    ft;
      hb_font_t *hb;
@@ -1100,7 +1100,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      uint64_t   last_use;
      bool       used;
  } MeasureSizedFont;
-@@ -2266,6 +2320,7 @@ typedef struct {
+@@ -2268,6 +2322,7 @@ typedef struct {
      hb_buffer_t      *buf;
      MeasureFaceFile   sys_faces[UI_FACE_USER];
      MeasureFaceFile   fallback;
@@ -1108,7 +1108,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      MeasureRegFace    reg_faces[MEASURE_REG_CAP];
      MeasureSizedFont  fonts[MEASURE_FONT_CAP];
      uint64_t          clock;
-@@ -2395,22 +2450,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2397,22 +2452,10 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      }
      FT_Face ft_face = NULL;
      if (FT_New_Face(g_measure.ft, ff->path, ff->face_ix, &ft_face) != 0) return NULL;
@@ -1135,7 +1135,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      }
      hb_font_t *hb = hb_ft_font_create_referenced(ft_face);
      if (!hb) {
-@@ -2423,6 +2466,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2425,6 +2468,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      slot->px_q4 = px_q4;
      slot->ft = ft_face;
      slot->hb = hb;
@@ -1143,7 +1143,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
      slot->last_use = ++g_measure.clock;
      slot->used = true;
      return slot;
-@@ -2505,6 +2549,71 @@ static void ui_measure_forget_text(const UiText *t) {
+@@ -2507,6 +2551,71 @@ static void ui_measure_forget_text(const UiText *t) {
  }
  #endif
  
@@ -1215,7 +1215,7 @@ index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db54
  // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
  // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
  float ui_text_measure(
-@@ -2584,23 +2693,20 @@ float ui_text_measure(
+@@ -2586,23 +2695,20 @@ float ui_text_measure(
      }
      if (fb == f) fb = NULL;
  

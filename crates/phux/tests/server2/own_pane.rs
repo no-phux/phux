@@ -173,3 +173,17 @@ $phux agent show --json"#,
     assert_eq!(ended["agent_session"], Value::Null, "{ended}");
     Ok(())
 }
+
+/// The hook of an agent says where it runs before the agent does anything.
+#[test]
+fn an_agent_hears_where_it_starts() {
+    let server = Server::new();
+    let path = built("phux").into_string().unwrap();
+    let hook = format!("{path} skill session-start; exec cat");
+    let at = with(&server, "work", &["sh", "-c", &hook]);
+    let says = format!("runs inside phux pane {at} in session 'work'");
+    until("it says so", || {
+        let shown = phux(&server, &["snapshot", "--unwrap", &at]).out;
+        shown.contains(&says).then_some(())
+    });
+}

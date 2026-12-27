@@ -96,6 +96,11 @@ impl TerminalActor {
                     self.agent_dirty_since_detect = true;
                 }
             }
+            AgentParentRequest::MaybeAnswered => {
+                if let Some(detector) = self.agent_detect.as_mut() {
+                    detector.maybe_answered();
+                }
+            }
             AgentParentRequest::BindSession { append } => self.bind_agent_session(append),
             AgentParentRequest::SynthesizeStateRecord { state, reply } => {
                 let _ = reply.send(self.synthesize_state_record(hook_state(state)));

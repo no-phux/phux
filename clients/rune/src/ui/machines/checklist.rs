@@ -10,7 +10,7 @@ use super::{GEOMETRY, chip};
 use crate::desk::Desk;
 use crate::desk::machines::checklist::{Item, Verdict};
 use crate::ui::badge::mark;
-use crate::ui::{Header, HeaderSize, Size, button};
+use crate::ui::{Header, HeaderSize};
 
 use crate::ui::tokens::{Paint, Tokens};
 
@@ -25,7 +25,7 @@ const fn state(verdict: Verdict) -> (State, &'static str) {
     }
 }
 
-fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
+fn item(item: &Item, here: &str, copied: bool, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
     let (state, word) = state(item.verdict);
@@ -80,7 +80,7 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
                             .selectable(true),
                     ),
             )
-            .child(fix_actions(&item.id, copied, phone, t))
+            .child(fix_actions(&item.id, copied, t))
             .child(
                 text(format!("Runs on {here}."))
                     .font(t.ty.caption)
@@ -93,10 +93,7 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
 
 /// Keep the compact desktop actions; phone labels can wrap without trading
 /// away their whole touch target or moving the neighbour off screen.
-fn fix_action(label: &'static str, key: String, phone: bool, t: &Tokens) -> El {
-    if !phone {
-        return button(key, label, ButtonVariant::Ghost, Size::SMALL, t);
-    }
+fn fix_action(label: &'static str, key: String, t: &Tokens) -> El {
     rune_kit::Button::new(label)
         .variant(ButtonVariant::Ghost)
         .control_size(rune_kit::ControlSize::Small)
@@ -120,32 +117,26 @@ fn fix_action(label: &'static str, key: String, phone: bool, t: &Tokens) -> El {
         .focusable(true)
 }
 
-fn fix_actions(id: &str, copied: bool, phone: bool, t: &Tokens) -> El {
+fn fix_actions(id: &str, copied: bool, t: &Tokens) -> El {
     let (copy, run) = (id.to_owned(), id.to_owned());
     let copy = fix_action(
         if copied { "Copied" } else { "Copy" },
         format!("check-copy-{id}"),
-        phone,
         t,
     )
     .on_press(move |d: &mut Desk, tx: &mut rune::Tx| d.copy_fix(&copy, tx));
-    let run = fix_action("Run in a new pane", format!("check-run-{id}"), phone, t)
+    let run = fix_action("Run in a new pane", format!("check-run-{id}"), t)
         .on_press(move |d: &mut Desk| d.run_fix(&run));
     let actions = row().gap(t.space.s1).child(copy).child(run);
-    if phone {
-        actions.w_full().flex_wrap()
-    } else {
-        actions
-    }
+    actions.w_full().flex_wrap()
 }
 
 /// At accessibility sizes, give the feedback heading and its Refresh action
 /// separate lines, rather than pushing either beyond the sheet.
-fn header(machine: Option<String>, phone: bool, t: &Tokens) -> El {
+fn header(machine: Option<String>, t: &Tokens) -> El {
     let refresh = chip(
         "Refresh",
         "check-refresh".to_owned(),
-        phone,
         t,
         move |d: &mut Desk| d.ask_checklist(machine.clone()),
     );
@@ -168,7 +159,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
         .pl(GEOMETRY.nested)
         .pb(s.s2)
         .gap(s.s1)
-        .child(header(shown.machine.clone(), desk.phone.is_some(), t));
+        .child(header(shown.machine.clone(), t));
     let note = |words: String| {
         text(words)
             .font(t.ty.caption)
@@ -183,7 +174,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
         }
         Some(Ok(items)) => items.iter().fold(body, |body, it| {
             let copied = shown.copied.as_deref() == Some(it.id.as_str());
-            body.child(item(it, here, copied, desk.phone.is_some(), t))
+            body.child(item(it, here, copied, t))
         }),
     })
 }

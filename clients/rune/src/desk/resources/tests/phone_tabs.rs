@@ -31,7 +31,7 @@ fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(LayoutNode::Leaf(id(1)));
     arrangement.add_group("2".to_owned(), id(2));
     arrangement.active = 0;
-    let (client, mut rt) = fixture_on(&records, &arrangement, true);
+    let (client, mut rt) = fixture(&records, &arrangement);
     rt.update(|d, _| d.focus_pane(&id(1)));
     step(&mut rt);
     rt.update(|d, _| d.select_tab(1));
@@ -177,7 +177,7 @@ fn the_rename_sheet_says_what_an_empty_tab_name_does() {
 /// `1 | 2` in one tab on the phone, `2` shown.
 fn split_tab() -> (Arc<Client>, Runtime<Desk>) {
     let records = mirrors([ResourceKind::Terminal; 2]);
-    let (client, mut rt) = fixture_on(&records, &doc(split(1, 2)), true);
+    let (client, mut rt) = fixture(&records, &doc(split(1, 2)));
     rt.update(|d, _| d.focus_pane(&id(2)));
     step(&mut rt);
     (client, rt)

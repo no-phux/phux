@@ -52,6 +52,52 @@ fn a_known_state_on_the_screen_ends_it() {
     }
 }
 
+/// What an agent says beside its screen, and it is often late.
+const ASIDE: [(&str, &str); 2] = [("BUSY", ""), ("", "4;3;")];
+
+#[test]
+fn a_busy_title_alone_does_not_answer_for_anybody() {
+    for (title, progress) in ASIDE {
+        let mut h = said(DetectedState::Blocked);
+        for _ in 0..20 {
+            assert_eq!(h.tick_aside(title, progress), DetectOutcome::Quiet);
+            assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
+        }
+        assert_eq!(h.state(), Some(DetectedState::Blocked));
+    }
+}
+
+#[test]
+fn after_somebody_typed_a_busy_title_says_that_it_goes_on() {
+    let person: fn(&mut Harness) = |h| assert!(h.detector.let_go());
+    let program: fn(&mut Harness) = |h| h.detector.maybe_answered();
+    for types in [person, program] {
+        for (title, progress) in ASIDE {
+            let mut h = said(DetectedState::Blocked);
+            assert_eq!(h.tick_aside(title, progress), DetectOutcome::Quiet);
+            types(&mut h);
+            let next = h.tick_aside(title, progress);
+            assert_eq!(published(&next), DetectedState::Working);
+        }
+    }
+}
+
+/// It may have typed something else than the answer.
+#[test]
+fn a_program_that_types_does_not_end_it_by_itself() {
+    let mut h = said(DetectedState::Blocked);
+    h.detector.maybe_answered();
+    assert_eq!(h.tick(NOTHING), DetectOutcome::Quiet);
+    assert_eq!(h.state(), Some(DetectedState::Blocked));
+}
+
+/// Then a new turn has begun.
+#[test]
+fn a_busy_title_ends_a_done() {
+    let mut h = said(DetectedState::Done);
+    assert_eq!(published(&h.tick_aside("BUSY", "")), DetectedState::Working);
+}
+
 #[test]
 fn a_person_ends_it() {
     let mut h = said(DetectedState::Blocked);

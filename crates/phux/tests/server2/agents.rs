@@ -1,11 +1,13 @@
 //! `phux agent`'s local work and what it publishes.
 
 use phux_client_core::blocks::{OpenTab, Request};
+use phux_protocol::input::key::{ModSet, PhysicalKey};
 
 use crate::cli::{Said, claude, phux, phux_command, shows, with};
 use crate::cli_asks::answer;
 use crate::client::Client;
 use crate::data::read;
+use crate::input::{click, key};
 use crate::life::{command, made, session};
 use crate::server::{Server, until};
 
@@ -260,6 +262,46 @@ fn a_hook_says_what_the_agent_does() {
     waits();
     phux(&server, &["agent", "report-state", &at, "done"]).ok();
     until("the next hook", || is("done"));
+}
+
+/// Its title is still the one from before the hook, or comes late.
+#[test]
+fn a_busy_title_takes_back_that_an_agent_waits_only_once_somebody_saw_to_it() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let busy = "while :; do printf '\\033]0;◐ a\\007'; sleep 0.1; printf '\\033]0;◑ a\\007'; sleep 0.1; done";
+    let opening = OpenTab::of(command(&[&claude(&server), "-c", busy]));
+    let block = made(&client.done(&Request::open_tab(work, None, &opening)));
+    let view = client.open_view(block, Some((80, 24)));
+    let alias = client.mirror.view().unwrap().block(block).unwrap().alias;
+    let at = format!("@{}", alias.0);
+    let is = |state: &str| {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        (shown["agents"][0]["state"] == state).then_some(())
+    };
+    until("its title is read", || is("working"));
+
+    let one = key(PhysicalKey::Digit1, ModSet::empty(), Some('1'));
+    for (way, event) in [
+        ("a key", Some(one)),
+        ("a click", Some(click())),
+        ("a program", None),
+    ] {
+        phux(&server, &["agent", "report-state", &at, "blocked"]).ok();
+        until("the hook was heard", || is("blocked"));
+        let wait = ["agent", "wait", "--until", "working", "--timeout", "1", &at];
+        assert_eq!(
+            phux(&server, &wait).code,
+            Some(124),
+            "it stays, before {way}"
+        );
+        match event {
+            Some(event) => client.event_in(view, &event),
+            None => phux(&server, &["send-keys", &at, "1"]).ok(),
+        }
+        until(way, || is("working"));
+    }
 }
 
 /// Its hook says no more than how a turn ended, and nothing on the screen says

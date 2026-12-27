@@ -160,7 +160,7 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The [desktop app](../clients/rune/README.md) needs macOS 14 on Apple
+The desktop app needs macOS 14 on Apple
 silicon, or Linux with glibc 2.39, Vulkan, and `libxkbcommon-x11`. It
 updates itself.
 
@@ -215,7 +215,7 @@ and the server advertises the features it supports.
 | What you use | What to check | How it updates |
 | --- | --- | --- |
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
-| Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
+| Desktop | **Settings → About & Updates** | App updates are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
 | Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
@@ -268,9 +268,9 @@ An older phux refuses a newer store with `org store schema version N is newer th
 
 1. `phux archive export -o sessions.json`
 2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
+3. Back up `work/` in the [state directory](./reference/files.md#state) and `phux.two/` beside it.
 
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+Never move `phux.two/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
 
 ## Version errors
 

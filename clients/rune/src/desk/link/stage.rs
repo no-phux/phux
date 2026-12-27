@@ -94,16 +94,9 @@ pub(crate) struct Stage {
     pub(crate) leaving: Option<(f64, WaitStep, Fade)>,
     /// The first picture fading in over the ground, until then.
     pub(crate) reveal: Option<(f64, Fade)>,
-    /// The ground a desktop's stage stands on while it has no layout:
-    /// fading in, or out until the time given.
-    pub(crate) ground: Option<(Option<f64>, Fade)>,
     /// The banner as last drawn, and its entrance.
     pub(crate) banner: Option<Banner>,
     pub(crate) banner_fade: Fade,
-    /// Where the banner's top sits, in window points, when the cursor was
-    /// in its pane's top third as it came: just under the cursor's row,
-    /// where the one under the title bar would cover it.
-    pub(crate) banner_low: Option<f32>,
     /// A banner fading out, until then.
     pub(crate) banner_leaving: Option<(f64, Banner, Fade)>,
     /// The panes' opacity: full, or dimmed while they can't update.
@@ -133,11 +126,8 @@ impl Default for Stage {
             fade: Fade::appear(),
             leaving: None,
             reveal: None,
-            // A window opens on its ground: nothing fades in under it.
-            ground: Some((None, Fade::landed())),
             banner: None,
             banner_fade: Fade::appear(),
-            banner_low: None,
             banner_leaving: None,
             picture: Live::new(1.0),
             held: None,
@@ -176,7 +166,6 @@ impl Desk {
         let now = self.clock;
         let was_holding = self.holding().is_some();
         let mut changed = self.settle_held();
-        changed |= self.tend_ground(now, tx);
         changed |= self.tend_panes(now, tx);
         changed |= self.tend_wait(now, was_holding, tx);
         changed |= self.tend_banner(now, tx);
@@ -193,7 +182,7 @@ impl Desk {
         };
         self.link.stage.picture.set(level);
         self.link.stage.dirty |= changed;
-        if self.link.stage.hidden && !self.holds_rows() {
+        if self.link.stage.hidden {
             self.link.stage.hidden = false;
             // What it shows is there as it comes on screen: nothing fades in.
             self.link.stage.fade = Fade::landed();
@@ -229,19 +218,13 @@ impl Desk {
         if self.holding().is_some() {
             return true;
         }
-        if self.phone.is_some() {
-            // A document (a timeline included) is drawn without a terminal
-            // view, so it is a picture as soon as it is shown. Parked on
-            // Sessions, the phone waits on no picture.
-            return !self.phone_parked()
-                && self.connection.shown.as_ref().is_none_or(|shown| {
-                    !self.is_document(&shown.resource) && !self.framed(&shown.resource)
-                });
-        }
-        !self
-            .stage_leaves()
-            .iter()
-            .any(|id| self.is_document(id) || self.framed(id))
+        // A document (a timeline included) is drawn without a terminal
+        // view, so it is a picture as soon as it is shown. Parked on
+        // Sessions, the phone waits on no picture.
+        !self.phone_parked()
+            && self.connection.shown.as_ref().is_none_or(|shown| {
+                !self.is_document(&shown.resource) && !self.framed(&shown.resource)
+            })
     }
 
     fn tend_wait(&mut self, now: f64, was_holding: bool, tx: &mut Tx) -> bool {
@@ -307,40 +290,6 @@ impl Desk {
         changed
     }
 
-    /// The window's first picture is due and its wait still says nothing:
-    /// the sidebar holds its rows, so they land with the picture.
-    pub(crate) fn holds_rows(&self) -> bool {
-        let stage = &self.link.stage;
-        self.phone.is_none()
-            && stage.opened.is_none()
-            && stage.since.is_some()
-            && stage.step == WaitStep::Quiet
-            && self.holding().is_none()
-    }
-
-    /// A desktop without a layout stands on the ground: it fades in when
-    /// the layout goes and out when one comes, never cut under a picture.
-    fn tend_ground(&mut self, now: f64, tx: &mut Tx) -> bool {
-        // Under a held picture it stays as it was: the picture is dimmed,
-        // and a ground coming or going would show through it.
-        if self.holding().is_some() {
-            return false;
-        }
-        let want = self.phone.is_none() && self.connection.layout.is_none();
-        let ground = &mut self.link.stage.ground;
-        let drawn = matches!(ground, Some((None, _)));
-        if want == drawn {
-            return false;
-        }
-        *ground = if want {
-            Some((None, Fade::appear()))
-        } else {
-            tx.wake_after(Duration::from_secs_f64(FADING));
-            Some((Some(now + FADING), Fade::vanish()))
-        };
-        true
-    }
-
     /// Each pane's own wait and first frame: a wait shown stays a moment,
     /// and a grid that arrives where the ground showed fades in over it.
     fn tend_panes(&mut self, now: f64, tx: &mut Tx) -> bool {
@@ -401,7 +350,6 @@ impl Desk {
 
     fn tend_banner(&mut self, now: f64, tx: &mut Tx) -> bool {
         let banner = self.banner();
-        let low = self.below_cursor();
         let stage = &mut self.link.stage;
         if banner == stage.banner {
             return false;
@@ -409,7 +357,6 @@ impl Desk {
         match (stage.banner.take(), &banner) {
             (None, Some(_)) => {
                 stage.banner_fade = Fade::appear();
-                stage.banner_low = low;
                 stage.banner_leaving = None;
             }
             (Some(old), None) => {
@@ -423,30 +370,6 @@ impl Desk {
         true
     }
 
-    /// Just under the focused terminal's cursor, in window points, when
-    /// the cursor is in its top third: its own frame, or the one held.
-    fn below_cursor(&self) -> Option<f32> {
-        if self.phone.is_some() {
-            return None;
-        }
-        // Under a switch's held picture, the new host's focus isn't drawn.
-        let keyboard = self.keyboard().filter(|_| self.held_switch().is_none());
-        let held = self.link.stage.held.as_ref();
-        let own =
-            keyboard.and_then(|(_, view)| self.connection.client.as_ref()?.acquire_view(view?));
-        let focus = keyboard
-            .map(|(id, _)| id)
-            .or_else(|| held.map(|held| &held.focus))?;
-        let frame = own.or_else(|| self.held_frame(focus))?;
-        if !frame.cursor.visible || frame.cursor.row >= frame.rows / 3 {
-            return None;
-        }
-        let origin = (self.connection.origins.get(focus).copied())
-            .or_else(|| held.and_then(|held| held.origin))?;
-        let rows = f32::from(frame.cursor.row.saturating_add(1));
-        Some(origin[1] + rows * self.metrics().cell_h + phux_design::tokens::SPACE.s3)
-    }
-
     fn expire_fades(&mut self, now: f64, tx: &mut Tx) -> bool {
         let done = |until: f64| until <= now;
         let stage = &mut self.link.stage;
@@ -454,9 +377,6 @@ impl Desk {
         for ended in [
             stage.leaving.take_if(|(until, ..)| done(*until)).is_some(),
             stage.reveal.take_if(|(until, _)| done(*until)).is_some(),
-            (stage.ground)
-                .take_if(|(until, _)| until.is_some_and(done))
-                .is_some(),
             (stage.banner_leaving)
                 .take_if(|(until, ..)| done(*until))
                 .is_some(),
@@ -479,7 +399,6 @@ impl Desk {
             stage.leaving.as_ref().map(|(until, ..)| *until),
             stage.reveal.as_ref().map(|(until, _)| *until),
             stage.banner_leaving.as_ref().map(|(until, ..)| *until),
-            stage.ground.as_ref().and_then(|(until, _)| *until),
             self.link.stage.held.as_ref().and_then(|held| held.leaving),
         ];
         let panes = self

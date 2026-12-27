@@ -29,15 +29,13 @@ fn sending(send: &Send) -> String {
 /// The held answer `which` picks, if one waits: keyed `answer-held`.
 pub(crate) fn line(desk: &Desk, which: impl Fn(&Send) -> bool, t: &Tokens) -> Option<El> {
     let (send, left) = desk.held_answer(which)?;
-    let phone = desk.phone.is_some();
     let words = format!("{} in {left:.1} s", sending(send));
     let undo = Button::new(
         "answer-undo",
         "Undo",
         ButtonVariant::Outline,
-        Size::SMALL.touch(phone),
+        Size::SMALL.touch(true),
     );
-    let undo = if phone { undo } else { undo.shortcut("esc") };
     Some(
         row()
             .key("answer-held")

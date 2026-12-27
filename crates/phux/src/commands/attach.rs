@@ -71,7 +71,6 @@ mod bridge;
 pub(crate) mod far;
 mod home;
 pub(crate) mod host_pipe;
-mod local;
 mod lost;
 pub(crate) mod native;
 pub(crate) mod remote;

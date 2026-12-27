@@ -74,7 +74,7 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use catalog::Known;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
-pub use edge::{Apply, MayGo, MayOpen};
+pub use edge::{Apply, MayGo, MayOpen, Starts};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};

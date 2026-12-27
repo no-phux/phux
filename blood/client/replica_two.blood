@@ -21,9 +21,11 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
     else if kind == two.CUT_READY {
         let sent = std.mem.take(mut r.sent)
         let kept = r.replay(sent)
+        // The answer. When a later picture leaves them out again, they may be asked for again.
+        if !r.short { r.asked_older = false }
         // What is behind a full-screen program is not told.
         if r.screen.modes.screen is .Alternate { if !r.shown { r.left_out = true } }
-        else if !kept { r.left_out = r.short }
+        else if !kept || !r.short { r.left_out = r.short }
         r.published()
     } else if kind == two.OUTPUT {
         if !(r.phase is .Live) { r.stale_frames += 1; return true }

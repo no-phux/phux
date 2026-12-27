@@ -194,7 +194,6 @@ impl Desk {
             .push(crate::desk::connection::Upload {
                 transfer,
                 terminal: terminal.clone(),
-                destination: None,
                 origin_server,
             });
         let image = ["png", "jpg", "jpeg", "gif", "webp"].contains(&extension);
@@ -248,16 +247,12 @@ impl Desk {
                         .origin_server
                         .as_deref()
                         .is_some_and(|origin| Some(origin) == current_server.as_deref());
-                    let ordinary = upload.destination.is_none();
-                    let sent = match upload.destination {
-                        Some(destination) => self.deliver_private_image(&destination, &line),
-                        None => same_server && self.deliver_paste(&upload.terminal, &line).is_ok(),
-                    };
+                    let sent = same_server && self.deliver_paste(&upload.terminal, &line).is_ok();
                     if !sent {
-                        let why = if ordinary && !same_server {
-                            format!("Uploaded to {path}; not pasted because the server changed.")
-                        } else {
+                        let why = if same_server {
                             format!("Uploaded to {path}; not pasted.")
+                        } else {
+                            format!("Uploaded to {path}; not pasted because the server changed.")
                         };
                         self.say(NoticeKind::Error, why);
                     }
@@ -383,7 +378,6 @@ mod tests {
             .push(crate::desk::connection::Upload {
                 transfer: 2,
                 terminal: ResourceId::local(1),
-                destination: None,
                 origin_server: None,
             });
         desk.say(NoticeKind::Info, "Uploading image…");

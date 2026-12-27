@@ -1,0 +1,34 @@
+# Another computer has a server and nothing open. A session that starts there later comes by itself, also after the
+# last one ended. The ssh here is not one: it runs what it is given on this computer, with another server.
+# needs host-pipe
+focus
+size 1100 700
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add box ssh://box
+wait ended 0
+run reconnect
+wait box
+run computers
+wait not reached
+# Who goes there starts the server.
+run reconnect-one name=box
+wait nothing is open there
+sh phux --socket "$HOME/box/$SOCK" new -s first --json -c "$HOME/box" > /dev/null; echo made one
+wait made one
+wait 1 session
+key escape
+click first
+wait first on box
+type echo $((40+2))
+key enter
+wait 42
+sh phux --socket "$HOME/box/$SOCK" kill first --yes && echo ended it
+wait ended it
+gone first on box
+run computers
+wait nothing is open there
+sh phux --socket "$HOME/box/$SOCK" new -s second --json -c "$HOME/box" > /dev/null; echo made two
+wait made two
+wait 1 session
+key escape
+wait second, text

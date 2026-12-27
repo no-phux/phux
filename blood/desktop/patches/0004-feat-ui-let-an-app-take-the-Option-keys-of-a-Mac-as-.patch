@@ -8,10 +8,10 @@ blood_ui_set_option_is_alt says which of them type no letter while an input meth
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 9343cea9de3286084dde63be2850aff3aefcfc96..7916994d4333bc258a8d5961230ef0a319666d24 100644
+index 7ec880e1d3915ce2a01e2fb05344233e600c6d23..b116c9e376891e35d3efdb91bb4646b85956db73 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1435,6 +1435,19 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+@@ -1441,6 +1441,19 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
  
  static uint32_t translate_mods(NSEventModifierFlags flags);
  
@@ -31,7 +31,7 @@ index 9343cea9de3286084dde63be2850aff3aefcfc96..7916994d4333bc258a8d5961230ef0a3
  // Maps standard Edit menu responder actions to the EV_KEY chords Blood handles for keyboard
  // shortcuts (shared by action dispatch and NSUserInterfaceValidations).
  static bool ui_edit_action_key(SEL action, uint32_t *mods_out, int32_t *ch_out, int32_t *kc_out) {
-@@ -3514,7 +3527,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3520,7 +3533,7 @@ static uint64_t blood_ui_poll_impl(
                          if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
                              pthread_mutex_lock(&dst->mu);
                              bool ime_on = dst->ime_cursor.active != 0u &&

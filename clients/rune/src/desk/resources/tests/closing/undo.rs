@@ -17,17 +17,12 @@ fn tab_of(rt: &Runtime<Desk>, n: u32) -> Option<usize> {
 }
 
 #[test]
-fn closing_a_tab_is_silent_and_reopen_still_works_until_grace_ends() {
+fn reopening_a_closed_tab_still_works_until_grace_ends() {
     let (client, mut rt) = two_tabs();
     close_second_tab(&client, &mut rt);
-    assert!(
-        rt.state.toasts().is_empty(),
-        "closing is not a notification"
-    );
     rt.update(|d, tx| {
         d.poll(29.0, tx);
     });
-    assert!(rt.state.toasts().is_empty(), "the grace stays silent");
     rt.update(|d, _| d.reopen_closed_tab());
     step(&mut rt);
     assert!(!rt.state.recently_closed(&id(3)));
@@ -66,7 +61,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
     use phux_client_core::note::{Note, NoteLevel};
     let (client, mut rt) = two_tabs();
     close_second_tab(&client, &mut rt);
-    assert!(rt.state.toasts().is_empty());
+    let undo = rt.state.toasts().entries().len();
     for level in [NoteLevel::Info, NoteLevel::Error] {
         let note = Note {
             level,
@@ -87,7 +82,11 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
                 tx,
             );
         });
-        assert!(rt.state.toasts().is_empty(), "closed tabs do not toast");
+        assert_eq!(
+            rt.state.toasts().entries().len(),
+            undo,
+            "closed tabs do not toast"
+        );
     }
     rt.update(|d, tx| {
         d.apply(
@@ -109,7 +108,7 @@ fn live_notes_from_a_closed_tab_stay_quiet_but_open_tabs_still_report() {
     });
     assert_eq!(
         rt.state.toasts().entries().len(),
-        1,
+        undo + 1,
         "open tabs still report"
     );
 }
@@ -160,30 +159,20 @@ fn empty_tab_rename_restores_automatic_title() {
 }
 
 /// [`two_tabs`] on a server that holds closes (`UNDO_CLOSE`).
-fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
-    two_tabs_held_on(false)
-}
-
-/// [`two_tabs_held`] in the window, or on a `phone`.
-pub(super) fn two_tabs_held_on(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn two_tabs_held() -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(split(1, 2));
     arrangement.add_group("other".to_owned(), id(3));
     arrangement.active = 0;
-    let (client, mut rt) = held(&mirrors([ResourceKind::Terminal; 3]), &arrangement, phone);
+    let (client, mut rt) = held(&mirrors([ResourceKind::Terminal; 3]), &arrangement);
     rt.update(|d, _| {
-        d.settings.tab_bar = phux_config_core::rune::TabBar::Top;
-        d.focus_pane(&id(2));
+        d.show(&id(2), "work");
     });
     step(&mut rt);
     (client, rt)
 }
 
 /// `records` laid out as `arrangement` on a server that holds closes.
-fn held(
-    records: &[ResourceRecord],
-    arrangement: &ArrangementDoc,
-    phone: bool,
-) -> (Arc<Client>, Runtime<Desk>) {
+fn held(records: &[ResourceRecord], arrangement: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
     let hello = phux_wire_fixtures::HelloOk::new(
         vec![1; 16],
         phux_protocol::caps::ServerCapabilities::default(),
@@ -196,7 +185,7 @@ fn held(
         phux_protocol::caps::ServerFeatureExt2::UndoClose,
     ]))
     .build();
-    super::super::fixture_from(records, arrangement, phone, hello)
+    super::super::fixture_from(records, arrangement, hello)
 }
 
 /// The Undo Close commands the window sent, with their request ids.
@@ -232,7 +221,6 @@ fn a_held_tab_comes_back_through_the_server() {
     assert_eq!(closes(&sent), 0, "nothing ends here");
     assert!(!arranged(&sent), "the server takes it out of the layout");
     assert!(rt.state.recently_closed(&id(3)));
-    assert!(rt.state.toasts().is_empty(), "held closes are silent too");
 
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::ReopenClosedTab, tx));
     let [(request_id, reopen)] = undo_commands(&client).try_into().expect("one reopen");
@@ -304,34 +292,27 @@ fn closing_the_last_tab_can_hold_the_session() {
 /// phone past a glance (phux-kw8z8.27).
 #[test]
 fn undo_is_offered_for_the_whole_time_limit() -> Result<(), String> {
-    for phone in [false, true] {
-        let (client, mut rt) = two_tabs_held_on(phone);
-        rt.update(|d, _| d.set_undo_close_secs(120));
-        close_second_tab(&client, &mut rt);
-        rt.update(|d, tx| {
-            d.poll(1.0 + 110.0, tx);
-        });
-        if phone {
-            let (toast, _) = reopen_toast(&rt).ok_or("phone Undo gone early")?;
-            rt.update(|d, _| d.take_offer_of(toast));
-        } else {
-            assert!(rt.state.toasts().is_empty());
-            rt.update(|d, _| d.reopen_closed_tab());
-        }
-        let reopened = undo_commands(&client).into_iter().map(|(_, c)| c);
-        let want = Command::ReopenClosed { ids: vec![id(3)] };
-        if !reopened.into_iter().any(|c| c == want) {
-            return Err(format!("phone {phone}: Undo asked for nothing"));
-        }
+    let (client, mut rt) = two_tabs_held();
+    rt.update(|d, _| d.set_undo_close_secs(120));
+    close_second_tab(&client, &mut rt);
+    rt.update(|d, tx| {
+        d.poll(1.0 + 110.0, tx);
+    });
+    let (toast, _) = reopen_toast(&rt).ok_or("Undo gone early")?;
+    rt.update(|d, _| d.take_offer_of(toast));
+    let reopened = undo_commands(&client).into_iter().map(|(_, c)| c);
+    let want = Command::ReopenClosed { ids: vec![id(3)] };
+    if !reopened.into_iter().any(|c| c == want) {
+        return Err("Undo asked for nothing".to_owned());
+    }
 
-        let (client, mut rt) = two_tabs_held_on(phone);
-        close_second_tab(&client, &mut rt);
-        rt.update(|d, tx| {
-            d.poll(1.0 + 61.0, tx);
-        });
-        if reopen_toast(&rt).is_some() {
-            return Err(format!("phone {phone}: Undo outlived the 60 s hold"));
-        }
+    let (client, mut rt) = two_tabs_held();
+    close_second_tab(&client, &mut rt);
+    rt.update(|d, tx| {
+        d.poll(1.0 + 61.0, tx);
+    });
+    if reopen_toast(&rt).is_some() {
+        return Err("Undo outlived the 60 s hold".to_owned());
     }
     Ok(())
 }
@@ -341,7 +322,7 @@ fn undo_is_offered_for_the_whole_time_limit() -> Result<(), String> {
 /// themselves while they wait (phux-kw8z8.32).
 #[test]
 fn a_phone_shows_no_held_pane_once_the_last_tab_closes() -> Result<(), String> {
-    let (client, mut rt) = two_tabs_held_on(true);
+    let (client, mut rt) = two_tabs_held();
     close_second_tab(&client, &mut rt);
     rt.update(|d, _| d.select_tab(0));
     step(&mut rt);
@@ -360,7 +341,7 @@ fn a_phone_shows_no_held_pane_once_the_last_tab_closes() -> Result<(), String> {
 }
 
 /// The rendered Close Session confirmation agrees with `Desk::hold_session`
-/// on both desktop and phone: it mentions Undo when the session will be held,
+/// it mentions Undo when the session will be held,
 /// respects the configured time limit, and warns that everything ends when
 /// Undo is turned off (phux-h92ch).
 #[test]
@@ -371,63 +352,53 @@ fn close_session_confirmation_matches_undo_behavior() -> Result<(), String> {
             .filter_map(|e| e.text.clone())
             .collect()
     };
-    for phone in [false, true] {
-        let (client, mut rt) = two_tabs_held_on(phone);
-        rt.update(|d, _| d.close_session());
-        step(&mut rt);
-        let default_texts = texts(&rt);
-        let minute = "Its programs keep running for a minute, so you can undo this.";
-        if !default_texts.iter().any(|t| t == minute) {
-            return Err(format!(
-                "phone {phone}: missing undo copy: {default_texts:?}"
-            ));
-        }
-
-        rt.update(|d, _| d.set_undo_close_secs(0));
-        step(&mut rt);
-        let off_texts = texts(&rt);
-        if !off_texts
-            .iter()
-            .any(|t| t == "Everything running in it ends.")
-        {
-            return Err(format!(
-                "phone {phone}: expected ends copy when Undo is off: {off_texts:?}"
-            ));
-        }
-
-        rt.update(|d, _| d.set_undo_close_secs(120));
-        step(&mut rt);
-        let two_min = "Its programs keep running for 2 minutes, so you can undo this.";
-        if !texts(&rt).iter().any(|t| t == two_min) {
-            return Err(format!("phone {phone}: expected 2-minute undo copy"));
-        }
-
-        outbound(&client);
-        rt.update(|d, _| d.confirm_pending());
-        step(&mut rt);
-        let sent = undo_commands(&client);
-        let held = sent.iter().any(|(_, c)| {
-            matches!(
-                c,
-                Command::HoldClose {
-                    grace_ms: 120_000,
-                    end_session: true,
-                    ..
-                }
-            )
-        });
-        if !held {
-            return Err(format!(
-                "phone {phone}: confirming did not hold the session"
-            ));
-        }
-        super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
-        assert_eq!(
-            reopen_toast(&rt).is_some(),
-            phone,
-            "only phone closes toast"
-        );
+    let (client, mut rt) = two_tabs_held();
+    rt.update(|d, _| d.close_session());
+    step(&mut rt);
+    let default_texts = texts(&rt);
+    let minute = "Its programs keep running for a minute, so you can undo this.";
+    if !default_texts.iter().any(|t| t == minute) {
+        return Err(format!("missing undo copy: {default_texts:?}"));
     }
+
+    rt.update(|d, _| d.set_undo_close_secs(0));
+    step(&mut rt);
+    let off_texts = texts(&rt);
+    if !off_texts
+        .iter()
+        .any(|t| t == "Everything running in it ends.")
+    {
+        return Err(format!(
+            "expected ends copy when Undo is off: {off_texts:?}"
+        ));
+    }
+
+    rt.update(|d, _| d.set_undo_close_secs(120));
+    step(&mut rt);
+    let two_min = "Its programs keep running for 2 minutes, so you can undo this.";
+    if !texts(&rt).iter().any(|t| t == two_min) {
+        return Err("expected 2-minute undo copy".to_owned());
+    }
+
+    outbound(&client);
+    rt.update(|d, _| d.confirm_pending());
+    step(&mut rt);
+    let sent = undo_commands(&client);
+    let held = sent.iter().any(|(_, c)| {
+        matches!(
+            c,
+            Command::HoldClose {
+                grace_ms: 120_000,
+                end_session: true,
+                ..
+            }
+        )
+    });
+    if !held {
+        return Err("confirming did not hold the session".to_string());
+    }
+    super::ending::answer_end(&client, &mut rt, &sent, &CommandResult::Ok);
+    assert!(reopen_toast(&rt).is_some());
     Ok(())
 }
 
@@ -449,7 +420,7 @@ fn cmd_w_on_a_sessions_only_pane_takes_it_off_screen() -> Result<(), String> {
     .build();
     let records = mirrors([ResourceKind::Terminal; 1]);
     let one = doc(LayoutNode::Leaf(id(1)));
-    let (client, mut rt) = super::super::fixture_from(&records, &one, false, hello);
+    let (client, mut rt) = super::super::fixture_from(&records, &one, hello);
     if focus(&rt) != Some(id(1)) {
         return Err(format!("{:?} shown at the start", focus(&rt)));
     }

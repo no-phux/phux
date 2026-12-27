@@ -231,6 +231,34 @@ async fn options_of_ones_own_take_the_right_to_open() -> Tested {
     LocalSet::new().run_until(test).await
 }
 
+/// A right on one block is one on its content, whatever class that has. It
+/// is none on what other options would make of it.
+#[tokio::test(start_paused = true)]
+async fn options_of_ones_own_take_the_class_by_its_name() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = ended(&place, DISPLAY, "theirs").await?;
+        let this = format!("create,observe@resource:{block}");
+        let here = format!("create,observe@session:{}", place.ours);
+        let opens = Request::open_tab(place.ours, None, &OpenTab::of(opening(DISPLAY)?));
+        for (more, says) in [("signal@global", "not_allowed"), ("create@display", "done")] {
+            let mut guest = place.guest(&[&this, &here, more])?;
+            let own = Some(Echo::options("mine"));
+            let answer = guest.apply(&runs_with(&place, block, own)?).await?;
+            assert_eq!(reason(answer), says, "{more}");
+            let answer = guest.apply(&opens).await?;
+            assert_eq!(reason(answer), says, "a new one, {more}");
+        }
+        until(&place, block, RunState::Running).await;
+        stop(&place, block).await?;
+        let mut guest = place.guest(&[&this])?;
+        let answer = guest.apply(&runs_again(&place, block)?).await?;
+        assert_eq!(reason(answer), "done");
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
 /// The owner's own device may agree and answer. Once it says that it only
 /// looks, it does neither.
 #[tokio::test(start_paused = true)]

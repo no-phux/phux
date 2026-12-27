@@ -79,61 +79,6 @@ fn replacing_a_machine_keeps_phone_preferences_not_old_panes_or_latches() {
 }
 
 #[test]
-fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
-    for policy in [Replacement::Retry, Replacement::Machine] {
-        let mut desk = crate::test_support::window().with_phone(true);
-        desk.settings.font_size = 19.0;
-        desk.settings.font_family = "test font".into();
-        desk.scale.set(1.5);
-        desk.window_w = 777.0;
-        desk.sidebar_open = false;
-        desk.sidebar_peek = true;
-        desk.settings.glass = 73;
-        let waker: rune::Waker = std::sync::Arc::new(|| {});
-        desk.waker = Some(waker.clone());
-        desk.settings_open = true;
-        desk.settings_ui.query = rune::TextEdit::new("retained search");
-        desk.palette_query = rune::TextEdit::new("retained palette");
-        desk.pending = Some(crate::desk::Pending::Close(
-            phux_protocol::ids::ResourceId::local(1),
-        ));
-        desk.connection.pending_spawns.push(7);
-        desk.connection
-            .uploads
-            .push(crate::desk::connection::Upload {
-                transfer: 8,
-                terminal: phux_protocol::ids::ResourceId::local(1),
-                destination: None,
-                origin_server: None,
-            });
-        desk.connection.pastes.insert(9);
-        desk.connection.preedit = Some("composition".into());
-        desk.replace_connection(policy);
-        assert_eq!(desk.settings.font_size, 19.0);
-        assert_eq!(desk.settings.font_family, "test font");
-        assert_eq!(desk.scale.get(), 1.5);
-        assert_eq!(desk.window_w, 777.0);
-        assert!(!desk.sidebar_open);
-        assert!(desk.sidebar_peek);
-        assert_eq!(desk.settings.glass, 73);
-        assert!(std::sync::Arc::ptr_eq(desk.waker.as_ref().unwrap(), &waker));
-        assert!(desk.connection.pending_spawns.is_empty());
-        assert!(desk.connection.uploads.is_empty());
-        assert!(desk.connection.pastes.is_empty());
-        assert!(desk.connection.preedit.is_none());
-        assert_eq!(desk.settings_open, policy == Replacement::Retry);
-        assert!(desk.pending.is_none());
-        if policy == Replacement::Retry {
-            assert_eq!(desk.settings_ui.query.text, "retained search");
-            assert_eq!(desk.palette_query.text, "retained palette");
-        } else {
-            assert!(desk.settings_ui.query.text.is_empty());
-            assert!(desk.palette_query.text.is_empty());
-        }
-    }
-}
-
-#[test]
 fn explicit_replacement_releases_old_view_leases_even_if_the_client_survives() {
     let replica = crate::test_support::terminal::Replica::new(80, 24, 2);
     let client = replica.client.clone();
@@ -195,4 +140,52 @@ fn a_replaced_client_retires_its_pending_answers_as_unknown() {
     };
     assert!(!rt.state.inbox_event(&client, &event));
     assert!(rt.state.notice.is_none());
+}
+
+#[test]
+fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
+    for policy in [Replacement::Retry, Replacement::Machine] {
+        let mut desk = crate::test_support::window();
+        desk.settings.font_size = 19.0;
+        desk.settings.font_family = "test font".into();
+        desk.scale.set(1.5);
+        desk.window_w = 777.0;
+        let waker: rune::Waker = std::sync::Arc::new(|| {});
+        desk.waker = Some(waker.clone());
+        desk.settings_open = true;
+        desk.settings_ui.query = rune::TextEdit::new("retained search");
+        desk.palette_query = rune::TextEdit::new("retained palette");
+        desk.pending = Some(crate::desk::Pending::Close(
+            phux_protocol::ids::ResourceId::local(1),
+        ));
+        desk.connection.pending_spawns.push(7);
+        desk.connection
+            .uploads
+            .push(crate::desk::connection::Upload {
+                transfer: 8,
+                terminal: phux_protocol::ids::ResourceId::local(1),
+                origin_server: None,
+            });
+        desk.connection.pastes.insert(9);
+        desk.connection.preedit = Some("composition".into());
+        desk.replace_connection(policy);
+        assert_eq!(desk.settings.font_size, 19.0);
+        assert_eq!(desk.settings.font_family, "test font");
+        assert_eq!(desk.scale.get(), 1.5);
+        assert_eq!(desk.window_w, 777.0);
+        assert!(std::sync::Arc::ptr_eq(desk.waker.as_ref().unwrap(), &waker));
+        assert!(desk.connection.pending_spawns.is_empty());
+        assert!(desk.connection.uploads.is_empty());
+        assert!(desk.connection.pastes.is_empty());
+        assert!(desk.connection.preedit.is_none());
+        assert_eq!(desk.settings_open, policy == Replacement::Retry);
+        assert!(desk.pending.is_none());
+        if policy == Replacement::Retry {
+            assert_eq!(desk.settings_ui.query.text, "retained search");
+            assert_eq!(desk.palette_query.text, "retained palette");
+        } else {
+            assert!(desk.settings_ui.query.text.is_empty());
+            assert!(desk.palette_query.text.is_empty());
+        }
+    }
 }

@@ -39,13 +39,24 @@ pub(in crate::ui) fn floating_round(
         return p
             .key_finish(face)
             .child(glyph(icon, p.icon.grid, ink))
-            .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
+            .children(badge.map(|tone| shoulder_dot(dot, p.space.s2, tone)));
     }
     let control = Control {
         badge,
         ..Control::glass(key, name, symbol, p.dark(), ink)
     };
     glass_capsule(desk, p.space.touch_min, control, p).w(p.space.touch_min)
+}
+
+/// A `size` dot of `tone` at `at` over its parent, hidden from
+/// accessibility (the control's name says it).
+fn shoulder_dot(at: (f32, f32), size: f32, tone: Color) -> El {
+    el().absolute(at.0, at.1)
+        .w(size)
+        .h(size)
+        .radius(size / 2.0)
+        .fill(tone)
+        .a11y_hidden()
 }
 
 /// A capsule `height` tall that [`hosted`] gives `control`'s Liquid Glass:
