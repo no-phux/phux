@@ -13,8 +13,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let split = page is .None && wide(f)
     desk.base.dialog(f, title, .High, if split { 780.0 } else { WIDE }, if split { 0.0 } else { desk.base.AROUND }, 0.0, mut v, |mut v: ui.View<Msg>| {
         if !split { desk.base.list_title(f, title, mut v) }
-        let fault = fault_of(s)
-        if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }
+        // Beside the side bar it stands with the title of the rows.
+        if !split && !fault_of(s).is_empty() { fault(s, f, ui.Insets.xy(desk.base.PAD, 4.0), mut v) }
         if page is .Some(_) { choices(s, f, o.what, n, mut v) }
         else { preferences(s, f, mut v) }
     }) { mut v =>
@@ -26,6 +26,9 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         } }
     }
 }
+
+/// What is wrong in the file of the settings.
+priv fn fault(s: State, f: desk.base.Facts, pad: ui.Insets, mut v: ui.View<Msg>) { v.text_box("fault", fault_of(s), .Fill, .Hug, v.style(ui.Style { pad, ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }
 
 priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
     match key {
@@ -84,7 +87,10 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
-            v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
+            v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: desk.base.ASKS, align: .Center }) { mut v =>
+                v.text("section", title, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
+                if !fault_of(s).is_empty() { fault(s, f, ui.Insets.zero(), mut v) }
+            }
             show_rows(s, f, rows, start, stop, at, mut v)
         }
     }
