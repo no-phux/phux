@@ -105,6 +105,7 @@ send-keys @1 a
 server
 service status
 share ls notes
+show a.md
 signal @1 int
 skill
 slot next

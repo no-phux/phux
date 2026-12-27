@@ -372,9 +372,9 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `api`, `fleet`, `pane`, `perf`, `process`, `terminal`, `agent doc` | [Gone](./from-1x.md#commands-that-are-gone) |
+| `api`, `fleet`, `pane`, `perf`, `process`, `terminal` | [Gone](./from-1x.md#commands-that-are-gone) |
 | `credentials`, `--acp` | [Not there yet](./from-1x.md#not-in-phux-20-yet) |
-| [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
+| `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and

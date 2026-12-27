@@ -33,6 +33,7 @@ pub mod ends;
 mod film;
 pub mod guest;
 pub mod moves;
+mod show;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.
@@ -64,6 +65,10 @@ fn answer(mut stream: std::net::TcpStream) {
         () if is_for("long") => ends::LONG,
         () if is_for("frames") => guest::FRAMES,
         () if is_for("inner") => guest::INNER,
+        () if is_for("bare") => "<!doctype html><p>nothing",
+        () if is_for("asks") => {
+            "<!doctype html><script>document.title = 'asked ' + location.search</script>"
+        }
         () => FORM,
     };
     let length = page.len();
@@ -105,7 +110,7 @@ pub fn set_chrome(home: &Path) {
 }
 
 /// One that is nowhere.
-fn no_browser() -> Vec<String> {
+pub fn no_browser() -> Vec<String> {
     vec!["/no/such/browser".to_owned()]
 }
 
@@ -202,7 +207,7 @@ pub fn look(
 }
 
 /// Wait for the next picture, and say that it was shown.
-fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
+pub fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
     client.until("a picture", |client| {
         client.newest.iter().any(|newest| newest.stream == stream)
     });
@@ -217,7 +222,7 @@ fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
 }
 
 /// Pictures until one has this size.
-fn picture_of(client: &mut Client, stream: StreamId, size: (u32, u32)) {
+pub fn picture_of(client: &mut Client, stream: StreamId, size: (u32, u32)) {
     until("a picture of that size", || {
         (measure(&picture(client, stream)) == Some(size)).then_some(())
     });
@@ -244,7 +249,13 @@ fn measure(picture: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Result<Value, Failed> {
+#[track_caller]
+pub fn call(
+    client: &mut Client,
+    block: BlockKey,
+    method: &str,
+    args: &Value,
+) -> Result<Value, Failed> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let call = BlockCall {
@@ -266,7 +277,12 @@ fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Res
     Ok(serde_json::from_slice(&answer.result.bytes).unwrap())
 }
 
-fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
+pub fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
+    let answer = reads(client, block, method);
+    answer.unwrap_or_else(|why| panic!("that is no answer: {why}"))
+}
+
+pub fn reads(client: &mut Client, block: BlockKey, method: &str) -> Result<Vec<u8>, String> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let read = BlockRead {
@@ -279,13 +295,13 @@ fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
         };
         read.into()
     });
-    let Ok(ToClient::BlockResult(answer)) = answer else {
-        panic!("that is no answer: {answer:?}");
-    };
-    answer.result.bytes.to_vec()
+    match answer {
+        Ok(ToClient::BlockResult(answer)) => Ok(answer.result.bytes.to_vec()),
+        other => Err(format!("{other:?}")),
+    }
 }
 
-fn title(client: &Client, block: BlockKey) -> Option<String> {
+pub fn title(client: &Client, block: BlockKey) -> Option<String> {
     let view = client.mirror.view()?;
     view.live_of(block)?.status.as_ref()?.title.clone()
 }
@@ -295,11 +311,18 @@ fn note(client: &Client, block: BlockKey) -> Option<String> {
     view.live_of(block)?.status.as_ref()?.note.clone()
 }
 
+#[track_caller]
 pub fn says(client: &mut Client, block: BlockKey, what: &str) {
     client.until(what, |client| title(client, block).as_deref() == Some(what));
 }
 
-fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, text: Option<&str>) {
+pub fn key(
+    client: &mut Client,
+    stream: StreamId,
+    key: PhysicalKey,
+    mods: ModSet,
+    text: Option<&str>,
+) {
     for action in [KeyAction::Press, KeyAction::Release] {
         let event = KeyEvent {
             action,
@@ -314,7 +337,7 @@ fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, te
     }
 }
 
-fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: MouseButton) {
+pub fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: MouseButton) {
     let event = MouseEvent {
         action,
         button,
@@ -576,7 +599,7 @@ fn the_command_line_has_pages_by_the_same_words() {
                 .contains("textbox")
                 .then_some(())
         });
-        assert_eq!(phux(&server, &["kill", &other, "--yes"]).code, Some(0));
+        assert_eq!(phux(&server, &["kill", "--yes", &other]).code, Some(0));
         over.join().unwrap()
     });
     assert!(over.err.contains("the tree closed"), "{over:?}");

@@ -103,15 +103,19 @@ impl Host {
     }
 
     /// One who may arrange the session, and what else `more` says.
-    fn guest(&self, name: &str, more: &str) -> Client {
+    pub fn guest(&self, name: &str, more: &str) -> Client {
         let verbs = "inventory,observe,create,bind,organize";
         self.device(name, &[&format!("{verbs}@session:{}", self.session), more])
     }
 
     fn opens(&self, client: &mut Client, options: &Value) -> Result<BlockKey, String> {
-        let open = OpenTab::of(opening_with(options));
+        self.opens_as(client, opening_with(options))
+    }
+
+    pub fn opens_as(&self, client: &mut Client, what: Opening) -> Result<BlockKey, String> {
+        let open = OpenTab::of(what);
         let open = Request::open_tab(self.session, None, &open);
-        until("an answer of who makes pages", || {
+        until("an answer of who makes it", || {
             let operation = OperationId::from_bytes(rand_bytes());
             match client.apply(operation, &open) {
                 Ok(applied) => Some(Ok(made(&applied))),
@@ -156,7 +160,7 @@ fn carried(to: QuicDial) -> UnixStream {
 
 const PAGES: &str = "observe,create,input@page";
 
-fn is_refused<T: std::fmt::Debug, No: std::fmt::Debug>(what: &str, answer: &Result<T, No>) {
+pub fn is_refused<T: std::fmt::Debug, No: std::fmt::Debug>(what: &str, answer: &Result<T, No>) {
     let no = answer.as_ref().err().map(|no| format!("{no:?}"));
     assert!(
         no.is_some_and(|no| no.contains("not_allowed")),
@@ -330,5 +334,52 @@ fn a_page_never_leaves_the_web() -> Tested {
     let line = hosts.lines().find(|line| line.len() > 8).unwrap_or("none");
     let tree = String::from_utf8(read(&mut guest, page, "tree")).unwrap();
     assert!(!tree.contains(line), "{tree}");
+    Ok(())
+}
+
+/// A document reaches nothing, so it is not only for whom `page` is named. HTML
+/// is a page.
+#[test]
+fn a_document_is_for_whoever_may_open_and_type() -> Tested {
+    let mut host = Host::new(&no_browser())?;
+    let on = format!("@session:{}", host.session);
+    let document = phux_page::document("plan")?;
+    let open = Request::open_tab(host.session, None, &OpenTab::of(document));
+    let write = |client: &mut Client, block, format: &str, text: &str| {
+        let block = at(client, block);
+        client.ask(|request_id| {
+            let write = BlockCall {
+                request_id,
+                caller: None,
+                to: Box::new(Target::Block(block)),
+                method: phux_page::WRITE.to_owned(),
+                args: wire::Opaque::new(format, text.as_bytes().to_vec()),
+                operation: same(&OperationId::from_bytes(rand_bytes())),
+                confirm: None,
+                within_ms: None,
+                asked_by: None,
+            };
+            write.into()
+        })
+    };
+    let made_it = until("a document", || {
+        let operation = OperationId::from_bytes(rand_bytes());
+        let applied = host.owner.apply(operation, &open);
+        applied.ok().map(|applied| made(&applied))
+    });
+    host.owner.until("it is there", |client| {
+        state(client, made_it) == Some(RunState::Running)
+    });
+    let mut looker = host.device("looks", &[&format!("inventory,observe{on}")]);
+    is_refused("write", &write(&mut looker, made_it, "text/plain", "a"));
+
+    let mut guest = host.guest("writes", &format!("input{on}"));
+    write(&mut guest, made_it, "text/markdown", "# a").map_err(|no| format!("{no:?}"))?;
+    let no = write(&mut guest, made_it, "text/html", "<p>a");
+    assert!(format!("{no:?}").contains("cannot show"), "{no:?}");
+    guest
+        .apply(OperationId::from_bytes(rand_bytes()), &open)
+        .map_err(|no| format!("{no:?}"))?;
+    is_refused("open HTML", &host.opens(&mut guest, &json!({"shown": "a"})));
     Ok(())
 }

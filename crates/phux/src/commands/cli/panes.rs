@@ -76,14 +76,19 @@ pub(crate) struct SpawnArgs {
     #[usage(long, value_name = "PANE", conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
-    /// Run an application in the new pane instead of a command, mirrored
-    /// into documents under the pane and quit when the pane is killed (as
-    /// `phux agent app run NAME`). With `--satellite`, on that machine.
+    /// Open a desktop app as a tile; its arguments follow `--`. On Linux it
+    /// has a screen of its own, on a Mac it is also on yours.
     #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
-    /// With `--app`, launch that browser on URL (default `about:blank`) with
-    /// a fresh profile and mirror the page.
+    /// Show and use what is on the screen of that computer already: `screen`,
+    /// or `screen:DP-1` for one of several. On a Mac use `screen:NUMBER`, counting from 1.
+    /// A notice there says when somebody begins to look, and while it is used.
+    #[usage(long, value_name = "SCREEN", conflicts("--app", "--display"))]
+    pub(crate) window: Option<String>,
+
+    /// With `--app`, open the web page at URL (default `about:blank`) in that
+    /// browser, with a fresh profile.
     #[usage(
         long,
         value_name = "URL",
@@ -93,14 +98,12 @@ pub(crate) struct SpawnArgs {
     )]
     pub(crate) browser: Option<String>,
 
-    /// With `--app`, keep it off your screen: a browser draws
-    /// nothing on screen; on Linux any other app gets its own headless display.
+    /// With `--app`, keep it off your screen. On Linux it always is.
     #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
-    /// Give the pane a private display (Linux): GUI apps its command starts
-    /// open on a headless sway mirrored from the pane, not on your screen.
-    /// The display starts only when an app connects.
+    /// Put a screen of its own beside the new terminal (Linux): desktop apps that
+    /// are started in it open there, not on your screen.
     #[usage(long, conflicts("--app"))]
     pub(crate) display: bool,
 

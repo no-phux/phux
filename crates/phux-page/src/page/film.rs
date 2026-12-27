@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use bytes::Bytes;
 use serde_json::{Value, json};
 
-use phux_resource::creator::{Body, NewSnapshot, Tag};
+use phux_resource::creator::Tag;
+use phux_tile::{LARGEST, Outlet};
 
-use super::{Order, Page, Said};
+use super::{Film, Page};
 use crate::methods;
 
 /// Two pictures are this far apart at least: 30 a second.
@@ -19,36 +19,10 @@ const APART: Duration = Duration::from_millis(33);
 const FILMS_AGAIN: Duration = Duration::from_millis(50);
 /// A page that has shown nothing new for so long stands still.
 const STILL: Duration = Duration::from_millis(100);
-/// The largest picture that phux takes, 4 MiB.
-const LARGEST: usize = 4 * 1024 * 1024;
-
-/// One of the two forms that pictures come in.
-#[derive(Debug)]
-pub(super) struct Outlet {
-    pub(super) output: Tag,
-    pub(super) format: Tag,
-    /// The browser's word for the format.
-    pub(super) kind: &'static str,
-    pub(super) is_watched: bool,
-    /// The server has not taken the last one yet.
-    pub(super) is_busy: bool,
-    pub(super) newest: Option<Bytes>,
-    /// What the server has, which need not come to it again.
-    pub(super) given: Bytes,
-}
-
-impl Outlet {
-    pub(super) fn new(output: &str, format: &str, kind: &'static str) -> Option<Self> {
-        Some(Self {
-            output: Tag::new(output).ok()?,
-            format: Tag::new(format).ok()?,
-            kind,
-            is_watched: false,
-            is_busy: false,
-            newest: None,
-            given: Bytes::new(),
-        })
-    }
+/// The browser's word for a format.
+fn kind(one: &Outlet) -> &str {
+    let format = one.format();
+    format.strip_prefix("image/").unwrap_or(format)
 }
 
 /// When the browser is told to go on, and when to begin again.
@@ -112,7 +86,7 @@ impl Pace {
 
 impl Page {
     fn takes_more(&self) -> bool {
-        self.outlets.iter().all(|one| !one.is_busy)
+        self.outlets.iter().all(|one| !one.is_busy())
     }
 
     pub(super) fn due(&self) -> Option<Instant> {
@@ -133,12 +107,10 @@ impl Page {
         }
     }
 
-    pub(super) fn outlet(&mut self, output: &Tag) -> &mut Outlet {
-        let [picture, sharp] = &mut self.outlets;
-        if sharp.output == *output {
-            sharp
-        } else {
-            picture
+    pub(super) fn drawn(&mut self, output: &Tag, body: Vec<u8>) {
+        let mut all = self.outlets.iter_mut();
+        if let Some(one) = all.find(|one| one.output() == output) {
+            one.draw(body.into());
         }
     }
 
@@ -154,11 +126,11 @@ impl Page {
             "maxWidth": self.size.width / self.shrunk,
             "maxHeight": self.size.height / self.shrunk,
         });
-        let (tools, orders) = (self.tools.clone(), self.orders.clone());
+        let (tools, film) = (self.tools.clone(), self.film.clone());
         // A page that is busy answers late, and may be stopped meanwhile.
         tokio::task::spawn_local(async move {
             if tools.ask("Page.startScreencast", films).await.is_err() {
-                let _ = orders.send(Order::NotFilmed);
+                let _ = film.send(Film::Fails);
             }
         });
     }
@@ -169,43 +141,27 @@ impl Page {
 
     /// The form it is filmed in. When both are wanted, the other one is drawn
     /// beside each picture of the film.
-    fn films(&self) -> Option<&'static str> {
-        let watched = self.outlets.iter().find(|one| one.is_watched);
-        watched.map(|one| one.kind)
+    fn films(&self) -> Option<&str> {
+        let watched = self.outlets.iter().find(|one| one.is_watched());
+        watched.map(kind)
     }
 
     /// Give the server what it is ready for.
     pub(super) fn shows(&mut self) {
         for one in &mut self.outlets {
-            if one.is_busy || !one.is_watched {
-                continue;
-            }
-            let Some(body) = one.newest.take() else {
-                continue;
-            };
-            if one.given == body {
-                continue;
-            }
-            one.given.clone_from(&body);
-            one.is_busy = true;
-            let picture = NewSnapshot {
-                format: one.format.clone(),
-                size: Some(self.size),
-                body: Body(body),
-            };
-            self.voice.say(Said::Picture(one.output.clone(), picture));
+            one.show(self.size, &self.voice);
         }
     }
 
     pub(super) fn filmed(&mut self, about: &Value) {
         self.pace.came(about["sessionId"].clone());
-        let Some(kind) = self.films() else {
+        let Some(filmed) = self.films().map(str::to_owned) else {
             return;
         };
         let Some(body) = about["data"]
             .as_str()
             .and_then(|data| STANDARD.decode(data).ok())
-            .map(Bytes::from)
+            .map(bytes::Bytes::from)
         else {
             return;
         };
@@ -215,10 +171,10 @@ impl Page {
         }
         let mut beside = None;
         for one in &mut self.outlets {
-            if one.kind == kind {
-                one.newest = Some(body.clone());
-            } else if one.is_watched {
-                beside = Some((one.output.clone(), one.kind));
+            if kind(one) == filmed {
+                one.draw(body.clone());
+            } else if one.is_watched() {
+                beside = Some((one.output().clone(), kind(one).to_owned()));
             }
         }
         if let Some((output, kind)) = beside {
@@ -226,13 +182,13 @@ impl Page {
         }
     }
 
-    fn draw(&self, output: Tag, kind: &'static str) {
-        let (tools, orders) = (self.tools.clone(), self.orders.clone());
+    fn draw(&self, output: Tag, kind: String) {
+        let (tools, film) = (self.tools.clone(), self.film.clone());
         tokio::task::spawn_local(async move {
-            let drawn = methods::draw(&tools, kind).await;
+            let drawn = methods::draw(&tools, &kind).await;
             if let Ok(body) = drawn {
                 // It may be over by now.
-                let _ = orders.send(Order::Drawn(output, body));
+                let _ = film.send(Film::Drawn(output, body));
             }
         });
     }

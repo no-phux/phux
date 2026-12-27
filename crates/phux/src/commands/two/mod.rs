@@ -59,6 +59,7 @@ mod restore;
 mod search;
 mod send_keys;
 mod share;
+mod show;
 mod snapshot;
 mod start;
 pub(crate) mod started;
@@ -70,6 +71,7 @@ mod wait;
 mod watch;
 mod web;
 mod wheel;
+mod window;
 pub(crate) mod worktree;
 
 pub(crate) use archive::share;
@@ -498,6 +500,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Run(args) => wait::run(two, args).await,
         Command::Search(args) => search::run(two, args).await,
         Command::SendKeys(args) => send_keys::run(two, args).await,
+        Command::Show(args) => show::run(two, args).await,
         Command::Signal(args) => wheel::signal(two, args).await,
         Command::Snapshot(args) => snapshot::run(two, args).await,
         Command::Take(args) => wheel::take(two, args).await,

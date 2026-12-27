@@ -54,6 +54,7 @@ Tabs and panes:
   unlock        Unlock a tab so it can be closed again
   git           Read the Git checkout a pane is in
   open-url      Ask to open a link on your own machine
+  show          Show a file or a web page as a tile
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
 
@@ -258,7 +259,7 @@ it. `phux spawn --app` is the short form.
 Usage: phux agent app <SUBCOMMAND>
 
 Commands:
-  run   Launch an application and mirror it into this pane until it quits
+  run   Open an application as a tile beside this pane
   help  Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -272,25 +273,23 @@ Global flags:
 ## `phux agent app run`
 
 ```text
-Launch an application and mirror it into this pane until it quits
+Open an application as a tile beside this pane
 
-Killing the pane quits the app. `phux spawn --app` runs this in a new pane.
+As `phux spawn --app`. Killing the tile quits the application.
 
 Usage: phux agent app run [FLAGS] <NAME> [ARGS]…
 
 Arguments:
-  <NAME>   The application: its name on macOS (`TextEdit`), a command or a
-           `.desktop` id on Linux; with `--browser`, the browser (`chrome`,
-           `chromium`, or a path).
+  <NAME>   The application: its name on macOS (`TextEdit`), a command on Linux;
+           with `--browser`, the browser (`chrome`, `chromium`, or a path).
   [ARGS]…  Arguments for the application; they follow `--`.
 
 Flags:
-      --browser [URL]  Launch the browser NAME with a fresh profile and a
-                       debugging port, open URL (default `about:blank`), and
-                       mirror the page.
+      --browser [URL]  Open the web page at URL (default `about:blank`) in the
+                       browser NAME, with a fresh profile.
       --dry-run        Print what would be launched and exit, launching nothing.
-      --pane <PANE>    The pane the documents bind to; this process's own pane
-                       when absent.
+      --pane <PANE>    The pane it opens beside; this process's own pane when
+                       absent.
   -h, --help           Print help
 
 Global flags:
@@ -565,8 +564,7 @@ Commands:
   copy      Print the host clipboard's text, read by a mirrored page's or
             screen's producer
   drag      Drag across a mirrored page or screen with the left button
-  key       Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or
-            an arrow
+  key       Press one key in a page or an app, alone or with others held
   navigate  Load a URL in a mirrored page
   paste     Paste text into a mirrored page or screen
   scroll    Scroll a mirrored page or screen by a delta in surface image pixels
@@ -649,13 +647,13 @@ Global flags:
 ## `phux agent page key`
 
 ```text
-Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or an arrow
+Press one key in a page or an app, alone or with others held
 
 Usage: phux agent page key [--json] <TARGET> <KEY>
 
 Arguments:
   <TARGET>  The page's surface or tree.
-  <KEY>     The key, e.g. `Enter` or `ArrowDown`.
+  <KEY>     The key, such as `Enter`, `ArrowDown`, `a` or `Control+Shift+Tab`.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -7559,6 +7557,56 @@ Global flags:
       --json                      Print JSON instead of text (`phux help json`).
 ```
 
+## `phux show`
+
+```text
+Show a file or a web page as a tile
+
+Markdown, text, JSON, HTML and pictures, or an `http` or `https` address. The
+tile opens beside this pane, and its number prints to stdout. The same command
+again shows what is there now in the same tile.
+
+HTML from a file has no network unless `--network` is given. An address, HTML
+and SVG need Chrome or Chromium where the server runs.
+
+Usage: phux show [FLAGS] <FILE|ADDRESS>
+
+Arguments:
+  <FILE|ADDRESS>  A file, `-` for standard input, or an address.
+
+Flags:
+      --name <NAME>      What the tile is called instead of the file's name.
+      --type <TYPE>      What it is, when its name does not say so: `md`,
+                         `html`, `text`, `json`, `svg`, `png`, `jpg`, `gif` or
+                         `webp`.
+      --network          Let shown HTML reach the network, which includes
+                         `localhost` and other devices near the server.
+      --follow           Show the file again whenever it changes, until Ctrl-C.
+      --new              Open another tile, also when one shows this already.
+      --target <TARGET>  Open it beside this pane instead.
+      --session <NAME>   Open it as a new tab in this session.
+      --split <SPLIT>    `vertical` places it at the side, `horizontal` below.
+                         [possible values: horizontal, h, vertical, v]
+                         (default: vertical)
+      --ratio <RATIO>    Fraction of the split that the other pane keeps.
+                         (default: 0.5)
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+
+Examples:
+    $ phux show plan.md
+
+    $ phux show localhost:3000
+
+    $ make-report | phux show - --name report --type md
+
+    $ phux show --follow notes.md
+```
+
 ## `phux signal`
 
 ```text
@@ -7963,21 +8011,23 @@ Flags:
       --parent <PANE>            The pane the new one is a child of, folded
                                  under it in lists; `none` for no parent.
                                  Default: the pane this runs in.
-      --app <NAME>               Run an application in the new pane instead of a
-                                 command, mirrored into documents under the pane
-                                 and quit when the pane is killed (as `phux
-                                 agent app run NAME`). With `--satellite`, on
-                                 that machine.
-      --browser [URL]            With `--app`, launch that browser on URL
-                                 (default `about:blank`) with a fresh profile
-                                 and mirror the page.
-      --headless                 With `--app`, keep it off your screen: a
-                                 browser draws nothing on screen; on Linux any
-                                 other app gets its own headless display.
-      --display                  Give the pane a private display (Linux): GUI
-                                 apps its command starts open on a headless sway
-                                 mirrored from the pane, not on your screen. The
-                                 display starts only when an app connects.
+      --app <NAME>               Open a desktop app as a tile; its arguments
+                                 follow `--`. On Linux it has a screen of its
+                                 own, on a Mac it is also on yours.
+      --window <SCREEN>          Show and use what is on the screen of that
+                                 computer already: `screen`, or `screen:DP-1`
+                                 for one of several. On a Mac use
+                                 `screen:NUMBER`, counting from 1. A notice
+                                 there says when somebody begins to look, and
+                                 while it is used.
+      --browser [URL]            With `--app`, open the web page at URL (default
+                                 `about:blank`) in that browser, with a fresh
+                                 profile.
+      --headless                 With `--app`, keep it off your screen. On Linux
+                                 it always is.
+      --display                  Put a screen of its own beside the new terminal
+                                 (Linux): desktop apps that are started in it
+                                 open there, not on your screen.
       --json                     Print JSON instead of text (`phux help json`).
   -h, --help                     Print help
 

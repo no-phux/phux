@@ -20,7 +20,7 @@ pub(super) const LONG: &str = "<!doctype html><title>empty</title><body><script>
 
 /// Where each page of this server has its profile.
 fn profiles(server: &Server) -> Vec<PathBuf> {
-    let all = std::fs::read_dir(server.socket().with_file_name("pages")).unwrap();
+    let all = std::fs::read_dir(server.beside("pages")).unwrap();
     let all = all.map(|one| one.unwrap().path());
     all.filter(|path| path.is_dir()).collect()
 }
@@ -199,8 +199,8 @@ fn a_page_opens_on_another_computer() {
         .unwrap();
     let err = String::from_utf8(said.stderr).unwrap();
     // What makes pages was there, and found no browser.
-    assert!(err.contains("did not start: browser"), "{err}");
-    assert!(server.socket().with_file_name("pages").exists());
+    assert!(err.contains("there is no /no/such/browser"), "{err}");
+    assert!(server.beside("pages").exists());
 }
 
 /// The programs that this server is the parent of, with what `ps` says of each.

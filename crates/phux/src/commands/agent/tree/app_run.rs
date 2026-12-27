@@ -1,21 +1,18 @@
-//! `phux agent app run NAME`: launch an application and mirror it from the
-//! pane this runs in, until it quits.
-//! The helper itself is [`phux_producer::application`].
+//! `phux agent app run NAME`: open an application as a tile beside a pane.
 
 /// `phux agent app run`: an application as resources.
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum AppAction {
-    /// Launch an application and mirror it into this pane until it quits
+    /// Open an application as a tile beside this pane
     ///
-    /// Killing the pane quits the app. `phux spawn --app` runs this in a new
-    /// pane.
+    /// As `phux spawn --app`. Killing the tile quits the application.
     Run {
-        /// The application: its name on macOS (`TextEdit`), a command or a
-        /// `.desktop` id on Linux; with `--browser`, the browser (`chrome`,
+        /// The application: its name on macOS (`TextEdit`), a command on
+        /// Linux; with `--browser`, the browser (`chrome`,
         /// `chromium`, or a path).
         name: String,
-        /// Launch the browser NAME with a fresh profile and a debugging port,
-        /// open URL (default `about:blank`), and mirror the page.
+        /// Open the web page at URL (default `about:blank`) in the browser NAME,
+        /// with a fresh profile.
         #[usage(
             long,
             value_name = "URL",
@@ -26,7 +23,7 @@ pub(crate) enum AppAction {
         /// Print what would be launched and exit, launching nothing.
         #[usage(long)]
         dry_run: bool,
-        /// The pane the documents bind to; this process's own pane when absent.
+        /// The pane it opens beside; this process's own pane when absent.
         #[usage(long, value_name = "PANE")]
         pane: Option<String>,
         /// Arguments for the application; they follow `--`.

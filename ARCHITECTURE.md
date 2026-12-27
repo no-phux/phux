@@ -13,9 +13,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-tile`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
 | Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
-| Adapters | `phux-lua`, `phux-mcp`, `phux-producer` |
+| Adapters | `phux-lua`, `phux-mcp`, `phux-page`, `phux-window` |
 | Composition | `phux` |
 
 - `phux-core` owns domain records and pure state transitions (`apply()`).

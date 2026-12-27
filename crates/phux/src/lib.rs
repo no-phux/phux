@@ -43,6 +43,7 @@ mod parse_hints;
 mod refdocs;
 mod refusals;
 mod skill;
+mod terminal_browser;
 
 #[cfg(test)]
 mod help_inventory;

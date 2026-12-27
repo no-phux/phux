@@ -131,6 +131,7 @@ fn prepared(
     Ok(Config {
         programs: programs(),
         creators: creators(policy, chats, boards),
+        interpreter: Some(crate::terminal_browser::TERMINAL_BROWSER),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
@@ -171,9 +172,15 @@ fn creators(
 
 /// The creators that phux can be itself, and what it is started with for that.
 fn programs() -> Programs {
-    let page = phux_page::CREATOR.parse();
-    let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
-    page.into_iter().collect()
+    let own = [
+        (phux_page::CREATOR, "page"),
+        (phux_window::CREATOR, "window"),
+    ];
+    let named = own.into_iter().filter_map(|(name, does)| {
+        let args = vec!["creator".into(), does.into()];
+        Some((name.parse().ok()?, args))
+    });
+    named.collect()
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.

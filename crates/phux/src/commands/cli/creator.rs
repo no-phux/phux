@@ -29,6 +29,12 @@ pub(crate) enum CreatorAction {
     /// the server is upgraded, and ends a minute after the last one was closed.
     /// To end it sooner, close the pages. When it ends, so do their browsers.
     Page,
+    /// Hold the desktop apps and the screens that are tiles of the server
+    ///
+    /// Opening one starts this. On Linux an app needs `sway`. It goes on while
+    /// there is one, also when the server is upgraded, and ends a minute after
+    /// the last one was closed. When it ends, so do the apps that it opened.
+    Window,
 }
 
 #[cfg(test)]

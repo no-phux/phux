@@ -1,34 +1,27 @@
-//! Applications as resources.
-//!
-//! The argv of the pane that runs `phux agent app run`, and the documents it
-//! opens under that pane: one builder for `phux spawn --app` and the MCP
-//! `phux_app_open` tool.
+//! What the MCP tools `phux_app_open` and `phux_app_close` take, and what
+//! `phux_show` answers.
 
-use phux_protocol::wire::frame::ControlClass;
-use phux_protocol::wire::info::ResourceInfo;
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::document::V1;
-use crate::selector::format_terminal_id;
 
 /// `phux_app_open`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppOpenRequest {
-    /// A macOS app name, a Linux command or `.desktop` id, or with `browser` the browser (`chrome`,
-    /// `chromium`, or a path).
+    /// A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`,
+    /// or a path).
     pub name: String,
-    /// Launch `name` as a browser with a debugging port and a fresh profile; implied by `url`.
+    /// Open a web page in the browser `name`, with a fresh profile; implied by `url`.
     pub browser: Option<bool>,
     /// The page the browser opens. Default about:blank.
     pub url: Option<String>,
-    /// Keep the app off the person's screen.
+    /// Keep it off the person's screen. On Linux it always is.
     pub headless: Option<bool>,
-    /// Existing local pane beside which to place the app's pane.
+    /// Existing pane beside which to place it.
     pub target: Option<String>,
-    /// Run the app on this satellite (a name from `phux host ls --role satellite`), whose own
-    /// panes and grants decide what can be captured.
+    /// Run it on this satellite (a name from `phux host ls --role satellite`).
     pub satellite: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -47,77 +40,15 @@ pub struct AppCloseRequest {
     pub socket: Option<String>,
 }
 
-/// One document as `phux_documents` lists it.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct ListedDocument {
-    /// Its resource id (`@N`).
-    pub id: String,
-    /// Its resource kind.
-    #[schemars(schema_with = "document_kind")]
-    pub kind: &'static str,
-    /// The pane it sits under.
-    pub parent: Option<String>,
-    /// Its name.
-    pub name: Option<String>,
-    /// `connected`, or `gone` once the process feeding it disconnected.
-    #[schemars(schema_with = "producer")]
-    pub producer: Option<&'static str>,
-    /// What input to it controls: `page`, `window` or `display`.
-    #[schemars(schema_with = "control")]
-    pub control: Option<&'static str>,
-}
-
-impl From<&ResourceInfo> for ListedDocument {
-    fn from(info: &ResourceInfo) -> Self {
-        Self {
-            id: format_terminal_id(&info.id),
-            kind: crate::resource::kind_name(info.kind),
-            parent: info.parent.as_ref().map(format_terminal_id),
-            name: info.title.clone(),
-            producer: crate::resource::producer_name(info),
-            control: info.control.map(ControlClass::name),
-        }
-    }
-}
-
-fn document_kind(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["accessibility_tree", "pixel_surface", "document"] })
-}
-
-fn producer(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": ["connected", "gone", null] })
-}
-
-fn control(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": ["page", "window", "display", null] })
-}
-
-/// `phux_documents`: the live document resources.
+/// `phux show`: the tile that shows it.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct DocumentListDocument<'a> {
+pub struct ShowDocument {
     /// Document version.
     pub schema_version: V1,
-    /// One entry per document.
-    pub documents: Vec<ListedDocument>,
-    /// Notices for hosts that did not answer, whose documents are missing.
-    pub unreachable: &'a [String],
-}
-
-/// `phux_app_open`: the app's pane and the documents its helper opened.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct AppOpenDocument {
-    /// Document version.
-    pub schema_version: V1,
-    /// The pane's terminal id.
+    /// The tile's number.
     pub terminal_id: u32,
-    /// The satellite host the pane runs on; null for a local pane.
-    pub satellite: Option<String>,
-    /// Whether an earlier spawn with the same key made the pane.
-    pub replayed: bool,
-    /// The app's pane, `@N`; close it with `phux_app_close`.
-    pub pane: String,
-    /// The documents the app's helper opened under the pane within the
-    /// wait; fewer than two when a producer failed or was slow, so list
-    /// again with `phux_documents`.
-    pub documents: Vec<ListedDocument>,
+    /// Whether the tile was opened for this, and not one that showed it before.
+    pub new: bool,
+    /// Whether the content is there after a restart of the server.
+    pub kept_over_restart: bool,
 }

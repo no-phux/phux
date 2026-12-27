@@ -134,16 +134,15 @@ with a native permission action per tool name:
 - Terminal control: `phux_run`, `phux_send_keys`, `phux_paste`.
 - Observation: `phux_snapshot`, `phux_wait`.
 - Agent control: `phux_agent_prompt`, `phux_agent_wait`, `phux_resource_wait`.
-- Documents: `phux_documents` lists accessibility trees, pixel surfaces, and
-  typed documents; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
+- Pages and other tiles: `phux_ls` lists them; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
   `phux_surface_snapshot` returns a frame as an image file part. Terminal tools
   refuse a document resource with `wrong_resource_kind`, naming the tool that
   reads it.
 - Diagnostics: `phux_status`.
 
-The shared runtime's `phux_new`, `phux_ls`, and `phux_runtime_info` are not
-registered here: per-task named sessions left sessions behind, and the other
-two duplicate `phux_agent_list`, `phux_documents`, and `phux_status`.
+The shared runtime's `phux_new` and `phux_runtime_info` are not registered here:
+per-task named sessions left sessions behind, and the other one duplicates
+`phux_status`.
 
 Tool and argument names match the phux MCP server's. Earlier names `phux_panes`,
 `timeout_seconds`, and `retain_seconds` still work, marked deprecated; a

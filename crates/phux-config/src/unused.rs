@@ -93,7 +93,7 @@ pub const UNUSED: &[Unused] = &[
     row("voice", "nothing there turns speech into text"),
     row(
         "mirrors",
-        "nothing there mirrors a display or a window; keep it until your 1.x sessions have come over",
+        "`phux spawn --window screen` shows a screen there; keep it until your 1.x sessions have come over",
     ),
     row(
         "producers",

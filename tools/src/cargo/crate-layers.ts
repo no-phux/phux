@@ -23,6 +23,7 @@ const LAYERS = [
       "phux-record",
       "phux-resource",
       "phux-terminal-api",
+      "phux-tile",
       "phux-usage",
       "phux-vt",
       "phux-wire-fixtures",
@@ -42,7 +43,7 @@ const LAYERS = [
   },
   {
     name: "adapters",
-    crates: ["phux-lua", "phux-mcp", "phux-producer"],
+    crates: ["phux-lua", "phux-mcp", "phux-page", "phux-window"],
   },
   { name: "composition", crates: ["phux"] },
 ];

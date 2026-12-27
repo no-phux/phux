@@ -27,8 +27,8 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
 | `[share]` | Share folders this hub serves. `enabled` is on unless set false, which refuses the share channel. Each `[[share.entries]]` folder needs `name` and `path`. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
-| `[[mirrors]]` | Displays and windows the server keeps mirrored, each in its own `mirror-*` session, restarted with backoff and live-reloaded (Linux; macOS skips them). |
-| `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, like `[[mirrors]]`. |
+| `[[mirrors]]` | Displays and windows a 1.x server keeps mirrored. In 2.0 it is `phux spawn --window screen`. |
+| `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, restarted with backoff and live-reloaded. |
 | `[[remote]]` | Remote phux servers this machine attaches to, written by `phux host add` and resolved by `phux attach <name>`; `color` overrides a host's automatic colour. |
 | `[host]` | This machine as clients draw it: `color` overrides its automatic colour (`phux host color --local`). |
 | `[[projects]]` | Named projects `phux project open <name>` resolves: a checkout path and an optional out-of-repo recipe. |
@@ -170,7 +170,7 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `organize` | `phux organize` sorts by repository alone, and asks nobody |
 | `share` | `phux share create` shares a folder, and `phux config check` prints that line for each one here |
 | `voice` | nothing there turns speech into text |
-| `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
+| `mirrors` | `phux spawn --window screen` shows a screen there; keep it until your 1.x sessions have come over |
 | `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
 | `labs.block-model` | 2.0 is what it tried out |
 | `labs.resync-logs` | the 2.0 server logs no such thing |
@@ -688,14 +688,9 @@ usage = false
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
 # link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
 
-# Standing mirrors: displays and windows this server keeps mirrored, so
-# every client finds the host's screens without anyone running `phux agent
-# surface mirror` by hand. Each entry runs that mirror in its own session
-# (`mirror-display`, `mirror-display-hdmi-a-1`), restarted with backoff
-# when it exits and recreated after a restart; `phux config reload` adds
-# and removes them. On macOS the server cannot hold Screen Recording
-# access, so the desktop app runs the mirrors into those sessions while it is open.
-# An older server refuses a config with this table, so upgrade it first.
+# Screens and windows that a 1.x server keeps mirrored. In phux 2.0
+# `phux spawn --window screen` shows a screen as a tile, and nothing reads
+# this table. Keep it until your 1.x sessions have come over.
 #
 # [[mirrors]]
 # target = "display"          # or "display:OUTPUT", "App", "App:title"
@@ -706,7 +701,7 @@ usage = false
 
 # Standing producers: any command this server keeps running as a document
 # producer, in its own session
-# `producer-<name>`, restarted and reloaded like the mirrors above. A first
+# `producer-<name>`, restarted with backoff when it exits; `phux config reload` adds and removes them. A first
 # word `phux` is this server's own binary.
 #
 # [[producers]]

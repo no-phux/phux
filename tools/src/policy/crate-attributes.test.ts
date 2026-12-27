@@ -35,7 +35,6 @@ const DOCS_OPTIONAL = new Set([
   "phux-git",
   "phux-perf",
   "phux-plugin",
-  "phux-producer",
   "phux-resource",
   "phux-terminal",
   "phux-terminal-api",

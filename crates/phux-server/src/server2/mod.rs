@@ -85,6 +85,7 @@ mod guests;
 pub(crate) mod handover;
 mod hooks;
 mod host;
+mod interpreter;
 mod keep;
 mod keys;
 mod lease;
@@ -139,9 +140,11 @@ use crate::audit::{Recording, run_summary_flush_task};
 use crate::creators::{Linked as Connected, Registry};
 use crate::keep_awake;
 use crate::org_store::v2::{self, Store};
+use crate::policy::PolicyEngine;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use crate::telemetry::run_log_rotation_task;
+use crate::uplink::UplinkSource;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
@@ -160,6 +163,7 @@ pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use config::Config;
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
+pub use interpreter::{Interpreter, Speaks};
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
@@ -233,14 +237,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     makers::lives_at(&host, address.path(), config.programs);
     offer_agent(&host, address.path(), &config.stop);
+    // Before anything runs that is to know of it.
+    let interpreter = config.interpreter;
+    let interpreter = interpreter.and_then(|one| one.listen(address.path()));
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
     let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
-    let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
-    let others = others.into_iter();
-    let others = others.map(|creator| hold(&host, creator, before.as_mut()));
-    let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
-    creators.push(first);
+    let (creators, pumps) = hold_all(&host, terminals.clone(), others, before.as_mut());
     host.with(|server, _| server.say_who_is_away());
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
@@ -270,11 +273,14 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    let links = Links::start(&entry.ways, config.uplinks, address.path());
-    host.with(|server, _| {
-        server.reads_who_is_paired(&*policy, listening.as_ref(), &config.dir);
-        server.links = Some(links);
-    });
+    link(
+        &entry,
+        config.uplinks,
+        &address,
+        &*policy,
+        listening.as_ref(),
+        &config.dir,
+    );
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
@@ -283,6 +289,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let outside = listening.map(|listening| {
         tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
     });
+    let speaks = interpreter.map(|one| tokio::task::spawn_local(one.accept(entry.clone())));
     let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
     let upgrade = config.again.as_ref().map(|again| Upgrade {
         host: &host,
@@ -298,9 +305,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     // From here on a program that ends because the server does has not ended
     // for its block.
-    for task in [accept, watch, wakes, pump, stops, sums]
+    for task in [accept, watch, wakes, stops, sums]
         .into_iter()
-        .chain(others)
+        .chain(speaks)
+        .chain(pumps)
     {
         task.abort();
     }
@@ -319,6 +327,23 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+/// Connect to the computers that are to reach this one, as the person's config
+/// says.
+fn link(
+    entry: &Entry,
+    uplinks: Option<UplinkSource>,
+    address: &Address,
+    policy: &dyn PolicyEngine,
+    listening: Option<&crate::runtime::Listening>,
+    dir: &Path,
+) {
+    let links = Links::start(&entry.ways, uplinks, address.path());
+    entry.host.with(|server, _| {
+        server.reads_who_is_paired(policy, listening, dir);
+        server.links = Some(links);
+    });
 }
 
 async fn end_plugins(beside: Option<Beside>) {
@@ -397,6 +422,18 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
 
 /// A creator that is built in.
 type Held = (CreatorName, Connected);
+
+/// Take all of them, the terminals first.
+fn hold_all(
+    host: &Host,
+    terminals: Arc<dyn Creator>,
+    others: Vec<Arc<dyn Creator>>,
+    mut before: Option<&mut Before>,
+) -> (Vec<Held>, Vec<JoinHandle<()>>) {
+    let all = std::iter::once(terminals).chain(others);
+    all.map(|creator| hold(host, creator, before.as_deref_mut()))
+        .unzip()
+}
 
 /// Take one, with what it had in the server process before, and all it says
 /// until it is over.

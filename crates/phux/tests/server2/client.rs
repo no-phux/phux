@@ -165,6 +165,7 @@ impl Client {
             .expect("stop reading");
     }
 
+    #[track_caller]
     fn frame(&mut self) -> Bytes {
         loop {
             if let Some(frame) = split_frame(&mut self.bytes).unwrap() {
@@ -176,13 +177,11 @@ impl Client {
             if matches!(&read, Err(why) if why.kind() == ErrorKind::Interrupted) {
                 continue;
             }
-            let n = read.unwrap_or_else(|why| {
+            let Ok(n) = read else {
                 let views = self.views.iter().map(|(id, view)| (id, view.brief()));
-                panic!(
-                    "nothing more comes: {why}\n{:#?}",
-                    views.collect::<Vec<_>>()
-                );
-            });
+                let views = views.collect::<Vec<_>>();
+                panic!("nothing more comes: {read:?}\n{views:#?}");
+            };
             assert_ne!(n, 0, "the server hung up");
             self.read += n;
             self.bytes.extend_from_slice(&some[..n]);
@@ -190,6 +189,7 @@ impl Client {
     }
 
     /// The next message, after keeping what it says.
+    #[track_caller]
     pub fn hear(&mut self) -> ToClient {
         let frame = self.frame();
         let wire::FromServer::Client(message) = wire::FromServer::decode(&frame).unwrap() else {
@@ -200,6 +200,7 @@ impl Client {
     }
 
     /// Hear until it is so.
+    #[track_caller]
     pub fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
         let end = Instant::now() + SOON;
         while !so(self) {
@@ -300,6 +301,7 @@ impl Client {
     }
 
     /// Ask, and hear until the answer to that. `Err` has its message.
+    #[track_caller]
     pub fn ask(
         &mut self,
         message: impl FnOnce(u32) -> FromClient,

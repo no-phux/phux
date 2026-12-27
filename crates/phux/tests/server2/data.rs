@@ -42,11 +42,15 @@ pub fn write_at(
 }
 
 pub fn read(client: &mut Client, key: &str, prefix: bool) -> Vec<DataValue> {
+    read_at(client, host(), key, prefix)
+}
+
+pub fn read_at(client: &mut Client, at: wire::DataAt, key: &str, prefix: bool) -> Vec<DataValue> {
     let first = client.ask(|request_id| {
         FromClient::DataRead(DataRead {
             request_id,
             caller: None,
-            at: Box::new(host()),
+            at: Box::new(at),
             key: key.to_owned(),
             prefix: prefix.then_some(true),
             asked_by: None,

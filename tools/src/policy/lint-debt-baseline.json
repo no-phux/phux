@@ -125,12 +125,6 @@
     "expect": 29,
     "sleep": 7
   },
-  "phux-producer": {
-    "allow": 13,
-    "unwrap": 56,
-    "expect": 15,
-    "sleep": 0
-  },
   "phux-protocol": {
     "allow": 24,
     "unwrap": 146,
@@ -173,6 +167,12 @@
     "expect": 411,
     "sleep": 16
   },
+  "phux-tile": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-usage": {
     "allow": 0,
     "unwrap": 79,
@@ -183,6 +183,12 @@
     "allow": 2,
     "unwrap": 63,
     "expect": 27,
+    "sleep": 0
+  },
+  "phux-window": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
     "sleep": 0
   },
   "phux-wire-fixtures": {

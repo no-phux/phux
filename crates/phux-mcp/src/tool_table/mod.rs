@@ -276,14 +276,7 @@ pub const TOOLS: &[Row] = &[
     cli("phux_resource_show", "resource show", Touches::Reads),
     cli("phux_resource_wait", "resource wait", Touches::Reads),
     cli("phux_resource_methods", "resource methods", Touches::Reads),
-    Row {
-        name: "phux_documents",
-        surface: Surface::AutomationOnly(
-            "the document-kind subset of `phux ls --json`'s `resources`, with each one's name",
-        ),
-        exec: Exec::InProcess,
-        touches: Touches::Reads,
-    },
+    cli("phux_show", "show", Touches::Writes),
     cli("phux_tree_snapshot", "agent tree snapshot", Touches::Writes),
     cli("phux_tree_wait", "agent tree follow", Touches::Writes),
     cli(

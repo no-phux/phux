@@ -24,6 +24,7 @@ pub(crate) fn built_in() -> Vec<Declaration> {
     ];
     let mut all: Vec<_> = own.iter().chain(&beside).map(as_sent).collect();
     all.push(as_sent(&phux_page::declaration()));
+    all.push(as_sent(&phux_window::declaration()));
     all.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     all
 }

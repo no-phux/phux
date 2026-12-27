@@ -49,13 +49,13 @@ pub(super) async fn agent(two: Two, action: AgentAction) -> Done {
             action:
                 AppAction::Run {
                     name,
-                    browser: Some(url),
+                    browser,
                     dry_run: false,
                     pane,
                     args,
                     ..
                 },
-        } => super::open::page(two, pane.as_deref(), (&name, &url), args).await,
+        } => super::open::program(two, pane.as_deref(), (name, browser), args).await,
         other => Err(no_agent_command(&other)),
     }
 }
@@ -76,13 +76,7 @@ async fn page(two: Two, action: PageAction) -> Done {
             (target, DocumentInput::Drag { from, to })
         }
         PageAction::Type { target, text, .. } => (target, DocumentInput::Type { text }),
-        PageAction::Key { target, key, json } => {
-            match crate::commands::agent::tree::parse_key(&key, json) {
-                Ok(key) => (target, DocumentInput::Key { key }),
-                // It has said why.
-                Err(code) => return Ok(code),
-            }
-        }
+        PageAction::Key { target, key, .. } => return press(two, &target, &key).await,
         PageAction::Scroll { target, dx, dy, .. } => (target, DocumentInput::Scroll { dx, dy }),
         PageAction::Paste { target, text, .. } => {
             (target, DocumentInput::Paste { text, chord: true })
@@ -96,11 +90,24 @@ async fn page(two: Two, action: PageAction) -> Done {
 async fn acts(mut two: Two, target: &str, input: &DocumentInput) -> Done {
     let found = two.block(target).await?;
     two.link.act_in(found.block, input).await?;
+    Ok(sent(&two, found.alias.0))
+}
+
+/// Whoever makes the block knows which keys there are.
+async fn press(mut two: Two, target: &str, key: &str) -> Done {
+    let found = two.block(target).await?;
+    let args = serde_json::json!({"key": key}).to_string().into_bytes();
+    let args = phux_protocol::v2::Opaque::new("application/json", args);
+    two.link.call_block(found.block, "key", args, false).await?;
+    Ok(sent(&two, found.alias.0))
+}
+
+fn sent(two: &Two, alias: u32) -> ExitCode {
     if two.json {
-        let sent = DocumentSentDocument::new(&ResourceId::local(found.alias.0));
-        return Ok(crate::output::json(&sent));
+        let sent = DocumentSentDocument::new(&ResourceId::local(alias));
+        return crate::output::json(&sent);
     }
-    Ok(ExitCode::SUCCESS)
+    ExitCode::SUCCESS
 }
 
 async fn copy(two: Two, target: &str) -> Done {

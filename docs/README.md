@@ -116,6 +116,8 @@ Put phux inside something of your own.
 - [Host operations](./protocol-files.md): files, Git and push
 - [Compatibility](./compatibility.md): old and new versions together
 - [Resource kinds](./resource-kinds.md): more than terminals
+- [Desktop apps](./private-displays.md): an app or a whole screen in a tile
+- [macOS leases](./macos-leases.md): a throwaway Mac to test on
 - [Embed a terminal](./embedding.md): phux in your own app
 
 ## Work on phux

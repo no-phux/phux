@@ -18,6 +18,10 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             let named = [&mut args.target, &mut args.session, &mut args.parent];
             return (named.into_iter().flatten().collect(), args.json.json);
         }
+        C::Show(args) => {
+            let named = [&mut args.target, &mut args.session];
+            return (named.into_iter().flatten().collect(), args.json.json);
+        }
         C::Mission(args) => {
             let block = match &mut args.action {
                 Some(MissionAction::Take { block, .. }) => block.as_mut(),

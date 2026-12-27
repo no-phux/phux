@@ -1067,6 +1067,23 @@
       "path"
     ]
   },
+  "show": {
+    "positionals": [
+      "file|address"
+    ],
+    "properties": {
+      "file|address": {},
+      "follow": {},
+      "name": {},
+      "network": {},
+      "new": {},
+      "ratio": {},
+      "session": {},
+      "split": {},
+      "target": {},
+      "type": {}
+    }
+  },
   "signal": {
     "positionals": [
       "target",
@@ -1116,7 +1133,8 @@
       "satellite": {},
       "session": {},
       "split": {},
-      "target": {}
+      "target": {},
+      "window": {}
     }
   },
   "status": {

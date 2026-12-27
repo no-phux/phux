@@ -18,6 +18,7 @@ use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::attach::shown_last;
+use super::window;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{
@@ -27,6 +28,7 @@ use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
 /// How long somebody waits to hear that a program could not be started.
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
+const SAYS_WHY_WITHIN: Duration = Duration::from_secs(1);
 
 /// What `--json` answers for a block that was made. Its first fields are those
 /// of a 1.x server.
@@ -147,9 +149,25 @@ impl Two {
         run.is_some_and(|run| run.state == RunState::Starting)
     }
 
+    /// What a block says of itself, in words, once it did not start. That comes
+    /// a moment after the outcome.
+    async fn said_why(&mut self, block: BlockKey) -> Option<String> {
+        let words = async {
+            loop {
+                let view = self.link.mirror().view();
+                let status = view.and_then(|view| view.live_of(block)?.status.as_ref());
+                if let Some(note) = status.and_then(|status| status.note.clone()) {
+                    return Some(note);
+                }
+                self.link.next().await.ok()?;
+            }
+        };
+        tokio::time::timeout(SAYS_WHY_WITHIN, words).await.ok()?
+    }
+
     /// The JSON of a block that was made, unless its program did not start. A
     /// browser takes a moment to say so.
-    async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
+    pub(super) async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
         let mut row = self.row(found).await?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
         if self.starts(key) {
@@ -172,6 +190,7 @@ impl Two {
         };
         let why = errno.map(std::io::Error::from_raw_os_error);
         let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
+        let why = self.said_why(key).await.unwrap_or(why);
         let at = found.alias.0;
         Err(Refusal::new(
             codes::SPAWN_FAILED,
@@ -282,14 +301,9 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
             "`--target` with a block on that computer, such as `box/@1`, opens one beside it",
         ),
         (
-            "--app",
-            args.app.is_some() && args.browser.is_none(),
-            "leave it out, and give the program after `--`: it opens its own window",
-        ),
-        (
-            "--display",
-            args.display,
-            "leave it out, and its windows open on your screen",
+            "--idempotency-key",
+            args.display && args.idempotency_key.is_some(),
+            "leave out one of the two: `--display` makes two blocks, and a key is for one",
         ),
         (
             "--parent",
@@ -311,6 +325,14 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         let mut page = page_at(browser, url, &args.command)?;
         keeps(&mut page, keep);
         put(&mut two, page, operation, at).await?
+    } else if let Some(name) = args.app {
+        let mut app = window::app(name, args.command, args.cwd)?;
+        keeps(&mut app, keep);
+        put(&mut two, app, operation, at).await?
+    } else if let Some(name) = &args.window {
+        let mut screen = window::shown(name)?;
+        keeps(&mut screen, keep);
+        put(&mut two, screen, operation, at).await?
     } else {
         let want = ToMake {
             argv: args.command,
@@ -321,7 +343,11 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
             operation,
             at,
         };
-        make_terminal(&mut two, want).await?
+        if args.display {
+            window::with_a_screen(&mut two, want).await?
+        } else {
+            make_terminal(&mut two, want).await?
+        }
     };
     Ok(say_made(&two, made))
 }
@@ -363,13 +389,16 @@ fn page_at(browser: &str, url: &str, args: &[String]) -> Result<Opening, Refusal
 
 /// `phux agent app run chrome --browser URL`: the page is beside the block this
 /// was typed in, or beside `pane`, and stays when this ends.
-pub(super) async fn page(
+pub(super) async fn program(
     mut two: Two,
     pane: Option<&str>,
-    (browser, url): (&str, &str),
+    (name, url): (String, Option<String>),
     args: Vec<String>,
 ) -> Done {
-    let opening = page_at(browser, url, &args)?;
+    let opening = match url {
+        Some(url) => page_at(&name, &url, &args)?,
+        None => window::app(name, args, None)?,
+    };
     let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;
     let made = put(&mut two, opening, None, at).await?;
     Ok(say_made(&two, made))
@@ -441,7 +470,7 @@ pub(super) async fn beside(
 /// The session for a block that is put beside nothing: the one that was named,
 /// else that of the block this was typed in, else the one a person was shown
 /// last, who looks there next.
-async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
+pub(super) async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
     let key = if let Some(name) = named {
         two.known_session(name).await?.session.key
     } else if let Some(own) = two.own_block().await? {

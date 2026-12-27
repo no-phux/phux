@@ -40,25 +40,22 @@ function outPath(request: RunRequest): string {
 
 test("document tools register with strict schemas that require an exact document target", () => {
   const { tools } = harness(() => completed({}));
-  for (const name of ["phux_documents", "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot"]) {
+  for (const name of ["phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot"]) {
     const input = tools[name]?.input as { additionalProperties?: boolean; required?: string[] } | undefined;
     assert.equal(input?.additionalProperties, false, name);
-    if (name !== "phux_documents") assert.ok(input?.required?.includes("target"), name);
+    assert.ok(input?.required?.includes("target"), name);
   }
   assert.deepEqual((tools.phux_tree_wait!.input as { required: string[] }).required, ["target", "until"]);
 });
 
-test("phux_ls and phux_documents read every kind from one ls call", async () => {
+test("phux_ls reads every kind from one ls call", async () => {
   const fixture = JSON.parse(readFileSync(new URL("../../test/fixtures/session-list-v4.json", import.meta.url), "utf8"));
   const { requests, tools } = harness(() => completed(fixture));
   const listed = await tools.phux_ls!.execute({}, CONTEXT);
   const result = listed.metadata.result as { terminals: string[]; resources: { kind: string }[] };
   assert.deepEqual(result.terminals, ["@1"]);
   assert.deepEqual(result.resources.map((row) => row.kind), ["terminal", "accessibility_tree", "pixel_surface", "document"]);
-  const documents = await tools.phux_documents!.execute({}, CONTEXT);
-  assert.deepEqual((documents.metadata.result as { documents: { id: string }[] }).documents.map((entry) => entry.id), ["@2", "@3", "@4"]);
-  assert.match(documents.content, /"control": "page"/);
-  assert.deepEqual(requests.map((request) => request.args), [["ls", "--json", "--socket", "/tmp/private.sock"], ["ls", "--json", "--socket", "/tmp/private.sock"]]);
+  assert.deepEqual(requests.map((request) => request.args), [["ls", "--json", "--socket", "/tmp/private.sock"]]);
 });
 
 test("phux_ls keeps the header, sessions and first resources of a large inventory", async () => {

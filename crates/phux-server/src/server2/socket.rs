@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_protocol::kinds::Verb;
+use phux_protocol::policy::PeerIdentity;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
@@ -46,7 +47,7 @@ const LEAST_CHUNK: u32 = 1024;
 pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long to wait when no connection can be taken.
-const TRIES_AGAIN: Duration = Duration::from_millis(100);
+pub(super) const TRIES_AGAIN: Duration = Duration::from_millis(100);
 
 /// How long a client gets to read the last that is said to it.
 pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
@@ -67,7 +68,7 @@ pub(super) struct Entry {
 
 impl Entry {
     /// What `accept` gives while the entry is open.
-    async fn taken<T>(&self, accept: impl AsyncFn() -> T) -> T {
+    pub(super) async fn taken<T>(&self, accept: impl AsyncFn() -> T) -> T {
         let mut is_open = self.is_open.clone();
         loop {
             drop(is_open.wait_for(|is_open| *is_open).await);
@@ -80,16 +81,30 @@ impl Entry {
     }
 }
 
+/// Who is at the other end, as the kernel says it. `None` for another user, who
+/// is not let in.
+pub(super) fn own_peer(stream: &UnixStream) -> Option<ConnectionIdentity> {
+    let peer = peer_identity_from_uds(stream).ok();
+    let own = peer.filter(|peer| is_of(peer, nix::unistd::geteuid().as_raw()));
+    if own.is_none() {
+        tracing::warn!("someone else tried to connect");
+    }
+    own.map(ConnectionIdentity::from)
+}
+
+const fn is_of(peer: &PeerIdentity, user: u32) -> bool {
+    peer.uid == user
+}
+
 /// Take connections of this user until the task is stopped.
 pub(super) async fn accept(entry: Entry, listener: Rc<UnixListener>) {
     loop {
         match entry.taken(async || listener.accept().await).await {
-            Ok((stream, _)) => match peer_identity_from_uds(&stream) {
-                Ok(peer) if peer.uid == nix::unistd::geteuid().as_raw() => {
-                    tokio::task::spawn_local(serve(entry.clone(), peer.into(), stream));
+            Ok((stream, _)) => {
+                if let Some(identity) = own_peer(&stream) {
+                    tokio::task::spawn_local(serve(entry.clone(), identity, stream));
                 }
-                _ => tracing::warn!("someone else tried to connect"),
-            },
+            }
             Err(error) => {
                 // Out of descriptors, most likely. It passes.
                 tracing::warn!(%error, "a connection was not taken");
@@ -539,5 +554,19 @@ impl super::host::Server {
         }
         let news = self.live.client_gone(id);
         self.announce(&news);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn another_user_is_nobody_here() -> io::Result<()> {
+        let (here, _there) = UnixStream::pair()?;
+        let own = own_peer(&here).ok_or(io::ErrorKind::NotFound)?;
+        assert_eq!(own.peer.pid, Some(std::process::id()));
+        assert!(!is_of(&own.peer, own.peer.uid + 1));
+        Ok(())
     }
 }

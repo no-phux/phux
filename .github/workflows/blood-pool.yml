@@ -76,6 +76,9 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
           PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
         run: nix develop .#test-archive -c just test
+      # The screen of a program with windows, and what says what is in them.
+      - if: matrix.shard == 1
+        run: sudo apt-get install -y --no-install-recommends sway dbus at-spi2-core
       - if: matrix.shard == 1
         env: *pool
         run: nix develop .#browser -c just page-tests

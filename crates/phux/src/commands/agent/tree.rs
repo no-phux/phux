@@ -19,7 +19,6 @@ mod surface;
 
 pub(crate) use app_run::AppAction;
 pub(crate) use page::PageAction;
-pub(crate) use page::parse_key;
 pub(crate) use print::print_document;
 pub(crate) use surface::SurfaceAction;
 
