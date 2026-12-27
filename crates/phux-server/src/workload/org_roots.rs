@@ -27,6 +27,15 @@ pub(crate) fn org_roots_dir(registry: &Path) -> PathBuf {
     registry.with_file_name(ORG_ROOTS_DIR)
 }
 
+/// Whether an organization's roots are beside `registry`, or can't be looked
+/// for.
+pub(super) fn has_org_roots(registry: &Path) -> bool {
+    match fs::read_dir(org_roots_dir(registry)) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(why) => why.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Replace organization `org`'s roots with `pem`, or remove them when it is
 /// empty. Nothing is written when they are already exactly that. `held` is
 /// the caller's registry lock.

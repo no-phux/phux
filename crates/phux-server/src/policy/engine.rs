@@ -96,6 +96,9 @@ impl ScopedPolicy {
         if crate::auth::is_share_link(credential) {
             return share_link_grant(peer, credential);
         }
+        if crate::auth::is_guest_tab(credential) {
+            return guest_tab_grant(registry, peer, credential);
+        }
         scoped_grant(registry, credential)
     }
 
@@ -165,6 +168,31 @@ fn share_link_grant(
         .map_err(|_| PolicyError::Internal("share link ceiling".to_owned()))?
         .with_principal(phux_core::PrincipalId::Credential(credential.id.clone()))
         .view_only();
+    grant.expires_at = credential.expires_at;
+    Ok(grant)
+}
+
+/// What a guest in a browser holds: what the list of guests says of them now, on
+/// one block, until their credential ends. As a share link it comes only over a
+/// WebSocket and names no registry record, so the pairing store ends it live.
+fn guest_tab_grant(
+    registry: &ReloadingWorkloadRegistry,
+    peer: &PeerIdentity,
+    credential: &AuthenticatedCredential,
+) -> Result<ConnectionGrant, PolicyError> {
+    let tab = (peer.transport == TransportType::WebSocket && credential.expires_at.is_some())
+        .then(|| crate::workload::tickets::tab_of(registry.path(), &credential.id));
+    let tab = tab.flatten().ok_or_else(|| {
+        debug!(target: POLICY_TARGET, credential = %credential.id, "HELLO refused: not a guest who may come in a browser");
+        PolicyError::refused()
+    })?;
+    let internal = || PolicyError::Internal("browser guest ceiling".to_owned());
+    let ceiling = phux_protocol::scope::TerminalScopeSet::parse_all(&[tab.scope()]);
+    let grant = ConnectionGrant::scoped(ceiling.map_err(|_| internal())?, None);
+    let mut grant = grant
+        .map_err(|_| internal())?
+        .with_principal(phux_core::PrincipalId::Credential(credential.id.clone()))
+        .with_kind(phux_core::actor::PrincipalKind::Human);
     grant.expires_at = credential.expires_at;
     Ok(grant)
 }

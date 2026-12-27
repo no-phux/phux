@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 mod credential;
+mod guest_tab;
 mod lifecycle;
 mod reloading;
 mod share_link;
@@ -20,6 +21,9 @@ mod store;
 mod tailnet_owner;
 
 pub use self::credential::*;
+pub(crate) use self::guest_tab::{
+    TabState, forget_guest_ticket, guest_tabs, is_guest_tab, mint_guest_ticket,
+};
 pub use self::lifecycle::*;
 pub use self::reloading::*;
 pub use self::share_link::*;
@@ -139,6 +143,9 @@ pub enum AuthError {
     /// Rotation cannot reactivate a credential that has already been revoked.
     #[error("credential {0} is revoked")]
     CredentialRevoked(String),
+    /// Only the page of a guest makes the secret of its tab.
+    #[error("{0} is of a guest in a browser, whose secret nobody else has; invite them again")]
+    GuestInBrowser(String),
     /// Rotation cannot issue another generation after absolute expiry.
     #[error("credential {0} is expired")]
     CredentialExpired(String),

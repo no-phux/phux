@@ -88,6 +88,9 @@ pub(super) fn rotate_credential_at(
         .max_by_key(|record| record.generation)
         .cloned()
         .ok_or_else(|| AuthError::CredentialNotFound(id.to_owned()))?;
+    if latest.is_browser_guest() {
+        return Err(AuthError::GuestInBrowser(id.to_owned()));
+    }
     if latest.revoked_at.is_some() {
         return Err(AuthError::CredentialRevoked(id.to_owned()));
     }
@@ -382,7 +385,7 @@ pub(super) fn commit(
     Ok(secure_file::atomic_replace(path, &bytes, held)?)
 }
 
-fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
+pub(super) fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
     Ok(TokenStore::load(path)?.file)
 }
 

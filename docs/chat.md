@@ -48,6 +48,16 @@ else of your computer, and have no terminal on it.
 - They can't add agents, invite others, or close the chat.
 - `phux pair ls` lists your guests. `phux pair revoke ID` puts one out at once.
 
+With `--browser` they need no phux, only a browser:
+
+```sh
+phux chat invite plan Ana --browser --host box.tail12.ts.net:443
+```
+
+The link opens once, within ten minutes, in one tab. In that tab they can come back for
+a day at most. The browser has to trust the certificate at that address;
+[Web pages](./browser.md) says how to get one.
+
 Your computer has to be reachable for them, as for
 [any other device](./remote.md). On theirs, `phux attach plan` opens the chat
 again, and `phux chat send plan/@7` says something in it, where `@7` is its number.

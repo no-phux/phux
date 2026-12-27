@@ -216,6 +216,7 @@ pub(crate) enum ForwardAction {
     example = "phux pair",
     example = "phux pair --reusable --name studio",
     example = "phux pair --only plan --may type --as Ana",
+    example = "phux pair --only plan --as Ana --browser",
     example = "phux pair --only @7 --may start --as nightly",
     example = "phux pair ls"
 )]
@@ -345,6 +346,30 @@ pub(crate) struct PairArgs {
     /// What others read of who they are. It is shown as `NAME (guest)`.
     #[usage(long = "as", value_name = "NAME", requires("--only"))]
     pub(crate) as_name: Option<String>,
+
+    /// Make a link that they open in a browser, with no phux of their own. It
+    /// works once, within ten minutes, and in that one tab they can come back
+    /// for a day at most. Into a chat they only write. A link that types into
+    /// anything else runs commands as you, so it asks first, and nothing in a
+    /// pane can make one.
+    #[usage(
+        long,
+        requires("--only"),
+        conflicts(
+            "--qr",
+            "--secret-file",
+            "--relay-route",
+            "--iroh",
+            "--enroll",
+            "--name",
+            "--enable"
+        )
+    )]
+    pub(crate) browser: bool,
+
+    /// Don't ask whether a link may type as you (`--browser`).
+    #[usage(long, requires("--browser"))]
+    pub(crate) yes: bool,
 
     /// When no remote listener is bound because `[policy] mode` is unset,
     /// write `mode = "paired"` and restart the server (panes kept) without

@@ -36,7 +36,7 @@ priv const ARMING_NS: u64 = 500000000
 priv const SIGN_NS: u64 = 59000000000
 
 /// Why the server's panes cannot use this machine's agent, or empty. A server that does not take it says so itself.
-pub fn Core.no_agent(c: Core) -> str { if c.role == bphux.VIEWER { "you only watch here" } else { "" } }
+pub fn Core.no_agent(c: Core) -> str { if c.only_looks() { "you only watch here" } else { "" } }
 
 pub fn Core.offer_agent(mut c: Core) { bphux.two.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}") }
 

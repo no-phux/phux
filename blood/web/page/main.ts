@@ -2,15 +2,18 @@
 // keyboard and a canvas.
 import { aimOf, type Aim } from "./address.ts";
 import { DARK, LIGHT, Painter, rowsIn } from "./draw.ts";
+import { letIn, tabOf } from "./guest.ts";
 import { Link, type Line } from "./link.ts";
-import { ELSEWHERE, ENDED, load, MORE, type Client } from "./module.ts";
+import { ELSEWHERE, ENDED, GREETED, load, MORE, WATCHES, type Client } from "./module.ts";
 import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
+import { mayReachLocal, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 import { typing } from "./typing.ts";
 
 // Before anything else: the secret stays in no address, no history and no bookmark.
-const aim = aimOf(location.href);
+const tab = tabOf();
+const aim = aimOf(location.href, tab);
 history.replaceState(null, "", location.pathname + location.search);
 
 const LETTERS = 14;
@@ -46,6 +49,7 @@ function start(aim: Aim, client: Client): void {
   const painter = new Painter(text);
   const pictures = new Pictures(below, above, painter);
   const light = matchMedia("(prefers-color-scheme: light)");
+  let allowed: boolean | undefined;
   let [motion, asked, timer, over] = [false, false, 0, false];
 
   const soon = () => {
@@ -88,6 +92,7 @@ function start(aim: Aim, client: Client): void {
 
   const line: Line = {
     opened() {
+      letIn(aim, tab);
       if (greeted) client.again();
       greeted = true;
       over = false;
@@ -112,18 +117,16 @@ function start(aim: Aim, client: Client): void {
     },
     refused() {
       over = true;
-      say(
-        "No connection. The link may be over, the computer may be off, or its certificate is not one that this browser trusts.",
-        "Try again",
-        dial,
-      );
+      const tell = (local?: PermissionState) =>
+        say(whyNot(local, aim.ticket !== ""), "Try again", dial);
+      mayReachLocal().then(tell, () => tell());
     },
   };
   let link: Link;
   let greeted = false;
   /** One that is over stays so until the new connection stands, and says so when there is none. */
   function dial(): void {
-    link = new Link(aim.url, aim.secret, greeted && !over, line);
+    link = new Link(aim, greeted && !over, line);
   }
 
   function round(): void {
@@ -136,6 +139,7 @@ function start(aim: Aim, client: Client): void {
     show();
     if (state & ENDED) return end(client.words("why"));
     if (state & ELSEWHERE) link.anew();
+    if (state & GREETED) allow((state & WATCHES) === 0);
     if (state & MORE) soon();
     else timer = window.setTimeout(soon, client.wait());
   }
@@ -144,7 +148,7 @@ function start(aim: Aim, client: Client): void {
     over = true;
     link.end();
     // Which of these it was, a guest is not told.
-    if (aim.watches && why.startsWith("detached: "))
+    if (aim.shared && why.startsWith("detached: "))
       return say(
         "There is nothing more to see: the link is over, or what it showed has ended.",
         "Try again",
@@ -195,7 +199,7 @@ function start(aim: Aim, client: Client): void {
   }
 
   const { cols, rows } = measure();
-  client.open(cols, rows, aim.session, aim.watches);
+  client.open(cols, rows, aim);
   if (light.matches) client.colors(true);
   dial();
   fit();
@@ -218,16 +222,23 @@ function start(aim: Aim, client: Client): void {
     type,
     motion: () => motion,
     tapped: () => {
-      if (!aim.watches) field.focus({ preventScroll: true });
+      if (!field.hidden) field.focus({ preventScroll: true });
     },
   });
-  if (aim.watches) field.hidden = true;
-  else {
-    typing(field, find("row", HTMLElement), (bytes) => {
-      rest();
-      type(bytes);
-    });
-    field.focus({ preventScroll: true });
+  const row = find("row", HTMLElement);
+  typing(field, row, (bytes) => {
+    rest();
+    type(bytes);
+  });
+  allow(!aim.watches && !aim.shared);
+
+  /** Whether anything can be typed. By a link only the server knows it. */
+  function allow(types: boolean): void {
+    if (allowed === types) return;
+    allowed = types;
+    field.hidden = !types;
+    row.hidden = !types || !matchMedia("(pointer: coarse)").matches;
+    if (types) field.focus({ preventScroll: true });
   }
 }
 
@@ -250,7 +261,15 @@ else {
     load(new URL("phux.wasm", import.meta.url)),
     document.fonts.load('14px "Paper Mono"'),
   ]).then(
-    ([client]) => start(aim, client),
+    ([client]) => {
+      if (aim.ticket === "") return start(aim, client);
+      // A program that looks at links must not use up this one, so it takes a person.
+      say(
+        `You are invited to phux on ${new URL(aim.url).host}. The link works once, and then for this tab until you close it.`,
+        "Come in",
+        () => start(aim, client),
+      );
+    },
     () => say("phux could not be loaded.", "Try again", () => location.reload()),
   );
 }

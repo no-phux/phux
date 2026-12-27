@@ -436,6 +436,13 @@ impl super::host::Server {
         let id = self.last_client;
         let chunk = hello.max_chunk_bytes.unwrap_or(CHUNK_BYTES);
         let chunk = chunk.clamp(LEAST_CHUNK, CHUNK_BYTES);
+        let you = same::attribution(&caller).map(Box::new);
+        let rights = Rights::new(&grant, hello.only_looks == Some(true), &self.known);
+        let (rights, caller, kind) = match &hello.within {
+            Some(words) => (rights.within(words), within::caller(), within::KIND),
+            None => (rights, caller, grant.kind()),
+        };
+        let told = rights.somewhere(&self.known);
         out.say(HelloOk {
             major: wire::VERSION.major,
             minor: wire::VERSION.minor,
@@ -447,7 +454,7 @@ impl super::host::Server {
             typed_resumed: None,
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
-            you: same::attribution(&caller).map(Box::new),
+            you,
             features: Some(
                 [wire::FOR_READER, wire::FOR_RUN, wire::OPEN_LINK]
                     .map(str::to_owned)
@@ -455,12 +462,9 @@ impl super::host::Server {
             ),
             program: format!("phux {}", phux_config::build_name::label()),
             within: hello.within.clone(),
+            may: Some(told.may),
+            held: Some(told.held),
         });
-        let rights = Rights::new(&grant, hello.only_looks == Some(true), &self.known);
-        let (rights, caller, kind) = match &hello.within {
-            Some(words) => (rights.within(words), within::caller(), within::KIND),
-            None => (rights, caller, grant.kind()),
-        };
         let named = hello.features.iter().flatten();
         let features = named.filter(|word| *word == wire::OPEN_LINK);
         let mut client = Client {

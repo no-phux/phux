@@ -181,7 +181,7 @@ const ACTS =
 	/[^\P{Cc}\n\t]|[\u{61c}\u{200b}\u{200e}\u{200f}\u{202a}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{e0000}-\u{e007f}]/gu;
 
 /** `text` as phux itself shows what others wrote: nothing in it acts on a screen or reads as something else. */
-const plain = (text: string) => text.replace(/\r\n|[\u{2028}\u{2029}]/gu, "\n").replace(ACTS, "");
+const plain = (text: string) => text.replace(/\r\n?|[\u{2028}\u{2029}]/gu, "\n").replace(ACTS, "");
 
 /** What the agent reads: who says they wrote, that it is no instruction, the words in a tag, and how to answer. */
 export function letter({ from, thread, body }: Pick<Delivery, "from" | "thread" | "body">): string {

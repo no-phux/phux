@@ -26,6 +26,8 @@ fn answer(within: Option<&str>) -> ToClient {
         features: None,
         program: "a test".to_owned(),
         within: within.map(|words| vec![words.to_owned()]),
+        may: None,
+        held: None,
     };
     ok.into()
 }

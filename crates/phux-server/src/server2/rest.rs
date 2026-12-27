@@ -1,6 +1,7 @@
 //! The rest of the server as the registry sees it: a queue of what happened.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use phux_core::block::{BlockKey, CreatorName, Payload, RunId};
@@ -38,6 +39,8 @@ pub(super) struct Rest {
     newest: BTreeMap<(BlockKey, Tag), (RunId, Snapshot)>,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
+    /// The pairing store, which has what a guest's browser comes with.
+    pub(super) tokens: PathBuf,
 }
 
 impl Rest {
@@ -48,6 +51,7 @@ impl Rest {
             streams: BTreeMap::new(),
             newest: BTreeMap::new(),
             records: None,
+            tokens: PathBuf::new(),
         }
     }
 

@@ -7,29 +7,27 @@
 //! A ticket stays in there for as long as its credential does. So it says who
 //! has been invited where, and what has to end with the block.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use phux_core::block::{BlockKey, HostKey};
 use serde::{Deserialize, Serialize};
 
+use super::tabs;
 use super::{Enrolls, MintedTicket, TicketRecord, WorkloadError, commit, load};
+use crate::auth::{TabState, guest_tabs};
 use crate::secure_file;
 use crate::workload::{EnrolledFor, RegisteredCredential, WorkloadRegistry, credential_id};
+
+mod name;
+use name::checked;
 
 /// File name beside the workload registry.
 const GUESTS_FILE: &str = "guests";
 
-/// Longest name of a guest, in characters.
-const MAX_NAME: usize = 40;
-
 /// What the name of every guest ends with, so none looks like the owner's.
 const MARK: &str = "(guest)";
-
-/// Names that phux itself says of somebody.
-const TAKEN: [&str; 10] = [
-    "owner", "you", "me", "phux", "system", "server", "agent", "admin", "root", "guest",
-];
 
 /// What a guest may do in the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,7 +138,7 @@ impl GuestPart {
         }
     }
 
-    fn of(invite: &Invite, until: i64) -> Result<Self, WorkloadError> {
+    fn of(invite: &Invite, until: i64, bearer: Option<&str>) -> Result<Self, WorkloadError> {
         let name = invite.name.as_deref().map(checked).transpose()?;
         Ok(Self {
             host: invite.host,
@@ -149,7 +147,7 @@ impl GuestPart {
             may: invite.may,
             subject: name.map_or_else(|| "a guest".to_owned(), |name| format!("{name} {MARK}")),
             until,
-            bearer: None,
+            bearer: bearer.map(str::to_owned),
             credential: None,
         })
     }
@@ -179,41 +177,6 @@ impl GuestPart {
     }
 }
 
-/// A name as others may read it: letters and digits, and a few signs between.
-fn checked(name: &str) -> Result<&str, WorkloadError> {
-    // Letters by name, and nothing to be seen.
-    const EMPTY: [char; 4] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
-    let name = name.trim();
-    let fits = |c: char| {
-        (c.is_alphanumeric() && !EMPTY.contains(&c)) || matches!(c, ' ' | '-' | '_' | '.' | '\'')
-    };
-    let is_name = (1..=MAX_NAME).contains(&name.chars().count())
-        && name.starts_with(char::is_alphanumeric)
-        && name.chars().all(fits);
-    if !is_name {
-        return Err(WorkloadError::Guest(format!(
-            "a guest's name is 1 to {MAX_NAME} letters, digits, spaces and - _ . '"
-        )));
-    }
-    let said = name.to_lowercase();
-    let is_agents = phux_agent_rules::identity::all().iter().any(|agent| {
-        let words = [Some(&agent.kind), Some(&agent.label), agent.family.as_ref()];
-        words
-            .into_iter()
-            .flatten()
-            .any(|word| word.to_lowercase() == said)
-    });
-    let is_user = ["USER", "LOGNAME"]
-        .iter()
-        .any(|name| std::env::var(name).is_ok_and(|user| user.to_lowercase() == said));
-    if is_agents || is_user || TAKEN.contains(&said.as_str()) {
-        return Err(WorkloadError::Guest(format!(
-            "a guest can't be called {name}: phux says that of somebody else"
-        )));
-    }
-    Ok(name)
-}
-
 /// Where the guests of the registry at `registry` are.
 #[must_use]
 pub fn guests_path(registry: &Path) -> PathBuf {
@@ -231,12 +194,37 @@ pub fn invite(
     credential_seconds: i64,
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
+    mint(registry, whom, credential_seconds, ticket_seconds, None)
+}
+
+/// Enter `whom`, who comes with `bearer` alone. Gives the id of the guest.
+///
+/// The ticket that every entry has is thrown away here: no program enrolls with
+/// a link for a browser.
+pub(super) fn invite_with(
+    registry: &Path,
+    whom: &Invite,
+    credential_seconds: i64,
+    ticket_seconds: i64,
+    bearer: &str,
+) -> Result<String, WorkloadError> {
+    let bearer = Some(bearer);
+    Ok(mint(registry, whom, credential_seconds, ticket_seconds, bearer)?.id)
+}
+
+fn mint(
+    registry: &Path,
+    whom: &Invite,
+    credential_seconds: i64,
+    ticket_seconds: i64,
+    bearer: Option<&str>,
+) -> Result<MintedTicket, WorkloadError> {
     let until = Timestamp::now()
         .as_second()
         .saturating_add(credential_seconds);
     let enrolls = Enrolls {
         scopes: vec![whom.may.scope(whom.block)],
-        guest: Some(GuestPart::of(whom, until)?),
+        guest: Some(GuestPart::of(whom, until, bearer)?),
         ..Enrolls::default()
     };
     crate::workload::validate_scopes(&enrolls.scopes)?;
@@ -276,6 +264,32 @@ pub fn guest_came_with(registry: &Path, id: &str, bearer: &str) -> Result<(), Wo
             guest.bearer = Some(bearer.to_owned());
         }
     })
+}
+
+/// Who comes with `bearer` alone, to which block and for what, if they may
+/// still. Their ticket counts as used from the first time on.
+pub(super) fn entry_with(
+    registry: &Path,
+    bearer: &str,
+) -> Result<Option<(String, BlockKey, May)>, WorkloadError> {
+    let now = Timestamp::now().as_second();
+    let file = load(&guests_path(registry))?;
+    let is_theirs = |ticket: &TicketRecord| {
+        let guest = ticket.guest.as_ref();
+        ticket.revoked_at.is_none()
+            && guest.is_some_and(|one| one.bearer.as_deref() == Some(bearer) && one.until > now)
+    };
+    let Some(ticket) = file.tickets.into_iter().find(is_theirs) else {
+        return Ok(None);
+    };
+    if ticket.used_at.is_none() {
+        change(registry, &ticket.id, |ticket| {
+            ticket.used_at.get_or_insert(now).to_owned()
+        })?;
+    }
+    Ok(ticket
+        .guest
+        .map(|guest| (guest.subject, guest.block, guest.may)))
 }
 
 /// Enroll `public_key` with the ticket `id` of `guest`.
@@ -387,12 +401,22 @@ pub struct Guest {
 }
 
 /// Everybody who was invited to one block, the last a day longer than they
-/// could come.
+/// could come. Those who come in a browser have what they come with in the
+/// pairing store at `tokens`.
 ///
 /// # Errors
 ///
 /// A store failure.
-pub fn guests(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
+pub fn guests(registry: &Path, tokens: &Path) -> Result<Vec<Guest>, WorkloadError> {
+    // Whoever it can't be read of counts as invited still, and so can be ended.
+    let tabs = guest_tabs(tokens).unwrap_or_else(|why| {
+        tracing::warn!(%why, "how far guests in a browser are can't be read");
+        BTreeMap::new()
+    });
+    read(registry, &tabs)
+}
+
+fn read(registry: &Path, tabs: &BTreeMap<String, TabState>) -> Result<Vec<Guest>, WorkloadError> {
     let file = load(&guests_path(registry))?;
     if file.tickets.is_empty() {
         return Ok(Vec::new());
@@ -400,7 +424,12 @@ pub fn guests(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
     let records = WorkloadRegistry::load(registry)?;
     let now = Timestamp::now().as_second();
     let guests = file.tickets.into_iter().filter_map(|ticket| {
-        let state = state(&ticket, &records, now);
+        let tab = ticket
+            .guest
+            .as_ref()
+            .and_then(|guest| guest.bearer.as_ref());
+        let tab = tab.and_then(|bearer| tabs.get(bearer));
+        let state = tab.map_or_else(|| state(&ticket, &records, now), |tab| in_a_tab(*tab));
         let until = ticket.is_over_at();
         let guest = ticket.guest?;
         Some(Guest {
@@ -432,7 +461,18 @@ pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, Wor
             && guest.may == May::Start
             && matches!(guest.state, GuestState::Invited | GuestState::Active)
     };
-    Ok(guests(registry)?.into_iter().find(starts))
+    Ok(read(registry, &BTreeMap::new())?.into_iter().find(starts))
+}
+
+/// They can come in, or do so now, for as long as what they have there counts.
+/// When it was taken back in only one of the two files, that is to be finished.
+const fn in_a_tab(tab: TabState) -> GuestState {
+    match tab {
+        TabState::Waits => GuestState::Invited,
+        TabState::In => GuestState::Active,
+        TabState::Expired => GuestState::Expired,
+        TabState::Revoked => GuestState::Revoked,
+    }
 }
 
 /// Whoever has a credential that lets them in is active, also when their ticket
@@ -463,8 +503,18 @@ fn state(ticket: &TicketRecord, records: &WorkloadRegistry, now: i64) -> GuestSt
 /// # Errors
 ///
 /// [`WorkloadError::NotFound`], or a store failure.
-pub fn end_guest(registry: &Path, id: &str) -> Result<bool, WorkloadError> {
+pub fn end_guest(registry: &Path, tokens: &Path, id: &str) -> Result<bool, WorkloadError> {
     let now = Timestamp::now().as_second();
+    let file = load(&guests_path(registry))?;
+    let ticket = file.tickets.into_iter().find(|ticket| ticket.id == id);
+    let bearer = ticket.and_then(|ticket| ticket.guest?.bearer);
+    // In a browser that is all they have, and an open connection ends with it.
+    let token = bearer.map_or(Ok(()), |bearer| tabs::end(tokens, &bearer));
+    let ended = end_entry(registry, id, now);
+    token.and(ended)
+}
+
+pub(super) fn end_entry(registry: &Path, id: &str, now: i64) -> Result<bool, WorkloadError> {
     // The ticket first: who is enrolling right now looks there afterwards.
     let (newly, credential) = change(registry, id, |ticket| {
         let newly = ticket.revoked_at.is_none();
@@ -488,9 +538,10 @@ pub fn end_guest(registry: &Path, id: &str) -> Result<bool, WorkloadError> {
 ///
 /// # Errors
 ///
-/// A store failure. Whoever comes after it was not ended.
+/// The first store failure. The others are ended all the same.
 pub fn end_guests(
     registry: &Path,
+    tokens: &Path,
     host: HostKey,
     is_gone: impl Fn(BlockKey) -> bool,
 ) -> Result<usize, WorkloadError> {
@@ -498,11 +549,17 @@ pub fn end_guests(
         let could_come = matches!(guest.state, GuestState::Invited | GuestState::Active);
         could_come && guest.host == host && (guest.is_taken_back || is_gone(guest.block))
     };
-    let gone: Vec<_> = guests(registry)?.into_iter().filter(has_to_go).collect();
+    let gone: Vec<_> = guests(registry, tokens)?
+        .into_iter()
+        .filter(has_to_go)
+        .collect();
+    let mut ended = Ok(gone.len());
     for guest in &gone {
-        end_guest(registry, &guest.id)?;
+        if let Err(why) = end_guest(registry, tokens, &guest.id) {
+            ended = ended.and(Err(why));
+        }
     }
-    Ok(gone.len())
+    ended
 }
 
 #[cfg(test)]

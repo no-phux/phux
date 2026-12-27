@@ -84,10 +84,11 @@ pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
-pub(crate) use guests::{guests_block, what_starts};
+pub(crate) use guests::{Invited, guests_block, what_starts};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
+pub(crate) use share::{link_to, says_how_it_opens};
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -468,7 +469,7 @@ async fn with_files(two: Two, command: Command) -> Done {
     match command {
         Command::Cp(args) => cp::run(two, args).await,
         Command::Download(args) => download::run(two, args).await,
-        Command::Forward(args) => forward::run(two, args).await,
+        Command::Forward(args) => Box::pin(forward::run(two, args)).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Organize(args) => organize::run(two, args).await,
         Command::Share(args) => share::run(two, args).await,

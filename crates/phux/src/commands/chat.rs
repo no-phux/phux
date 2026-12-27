@@ -88,6 +88,14 @@ pub(crate) enum ChatAction {
         /// Whom you invite. Others read it as `NAME (guest)`.
         #[usage(value_name = "PERSON")]
         person: String,
+        /// Make a link for a browser: they need no phux, and can come back in that
+        /// tab for a day at most.
+        #[usage(long)]
+        browser: bool,
+        /// What the browser reaches this server at, if it is not the address
+        /// that it listens on.
+        #[usage(long, value_name = "HOST:PORT", requires("--browser"))]
+        host: Option<String>,
         #[usage(flatten)]
         json: JsonOpt,
     },
@@ -123,8 +131,19 @@ pub(crate) struct ReadArgs {
 /// Do one of those that no server is asked for.
 pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
     match args.action {
-        ChatAction::Invite { chat, person, json } => {
-            invite(&chat, &person, json.json, socket).unwrap_or_else(|code| code)
+        ChatAction::Invite {
+            chat,
+            person,
+            browser,
+            host,
+            json,
+        } => {
+            let way = if browser {
+                Way::Browser(host)
+            } else {
+                Way::Phux
+            };
+            invite(&chat, &person, way, json.json, socket).unwrap_or_else(|code| code)
         }
         ChatAction::Join { link, name } => match join(&link, name.as_deref()) {
             Ok(code) => code,
@@ -134,10 +153,18 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
+/// What the invited person opens the link with.
+enum Way {
+    Phux,
+    /// And where that reaches this server, if it was said.
+    Browser(Option<String>),
+}
+
 /// Only to a chat: whoever may type into a terminal may run what they like.
 fn invite(
     chat: &str,
     person: &str,
+    way: Way,
     json: bool,
     socket: Option<PathBuf>,
 ) -> Result<ExitCode, ExitCode> {
@@ -150,12 +177,21 @@ fn invite(
         format!("--only=^{}", found.key),
         "--may=type".to_owned(),
         format!("--as={person}"),
-        format!("--name={}", found.name),
     ];
+    match way {
+        Way::Phux => line.push(format!("--name={}", found.name)),
+        Way::Browser(host) => {
+            line.push("--browser".to_owned());
+            line.extend(host.map(|host| format!("--host={host}")));
+        }
+    }
     line.extend(json.then(|| "--json".to_owned()));
     let command = crate::parse_cli(line).map(|cli| cli.command);
     let Ok(Some(Command::Pair(args))) = command else {
-        let message = format!("{} cannot be a name", crate::output::quoted(person));
+        let message = format!(
+            "{} cannot be a name, or the address is none",
+            crate::output::quoted(person)
+        );
         return Err(Refusal::new(codes::USAGE_ERROR, message, "", EXIT_USAGE).emit(json));
     };
     if !json {

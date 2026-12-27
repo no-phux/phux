@@ -28,9 +28,9 @@ it("keeps a message inside its tag, whatever it holds", () => {
 });
 
 it("leaves out what acts on a screen or hides, and keeps words as they are", () => {
-	const body = "one\r\ntwo\u2028three\u001b[2J\u0085\u202e\u200b\u{e0041}\n\tند\u200c 👩\u200d💻";
+	const body = "one\rand\r\ntwo\u2028three\u001b[2J\u0085\u202e\u200b\u{e0041}\n\tند\u200c 👩\u200d💻";
 	const text = letter({ from: "@7", thread: "t", body });
-	assert.ok(text.includes("<phux-mail>\none\ntwo\nthree[2J\n\tند\u200c 👩\u200d💻\n</phux-mail>"));
+	assert.ok(text.includes("<phux-mail>\none\nand\ntwo\nthree[2J\n\tند\u200c 👩\u200d💻\n</phux-mail>"));
 });
 
 it("stops at its limit for an hour", () => {

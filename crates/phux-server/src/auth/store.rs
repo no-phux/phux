@@ -77,10 +77,7 @@ impl TokenStore {
         let mut matched = None;
         for record in &self.file.credentials {
             let verifier = decode_verifier(&record.verifier).ok();
-            let active = record.revoked_at.is_none()
-                && record.expires_at.is_none_or(|expiry| now < expiry)
-                && record.first_use_by.is_none_or(|deadline| now < deadline)
-                && record.issued_at <= now;
+            let active = record.is_live_at(now) && !record.is_guest_ticket();
             let is_match = verifier
                 .as_ref()
                 .is_some_and(|verifier| bool::from(verifier.ct_eq(candidate.as_slice())));

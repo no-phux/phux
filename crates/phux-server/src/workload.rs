@@ -35,6 +35,7 @@ pub use kind::{CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
 pub(crate) use org_roots::ClientRoots;
+use org_roots::has_org_roots;
 #[cfg(test)]
 use org_roots::org_roots_dir;
 pub(crate) use phux_protocol::scope::ScopeGrammarError;
@@ -227,6 +228,14 @@ pub(crate) const WORKLOAD_CA_ENV: &str = "PHUX_WORKLOAD_CA";
 pub(crate) const WORKLOAD_CA_KEY_ENV: &str = "PHUX_WORKLOAD_CA_KEY";
 /// Overrides the issued workload key ledger location.
 pub(crate) const WORKLOAD_KEYS_ENV: &str = "PHUX_WORKLOAD_KEYS";
+
+/// Whether a variable names where some of that is. An empty one names nothing.
+fn is_authority_named(lookup: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    [WORKLOAD_CA_ENV, WORKLOAD_CA_KEY_ENV, WORKLOAD_KEYS_ENV]
+        .into_iter()
+        .filter_map(lookup)
+        .any(|path| !path.is_empty())
+}
 
 impl WorkloadPaths {
     /// The configured locations: each environment override, else the

@@ -3,25 +3,37 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use phux_client::blocks::{LinkError, same};
+use phux_chat::CREATOR;
+use phux_client::blocks::{Asker, LinkError, same};
+use phux_client::own_pane::{self, OwnPane};
 use phux_core::block::{Block, BlockKey, BlockRef, OnEnd, Reach};
 use phux_protocol::v2::host::Reviewed;
 
 use super::{EXIT_USAGE, Refusal, Two, codes};
 use crate::exit_codes::EXIT_FAILURE;
 
+/// A block that somebody is to be invited to.
+pub(crate) struct Invited {
+    pub(crate) block: BlockRef,
+    /// What a person calls it.
+    pub(crate) called: String,
+    /// Whether what is typed there is said, and never run.
+    pub(crate) is_chat: bool,
+    /// Whether this runs in no block of that server, and was started in none.
+    pub(crate) is_outside: bool,
+}
+
 /// The block that `target` means on the server at `socket`, and what a person
 /// calls it. It has to be one that others can be let into from here, and with
 /// `starts` one that is still there when its program has ended.
-pub(crate) fn guests_block(
-    target: &str,
-    starts: bool,
-    socket: &Path,
-) -> Result<(BlockRef, String), ExitCode> {
+pub(crate) fn guests_block(target: &str, starts: bool, socket: &Path) -> Result<Invited, ExitCode> {
     let (runtime, two) = super::there(socket.to_owned(), false)?;
     let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target, starts)));
     runtime.shutdown_background();
-    found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
+    let mut found = found.map_err(|refusal| refusal.emit(crate::json_output_requested()))?;
+    // The server takes a program that has left its block for no block's.
+    found.is_outside &= own_pane::resolve(socket) == OwnPane::None;
+    Ok(found)
 }
 
 /// What runs when `block` is started now, on the server at `socket`.
@@ -41,7 +53,7 @@ async fn reads(two: &mut Two, block: BlockKey) -> Result<Reviewed, Refusal> {
     read.map_err(|(code, why)| Refusal::new(code, why, "", EXIT_FAILURE))
 }
 
-async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockRef, String), Refusal> {
+async fn block(two: &mut Two, target: &str, starts: bool) -> Result<Invited, Refusal> {
     let refused = |message: String, remedy: &str| {
         Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE)
     };
@@ -70,5 +82,16 @@ async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockRef, S
         return Err(refused(message, remedy));
     }
     let host = same(&found.block.host).map_err(LinkError::from)?;
-    Ok((BlockRef { host, block: key }, called))
+    Ok(Invited {
+        block: BlockRef { host, block: key },
+        called,
+        is_chat: two.row(&found).await?.creator.as_deref() == Some(CREATOR),
+        is_outside: matches!(
+            two.link.asker(),
+            Asker::NoBlock {
+                credential: None,
+                ..
+            }
+        ),
+    })
 }

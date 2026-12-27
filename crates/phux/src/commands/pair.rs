@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX};
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
+mod browser;
 mod card;
 mod confirm;
 mod connector;
@@ -33,7 +34,7 @@ use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
 pub(crate) use guest::MayArg;
 use mint::mint_pairing_bundle;
-pub(crate) use mint::{PairHost, run};
+pub(crate) use mint::{PairHost, run, tokens_path};
 #[cfg(test)]
 mod link_tests;
 use card::{HumanSecret, finish_human_mint, listener_pins, relay_pins};

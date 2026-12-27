@@ -1,5 +1,8 @@
 // The connection: one frame a message, as `docs/protocol.md` has it. It is dialed again when it is lost.
 
+import type { Aim } from "./address.ts";
+import { carriers } from "./guest.ts";
+
 export type Line = {
   opened: () => void;
   /** The server is to say something, whatever it is. */
@@ -35,8 +38,7 @@ export class Link {
 
   /** `was`: there was a connection before, so a dial that fails is tried again. */
   constructor(
-    readonly url: string,
-    readonly secret: string,
+    readonly aim: Aim,
     was: boolean,
     readonly line: Line,
   ) {
@@ -68,7 +70,7 @@ export class Link {
     clearTimeout(this.#timer);
     this.#timer = 0;
     // The secret travels where no log keeps it, and never in an address.
-    const socket = new WebSocket(this.url, ["phux.v1", `phux.bearer.${this.secret}`]);
+    const socket = new WebSocket(this.aim.url, carriers(this.aim));
     socket.binaryType = "arraybuffer";
     this.#socket = socket;
     const late = setTimeout(() => socket.close(), DIAL_MS);
@@ -109,6 +111,8 @@ export class Link {
   /** Leaves this connection for a new one. */
   anew(): void {
     const old = this.#socket;
+    // That one is new already.
+    if (old?.readyState === WebSocket.CONNECTING) return;
     this.dial();
     old?.close();
   }

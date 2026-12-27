@@ -74,6 +74,13 @@ pub(super) fn asked(
     }
 }
 
+/// Where the tokens of the paired are, also when nobody can come in now.
+pub(super) fn tokens_path(listening: Option<&Listening>) -> std::path::PathBuf {
+    listening.map_or_else(crate::auth::default_token_store_path, |listening| {
+        listening.env.tokens_path()
+    })
+}
+
 /// This server, for whoever comes in on a listener.
 #[derive(Clone)]
 pub(super) struct Outside {

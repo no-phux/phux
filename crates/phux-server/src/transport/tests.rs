@@ -129,5 +129,6 @@ fn assert_generic_unauthorized(error: WebSocketError) {
 mod admission;
 mod anonymous;
 mod auth;
+mod guests;
 mod mtls;
 mod uds;

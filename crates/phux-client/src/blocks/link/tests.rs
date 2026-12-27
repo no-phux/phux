@@ -32,6 +32,8 @@ pub(in crate::blocks) fn welcome(features: Option<Vec<String>>) -> HelloOk {
         you: None,
         features,
         within: None,
+        may: None,
+        held: None,
         program: "phux 0.1.0".to_owned(),
     }
 }

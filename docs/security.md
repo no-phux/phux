@@ -94,6 +94,37 @@ Only the WebSocket listener takes such a link. It ends when its time is over, wi
 `phux pair revoke ID`, and with the block: when that is closed and can't be brought
 back. Open views end then too. A phux from before 2.0 refuses a link to a block.
 
+## Guests in a browser
+
+A link made with `--browser` lets one person into one block from a web page, to look or
+to type. It carries a ticket that works once, within ten minutes. The page trades it for
+a secret of its own, which only that tab has.
+
+- The list of guests says what they may do: `observe`, or `observe,input`, on one
+  `resource:KEY`. It is read at every dial, never from what the tab brings.
+- Only the WebSocket listener takes them, and without a client certificate. QUIC, iroh
+  and relays refuse them. `websocket-origins` holds.
+- They come for a day at most, from the invitation on. A reload does not make it longer.
+- `phux pair revoke ID` and the end of their time close an open tab too, within a
+  second. When the block is closed they see nothing more, and are out for good once that
+  can't be undone.
+- `phux pair rotate` makes no new secret for them: invite them again.
+- A tab that somebody duplicates has the same secret: both are the same guest, and end
+  together.
+- phux keeps only hashes, and compares them in constant time. A wrong ticket is refused
+  and logged as a wrong token is, with the address it came from.
+
+They have no certificate, so on some machines they may only look:
+
+| The machine | A guest in a browser |
+| --- | --- |
+| A server in `paired` mode, as `phux pair` sets it up | may look, or type |
+| An organization manages it: there is a [machine policy](#machine-policy), or [its certificates](#managed-by-an-organization) are trusted | may look |
+| `PHUX_WORKLOAD_CA`, `PHUX_WORKLOAD_CA_KEY` or `PHUX_WORKLOAD_KEYS` is set | may look |
+| The machine policy has `allow-browser-guests-type = true` | may look, or type |
+
+A link to type is refused there when you make it, and one from before at the next dial.
+
 ## Web pages
 
 A grant on a session, a computer or everything includes no web pages. Name them:

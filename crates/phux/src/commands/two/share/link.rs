@@ -2,20 +2,22 @@
 //! (`docs/security.md#share-links`).
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::{SignedDuration, Timestamp};
-use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::v2 as wire;
-use phux_server::auth::{LinkTo, default_token_store_path, mint_share_link};
+use phux_server::auth::{LinkTo, mint_share_link};
 use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
 use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
+
+/// The page that shows what a link gives. `https://phux.sh/connect` is another
+/// one, for pairing a device, and the phone app takes its links.
+const PAGE: &str = "https://link.phux.computer/";
 
 fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
     Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
@@ -39,17 +41,16 @@ pub(super) async fn link(
     let url = tokio::task::spawn_blocking(move || advertised_wss_url(&socket, host.as_ref()));
     let url = url.await.map_err(|why| refused(why.to_string(), ""))?;
     let url = url.map_err(|why| refused(why, "start the server in paired mode first"))?;
-    let Advertised { url, bound } = url.ok_or_else(|| {
+    let at = url.ok_or_else(|| {
         let why = "the server listens nowhere that a browser of another computer reaches";
         let remedy = "start it with `--listen ADDRESS:PORT`, or name its address with `--host`";
         refused(why, remedy)
     })?;
-    let tokens = std::env::var_os("PHUX_WS_TOKENS");
-    let tokens = tokens.map_or_else(default_token_store_path, PathBuf::from);
+    let tokens = crate::commands::pair::tokens_path();
     let ends = Timestamp::now() + SignedDuration::from_secs(lasts.secs_i64());
     let made = mint_share_link(&tokens, to, ends);
     let made = made.map_err(|why| refused(format!("could not make a link: {why}"), ""))?;
-    let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", made.secret());
+    let link = link_to(&at.url, "token", made.secret());
     if two.json {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
@@ -60,27 +61,46 @@ pub(super) async fn link(
         })));
     }
     outln!("{link}");
+    says_how_it_opens(&at, is_own, |host| {
+        format!("run `phux share link {name} --host {host}`")
+    });
+    info!("whoever has this link sees {name} until {ends}, and can change nothing");
+    info!("`phux pair revoke {}` ends it before", made.id);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Say what keeps a browser from opening a link to there, and what helps. `again`
+/// says how to make it with another address.
+pub(crate) fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&str) -> String) {
+    let bound = at.bound;
     if is_own {
         warn!(
             "browsers refuse this link, unless phux was given a certificate that they trust: \
              they don't trust the one that it made for itself"
         );
-        info!("{}", in_front(name, &url, bound));
+        info!("{}", in_front(&at.url, bound, again));
     } else if bound.ip().is_loopback() {
         warn!(
             "phux listens on {bound} alone, where it may let in whoever comes, without a link: \
              let nothing pass others on to it, but have phux listen on another address"
         );
     }
-    info!("whoever has this link sees {name} until {ends}, and can change nothing");
-    info!("`phux pair revoke {}` ends it before", made.id);
-    Ok(ExitCode::SUCCESS)
+    info!(
+        "their browser may ask whether link.phux.computer may reach devices on their network: without a yes \
+         it does not get here"
+    );
+}
+
+/// The secret goes behind the `#`, which a browser sends to nobody. `kind` says
+/// to the page what it is.
+pub(crate) fn link_to(url: &str, kind: &str, secret: &str) -> String {
+    format!("{PAGE}?url={url}#{kind}={secret}")
 }
 
 /// How to get a link that opens: with something in front that has a
 /// certificate. A listener for this computer alone asks nobody who they are, so
 /// this is for others.
-fn in_front(name: &str, url: &str, bound: SocketAddr) -> String {
+fn in_front(url: &str, bound: SocketAddr, again: impl Fn(&str) -> String) -> String {
     let port = bound.port();
     let at = if bound.ip().is_unspecified() {
         format!("localhost:{port}")
@@ -92,8 +112,9 @@ fn in_front(name: &str, url: &str, bound: SocketAddr) -> String {
     let host = host.filter(|host| host.ends_with(".ts.net"));
     let host = host.unwrap_or("COMPUTER.TAILNET.ts.net");
     format!(
-        "with Tailscale, run `tailscale serve --bg --https=443 https+insecure://{at}`, then \
-         `phux share link {name} --host {host}:443`; whoever is on your tailnet can open that"
+        "with Tailscale, run `tailscale serve --bg --https=443 https+insecure://{at}`, then {}; \
+         whoever is on your tailnet can open that",
+        again(&format!("{host}:443"))
     )
 }
 
@@ -162,17 +183,29 @@ impl Two {
 
 #[cfg(test)]
 mod tests {
-    use super::in_front;
+    use phux_client_runtime::pairing::{is_connect_link, redact_uri};
+
+    use super::{in_front, link_to};
+
+    #[test]
+    fn a_link_leads_to_the_page_that_shows_and_not_to_the_one_that_pairs() {
+        let link = link_to("wss://box.test:7443", "token", "5ec2e7");
+        let page = "https://link.phux.computer/?url=wss://box.test:7443#token=5ec2e7";
+        assert_eq!(link, page);
+        assert!(!is_connect_link(&link));
+        assert!(!redact_uri(&link).contains("5ec2e7"));
+    }
 
     #[test]
     fn it_says_what_to_run_for_a_link_that_opens() -> Result<(), std::net::AddrParseError> {
+        let again = |host: &str| format!("run `phux share link notes --host {host}`");
         let any = "0.0.0.0:7443".parse()?;
-        let said = in_front("notes", "wss://box.tail12.ts.net:7443", any);
+        let said = in_front("wss://box.tail12.ts.net:7443", any, again);
         assert!(said.contains("https+insecure://localhost:7443`"), "{said}");
         assert!(said.contains("notes --host box.tail12.ts.net:443`"));
         // An address is no name that a certificate is for.
         let one = "100.64.0.7:7443".parse()?;
-        let said = in_front("notes", "wss://100.64.0.7:7443", one);
+        let said = in_front("wss://100.64.0.7:7443", one, again);
         assert!(said.contains("https+insecure://100.64.0.7:7443`"));
         assert!(said.contains("--host COMPUTER.TAILNET.ts.net:443`"));
         Ok(())

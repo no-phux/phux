@@ -52,6 +52,8 @@ fn welcome(you: wire::Attribution) -> Tested<Vec<u8>> {
         you: Some(Box::new(you.into())),
         features: None,
         within: None,
+        may: None,
+        held: None,
         program: "phux 0.1.0".to_owned(),
     };
     let mut out = BytesMut::new();

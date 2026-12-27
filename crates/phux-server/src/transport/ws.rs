@@ -104,6 +104,17 @@ impl WsListener {
         ))
     }
 
+    /// The same, which also asks for a record as `[policy] mode = "paired"` does.
+    #[cfg(test)]
+    pub(crate) async fn loopback_with_records(
+        tokens: std::sync::Arc<crate::auth::ReloadingTokenStore>,
+        records: std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>,
+    ) -> io::Result<Self> {
+        let tcp = TcpListener::bind("127.0.0.1:0").await?;
+        let tcp = Listener::Direct(tcp);
+        Ok(Self::from_parts(tcp, None, Some(tokens), Some(records)))
+    }
+
     /// Bind a plaintext, unauthenticated listener (loopback browser client)
     /// that admits browser pages only from `origins`.
     pub(crate) async fn bind(addr: SocketAddr, origins: AllowedOrigins) -> io::Result<Self> {

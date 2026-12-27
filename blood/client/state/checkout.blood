@@ -91,7 +91,7 @@ priv fn Core.folder_of(c: Core, pane: PaneId) -> str {
 
 /// Why the server's machine is not asked about `pane`, or empty. The same path on another machine is another file.
 pub fn Core.host_cannot(c: Core, pane: Option<PaneId>) -> str {
-    if c.role == bphux.VIEWER { return "You only watch here, so no files or folders are read." }
+    if c.only_looks() { return "You only watch here, so no files or folders are read." }
     if pane is .Some(p) { if !c.is_here_two(p) { return "This pane is on another computer, where this server cannot look." } }
     ""
 }

@@ -90,9 +90,11 @@ links never show it.
 
 - **To look at, in a browser:** `phux share link notes --ttl 1h`. Whoever has the
   link sees that share and nothing else, and can't write. It ends by itself, with
-  the share, or with `phux pair revoke ID`. A browser needs an address with a
-  [certificate that it trusts](./remote-reference.md#share-links). See also
-  [what a link opens](./security.md#share-links).
+  the share, or with `phux pair revoke ID`. The browser opens it at
+  link.phux.computer and connects from there straight to your computer. For that it
+  needs an address with a certificate that it trusts, and the one that phux makes for
+  itself is none: [what to put in front, and `--host`](./remote-reference.md#share-links).
+  See also [what a link opens](./security.md#share-links).
 - **To somebody else, to work in it:** `phux pair --only notes --may type --as Ana`.
   They read and write in that share, and have [nothing else](./remote-reference.md#inviting-somebody-to-one-block).
 - **To an agent here:** give it the name.

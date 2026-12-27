@@ -201,7 +201,7 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
         core.act(match s { .Pane { pane } => .FocusPane { pane: pane.clone() }, .Tab { index } => .SelectTab { index } })
         ui.dirty = true
     } }
-    if ui.input.wake() is .Some(at) {
+    if ui.input.wake(core.client) is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
     if core.hunt is .Some(found) && found.done() { if std.mem.take(mut core.hunt) is .Some(h) {
