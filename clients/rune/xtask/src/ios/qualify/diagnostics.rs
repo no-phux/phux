@@ -123,6 +123,29 @@ pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
     Ok(summary)
 }
 
+/// Over protocol 2 only pairing writes rows, so the relaunch may be empty.
+/// The app's own report proves protocol 2, ready before input, no refused
+/// input, and the program's answer. Not recorded, and so not proved here: the
+/// steps of the connection itself, which are dialling, `TLS` and the
+/// `WebSocket` upgrade, the greeting, the first records, a deadline, a lost
+/// connection and a changed path. Once it writes them, ask for them here.
+pub(crate) fn validate_trace_two(data: &[u8], prefix: &str, ready: bool) -> Result<Summary> {
+    if data.is_empty() && prefix == "resume-" {
+        return Ok(Summary::default());
+    }
+    let summary = validate_trace(data, false)?;
+    if ready && prefix.is_empty() {
+        let paired = String::from_utf8_lossy(data).contains("\"enroll_succeeded\"");
+        ensure!(paired, "missing the pairing's diagnostic phases");
+    }
+    let failures = summary.enrollment_failures + summary.enrollment_deadlines;
+    ensure!(
+        !ready || failures == 0,
+        "enrollment failure in a run that reported"
+    );
+    Ok(summary)
+}
+
 fn validate_input_sequence(rows: &[Row]) -> Result<()> {
     let (mut ready, mut injected) = (BTreeSet::new(), 0);
     for row in rows {
@@ -283,7 +306,12 @@ impl Lane {
         row["completion_file"] = completion_file.into();
         row["completion_sha256"] = sha256(&completion).into();
         row["sha256"] = sha256(&data).into();
-        let summary = validate_trace(&data, self.diagnostic_reports.contains(prefix))?;
+        let reported = self.diagnostic_reports.contains(prefix);
+        let summary = if self.line_two {
+            validate_trace_two(&data, prefix, reported)?
+        } else {
+            validate_trace(&data, reported)?
+        };
         if let (Some(fields), Value::Object(more)) = (row.as_object_mut(), json!(summary)) {
             fields.extend(more);
         }
