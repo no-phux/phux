@@ -13,8 +13,6 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         r.seq = uint(body, 5)
         r.size = match two.sized(field(body, 6) ?? b"") { .Some(s) => (s.1, s.0), .None => (r.screen.rows(), r.screen.cols()) }
         r.sent.clear()
-        r.older = .None
-        r.native = false
         r.phase = .Staging
         return true
     }

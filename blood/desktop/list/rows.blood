@@ -34,8 +34,6 @@ pub struct Row {
     pub dim: bool = false,
     /// Nothing runs there.
     pub idle: bool = false,
-    /// The lasting name of a pane that did not come back. A click tells what ran there.
-    pub lost: Option<str> = .None,
     /// The computer wants a person to sign in. Empty otherwise.
     pub help: Option<Help> = .None,
 }
@@ -53,19 +51,18 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             short = !s.intake && is_short(s)
             if short { out.push(short_row(f, c, s, !was)); continue }
             if s.intake { push_intake(f, s, mut out); continue }
-            let empty = s.tabs.is_empty() && s.hidden.is_empty() && s.lost.is_empty()
+            let empty = s.tabs.is_empty() && s.hidden.is_empty()
             let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
             if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
             if head.folded == .Some(true) { short = true; head.apart = !was; sum_up(f, s, mut head); out.push(head); continue }
             out.push(head)
             for t in s.tabs { push_tab(f, s, t, mut out) }
             for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
-            for p in s.lost { out.push(Row { text: p.name.clone(), depth: 2, dim: true, mark: .Lost, computer: c.name.clone(), line: s.line, session: s.name.clone(), lost: .Some(p.key.clone()) }) }
             // An empty session says why it is empty.
             if empty { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
         // Of a computer that is away nobody knows what still works or asks.
-        if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden | .Lost) { out[i].mark = .Quiet } } }
+        if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden) { out[i].mark = .Quiet } } }
     }
     out
 }
@@ -74,10 +71,8 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
 priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
     let panes = s.hidden.clone()
     for t in s.tabs { for p in t.panes { panes.push(p.clone()) } }
-    let n = panes.len() + s.lost.len()
+    let n = panes.len()
     to.also = if n == 1 { "1 pane" } else { "${n} panes" }
-    // These did not come back when the server started anew.
-    if !s.lost.is_empty() { to.also.push(", ${s.lost.len()} not running") }
     for p in panes {
         if f.focus == .Some(p.pane.clone()) { to.here = true }
         if rank(p.mark) <= rank(to.mark) { continue }
@@ -92,7 +87,7 @@ pub fn Row.same(r: Row) -> u64 {
     // A session stays the same one when it gets a second pane, and on another connection.
     if r.depth == 1 && r.key is .Some(key) { return named("${r.computer} ${key}") }
     let pane = if r.pane is .Some(p) { p.address() } else { "" }
-    let who = r.key ?? r.lost ?? (if r.pane is .None { "${r.session} ${r.text}" } else { "" })
+    let who = r.key ?? (if r.pane is .None { "${r.session} ${r.text}" } else { "" })
     named("${r.computer} ${r.line.n} ${r.depth} ${who} ${pane}")
 }
 
@@ -112,7 +107,7 @@ priv fn push_intake(f: desk.base.Facts, s: desk.base.Session, mut out: Vec<Row>)
 priv const SHORT: u64 = 20
 
 priv fn is_short(s: desk.base.Session) -> bool {
-    if !s.hidden.is_empty() || !s.lost.is_empty() || s.tabs.len() != 1 || s.name.len() > SHORT { return false }
+    if !s.hidden.is_empty() || s.tabs.len() != 1 || s.name.len() > SHORT { return false }
     // A status like "working" can crowd the task out of a shared row.
     let panes: view Vec<desk.base.PaneRow> = s.tabs[0].panes
     panes.len() == 1 && panes[0].agent is .None
@@ -203,5 +198,5 @@ priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden | .Lost | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+    match mark { .Quiet | .Hidden | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
 }

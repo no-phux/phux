@@ -10,24 +10,11 @@ test "a line that was never up has hope again once its server is reached" {
     l.server.fd = -1
 }
 
-test "a session that a server brings back late is looked for again, and not for ever" {
-    let l = Line.with(1, "", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
-    l.server.returns = true
-    provide { std.sys.Host } { provide { std.os.Libc } {
-        l.core.now_ns = 1000
-        l.core.failed("session work not found")
-        assert l.server.follow(mut l.core) && !l.server.left && l.session() == "work"
-        l.core.now_ns += RETURNS_NS
-        l.core.failed("session work not found")
-        assert l.server.follow(mut l.core) && l.server.left
-    } }
-}
-
 test "a computer that is out of reach for long is tried for ever" {
     let l = Line.with(1, "studio", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
     provide { std.sys.Host } { provide { std.os.Libc } {
         for _ in 0..20u64 {
-            l.core.now_ns += RETURNS_NS
+            l.core.now_ns += LONGEST_RETRY_NS
             l.core.unreached = "ssh: connection refused"
             let _ = l.server.follow(mut l.core)
             assert !l.server.left && l.server.stands == .Lost
@@ -39,27 +26,23 @@ test "a computer that is out of reach for long is tried for ever" {
     assert l.core.client.connection is .Lost { why, .. } && why == "ssh: connection refused"
 }
 
-test "a session that is not there is not looked for when the server was never gone" {
+test "a session that is not there is not looked for again" {
     let l = Line.with(1, "", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
-    l.core.failed("session work not found")
+    l.core.client.connection = .Ended { why: "session work not found" }
     provide { std.sys.Host } { provide { std.os.Libc } { assert l.server.follow(mut l.core) && l.server.left } }
 }
 
-priv fn runs_in(id: bphux.state.PaneId, run: u8) -> bphux.state.Member {
-    bphux.state.Member { key: [id.id.to_u8()], session: [1], live: .Some(id.clone()), instance: [run], activation: 1 }
+/// A line whose server shows these panes.
+priv fn shows(panes: [u32]) -> Line {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.serves("one", panes)
+    l
 }
 
-test "a server that was started anew is said to have" {
-    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
-    let (a, b) = (bphux.state.PaneId.local(1), bphux.state.PaneId.local(2))
-    for id in [a.clone(), b.clone()] { l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "build", replica: bphux.Replica.new(80, 24) }) }
-    l.core.members = [runs_in(a, 1), runs_in(b, 1)]
-    l.look_for_new()
-    assert l.note().is_empty()
-    l.core.client.panes.retain { p => p.id == a }
-    l.core.members = [runs_in(a, 2)]
-    l.look_for_new()
-    assert l.note().contains("started again")
+/// The frames of a key for the first pane.
+priv fn Line.typed(mut l: Line) -> Vec<u8> {
+    l.core.act(.SendKey { key: desk.base.text_key("a") })
+    l.core.out.view_of().to_vec()
 }
 
 test "what was typed for a program that has ended is said to be left out, once" {
@@ -71,26 +54,19 @@ test "what was typed for a program that has ended is said to be left out, once" 
     assert !l.keep_failures() && l.notes.len() == 1
 }
 
-test "a pane that is closed while its server runs is not missed" {
-    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
-    let id = bphux.state.PaneId.local(1)
-    l.core.members = [runs_in(bphux.state.PaneId.local(2), 1)]
-    l.runs = [Run { pane: id, instance: [1], activation: 1 }]
+test "a program that was started again is told of once, and a pane that was closed is not missed" {
+    let l = shows([1, 2])
     l.look_for_new()
-    assert l.note().is_empty() && l.runs.is_empty()
-}
-
-test "a program that is started anew is told of though its pane was gone in between" {
-    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
-    let id = bphux.state.PaneId.local(1)
-    l.runs = [Run { pane: id.clone(), instance: [1], activation: 1 }]
-    // The server has answered, and not said yet what it has.
+    assert l.note().is_empty()
+    l.core.serves("one", [1])
     l.look_for_new()
-    assert l.runs.len() == 1 && l.note().is_empty()
-    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), title: "sh", replica: bphux.Replica.new(80, 24) })
-    l.core.members = [runs_in(id, 2)]
+    assert l.note().is_empty()
+    l.core.runs_anew()
     l.look_for_new()
-    assert l.note().contains("started again")
+    assert l.note() == started_again(1)
+    l.unsay(l.note())
+    l.look_for_new()
+    assert l.note().is_empty()
 }
 
 test "a text with a dot in it is taken back whole, and the others stay" {
@@ -113,7 +89,8 @@ test "that a computer does not answer is taken back when it does" {
     l.server.typing.on = true
     let second = 1_000_000_000u64
     let keys = std.bytes.Bytes.new()
-    bphux.send_key(mut keys, bphux.state.PaneId { id: 1 }, bphux.state.Key { text: "a" })
+    let here = shows([1])
+    keys.push_bytes(here.typed())
     l.server.typing.leaves(mut keys, true, second)
     l.core.now_ns = 20 * second
     l.tell_silence()

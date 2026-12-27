@@ -26,9 +26,7 @@ export class Server {
   #process: Bun.Subprocess | undefined;
   /** The one that runs was started by `phux server restart`, so it is no child of this. */
   #restarted = false;
-  /** What the socket is called says which protocol `phux server` speaks at it. */
-  static socketName = "s";
-  readonly socket = join(this.dir, Server.socketName);
+  readonly socket = join(this.dir, "phux2.sock");
 
   constructor(readonly phux: string) {
     const kept = Object.entries(process.env).filter(
@@ -108,11 +106,9 @@ export class Server {
     };
   }
 
-  /** The panes of `session`, oldest first. */
+  /** The panes of `session`, oldest first. The server lists them by place. */
   panes(session: string): string[] {
     const all = table(JSON.parse(this.run("ls", "--json", session)));
-    // A 2.0 server lists blocks, by session and place.
-    if (all["blocks"] === undefined) return list(all["terminals"]).map((id) => str(id) ?? "");
     return list(all["blocks"])
       .map((block) => str(table(block)["at"]) ?? "")
       .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
@@ -422,15 +418,7 @@ export async function liveCheck(
     keys("echo back", "Enter");
     await step("typing works again", () => says(pane(0), "back") && shows(pane(0)));
     await step("and nothing typed before it ran", () => !says(pane(0), "stray"));
-    if (Server.socketName === "s") {
-      await server.stop("SIGKILL");
-      await step(
-        "a server that stays away ends the client with a reason",
-        () => left(69) && text().includes("went away"),
-      );
-      return;
-    }
-    // A 2.0 server that fell gets a minute to come back.
+    // A server that fell gets a minute to come back.
     keys("C-a", "d");
     await step("detached from the server that returned", () => left(0));
     start(WORK, resolve(phux));

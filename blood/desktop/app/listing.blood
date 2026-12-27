@@ -45,7 +45,6 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
             out[at].sessions[i].hidden = move hidden
         }
     }
-    a.add_lost(mut out)
     let had: Vec<(u64, u64)> = []
     for l in a.lines {
         let c = out.find_index({ c => c.name == l.computer }) ?? { continue }

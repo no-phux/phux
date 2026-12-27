@@ -29,7 +29,7 @@ export interface Two {
 }
 
 export async function twoCheck(two: Two, phux: string, say: (line: string) => void): Promise<void> {
-  // Each client runs in a pane of this 1.x server, which says what is on its screen.
+  // Each client runs in a pane of this server, which says what is on its screen.
   const desk = new Server(phux);
   const config = join(desk.dir, "CONFIG/phux/config.toml");
   // The server names the first session. By default that is the folder of whoever runs this.

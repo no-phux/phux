@@ -72,24 +72,6 @@ pub fn is_picture(path: str) -> bool {
     [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"].any({ x => name.ends_with(x) })
 }
 
-/// Asks about the checkout that `pane` is in, or for a file. The answer comes to `checked`, also when the server cannot
-/// say.
-pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
-    if c.two is .Some(_) { return c.check_out_two(pane, ask) }
-    let n = c.ask(.Checkout)
-    let why = c.cannot(ask)
-    if !why.is_empty() {
-        c.waiting.retain { w => w.request != n }
-        c.checked.push(CheckedOut { request: n, answer: .Refused { why } })
-        return n
-    }
-    match ask {
-        .File { path } => bphux.get_file(mut c.out, n, pane.host, path, most_of(path)),
-        _ => bphux.checkout(mut c.out, n, pane, question_json(ask)),
-    }
-    n
-}
-
 priv fn most_of(path: str) -> u32 { if is_picture(path) { PICTURE_BYTES } else { FILE_BYTES } }
 
 priv fn question_json(ask: CheckoutAsk) -> str {
@@ -101,22 +83,22 @@ priv fn question_json(ask: CheckoutAsk) -> str {
     }
 }
 
-/// The folder a 2.0 pane of any kind is in, or empty when nobody knows.
+/// The folder a pane of any kind is in, or empty when nobody knows.
 priv fn Core.folder_of(c: Core, pane: PaneId) -> str {
     if c.pane_at(pane) is .Some(i) { return c.client.panes[i].cwd.clone() }
     if c.pane_elsewhere(pane) is .Some(p) { p.cwd.clone() } else { "" }
 }
 
-/// Why the machine of a 2.0 server is not asked about `pane`, or empty. The same path on another machine is another file.
+/// Why the server's machine is not asked about `pane`, or empty. The same path on another machine is another file.
 pub fn Core.host_cannot(c: Core, pane: Option<PaneId>) -> str {
-    if c.two is .None { return "" }
     if c.role == bphux.VIEWER { return "You only watch here, so no files or folders are read." }
     if pane is .Some(p) { if !c.is_here_two(p) { return "This pane is on another computer, where this server cannot look." } }
     ""
 }
 
-/// The same questions to the machine of a 2.0 server.
-priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
+/// Asks about the checkout that `pane` is in, or for a file. The answer comes to `checked`, also when the server cannot
+/// say.
+pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let n = c.ask(.Checkout)
     let why = c.host_cannot(.Some(pane.clone()))
     if !why.is_empty() { c.waiting.retain { w => w.request != n }; c.checked.push(CheckedOut { request: n, answer: .Refused { why } }); return n }
@@ -131,7 +113,7 @@ priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     n
 }
 
-/// Takes what the machine of a 2.0 server answered. False when nobody asked it that.
+/// Takes what the server's machine answered. False when nobody asked it that.
 pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let request = bphux.uint(body, 1).to_u32()
     let .Some(i) = c.waiting.find_index({ w => w.request == request && (w.why is .Checkout | .Hunt { .. } | .Installed | .Lent | .Approvals { .. }) }) else { return false }
@@ -151,12 +133,6 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
         _ => if form == bphux.two.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
     }
     true
-}
-
-/// Why the server would not know the question, or empty.
-priv fn Core.cannot(c: Core, ask: CheckoutAsk) -> str {
-    let (what, can) = match ask { .File { .. } => ("Showing files", c.can.files), .Wait { .. } => ("Watching files", c.can.wait), _ => ("Showing changes", c.can.checkout) }
-    if !can { c.needs_newer(what) } else { "" }
 }
 
 priv fn area_word(a: CheckoutArea) -> str {

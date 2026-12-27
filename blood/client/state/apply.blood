@@ -1,54 +1,12 @@
 /// Server frames, applied.
 namespace bphux.state
 
-/// Frames that change no picture by themselves, or say so where they are read.
-priv fn seen_to(kind: u8) -> bool { kind == bphux.EVENT || kind == bphux.BOOTSTRAP_CHUNK || kind == bphux.HISTORY_PAGE }
-
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
-    // What a server says after it refused the version is about that greeting, and the next one is on its way.
+    // What a server says after it refused the version is about that greeting.
     if c.other_version { return }
-    if kind == bphux.PACKED {
-        let inner = bphux.unpacked(body)?
-        c.apply(inner[0], inner[1..])?
-        return
-    }
-    if kind == bphux.RESOURCE_OUTPUT || (kind == bphux.two.OUTPUT && c.two is .Some(_)) { c.printed = true } else if c.two is .Some(_) || !seen_to(kind) { c.touched = true }
-    if c.two is .Some(_) { c.frame_two(kind, body)?; return }
-    if kind == bphux.ATTACHED { c.attached(body)? }
-    else if kind == bphux.HELLO_OK {
-        c.can = bphux.server_can(body)
-        // It would take a viewer for someone who may type.
-        if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: c.needs_newer("--viewer or --take") } }
-    }
-    else if kind == bphux.DETACHED { if !(c.restarts && bphux.uint(body, 1) == 1) { c.detached(bphux.uint(body, 1), "") } }
-    else if kind == bphux.EVENT { c.event(body)? }
-    else if kind == bphux.COMMAND_RESULT { c.answer(bphux.uint(body, 1).to_u32(), bphux.field(body, 2) ?? b"")? }
-    else if kind == bphux.METADATA_VALUE { c.metadata_value(body) }
-    else if kind == bphux.METADATA_CHANGED { c.metadata_changed(body)? }
-    else if kind == bphux.RESOURCE_SPAWNED { c.spawned(body)? }
-    else if kind == bphux.DIRECTORY_LISTING || kind == bphux.PATH_RESULTS { c.place_frame(kind, bphux.uint(body, 1).to_u32(), body)? }
-    else if kind == bphux.PING { bphux.pong(mut c.out, bphux.uint(body, 1)) }
-    else if kind == bphux.ERROR {
-        // An older server does not know every key, which leaves nothing to show.
-        let n = bphux.uint(body, 1).to_u32()
-        if bphux.uint(body, 2) == VERSION_REFUSED && !(c.client.connection is .Attached) { c.other_version = true; return }
-        let text = text_of(body, 3)
-        if c.waiting.any({ w => w.request == n && w.why is .Record { .. } | .Machine }) { c.waiting.retain { w => w.request != n } }
-        else if c.note_away(bphux.uint(body, 2), text) {}
-        else if c.talk_found(n, PathsFound { root: "", refused: text.clone() }) {}
-        else if c.looked(n) is .Some(l) { c.look_failed(l, text) }
-        // One that answers nothing this client asked.
-        else if n == 0 && c.client.connection is .Attached { c.say(.Warning, "server error: ${one_line(text)}") }
-        else { c.no_session = bphux.uint(body, 2) == SESSION_NOT_FOUND; c.failed(text) }
-    }
-    else if bphux.pane_field(body, 1) is .Some(id) {
-        if kind == bphux.RESOURCE_CLOSED && !c.is_popup(id) { c.ended_early(id, small(body, 2), small(body, 4), true) }
-        if kind == bphux.RESOURCE_CLOSED { c.contents.retain { m => m.id != id } }
-        if c.content_at(id) is .Some(i) { c.content_frame(i, kind, body) }
-        else if c.pane_at(id) is .Some(i) { c.pane_frame(i, kind, body) }
-        else if kind == bphux.RESOURCE_CLOSED { let _ = c.last_closed(body) }
-    }
+    if kind == bphux.two.OUTPUT { c.printed = true } else { c.touched = true }
+    c.frame_two(kind, body)?
 }
 
 /// The server's refusal of a session that it does not have.
@@ -87,70 +45,4 @@ pub fn Core.finish(mut c: Core, move why: str) {
     if c.client.connection is .Ended { .. } { return }
     c.clean = true
     c.client.connection = .Ended { why }
-}
-
-pub fn Core.failed(mut c: Core, text: str) {
-    // The state of some pane is more than the server can send at once. A replay of its screen is less.
-    if !(c.client.connection is .Attached) && !c.plain && text.contains("native checkpoint") { c.plain = true; c.retry = true; return }
-    if c.client.connection is .Attached { c.say(.Failure, text) } else { c.client.connection = .Ended { why: text.clone() } }
-}
-
-priv fn Core.attached(mut c: Core, body: [u8]) fails { std.Malformed } {
-    let s = bphux.read_snapshot(bphux.field(body, 1) ?? b"")?
-    c.me = bphux.uint(body, 2)
-    c.client.connection = .Attached
-    // Before this the server has nothing to keep them with, and drops them.
-    c.tell_colors()
-    c.client.machines = s.machines.clone()
-    c.ask_machines_ns = c.now_ns + if c.client.machines.is_empty() { 0 } else { MACHINES_NS }
-    for row in s.sessions {
-        let r = SessionRow { id: row.id, name: row.name.clone(), tabs: row.tabs, clients: row.clients, used: row.used }
-        if row.id == s.session {
-            c.client.session = r.clone()
-            c.session = row.key.clone()
-        }
-        c.client.sessions.push(r)
-    }
-    for p in s.panes {
-        if p.kind != 0 { continue }
-        if p.session is .Some(of) { if of != s.session { continue } }
-        let pane = Pane {
-            id: p.id.clone(),
-            replica: bphux.Replica.new(std.num.max(p.cols, 1), std.num.max(p.rows, 1)),
-            title: p.title.clone(),
-            program_title: p.program_title.clone(),
-            cwd: p.cwd.clone(),
-            ended: if p.life == 2 { .Some(Ended { status: p.status, signal: p.signal }) } else { .None },
-        }
-        for a in s.panes {
-            if a.parent == .Some(p.id.clone()) && a.kind == 1 {
-                pane.agent = a.agent.clone()
-                pane.agent_state = a.agent_state.clone()
-            }
-        }
-        c.client.panes.push(pane)
-        c.follow(p.id)
-    }
-    c.learn_contents(s)
-    c.want = .Some(s.focus.clone())
-    let n = c.ask(.Machine)
-    bphux.get_global(mut c.out, n, WHOAMI_KEY)
-    bphux.watch_global(mut c.out, RELOAD_KEY)
-    bphux.watch_global(mut c.out, RESTART_KEY)
-    bphux.watch_global(mut c.out, PROJECT_KEY)
-    let tag = c.ask(.ProjectTag)
-    bphux.get_global(mut c.out, tag, PROJECT_KEY)
-    bphux.watch_global(mut c.out, ORDER_KEY)
-    let order = c.ask(.SessionOrder)
-    bphux.get_global(mut c.out, order, ORDER_KEY)
-    if c.locked { bphux.set_metadata(mut c.out, .None, LOCK_KEY, b"true") }
-    // Asked for along with the attach, or else now.
-    if !c.waiting.any({ w => w.why is .Page }) { c.follow_all() }
-}
-
-/// Reads the sessions and hears of every change to them. The changes come first: one that is made after the
-/// reading and before that would never be heard of, and after a restart of the server all shells start then.
-pub fn Core.follow_all(mut c: Core) {
-    bphux.subscribe(mut c.out)
-    c.refresh()
 }

@@ -5,7 +5,7 @@ namespace bphux.input
 priv fn house(config: str) -> Rig {
     let r = Rig.new(config)
     r.core.client.sessions[1].tabs = 2
-    r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "empty" })
+    r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "empty", place: 2 })
     r.core.client.panes[0].cwd = "/src/my repo"
     r
 }
@@ -58,9 +58,6 @@ test "managing a session asks first and never hits another" {
         ("\"restore-sessions\"", "", "phux restore; ; ; Then.SayLast"),
         ("\"rec-mark\"", "", "phux rec|mark|--|; ; ; Then.Nothing"),
         ("{ action = \"rec-mark\", label = \"-x y\" }", "", "phux rec|mark|--|-x y; ; ; Then.Nothing"),
-        ("\"organize\"", "", "phux organize; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
-        ("\"organize-session\"", "", "phux organize|--|one; Organizing… the result will appear here.; Organize failed; Then.ShowAll"),
-        ("\"organize-undo\"", "", "phux organize|--undo; Undoing the last organize run…; Organize failed; Then.ShowAll"),
         ("\"new-worktree\"", "", "prompt: Ask.NewWorktree"),
         ("\"new-worktree\"", "\r", "prompt: Ask.NewWorktree"),
         ("\"new-worktree\"", "fix/a\r", "phux worktree|new|--repo|/src/my repo|--json|--|fix/a; ; could not create worktree fix/a; Then.GoToSession"),
@@ -88,7 +85,7 @@ test "Tab in the session list manages the row it is on" {
     let r = house("")
     r.send("\x01s")
     assert r.outcome() == "menu: Go to session"
-    r.send("\x1b[B\x1b[B\t")
+    r.send("\x1b[B\t")
     std.test.assert_eq(r.outcome(), r.outcome(), "menu: Session \"two\"")
     // Nowhere else, and it types nothing into the filter.
     r.send("\x1b")
@@ -120,10 +117,7 @@ test "switch-session goes on to the tab and the pane it names" {
     // Nothing more until that session is there.
     r.wait(100)
     std.test.assert_eq("on the way", r.did.len(), 0)
-    r.core.client.session = r.core.client.sessions[1].clone()
-    let there = Rig.tabs()
-    r.core.client.tabs = [there.core.client.tabs[0].clone(), bphux.state.Tab { id: [9], root: .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }, focus: pid(2) }]
-    r.core.client.active = 0
+    r.goes_to("other", [[1], [2, 3]])
     r.wait(100)
     std.test.assert_eq("tab", r.core.client.active, 1)
     assert r.core.client.focus() == .Some(pid(3))
@@ -167,23 +161,6 @@ test "split-pane with a pane that is on screen goes to it" {
         if got != t.1 { bad.push("${t.0}: ${got}") }
     }
     std.test.assert_eq("${bad}", bad.len(), 0)
-}
-
-test "a session of a linked machine is opened as a tab by its active pane" {
-    let away = bphux.state.PaneId { id: 7, host: "box" }
-    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"switch-session\", name = \"two\", host = \"box\" }\n\"F2\" = { action = \"switch-session\", name = \"two\", host = \"mac\" }")
-    r.core.client.machines = [
-        bphux.state.Machine { host: "box", sessions: [bphux.state.FarSession { name: "two", pane: .Some(away.clone()) }, bphux.state.FarSession { name: "a" }] },
-        bphux.state.Machine { host: "mac", away: true, sessions: [bphux.state.FarSession { name: "two", pane: .Some(away.clone()) }] },
-    ]
-    r.send("\x1bOP")
-    assert r.did.any({ a => if a is .OpenPane { pane, dir, name } { pane.host == "box" && pane.id == 7 && dir is .None && name == "box/two" } else { false } })
-    assert !r.did.any({ a => a is .SwitchSession { .. } })
-    r.send("\x1bOQ")
-    std.test.assert_eq("away", r.said(), "no session \"two\" answers on \"mac\"")
-    let listed: Vec<str> = []
-    if session_menu(r.core.client) is .Show { overlay } { if overlay is .Menu { rows, .. } { for c in rows { listed.push("${c.label} ${c.detail}") } } }
-    std.test.assert_eq("${listed}", "${listed[2]};${listed[3]}", "a on box;two on box")
 }
 
 test "a linked computer stands below the sessions, and is gone to as a whole" {

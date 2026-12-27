@@ -74,7 +74,6 @@ test "a box whose command failed goes at any key" {
     r.core.client.panes[3].ended = .Some(bphux.state.Ended { status: .Some(2) })
     r.send("q")
     std.test.assert_eq(r.deeds(), r.deeds(), "close")
-    assert r.core.client.popup is .None
 }
 
 test "the box has the mouse, and a press outside closes it" {

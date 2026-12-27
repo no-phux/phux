@@ -9,7 +9,7 @@ pub fn App.hear_programs(mut a: App) {
         a.lines[i].core.reads_here = here is .Some(_)
         a.lines[i].core.copies_here = used
         if std.mem.take(mut a.lines[i].core.opening) is .Some(o) {
-            a.effects.push(.Reach { to: Reach { line: a.lines[i].id.n, computer: a.lines[i].computer.clone(), url: o.url.clone(), port: o.port, endpoint: a.endpoint(a.lines[i].computer), asked: .Some((o.pane.clone(), o.id)) } })
+            a.effects.push(.Reach { to: Reach { line: a.lines[i].id.n, computer: a.lines[i].computer.clone(), url: o.url.clone(), port: o.port, endpoint: a.endpoint(a.lines[i].computer) } })
         }
         let said = std.mem.replace(mut a.lines[i].core.tty, std.bytes.Bytes.new())
         if said.len() == 0 { continue }

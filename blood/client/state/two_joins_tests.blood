@@ -79,20 +79,6 @@ test "who goes to a server has a shell there, unless they only look or name a se
     assert asked.is_empty() && named.no_session
 }
 
-test "a 1.x server with no session gets one for who went there, and none for who only looks" {
-    let c = Core.new(80, 24, [])
-    c.no_session = true
-    let .Some(first) = bphux.net.first_session(c, .Last, "/srv") else { assert false; return }
-    assert first is .Create { name, cwd, .. } && name == "" && cwd == "/srv"
-    // An older server wants a name, and is asked once.
-    let .Some(named) = bphux.net.first_session(c, first, "/srv") else { assert false; return }
-    assert named is .Create { name, cwd, .. } && name == "main" && cwd == "/srv"
-    assert bphux.net.first_session(c, named, "") is .None
-    assert bphux.net.first_session(c, .Name { name: "work" }, "") is .None
-    c.role = bphux.VIEWER
-    assert bphux.net.first_session(c, .Last, "") is .None
-}
-
 test "a connection that comes back starts nothing in a session that is empty by now" {
     provide { std.sys.Host } {
         let (c, _, _) = arrives(.Last, .Begins {}, 0, session_line(S, "work", "\"${T.text()}\""))?

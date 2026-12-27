@@ -30,8 +30,6 @@ pub struct Slot {
     pub entries: Vec<Entry>,
     /// The entry this client shows.
     pub shown: u64 = 0,
-    /// The entry the server's record shows by default.
-    pub stored: u64 = 0,
 }
 
 /// A tab's panes: a binary tree. `ratio` is the share of the left or top child, 0 to 1.
@@ -48,7 +46,6 @@ pub struct Tab {
     pub root: Node,
     pub locked: bool = false,
     pub focus: PaneId,
-    pub last_focus: Option<PaneId> = .None,
     /// The focused pane fills the tab.
     pub zoomed: bool = false,
     /// The git branch of the focused pane's directory.
@@ -75,11 +72,6 @@ pub struct Pane {
     /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
     pub agent: str = "",
     pub agent_state: str = "",
-    /// Its agent wants attention, whatever its state.
-    pub urgent: bool = false,
-    /// The two reasons for that.
-    pub high: bool = false,
-    pub asks_there: bool = false,
     /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
     pub replica: bphux.Replica,
     /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
@@ -130,18 +122,10 @@ pub struct Pane {
     pub stopped: str = "",
     /// That is written there.
     pub noted: bool = false,
-    /// Lines above what is here cannot be had.
-    pub history_lost: bool = false,
-    /// Another client that typed into it just now.
-    pub typed_by: str = "",
-    pub typed_faded: bool = false,
-    pub typed_ns: u64 = 0,
     /// It had the focus since its agent last changed.
     pub seen: bool = false,
     /// What the last command in it exited with, when its shell says.
     pub last_exit: Option<i64> = .None,
-    /// When it started, for one that did while this client watched.
-    pub started_ns: Option<u64> = .None,
     /// When it last printed.
     pub printed_ns: u64 = 0,
 }
@@ -252,8 +236,6 @@ pub struct Client {
     pub recent_first: bool = false,
     /// The config's `[[icons]]`.
     pub icons: Vec<IconRule> = [],
-    /// The machines this server is linked to.
-    pub machines: Vec<Machine> = [],
     /// The computers one can attach to.
     pub linked: Vec<str> = [],
 }
@@ -305,10 +287,6 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
-    /// For a pane that a restart ended, by its lasting name: runs its command again, which the person has
-    /// seen, or drops the record of it.
-    StartStopped { key: Vec<u8> },
-    DismissStopped { key: Vec<u8> },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.
@@ -370,8 +348,6 @@ pub enum Action {
     /// Runs phux itself against this server, without a terminal. `starting` is said at once, and
     /// `failed` goes before the reason when it fails; either may be empty.
     RunPhux { args: Vec<str>, starting: str, failed: str, then: Then },
-    /// The person read the credential request `id` in full and approved it, once.
-    ReleaseCredential { id: str },
     Detach,
 
     // This client's own view. `input` works out the next overlay or copy state and hands it over.
@@ -397,12 +373,11 @@ pub enum Action {
     Bound { name: str, args: str },
     /// Codes for the person's own terminal, such as which mouse reports it sends.
     TellTerminal { codes: str },
-    Redraw,
     /// Lets `pane` read the clipboard, once.
     ReadClipboard { pane: PaneId },
     /// Types an answer to the question `id`, or with none only puts it away.
     Answer { pane: PaneId, id: str, text: Option<str> },
-    /// Answers a question of a 2.0 session, with `reply` as its JSON.
+    /// Answers a question of the session, with `reply` as its JSON.
     Reply { to: bphux.two.Asked, reply: str },
     /// Asks the person for that answer in words, and gives it.
     TypeReply { to: bphux.two.Asked, custom: bool, title: str },
