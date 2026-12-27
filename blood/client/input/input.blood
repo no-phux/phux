@@ -32,6 +32,8 @@ pub struct Input {
     priv click: Click = Click {},
     priv visits: Visits = Visits {},
     priv trip: Option<Trip> = .None,
+    /// The last `Heading` that it went to.
+    priv gone: u64 = 0,
     priv pick: Option<Pick> = .None,
     priv origin: Option<Place> = .None,
     priv landed: Option<Landed> = .None,
@@ -197,6 +199,7 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
         }
     }
     i.now_ns = now_ns
+    if c.heading is .Some(h) && h.turn != i.gone { i.gone = h.turn; i.travel(c, h.pane, h.session, .Pane) }
     if i.trip is .Some(t) { if now_ns >= t.look_ns { i.arrive(c) } }
     if i.pick is .Some(p) { if now_ns >= p.look_ns { i.land(c) } }
     std.mem.take(mut i.out)

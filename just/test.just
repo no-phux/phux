@@ -131,7 +131,7 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       echo "page tests skipped: this narrow archive does not have them"
       exit 0
     fi
-    CHROME="${CHROME:-$(command -v chromium)}"
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
     export CHROME
     selection="$(bun tools/main.ts e2e-select)"
     eval "$selection"
@@ -221,12 +221,18 @@ stress: worktree-claim
       -E 'binary_id(phux-terminal::perf_bursty_output)'
 
 
-# 60 terminals in a 2.0 server, clients that come and go, blocks that are made
-# and closed, and eight upgrades. Fails when its memory, open files, threads,
-# files on disk or the time of a key rise. Linux only; soak.yml runs it nightly.
+# 60 terminals in a 2.0 server, a person at the terminal client, a phone and a
+# web page that stay, clients that come and go, and eight upgrades. Fails when
+# memory, open files, threads, files on disk or the time of a key rise.
+# SOAK_SERVER and SOAK_CLIENTS each name another phux to be one side of it.
+# Linux only; soak.yml runs it nightly.
 [group('test')]
 [doc('Long soak of a 2.0 server.')]
-soak-two MINUTES="60": worktree-claim
+soak-two MINUTES="60": worktree-claim blood-tui-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
+    export CHROME PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
       --test server2 -- --ignored --exact soak::nothing_rises
 

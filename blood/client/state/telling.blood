@@ -22,7 +22,12 @@ pub fn Core.types_line(mut c: Core, i: u64, a: Action) -> bool {
         .Paste { text } => { c.contents[k].line.insert(std.text.from_utf8_lossy(text).replace("\r\n", " ").replace("\n", " ").replace("\t", " ")); true },
         .SendKey { key } => {
             if key.press is .Release { return true }
-            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) { c.tells(k); true } else { c.contents[k].line.takes(key) }
+            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) {
+                // With nothing to say it follows what keys chose above.
+                if c.contents[k].line.text.is_empty() && c.client.panes[i].chosen > 0 { return false }
+                c.tells(k)
+                true
+            } else { c.contents[k].line.takes(key) }
         },
         _ => false,
     }
@@ -78,15 +83,22 @@ pub fn Core.told_two(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> boo
     false
 }
 
-/// Writes under a text what was told and has no answer, and the line with its cursor.
-pub fn Content.put_line(m: Content, mut out: std.bytes.Bytes, cols: u64) {
-    out.push_str("\r\n")
-    for t in m.tells { out.push_str("\r\n\x1b[2m${std.text.join(line_rows(t.text, 0, cols).rows, "\r\n")}\x1b[0m") }
+/// Writes under a text what was told and has no answer, and the line with its cursor. They end on the last row of the
+/// pane, however little there is above.
+pub fn Content.put_line(m: Content, mut s: bphux.paper.Sheet, cols: u64, rows: u64) {
     let line = line_rows(m.line.text, m.line.at, cols)
+    let tells = [line_rows(t.text, 0, cols).rows.clone() for t in m.tells]
+    let high = line.rows.len() + 1
+    for t in tells { high += t.len() }
+    s.lower(rows.saturating_sub(high))
+    let out = std.mem.take(mut s.sent)
+    out.push_str("\r\n")
+    for t in tells { out.push_str("\r\n\x1b[2m${std.text.join(t, "\r\n")}\x1b[0m") }
     out.push_str("\r\n${std.text.join(line.rows, "\r\n")}")
     let up = line.rows.len() - 1 - line.row
     if up > 0 { out.push_str("\x1b[${up}A") }
     out.push_str("\x1b[${line.col + 1}G\x1b[?25h")
+    s.sent = move out
 }
 
 priv const PROMPT: str = "> "

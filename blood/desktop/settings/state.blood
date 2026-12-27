@@ -26,6 +26,8 @@ pub struct State {
     /// The theme the picker is on. Moving it does not change the window.
     pub pick: u64 = 0,
     pub themes: Vec<Theme> = [],
+    /// The files in the themes folder that make none, and why. None while the folder was not read.
+    pub unread: Option<Vec<(str, str)>> = .None,
     /// The fonts to pick from.
     pub fonts: Vec<str> = [],
     pub watching: bool = false,
@@ -244,7 +246,11 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
 priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
     let read = read_now(s)
     match name {
-        "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
+        "theme" => {
+            s.pick = picked_theme(s, read)
+            if !s.config.path.is_empty() { out.asks.push(.WatchThemes { area: "settings", what: "themes", path: beside(s.config.path, "themes") }) }
+            out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } })
+        },
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "font" => open_fonts(mut s, mut out),
         "cursor-motion" => if read.manner.cursor_motion is .Some(_) { write_desk(mut s, f, [drop_key("cursor-motion")], mut out) },
@@ -307,6 +313,7 @@ priv fn State.amiss(s: State) -> str {
     if s.config.how is .Broken { why } { return why.clone() }
     if s.own.how is .Broken { why } { return why.clone() }
     if !s.astray.is_empty() { return s.astray.clone() }
+    if theme_lost(s) is .Some(why) { return why }
     if s.config.unsaved.is_empty() { s.own.unsaved.clone() } else { s.config.unsaved.clone() }
 }
 

@@ -3,7 +3,7 @@
 namespace desk.pages
 
 /// Rows of it that are shown, those that wait first. `waits` is how many wait, and `before` what the row of the cursor
-/// has before it. `marks` is what an input method still puts together: a row, what stands before it there, and it.
+/// has before it. `marks` is what an input method still puts together: a row, what it has before that, and the part itself.
 pub struct Typing { rows: Vec<str> = [], waits: u64 = 0, row: u64 = 0, before: str = "", marks: Vec<(u64, str, str)> = [] }
 
 /// More rows than this are not shown at a time, nor more than half of the tile.
@@ -15,28 +15,27 @@ priv const AROUND: f32 = 10.0
 
 /// None where there is no such line.
 pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> Option<Typing> {
-    let .Some((typed, start)) = x.line else { return .None }
-    let text = "${typed[..start]}${x.composing}${typed[start..]}"
-    let at = start + x.composing.len()
+    let .Some((text, at)) = x.line else { return .None }
     let (from, to) = desk.paper.column(f, wide)
     let room = to - from - 2.0 * PAD
     let out = Typing {}
     for t in x.tells { for s in desk.paper.lines_of(f, t, room) { out.rows.push(t[s.0..s.1].clone()) } }
     let waits = out.rows.len()
+    let whole = "${text[..at]}${x.composing}${text[at..]}"
+    let end_at = at + x.composing.len()
     let row = waits
-    let marks: Vec<(u64, str, str)> = []
-    for s in desk.paper.lines_of(f, text, room) {
-        if at >= s.0 { row = out.rows.len(); out.before = text[s.0..std.num.min(at, s.1)].clone() }
-        let (lo, hi) = (std.num.max(start, s.0), std.num.min(at, s.1))
-        if hi > lo { marks.push((out.rows.len(), text[s.0..lo].clone(), text[lo..hi].clone())) }
-        out.rows.push(text[s.0..s.1].clone())
+    for s in desk.paper.lines_of(f, whole, room) {
+        if end_at >= s.0 { row = out.rows.len(); out.before = whole[s.0..std.num.min(end_at, s.1)].clone() }
+        let (from, to) = (std.num.max(at, s.0), std.num.min(end_at, s.1))
+        if from < to { out.marks.push((out.rows.len(), whole[s.0..from].clone(), whole[from..to].clone())) }
+        out.rows.push(whole[s.0..s.1].clone())
     }
     // The row of the cursor is always among them.
     let most = std.num.clamp((high / 2.0 / tall(f)).to_u64(), 1, MOST_ROWS)
     let first = std.num.min(out.rows.len().saturating_sub(most), row)
     let end = std.num.min(first + most, out.rows.len())
-    let seen = [(m.0 - first, m.1.clone(), m.2.clone()) for m in marks if m.0 >= first && m.0 < end]
-    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks: seen })
+    let marks = [(m.0 - first, m.1.clone(), m.2.clone()) for m in out.marks if m.0 >= first && m.0 < end]
+    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks })
 }
 
 /// Where the next letter comes on the line of a tile, in the window. None where there is no such line.
@@ -46,7 +45,7 @@ pub fn types_at(f: desk.base.Facts, t: desk.base.Tile) -> Option<ui.Rect> {
     let foot = if has_words(x) { FOOT } else { 0.0 }
     let (from, _) = desk.paper.column(f, t.at.w)
     let top = t.at.y + t.at.h - foot - line.high(f) + AROUND + ABOVE
-    .Some(ui.Rect.new(t.at.x + from + PAD + desk.paper.width_of(f, line.before), top + line.row.to_f32() * tall(f), 1.5, tall(f)))
+    .Some(ui.Rect.new(t.at.x + from + PAD + desk.paper.wide_of(f, line.before), top + line.row.to_f32() * tall(f), 2.0, tall(f)))
 }
 
 /// A row of it.
@@ -62,7 +61,7 @@ pub fn line(t: Typing, f: desk.base.Facts, here: bool, wide: f32, mut v: ui.View
         v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v =>
             for i in 0..t.rows.len() {
                 v.stack_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: tall(f) } }) { mut v =>
-                    for (row, before, text) in t.marks { if row == i { marked(before, text, f, size, mut v) } }
+                    for m in t.marks { if m.0 == i { marked(m.1, m.2, f, size, mut v) } }
                     if i == t.row { cursor(t.before, f, here, size, mut v) }
                     let empty = i == t.row && t.rows[i].is_empty() && t.rows.len() == t.waits + 1
                     let ink = if i < t.waits || empty { f.look.quiet } else { f.look.text }
@@ -73,13 +72,14 @@ pub fn line(t: Typing, f: desk.base.Facts, here: bool, wide: f32, mut v: ui.View
     }
 }
 
-/// The line under what is not typed yet, laid like the cursor.
-priv fn marked(before: str, text: str, f: desk.base.Facts, size: f32, mut v: ui.View<Msg>) {
-    v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-        if !before.is_empty() { v.text("before", before, v.style(desk.base.words(size, ui.Color.clear()))) }
-        v.stack("under", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-            v.text("text", text, v.style(desk.base.words(size, ui.Color.clear())))
-            v.col("line", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => v.rect("bar", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) }) }
+/// A line under what is not yet said.
+priv fn marked(before: str, part: str, f: desk.base.Facts, size: f32, mut v: ui.View<Msg>) {
+    v.row("marked", ui.Box { w: .Fill, h: .Fill, align: .End }) { mut v =>
+        let clear = v.style(desk.base.words(size, ui.Color.clear()))
+        if !before.is_empty() { v.text("before", before, clear) }
+        v.col("part", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            v.text("text", part, clear)
+            v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) })
         }
     }
 }

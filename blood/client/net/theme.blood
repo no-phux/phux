@@ -28,8 +28,9 @@ priv fn theme_of(layers: Vec<str>, plugins: [bphux.state.Plugin], known: bool, m
 priv fn read_theme(path: str) -> Option<bphux.screen.Palette> needs { std.sys.Fs } {
     let raw = std.sys.Fs.read_regular_bounded(path, MAX_THEME) ?? { return .None }
     let text = std.text.from_utf8_slice(raw.view_of()) ?? { return .None }
-    let light = std.sys.Fs.exists(beside(path, "light.mode")) ?? false
-    bphux.screen.Palette.read(text, light)
+    if path.ends_with(".toml") { return bphux.screen.Palette.read(text, std.sys.Fs.exists(beside(path, "light.mode")) ?? false) }
+    // The first half of a file that has a dark and a light one.
+    match bphux.screen.palettes(path[beside(path, "").len..], text) { .Ok(all) => .Some(all[0].1), .Err(_) => .None }
 }
 
 /// The file called `name` in the directory of `path`.
