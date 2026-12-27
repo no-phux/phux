@@ -25,11 +25,11 @@ priv struct Tab {
     why: std.bytes.Bytes,
 }
 
-/// The bar of a guest, who opens nothing here: the tabs and the name of the session.
+/// The bar of who only looks, and opens nothing here: the tabs, the name of the session, and that it is so.
 priv const GUEST: str = """
 [status]
 left = [{ kind = "windows", format = " {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" } }]
-right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }]
+right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }, { kind = "text", value = " view only ", style = { fg = "theme.dim" } }]
 [sidebar]
 rail = false
 """
