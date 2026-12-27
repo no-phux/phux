@@ -13,6 +13,7 @@ use phux_core::SessionKey;
 use phux_core::block::{BlockKey, Facts};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::{Phrase, Target};
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::{EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
 use crate::commands::json_err::CliError;
@@ -169,7 +170,7 @@ impl Two {
     }
 
     /// Refuse words about the caller from one who is in no block.
-    fn check(&self, said: &Phrase) -> Result<(), Refusal> {
+    pub(super) fn check(&self, said: &Phrase) -> Result<(), Refusal> {
         self.link.asker().check(said).map_err(|why| {
             let error = CliError::new(codes::CALLER_UNKNOWN, why.to_string(), LIST);
             Refusal::from_error(error.with_cause_code(why.reason()), EXIT_USAGE)
@@ -193,7 +194,10 @@ impl Two {
 
     /// The blocks these words mean. A server that is replaced meanwhile is
     /// asked again.
-    async fn resolve(&mut self, said: &Phrase) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+    pub(super) async fn resolve(
+        &mut self,
+        said: &Phrase,
+    ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
         match self.link.resolve(said).await {
             Err(why) if why.is_lost() => {
                 self.again().await?;
@@ -201,6 +205,34 @@ impl Two {
             }
             found => Ok(found?),
         }
+    }
+
+    /// The blocks these words mean, which may be none. A session or a tab of
+    /// the same name is not meant.
+    pub(super) async fn called(
+        &mut self,
+        name: &str,
+    ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+        let said = read(name)?;
+        self.check(&said)?;
+        let no = match self.link.resolve(&said).await {
+            Err(LinkError::Refused(no)) => no,
+            Err(why) if why.is_lost() => return self.resolve(&said).await,
+            found => return Ok(found?),
+        };
+        if no.code == ErrorCode::NotFound {
+            return Ok(Vec::new());
+        }
+        let is_other =
+            |no: &wire::Refusal| ["not_one_block", "several_match"].contains(&&*no.reason);
+        let Some(meant) = no.refusal.as_ref().filter(|no| is_other(no)) else {
+            return Err(LinkError::Refused(no).into());
+        };
+        let mut found = Vec::new();
+        for block in meant.blocks.clone() {
+            found.extend(self.resolve(&read(&format!("^{}", block.block))?).await?);
+        }
+        Ok(found)
     }
 
     /// Do it. Blocks have a number for a person, and the server's words of why

@@ -9,7 +9,7 @@ use rune::{El, TextStyle, col, el, row, text};
 
 use super::overlay::{EXTENTS, notice_words};
 use super::tokens::{Paint, Tokens};
-use super::{Pressable, Rule, badge, empty_state, form_type, icons, lifted};
+use super::{Pressable, Rule, badge, empty_state, icons, lifted};
 use crate::activity::{Ask, Mark};
 use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
@@ -29,8 +29,7 @@ pub(super) use inline::{ask_card, ask_editing, asking};
 const IN_ITS_PANE: &str =
     "Phux can't send an answer to this question. Open its pane and answer there.";
 
-/// What an ask says: the label role on the desktop, the body role on a
-/// phone, where it is read at arm's length.
+/// What an ask says: the body role, as it is read at arm's length.
 const fn words_font(t: &Tokens) -> TextStyle {
     t.ty.body
 }
@@ -122,7 +121,7 @@ fn place(waiting: &Waiting) -> String {
         .join(" · ")
 }
 
-/// A waiting card's header row, with the pointer's clear button on the desktop.
+/// A waiting card's header row.
 fn waiting_head(waiting: &Waiting, busy: bool, t: &Tokens) -> El {
     let who = waiting
         .agent
@@ -157,7 +156,7 @@ fn waiting_head(waiting: &Waiting, busy: bool, t: &Tokens) -> El {
         .child(head.grow(1.0).min_w(0.0))
 }
 
-/// Where a waiting pane is, wrapping on a phone and clipping with help on the desktop.
+/// Where a waiting pane is, wrapped.
 fn place_line(waiting: &Waiting, t: &Tokens) -> El {
     let place = place(waiting);
     let line = text(place)
@@ -251,8 +250,7 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .arrives_whole()
         .w_full()
         .py(t.space.s3);
-    // A phone's row is its card's, its content on the card's inset; a
-    // desktop's is a rounded row of the list.
+    // The row is its card's, its content on the card's inset.
     let row = row.px(t.space.s4);
     let row = if picked { lifted(row, t) } else { row };
     // One item of the list to a screen reader, named by who asks and what
@@ -266,12 +264,12 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .child(body.role("group"))
 }
 
-/// The drawer's page inset: a phone's page margin, a desktop's header inset.
+/// The drawer's page inset.
 const fn page_inset() -> f32 {
     crate::ui::tokens::phone::page_margin()
 }
 
-/// What the empty Inbox says lands in it, on every form.
+/// What the empty Inbox says lands in it.
 const EMPTY_DETAIL: &str = "Questions, approvals and finished agents land here.";
 
 mod footer;
@@ -306,7 +304,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
             Some(&icons::INBOX),
             "Nothing needs you",
             Some(EMPTY_DETAIL.to_owned()),
-            &form_type(t.touch(), t),
             t,
         )
         .key("inbox-empty")

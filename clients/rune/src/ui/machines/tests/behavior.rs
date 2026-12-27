@@ -4,9 +4,9 @@ use super::*;
 fn phone_colour_choices_have_complete_reachable_touch_targets() {
     for size in [(320, 568), (393, 852)] {
         for keyboard in [false, true] {
-            let mut rt = fixture(size, true, true, 2.0);
+            let mut rt = fixture(size, true, 2.0);
             rt.update(|d, _| {
-                d.phone.as_mut().unwrap().keyboard = keyboard;
+                d.phone.keyboard = keyboard;
                 d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
             });
             settle_animations(&mut rt);
@@ -52,9 +52,9 @@ fn contained(inner: [f32; 4], outer: [f32; 4]) {
 #[test]
 fn keyboard_reveal_keeps_auto_clear_of_the_sheet_fade() {
     for size in [(320, 568), (393, 852)] {
-        let mut rt = fixture(size, true, true, 2.0);
+        let mut rt = fixture(size, true, 2.0);
         rt.update(|d, _| {
-            d.phone.as_mut().unwrap().keyboard = true;
+            d.phone.keyboard = true;
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         });
         settle_animations(&mut rt);
@@ -74,8 +74,7 @@ fn input_fixture() -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         d.machines.open = true;
         d.machines.picking = Some(LOCAL.to_owned());
         d.machines.field.replace_text("draft@computer");
@@ -113,7 +112,7 @@ fn extended_colour_targets_support_touch_keyboard_and_accessibility() {
     settle_animations(&mut rt);
     assert!(rt.state.machines.picking.is_none());
     assert_eq!(rt.state.machines.field.text, "draft@computer");
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     assert_eq!(rt.state.connection.layout, layout);
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
     crate::test_support::no_terminal_input(&rt.state);

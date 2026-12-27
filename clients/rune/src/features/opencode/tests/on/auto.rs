@@ -30,7 +30,7 @@ fn desktop(auto: bool) -> (Replica, Runtime<Desk>) {
 
 fn phone(auto: bool) -> (Replica, Runtime<Desk>) {
     let replica = endpoint_server();
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.settings_open = false;
     replica.show(&mut desk);
     desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);

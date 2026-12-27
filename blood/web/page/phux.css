@@ -1,0 +1,117 @@
+@font-face {
+  font-family: "Paper Mono";
+  src: url("PaperMono-Regular.woff2") format("woff2");
+  font-display: block;
+}
+:root {
+  --paper: #111;
+  --ink: #e6e6e6;
+  --line: #3a3a3a;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --paper: #fff;
+    --ink: #1f1f1f;
+    --line: #ccc;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+  overscroll-behavior: none;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+#screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+/* It has the keyboard and shows nothing. 16px keeps a phone from zooming in on it. */
+#keys {
+  position: absolute;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  opacity: 0;
+  resize: none;
+  font-size: 16px;
+  pointer-events: none;
+}
+#reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
+}
+#row {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+}
+[hidden] {
+  display: none !important;
+}
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  touch-action: manipulation;
+}
+button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+button:focus-visible {
+  outline: 2px solid #58a6ff;
+  outline-offset: -2px;
+}
+#says {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+#says p {
+  margin: 0;
+  flex: 1 1 16em;
+  overflow-wrap: anywhere;
+}

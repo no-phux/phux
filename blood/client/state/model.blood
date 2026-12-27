@@ -211,6 +211,8 @@ pub struct Client {
     /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
     /// the panes' directories and programs here too.
     pub away: str = "",
+    /// This connection only looks, and the server holds it to that. Who may type somewhere is not one of these.
+    pub watches: bool = false,
     /// The launcher records this attach (`--rec`).
     pub recorded: bool = false,
     /// The machine that has said nothing to what was typed there, and for how many seconds.

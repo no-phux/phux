@@ -25,7 +25,7 @@ use crate::theme::Selection;
 pub(crate) use caret::{blink_phase, caret, glide, sample_cursor};
 pub(crate) use edges::padding;
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
-pub(crate) use ink::{Bold, INCREASED_CONTRAST, Ink, color};
+pub(crate) use ink::{INCREASED_CONTRAST, Ink, color};
 pub(crate) use metrics::Metrics;
 pub(crate) use metrics::{DEFAULT_LINE_HEIGHT, LINE_HEIGHTS, Typography};
 pub(crate) use reader::Reader;

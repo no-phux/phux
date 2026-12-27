@@ -48,7 +48,7 @@ fn without_budget(client: &Client) -> Result<(), String> {
 #[test]
 fn the_phone_lands_on_sessions_when_its_session_is_killed() -> Result<(), String> {
     let replica = Replica::spread(80, 24, 2, 2, organized(ServerCapabilities::new()));
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.show(&id(1), "budget");
     outbound(&replica.client);
     let mut rt = test_support::app(desk, (393.0, 852.0), 1.0);

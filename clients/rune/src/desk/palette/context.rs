@@ -9,7 +9,7 @@ use crate::desk::Desk;
 use crate::keys::{self, Shortcut};
 
 /// What right-clicking a pane offers, in order.
-pub(crate) const CONTEXT_MENU: [Shortcut; 12] = [
+pub(crate) const CONTEXT_MENU: [Shortcut; 11] = [
     Shortcut::Copy,
     Shortcut::Paste,
     Shortcut::Screenshot,
@@ -18,7 +18,6 @@ pub(crate) const CONTEXT_MENU: [Shortcut; 12] = [
     Shortcut::SplitRight,
     Shortcut::SplitDown,
     Shortcut::SplitOnHost,
-    Shortcut::ZoomPane,
     Shortcut::BreakPaneToTab,
     Shortcut::CloseOtherPanes,
     Shortcut::CloseTerminal,
@@ -89,7 +88,6 @@ const fn group(action: Shortcut) -> u8 {
         Shortcut::SplitRight
         | Shortcut::SplitDown
         | Shortcut::SplitOnHost
-        | Shortcut::ZoomPane
         | Shortcut::BreakPaneToTab => 2,
         _ => 3,
     }
@@ -152,10 +150,7 @@ impl Desk {
         };
         match action {
             Shortcut::Copy => self.copies(shown),
-            Shortcut::CloseOtherPanes | Shortcut::ZoomPane | Shortcut::BreakPaneToTab => {
-                // Zoomed, the way back is always there.
-                self.connection.zoomed.is_some() || self.shares_its_tab(shown)
-            }
+            Shortcut::CloseOtherPanes | Shortcut::BreakPaneToTab => self.shares_its_tab(shown),
             Shortcut::SplitOnHost => self.another_host_reachable(shown),
             _ => true,
         }

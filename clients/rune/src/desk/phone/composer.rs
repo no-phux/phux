@@ -158,12 +158,12 @@ impl Desk {
     }
 
     pub(crate) fn active_composer(&self) -> Option<&Owner> {
-        let owner = self.phone.as_ref()?.composer.active.as_ref()?;
+        let owner = self.phone.composer.active.as_ref()?;
         (self.composer_owner().as_ref() == Some(owner)).then_some(owner)
     }
 
     pub(crate) fn composer_draft(&self, owner: &Owner) -> Option<&Draft> {
-        self.phone.as_ref()?.composer.drafts.get(owner)
+        self.phone.composer.drafts.get(owner)
     }
 
     pub(crate) fn toggle_composer(&mut self, tx: &mut Tx) {
@@ -178,7 +178,7 @@ impl Desk {
         let Some(owner) = self.composer_owner() else {
             return;
         };
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         phone.release();
         phone.composer.draft_entry(&owner);
         phone.composer.active = Some(owner);
@@ -192,7 +192,7 @@ impl Desk {
     }
 
     pub(crate) fn retire_composer(&mut self) {
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         let Some(owner) = phone.composer.active.take() else {
             return;
         };
@@ -203,10 +203,7 @@ impl Desk {
     }
 
     pub(crate) fn composer_needs_close(&self) -> bool {
-        self.phone
-            .as_ref()
-            .is_some_and(|p| p.composer.active.is_some())
-            && self.active_composer().is_none()
+        self.phone.composer.active.is_some() && self.active_composer().is_none()
     }
 
     pub(crate) fn send_composer(&mut self, tx: &mut Tx) {
@@ -268,8 +265,7 @@ impl Desk {
     }
 
     fn draft_is_sent(&mut self, owner: &Owner, id: u64, text: String, ready_before_submit: bool) {
-        let phone = self.phone.as_mut();
-        if let Some(draft) = phone.and_then(|p| p.composer.draft_mut(owner)) {
+        if let Some(draft) = self.phone.composer.draft_mut(owner) {
             draft.sending = Some(Submission {
                 id,
                 text,
@@ -349,8 +345,7 @@ impl Desk {
         code: Option<u16>,
     ) -> bool {
         let is_it = |draft: &Draft| draft.sending.as_ref().is_some_and(|one| one.id == delivery);
-        let drafts = self.phone.iter_mut();
-        let mut drafts = drafts.flat_map(|phone| phone.composer.drafts.iter_mut());
+        let mut drafts = self.phone.composer.drafts.iter_mut();
         let found = drafts.find(|(owner, draft)| is_ours(owner) && is_it(draft));
         let Some((_, draft)) = found else {
             return false;

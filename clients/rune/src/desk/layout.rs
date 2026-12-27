@@ -82,16 +82,13 @@ impl Desk {
     /// Recompute what the terminal area shows: the arrangement's active
     /// group when it holds the focused pane, else the focused pane alone.
     pub(super) fn refresh_layout(&mut self, client: &Client) -> bool {
-        self.reconcile_zoom_server();
         // Reconcile even when this window currently has no focused pane.
         let effective = self.effective_arrangement(client);
         let Some(shown) = self.shown_resource().cloned() else {
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
             let changed = self.connection.layout.take().is_some();
-            if let Some(phone) = self.phone.as_mut() {
-                phone.reconcile(None, None);
-            }
+            self.phone.reconcile(None, None);
             return changed | self.sync_views(client);
         };
         self.place_pending_splits(client);
@@ -114,12 +111,11 @@ impl Desk {
         self.sync_tabs(client, &listed);
         // Retain the full group for the camera and its views. Activity and
         // sizing still see only the focused leaf, not everything we paint.
-        if let Some(phone) = self.phone.as_mut() {
-            phone.reconcile(
-                tree.or_else(|| Some(LayoutNode::Leaf(shown.clone()))),
-                context,
-            );
-        }
+        let phone = &mut self.phone;
+        phone.reconcile(
+            tree.or_else(|| Some(LayoutNode::Leaf(shown.clone()))),
+            context,
+        );
         let tree = LayoutNode::Leaf(shown);
         let changed = self.connection.layout.as_ref() != Some(&tree);
         self.connection.layout = Some(tree);
@@ -160,12 +156,6 @@ impl Desk {
         changed
     }
 
-    /// Take a closed pane out of what is on screen ahead of the refresh, so
-    /// another close in the same batch does not go back to it.
-    pub(super) fn drop_leaf(&mut self, id: &ResourceId) {
-        self.forget_zoom(std::slice::from_ref(id));
-    }
-
     /// Move the keyboard to a pane in the active layout, keeping its view.
     pub fn focus_pane(&mut self, id: &ResourceId) {
         self.connection.view_choice += 1;
@@ -200,12 +190,11 @@ impl Desk {
             resource: id.clone(),
             view,
         });
-        if let Some(phone) = self.phone.as_mut() {
-            phone.reset_navigation();
-            self.connection.layout = Some(LayoutNode::Leaf(id.clone()));
-            // Never propose a retained sibling's previous offscreen size.
-            self.connection.areas.remove(id);
-        }
+        let phone = &mut self.phone;
+        phone.reset_navigation();
+        self.connection.layout = Some(LayoutNode::Leaf(id.clone()));
+        // Never propose a retained sibling's previous offscreen size.
+        self.connection.areas.remove(id);
         self.connection.painted.replace(None);
         self.connection.preedit = None;
         if left_viewless {
@@ -227,27 +216,7 @@ impl Desk {
 
     /// The phone retains its full group while `layout` stays a single leaf.
     pub(super) fn navigation_tree(&self) -> Option<&LayoutNode> {
-        self.phone
-            .as_ref()
-            .and_then(|phone| phone.tree.as_ref())
-            .or(self.connection.layout.as_ref())
-    }
-
-    /// Show the focused pane alone, or the whole group again.
-    pub fn toggle_zoom(&mut self) {
-        if self.layout_is_stale()
-            && let Some(client) = self.connection.client.clone()
-        {
-            self.refresh_layout(&client);
-        }
-        self.reconcile_zoom_server();
-        self.connection.zoomed = match (&self.connection.zoomed, &self.connection.shown) {
-            (Some(_), _) | (None, None) => None,
-            (None, Some(shown)) => Some(shown.resource.clone()),
-        };
-        if let Some(client) = self.connection.client.clone() {
-            self.refresh_layout(&client);
-        }
+        self.phone.tree.as_ref().or(self.connection.layout.as_ref())
     }
 
     /// Lay out again from the replica, as a poll does once news arrives.
@@ -346,4 +315,4 @@ pub(in crate::desk) mod slots;
 mod source_admission;
 #[cfg(test)]
 #[cfg(feature = "opencode-view")]
-mod zoom_tests;
+mod split_tests;

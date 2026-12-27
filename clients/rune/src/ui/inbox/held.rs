@@ -1,5 +1,5 @@
-//! A held answer's line, in the card it was given from: what it sends, the
-//! time left before it does, and Undo (Esc on a desktop) to take it back.
+//! A held answer's line, in the card it was given from: what it sends, the time
+//! left before it does, and Undo to take it back.
 
 use phux_client_runtime::approvals::Decision;
 use phux_protocol::text::quoted;

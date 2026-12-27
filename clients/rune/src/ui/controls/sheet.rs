@@ -2,7 +2,8 @@
 //! title and close in a header, a scrolling body, and a foot. On a phone
 //! a sheet that has a bottom form rests on the bottom edge instead.
 
-use crate::ui::controls::{Ground, Surface};
+use crate::ui::controls::Surface;
+use crate::ui::tokens::Voice;
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -35,7 +36,7 @@ pub(crate) struct Sheet {
 
 /// The panel as a dialog, opaque since most sheets hold long reading.
 fn surface(t: &Tokens) -> Surface {
-    Surface::dialog(t).ground(Ground::Fill(t.roles.layer.overlay.paint()))
+    Surface::dialog(t).ground(t.roles.layer.overlay.paint())
 }
 
 impl Sheet {
@@ -60,9 +61,9 @@ impl Sheet {
         }
     }
 
-    /// On a phone, rest on the bottom edge as `which` (the keyboard's
-    /// room above it, a swipe down to close). Without it a sheet keeps its
-    /// desktop form on every window.
+    /// On a phone, rest on the bottom edge as `which` (the keyboard's room
+    /// above it, a swipe down to close). Without it a sheet is a card on a
+    /// scrim.
     pub(crate) const fn bottom(mut self, which: Bottom) -> Self {
         self.bottom = Some(which);
         self
@@ -100,7 +101,7 @@ impl Sheet {
     pub(crate) fn build(self, desk: &Desk, body: El, t: &Tokens) -> El {
         match self.bottom {
             Some(which) => self.phone(desk, which, body, t),
-            None => self.desktop(body, t),
+            None => self.card(body, t),
         }
     }
 
@@ -116,13 +117,13 @@ impl Sheet {
         bottom(desk, sheet, t)
     }
 
-    fn desktop(mut self, body: El, t: &Tokens) -> El {
+    fn card(mut self, body: El, t: &Tokens) -> El {
         let header = self.header(t);
         let foot = self.footer(t);
         let body = self.body(body, t);
         let panel = col()
             .key(self.key)
-            // A narrow window (the phone form) takes what it has.
+            // A narrow window takes what it has.
             .w_full()
             .max_w(self.width.max())
             .min_h(0.0)
@@ -155,7 +156,7 @@ impl Sheet {
             .pr(s.s1)
             .gap(s.s2)
             .items_center()
-            .child(heading(Level::Title, self.title.clone(), false, t))
+            .child(heading(Level::Title, self.title.clone(), t).font(t.ty.lead.semibold()))
             .child(el().grow(1.0))
             .children(self.aside.take())
             .child(close)

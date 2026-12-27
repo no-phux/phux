@@ -10,16 +10,12 @@ use crate::ui::PAD;
 impl Desk {
     /// The cells the new half of `target` will get once split along `dir`,
     /// so its program starts at that size rather than the server's default
-    /// and then redraws for a resize, as the terminal UI's splits do. `None`
-    /// while zoomed: the zoomed pane's area isn't the one it splits.
+    /// and then redraws for a resize, as the terminal UI's splits do.
     pub(super) fn split_spawn_size(
         &self,
         target: &ResourceId,
         dir: SplitDir,
     ) -> Option<(u16, u16)> {
-        if self.tab_zoomed(target) {
-            return None;
-        }
         let [w, h] = self.connection.areas.get(target).copied()?;
         let half = |grid: f32| (grid + 2.0 * PAD - SPACE.card_gap) / 2.0 - 2.0 * PAD;
         let area = match dir {

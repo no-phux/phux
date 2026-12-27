@@ -61,6 +61,7 @@ fn org_phone_with(ext2: &[ServerFeatureExt2]) -> (Arc<Client>, rune::Runtime<Des
     let org_req = crate::wire_fixture::organization_request(&frames).expect("org seed");
     let phone = Phone {
         stage: [393.0, 760.0],
+        keyboard: true,
         ..Phone::default()
     };
     let mut desk = crate::test_support::window();
@@ -118,7 +119,7 @@ fn org_phone_with(ext2: &[ServerFeatureExt2]) -> (Arc<Client>, rune::Runtime<Des
         resource: ResourceId::local(1),
         view: Some(view),
     });
-    desk.phone = Some(phone);
+    desk.phone = phone;
 
     let mut rt = crate::test_support::live::live(
         desk,
@@ -347,7 +348,7 @@ fn phone_create_session_refusal_clears_cover_and_restores_old_terminal() {
     let (client, mut rt) = org_phone();
     rt.update(|d, _| {
         d.open_phone_sessions();
-        d.phone.as_mut().unwrap().query = rune::TextEdit::new("budget");
+        d.phone.query = rune::TextEdit::new("budget");
     });
     settle_ticks(&mut rt);
     let _ = client.take_outbound();
@@ -506,10 +507,11 @@ fn cold_open_on_browsing_connection_covers_at_tap_and_resizes_with_attach() {
     desk.connection.seed_view_sources(&SERVER, &[]);
     desk.connection.status = client.status();
     desk.connection.topology = client.topology();
-    desk.phone = Some(Phone {
+    desk.phone = Phone {
         stage: [393.0, 760.0],
+        keyboard: true,
         ..Phone::default()
-    });
+    };
     desk.open_phone_sessions();
     assert!(desk.connection.shown.is_none());
 

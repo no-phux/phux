@@ -10,7 +10,7 @@ fn answering_a_question_chip_keeps_the_terminal_keyboard() {
     let (client, mut rt) = crate::test_support::input_fixture();
     native(&mut rt.state);
     rt.state.connection.topology = client.with_control(|control| control.topology().cloned());
-    rt.state.phone.as_mut().unwrap().keyboard = true;
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     rt.set_system_reduced_motion(true);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();

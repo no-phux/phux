@@ -16,7 +16,7 @@ use phux_resource::creator::{
     Announced, Answered, Asked, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort,
     Cut, Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict,
     Local, NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
-    StartFailed, Started, ToCore, ToCreator, ViewFailed, ViewStart,
+    StartFailed, Started, Stop, ToCore, ToCreator, ViewFailed, ViewStart,
 };
 use tokio::sync::{Notify, mpsc};
 
@@ -29,10 +29,14 @@ pub struct Linked {
     creator: Arc<dyn Creator>,
     runs: Runs,
     carried: Rc<RefCell<BTreeMap<(BlockKey, RunId), Resume>>>,
+    /// The runs that are being taken back, each with the stop that came
+    /// meanwhile.
+    resuming: Rc<RefCell<Resuming>>,
     proof: Rc<RefCell<Option<Secret>>>,
 }
 
 type Runs = Rc<RefCell<BTreeMap<(BlockKey, RunId), Held>>>;
+type Resuming = BTreeMap<(BlockKey, RunId), Option<Stop>>;
 
 /// Bytes that may still be sent.
 #[derive(Debug, Default)]
@@ -72,6 +76,15 @@ struct Held {
 }
 
 impl Linked {
+    /// A stop for a run that isn't here yet. One for a run that is over is
+    /// nobody's.
+    fn stop_later(&self, key: (BlockKey, RunId), how: Stop) {
+        let mut resuming = self.resuming.borrow_mut();
+        if self.carried.borrow().contains_key(&key) || resuming.contains_key(&key) {
+            resuming.insert(key, Some(how));
+        }
+    }
+
     /// Hold `creator` as a server would.
     #[must_use]
     pub fn new(creator: Arc<dyn Creator>) -> Self {
@@ -79,6 +92,7 @@ impl Linked {
             creator,
             runs: Runs::default(),
             carried: Rc::default(),
+            resuming: Rc::default(),
             proof: Rc::default(),
         }
     }
@@ -285,6 +299,8 @@ impl Serve {
             ToCreator::BlockStop { at, how } => {
                 if let Some(io) = self.io(at) {
                     io.stop(how);
+                } else {
+                    self.linked.stop_later((at.block, at.run), how);
                 }
             }
             ToCreator::BlockClosed { at, gone } => {
@@ -349,6 +365,17 @@ impl Serve {
     }
 
     async fn resume(&self, at: RunAt, resume: Resume) -> bool {
+        let key = (at.block, at.run);
+        self.linked.resuming.borrow_mut().entry(key).or_default();
+        let is_back = self.take_back(at, resume).await;
+        let stop = self.linked.resuming.borrow_mut().remove(&key).flatten();
+        if let (Some(how), Some(io)) = (stop, self.io(at)) {
+            io.stop(how);
+        }
+        is_back
+    }
+
+    async fn take_back(&self, at: RunAt, resume: Resume) -> bool {
         let start = resume.start.clone();
         let Some(port) = self.port(at, &start.flavor) else {
             return false;

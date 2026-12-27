@@ -25,13 +25,13 @@ saturating! {
     sat_u64 -> u64;
     sat_u32 -> u32;
     sat_u16 -> u16;
-    sat_u8 -> u8;
     sat_i64 -> i64;
     sat_i32 -> i32;
 }
 
 #[cfg(test)]
 saturating! {
+    sat_u8 -> u8;
     sat_usize -> usize;
 }
 

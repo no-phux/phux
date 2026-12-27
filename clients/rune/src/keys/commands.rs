@@ -182,12 +182,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('d').shift()],
         [l('e')]
     ),
-    row!(
-        Shortcut::ZoomPane,
-        "Zoom Pane",
-        [Chord::cmd(Cap::Enter).shift()],
-        [Chord::ctrl(Cap::Enter).shift()]
-    ),
     row!(Shortcut::CloseTerminal, "Close Pane", [m('w')], [l('w')]),
     row!(
         Shortcut::CloseTab,

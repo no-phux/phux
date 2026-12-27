@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>phux</title>
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="viewport"
+      content="width=device-width, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="phux.css" />
+    <script type="module" src="phux.js"></script>
+  </head>
+  <body>
+    <main id="screen">
+      <canvas id="below" aria-hidden="true"></canvas>
+      <canvas id="text" aria-hidden="true"></canvas>
+      <canvas id="above" aria-hidden="true"></canvas>
+      <textarea
+        id="keys"
+        aria-label="Type into phux"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+      ></textarea>
+      <div id="reader" role="log" aria-label="What the screen shows"></div>
+    </main>
+    <div id="row" role="toolbar" aria-label="Keys" hidden></div>
+    <div id="says" role="alert" hidden>
+      <p></p>
+      <button type="button"></button>
+    </div>
+    <noscript>phux needs JavaScript to show a terminal.</noscript>
+  </body>
+</html>

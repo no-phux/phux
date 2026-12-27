@@ -44,16 +44,13 @@ impl Desk {
         if (self.connection.shown.is_none() || self.switch_covers())
             && let Some(covered) = self.covering(clock)
         {
-            if let Some(phone) = &mut self.phone {
-                phone.swipe.switch.picked = None;
-                phone.swipe.switch.covered = Some(covered);
-            }
+            let phone = &mut self.phone;
+            phone.swipe.switch.picked = None;
+            phone.swipe.switch.covered = Some(covered);
             self.close_picked_page();
             return;
         }
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = Some(clock);
-        }
+        self.phone.swipe.switch.picked = Some(clock);
     }
 
     /// The page a pick was made on goes: Sessions done with its search,
@@ -69,7 +66,7 @@ impl Desk {
     /// The pane a picked Sessions row asked for and is waiting on, while
     /// the page stays up: its row stays pressed.
     pub fn phone_picking(&self) -> Option<&ResourceId> {
-        let phone = self.phone.as_ref()?;
+        let phone = &self.phone;
         phone.swipe.switch.picked?;
         self.connection.wanted.as_ref().map(|(id, _)| id)
     }
@@ -79,7 +76,7 @@ impl Desk {
     /// onto the old terminal. True when the page went.
     pub(in crate::desk::phone) fn settle_pick(&mut self, pending: bool, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let Some(since) = self.phone.as_ref().and_then(|p| p.swipe.switch.picked) else {
+        let Some(since) = self.phone.swipe.switch.picked else {
             return false;
         };
         if pending && clock - since < PICK_HOLD {
@@ -99,7 +96,7 @@ impl Desk {
     /// A newer action owns the page. Retire the delayed dismissal while
     /// still shielding the old grid until the requested pane arrives.
     pub(super) fn finish_pick_hold(&mut self) {
-        let Some(phone) = &mut self.phone else { return };
+        let phone = &mut self.phone;
         if phone.swipe.switch.picked.take().is_none() {
             return;
         }
@@ -108,19 +105,13 @@ impl Desk {
         } else {
             None
         };
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.covered = covered;
-        }
+        self.phone.swipe.switch.covered = covered;
     }
 
     /// Let a held pick's moment pass now, as the poll would once it had.
     #[cfg(test)]
     pub(crate) fn pass_pick_hold(&mut self, tx: &mut Tx) {
-        if let Some(since) = self
-            .phone
-            .as_mut()
-            .and_then(|p| p.swipe.switch.picked.as_mut())
-        {
+        if let Some(since) = self.phone.swipe.switch.picked.as_mut() {
             *since -= PICK_HOLD;
         }
         let pending = self.switch_pending();
@@ -137,14 +128,12 @@ impl Desk {
         if self.phone_action_blocked(crate::keys::Shortcut::NewSession) {
             return;
         }
-        let name = self
-            .phone
-            .as_ref()
-            .map(|phone| phone.query.text.trim().to_owned());
+        let name = self.phone.query.text.trim().to_owned();
         self.close_phone_sessions_picked();
-        match name.filter(|name| !name.is_empty()) {
-            Some(name) => self.create_session(name),
-            None => self.new_session(),
+        if name.is_empty() {
+            self.new_session();
+        } else {
+            self.create_session(name);
         }
         self.cover_pending_session();
     }
@@ -158,13 +147,12 @@ impl Desk {
         };
         self.phone_unpark();
         let clock = self.clock;
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.switch.picked = None;
-            phone.swipe.switch.covered = Some(crate::desk::phone::swipe::Covered {
-                name,
-                since: clock,
-                cue: false,
-            });
-        }
+        let phone = &mut self.phone;
+        phone.swipe.switch.picked = None;
+        phone.swipe.switch.covered = Some(crate::desk::phone::swipe::Covered {
+            name,
+            since: clock,
+            cue: false,
+        });
     }
 }

@@ -8,7 +8,7 @@ use crate::desk::phone::two::Aside;
 
 impl Phone {
     fn aside(&self) -> Option<Aside> {
-        let phone = self.rt.state.phone.as_ref().unwrap();
+        let phone = &self.rt.state.phone;
         phone.two().unwrap().aside
     }
 }

@@ -16,7 +16,7 @@ mod tests;
 /// An opaque chip floating over the scene: a bar's phone form, which is
 /// its glass fallback, keeping the chip's own corners.
 fn chip(t: &Tokens, e: El) -> El {
-    Surface::bar(t, true).own_corners().dress(e, t)
+    Surface::bar(t).own_corners().dress(e, t)
 }
 
 /// The view's close button: the one icon button, on a chip so it reads

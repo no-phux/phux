@@ -67,22 +67,9 @@ fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> E
         .placeholder(hint, r.text.dim.paint())
         .caret(r.accent.accent.paint(), crate::ui::rows::text_selection(p))
         .wrap_anywhere()
-        .on_edit(move |d: &mut Desk| {
-            &mut d
-                .phone
-                .as_mut()
-                .unwrap()
-                .composer
-                .draft_mut(&owner)
-                .unwrap()
-                .edit
-        })
+        .on_edit(move |d: &mut Desk| &mut d.phone.composer.draft_mut(&owner).unwrap().edit)
         .on_submit(move |d: &mut Desk, _| {
-            if let Some(draft) = d
-                .phone
-                .as_mut()
-                .and_then(|p| p.composer.draft_mut(&enter_owner))
-            {
+            if let Some(draft) = d.phone.composer.draft_mut(&enter_owner) {
                 draft.edit.insert("\n");
             }
         });

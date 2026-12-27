@@ -38,6 +38,7 @@ Change the keys, the colours and what happens when.
 
 - [Settings file](./config.md): change one thing and reload
 - [Phux Blood](./blood-desktop.md): the new desktop app, on the blood channel
+- [In a browser](./browser.md): the same sessions in a tab, and what a link opens
 - [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
 - [Coming from the old desktop app](./move-desktop.md): what comes along
 - [Keys](./keys.md): bind your own
@@ -80,6 +81,7 @@ Connect computers and decide who gets in.
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
+- [Shared files](./share.md): a folder that people and agents work in together
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work

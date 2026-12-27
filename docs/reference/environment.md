@@ -81,7 +81,7 @@ Settings of the packages under `integrations/`, which run the `phux` CLI.
 
 ### Read by the MCP server
 
-Set for a process that is to have the tools of one share and no others. Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.
+Set for a `phux mcp` that is to have the tools for shares and no others. It limits the tools and not the shares.
 
 `PHUX_SHARE_KEY`
 
@@ -93,9 +93,9 @@ One phux process sets these for another: an upgrade handoff, a service manager's
 
 ### Unstable
 
-Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` names the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
+Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` names the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
 
-`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_BLOOD_TUI`, `PHUX_BRIDGE_WRITE_TIMEOUT_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
+`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_BLOOD_TUI`, `PHUX_BRIDGE_WRITE_TIMEOUT_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WEB_PAGE`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
 
 ### Read by the installer
 

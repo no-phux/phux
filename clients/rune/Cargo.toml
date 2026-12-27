@@ -116,13 +116,6 @@ png = "0.17"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# The desktop's light or dark preference from the XDG portal (src/theme/portal.rs);
-# the same zbus/async-io stack Rune's `dbus` feature already builds.
-[target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
-async-io = "2"
-futures-lite = { version = "2", default-features = false, features = ["std"] }
-
 # Asking CoreText which face covers a character (grid/missing.rs).
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFString"] }

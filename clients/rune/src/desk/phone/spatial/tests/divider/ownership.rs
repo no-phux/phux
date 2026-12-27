@@ -62,7 +62,7 @@ fn reconnect(client: &Client, doc: &ArrangementDoc) {
 
 #[test]
 fn a_candidate_from_the_old_epoch_cannot_restore_old_ratios_after_hello() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let (_, projected) = rt.state.effective_arrangement(&client).unwrap();
     let group = &projected.groups[0];

@@ -3,9 +3,7 @@ use super::{Desk, Runtime, TouchPhase};
 
 pub(super) fn admit(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase) -> bool {
     let touching = rt.touching();
-    let Some(phone) = rt.state.phone.as_mut() else {
-        return true;
-    };
+    let phone = &mut rt.state.phone;
     let primary = &mut phone.dismiss.primary;
     if phase == TouchPhase::Started {
         if primary.is_some() || touching {
@@ -23,11 +21,7 @@ pub(super) fn admit(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase) -> bool 
 }
 
 pub(crate) fn flush_cancelled(rt: &mut Runtime<Desk>, time: f64) {
-    let id = rt
-        .state
-        .phone
-        .as_mut()
-        .and_then(|p| p.dismiss.cancelled.take());
+    let id = rt.state.phone.dismiss.cancelled.take();
     if let Some(id) = id {
         release_notice(rt);
         rt.touch(id, TouchPhase::Cancelled, 0.0, 0.0, time);

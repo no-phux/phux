@@ -274,10 +274,10 @@ impl Desk {
             None => lead_in(talk.words.trim(), &self.talk_places()),
         };
         let wait = self.new_wait();
-        let Some(phone) = self.phone.as_mut().filter(|_| !words.is_empty()) else {
+        if words.is_empty() {
             return;
-        };
-        phone.agents.push_back(Agent {
+        }
+        self.phone.agents.push_back(Agent {
             task: words,
             session,
             host: talk.host.or(host),
@@ -293,20 +293,14 @@ impl Desk {
     /// is known. True while one waits. None goes to another computer while
     /// words for a session of this one are on their way.
     pub(in crate::desk) fn follow_agent(&mut self) -> bool {
-        if self
-            .phone
-            .as_ref()
-            .is_some_and(|p| !p.dictations.is_empty())
-        {
+        if !self.phone.dictations.is_empty() {
             return true;
         }
-        let Some(agent) = self.phone.as_mut().and_then(|p| p.agents.pop_front()) else {
+        let Some(agent) = self.phone.agents.pop_front() else {
             return false;
         };
         let waits = self.agent_step(agent);
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         if let Some(agent) = waits {
             phone.agents.push_front(agent);
         }
@@ -440,10 +434,10 @@ impl Desk {
     pub(in crate::desk::phone) fn keep_words(&mut self, text: &str, words: String) {
         let id = self.fail_until_taken(text, "Copy", Self::copy_kept_words);
         let shown: Vec<_> = self.toasts().entries().iter().map(|e| e.id).collect();
-        if let Some((phone, id)) = self.phone.as_mut().zip(id) {
+        if let Some(id) = id {
             let is_shown = |of: u64| of != id && shown.contains(&of);
-            phone.kept_words.retain(|(of, _)| is_shown(*of));
-            phone.kept_words.push((id, words));
+            self.phone.kept_words.retain(|(of, _)| is_shown(*of));
+            self.phone.kept_words.push((id, words));
         }
     }
 
@@ -451,9 +445,7 @@ impl Desk {
     /// ([`Self::take_copied_words`]).
     fn copy_kept_words(&mut self) {
         let id = self.offer_taken();
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let at = phone.kept_words.iter().position(|(of, _)| Some(*of) == id);
         phone.copied_words = at.map(|at| phone.kept_words.remove(at).1);
         if let Some(waker) = &self.waker {
@@ -461,8 +453,8 @@ impl Desk {
         }
     }
 
-    pub(in crate::desk) fn take_copied_words(&mut self) -> Option<String> {
-        self.phone.as_mut()?.copied_words.take()
+    pub(in crate::desk) const fn take_copied_words(&mut self) -> Option<String> {
+        self.phone.copied_words.take()
     }
 }
 

@@ -28,7 +28,7 @@ impl Desk {
     /// Arrow keys and Escape inside the palette's field.
     pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Only the rendered rows can be highlighted.
-        let rows = self.palette_rows();
+        let rows = self.palette_hits();
         let count = self.palette_mode.rendered_rows(rows.len());
         let typed = !self.palette_query.text.is_empty();
         let current = self.selected_row(&rows).unwrap_or(self.palette_picked);
@@ -73,7 +73,7 @@ impl Desk {
     }
 
     pub(in crate::desk) fn palette_target(&self, index: Option<usize>) -> Option<Target> {
-        let hits = self.palette_rows();
+        let hits = self.palette_hits();
         let at = index.or_else(|| self.selected_row(&hits))?;
         hits.into_iter().nth(at).map(|hit| hit.item.target)
     }
@@ -100,7 +100,7 @@ impl Desk {
         if !self.palette_open {
             return;
         }
-        let rows = self.palette_rows();
+        let rows = self.palette_hits();
         let visible = self.palette_mode.rendered_rows(rows.len());
         if rows[..visible].iter().any(|hit| hit.item.target == target) {
             self.commit_palette(target, tx);

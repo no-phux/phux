@@ -31,7 +31,7 @@ impl Drop for Mcp {
 }
 
 impl Mcp {
-    fn on(server: &Server) -> Self {
+    pub fn on(server: &Server) -> Self {
         Self::at(server.home.path(), &server.socket())
     }
 
@@ -116,7 +116,7 @@ impl Mcp {
 
     /// The code and the words that `tool` refuses with.
     #[track_caller]
-    fn refuses(&mut self, tool: &str, arguments: &Value) -> (String, String) {
+    pub fn refuses(&mut self, tool: &str, arguments: &Value) -> (String, String) {
         let (failed, document) = self.call(tool, arguments);
         assert!(failed, "{tool} {arguments}: {document}");
         let word = |key: &str| document["error"][key].as_str().map(str::to_owned);

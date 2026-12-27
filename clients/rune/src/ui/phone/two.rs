@@ -66,7 +66,7 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
     let page = col().w_full().h_full().child(standing(desk, p)?);
     let key = desk.page_key();
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let paged = crate::ui::spatial::paged(desk, phone, &key, page, p);
     Some(paged.children(map(desk, phone, p)))
 }
@@ -112,7 +112,7 @@ fn standing(desk: &Desk, p: &Look) -> Option<El> {
         .grow(1.0)
         .min_h(0.0)
         .on_layout(move |d: &mut Desk, [_, _, w, h]| {
-            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
+            if let Some(on) = d.phone.two_mut() {
                 on.room = [w - 2.0 * pad, h - 2.0 * pad];
             }
             d.phone_stage_laid_out([w, h]);
@@ -153,7 +153,7 @@ fn no_session(desk: &Desk, two: &Two, p: &Look) -> El {
 /// A computer that takes this phone no more, and what helps.
 fn refused(desk: &Desk, name: &str, why: &str, p: &Look) -> El {
     let title = format!("{name} refused");
-    let words = crate::ui::empty_state(None, title, Some(why.to_owned()), &p.phone, p);
+    let words = crate::ui::empty_state(None, title, Some(why.to_owned()), p);
     // A linked one is let in by the computer that leads to it.
     let pair = (!desk.shows_linked()).then(|| {
         button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
@@ -172,7 +172,7 @@ fn look_again(desk: &Desk) {
 }
 
 fn waits(title: String, detail: Option<String>, p: &Look) -> El {
-    let words = crate::ui::empty_state(None, title, detail, &p.phone, p).role("status");
+    let words = crate::ui::empty_state(None, title, detail, p).role("status");
     middle(words)
 }
 
@@ -251,14 +251,11 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
         .child(cells.children(caret))
         .children(ime(desk, frame, typing, p));
     let stretched = el().w_full().h_full().child(layer);
-    let stretched = match &desk.phone {
-        Some(phone) => {
-            let pull = phone.follow.overscroll.smooth(p.motion.page.enter);
-            let zoom = crate::ui::spatial::pinched(phone, p).w_full().h_full();
-            zoom.child(stretched.live_offset(pull))
-        }
-        None => stretched,
-    };
+    let pull = desk.phone.follow.overscroll.smooth(p.motion.page.enter);
+    let zoom = crate::ui::spatial::pinched(&desk.phone, p)
+        .w_full()
+        .h_full();
+    let stretched = zoom.child(stretched.live_offset(pull));
     let canvas = el().key("phone-canvas").w_full().h_full().child(stretched);
     Some(
         el().key("phone-two-stage")
@@ -304,7 +301,7 @@ fn fit_button(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let press = button("phone-two-fit", label, ButtonVariant::Outline, p)
         .fill(p.roles.layer.raised.paint())
         .on_press(move |d: &mut Desk| {
-            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
+            if let Some(on) = d.phone.two_mut() {
                 on.two.claim_size(take);
             }
         });
@@ -390,10 +387,7 @@ impl Desk {
                 _ => None,
             })
         });
-        match (
-            request.flatten(),
-            self.phone.as_mut().and_then(Phone::two_mut),
-        ) {
+        match (request.flatten(), self.phone.two_mut()) {
             (Some(request), Some(on)) => on.two.change(request),
             _ if action == Action::Answer => self.toggle_inbox(),
             _ => {}

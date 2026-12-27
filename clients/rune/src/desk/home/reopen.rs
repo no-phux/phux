@@ -68,7 +68,6 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
         rune::prefs::Prefs::at(path),
     );
     if native {
-        desk = desk.with_phone(true);
         desk.native = Some(crate::mobile::Platform::test());
     }
     desk.connection.client = Some(client.clone());

@@ -53,10 +53,10 @@ fn unchanged_native_accessibility_traits_do_not_rebuild_the_view() {
 }
 
 #[test]
-fn ime_reconversion_replaces_only_the_focused_field_in_both_forms() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
+fn ime_reconversion_replaces_only_the_focused_field() {
+    for size in [(1100.0, 720.0), (393.0, 852.0)] {
         let (client, mut rt) = crate::test_support::input_fixture();
-        rt.state.phone = phone.then(crate::desk::phone::Phone::default);
+        rt.state.phone.keyboard = true;
         rt.set_viewport(size, 2.0);
         rt.update(|state, tx| {
             state.palette_open = true;
@@ -150,7 +150,7 @@ fn suspend_withdraws_terminal_focus_and_visibility_without_another_frame() {
 #[test]
 fn inactivity_finishes_a_runtime_field_composition_once_without_terminal_input() {
     let (client, mut rt) = crate::test_support::input_fixture();
-    rt.state.phone = Some(crate::desk::phone::Phone::default());
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     rt.update(|state, tx| {
         state.palette_open = true;
