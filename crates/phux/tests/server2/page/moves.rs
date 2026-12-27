@@ -68,7 +68,7 @@ fn beside(client: &mut Client, shell: StreamId, times: std::ops::Range<u32>) -> 
 }
 
 /// How long it takes until a key to the page is seen in a picture of it.
-fn seen(client: &mut Client, page: StreamId) -> Duration {
+pub fn seen(client: &mut Client, page: StreamId) -> Duration {
     let mut took: Vec<_> = (0..10)
         .map(|n| {
             let began = Instant::now();

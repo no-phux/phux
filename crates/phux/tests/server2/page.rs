@@ -32,7 +32,7 @@ use crate::server::{Server, built, until};
 pub mod ends;
 mod film;
 mod guest;
-mod moves;
+pub mod moves;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.
@@ -93,7 +93,7 @@ pub fn shown_by_chrome() -> String {
 }
 
 /// The browser that this was started for.
-fn chrome() -> Vec<String> {
+pub fn chrome() -> Vec<String> {
     let chrome = std::env::var("CHROME").unwrap_or_else(|_| "chrome".to_owned());
     let args = std::env::var("CHROME_ARGS").unwrap_or_default();
     let args = args.split_whitespace().map(str::to_owned);
