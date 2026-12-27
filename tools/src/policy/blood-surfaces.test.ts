@@ -121,8 +121,10 @@ test("the blood channel is built beside the tests and published only after all o
   expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
   // next.yml publishes the same channel.
   expect(table(publish["concurrency"])["group"]).toBe("next-blood");
-  // Pushes shortly after each other wait in turn, and none cancels another's publish.
-  expect(table(publish["concurrency"])["queue"]).toBe("max");
+  // They wait in turn, and none cancels another's publish.
+  for (const owner of [publish, workflow("next.yml")]) {
+    expect(table(owner["concurrency"])["queue"]).toBe("max");
+  }
   // A push waits for no other run before that.
   expect(table(blood["concurrency"])["group"]).toBe(
     "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
