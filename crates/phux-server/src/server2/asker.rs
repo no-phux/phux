@@ -7,9 +7,10 @@
 //! says about itself counts.
 //!
 //! A program that leaves its block, as a daemon does, asks from none, as a
-//! person at a terminal does. Its environment still says where it was started,
-//! so it is not taken for a person where only one may say yes. That finds
-//! accidents: whoever means to can drop the variables.
+//! person at a terminal does. So does what the creator of another kind of block
+//! starts. Their environment still says where they were started, so they are
+//! not taken for a person where only one may say yes. That finds accidents:
+//! whoever means to can drop the variables.
 //!
 //! A sandbox hides nothing here: the kernel gives the number that the process
 //! has for this server, also when it has another inside.
@@ -17,7 +18,7 @@
 use std::path::Path;
 
 use nix::unistd::{Pid, getsid};
-use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
+use phux_config::socket::{CREATOR_SERVER_ENV, TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, same_socket};
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
@@ -51,6 +52,13 @@ fn is_marked(pid: i32, socket: &Path) -> bool {
     matches!(found.as_deref(), Some([_, (_, at)]) if Path::new(at) == socket)
 }
 
+/// Whether a process is a creator of the server at `socket`, or was started by
+/// one.
+fn is_of_a_creator(pid: i32, socket: &Path) -> bool {
+    let found = process_env(pid, &[CREATOR_SERVER_ENV]);
+    matches!(found.as_deref(), Some([(_, at)]) if same_socket(Path::new(at), socket))
+}
+
 impl Server {
     /// The owner, and the block they ask from when the process is in one.
     /// Whether it is in none has to be seen too: it is
@@ -70,16 +78,20 @@ impl Server {
         }
     }
 
-    /// Whether this process was started in a block of this server, and is in
-    /// none now. What the server runs itself, such as a hook, has the same
-    /// variables and never was in one. Nor was what the system started for a
-    /// pane, such as an app with `open` on a Mac: it runs in the session of
-    /// init, which nothing gets into from a pane.
+    /// Whether this process was started in a block of this server or by a
+    /// creator, and is in none now. What the server runs itself, such as a hook,
+    /// has the variables of a block and never was in one. Nor was what the
+    /// system started for a pane, such as an app with `open` on a Mac: it runs
+    /// in the session of init, which nothing gets into from a pane.
     pub(super) fn has_left_a_block(&self, pid: i32) -> bool {
+        if sessions(pid).any(|leader| leader == 1) {
+            return false;
+        }
         let above = ancestry(pid).pids;
         let is_ours = above.contains(&std::process::id().cast_signed());
-        let is_of_init = sessions(pid).any(|leader| leader == 1);
-        !is_ours && !is_of_init && above.into_iter().any(|pid| is_marked(pid, &self.at))
+        let has_mark =
+            |pid: i32| is_of_a_creator(pid, &self.at) || !is_ours && is_marked(pid, &self.at);
+        above.into_iter().any(has_mark)
     }
 
     /// Who a client is.

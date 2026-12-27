@@ -9,7 +9,7 @@ use phux_client::explain::server_pid;
 use phux_config::socket::{default_socket_path, kept_sockets, same_socket};
 use phux_resource::proc_query::{process_argv, process_executable};
 
-use super::{LiveUpgrade, UpgradeAck, request_with_retry};
+use super::{LiveUpgrade, UpgradeAck, request_with_retry, version_of};
 use crate::commands::update::apply::BACKUP_DIR;
 use crate::commands::update::channel::of_build;
 use crate::commands::update::handoff::{Handoff, Served};
@@ -95,9 +95,7 @@ impl<'a> Asking<'a> {
             Err(program) => return Handoff::Elsewhere(program),
         }
         if which != Which::Every {
-            let version = LiveUpgrade::new(socket, true)
-                .ok()
-                .and_then(|env| env.version());
+            let version = version_of(socket);
             if version.as_deref() == Some(phux_config::build_name::label()) {
                 return Handoff::Current;
             }

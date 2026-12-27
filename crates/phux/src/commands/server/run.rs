@@ -26,7 +26,7 @@ pub(super) fn broken_config_message(path: &Path, err: &impl std::fmt::Display) -
 }
 
 /// Log the startup line (pid, version, socket) that attributes what follows
-/// in the shared server log, and record the start for crash-loop detection.
+/// in the shared server log.
 pub(super) fn log_startup(socket_path: &Path) {
     let pid = std::process::id();
     tracing::info!(
@@ -35,7 +35,6 @@ pub(super) fn log_startup(socket_path: &Path) {
         socket = %socket_path.display(),
         "phux server started",
     );
-    phux_server::health::record_start(pid, phux_config::build_name::label());
     // A unit file's typo is otherwise silent: nobody watches a daemon's stderr.
     let unknown = crate::environment::reserved::unknown();
     if let Some(message) = crate::environment::reserved::report(&unknown) {

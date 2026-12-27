@@ -80,8 +80,10 @@ import-environment`), all that it starts later looks as if it left that pane:
 The desktop app is yours also when you open it from a pane, with `open` on a Mac
 or with `phux-blood`, `xdg-open` or `gio launch` on Linux.
 
-phux knows this of what a terminal runs. A program that a page or another kind
-of tile starts, and that leaves it, still counts as you.
+What a page or another kind of tile runs is not you either, also after it left
+that tile. phux gives `PHUX_CREATOR_SERVER` to each [creator](./creators.md)
+that it starts, and all that one starts inherits it. A creator that you start
+without `phux creator run` has to set it, to the path of phux's socket.
 
 `phux approve` is not among them: you may type it in a pane, and so may any
 program there.

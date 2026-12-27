@@ -1,4 +1,4 @@
-//! Server health: crash loops, stale builds, and supervisor units.
+//! Server health: stale builds.
 
 use std::path::Path;
 

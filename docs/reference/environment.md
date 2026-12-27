@@ -61,6 +61,12 @@ The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pan
 
 `PHUX_FD_SHRINK_CWD`, `PHUX_FD_SHRINK_STRICT_CWD`, `PHUX_TERMINAL_ID`, `PHUX_TERMINAL_SERVER`, `PHUX_ZDOTDIR`
 
+### Set for a creator
+
+phux sets it for a creator that it starts, and all that this one starts inherits it: the socket of the server that it makes blocks for. By it that server knows that a program is not you.
+
+`PHUX_CREATOR_SERVER`
+
 ### Set for an agent
 
 phux sets these when it starts or wraps an agent, and the agent integrations read them. A launch template spells two of them as `${PHUX_AGENT_SESSION_ID}` and `${PHUX_RESUME_TOKEN}`.

@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use phux_config::instance::running_executable;
+use phux_config::socket::CREATOR_SERVER_ENV;
 use phux_core::block::{CreatorName, Op, Refusal};
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::wire::frame::ErrorCode;
@@ -112,6 +113,7 @@ impl Server {
             Command::new(program)
                 .args(args)
                 .env("PHUX_SOCKET", &self.at)
+                .env(CREATOR_SERVER_ENV, &self.at)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

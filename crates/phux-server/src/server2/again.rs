@@ -174,8 +174,8 @@ pub(super) async fn read(
 pub(super) fn doubt(one: &Client) -> Option<&'static str> {
     if one.has_left {
         return Some(
-            "this program was started in a block and has left it: start it from outside of phux, \
-             or say yes in another window",
+            "this program was started in or for a block, and is not in it: start it from outside of \
+             phux, or say yes in another window",
         );
     }
     (one.caller.evidence != Evidence::Issued)

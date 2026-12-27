@@ -23,7 +23,6 @@ pub mod server2;
 #[cfg(test)]
 mod test_support;
 pub use phux_terminal_api::launch::LaunchCommand;
-pub mod health; // phux-zomb.6 (server start history: crash-loop is reportable)
 pub mod hooks;
 pub mod hub;
 pub(crate) mod keep_awake;

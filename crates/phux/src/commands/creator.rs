@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use bytes::BytesMut;
 use nix::sys::signal::killpg;
 use nix::unistd::Pid;
+use phux_config::socket::CREATOR_SERVER_ENV;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
@@ -125,7 +126,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
         was_connected = true;
         let server = door.server;
         let began = Instant::now();
-        let child = match start(program, args) {
+        let child = match start(socket, program, args) {
             Ok(child) => child,
             Err(why) => {
                 error!(
@@ -177,9 +178,10 @@ async fn away(
     Some(failure("connecting to the server", &why))
 }
 
-fn start(program: &OsStr, args: &[OsString]) -> io::Result<Child> {
+fn start(socket: &Path, program: &OsStr, args: &[OsString]) -> io::Result<Child> {
     Command::new(program)
         .args(args)
+        .env(CREATOR_SERVER_ENV, std::path::absolute(socket)?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
