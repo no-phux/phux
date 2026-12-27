@@ -9,6 +9,7 @@ judges = [
   "server2::cut::a_link_that_breaks_is_made_again",
   "server2::cut::a_server_is_shown_by_its_address",
   "server2::cut::a_signal_gives_the_terminal_back",
+  "server2::cut::what_is_typed_without_a_link_waits_for_the_next",
   "server2::first_use::a_key_that_is_none_leaves_the_others",
   "server2::first_use::the_first_command_starts_it_and_the_next_comes_back",
   "server2::no_server::a_client_that_loses_the_server_does_not_start_it_again",
