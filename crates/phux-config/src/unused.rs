@@ -52,10 +52,6 @@ pub const UNUSED: &[Unused] = &[
         "`phux spawn --cwd` and `phux new --cwd` name a folder",
     ),
     row(
-        "defaults.attach-session",
-        "`phux` opens the session that you saw last; `phux attach NAME` opens another",
-    ),
-    row(
         "defaults.window-size",
         "whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours",
     ),
