@@ -98,6 +98,7 @@ mod one_attach;
 mod others;
 mod place;
 mod plugins;
+mod process;
 mod put;
 mod rest;
 mod rights;
@@ -144,7 +145,6 @@ use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
-use crate::telemetry::run_log_rotation_task;
 use crate::uplink::UplinkSource;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
@@ -168,6 +168,7 @@ pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
 pub use place::{SOCKET, dir_of, dir_seen};
+pub use process::{run, until_signal};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
@@ -516,70 +517,4 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
         }
         opened => opened,
     }
-}
-
-/// Be the server process: serve on this thread until the system asks it to
-/// end, and say what goes wrong on stderr.
-///
-/// It follows the person's config, and like 1.x it does not start with a broken
-/// one.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn run(
-    dir: PathBuf,
-    name: String,
-    engine: Arc<dyn TerminalEngineFactory>,
-    again: Again,
-    programs: Programs,
-    interpreter: Interpreter,
-) -> Result<(), Error> {
-    // Only fails when there is one already, which is then as good.
-    drop(
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(tracing::Level::INFO)
-            .try_init(),
-    );
-    let theirs = loader::load().map_err(|why| Error::Config {
-        path: loader::config_path(),
-        why,
-    })?;
-    until_signal(Config {
-        name,
-        programs,
-        interpreter: Some(interpreter),
-        again: Some(again),
-        ..Config::of(&theirs, dir, engine)
-    })
-}
-
-/// Serve on this thread until the system asks it to end.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn until_signal(config: Config) -> Result<(), Error> {
-    use tokio::signal::unix::{SignalKind, signal};
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let stop = config.stop.clone();
-    tokio::task::LocalSet::new().block_on(&runtime, async move {
-        let (mut term, mut int) = (
-            signal(SignalKind::terminate())?,
-            signal(SignalKind::interrupt())?,
-        );
-        tokio::task::spawn_local(async move {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = int.recv() => {}
-            }
-            stop.cancel();
-        });
-        tokio::spawn(run_log_rotation_task());
-        serve(config).await
-    })
 }
