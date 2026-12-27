@@ -15,7 +15,7 @@ import { matchesAny } from "../routing/routes.ts";
 /** The engine is below everything, and these decide how it is built or tested. */
 const ENGINE = [
   ".github/workflows/blood.yml",
-  ".github/actions/{blood-engine,setup-rust-lane}/**",
+  ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
   "tools/src/dev/blood.ts",

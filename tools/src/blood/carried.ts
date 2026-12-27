@@ -43,13 +43,16 @@ export function take(what: What, phux: string, file: string): number {
   return 0;
 }
 
-/** Make FILE the client or the page that PHUX carries. phux's own signature does not hold after it. */
-export function put(what: What, phux: string, file: string): number {
+/**
+ * Make FILE the client or the page that PHUX carries, with SPARE bytes or more left in its place. phux's own
+ * signature does not hold after it.
+ */
+export function put(what: What, phux: string, file: string, spare = 0): number {
   const program = readFileSync(phux);
   const { at, room } = placeIn(program, what);
   const next = readFileSync(file);
-  if (next.length === 0 || next.length > room) {
-    throw new Failure(`${file} has ${next.length} bytes, and phux has room for ${room}`);
+  if (next.length === 0 || next.length + spare > room) {
+    throw new Failure(`${file} has ${next.length} bytes, and phux has room for ${room - spare}`);
   }
   createHash("sha256").update(next).digest().copy(program, at, 0, 8);
   program.writeBigUInt64LE(BigInt(next.length), at + 8);

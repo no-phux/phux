@@ -56,6 +56,8 @@ test("a program without exactly one whole place is left alone", () => {
   writeFileSync(phux, program(3, 7));
   writeFileSync(file, "too long");
   expect(() => put("client", phux, file)).toThrow("room for 7");
+  writeFileSync(file, "new");
+  expect(() => put("client", phux, file, 5)).toThrow("room for 2");
   expect(readFileSync(phux).equals(program(3, 7))).toBe(true);
 });
 
