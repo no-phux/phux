@@ -64,7 +64,39 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
     if stopped != ExitCode::SUCCESS {
         return Err(stopped);
     }
-    let started = match unit {
+    start_through(unit, socket_path, json).map_err(|err| {
+        error!("server restart: {}: {err}", socket_path.display());
+        ExitCode::FAILURE
+    })
+}
+
+/// `phux service start`: the start of a [`restart`], where no server runs.
+pub(crate) fn start(socket: Option<PathBuf>) -> ExitCode {
+    let socket_path = socket.unwrap_or_else(default_socket_path);
+    if phux_config::socket::accepts(&socket_path) {
+        outln!("phux: a server runs at {}", socket_path.display());
+        return ExitCode::SUCCESS;
+    }
+    let unit = restart_command(supervision(&socket_path));
+    match start_through(unit, &socket_path, false) {
+        Ok(()) => {
+            outln!("phux: started the server at {}", socket_path.display());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            error!("service start: {}: {err}", socket_path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Through `unit`, else the way any `phux` command starts one.
+fn start_through(
+    unit: Option<(&'static str, Vec<String>)>,
+    socket_path: &Path,
+    json: bool,
+) -> std::io::Result<()> {
+    match unit {
         Some(command) => {
             // launchd holds back a job started in the last minute or so;
             // `kickstart` waits that out before it returns.
@@ -79,11 +111,7 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
         // Unseeded: the sessions survive in the server's store, and a seed
         // would add one named after wherever this ran.
         None => super::ensure_accepting(socket_path, false).map(drop),
-    };
-    started.map_err(|err| {
-        error!("server restart: {}: {err}", socket_path.display());
-        ExitCode::FAILURE
-    })
+    }
 }
 
 /// The Global key a restart rings before the stop. An attached client that

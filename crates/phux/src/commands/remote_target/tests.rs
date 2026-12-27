@@ -90,20 +90,6 @@ fn endpoint_port_reads_direct_endpoints() {
 }
 
 #[test]
-fn only_a_quic_route_tells_the_port_for_quic() {
-    let entry = |endpoint: &str, direct: Option<&str>| super::RemoteEntry {
-        endpoint: endpoint.to_owned(),
-        direct: direct.map(str::to_owned),
-        ..super::RemoteEntry::default()
-    };
-    let port = |entry| super::stopped::quic_port(&entry);
-    assert_eq!(port(entry("quic://mini:9000", None)), Some(9000));
-    let beside = Some("quic://mini:9000");
-    assert_eq!(port(entry("wss://mini:8787", beside)), Some(9000));
-    assert_eq!(port(entry("wss://mini:8787", None)), None);
-}
-
-#[test]
 fn parse_labeled_words_errors_for_the_spelling_in_use() {
     let err = RemoteTarget::parse_labeled("", "host add").expect_err("empty");
     assert!(err.starts_with("host add needs a target"), "{err}");

@@ -22,7 +22,7 @@ Read [errors on stderr](./scripting.md#json-output-and-errors) separately.
 | `report`, `report new`, `report show` | List: `reports_dir`, `latest`, `reports[]`. New/show: `id`, `path`, `report`. |
 | `doctor` | [Local checks and host checklist](./compatibility.md#diagnostic-results). |
 | `perf`, `perf alloc`, `perf trace` | [Performance samples, allocation and trace results](./compatibility.md#performance-results). |
-| `service install`, `service prune-logs`, `service reconcile`, `service uninstall` | Command report. |
+| `service install`, `service prune-logs`, `service reconcile`, `service start`, `service uninstall` | Command report. |
 | `server restart` | Command report by default. With `restore.on-start = false`, a successful restart runs `restore` and returns its result. |
 | `service status` | `supported`, `installed`, `unit` (null if unsupported), `state` (`not_installed`, `armed`, `running`, `stopped`), `running`, `armed`. All four states exit 0. |
 | `server permissions` | [Privacy report and settings result](./compatibility.md#server-permissions). |

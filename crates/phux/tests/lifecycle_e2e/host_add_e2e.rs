@@ -97,6 +97,11 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
     );
     let calls = host.ssh_calls();
     assert_eq!(
+        calls.matches("phux service install").count(),
+        1,
+        "attaching starts what is set up there and changes nothing of it; calls={calls:?}"
+    );
+    assert_eq!(
         calls.matches("phux pair --json").count(),
         1,
         "pairing happened exactly once, at the add; calls={calls:?}"
@@ -212,31 +217,6 @@ fn an_attach_that_is_refused_starts_nothing_and_pairs_with_nobody() {
     let credential = me["credential_id"].as_str().expect("a paired credential");
     host.revoke(credential);
     assert_nothing_done(&host, &["attach", "box"], "pairing token refused");
-}
-
-/// The port of a computer is the entry's. A slip in a typed one changes
-/// nothing there, though nobody answers.
-#[test]
-#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
-fn a_typed_port_does_not_become_the_servers() {
-    let mut host = FarHost::start();
-    let port = host.port.to_string();
-    let out = host.phux(&[
-        "host",
-        "add",
-        "me@box",
-        "--name",
-        "localhost",
-        "--quic-port",
-        &port,
-    ]);
-    assert!(out.status.success(), "host add: {}", stderr(&out));
-    host.stop_server();
-    let typed = ["attach", "--remote", "localhost:9"];
-    assert_nothing_done(&host, &typed, "is not reached");
-    let own = format!("localhost:{port}");
-    let seen = host.run_until(&["attach", "--remote", &own], "\u{1b}[?1049h");
-    assert!(seen.contains("\u{1b}[?1049h"), "the entry's own: {seen}");
 }
 
 /// A new session on a computer that was stopped begins there.

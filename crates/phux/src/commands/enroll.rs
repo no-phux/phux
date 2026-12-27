@@ -47,6 +47,8 @@ pub(crate) use pair::{
 };
 pub(crate) use provision::provision_remote_phux;
 pub(crate) use server::ensure_remote_server;
+#[cfg(feature = "line2")]
+pub(crate) use server::start_remote_server;
 pub(crate) use ssh::{
     accept_new_host_keys, authority, destination_host, login, ssh_hostname, ssh_program,
     ssh_run_with_stdin, uri_destination,

@@ -1585,6 +1585,11 @@ pub(crate) fn run(args: crate::commands::ServiceArgs, socket: Option<PathBuf>) -
                 print,
             )
         }),
+        ServiceAction::Start { json } => {
+            crate::output::prose_as_json(json.json, "service start", || {
+                crate::commands::server::run_start(socket)
+            })
+        }
         ServiceAction::Reconcile { print, json } => {
             crate::output::prose_as_json(json.json, "service reconcile", || run_reconcile(print))
         }

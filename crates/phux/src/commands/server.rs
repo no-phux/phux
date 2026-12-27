@@ -19,6 +19,7 @@ pub(crate) mod two;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;
 pub(crate) use permissions::{PrivacyService, run as run_permissions};
+pub(crate) use restart::start as run_start;
 pub(crate) use run::run_server;
 pub use spawn::AUTO_SPAWN_IDLE_ENV;
 pub(crate) use spawn::{ensure_server, ensure_server_for_bootstrap, ensure_server_unseeded};

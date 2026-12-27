@@ -323,6 +323,15 @@ pub(crate) enum ServiceAction {
         json: JsonOpt,
     },
 
+    /// Start the server the way it is set up here
+    ///
+    /// Through its unit, which is left as it is, or by itself where none is
+    /// installed. A server that runs goes on.
+    Start {
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+
     /// Bring an installed unit's restart policy up to date, in place
     ///
     /// Rewrites only the keys that carry the restart policy and leaves the

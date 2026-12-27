@@ -39,10 +39,16 @@ impl Stopped {
             "{name} is not answering at {}; starting its server over ssh ({ssh_host})...",
             entry.endpoint
         );
+        // Only a `quic://` endpoint names the QUIC port; a `wss://` one names
+        // the WebSocket listener's.
+        let quic_port = Some(entry.endpoint.as_str())
+            .filter(|endpoint| endpoint.starts_with("quic://"))
+            .and_then(endpoint_port)
+            .unwrap_or(DEFAULT_QUIC_PORT);
         let supervision = enroll::ensure_remote_server(
             ssh_host,
             entry.remote_phux(),
-            quic_port(entry).unwrap_or(DEFAULT_QUIC_PORT),
+            quic_port,
             enroll::ServicePolicy::Install,
         )?;
         crate::output::diagnostic(
@@ -53,25 +59,13 @@ impl Stopped {
     }
 }
 
-/// The port that the server of `entry` listens on for QUIC, if the entry tells.
-/// That of a `wss://` endpoint is the WebSocket listener's.
-pub(super) fn quic_port(entry: &RemoteEntry) -> Option<u16> {
-    [Some(&entry.endpoint), entry.direct.as_ref()]
-        .into_iter()
-        .flatten()
-        .find(|endpoint| endpoint.starts_with("quic://"))
-        .and_then(|endpoint| endpoint_port(endpoint))
-}
-
 #[cfg(feature = "line2")]
 mod two {
-    use super::Stopped;
+    use super::{EnrollFailure, Stopped};
+    use crate::commands::enroll;
     use crate::commands::json_err::{Refusal, codes};
     use crate::commands::remote::Endpoint;
-    use crate::commands::remote_target::{
-        endpoint_port, find_entry, parse_target, register_over_ssh, with_port_override,
-    };
-    use crate::exit_codes::EXIT_FAILURE;
+    use crate::commands::remote_target::{find_entry, parse_target, with_port_override};
 
     impl Stopped {
         /// The added computer that `computer` names.
@@ -81,54 +75,58 @@ mod two {
             Some(Self::new(&target, &entry))
         }
 
-        /// Whether the entry says where its server listens. Over ssh the dial
-        /// itself starts it, one of iroh is not to be reached by ssh, and the
-        /// address of a relay is the relay's. A typed `:PORT` that is not the
-        /// entry's may be a slip, and must not become the server's.
-        pub(crate) fn may_be_started(&self) -> bool {
-            let own_address = self.entry.tls_server_name.is_none()
-                && matches!(
-                    Endpoint::parse(&self.entry.endpoint),
-                    Ok(Endpoint::Quic(_) | Endpoint::Ws(_))
-                );
-            own_address && self.target.port.is_none_or(|typed| self.is_at(typed))
+        /// Whether it is dialed at an address of its own. Over ssh the dial
+        /// itself starts it, and one of iroh is not to be reached by ssh.
+        pub(crate) fn is_at_an_address(&self) -> bool {
+            matches!(
+                Endpoint::parse(&self.entry.endpoint),
+                Ok(Endpoint::Quic(_) | Endpoint::Ws(_))
+            )
         }
 
-        fn is_at(&self, port: u16) -> bool {
-            find_entry(&self.target).and_then(|entry| endpoint_port(&entry.endpoint)) == Some(port)
-        }
-
-        /// It was started and still nobody answers at its address: pair with
-        /// it again, which finds another way. Not for a typed `:PORT`, which
-        /// is for this dial only.
-        pub(crate) fn pair_again(&self) -> Option<Result<(), Refusal>> {
-            if self.target.port.is_some() {
-                return None;
-            }
-            let name = &self.entry.name;
+        /// Start it as it is set up there. That is not for who only attaches
+        /// to change: others have their way in through it.
+        pub(crate) fn start_as_it_is(&self) -> Result<(), EnrollFailure> {
+            let Self {
+                entry, ssh_host, ..
+            } = self;
             info!(
-                "{name} still does not answer with the saved credentials; re-pairing over ssh..."
+                "{} is not answering at {}; starting its server over ssh ({ssh_host})...",
+                entry.name, entry.endpoint
             );
-            let paired = register_over_ssh(&self.target, &self.ssh_host, Some(&self.entry));
-            Some(paired.map(|_| ()).map_err(|why| {
-                let message = format!("{name}: {}", why.message);
-                Refusal::new(codes::TRANSPORT, message, why.remedy, EXIT_FAILURE)
-            }))
+            enroll::start_remote_server(ssh_host, entry.remote_phux())
+        }
+
+        /// It was started, and still nobody answers.
+        pub(crate) fn not_reached(&self, mut why: Refusal) -> Refusal {
+            why.err.remedy = self.set_up_again();
+            why
+        }
+
+        fn set_up_again(&self) -> String {
+            let Self {
+                entry, ssh_host, ..
+            } = self;
+            format!(
+                "`phux host add {ssh_host} --name {}` sets it up again",
+                entry.name
+            )
         }
 
         /// Neither its address nor ssh leads there: `unanswered`, and why ssh
         /// did not.
-        pub(crate) fn not_started(
-            &self,
-            unanswered: &Refusal,
-            why: &super::EnrollFailure,
-        ) -> Refusal {
+        pub(crate) fn not_started(&self, unanswered: &Refusal, why: &EnrollFailure) -> Refusal {
             let message = format!(
                 "{}; and its server could not be started over ssh: {}",
                 unanswered.err.message,
                 why.detail()
             );
-            let hint = format!("`ssh {}` shows whether it answers", self.ssh_host);
+            let hint = match why {
+                EnrollFailure::SshUnreachable(_) => {
+                    format!("`ssh {}` shows whether it answers", self.ssh_host)
+                }
+                _ => format!("`phux update` there, or {}", self.set_up_again()),
+            };
             Refusal::new(codes::TRANSPORT, message, hint, why.exit_code())
         }
     }

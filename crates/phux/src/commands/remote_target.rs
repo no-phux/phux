@@ -372,9 +372,7 @@ fn register_over_ssh(
         ssh_host,
         remote_phux: existing.map_or("phux", RemoteEntry::remote_phux),
         endpoint_override: endpoint_override.as_deref(),
-        quic_port: target
-            .port
-            .or_else(|| existing.and_then(stopped::quic_port)),
+        quic_port: target.port,
         service: enroll::ServicePolicy::Install,
         previous_token: previous.token.as_deref(),
         previous_fingerprint: previous.fingerprint.as_deref(),

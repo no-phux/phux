@@ -72,7 +72,7 @@ fn enter(
         link.map(|link| (far, link))
     };
     let open = || Far::open(computer, Takes::Targets, ends);
-    let stopped = stopped.filter(|it| it.may_be_started() && linked(computer).is_none());
+    let stopped = stopped.filter(|it| it.is_at_an_address() && linked(computer).is_none());
     let far = match (open(), stopped) {
         (Err(why), Some(stopped)) if is_unanswered(&why) => {
             return greet(wake(open, stopped, &why)?, STARTS_WITHIN);
@@ -95,20 +95,20 @@ fn is_unanswered(why: &Refusal) -> bool {
 }
 
 /// Start the server of a computer that did not answer, which is `unanswered`,
-/// and dial again. If that is not enough, pair again: it may have moved.
+/// and dial again.
 fn wake(
     open: impl Fn() -> Result<Far, Refusal>,
     stopped: &Stopped,
     unanswered: &Refusal,
 ) -> Result<Far, Refusal> {
     stopped
-        .start()
+        .start_as_it_is()
         .map_err(|why| stopped.not_started(unanswered, &why))?;
-    match open() {
-        Err(why) if is_unanswered(&why) => {
-            stopped.pair_again().ok_or(why)??;
-            open()
+    open().map_err(|why| {
+        if is_unanswered(&why) {
+            stopped.not_reached(why)
+        } else {
+            why
         }
-        opened => opened,
-    }
+    })
 }

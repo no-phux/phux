@@ -51,6 +51,7 @@ impl RemoteHome {
              case \"$*\" in\n\
                *\"phux --version\"*) echo \"phux 0.0.0-test\" ;;\n\
                *\"phux service install\"*) {service} ;;\n\
+               *\"phux service start\"*) echo \"started\" ;;\n\
                *\"phux server --ensure\"*) echo \"ensured\" ;;\n\
                *\"phux pair --json\"*)\n\
                  printf '%s\\n' '{{\"token\":\"{TOKEN}\",\"cert_fingerprint\":\"{FINGERPRINT}\",\"overlay_addresses\":{overlay_json}}}' ;;\n\
@@ -191,82 +192,54 @@ fn ssh_rung_registers_a_pinned_entry_under_the_typed_name() {
 
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
-fn registered_but_unreachable_host_is_started_then_repaired_over_ssh() {
+fn registered_but_unreachable_host_is_started_and_nothing_of_it_is_changed() {
     for args in [
         ["--remote", "me@mini"].as_slice(),
         ["attach", "me@mini"].as_slice(),
     ] {
         let home = RemoteHome::new();
         home.register_direct("me@mini", "wss://127.0.0.1:9");
+        let registered = home.config();
         let ssh = home.install_fake_ssh(OVERLAY);
 
-        let seen = home.run_until(args, &ssh, "registered me@mini");
+        let seen = home.run_until(args, &ssh, "sets it up again");
         assert!(
             seen.contains("me@mini is not answering at wss://127.0.0.1:9")
-                && seen.contains("starting its server over ssh (me@mini)"),
-            "args={args:?}: a cold registered host must be started first; got: {seen}"
+                && seen.contains("starting its server over ssh (me@mini)")
+                && seen.contains("is not reached"),
+            "{args:?}: {seen}"
         );
         assert!(
-            seen.contains("still does not answer with the saved credentials; re-pairing"),
-            "args={args:?}: only after the retry fails is the host re-paired; got: {seen}"
+            seen.contains("`phux host add me@mini --name me@mini` sets it up again"),
+            "{args:?}: {seen}"
         );
         let calls = home.ssh_calls();
-        let start = calls
-            .find("phux service install")
-            .expect("repair must start the remote service");
-        let pair = calls.find("phux pair --json").expect("then re-pair");
-        assert!(
-            start < pair,
-            "args={args:?}: start before re-pair; calls={calls:?}"
-        );
-        assert!(
-            home.config()
-                .contains(&format!("direct = \"quic://{OVERLAY}:8788\""))
-                && !home.config().contains("wss://127.0.0.1:9"),
-            "args={args:?}: repair must replace the dead endpoint; config={}",
-            home.config()
-        );
+        assert!(calls.contains("phux service start"), "{args:?}: {calls}");
+        for change in ["service install", "phux pair", "server --ensure"] {
+            assert!(!calls.contains(change), "{args:?}: {calls}");
+        }
+        assert_eq!(home.config(), registered, "{args:?}");
     }
 }
 
-/// Who only attaches moves no server to another port.
+/// An older phux there has no `service start`.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
-fn a_server_is_started_and_paired_with_again_at_the_port_of_its_entry() {
+fn an_older_phux_there_is_named_with_the_way_out() {
     let home = RemoteHome::new();
     home.register_direct("me@mini", "wss://127.0.0.1:9");
-    let config = home.dir.path().join("config/phux/config.toml");
-    let kept = home.config() + "direct = \"quic://127.0.0.1:9\"\n";
-    std::fs::write(&config, kept).expect("its QUIC route");
-    let ssh = home.install_fake_ssh(OVERLAY);
-    let seen = home.run_until(&["attach", "me@mini"], &ssh, "registered me@mini");
-    let calls = home.ssh_calls();
-    let installs: Vec<&str> = (calls.lines())
-        .filter(|call| call.contains("phux service install"))
-        .collect();
-    assert_eq!(installs.len(), 2, "started, then paired again: {seen}");
-    for call in installs {
-        assert!(call.contains("--quic 0.0.0.0:9"), "{call}");
-        assert!(!call.contains("8788"), "{call}");
+    let ssh = home.dir.path().join("fake-ssh");
+    let script = "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 'phux 0.192.4' ;;\n\
+                  *) echo \"error: unrecognized subcommand 'start'\" >&2; exit 2 ;;\nesac\n";
+    crate::common::write_executable(&ssh, script);
+    let seen = home.run_until(&["attach", "me@mini"], &ssh, "sets it up again");
+    for said in [
+        "dial 127.0.0.1:9",
+        "unrecognized subcommand",
+        "`phux update` there",
+    ] {
+        assert!(seen.contains(said), "{said:?} is missing: {seen}");
     }
-    let direct = format!("direct = \"quic://{OVERLAY}:9\"");
-    assert!(home.config().contains(&direct), "{}", home.config());
-}
-
-/// The address of a relay is not where the server listens.
-#[test]
-#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
-fn a_silent_relay_changes_nothing_on_the_computer_behind_it() {
-    let home = RemoteHome::new();
-    home.register_direct("me@mini", "quic://127.0.0.1:9");
-    let config = home.dir.path().join("config/phux/config.toml");
-    let relayed = home.config() + "tls-server-name = \"mini-route\"\n";
-    std::fs::write(&config, &relayed).expect("a relay on the way");
-    let ssh = home.install_fake_ssh(OVERLAY);
-    let seen = home.run_until(&["attach", "me@mini"], &ssh, "hint:");
-    assert!(seen.contains("me@mini"), "{seen}");
-    assert_eq!(home.ssh_calls(), "", "{seen}");
-    assert_eq!(home.config(), relayed);
 }
 
 #[test]
