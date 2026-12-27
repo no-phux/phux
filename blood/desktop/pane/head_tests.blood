@@ -111,6 +111,12 @@ test "a button in the head stays where it is when the pointer comes to it" {
     assert h.out.asks.any({ a => a is .Touch { on, touch: .Bottom } && on == t.pane })
 }
 
+/// Draws the head as it is now. The scene can't know that a test changed the facts.
+priv fn drawn(h: Header, mut scene: ui.Scene<Msg>, mut shell: ui.Window) {
+    scene.invalidate()
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+}
+
 /// The middle of each button in the row, by its name.
 priv fn buttons_in(scene: ui.Scene<Msg>, t: desk.base.Tile) -> Vec<(str, f32)> {
     let label = strip_id(t).child("label")
@@ -140,18 +146,22 @@ test "no button in the head moves when the keyboard comes, nor is pushed out of 
         let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
-        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        drawn(h, mut scene, mut shell)
         let was = buttons_in(scene, t)
         assert was.len() == 1 + if ended { 2 } else { 0 } + if waits { 1 } else { 0 }
         h.f.focus = .Some(t.pane.clone())
-        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        drawn(h, mut scene, mut shell)
         assert buttons_in(scene, t) == was
-        if waits { continue }
-        h.f.frames[0].tiles[0].head.w = 480.0
-        h.f.frames[0].tiles[0].at.w = 480.0
-        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
-        let row = scene.rect_of(strip_id(t).child("label")) ?? { assert false; return }
-        for name in ["again", "shut", "below"] { if scene.rect_of(strip_id(t).child("label").child(name)) is .Some(r) { assert r.right() <= row.right() } }
+        let names: Vec<str> = ["answer", "again", "shut"]
+        let label = strip_id(t).child("label")
+        let wide = names.map({ n => (scene.rect_of(label.child(n)) ?? ui.Rect.zero()).w })
+        h.f.frames[0].tiles[0].head.w = 340.0
+        h.f.frames[0].tiles[0].at.w = 340.0
+        drawn(h, mut scene, mut shell)
+        let row = scene.rect_of(label) ?? { assert false; return }
+        assert buttons_in(scene, t).len() == if ended { 2 } else { 1 } + if waits { 1 } else { 0 }
+        // A row makes its parts narrower before it lets them stick out.
+        for k in 0..names.len() { if scene.rect_of(label.child(names[k])) is .Some(r) { assert r.w == wide[k] && r.right() <= row.right() } }
     } }
 }
 
@@ -163,13 +173,13 @@ test "a second click on a button of the head that went does nothing" {
         let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
-        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        drawn(h, mut scene, mut shell)
         let all = buttons_in(scene, t)
         let b = all[all.find_index({ b => b.0 == name }) ?? { continue }].clone()
         scene.input_with(mut h, .Move { x: b.1, y: 11.0 }, draw_header, press_header)
         // The first click has done its work.
         if name == "below" { h.f.frames[0].tiles[0].below = 0 } else { h.f.frames[0].tiles[0].over = .None; h.f.frames[0].tiles[0].ended = false; h.f.frames[0].tiles[0].below = 0 }
-        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        drawn(h, mut scene, mut shell)
         assert scene.rect_of(strip_id(t).child("close-pane")) is .Some(_)
         h.out = desk.base.Out {}
         let _ = scene.input_serial_with(mut h, .Down { x: b.1, y: 11.0 }, 2, draw_header, press_header)
