@@ -144,7 +144,8 @@ class Fixture:
         self.nvim_pid = self.remote.lua("return vim.fn.getpid()")
         print("recorded embedded Neovim PID", self.nvim_pid)
         self.helpers[0].keys(b":vsplit b.txt\r")
-        self.wait(self.spawned.exists, "ordinary pane spawn")
+        # The file is there before its line is.
+        self.wait(lambda: self.spawned.exists() and self.spawned.read_text().endswith("\n"), "ordinary pane spawn")
         args = json.loads(self.spawned.read_text().splitlines()[0])
         assert args[1] == "pane", args
         self.helpers.append(Helper(args[2], int(args[3])))
