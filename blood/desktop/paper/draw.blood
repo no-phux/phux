@@ -10,13 +10,13 @@ pub enum Msg {
 @derive(Copy)
 pub struct Lit { pub span: Span, pub ink: ui.Color }
 
-/// The row `i`, across `wide` points.
-pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], mut v: ui.View<Msg>) {
+/// The row `i`, across `wide` points. `chosen` is the link that keys chose.
+pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], chosen: u64, mut v: ui.View<Msg>) {
     let r = p.rows[i]
     v.stack_at("line", i, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: r.high }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         // All of these before the first letter: later ones are not drawn.
         marks(p, f, r, mut v)
-        for k in r.from..r.to { ground(p, f, r, p.parts[k], mut v); for l in lit { shine(p, f, r, p.parts[k], l, mut v) } }
+        for k in r.from..r.to { ground(p, f, r, p.parts[k], chosen > 0 && p.parts[k].link == chosen, mut v); for l in lit { shine(p, f, r, p.parts[k], l, mut v) } }
         for k in r.from..r.to { part(p, f, r, p.parts[k], k - r.from, mut v) }
     }
     if r.kind is .Rule | .Space { v.decorative() }
@@ -36,20 +36,28 @@ priv fn marks(p: Paper, f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
         .Cells { .. } => if r.last && !r.ends { .Some(r.high - 1.0) } else { .None },
         .Head { .. } | .Text | .Code | .Space => .None,
     }
-    if low is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, y, p.edge - r.left, 1.0), fill: if r.is_head(p) { f.look.edge } else { f.look.line } }) }
+    if low is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.left, y, p.right_of(r.kind) - r.left, 1.0), fill: if r.is_head(p) { f.look.edge } else { f.look.line } }) }
 }
 
 /// The names of a table's columns.
 priv fn Row.is_head(r: Row, p: Paper) -> bool { r.from < r.to && r.kind is .Cells { .. } && p.parts[r.from].ink is .Head }
 
 priv fn colour(f: desk.base.Facts, x: Part) -> ui.Color {
-    if x.link > 0 { return f.look.accent }
-    match x.ink { .Quiet => f.look.quiet, .Plain | .Strong | .Slant | .Struck | .Code | .Head | .Done | .Open => f.look.text }
+    if x.link > 0 && !(x.ink is .Button) { return f.look.accent }
+    match x.ink {
+        .Quiet => f.look.quiet, .Good => f.look.good, .Warn => f.look.warn, .Bad => f.look.bad, .Busy => f.look.accent,
+        .Plain | .Strong | .Slant | .Struck | .Code | .Head | .Done | .Open | .Button => f.look.text,
+    }
 }
 
 /// What is below the letters, and the lines under and through them.
-priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, mut v: ui.View<Msg>) {
+priv fn ground(p: Paper, f: desk.base.Facts, r: Row, x: Part, chosen: bool, mut v: ui.View<Msg>) {
     let (mid, size) = (r.pad + r.text / 2.0, p.size(f, r.kind, x.ink))
+    if x.ink is .Button || chosen {
+        let ink = if chosen { f.look.accent.with_alpha(0.3) } else { f.look.under }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 3.0, (mid - size * 0.72).round(), x.wide + 6.0, (size * 1.44).round()), fill: ink, radius: f.look.finish.control })
+    }
+    if x.ink is .Button { return }
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at - 2.0, (mid - size * 0.75).round(), x.wide + 4.0, (size * 1.5).round()), fill: f.look.under, radius: 4.0 }) }
     let line: Option<f32> = if x.link > 0 { .Some((mid + size * 0.5).round() + 1.0) } else if x.ink is .Struck { .Some(mid.round()) } else { .None }
     if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x.at, y, x.wide, 1.0), fill: colour(f, x).with_alpha(if x.link > 0 { 0.45 } else { 0.8 }) }) }
@@ -62,18 +70,22 @@ priv fn shine(p: Paper, f: desk.base.Facts, r: Row, x: Part, l: Lit, mut v: ui.V
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, r.pad, p.wide_between(f, r.kind, x.ink, from, to), r.text), fill: l.ink })
 }
 
-priv fn face(p: Paper, f: desk.base.Facts, r: Row, ink: Ink) -> u8 {
-    if p.plain || r.kind is .Code || ink is .Code { return f.faces.plain }
-    match ink { .Strong | .Head => ui.FACE_BOLD, .Slant => f.faces.leans, .Plain | .Quiet | .Struck | .Code | .Done | .Open => ui.FACE_REGULAR }
+priv fn face(p: Paper, f: desk.base.Facts, r: Row, ink: bphux.paper.Ink) -> u8 {
+    if p.doc.plain || r.kind is .Code || ink is .Code { return f.faces.plain }
+    match ink { .Strong | .Head => ui.FACE_BOLD, .Slant => f.faces.leans, _ => ui.FACE_REGULAR }
 }
 
 priv fn part(p: Paper, f: desk.base.Facts, r: Row, x: Part, k: u64, mut v: ui.View<Msg>) {
     let size = p.size(f, r.kind, x.ink)
-    v.row_at("part", k, ui.Box { w: .Hug, h: .Fixed { pt: r.pad + r.text }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x.at, top: r.pad, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+    // The room in a button is no part of its name.
+    let (said, in_by): (str, f32) = if x.ink is .Button { (p.text_of(x).replace("\u{A0}", " ").trim().clone(), p.wide_as(f, r.kind, x.ink, 0xA0, 1)) } else { (p.text_of(x).trim_end().clone(), 0.0) }
+    // What is pressed is this link: another one that comes under the pointer meanwhile is another part.
+    let key = if x.link > 0 { p.doc.links[x.link - 1].clone() } else { "part" }
+    v.row_at(key, k, ui.Box { w: .Hug, h: .Fixed { pt: r.pad + r.text }, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x.at + in_by, top: r.pad, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         if x.ink is .Done | .Open { task(f, size, x.ink is .Done, mut v); return }
         let look = ui.Style { font: ui.Font.sized(size, face(p, f, r, x.ink)), color: .Some(colour(f, x)), text_trim: .Cap, skip_text_measure: true, hover_bg: if x.link > 0 { .Some(f.look.picked) } else { .None } }
         // A little more than was reckoned: letters that keep apart must not cost the last one.
-        v.text_box("text", p.text_of(x).trim_end(), .Fixed { pt: x.wide * 1.03 + 2.0 }, .Fixed { pt: (size * 1.35).ceil() }, v.style(look))
+        v.text_box("text", said, .Fixed { pt: (x.wide - 2.0 * in_by) * 1.03 + 2.0 }, .Fixed { pt: (size * 1.35).ceil() }, v.style(look))
         if x.link > 0 { v.on_click(.Follow { n: x.link }) } else if x.ink is .Head { v.describe_heading() }
     }
 }

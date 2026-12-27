@@ -115,6 +115,16 @@ pub fn is_fatal_refusal_detail(detail: &str) -> bool {
     .any(|phrase| detail.contains(phrase))
 }
 
+/// Whether `detail` says that the host takes the key of this computer no more:
+/// it was taken back, has run out, or was never let in. What is wrong is not the
+/// address, and not the host's own certificate.
+#[must_use]
+pub fn is_refused_key_detail(detail: &str) -> bool {
+    ["HTTP error: 401", TOKEN_REFUSED, HOST_REFUSED_TOKEN]
+        .iter()
+        .any(|phrase| detail.contains(phrase))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

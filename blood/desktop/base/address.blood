@@ -17,33 +17,10 @@ pub fn Facts.address(f: Facts, on: PaneRef) -> Option<str> {
     .None
 }
 
-/// The address in a link. None when it has none.
-pub fn linked_address(link: str) -> Option<str> {
-    if !link.starts_with("phux://") { return .None }
-    let rest = link["phux://".len..]
-    let cut = rest.find("/") ?? { return .None }
-    let said = unescaped(rest[cut + 1..])?
-    let end: u64 = said.len
-    while end > 0 && said.byte(end - 1) == '/' { end -= 1 }
-    let to = said[..end]
-    let pane = bphux.state.pane_named(to) is .Some(_)
-    match rest[..cut] {
-        "pane" => if pane { .Some(to.clone()) } else { .None },
-        "session" => if pane || to.is_empty() { .None } else { .Some(to.clone()) },
-        // An older link, which counts tabs from 1.
-        "tab" => {
-            let slash = to.rfind("/") ?? { return .None }
-            let n = std.num.parse_u64(to[slash + 1..]) ?? { return .None }
-            if n == 0 || slash == 0 { .None } else { .Some("${to[..slash]}:${n - 1}") }
-        },
-        _ => .None,
-    }
-}
-
 /// Whether the finder takes `text` as an address and not only as words: `src/main.blood:3` is words.
 pub fn is_address(all: [Computer], text: str) -> bool {
     if text.contains(" ") { return false }
-    if linked_address(text) is .Some(_) || bphux.state.pane_named(text) is .Some(_) { return true }
+    if bphux.state.linked_address(text) is .Some(_) || bphux.state.pane_named(text) is .Some(_) { return true }
     let name = text[..text.find(":") ?? text.len]
     if name.len < text.len && find_session(all, name) is .Some(_) { return true }
     let cut = name.find("/") ?? { return false }
@@ -52,7 +29,7 @@ pub fn is_address(all: [Computer], text: str) -> bool {
 
 /// `text` is an address or a link.
 pub fn find_address(all: [Computer], text: str) -> Found {
-    let said = linked_address(text) ?? text.clone()
+    let said = bphux.state.linked_address(text) ?? text.clone()
     if bphux.state.pane_named(said) is .Some(_) { return find_pane(all, said) }
     let cut = said.find(":") ?? said.len
     let name = said[..cut].clone()

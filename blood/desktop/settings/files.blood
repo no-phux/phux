@@ -69,6 +69,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 s.own.path = beside(path, "desktop.toml")
                 out.asks.push(.WatchConfig { area: "settings", what: "file", path: s.config.path.clone() })
                 out.asks.push(.Watch { area: "settings", what: "desk", path: s.own.path.clone() })
+                out.asks.push(.WatchThemes { area: "settings", what: "themes", path: beside(path, "themes") })
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
             else if what == "fonts" { got_fonts(mut s, text) }
@@ -84,6 +85,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             s.astray = std.text.join(problems, " ")
             if s.config.how is .Held { show(mut s, f, mut out) }
         },
+        .Folder { files, .. } => { got_folder(mut s, files); show(mut s, f, mut out) },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Copied { .. } | .Shut { .. } => {},
         .Checkout { .. } | .Published { .. } => {},

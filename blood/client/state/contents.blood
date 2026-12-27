@@ -115,6 +115,8 @@ pub enum PageInput {
     SelectAll,
     /// Goes to an address.
     Visit { url: str },
+    /// Calls one of its own methods, as a button in its document asks. `args` is JSON.
+    Do { method: str, args: str },
 }
 
 priv const MOST_NEWEST: u64 = 4 * 1024 * 1024
@@ -172,7 +174,8 @@ pub fn Content.show(mut m: Content, data: [u8]) {
 
 pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
     let i = c.content_at(id) ?? { return }
-    if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
+    if input is .Do { .. } { if c.contents[i].gone { c.tile_says(id, "Its program has ended, so nothing was done."); return } }
+    else if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
     if c.role == bphux.VIEWER { c.only_watches(); return }
     c.contents[i].says = ""
     c.drive_two(id, input)

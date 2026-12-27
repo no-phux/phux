@@ -85,6 +85,13 @@ fn renewal_is_due_inside_the_window_expired_or_unreadable() {
     let soon = renewal_due(&path("soon.pem"), now).expect("inside the window");
     assert!(soon.starts_with("expires on "), "{soon}");
     assert!(soon.contains("day(s)"), "{soon}");
+    let today = admission_ends(&path("soon.pem"))
+        .and_then(|ends| renewal_due(&path("soon.pem"), ends + 60))
+        .unwrap_or_default();
+    assert!(
+        today.starts_with("expires on ") && today.ends_with("(today)"),
+        "{today}"
+    );
     let gone = renewal_due(&path("gone.pem"), now).expect("expired");
     assert!(gone.starts_with("expired on "), "{gone}");
     for unreadable in ["junk.pem", "missing.pem"] {
