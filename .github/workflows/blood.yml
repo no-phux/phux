@@ -1,4 +1,4 @@
-# A throwaway, on this branch alone: the typing gate's step as it is at 4bc19569bf199e02854faa6d5b77127f1e2f6b30, on ten machines.
+# A throwaway, on this branch alone: where a letter waits next to a flood on GitHub's AMD machines.
 name: blood
 on:
   workflow_dispatch:
@@ -8,29 +8,17 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - run: lscpu | grep 'Model name'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 4bc19569bf199e02854faa6d5b77127f1e2f6b30
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - name: Take 87583625ba as what was built
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/dl" target/release
-          gh run download 52108764054 -n cli-x86_64-unknown-linux-gnu -D "$RUNNER_TEMP/dl"
-          tar -xzf "$RUNNER_TEMP"/dl/phux-*.tar.gz -C target/release --strip-components=1
-      - name: Compare how soon a typed letter is seen
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          named="$(bun tools/main.ts old-phux --typing)"
-          beside=()
-          if old="$(bun tools/main.ts old-phux)"; then beside=(--beside "$old"); fi
-          bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "${beside[@]}" "$named" target/release/phux
+      - run: bash .github/try/run.sh

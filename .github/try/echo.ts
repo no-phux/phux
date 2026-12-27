@@ -123,7 +123,7 @@ class Terminal {
     this.type(letter);
     if (!(await drawn)) throw new Error(`${letter} was not drawn in two seconds`);
     const took = performance.now() - from;
-    (globalThis as { onLetter?: (typist: unknown, letter: string, took: number) => void }).onLetter?.(this, letter, took);
+    (globalThis as { onLetter?: (t: unknown, l: string, ms: number) => void }).onLetter?.(this, letter, took);
     return took;
   }
 
