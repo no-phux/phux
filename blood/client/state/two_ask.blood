@@ -212,8 +212,12 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         },
         .ShowHidden => {
             let hidden = c.hidden_two()
-            if hidden.is_empty() { c.say(.Info, "no hidden panes") } else { c.expect_tabs(hidden.len()) }
-            for k in hidden { c.ask_two(bphux.two.place_in_tab(k, s)) }
+            if hidden.is_empty() { c.say(.Info, "no hidden panes"); return true }
+            c.expect_tabs(hidden.len())
+            let last = hidden[hidden.len() - 1]
+            for k in hidden { if k != last { c.ask_two(bphux.two.place_in_tab(k, s)) } }
+            // The person asked for them, so one gets the keyboard once it is here.
+            let _ = c.opens_two(bphux.two.place_in_tab(last, s), .Some(last)) ?? { return true }
         },
         .CloseTab { index } => {
             if index >= c.client.tabs.len() { return true }
