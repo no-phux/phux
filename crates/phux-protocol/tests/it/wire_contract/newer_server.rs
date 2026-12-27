@@ -195,7 +195,8 @@ fn a_retired_command_tag_is_an_unknown_command() {
         let error = FrameKind::decode(&framed_tlv(0x31, &fields)).unwrap_err();
         assert_eq!(
             error,
-            DecodeError::UnknownEnumValue {
+            DecodeError::UnsupportedCommand {
+                request_id: 7,
                 field: "Command",
                 value: u32::from(tag),
             }

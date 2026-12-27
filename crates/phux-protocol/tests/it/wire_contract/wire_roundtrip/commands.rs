@@ -97,8 +97,6 @@ fn command_variants_round_trip() {
             elapsed_seconds: Some(9),
             resource: Some(ResourceId::local(8)),
         },
-        // An inverted range still round-trips: refusing it is the server's
-        // job, with a message.
     ]);
     for command in commands {
         assert_round_trip(&FrameKind::Command {

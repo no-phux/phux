@@ -33,6 +33,8 @@ fn raw(type_byte: u8, fields: &[(u8, &[u8])]) -> Vec<u8> {
 
 fn newer_frames() -> Vec<u8> {
     let mut bytes = raw(0x6E, &[]);
+    // `RESOURCE_MOVED`, which a 1.x server still sends.
+    bytes.extend(raw(0xA8, &[(1, &[0, 0, 0, 7])]));
     bytes.extend(raw(TYPE_METADATA_CHANGED, &[(1, &[0xFE]), (2, b"key")]));
     bytes
 }

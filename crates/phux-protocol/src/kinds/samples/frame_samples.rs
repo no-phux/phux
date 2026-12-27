@@ -21,11 +21,11 @@ const fn client_frame_variant(frame: &FrameKind) -> Option<usize> {
         FrameKind::SubscribeMetadata { .. } => Some(16),
         FrameKind::ListDirectory { .. } => Some(17),
         FrameKind::SpawnResource { .. } => Some(18),
-        FrameKind::ResizeTerminal { .. } => Some(20),
-        FrameKind::Command { .. } => Some(21),
-        FrameKind::SubscribeEvents { .. } => Some(22),
-        FrameKind::PathQuery { .. } => Some(23),
-        FrameKind::ClipboardReply { .. } => Some(24),
+        FrameKind::ResizeTerminal { .. } => Some(19),
+        FrameKind::Command { .. } => Some(20),
+        FrameKind::SubscribeEvents { .. } => Some(21),
+        FrameKind::PathQuery { .. } => Some(22),
+        FrameKind::ClipboardReply { .. } => Some(23),
         FrameKind::HelloOk { .. }
         | FrameKind::Pong { .. }
         | FrameKind::ResourceOutput { .. }
@@ -53,7 +53,7 @@ const fn client_frame_variant(frame: &FrameKind) -> Option<usize> {
     }
 }
 
-const CLIENT_FRAME_VARIANTS: usize = 26;
+const CLIENT_FRAME_VARIANTS: usize = 24;
 
 fn attach(target: AttachTarget) -> FrameKind {
     attach_as(target, None)

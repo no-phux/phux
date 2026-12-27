@@ -243,15 +243,15 @@ fn oversized_publish_resource_state_rejects_before_owned_bytes_allocation() {
     );
     assert_eq!(
         max, 0,
-        "oversized append must fail before the owned bytes allocation"
+        "oversized publish must fail before the owned bytes allocation"
     );
 }
 
 #[test]
-fn append_resource_output_declared_length_past_frame_rejects_without_reserving() {
+fn publish_resource_state_declared_length_past_frame_rejects_without_reserving() {
     // A u32 length prefix far larger than the bytes present must error on the
     // leaf read (LengthOverflow / EOF), never reserve.
-    let mut command = vec![0x1au8];
+    let mut command = vec![0x42u8];
     command.push(0);
     command.extend_from_slice(&1_u32.to_be_bytes());
     command.extend_from_slice(&u32::MAX.to_be_bytes());
@@ -268,7 +268,7 @@ fn append_resource_output_declared_length_past_frame_rejects_without_reserving()
     ));
     assert!(
         max < ALLOC_CEILING,
-        "declared-length append reserved {max} bytes"
+        "declared-length publish reserved {max} bytes"
     );
 }
 

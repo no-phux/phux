@@ -171,16 +171,17 @@ pub(super) fn arb_bootstrap_id() -> impl Strategy<Value = BootstrapId> {
 
 /// Strategy over the thin-wrapper `FrameKind` catalog. Focused tests below
 /// keep constraints this union cannot express: `prop_assume!` agent-session
-/// facet bounds, unknown spawn kinds, `bind_instance`,
-/// bootstrap/history lifecycle, and snapshot-component
-/// isolation (session/window/pane/layout/resource-info).
+/// facet bounds, unknown spawn kinds, `bind_instance`, bootstrap/history
+/// lifecycle, and snapshot-component isolation
+/// (session/window/pane/layout/resource-info). Each group is boxed: inline,
+/// their value trees overflow the stack of a test's thread.
 pub(super) fn arb_frame_kind() -> impl Strategy<Value = FrameKind> {
     prop_oneof![
-        arb_frame_kind_simple(),
-        arb_frame_kind_attach(),
-        arb_frame_kind_input(),
-        arb_frame_kind_metadata(),
-        arb_frame_kind_lifecycle(),
+        arb_frame_kind_simple().boxed(),
+        arb_frame_kind_attach().boxed(),
+        arb_frame_kind_input().boxed(),
+        arb_frame_kind_metadata().boxed(),
+        arb_frame_kind_lifecycle().boxed(),
     ]
 }
 
