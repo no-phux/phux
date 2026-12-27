@@ -3,6 +3,7 @@
 #import "event_mac.h"
 
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 /* The window that `ui` calls `window`: its view knows the number. */
 NSWindow *native_window_of(uint64_t window) {
@@ -15,16 +16,37 @@ NSWindow *native_window_of(uint64_t window) {
     return nil;
 }
 
-int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high) {
+/* Move the title strip with its hit targets. AppKit can lay it out again on
+ * resize, so calculate the offset from the measured button, never accumulate it. */
+static void align_buttons(NSWindow *w, NSButton *first, uint32_t center) {
+    static char original;
+    NSView *strip = first.superview.superview;
+    if (!strip.superview || strip.superview != w.contentView.superview) return;
+    NSRect button = [first convertRect:first.bounds toView:nil];
+    NSPoint current = NSMakePoint(NSMidX(button), NSHeight(w.contentView.frame) - NSMidY(button));
+    NSValue *saved = objc_getAssociatedObject(strip, &original);
+    if (!center && !saved) return;
+    if (!saved) objc_setAssociatedObject(strip, &original, [NSValue valueWithPoint:current], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSPoint target = center ? NSMakePoint(center, center) : saved.pointValue;
+    if (!center) objc_setAssociatedObject(strip, &original, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (NSEqualPoints(target, current)) return;
+    NSPoint origin = strip.frame.origin;
+    origin.x += target.x - current.x;
+    origin.y += (strip.superview.isFlipped ? 1 : -1) * (target.y - current.y);
+    [strip setFrameOrigin:origin];
+}
+
+int32_t phux_native_title_room(uint64_t window, uint32_t center, uint32_t *wide, uint32_t *high) {
     *wide = *high = 0;
     NSWindow *w = native_window_of(window);
     if (!w) return NATIVE_ERR_NO_APP;
     if (w.styleMask & NSWindowStyleMaskFullScreen) return NATIVE_OK;
     NSButton *first = [w standardWindowButton:NSWindowCloseButton], *last = [w standardWindowButton:NSWindowZoomButton];
     if (!first || !last || last.hiddenOrHasHiddenAncestor) return NATIVE_OK;
+    align_buttons(w, first, center);
     NSRect a = [first convertRect:first.bounds toView:nil], b = [last convertRect:last.bounds toView:nil];
     /* As much room after them as before. */
-    *wide = (uint32_t)ceil(NSMaxX(b) + NSMinX(a));
+    *wide = (uint32_t)ceil(NSMaxX(b) + (center ? 12 : NSMinX(a)));
     *high = (uint32_t)ceil(NSHeight(w.contentView.frame) - NSMaxY(w.contentLayoutRect));
     return NATIVE_OK;
 }

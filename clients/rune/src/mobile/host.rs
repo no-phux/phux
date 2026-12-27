@@ -387,7 +387,8 @@ pub fn controls(rt: &rune::Runtime<State>) -> Value {
                 "leading": control.leading,
                 "enabled": control.enabled, "dark": control.dark, "ink": srgb(control.ink),
                 "badge": control.badge.map(srgb), "painted": control.painted,
-                "square": rt.state.settings.square_phone_corners})
+                "square": rt.state.settings.square_phone_corners
+                    || rt.state.settings.phone_style == crate::desk::PhoneStyle::Angular})
         })
     });
     // Reading order, so VoiceOver meets them as the eye does.

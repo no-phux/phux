@@ -10,6 +10,7 @@ pub struct Seen { pub gen: bphux.Generation, priv seq: u64, pub scroll: u64, pub
 pub struct Glass {
     pub pane: desk.base.PaneRef,
     pub view: ui.terminal.PaneState,
+    pub private: bool = false,
     /// The window that keeps its images.
     pub win: Option<u32> = .None,
     pub seen: Option<Seen> = .None,
@@ -48,6 +49,8 @@ pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
 
 pub struct Panes {
     pub all: Vec<Glass>,
+    /// Offscreen pictures never become an input target or a pane's next real snapshot.
+    pub previews: Vec<Glass> = [],
     /// Those out of sight whose images a window still has.
     pub gone: Vec<Glass> = [],
     /// The cells of each scale that a window has: two screens can differ.
@@ -64,6 +67,9 @@ pub struct Panes {
     priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
+    priv accent: Option<vt.Rgb> = .None,
+    priv good: Option<vt.Rgb> = .None,
+    priv quiet: Option<vt.Rgb> = .None,
 }
 
 pub fn Panes.new() -> Panes {
@@ -73,6 +79,27 @@ pub fn Panes.new() -> Panes {
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
     let i = p.all.find_index({ g => g.pane == pane }) ?? { return .None }
     p.all.get_view(i)
+}
+
+pub fn Panes.miniature(p: Panes, pane: desk.base.PaneRef, visible: bool) -> Option<view Glass> {
+    if visible { return p.of(pane) }
+    let i = p.previews.find_index({ g => g.pane == pane })?
+    p.previews.get_view(i)
+}
+
+pub fn Panes.preview(mut p: Panes, on: desk.base.PaneRef, rows: u64, cols: u64, bytes: [u8], scale: f32) {
+    let g = p.fresh(on)
+    g.view.term.resize(rows, cols)
+    g.view.term.palette = p.palette.clone()
+    g.view.term.feed(bytes)
+    preview_colors(mut g.view.term.palette)
+    g.view.set_metrics(p.cell_on(scale), p.size)
+    g.view.snap_dirty = true
+    g.view.flush_snapshot()
+    // Keep only the snapshot. Nothing the terminal requests goes back to the server or window.
+    g.view.term = vt.Terminal.new(1, 1)
+    p.previews.retain { x => x.pane != on }
+    p.previews.push(move g)
 }
 
 /// Lets go of all but these.
@@ -108,7 +135,7 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
 
 /// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
 pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
-    if p.custom && p.kind == kind { return desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg) }
+    if p.custom && p.kind == kind { return p.look(size) }
     p.custom = false
     p.wear(kind, size, .None)
 }
@@ -119,6 +146,9 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     p.kind = kind
     p.palette = one.term.palette.clone()
     p.custom = ink is .Some(_)
+    p.accent = if ink is .Some(c) { c.accent } else { .None }
+    p.good = if ink is .Some(c) { c.good } else { .None }
+    p.quiet = if ink is .Some(c) { c.quiet } else { .None }
     if ink is .Some(c) {
         p.palette.base_fg = c.fg
         p.palette.base_bg = c.bg
@@ -132,7 +162,15 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         g.seen = .None
         g.fitted = false
     }
-    desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+    p.look(size)
+}
+
+priv fn Panes.look(p: Panes, size: f32) -> desk.base.Look {
+    let look = desk.base.Look.of(p.kind, size, p.palette.base_fg, p.palette.base_bg)
+    if p.accent is .Some(c) { look.accent = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.good is .Some(c) { look.good = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.quiet is .Some(c) { look.quiet = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    look
 }
 
 /// The cursor the person asked for, until they leave it to the program.
@@ -170,7 +208,12 @@ pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
 
 pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     p.manner = manner
-    for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
+    for g in mut p.all {
+        g.view.min_contrast = manner.contrast
+        g.view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
+        g.blinks = manner.blinks
+        g.seen = .None
+    }
 }
 
 /// The cells of a screen. One that is not measured yet has those of another.
@@ -194,6 +237,7 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
+    view.bg_alpha = if p.manner.glass { 0.0 } else { 1.0 }
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
@@ -215,16 +259,24 @@ priv fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
     true
 }
 
+/// A resized pane keeps its last whole screen in the tile alone while waiting for the next.
+priv fn Panes.for_tile(mut p: Panes, on: desk.base.PaneRef, pane: bphux.state.Pane) -> Option<u64> {
+    if pane.replica.gen.bootstrap == 0 {
+        for g in mut p.all { if g.pane == on { g.private = true } }
+        return .None
+    }
+    if p.all.find_index({ g => g.pane == on }) is .Some(i) { return .Some(i) }
+    let g = p.fresh(on)
+    p.all.push(move g)
+    .Some(p.all.len() - 1)
+}
+
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
 pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, scale: f32, now_ns: u64) -> bool {
-    // A pane that was resized keeps its last whole screen until the server has sent another.
-    if pane.replica.gen.bootstrap == 0 { return false }
-    let i = p.all.find_index({ g => g.pane == on }) ?? {
-        let g = p.fresh(on)
-        p.all.push(move g)
-        p.all.len() - 1
-    }
-    let changed = p.all[i].view.focused != focused
+    let i = p.for_tile(on, pane) ?? { return false }
+    let private = pane.password || pane.is_content
+    let changed = p.all[i].view.focused != focused || p.all[i].private != private
+    p.all[i].private = private
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)

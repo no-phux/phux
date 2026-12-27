@@ -323,7 +323,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         }
     }
     for c in f.commands {
-        if !c.given.is_empty() { continue }
+        if !c.given.is_empty() || !in_window(f, c.name) { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
         add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
@@ -376,8 +376,17 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.i
     rows.push(row)
 }
 
+priv fn in_window(f: desk.base.Facts, name: str) -> bool {
+    match name {
+        "pop-back" => f.detached,
+        "move-to-window" | "move-tab-to-window" | "toggle-list" => !f.detached,
+        _ => true,
+    }
+}
+
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
+    if !in_window(f, c.name) { return false }
     match c.needs {
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
         .Wanted => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.wants is .Some(_) } else { false } },

@@ -53,17 +53,20 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
     { path: "swift/PhuxTokens.swift", bytes: emitSwift(model) },
-    { path: "swift/PhuxThemes.swift", bytes: emitSwiftThemes(mobileThemes, R.catalog) },
+    { path: "swift/PhuxThemes.swift", bytes: emitSwiftThemes(mobileThemes, R.catalog, R.finishes) },
     { path: "swift/Localizable.xcstrings", bytes: emitStrings(S.vocabulary) },
     { path: "kotlin/PhuxTokens.kt", bytes: emitKotlin(model) },
-    { path: "kotlin/PhuxThemes.kt", bytes: emitKotlinThemes(mobileThemes, R.catalog) },
+    { path: "kotlin/PhuxThemes.kt", bytes: emitKotlinThemes(mobileThemes, R.catalog, R.finishes) },
     { path: "android/values/phux_tokens.xml", bytes: emitXml(R.house.light, "light", S.version) },
     {
       path: "android/values-night/phux_tokens.xml",
       bytes: emitXml(R.house.dark, "dark", S.version),
     },
     { path: "android/values/phux_plurals.xml", bytes: emitPlurals(S.vocabulary, S.version) },
-    { path: "blood/catalog.blood", bytes: emitBloodThemes(desktopThemes, R.catalog.aliases) },
+    {
+      path: "blood/catalog.blood",
+      bytes: emitBloodThemes(desktopThemes, R.catalog.aliases, R.finishes),
+    },
     { path: "css/phux-tokens.css", bytes: emitCss(model) },
     ...emitColorsets(R),
   ];

@@ -1,5 +1,6 @@
 /** tokens/kotlin/PhuxTokens.kt and tokens/kotlin/PhuxThemes.kt for phux-mobile Android. */
-import type { CatalogTheme, Resolved, Sources } from "../tokens.ts";
+import { FINISH_SIZES, type CatalogTheme, type Finishes } from "../sources.ts";
+import type { Resolved, Sources } from "../tokens.ts";
 import { HEADER, argbHex, float, lowerCamel, modelFor } from "./model.ts";
 import { literalPrinter, scalarLiterals, typePrinter } from "./render.ts";
 
@@ -126,6 +127,7 @@ const rgb = (c: string) => `0x${c.slice(1)}`;
 export function emitKotlinThemes(
   themes: CatalogTheme[],
   catalog: { aliases: Record<string, string>; legacy: any },
+  finishes: Finishes,
 ): string {
   const entry = (t: CatalogTheme) =>
     [
@@ -143,6 +145,7 @@ export function emitKotlinThemes(
       `            foreground = ${rgb(t.fg)}, background = ${rgb(t.bg)}, cursor = ${rgb(t.cursor)},`,
       `            accent = ${t.accent ? rgb(t.accent) : "null"}, selectionBackground = ${t.selection_bg ? rgb(t.selection_bg) : "null"},`,
       `            icon = ${t.icon},`,
+      `            good = ${t.good ? rgb(t.good) : "null"}, quiet = ${t.quiet ? rgb(t.quiet) : "null"},`,
       "        ),",
     ].join("\n");
   const map = (m: Record<string, string>) =>
@@ -158,6 +161,19 @@ export function emitKotlinThemes(
     "package dev.phux.mobile.terminal.rendering.generated",
     "",
     "object PhuxThemes {",
+    "    /** Corner radii in dp and depth from 0 to 1. */",
+    "    data class Finish(",
+    ...FINISH_SIZES.map((k) => `        val ${k}: Float,`),
+    "    )",
+    "",
+    "    fun finish(id: String): Finish? = when (id) {",
+    ...Object.entries(finishes).map(
+      ([id, f]) =>
+        `        ${str(id)} -> Finish(${FINISH_SIZES.map((k) => `${k} = ${float(f[k])}f`).join(", ")})`,
+    ),
+    "        else -> null",
+    "    }",
+    "",
     "    /** One catalog theme: palette entries 0..15 and the defaults, each 0xRRGGBB. */",
     "    class Entry(",
     "        val id: String,",
@@ -171,6 +187,8 @@ export function emitKotlinThemes(
     "        val selectionBackground: Int?,",
     "        /** Whether an alternate app icon exists for it. */",
     "        val icon: Boolean,",
+    "        val good: Int? = null,",
+    "        val quiet: Int? = null,",
     "    )",
     "",
     "    val bundled: List<Entry> = listOf(",

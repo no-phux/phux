@@ -1,0 +1,172 @@
+/// Windows have their own view of the same server layout. Only taking one pane
+/// out of a shared tab changes that layout.
+namespace desk.app
+
+/// Window numbers and connection generations survive reordering of both lists.
+pub struct Detached {
+    pub win: u32,
+    pub on: desk.base.PaneRef,
+    pub session: str,
+    pub lasting: str,
+    pub tab: Vec<u8>,
+    pub split: Option<(bphux.state.PaneId, bphux.state.Direction)> = .None,
+    pub layout: Option<(bphux.state.Doc, bphux.state.Doc)> = .None,
+    pub moved: Option<Held> = .None,
+    pub replaced: bool = false,
+    pub at: u64,
+    pub below: bool,
+    pub remaining: Vec<u32> = [],
+}
+
+priv fn App.detach(mut a: App, line: u32, move d: Detached) {
+    let new = a.open_with([Held { line }], 0, false, 220.0)
+    a.windows[new].detached = .Some(move d)
+}
+
+/// The list may have taken its rows from another window on the same session.
+priv fn App.source_frame(a: App, w: u64, on: desk.base.PaneRef) -> Option<u64> {
+    if a.windows[w].closed || a.windows[w].detached is .Some(_) { return .None }
+    let from = a.line(on.line)?
+    let l: view desk.line.Line = a.lines[from]
+    if l.server.left || !l.is_up() || l.core.client.session.name.is_empty() { return .None }
+    if !l.core.client.tabs.any({ t => t.root.holds(on.pane) }) { return .None }
+    let frames: view Vec<Held> = a.windows[w].frames
+    if frames.find_index({ h => h.line == on.line.n }) is .Some(i) { return .Some(i) }
+    frames.find_index { h => a.lines.any({ x => x.id.n == h.line && x.is_to(l.computer, l.core.client.session.name) }) }
+}
+
+/// A slot can hold several panes even when there is no divider.
+priv fn left_in(tab: bphux.state.Tab, pane: bphux.state.PaneId) -> Option<bphux.state.PaneId> {
+    if tab.focus != pane { return .Some(tab.focus.clone()) }
+    for slot in tab.root.slots() { for e in slot.entries {
+        if e.pane != pane { return .Some(e.pane.clone()) }
+    } }
+    .None
+}
+
+/// When another frame or a previous session can take its place the connection
+/// itself moves. Otherwise the two windows share a view of the only tab.
+priv fn App.take_frame(mut a: App, w: u64, n: u64, mut d: Detached) -> bool {
+    let held = a.windows[w].frames[d.at]
+    d.replaced = a.windows[w].frames.len() == 1
+    if d.replaced && !a.back_except(w, .Some(n)) { return false }
+    d.moved = .Some(held)
+    d.below = d.at + 1 < a.windows[w].frames.len() && a.windows[w].frames[d.at + 1].under
+    a.drop_frame(w, d.at)
+    for h in a.windows[w].frames { d.remaining.push(h.line) }
+    true
+}
+
+priv fn App.separate(mut a: App, n: u64, mut d: Detached, stay: bphux.state.PaneId) {
+    d.split = a.lines[n].core.neighbour_of(d.on.pane)
+    let before = a.lines[n].core.layout_now()
+    a.lines[n].core.act(.PaneToTab { pane: d.on.pane.clone() })
+    if a.lines[n].core.two is .None { d.layout = .Some((before, a.lines[n].core.layout_now())) }
+    a.lines[n].core.go_to_pane(stay)
+}
+
+pub fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef, whole: bool) {
+    let frame = a.source_frame(w, on) ?? { return }
+    let line = a.windows[w].frames[frame].line
+    let n = a.numbered(line) ?? { return }
+    if a.lines[n].server.left || !a.lines[n].is_up() { return }
+    let c: view bphux.state.Client = a.lines[n].core.client
+    let i = c.tabs.find_index({ t => t.root.holds(on.pane) }) ?? { return }
+    let target = if whole { c.tabs[i].focus.clone() } else { on.pane.clone() }
+    let other = left_in(c.tabs[i], target)
+    let d = Detached {
+        win: a.windows[w].id, on: desk.base.PaneRef { line: a.lines[n].id, pane: target.clone() },
+        session: c.session.name.clone(), tab: c.tabs[i].id.clone(), at: frame,
+        lasting: a.lines[n].core.lasting(target), below: false,
+    }
+    if !whole && other is .Some(sibling) {
+        let stay = if i == c.active { sibling.clone() } else { c.tabs[c.active].focus.clone() }
+        a.separate(n, mut d, stay)
+    } else if c.tabs.len() == 1 {
+        if a.take_frame(w, n, mut d) { a.detach(line, move d); return }
+    } else if i == c.active {
+        let index = if i > 0 { i - 1 } else { 1 }
+        a.lines[n].core.act(.SelectTab { index })
+    }
+    // Address the destination by pane: the server may reorder tabs before attach.
+    let place = desk.base.Place { line: a.lines[n].id, pane: .Some(target) }
+    let new = a.dial(a.lines[n].computer.clone(), .Name { name: a.lines[n].core.client.session.name.clone() })
+    a.goals.push((new, place))
+    a.detach(new, move d)
+}
+
+/// The window shortcut returns the whole pop-out. A targeted close can still
+/// remove an individual split while its siblings remain.
+pub fn Window.closes_popout(w: Window, on: Option<desk.base.PaneRef>) -> bool {
+    if w.detached is .None { return false }
+    return on is .None || w.facts.panes_shown() <= 1
+}
+
+/// Only reinsert a frame into the arrangement it left. A replacement for the
+/// sole frame came from history, so it gives the same place back.
+priv fn Window.restore_frame(mut w: Window, d: Detached) -> bool {
+    if w.frames.find_index({ h => h.line == d.on.line.n }) is .Some(i) { w.facts.at = i; return true }
+    let .Some(held) = d.moved else { return false }
+    if w.frames.len() != d.remaining.len() { return false }
+    for i in 0..w.frames.len() { if w.frames[i].line != d.remaining[i] { return false } }
+    if d.replaced { w.frames[0] = held }
+    else { w.frames.insert(d.at, held) ?? { return false } }
+    if d.below { w.frames[d.at + 1].under = true }
+    w.facts.at = d.at
+    true
+}
+
+priv fn App.restore_split(mut a: App, n: u64, d: Detached) {
+    if d.layout is .Some(pair) && a.lines[n].core.layout_now() == pair.1 {
+        a.lines[n].core.act(.PutBack { doc: pair.0.clone(), pane: d.on.pane.clone() })
+        return
+    }
+    let .Some(by) = d.split else { return }
+    let c: view bphux.state.Client = a.lines[n].core.client
+    if !c.tabs.any({ t => t.id == d.tab && t.root.holds(by.0) }) { return }
+    // Close can beat the server's answer to PaneToTab. Both requests use
+    // the same ordered connection, even before the second window attaches.
+    let i = c.tabs.find_index({ t => t.root.holds(d.on.pane) }) ?? { return }
+    if c.tabs[i].id != d.tab && left_in(c.tabs[i], d.on.pane) is .Some(_) { return }
+    a.lines[n].core.act(.MovePane { pane: d.on.pane.clone(), beside: by.0.clone(), side: by.1 })
+}
+
+pub fn App.return_to_origin(mut a: App, w: u64) -> bool {
+    let d = a.windows[w].detached.clone() ?? { return false }
+    let home = a.window(d.win) ?? { return false }
+    if a.windows[w].closed || a.windows[home].closed { return false }
+    let n = a.line(d.on.line) ?? { return false }
+    let l: view desk.line.Line = a.lines[n]
+    if l.server.left || !l.is_up() || l.core.client.session.name != d.session { return false }
+    if l.core.lasting(d.on.pane) != d.lasting { return false }
+    if !l.core.client.tabs.any({ t => t.root.holds(d.on.pane) }) { return false }
+    // The user may have switched sessions in the original window meanwhile.
+    if !a.windows[home].restore_frame(d) { a.put_frame(home, d.on.line.n, .Here) }
+    a.restore_split(n, d)
+    a.windows[home].to_panes()
+    a.windows[home].unfill(a.lines[n].core.lasting(d.on.pane))
+    a.lines[n].core.go_to_pane(d.on.pane)
+    a.windows[home].returning = .Some(d.on.clone())
+    a.windows[home].arrivals += 1.0
+    a.opened = .Some(d.win)
+    true
+}
+
+/// Let the highlight settle over the returned pane without resizing its terminal.
+pub fn Window.draw_return(w: Window, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.drawn()
+    if f.smoothing.level is .Off { return }
+    let at = v.spring("arrival", w.arrivals, f.smoothing.token(desk.base.SIDEBAR))
+    let left = std.num.clamp(w.arrivals - at, 0.0, 1.0)
+    if left == 0.0 { return }
+    let .Some(on) = w.returning else { return }
+    let tile = f.tile(on) ?? { return }
+    let r = tile.surface ?? tile.at
+    let inset = left * desk.base.AROUND
+    if r.w <= inset * 2.0 || r.h <= inset * 2.0 { return }
+    let pad = ui.Insets { left: r.x + inset, top: r.y + inset, right: 0.0, bottom: 0.0 }
+    let edge = ui.Style { blocks_input: false, radius: f.look.finish.panel, bg: .Some(f.look.accent.with_alpha(left * 0.12)) }
+    v.stack("return", ui.Box.fill().with_style(v.style(ui.Style { blocks_input: false, pad }))) { mut v =>
+        v.rect("edge", ui.Box.fixed(r.w - inset * 2.0, r.h - inset * 2.0).with_style(v.style(edge)))
+    }
+}

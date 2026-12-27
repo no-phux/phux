@@ -15,21 +15,24 @@ mod tests;
 impl Tokens {
     /// Opaque, high-contrast system looks keep their unmodified edges.
     const fn relief(&self) -> bool {
-        !self.increased_contrast && !self.reduce_transparency
+        self.glass_allowed()
     }
 
     /// The same source, reflected by a dark or pale surface. A small
     /// amount of light goes a long way on a dark, linear-light ground.
     fn light(&self, dark: f32, pale: f32) -> Color {
         if self.dark() {
-            self.alpha(self.roles.text.text.paint(), dark)
+            self.alpha(self.roles.text.text.paint(), dark * self.depth)
         } else {
-            self.alpha(Color::WHITE, pale)
+            self.alpha(Color::WHITE, pale * self.depth)
         }
     }
 
     fn shade(&self, dark: f32, pale: f32) -> Color {
-        self.alpha(Color::BLACK, if self.dark() { dark } else { pale })
+        self.alpha(
+            Color::BLACK,
+            self.depth * if self.dark() { dark } else { pale },
+        )
     }
 
     /// An enamel tile has its own colour, independent of the window's

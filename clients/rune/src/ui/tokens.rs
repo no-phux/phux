@@ -6,7 +6,6 @@
 //! out of views (`TextStyle::new`, `El::box_shadow`, `Spring::new`, colour
 //! literals) are legal here and nowhere else. Views read `Tokens`.
 
-use crate::num;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -14,12 +13,13 @@ use std::rc::Rc;
 use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
 use phux_design::tokens as tok;
-use phux_design::{Mode, Rgb8, Rgba8, Roles};
+use phux_design::{Rgb8, Rgba8, Roles};
 use rune::{Color, Cx, El, Family};
 
 use crate::desk::Desk;
 use crate::theme::Theme;
 
+mod colors;
 mod finish;
 mod form;
 pub(crate) mod glass;
@@ -36,6 +36,12 @@ mod tests;
 mod tiers;
 mod ty;
 
+use crate::desk::PhoneStyle;
+#[cfg(test)]
+use colors::solved;
+pub(crate) use colors::srgb8;
+#[cfg(test)]
+pub(crate) use colors::theme_input;
 pub(crate) use form::Form;
 pub(crate) use glass::GlassSurface;
 pub(crate) use list::List;
@@ -122,6 +128,7 @@ fn icon_at(scale: f32) -> tok::Icon {
 )]
 pub(crate) struct Inputs {
     pub(crate) form: Form,
+    pub(crate) phone_style: PhoneStyle,
     pub(crate) square_corners: bool,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
     pub(crate) theme: Option<Theme>,
@@ -156,6 +163,7 @@ impl Hash for Inputs {
         // hashed here, so the version can never miss a knob.
         let Self {
             form,
+            phone_style,
             square_corners,
             theme,
             dark,
@@ -172,6 +180,7 @@ impl Hash for Inputs {
             accent,
         } = *self;
         (form, square_corners, theme, dark, forced, density, accent).hash(h);
+        phone_style.hash(h);
         motion.hash(h);
         (
             increased_contrast,
@@ -191,6 +200,7 @@ impl Inputs {
         Self {
             form: Form::Desktop,
             square_corners: false,
+            phone_style: PhoneStyle::Classic,
             theme: None,
             dark,
             forced: None,
@@ -230,6 +240,9 @@ pub(crate) struct Tokens {
     pub(crate) form: Form,
     pub(crate) space: tok::Space,
     pub(crate) radius: tok::Radius,
+    /// A phone style can flatten raised surfaces without changing hit sizes.
+    depth: f32,
+    pub(crate) phone_icon_radius: f32,
     /// A list's rows and gaps at the window's density.
     pub(crate) list: List,
     pub(crate) icon: tok::Icon,
@@ -259,93 +272,6 @@ pub(crate) struct Tokens {
 
 mod forced;
 
-/// The house look's mode: the theme's own, else the system appearance.
-fn mode_of(inputs: &Inputs) -> Mode {
-    let dark = inputs.theme.map_or(inputs.dark, |t| t.dark);
-    if dark { Mode::Dark } else { Mode::Light }
-}
-
-/// The solver's input for a Rune theme.
-pub(crate) fn theme_input(t: &Theme) -> phux_design::Theme {
-    phux_design::Theme {
-        bg: Rgb8::hex(t.background),
-        fg: Rgb8::hex(t.foreground),
-        ansi: t.ansi.map(Rgb8::hex),
-        cursor: Some(Rgb8::hex(t.cursor)),
-        accent: Some(Rgb8::hex(t.accent)),
-        selection_bg: t.selection.map(Rgb8::hex),
-        dark: Some(t.dark),
-    }
-}
-
-/// The roles a window draws with: the authored house look with no theme
-/// (or the house terminal picked as a theme), else the theme derived.
-/// Under increased contrast, the same solved for its higher floors.
-fn roles_for(inputs: &Inputs) -> Roles {
-    let mut roles = solved(inputs);
-    if let Some(accent) = inputs.accent {
-        follow_accent(&mut roles, accent);
-    }
-    // A grey accent quieter than dim text would invert every emphasis it
-    // inks: a palette match, an accent icon or link would be the dimmest
-    // thing on screen (Omarchy's Vantablack). Emphasis takes body text
-    // there, as the TUI's focus does; weight still marks a match.
-    roles.accent.accent_text = roles.emphasis();
-    inputs.forced.map_or(roles, |f| f.roles(&roles))
-}
-
-/// The system's accent in place of the look's: fills, their ink and the
-/// focus ring, as macOS draws its own controls. Text keeps the look's
-/// emphasis, which `roles_for` sets after.
-fn follow_accent(roles: &mut Roles, accent: Rgb8) {
-    let lut = phux_design::Params::house().srgb_lut;
-    let fill = accent.opaque();
-    roles.accent.accent = fill;
-    roles.accent.hi = fill;
-    roles.accent.lo = fill;
-    roles.accent.on_accent = phux_design::solve::on_fill(accent, lut).opaque();
-    roles.border.focus = fill;
-}
-
-/// A Rune colour (linear light) as the sRGB bytes the solver reads.
-pub(crate) fn srgb8(c: Color) -> Rgb8 {
-    let channel = |v: f32| {
-        let v = v.clamp(0.0, 1.0);
-        let s = if v <= 0.003_130_8 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        };
-        num::sat_u8((s * 255.0).round())
-    };
-    Rgb8 {
-        r: channel(c.r),
-        g: channel(c.g),
-        b: channel(c.b),
-    }
-}
-
-fn solved(inputs: &Inputs) -> Roles {
-    let mode = mode_of(inputs);
-    let params = phux_design::Params::house();
-    let theme = inputs
-        .theme
-        .filter(|t| !matches!(t.id, "phux" | "phux-light"));
-    match (theme, inputs.increased_contrast) {
-        (None, false) => Roles::house(mode),
-        (None, true) => Roles::house_contrast_more(mode),
-        (Some(t), rest) => {
-            let input = theme_input(&t);
-            let derived = phux_design::derive(&input, &params);
-            if rest {
-                phux_design::contrast_more(&derived, &input.ansi, &params)
-            } else {
-                derived
-            }
-        }
-    }
-}
-
 impl Tokens {
     fn build(inputs: &Inputs) -> Self {
         let was = ty::set_bold(inputs.bold_text);
@@ -355,23 +281,32 @@ impl Tokens {
     }
 
     fn build_bold(inputs: &Inputs) -> Self {
-        let roles = roles_for(inputs);
+        let finish = match inputs.form {
+            Form::Phone => tok::finish(inputs.phone_style.id()),
+            Form::Desktop => None,
+        };
+        let roles = colors::roles_for(inputs);
         let scale = inputs.type_scale;
         let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
         let (phone, bar, radius) = match inputs.form {
             Form::Desktop => (ty, ty, tok::RADIUS),
-            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners),
+            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners, finish.as_ref()),
         };
+        let depth = finish.as_ref().map_or(1.0, |f| f.depth);
         let motion = MotionPairs::for_window(inputs.motion, inputs.reduce_motion, inputs.active);
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
-        let tiers = if forced {
+        let tiers = if forced || depth == 0.0 {
             Tiers::default()
         } else {
-            Tiers::new(&roles)
+            Tiers::new(&roles, depth)
         };
-        let kit = kit::build(&roles, &tiers, &motion, scale, radius);
+        let mut kit = kit::build(&roles, &tiers, &motion, scale, radius);
+        if depth == 0.0 {
+            // Rune Kit also supplies its own switch, knob and button shadows.
+            kit.elevation = rune_kit::Elevation::default();
+        }
         let controls = [false, true].map(|disabled| kit::controls(&kit, &roles, disabled));
         Self {
             kit,
@@ -381,6 +316,12 @@ impl Tokens {
             form: inputs.form,
             space: tok::SPACE,
             radius,
+            depth,
+            phone_icon_radius: if finish.is_some() {
+                radius.xs
+            } else {
+                radius.full
+            },
             list: List::at(inputs.density),
             icon: icon_at(scale),
             ty,
@@ -501,7 +442,7 @@ impl Tokens {
         }
         let mix = |t: u8, u: u8| {
             let v = (f32::from(t) * ta + f32::from(u) * ua * (1.0 - ta)) / a;
-            num::sat_u8(v.round())
+            crate::num::sat_u8(v.round())
         };
         let (tr, ur) = (top.rgb(), under.rgb());
         Rgb8 {
@@ -509,7 +450,7 @@ impl Tokens {
             g: mix(tr.g, ur.g),
             b: mix(tr.b, ur.b),
         }
-        .with_alpha_byte(num::sat_u8((a * 255.0).round()))
+        .with_alpha_byte(crate::num::sat_u8((a * 255.0).round()))
         .paint()
     }
 

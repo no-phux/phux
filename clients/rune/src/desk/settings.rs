@@ -51,6 +51,7 @@ mod bars;
 mod category;
 mod chrome;
 mod ergonomics;
+pub(crate) use ergonomics::PhoneStyle;
 mod file;
 mod ground;
 pub(crate) use chrome::{corner as notice_corner, corner_title as notice_corner_title};
@@ -174,6 +175,7 @@ pub struct Settings {
     /// choice always wins; see `Desk::session_actions`.
     pub session_actions: Option<bool>,
     pub session_indicators: bool,
+    pub(crate) phone_style: PhoneStyle,
     pub square_phone_corners: bool,
     /// The quick terminal's privacy and the menu bar icon.
     pub mac: mac::MacSettings,
@@ -195,6 +197,9 @@ impl Settings {
             accessory_navigation: prefs.get("accessory_navigation").unwrap_or(true),
             session_actions: prefs.get("session_actions"),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
+            phone_style: PhoneStyle::from_id(
+                &prefs.get::<String>("phone_style").unwrap_or_default(),
+            ),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
             // The sidebar's dragged edge (`sidebar_edge`).
             sidebar_width: prefs.get(sidebar_edge::PREF),
@@ -266,6 +271,7 @@ impl Settings {
             accessory_navigation: self.accessory_navigation,
             session_actions: self.session_actions,
             session_indicators: self.session_indicators,
+            phone_style: self.phone_style,
             square_phone_corners: self.square_phone_corners,
             font_features: (file.font_features.as_deref())
                 .map_or(self.font_features, grid::font_features),

@@ -1,0 +1,17 @@
+namespace desk.list
+
+test "filtering leaves a session folded until the person visits its pane" {
+    let f = three()
+    f.computers[0].sessions[1].folded = true
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .ToggleFilter, mut out)
+    update(mut s, f, .Filter { text: " P4 " }, mut out)
+    let visible = shown_rows(s, f)
+    assert visible.len() == 3 && visible[1].text == "b" && visible[2].text == "p4"
+    assert out.asks.is_empty()
+    update(mut s, f, .VisitMatch, mut out)
+    assert !s.filtering && s.query.is_empty()
+    assert out.asks[0] is .Fold { key, on, .. } && key == "b" && !on
+    assert out.asks.any({ a => a is .Show { place, .. } && place.pane is .Some(p) && p.id == 4 })
+}

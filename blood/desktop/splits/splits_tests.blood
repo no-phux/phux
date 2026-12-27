@@ -53,6 +53,13 @@ test "a pane of another computer takes half of the whole session" {
     assert l is .Some(x) && x.side == .Left && x.at == ui.Rect.new(400.0, 30.0, 200.0, 400.0)
 }
 
+test "an inactive tab may move locally without offering another computer the wrong frame" {
+    let f = two()
+    let inactive = desk.base.PaneRef { line: f.frames[0].line, pane: bphux.state.PaneId.local(99) }
+    assert land(f, inactive, 190.0, 200.0) is .Some(_)
+    assert land(f, inactive, 410.0, 200.0) is .None
+}
+
 test "a divider goes to the pointer, however far it was pulled already" {
     let d = desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(300.0, 0.0, 8.0, 100.0), area: ui.Rect.new(0.0, 0.0, 1000.0, 100.0) }
     assert pulled_to(d, pull(.Move, 400.0, 20.0)) == 0.4

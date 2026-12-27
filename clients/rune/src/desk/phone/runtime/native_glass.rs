@@ -88,6 +88,29 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
 }
 
 #[test]
+fn angular_replaces_native_glass_across_theme_changes() {
+    let (_client, mut rt) = native();
+    let original = rt.state.settings.theme;
+    rt.update(|d, _| d.choose_theme(crate::theme::find("cyber-terminal")));
+    settle_ticks(&mut rt);
+    assert_eq!(ids(&rt), TOP);
+    rt.update(|d, _| d.choose_phone_style("angular"));
+    settle_ticks(&mut rt);
+    assert!(ids(&rt).is_empty());
+    for key in TOP {
+        let button = element(&rt, key);
+        assert!(button.fill.a > 0.0 && button.label.is_some());
+        assert!(button.rect[2] >= 44.0 && button.rect[3] >= 44.0);
+    }
+    rt.update(|d, _| d.choose_theme(original));
+    settle_ticks(&mut rt);
+    assert!(ids(&rt).is_empty());
+    rt.update(|d, _| d.choose_phone_style("classic"));
+    settle_ticks(&mut rt);
+    assert_eq!(ids(&rt), TOP);
+}
+
+#[test]
 fn desktop_phones_and_opaque_accessibility_settings_keep_rune_controls() {
     // The desktop-hosted phone has no native host.
     let (_client, mut rt) = fixture();

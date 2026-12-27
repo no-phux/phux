@@ -6,7 +6,7 @@ run split-right
 sh for s in other third; do phux new -s $s --json; done
 wait third
 sleep 500
-hold 60 118 60 300
+hold 60 175 60 300
 shot folds-dragged.png
 drop 60 300
 sleep 500
@@ -23,7 +23,7 @@ mac key cmd-shift-l
 wait Fold work
 click Fold work
 wait 2 panes, text
-click other folds
+click other, button
 sleep 300
 wait 2 panes, text
 linux key ctrl-shift-k

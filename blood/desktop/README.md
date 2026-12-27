@@ -81,9 +81,9 @@ Rules:
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
-- What the app says by itself never lies over the text of a pane: a short message stands beside a name
-  (`Frame.aside`), and the rest are cards beside Find, or below the panes without the list (`base/said.blood`,
-  `app/cards.blood`). An area gives the words and their height, and draws with `desk.base.card`.
+- Feedback and Undo stay inside the bottom-right pane without resizing it (`app/cards.blood`, `desk.base.toast`).
+  Connection notices stay beside a name (`Frame.aside`) where they fit. Longer notices and requests have their
+  own cards beside Find or below the panes. An area gives the words and their height and draws with `desk.base.card`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
@@ -102,6 +102,25 @@ Rules:
 To add to an area, change only its folder. When it needs a fact or an ask that is not there, add it to `base/` and
 `app/` in a commit of its own and push that first, since others build on those files. To add an area, copy
 the folder `waiting` and add its lines to `app/areas.blood`.
+
+## Appearance
+
+Under **Settings → Appearance**, choose **Theme** for colors and **Interface style** for shapes and depth.
+For example, `theme = "cyber-terminal"` works with both `interface-style = "classic"` (rounded, the default)
+and `interface-style = "angular"` (square corners). `pane-material = "glass"` gives each pane a raised
+surface with space around it. `"classic"` (the default) keeps the compact dividers. Either material works
+with either corner style. On macOS, Glass also requests a frosted window backdrop.
+`motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
+turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
+`cursor-laser = true` adds a trail when cursor motion is enabled. `cursor-laser-strength` sets its length
+and persistence as a percentage from 50 to 150 (default 100). Adjust it under Terminal → Cursor.
+
+Desktop and phone share [themes.json](../../crates/phux-design/tokens/src/themes.json) for colors, including
+optional `accent`, `quiet` and `good` overrides. [finishes.json](../../crates/phux-design/tokens/src/finishes.json)
+defines corner radii in points (`control`, `panel`, `pill`, `icon`) and `depth` from 0 (flat) to 1 (full relief).
+Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` after editing either catalog.
+
+Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
 
 ## Polish it live
 
@@ -133,6 +152,8 @@ DESK_LINE=2.0 PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/look
 The picture is in `/tmp/looks/find-empty`. A `wait` says what must be there, and fails without it. CI runs every
 file in `scripts/`, on Linux and on a Mac, and keeps the pictures of each run. The steps are listed below.
 Before you push: `desk check`, `desk test .` and the scripts of what you touched.
+The release checks also run `scripts/packaged/*.desk` with the Blood channel CLI.
+Just TUI needs the terminal client bundled with that CLI; a plain Cargo build omits it.
 
 ## Check and look
 

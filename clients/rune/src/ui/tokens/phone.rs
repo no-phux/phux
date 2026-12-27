@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use phux_design::tokens as tok;
+use phux_design::{CatalogTheme, Rgb8, Roles, tokens as tok};
 use rune::{Color, Cx};
 
 use super::{Form, Inputs, Tokens, Type, forced, style};
@@ -47,10 +47,54 @@ const SQUARE_RADIUS: tok::Radius = tok::Radius {
     full: 0.0,
 };
 
-/// The phone's own roles at `scale`, a bar's at `bar`, and its curves:
-/// continuous, or square when Settings asks.
-pub(super) fn form(scale: f32, bar: f32, square: bool) -> (Type, Type, tok::Radius) {
-    let radius = if square { SQUARE_RADIUS } else { RADIUS };
+impl Inputs {
+    pub(super) fn apply_phone_inks(&self, roles: &mut Roles) {
+        if self.form != Form::Phone || self.increased_contrast || self.forced.is_some() {
+            return;
+        }
+        if let Some(theme) =
+            super::colors::palette(self).and_then(|t| phux_design::catalog().find(t.id))
+        {
+            apply_inks(theme, roles);
+        }
+    }
+}
+
+/// The solver already takes the theme's accent. Keep its other inks unless
+/// the catalog supplies an alternative that reads on every phone surface.
+fn apply_inks(theme: &CatalogTheme, roles: &mut Roles) {
+    use super::Paint;
+    let readable = |ink: &Rgb8| {
+        [roles.layer.ground, roles.layer.raised, roles.layer.overlay]
+            .iter()
+            .all(|layer| crate::theme::contrast(ink.paint(), layer.paint()) >= 4.5)
+    };
+    if let Some(quiet) = theme.quiet.filter(readable) {
+        roles.text.dim = quiet.opaque();
+    }
+    if let Some(good) = theme.good.filter(readable) {
+        roles.status.done = good.opaque();
+    }
+}
+
+pub(super) fn form(
+    scale: f32,
+    bar: f32,
+    square: bool,
+    finish: Option<&tok::Finish>,
+) -> (Type, Type, tok::Radius) {
+    let radius = if square {
+        SQUARE_RADIUS
+    } else {
+        finish.map_or(RADIUS, |f| tok::Radius {
+            xs: f.icon,
+            sm: f.control,
+            md: f.control,
+            lg: f.panel,
+            xl: f.panel,
+            full: f.pill,
+        })
+    };
     (ty(scale), ty(bar), radius)
 }
 
@@ -132,8 +176,9 @@ impl Tokens {
         super::ty::set_bold(desk.bold_text());
         Self::resolve(&Inputs {
             form: Form::Phone,
+            phone_style: desk.settings.phone_style,
             square_corners: desk.settings.square_phone_corners,
-            theme: theme.filter(|t| t.dark == dark).copied(),
+            theme: theme.copied(),
             increased_contrast: system.increased_contrast,
             forced: system.forced,
             reduce_transparency: desk.reduce_transparency(),
@@ -155,6 +200,71 @@ impl Tokens {
 mod tests {
     use super::super::Voice;
     use super::*;
+
+    #[test]
+    fn unreadable_catalog_inks_keep_the_solved_roles() {
+        let mut roles = Roles::house(phux_design::Mode::Dark);
+        let before = roles;
+        let mut theme = phux_design::catalog()
+            .find("cyber-terminal")
+            .unwrap()
+            .clone();
+        theme.quiet = Some(roles.layer.raised.rgb());
+        theme.good = Some(roles.layer.overlay.rgb());
+        apply_inks(&theme, &mut roles);
+        assert_eq!(roles, before);
+    }
+
+    #[test]
+    fn angular_changes_relief_and_geometry_independently_of_the_palette() {
+        use crate::desk::PhoneStyle;
+        let cyber = crate::theme::find("cyber-terminal").unwrap();
+        let inputs = Inputs {
+            form: Form::Phone,
+            phone_style: PhoneStyle::Angular,
+            theme: Some(*cyber),
+            ..Inputs::system(true)
+        };
+        for theme in [None, Some(*cyber), crate::theme::find("nord").copied()] {
+            let classic = Tokens::resolve(&Inputs {
+                theme,
+                phone_style: PhoneStyle::Classic,
+                ..inputs
+            });
+            let angular = Tokens::resolve(&Inputs { theme, ..inputs });
+            assert_eq!(classic.roles, angular.roles);
+            assert_eq!(classic.radius, RADIUS);
+            assert_eq!(angular.radius, SQUARE_RADIUS);
+            assert_ne!(classic.version, angular.version);
+        }
+        let t = Tokens::resolve(&inputs);
+        let palette = phux_design::catalog().find(cyber.id).unwrap();
+        assert_eq!(Some(t.roles.accent.accent.rgb()), palette.accent);
+        assert_eq!(Some(t.roles.accent.accent_text.rgb()), palette.accent);
+        assert_eq!(Some(t.roles.text.dim.rgb()), palette.quiet);
+        assert_eq!(Some(t.roles.status.done.rgb()), palette.good);
+        assert_eq!(t.phone_icon_radius, 0.0);
+        assert_eq!(t.kit.radius.md, 0.0);
+        assert_eq!(t.tiers, super::super::Tiers::default());
+        assert!(t.kit.elevation.knob.is_empty());
+        assert!(!t.glass_allowed());
+        assert_eq!(t.touch_min(), tok::SPACE.touch_min);
+        let reversed = Tokens::resolve(&Inputs {
+            dark: false,
+            ..inputs
+        });
+        assert_eq!(reversed.radius, SQUARE_RADIUS);
+        assert!(!reversed.dark());
+        assert_ne!(reversed.roles.text.dim, t.roles.text.dim);
+        let high = Inputs {
+            increased_contrast: true,
+            ..inputs
+        };
+        assert_eq!(
+            Tokens::resolve(&high).roles.text.dim,
+            super::super::solved(&high).text.dim
+        );
+    }
 
     #[test]
     fn the_phone_reads_at_its_own_sizes() {

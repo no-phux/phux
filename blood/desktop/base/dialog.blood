@@ -17,20 +17,37 @@ pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } 
 /// It goes at once: `ui` would fade what is in it half as fast as itself, and the words would stay after their card.
 pub fn comes(f: Facts, rise: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: f.smoothing.curve(MOVES) } }
 
+/// Give a pane, its header and the new divider longer to appear than a menu.
+pub fn reveal_pane(f: Facts) -> ui.Style {
+    ui.Style { fade_enter: true, transition: f.smoothing.curve(motion.Spring { duration: 0.17, bounce: 0.0 }) }
+}
+
 /// What has nothing in it also fades away.
 pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0) } }
 
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
-        bg: .Some(f.look.raised), radius: ROUNDER, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
-        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: if f.look.kind is .Dark { 0.55 } else { 0.22 },
+        bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
+        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.22 },
     }
 }
 
 /// A dialog, as high as what is in it. A screen reader says its `name`, and `keys` says what its keys do. It does not take the presses beside it, which
 /// close it, but those between its rows.
 pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> (), keys: |mut ui.View<Msg>| -> ()) {
+    if f.settings_page() {
+        // Keep the same focus path and keyboard behavior as the standalone selector.
+        v.col("place", ui.Box.fill()) { mut v =>
+            v.col("keys", ui.Box.fill()) { mut v =>
+                v.col("box", ui.Box { w: .Fill, h: .Fill, gap, style: v.style(ui.Style { clip_children: true }) }) { mut v => body(mut v) }
+            }
+            v.describe(0, name)
+            keys(mut v)
+            v.on_input { move _e => .Pass }
+        }
+        return
+    }
     let top = dialog_top(f, stand)
     let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
     v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
@@ -45,6 +62,11 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
         v.on_input { move _e => .Pass }
     }
 }
+
+pub fn settings_height(f: Facts) -> f32 { std.num.min(f.window.h - dialog_top(f, .High) - 16.0, 504.0) }
+
+/// Content height after the back button and the sheet's vertical padding.
+pub fn settings_room(f: Facts) -> f32 { settings_height(f) - 2.0 * ASKS - BUTTON - AROUND }
 
 /// The title of a dialog with rows. One that asks something has the same words without the room around them.
 pub fn dialog_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
