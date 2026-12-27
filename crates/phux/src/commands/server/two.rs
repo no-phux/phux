@@ -22,7 +22,7 @@ use super::run::{
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::service::SERVICE_MANAGED_ENV;
+use crate::commands::service::{SERVICE_MANAGED_ENV, listeners_on_resume};
 use crate::exit_codes::EXIT_FAILURE;
 
 /// Be the server until it is to end.
@@ -101,7 +101,7 @@ fn prepared(
     let again = again.on(&socket);
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args, policy).map_err(|why| {
+    let listen = listens(&mut theirs, args, &socket, policy).map_err(|why| {
         error!("server failed: {why}");
         ExitCode::FAILURE
     })?;
@@ -162,10 +162,16 @@ pub fn programs() -> Programs {
 fn listens(
     theirs: &mut phux_config::Config,
     args: &ServerArgs,
+    socket: &Path,
     policy: &MachinePolicy,
 ) -> Result<Listen, String> {
-    let asked = [args.listen, args.quic];
-    let ([ws, quic], relay) = machine_policy::apply(policy, theirs, asked, args.connect.clone());
+    let asked = match args.resume {
+        // Its service may name others than it began with.
+        Some(_) => listeners_on_resume(socket, args.listen, args.quic),
+        None => (args.listen, args.quic),
+    };
+    let ([ws, quic], relay) =
+        machine_policy::apply(policy, theirs, asked.into(), args.connect.clone());
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
