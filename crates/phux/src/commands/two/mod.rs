@@ -33,6 +33,7 @@ mod film;
 mod fork;
 mod forward;
 mod git;
+mod guests;
 mod launch;
 mod look;
 pub(crate) mod ls;
@@ -67,6 +68,7 @@ use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
+pub(crate) use guests::guests_block;
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;

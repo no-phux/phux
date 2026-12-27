@@ -65,8 +65,12 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         enable,
         iroh,
         confirm,
+        only,
+        may,
+        as_name,
     } = args;
-    let enroll = enroll || confirm;
+    let enroll = enroll || confirm || only.is_some();
+    let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     // Rotating hands out a new secret too.
     if matches!(
         action,
@@ -75,6 +79,11 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
     {
         return crate::commands::json_err::emit(json, &err, 2);
     }
+    let guest = only.map(|only| super::guest::invite(&only, may, as_name, &socket));
+    let guest = match guest.transpose() {
+        Ok(guest) => guest,
+        Err(code) => return code,
+    };
     let door = match (relay_route, iroh) {
         (Some(route), _) => Door::Relay {
             route: RelayRoute { route, relay },
@@ -103,6 +112,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
             no_enroll,
             confirm,
         },
+        guest,
     )
 }
 
@@ -119,7 +129,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
 )]
 fn run_pair(
     action: Option<PairAction>,
-    socket: Option<PathBuf>,
+    socket: PathBuf,
     tokens: Option<PathBuf>,
     cert: Option<PathBuf>,
     qr: bool,
@@ -133,6 +143,7 @@ fn run_pair(
     door_kind: Door,
     enable: bool,
     lifetime: Lifetime,
+    guest: Option<phux_server::workload::tickets::Invite>,
 ) -> ExitCode {
     let tokens = tokens
         .or_else(|| std::env::var_os("PHUX_WS_TOKENS").map(PathBuf::from))
@@ -166,7 +177,6 @@ fn run_pair(
     if let Err(err) = phux_server::auth::TokenStore::load(&tokens) {
         return super::paired_mode::refuse(json, &format!("failed to mint token: {err}"));
     }
-    let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let expires_at = expires_for.map(|duration| jiff::Timestamp::now() + duration);
     let first_use_by = lifetime.first_use_by(expires_at.is_some(), json, &door_kind);
     let output = LinkOutput {
@@ -183,6 +193,7 @@ fn run_pair(
         first_use_by,
         no_enroll: lifetime.no_enroll,
         confirm: lifetime.confirm,
+        guest: guest.as_ref(),
     };
     let at = MintAt {
         socket: &socket,

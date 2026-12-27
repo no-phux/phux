@@ -5192,6 +5192,19 @@ Flags:
                              CODE` / `phux pair reject CODE` answers). The
                              link's bearer works only once approved. Implies
                              `--enroll`.
+      --only <BLOCK>         Invite somebody to one block (`@7`, or what it is
+                             called) and to nothing else of this computer. The
+                             link works once, for ten minutes; who paired with
+                             it stays until `--expires`, a year without it, or
+                             until the block is closed. `phux pair ls` lists
+                             them.
+      --may <WHAT>           What they may do there: `look`, or also `type`.
+                             Nobody who was invited answers a question that the
+                             block asks.
+                             [possible values: look, type]
+                             (default: look)
+      --as <NAME>            What others read of who they are. It is shown as
+                             `NAME (guest)`.
       --enable               When no remote listener is bound because `[policy]
                              mode` is unset, write `mode = "paired"` and restart
                              the server (panes kept) without asking. A mode that
@@ -5206,6 +5219,8 @@ Examples:
     $ phux pair
 
     $ phux pair --reusable --name studio
+
+    $ phux pair --only plan --may type --as Ana
 
     $ phux pair ls
 ```
@@ -5301,7 +5316,8 @@ Usage: phux pair revoke <CREDENTIAL_ID>
 
 Arguments:
   <CREDENTIAL_ID>  Stable credential ID printed when the credential was minted,
-                   or an enrolled certificate's `sha256:` credential id.
+                   or an enrolled certificate's `sha256:` credential id, or the
+                   `t-` id of a guest.
 
 Flags:
   -h, --help           Print help

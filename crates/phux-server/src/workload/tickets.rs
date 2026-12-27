@@ -23,8 +23,14 @@ use super::{WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
 mod confirm;
+mod guests;
 use confirm::await_approval;
 pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, require_confirmation};
+use guests::GuestPart;
+pub use guests::{
+    Guest, GuestState, Invite, May, end_guest, end_guests, guest_came_with, guests, guests_path,
+    invite, is_guest,
+};
 
 /// File name beside the workload registry.
 pub(crate) const TICKETS_FILE: &str = "enrollment-tickets";
@@ -89,6 +95,32 @@ struct TicketRecord {
     /// The person's answer to the claim: approved or rejected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approved: Option<bool>,
+    /// Who was invited to one block. Never in the store of the other tickets
+    /// ([`guests_path`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guest: Option<GuestPart>,
+}
+
+/// What a ticket enrolls: a device with `scopes`, or one of the others.
+#[derive(Debug, Default)]
+struct Enrolls {
+    scopes: Vec<String>,
+    satellite: Option<String>,
+    share: Vec<String>,
+    durable: bool,
+    guest: Option<GuestPart>,
+}
+
+impl TicketRecord {
+    /// When there is nothing more to say of it. A guest's ticket says who has
+    /// the credential for as long as there is one.
+    const fn is_over_at(&self) -> i64 {
+        match (self.revoked_at, self.used_at) {
+            (None, Some(at)) if self.guest.is_some() => at.saturating_add(self.credential_seconds),
+            (Some(at), _) | (None, Some(at)) => at,
+            (None, None) => self.expires_at,
+        }
+    }
 }
 
 #[allow(
@@ -136,6 +168,8 @@ pub struct Redeemed {
     pub durable: bool,
     /// Issue only once the person approves the claim.
     pub confirm: bool,
+    /// Whom the credential is recorded for, for a guest's ticket.
+    pub subject: Option<String>,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -156,15 +190,11 @@ pub fn mint_ticket(
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
     validate_scopes(&scopes)?;
-    mint(
-        path,
+    let enrolls = Enrolls {
         scopes,
-        None,
-        Vec::new(),
-        credential_seconds,
-        ticket_seconds,
-        false,
-    )
+        ..Enrolls::default()
+    };
+    mint(path, enrolls, credential_seconds, ticket_seconds)
 }
 
 /// Mint a ticket that enrolls satellite `name` (ADR-0182) into the store at
@@ -180,15 +210,11 @@ pub fn mint_satellite_ticket(
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
     super::validate_satellite_name(name)?;
-    mint(
-        path,
-        Vec::new(),
-        Some(name.to_owned()),
-        Vec::new(),
-        credential_seconds,
-        ticket_seconds,
-        false,
-    )
+    let enrolls = Enrolls {
+        satellite: Some(name.to_owned()),
+        ..Enrolls::default()
+    };
+    mint(path, enrolls, credential_seconds, ticket_seconds)
 }
 
 /// Mint a ticket that enrolls the share grants `grants`.
@@ -215,15 +241,11 @@ pub fn mint_share_ticket(
         .as_second()
         .saturating_add(credential_seconds);
     super::validate::share_scopes(&grants, Some(expires_at))?;
-    mint(
-        path,
-        Vec::new(),
-        None,
-        grants,
-        credential_seconds,
-        ticket_seconds,
-        false,
-    )
+    let enrolls = Enrolls {
+        share: grants,
+        ..Enrolls::default()
+    };
+    mint(path, enrolls, credential_seconds, ticket_seconds)
 }
 
 /// Mint a ticket that enrolls `grants` on a named share-only machine.
@@ -240,19 +262,21 @@ pub fn mint_durable_share_ticket(
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
     super::validate::share_scopes(&grants, None)?;
-    mint(path, Vec::new(), None, grants, 0, ticket_seconds, true)
+    let enrolls = Enrolls {
+        share: grants,
+        durable: true,
+        ..Enrolls::default()
+    };
+    mint(path, enrolls, 0, ticket_seconds)
 }
 
 fn mint(
     path: &Path,
-    scopes: Vec<String>,
-    satellite: Option<String>,
-    share: Vec<String>,
+    enrolls: Enrolls,
     credential_seconds: i64,
     ticket_seconds: i64,
-    durable: bool,
 ) -> Result<MintedTicket, WorkloadError> {
-    let durable = durable && !share.is_empty();
+    let durable = enrolls.durable && !enrolls.share.is_empty();
     if ticket_seconds <= 0
         || (!durable && (credential_seconds <= 0 || credential_seconds > super::MAX_EXPIRY_SECONDS))
     {
@@ -271,17 +295,18 @@ fn mint(
     let record = TicketRecord {
         id: format!("t-{}", hex::encode(handle)),
         secret_sha256: hex::encode(Sha256::digest(secret)),
-        scopes,
+        scopes: enrolls.scopes,
         credential_seconds,
         expires_at: now.saturating_add(ticket_seconds),
         used_at: None,
         revoked_at: None,
-        satellite,
-        share,
+        satellite: enrolls.satellite,
+        share: enrolls.share,
         durable,
         confirm_bearer: None,
         claim_code: None,
         approved: None,
+        guest: enrolls.guest,
     };
     let minted = MintedTicket {
         id: record.id.clone(),
@@ -291,13 +316,11 @@ fn mint(
     super::scrub(&mut secret);
     secure_file::with_lock(path, |held| {
         let mut file = load(path)?;
-        file.tickets.retain(|ticket| {
-            let spent = ticket
-                .used_at
-                .or(ticket.revoked_at)
-                .unwrap_or(ticket.expires_at);
-            spent.saturating_add(KEEP_SPENT_SECONDS) > now
-        });
+        file.tickets
+            .retain(|ticket| ticket.is_over_at().saturating_add(KEEP_SPENT_SECONDS) > now);
+        if let Some(guest) = &record.guest {
+            guest.is_new_among(&file.tickets, now)?;
+        }
         file.tickets.push(record);
         commit(path, &file, held)
     })?;
@@ -356,6 +379,7 @@ fn redeem(path: &Path, secret: &[u8], code: Option<&str>) -> Result<Redeemed, Wo
             share: ticket.share.clone(),
             durable,
             confirm: ticket.confirm_bearer.is_some(),
+            subject: ticket.guest.as_ref().map(|guest| guest.subject.clone()),
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -427,7 +451,10 @@ pub fn enroll_with_ticket(
     let material = super::ClientMaterial::from_request_der(csr_der)?;
     let code = pairing_code(secret, csr_der);
     let tickets = tickets_path(&paths.registry);
-    let redeemed = redeem(&tickets, secret, code.as_deref())?;
+    let redeemed = match redeem(&tickets, secret, code.as_deref()) {
+        Err(WorkloadError::NotFound(_)) => redeem(&guests_path(&paths.registry), secret, None)?,
+        redeemed => redeemed?,
+    };
     if redeemed.confirm {
         await_approval(&tickets, &redeemed.id, CONFIRM_WAIT)?;
     }
@@ -477,6 +504,16 @@ pub fn enroll_with_ticket(
             name,
             redeemed.credential_expires_at,
         )?
+    } else if let Some(subject) = &redeemed.subject {
+        let registered = super::WorkloadRegistry::register_guest(
+            &paths.registry,
+            prepared.public_key(),
+            redeemed.scopes,
+            redeemed.credential_expires_at,
+            subject,
+        )?;
+        guests::came(&paths.registry, &redeemed.id, &registered.id)?;
+        registered
     } else {
         // A device ticket is how a person pairs a phone or desktop: its
         // credential is a human principal (ADR-0163 §6), whatever ceiling the

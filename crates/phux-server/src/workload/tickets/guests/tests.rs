@@ -1,0 +1,180 @@
+use super::*;
+use crate::workload::tickets::{enroll_with_ticket, mint_ticket, tickets_path};
+use crate::workload::{EnrolledFor, WorkloadPaths};
+
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
+const PLAN: BlockKey = BlockKey::from_bytes([7; 16]);
+const OTHER: BlockKey = BlockKey::from_bytes([8; 16]);
+
+struct Place {
+    paths: WorkloadPaths,
+    _dir: tempfile::TempDir,
+}
+
+impl Place {
+    fn new() -> Self {
+        let dir = crate::test_support::private_tempdir();
+        let paths = WorkloadPaths {
+            ca_cert: dir.path().join("workload-ca.pem"),
+            ca_key: dir.path().join("workload-ca.key"),
+            registry: dir.path().join("workload-keys"),
+        };
+        Self { paths, _dir: dir }
+    }
+
+    fn invites(&self, block: BlockKey, name: Option<&str>) -> Result<MintedTicket, WorkloadError> {
+        let whom = Invite {
+            block,
+            called: "plan (@7)".to_owned(),
+            may: May::Type,
+            name: name.map(str::to_owned),
+        };
+        invite(&self.paths.registry, &whom, 3600, 600)
+    }
+
+    /// Pair with that link. Gives the credential.
+    fn comes(&self, ticket: &MintedTicket) -> Result<String, Box<dyn std::error::Error>> {
+        let key = rcgen::KeyPair::generate()?;
+        let csr = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(&key)?;
+        let secret = hex::decode(&ticket.secret_hex)?;
+        Ok(enroll_with_ticket(&self.paths, &secret, csr.der())?.credential)
+    }
+
+    fn is_active(&self, credential: &str) -> Result<bool, WorkloadError> {
+        Ok(WorkloadRegistry::load(&self.paths.registry)?
+            .lookup(credential)
+            .is_some())
+    }
+
+    fn state(&self, id: &str) -> Result<Option<GuestState>, WorkloadError> {
+        let mut all = guests(&self.paths.registry)?.into_iter();
+        Ok(all.find(|guest| guest.id == id).map(|guest| guest.state))
+    }
+}
+
+/// The link works once, for one block, and says who it was made for.
+#[test]
+fn a_guest_gets_one_block_and_a_name_that_is_marked() -> Tested {
+    let place = Place::new();
+    let ticket = place.invites(PLAN, Some(" Ana "))?;
+    assert_eq!(place.state(&ticket.id)?, Some(GuestState::Invited));
+    let credential = place.comes(&ticket)?;
+    assert!(place.comes(&ticket).is_err(), "it works twice");
+    assert_eq!(place.state(&ticket.id)?, Some(GuestState::Active));
+
+    let registry = WorkloadRegistry::load(&place.paths.registry)?;
+    let record = registry.lookup(&credential).ok_or("no record")?;
+    assert_eq!(record.scopes(), [format!("observe,input@resource:{PLAN}")]);
+    assert_eq!(record.subject.as_deref(), Some("Ana (guest)"));
+    assert_eq!(record.enrolled_for(), EnrolledFor::Human);
+    Ok(())
+}
+
+/// A phux from before guests reads the others' tickets and the records.
+#[test]
+fn an_older_phux_reads_everything_but_the_guests() -> Tested {
+    let place = Place::new();
+    place.comes(&place.invites(PLAN, Some("Ana"))?)?;
+    let path = tickets_path(&place.paths.registry);
+    assert!(!path.exists(), "a guest is among the other tickets");
+    mint_ticket(&path, vec!["observe@global".to_owned()], 3600, 600)?;
+    assert!(!std::fs::read_to_string(&path)?.contains("guest"));
+    // Whatever a released phux knows of a record, and nothing new.
+    let records: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&place.paths.registry)?)?;
+    let record = records["credentials"][0].as_object().ok_or("no record")?;
+    let fields: Vec<_> = record.keys().map(String::as_str).collect();
+    assert_eq!(
+        fields,
+        [
+            "id",
+            "public_key",
+            "scopes",
+            "expires_at",
+            "revoked_at",
+            "principal",
+            "subject"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_guest_is_ended_before_and_after_they_came() -> Tested {
+    let place = Place::new();
+    let [unused, used] = [
+        place.invites(PLAN, Some("Ana"))?,
+        place.invites(PLAN, Some("Ben"))?,
+    ];
+    let credential = place.comes(&used)?;
+    for ticket in [&unused, &used] {
+        assert!(end_guest(&place.paths.registry, &ticket.id)?);
+        assert!(!end_guest(&place.paths.registry, &ticket.id)?);
+        assert_eq!(place.state(&ticket.id)?, Some(GuestState::Revoked));
+    }
+    assert!(place.comes(&unused).is_err(), "a link that was taken back");
+    assert!(!place.is_active(&credential)?);
+    Ok(())
+}
+
+/// Revoked between the two steps of an enrollment.
+#[test]
+fn who_was_ended_while_they_came_is_not_let_in() -> Tested {
+    let place = Place::new();
+    let ticket = place.invites(PLAN, None)?;
+    let credential = place.comes(&ticket)?;
+    change(&place.paths.registry, &ticket.id, |ticket| {
+        ticket.revoked_at = Some(1);
+    })?;
+    assert!(came(&place.paths.registry, &ticket.id, &credential).is_err());
+    assert!(!place.is_active(&credential)?);
+    Ok(())
+}
+
+#[test]
+fn guests_end_with_their_block_and_no_others_do() -> Tested {
+    let place = Place::new();
+    let gone = place.invites(PLAN, Some("Ana"))?;
+    let invited = place.invites(PLAN, Some("Ben"))?;
+    let stays = place.invites(OTHER, Some("Ana"))?;
+    let [gone, stays] = [place.comes(&gone)?, place.comes(&stays)?];
+    let registry = &place.paths.registry;
+    assert_eq!(end_guests(registry, |block| block == PLAN)?, 2);
+    assert_eq!(end_guests(registry, |block| block == PLAN)?, 0);
+    assert!(!place.is_active(&gone)?);
+    assert!(place.comes(&invited).is_err());
+    assert!(place.is_active(&stays)?);
+    Ok(())
+}
+
+#[test]
+fn a_guest_is_never_called_like_somebody_else() -> Tested {
+    let place = Place::new();
+    for name in [
+        "",
+        " ",
+        "owner",
+        "OWNER",
+        "Claude",
+        "codex",
+        "you",
+        "phux",
+        "Ana (guest)",
+        "a\u{202e}b",
+        "a\nb",
+        "a\u{1b}[2J",
+        "\u{3164}",
+        "-ana",
+        &"a".repeat(41),
+    ] {
+        let no = place.invites(PLAN, Some(name));
+        assert!(matches!(no, Err(WorkloadError::Guest(_))), "{name:?}");
+    }
+    for name in ["Ana", "Zoë O'Neil", "李雷", "ana-phone_2."] {
+        place.invites(PLAN, Some(name))?;
+    }
+    assert!(place.invites(PLAN, Some("ANA")).is_err(), "two of one name");
+    place.invites(OTHER, Some("Ana"))?;
+    Ok(())
+}

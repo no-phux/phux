@@ -26,7 +26,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_NO_AUTO_LISTEN` | Set (to anything) to keep the server from auto-binding a remote listener on the private network address. |
 | `PHUX_WORKLOAD_CA` | The server's workload CA certificate. Default: workload-ca.pem in the state directory. With this, PHUX_WORKLOAD_CA_KEY, or PHUX_WORKLOAD_KEYS set, `[policy] mode` must be set too. |
 | `PHUX_WORKLOAD_CA_KEY` | Its private key. Default: workload-ca.key in the state directory. |
-| `PHUX_WORKLOAD_KEYS` | Registry of the client keys the server admits. Default: workload-keys in the state directory. enrollment-tickets and workload-org-roots/ move with it. |
+| `PHUX_WORKLOAD_KEYS` | Registry of the client keys the server admits. Default: workload-keys in the state directory. enrollment-tickets, guests and workload-org-roots/ move with it. |
 | `PHUX_WORKLOAD_CERT` | Client certificate (PEM) a remote dial presents when the host entry names none. Set with PHUX_WORKLOAD_KEY; one alone is an error. |
 | `PHUX_WORKLOAD_KEY` | Private key of PHUX_WORKLOAD_CERT. |
 | `PHUX_WORKLOAD_REQUIRE_PAIRED` | Set (to anything) to refuse a server that does not request the PHUX_WORKLOAD_CERT identity. |

@@ -30,9 +30,10 @@ Every enrolled credential carries a scope ceiling: one or more
 `<verb>[,<verb>...]@<selector>` grants. Verbs and selectors are listed under
 [`phux workload add-key`](./reference/cli.md#phux-workload-add-key).
 `phux host add` and `phux pair` enroll a device with full control. Anything
-narrower is minted by hand on the serving host with `phux workload add-key`,
-from a certificate signing request the client generated; input containing a
-private key is refused.
+narrower is minted on the serving host: for one block with
+[`phux pair --only`](./remote-reference.md#inviting-somebody-to-one-block), and for
+all else by hand with `phux workload add-key`, from a certificate signing request
+the client generated; input containing a private key is refused.
 
 ```sh
 phux workload authority --init     # create the CA once; prints the pinned fingerprint

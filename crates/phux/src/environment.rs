@@ -164,8 +164,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_WORKLOAD_KEYS",
         lines: &[
             "Registry of the client keys the server admits. Default:",
-            "workload-keys in the state directory. enrollment-tickets and",
-            "workload-org-roots/ move with it.",
+            "workload-keys in the state directory. enrollment-tickets,",
+            "guests and workload-org-roots/ move with it.",
         ],
     },
     EnvVarSpec {

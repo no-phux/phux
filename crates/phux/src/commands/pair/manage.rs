@@ -30,6 +30,13 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let guests = match super::guest::all() {
+        Ok(guests) => guests,
+        Err(why) => {
+            error!("pair ls: {why}");
+            return ExitCode::FAILURE;
+        }
+    };
     let now = jiff::Timestamp::now();
     let tailnet_owner = tailnet_owner_mode();
     if json {
@@ -54,13 +61,22 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             "tokens_path": tokens.display().to_string(),
             "tailnet_owner": tailnet_owner,
             "credentials": credentials,
+            "guests": super::guest::rows(&guests),
         }));
     }
     if tailnet_owner {
         outln!("Your own tailnet devices connect without a token ([policy] tailnet-owner = true).");
     }
+    // The token of a guest is in their own line below.
+    let is_guests = |id: &str| {
+        guests
+            .iter()
+            .any(|guest| guest.bearer.as_deref() == Some(id))
+    };
+    let rows: Vec<_> = rows.into_iter().filter(|row| !is_guests(&row.id)).collect();
     if rows.is_empty() {
         outln!("No credentials in {}.", tokens.display());
+        super::guest::list(&guests);
         return ExitCode::SUCCESS;
     }
     outln!(
@@ -87,6 +103,7 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             seen
         );
     }
+    super::guest::list(&guests);
     ExitCode::SUCCESS
 }
 
@@ -239,6 +256,9 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
             },
             json,
         );
+    }
+    if let Some(code) = super::guest::revoke(tokens, credential_id, json) {
+        return code;
     }
     let outcome = match phux_server::auth::revoke_credential(tokens, credential_id) {
         Ok(outcome) => outcome,

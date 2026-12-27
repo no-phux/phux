@@ -407,10 +407,13 @@ pub(super) fn revoke(paths: &WorkloadPaths, credential_id: &str) -> Result<Repor
 /// Withdraw an unspent enrollment ticket (`t-…`): it is refused from now on,
 /// like a consumed one.
 fn revoke_ticket(paths: &WorkloadPaths, ticket_id: &str) -> Result<Report, CliError> {
-    let newly_revoked = workload::tickets::revoke_ticket(
-        &workload::tickets::tickets_path(&paths.registry),
-        ticket_id,
-    )
+    let registry = &paths.registry;
+    let is_guest = workload::tickets::is_guest(registry, ticket_id);
+    let newly_revoked = if is_guest.map_err(|error| cli_error(&error))? {
+        workload::tickets::end_guest(registry, ticket_id)
+    } else {
+        workload::tickets::revoke_ticket(&workload::tickets::tickets_path(registry), ticket_id)
+    }
     .map_err(|error| cli_error(&error))?;
     let prose = vec![if newly_revoked {
         format!("Revoked enrollment ticket {ticket_id}; nothing can enroll with it now.")

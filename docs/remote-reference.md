@@ -115,6 +115,26 @@ On the `next` channel; not in a numbered release yet.
 
 `phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, `phux pair` shows a six-digit code made from the link's ticket and the device's own key, and asks whether the device shows the same one; an enrolling computer prints it during `phux host add`, and the phux phone app shows it on its pairing screen. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. The server must run a phux that knows `--confirm` (`phux upgrade` first): an older one refuses every enrollment ticket until the confirm ticket is cleaned out a day later.
 
+### Inviting somebody to one block
+
+```sh
+phux pair --only plan --may type --as Ana
+```
+
+The link lets one person see the block `plan`, and with `--may type` also type
+into it. They get nothing else of this computer. Without `--may` they only look.
+
+- It works once, for ten minutes. Who paired with it stays for a year, or as
+  long as `--expires` says.
+- Others read them as `Ana (guest)`.
+- They don't answer questions that the block asks, and approve nothing.
+- They do read the name of the session that the block is in.
+- `phux pair ls` lists them, and `phux pair revoke t-ID` ends one at once. All
+  of a block end when it is closed for good.
+
+Whoever may type into a terminal has your shell, and whoever may type into a web
+page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
+
 ## Sharing a session read-only
 
 On the `next` channel; not in a numbered release yet.
