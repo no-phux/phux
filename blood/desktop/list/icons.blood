@@ -41,7 +41,7 @@ priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
                 stroke(mut p, pen, x, y, 18.0 - x, y)
             }
         },
-        .Plus => plus(mut p, pen, 9.0, 7.0),
+        .Plus => plus(mut p, pen, 9.0, 6.0),
         .Stack => desk.base.session_icon(mut p, pen),
         .Globe => globe(mut p, pen),
     }
@@ -49,14 +49,14 @@ priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
 
 /// Each loop joins two straight strokes at their tangents.
 priv fn loops(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
-    for at in [6.5f32, 11.5] {
-        stroke(mut p, pen, 4.0, at, 14.0, at)
-        stroke(mut p, pen, at, 4.0, at, 14.0)
+    for at in [7.0f32, 11.0] {
+        stroke(mut p, pen, 5.0, at, 13.0, at)
+        stroke(mut p, pen, at, 5.0, at, 13.0)
     }
-    p.arc(ui.canvas.Pt.new(4.0, 4.0), 2.5, 1.571, 6.284, pen)
-    p.arc(ui.canvas.Pt.new(14.0, 4.0), 2.5, 3.142, 7.854, pen)
-    p.arc(ui.canvas.Pt.new(14.0, 14.0), 2.5, 4.712, 9.425, pen)
-    p.arc(ui.canvas.Pt.new(4.0, 14.0), 2.5, 0.0, 4.712, pen)
+    p.arc(ui.canvas.Pt.new(5.0, 5.0), 2.0, 1.571, 6.284, pen)
+    p.arc(ui.canvas.Pt.new(13.0, 5.0), 2.0, 3.142, 7.854, pen)
+    p.arc(ui.canvas.Pt.new(13.0, 13.0), 2.0, 4.712, 9.425, pen)
+    p.arc(ui.canvas.Pt.new(5.0, 13.0), 2.0, 0.0, 4.712, pen)
 }
 
 /// Leave the lower right open for the plus.
