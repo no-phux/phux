@@ -36,6 +36,7 @@ mod files;
 mod find;
 mod linked;
 mod links;
+mod paper;
 mod paste;
 mod scroll;
 mod slot;
@@ -221,6 +222,7 @@ impl Desk {
         on.wakes(tx);
         self.put_two(on);
         self.keep_find_on_two(tx);
+        self.stand_line();
         let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);
         self.took_turn(turn) | self.poll_switcher_of_two() | coasted | left
     }
@@ -280,6 +282,9 @@ impl Desk {
     /// Typing goes to the computer over protocol 2 while that is on screen.
     /// False when it is not.
     pub(in crate::desk) fn type_into_two(&mut self, typed: &Typed) -> bool {
+        if self.reads_paper() {
+            return true;
+        }
         let events: Vec<_> = match typed {
             Typed::Text(text) => key_events_for_text(text),
             Typed::Key(event) => vec![event.clone()],

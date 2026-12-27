@@ -10,31 +10,37 @@
 //! size. Every message of the server goes to [`hear`](Shown::hear), typing
 //! through [`put`](Shown::put), and [`seen`](Shown::seen) is what to draw.
 //!
-//! A block whose output is not a terminal's is refused with a reason
-//! ([`why`](Shown::why)), and nothing is seen. [`crate::blocks::card`] says
-//! what to draw for it.
+//! A client that also draws texts says in which formats
+//! ([`with_texts`](Shown::with_texts)). What comes in one of them is
+//! [`text`](Shown::text), whole and always the newest.
+//!
+//! Any other block is refused with a reason ([`why`](Shown::why)), and nothing
+//! is seen. [`crate::blocks::card`] says what to draw for it.
 
 use libghostty_vt::Error;
 use phux_core::block::{BlockKey, RunId, RunState};
 use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::client::{Act, Resize, ViewClose, ViewOpen, ViewUp};
+use phux_protocol::v2::client::{Act, Resize, ViewClose, ViewOpen};
 use phux_protocol::v2::server::{CutBegin, EndWhy, ToClient, ViewOpened};
-use phux_protocol::v2::terminal::{EVENT, SCREEN, VT, act_of, event_bytes, older_bytes};
+use phux_protocol::v2::terminal::{EVENT, SCREEN, VT, act_of, event_bytes};
 use phux_protocol::v2::{self as wire, BlockRef, Data, Size};
 
 use crate::blocks::SessionView;
 use crate::engine::ClipboardText;
 use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
 
+mod back;
 mod chosen;
 mod copied;
 mod found;
 mod picture;
+mod text;
 
 pub use chosen::Letter;
 pub use found::Match;
 pub use picture::Picture;
+pub use text::Text;
 
 /// Most input kept for a view that is not open yet.
 pub const MOST_WAITING: usize = 1024;
@@ -152,6 +158,13 @@ pub struct Shown {
     /// The size the server was told.
     size: Size,
     theme: Option<TerminalTheme>,
+    /// The formats that a text may come in, the best first.
+    texts: &'static [&'static str],
+    text: Option<Text>,
+    /// Whether anything may be typed into it.
+    takes: bool,
+    /// One that is not all here.
+    writing: Option<Text>,
     /// What the block shows now, as far as it is here.
     now: Option<Picture>,
     /// An older picture that the person still reads in.
@@ -183,6 +196,10 @@ impl Shown {
             },
             size,
             theme: None,
+            texts: &[],
+            text: None,
+            takes: false,
+            writing: None,
             now: None,
             back: None,
             coming: None,
@@ -193,6 +210,14 @@ impl Shown {
             waiting: Vec::new(),
             typed_for: None,
         }
+    }
+
+    /// Take a text too, in one of these formats, the best first. Then it is a
+    /// view of whatever there is to see of the block.
+    #[must_use]
+    pub const fn with_texts(mut self, formats: &'static [&'static str]) -> Self {
+        self.texts = formats;
+        self
     }
 
     /// Draw what the program gives no color of its own in those of a theme, or
@@ -238,12 +263,15 @@ impl Shown {
     pub fn open(&mut self, request_id: u32, block: BlockRef) -> ViewOpen {
         self.leave();
         self.view = View::Asked(request_id);
+        let texts = self.texts.iter().map(|format| (*format).to_owned());
+        // Which output has something to see, only the server knows.
+        let output = if self.texts.is_empty() { SCREEN } else { "" };
         ViewOpen {
             request_id,
             caller: None,
             block,
-            output: SCREEN.to_owned(),
-            formats: vec![VT.to_owned()],
+            output: output.to_owned(),
+            formats: std::iter::once(VT.to_owned()).chain(texts).collect(),
             size: Some(self.size.clone()),
             after_log: None,
             after_run: None,
@@ -265,6 +293,7 @@ impl Shown {
         let stream = self.stream();
         self.view = View::None;
         self.coming = None;
+        self.writing = None;
         self.older = None;
         self.why = None;
         self.lost = None;
@@ -318,7 +347,9 @@ impl Shown {
                 return Ok(Heard::Quiet);
             }
             ToClient::CutChunk(part) => {
-                if let Some(coming) = &mut self.coming {
+                if let Some(writing) = &mut self.writing {
+                    writing.write(&part.bytes.0);
+                } else if let Some(coming) = &mut self.coming {
                     coming.write(&part.bytes.0);
                 }
                 return Ok(Heard::Quiet);
@@ -343,6 +374,7 @@ impl Shown {
     }
 
     fn opened(&mut self, answer: &ViewOpened) {
+        self.takes = !answer.input.is_empty();
         let events = answer.input.iter().position(|format| format == EVENT);
         self.view = View::Open {
             stream: answer.stream,
@@ -360,11 +392,17 @@ impl Shown {
         self.view = View::Over;
         self.why = Some(why);
         self.coming = None;
+        self.writing = None;
         self.older = None;
         self.waiting.clear();
     }
 
     fn begin(&mut self, cut: &CutBegin) -> Result<(), Error> {
+        self.writing = Text::begin(cut.format.as_str(), self.texts);
+        if self.writing.is_some() {
+            self.coming = None;
+            return Ok(());
+        }
         let size = cut.size.as_ref().unwrap_or(&self.size);
         let whole = |n: u32| u16::try_from(n).unwrap_or(u16::MAX).max(1);
         let cell = size.cell.unwrap_or(CELL);
@@ -380,10 +418,18 @@ impl Shown {
     /// The picture is all here. Someone who reads back goes on where they
     /// were.
     fn ready(&mut self) -> Result<(), Error> {
+        if let Some(text) = self.writing.take() {
+            self.now = None;
+            self.back = None;
+            self.older = None;
+            self.text = Some(text);
+            return Ok(());
+        }
         let Some(mut new) = self.coming.take() else {
             return Ok(());
         };
         new.complete()?;
+        self.text = None;
         // Until then it is one that was drawn for another reason.
         let is_answer = new.is_deep || !new.leaves_out;
         let older = self.older.take_if(|_| is_answer);
@@ -473,74 +519,22 @@ impl Shown {
         self.back.as_ref().or(self.now.as_ref())
     }
 
+    /// Whether anything may be typed into it, as far as its last view said.
+    #[must_use]
+    pub const fn takes_input(&self) -> bool {
+        self.takes
+    }
+
+    /// The text that the block shows, if it is one.
+    #[must_use]
+    pub const fn text(&self) -> Option<&Text> {
+        self.text.as_ref()
+    }
+
     /// How many lines further down everything is since the last call: a newer
     /// picture may have more before it.
     pub const fn moved(&mut self) -> i64 {
         std::mem::replace(&mut self.moved, 0)
-    }
-
-    /// Move through its history, up when `lines` is less than 0. What is
-    /// returned asks for lines that are older than what is here.
-    pub fn scroll(&mut self, lines: isize) -> Option<ViewUp> {
-        self.go(lines < 0, Then::Stay, |seen| seen.scroll(lines))
-    }
-
-    fn go(&mut self, is_up: bool, then: Then, go: impl FnOnce(&mut Picture)) -> Option<ViewUp> {
-        let seen = self.back.as_mut().or(self.now.as_mut())?;
-        go(seen);
-        let is_at_top = is_up && seen.is_at_top();
-        if !seen.is_back() {
-            self.drop_back();
-        }
-        if then == Then::Top && self.older.is_some() {
-            self.older = Some(Then::Top);
-        }
-        is_at_top.then(|| self.want_older(then)).flatten()
-    }
-
-    /// Ask for the lines that are older than what is here, to search in them.
-    /// `None` when there are none, or they are on their way.
-    pub fn ask_for_older(&mut self) -> Option<ViewUp> {
-        self.want_older(Then::Stay)
-    }
-
-    /// What was read in is at its end: go on with what the block shows now.
-    fn drop_back(&mut self) {
-        if let Some((back, now)) = self.back.take().zip(self.now.as_mut()) {
-            now.scrolled = back.scrolled;
-        }
-    }
-
-    fn want_older(&mut self, then: Then) -> Option<ViewUp> {
-        let stream = self.stream()?;
-        let seen = self.seen()?;
-        let may_come = seen.leaves_out && !seen.is_deep && !seen.is_other_screen();
-        if !may_come || self.older.is_some() {
-            return None;
-        }
-        self.older = Some(then);
-        let bytes = Data(older_bytes(0));
-        Some(ViewUp { stream, bytes })
-    }
-
-    /// Whether older lines are on their way.
-    #[must_use]
-    pub const fn waits_for_older(&self) -> bool {
-        self.older.is_some()
-    }
-
-    /// Back to what it shows now. Whether it was elsewhere.
-    pub fn come_back(&mut self) -> bool {
-        let was_back = self.seen().is_some_and(Picture::is_back);
-        if let Some(back) = &mut self.back {
-            back.bottom();
-        }
-        self.drop_back();
-        // What is on its way may come. It is no longer read in.
-        if let Some(now) = &mut self.now {
-            now.bottom();
-        }
-        was_back
     }
 }
 

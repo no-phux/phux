@@ -65,7 +65,7 @@ pub(crate) fn back(desk: &mut State, event: BackGestureEvent, tx: &mut Tx) -> bo
     if desk.modal().is_some() {
         return false;
     }
-    if desk.active_composer().is_some() {
+    if desk.composer_is_typed_in() {
         desk.close_composer(tx);
         tx.instant();
         return true;

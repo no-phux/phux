@@ -30,6 +30,8 @@ use phux_protocol::wire::frame::{
 
 use super::Two;
 
+mod paper;
+
 pub(crate) const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
 const SHELL: &str = "phux.terminal";
 /// One that this app knows nothing of.
@@ -280,6 +282,7 @@ impl Scene {
         self.stand_in.comes(Welcome {
             host: wire::HostKey::from_bytes(*HOST.as_bytes()),
             client: 7,
+            you: Some(paper::owner()),
             protocol: phux_protocol::v2::VERSION,
             version: "2.0.0".to_owned(),
             old_too: false,

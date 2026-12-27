@@ -1,6 +1,7 @@
 //! The bar a held action waits in, and the question it asks.
 
 use crate::ui::controls::Surface;
+use phux_config::open_url::WebLink;
 use phux_protocol::ids::ResourceId;
 use rune_kit::{Button, ButtonVariant};
 
@@ -34,29 +35,45 @@ pub(super) fn called(desk: &Desk, id: &ResourceId) -> String {
     if twin { format!("{name} ({id})") } else { name }
 }
 
-/// The link a pane asks to open: its site, then all of it, scrolling in its
+/// The link that a question is about.
+fn link_of(pending: &Pending) -> Option<&WebLink> {
+    match pending {
+        Pending::OpenUrl(asked) => Some(&asked.link),
+        #[cfg(feature = "line2")]
+        Pending::Visit(link) => Some(link),
+        _ => None,
+    }
+}
+
+/// What opening it forwards first, in words.
+fn forwards(pending: &Pending) -> Option<String> {
+    let Pending::OpenUrl(asked) = pending else {
+        return None;
+    };
+    let open = asked.forwards()?;
+    let (port, machine) = (open.port(), &asked.machine);
+    Some(match open {
+        Open::Link(_) => {
+            format!("It is on port {port} of {machine}: opening it forwards that port here.")
+        }
+        Open::SignIn { .. } => format!(
+            "It comes back to port {port} on this computer: opening it forwards that \
+             port from {machine} first."
+        ),
+    })
+}
+
+/// A link that is asked about: its site, then all of it, scrolling in its
 /// own box so the site never leaves the screen, and where a sign-in comes
 /// back to.
-fn link(asked: &crate::desk::open_url::Asked, t: &Tokens) -> El {
+fn link(link: &WebLink, note: Option<String>, t: &Tokens) -> El {
     let ink = t.roles.text.text.paint();
-    let note = asked.forwards().map(|open| {
-        let (port, machine) = (open.port(), &asked.machine);
-        match open {
-            Open::Link(_) => {
-                format!("It is on port {port} of {machine}: opening it forwards that port here.")
-            }
-            Open::SignIn { .. } => format!(
-                "It comes back to port {port} on this computer: opening it forwards that \
-                 port from {machine} first."
-            ),
-        }
-    });
     let words = |words: String, font| text(words).font(font).color(ink);
     col()
         .w_full()
         .gap(t.space.s1)
         .child(
-            words(asked.link.host().to_owned(), t.ty.label.semibold())
+            words(link.host().to_owned(), t.ty.label.semibold())
                 .wrap_anywhere()
                 .w_full()
                 .key("open-url-site"),
@@ -70,7 +87,7 @@ fn link(asked: &crate::desk::open_url::Asked, t: &Tokens) -> El {
                     stick_bottom: false,
                 })
                 .child(
-                    words(asked.link.as_str().to_owned(), t.ty.label)
+                    words(link.as_str().to_owned(), t.ty.label)
                         .wrap_anywhere()
                         .w_full()
                         .key("open-url-link"),
@@ -117,24 +134,13 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
 /// The question's words and its two buttons. Cancel is outlined and the
 /// verb the view's one primary action, or the danger button when it ends
 /// something; declining is a link's primary action.
-fn parts<'a>(
-    desk: &Desk,
-    pending: &'a Pending,
-    t: &Tokens,
-) -> (El, Option<&'a crate::desk::open_url::Asked>, El, El) {
+fn parts(desk: &Desk, pending: &Pending, t: &Tokens) -> (El, El, El) {
     let Question { title, body, verb } = question(pending, true, &On(desk));
-    let asked = match pending {
-        Pending::OpenUrl(asked) => Some(&**asked),
-        _ => None,
-    };
-    let cancel = if asked.is_some() {
-        "Don't open"
-    } else {
-        "Cancel"
-    };
+    let is_link = link_of(pending).is_some();
+    let cancel = if is_link { "Don't open" } else { "Cancel" };
     let (verb_look, cancel_look) = if destructive(pending) {
         (t.danger_button(), ButtonVariant::Outline)
-    } else if asked.is_some() {
+    } else if is_link {
         (ButtonVariant::Outline, ButtonVariant::Submit)
     } else {
         (ButtonVariant::Submit, ButtonVariant::Outline)
@@ -161,7 +167,7 @@ fn parts<'a>(
         .gap(t.space.s1)
         .child(words(title, t.ty.label.semibold(), r.text.paint()).key("confirm-title"))
         .children(body.map(|body| words(body, t.ty.label, r.dim.paint()).key("confirm-body")));
-    (message, asked, touchable(cancel, t), touchable(ok, t))
+    (message, touchable(cancel, t), touchable(ok, t))
 }
 
 /// [`confirm_bar`] as a bar, wherever its parent puts it (a popup's box, a
@@ -171,13 +177,15 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
     let pending = desk.pending.as_ref()?;
-    let (message, asked, cancel, ok) = parts(desk, pending, t);
-    let message = match asked {
+    let (message, cancel, ok) = parts(desk, pending, t);
+    let message = match link_of(pending) {
         None => message,
-        Some(asked) => col()
-            .gap(s.s1)
-            .child(message.w_full())
-            .child(link(asked, t)),
+        Some(asked) => {
+            col()
+                .gap(s.s1)
+                .child(message.w_full())
+                .child(link(asked, forwards(pending), t))
+        }
     };
     let message = message.grow(1.0).min_w(0.0);
     let surface = row()

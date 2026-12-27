@@ -101,6 +101,13 @@ pub struct Composer {
 }
 
 impl Composer {
+    /// Have the field stand for `owner`, with the draft it had.
+    #[cfg(feature = "line2")]
+    pub(super) fn stand(&mut self, owner: Owner) {
+        self.draft_entry(&owner);
+        self.active = Some(owner);
+    }
+
     pub(crate) fn draft_mut(&mut self, owner: &Owner) -> Option<&mut Draft> {
         self.drafts.get_mut(owner)
     }
@@ -141,7 +148,9 @@ impl Desk {
         self.native.as_ref()?;
         #[cfg(feature = "line2")]
         if self.shows_two() {
-            return Some(Owner::Block(self.place_of_two()?.block()));
+            let is_written_to = self.has_line() || !self.reads_paper();
+            let place = self.place_of_two().filter(|_| is_written_to)?;
+            return Some(Owner::Block(place.block()));
         }
         let shown = self.connection.shown.as_ref()?;
         if shown.view.is_none()
@@ -186,20 +195,49 @@ impl Desk {
         tx.focus_when_shown(FIELD, false);
     }
 
+    /// One that always stands there only lets its keyboard go.
     pub(crate) fn close_composer(&mut self, tx: &mut Tx) {
-        self.retire_composer();
+        self.rest_composer();
+        if !self.composer_stands() {
+            self.phone.composer.active = None;
+        }
         tx.blur();
     }
 
     pub(crate) fn retire_composer(&mut self) {
-        let phone = &mut self.phone;
-        let Some(owner) = phone.composer.active.take() else {
-            return;
-        };
-        if let Some(draft) = phone.composer.draft_mut(&owner) {
+        self.rest_composer();
+        self.phone.composer.active = None;
+    }
+
+    fn rest_composer(&mut self) {
+        let composer = &mut self.phone.composer;
+        let draft = composer.active.as_ref();
+        if let Some(draft) = draft.and_then(|owner| composer.drafts.get_mut(owner)) {
             draft.edit.focused = false;
             draft.edit.cancel_composition();
         }
+    }
+
+    /// Whether the field is part of the page and not opened over it.
+    #[cfg(feature = "line2")]
+    pub(crate) fn composer_stands(&self) -> bool {
+        self.has_line()
+    }
+
+    /// Whether the field is part of the page and not opened over it.
+    #[cfg(not(feature = "line2"))]
+    #[expect(clippy::unused_self, reason = "with 2.0 it may be")]
+    pub(crate) const fn composer_stands(&self) -> bool {
+        false
+    }
+
+    /// Whether the field has the keyboard: it is open, or stands there and
+    /// was tapped.
+    pub(crate) fn composer_is_typed_in(&self) -> bool {
+        let draft = self
+            .active_composer()
+            .and_then(|owner| self.composer_draft(owner));
+        draft.is_some_and(|draft| draft.edit.focused || !self.composer_stands())
     }
 
     pub(crate) fn composer_needs_close(&self) -> bool {
@@ -236,7 +274,8 @@ impl Desk {
             );
             return;
         }
-        if !confirmed && draft.edit.text.contains(['\n', '\r']) {
+        // Only a program may take each line for a command.
+        if !confirmed && !self.composer_stands() && draft.edit.text.contains(['\n', '\r']) {
             self.pending = Some(Pending::SendDraft(owner.clone()));
             return;
         }

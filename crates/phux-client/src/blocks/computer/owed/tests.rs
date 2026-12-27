@@ -163,6 +163,38 @@ fn a_decision_is_sent_once_and_a_break_leaves_it_open() -> Tested {
     Ok(())
 }
 
+/// The server knows it by its name, and does it once.
+#[test]
+fn a_call_is_sent_again_under_the_same_name() -> Tested {
+    let hello = minds_the_run();
+    let mut owed = Owed::default();
+    let block = wire::BlockRef {
+        host: wire::HostKey::from_bytes([2; 16]),
+        block: wire::BlockKey::from_bytes([3; 16]),
+    };
+    let (method, args) = (wire::TELL.to_owned(), wire::Opaque::new(wire::TELL, "{}"));
+    owed.add(
+        KEY,
+        Once::Call {
+            block,
+            method,
+            args,
+        },
+    );
+    for number in [7, 8] {
+        let due = owed.due(hello.server, &|| number)?;
+        let [FromClient::BlockCall(call)] = &due[..] else {
+            return Err(format!("{due:?}").into());
+        };
+        assert_eq!(
+            (call.operation, &*call.to),
+            (KEY, &wire::Target::Block(block))
+        );
+        assert!(owed.again(&hello).is_empty());
+    }
+    Ok(())
+}
+
 /// The server may have forgotten by then that it did it.
 #[test]
 fn what_was_asked_for_long_ago_is_not_done_a_second_time() -> Tested {

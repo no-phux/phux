@@ -29,6 +29,7 @@ pub(crate) mod inbox;
 mod linked;
 mod names;
 pub(crate) mod pane;
+pub(crate) mod paper;
 mod peek;
 mod ports;
 mod talk;
@@ -391,6 +392,7 @@ impl Two {
             return;
         };
         let at = block_ref(welcome.host, block);
+        pane.you = welcome.you.as_ref().and_then(paper::name_of);
         if let Some(message) = pane.fit(size, of, || self.computer.number(), at)
             && !self.computer.say(message)
         {

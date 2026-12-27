@@ -3041,6 +3041,7 @@ dependencies = [
  "rune",
  "rune-kit-core",
  "rune-knobs",
+ "rune-markdown",
  "rune-motion",
  "rune-notify",
  "rune-perf",

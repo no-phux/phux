@@ -195,6 +195,8 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
             ),
             "Open",
         ),
+        #[cfg(feature = "line2")]
+        Pending::Visit(_) => ask("Open this link?".to_owned(), "Open"),
         // A prompt that looks at the folder may run what is set up in it.
         Pending::Folder(folder) => Question::new(
             format!("Open a pane in {}?", quoted(folder.display())),
