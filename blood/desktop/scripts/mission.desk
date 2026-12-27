@@ -9,9 +9,13 @@ click Mission board
 wait Ship the login page
 wait the query is kept
 shot mission.png
+# A button that has just come where it is can't be pressed at once.
+sleep 400
 click Take
 gone Take
 wait taken
+# The first Done is that of task 1, and it may have moved.
+sleep 400
 click Done
 wait not checked
 shot mission-done.png

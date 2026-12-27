@@ -176,7 +176,7 @@ runs it and writes `done` only if it ends with 0, with the command, the time it
 took, the commit, whether the files were those of the commit, and the block it
 was typed in. phux waits for it as long as it takes. Otherwise the
 task stays open and says which check failed. Without a command the board says
-"not checked", and who said that it is done.
+"not checked", and who said that it is done, if that is not who did it.
 
 An agent is told the number of its task and to read it with `phux mission show`.
 The brief is on no command line, and no shell reads it.

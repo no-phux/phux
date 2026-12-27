@@ -100,12 +100,20 @@ fn who(board: &Board, task: &Task) -> String {
     taken.map_or_default(|by| person(&by.name, &by.principal))
 }
 
-/// What comes next, or what proves it.
+/// What comes next, or what proves it. Who said that it is done is named only
+/// when that is not who did it: a narrow tile has no room to say it twice.
 fn line(board: &Board, task: &Task) -> String {
     let said = task.done.as_ref().filter(|done| done.proof.is_none());
     let by = said.and_then(|done| done.by.as_ref().zip(done.principal.as_ref()));
     match by {
-        Some((name, principal)) => format!("not checked, says {}", person(name, principal)),
+        Some((name, principal)) => {
+            let by = person(name, principal);
+            if by == who(board, task) {
+                "not checked".to_owned()
+            } else {
+                format!("not checked, says {by}")
+            }
+        }
         None => words(&board.line(task)),
     }
 }
@@ -278,18 +286,34 @@ mod tests {
             }),
             ..titled("c")
         };
+        let own = Task {
+            done: done.done.clone(),
+            taken: Some(Taken {
+                at: 0,
+                by: Person {
+                    name: "ana".to_owned(),
+                    principal: Open::Known(PrincipalId::Owner),
+                },
+            }),
+            ..titled("e")
+        };
         let dropped = Task {
             dropped: Some(0),
             ..titled("d")
         };
-        let page = page(&board(vec![titled("a"), taken, done, dropped]), true, 0);
+        let page = page(
+            &board(vec![titled("a"), taken, done, dropped, own]),
+            true,
+            0,
+        );
         for one in [
-            "**1** of 3 done",
+            "**2** of 4 done",
             "[Start](phux:do/start?task=1) [Take](phux:do/take?task=1)",
             "[Done](phux:do/done?task=2)",
             "[Reopen](phux:do/reopen?task=3)",
             "[ana](phux:who/credential/a%29b)",
             "not checked, says [ana](phux:who/owner)",
+            "| not checked |",
             "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
         ] {
             assert!(page.contains(one), "{one}: {page}");
