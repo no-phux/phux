@@ -12,7 +12,7 @@ const SHORT_NAME_CHARS: usize = 2;
 /// The candidates over the similarity bar, best first (ties by name),
 /// leaving out a one- or two-letter name unless `typed` is about as short.
 #[must_use]
-pub(crate) fn nearest<'a>(typed: &str, candidates: &[&'a str]) -> Vec<&'a str> {
+pub fn nearest<'a>(typed: &str, candidates: &[&'a str]) -> Vec<&'a str> {
     let typed_chars = typed.chars().count();
     let mut scored: Vec<(f64, &str)> = candidates
         .iter()
