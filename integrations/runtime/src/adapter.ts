@@ -371,11 +371,11 @@ export class PhuxCli {
     options: SpatialOptions = {},
   ): Promise<MovePaneResult> {
     validateSpatial(source, target, options);
-    const args = ["move-pane", "--json"];
+    const args = ["mv", "--json"];
     pushSpatialGeometry(args, options);
     this.pushSocket(args);
     args.push(source, target);
-    return this.jsonCommand("move-pane", args, options, parseMovePaneResult);
+    return this.jsonCommand("mv", args, options, parseMovePaneResult);
   }
 
   async swapPane(
@@ -695,7 +695,7 @@ export class PhuxCli {
   }
 
   async signal(target: string, signal: TerminalSignal, options: ExecutionOptions = {}): Promise<void> {
-    const args = ["signal", ...(signal === "terminate" || signal === "kill" ? ["--yes"] : []), target, signal];
+    const args = ["signal", ...(signal === "freeze" || signal === "resume" ? [] : ["--yes"]), target, signal];
     this.pushSocket(args);
     await this.completed("signal", args, options, false);
   }
