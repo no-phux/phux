@@ -133,30 +133,9 @@ pub fn folder(cwd: &str) -> &str {
     }
 }
 
-/// The cwd as a shell prompt writes it: a user's home on the pane's host
-/// (`/Users/<u>`, `/home/<u>`, `/root`) shortened to `~`, anything else
-/// as it is.
-#[must_use]
-pub fn home_path(cwd: &str) -> String {
-    let trimmed = cwd.trim_end_matches('/');
-    let user_home = || {
-        ["/Users/", "/home/"].iter().find_map(|base| {
-            let after = trimmed.strip_prefix(base)?;
-            let user = after.split('/').next().filter(|u| !u.is_empty())?;
-            Some(&after[user.len()..])
-        })
-    };
-    let rest = trimmed.strip_prefix("/root").or_else(user_home);
-    match rest {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
-        _ if trimmed.is_empty() => cwd.to_owned(),
-        _ => trimmed.to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{home_path, is_shell, pane_label, task_title};
+    use super::{is_shell, pane_label, task_title};
 
     #[test]
     fn a_shell_at_its_prompt_is_told_from_a_program() {
@@ -166,18 +145,6 @@ mod tests {
         for program in ["python3", "node server.js", "claude"] {
             assert!(!is_shell(program), "{program}");
         }
-    }
-
-    #[test]
-    fn a_home_reads_as_a_tilde() {
-        assert_eq!(home_path("/Users/me/workspace/phux/"), "~/workspace/phux");
-        assert_eq!(home_path("/home/me"), "~");
-        assert_eq!(home_path("/root/src"), "~/src");
-        assert_eq!(home_path("/rootless/src"), "/rootless/src");
-        assert_eq!(home_path("/Users"), "/Users");
-        assert_eq!(home_path("~/workspace"), "~/workspace");
-        assert_eq!(home_path("/"), "/");
-        assert_eq!(home_path("/srv/app"), "/srv/app");
     }
 
     #[test]

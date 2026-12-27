@@ -173,13 +173,6 @@ pub fn discover(dir: &Path, host: &str, label: Option<&str>) -> Option<SessionPr
     })
 }
 
-/// The `SESSION_CREATE` attributes for a session created in `dir`, read on
-/// `host`: the identity's pairs, or none outside git.
-#[must_use]
-pub fn creation_attrs(dir: &Path, host: &str, label: Option<&str>) -> Vec<(String, String)> {
-    discover(dir, host, label).map_or_else(Vec::new, |project| project.to_attrs())
-}
-
 /// The session attribute holding its explicit project link.
 ///
 /// Set by `SESSION_SET_PROJECT` (`phux project link`). Not the free-text
@@ -425,18 +418,15 @@ mod tests {
     fn a_created_session_reads_its_identity_back_from_its_attributes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = repo(dir.path(), Some("git@github.com:no-phux/phux.git"));
-        let attrs = creation_attrs(&root, "mini", Some("Phux"));
-        let session =
-            SessionInfo::new(phux_protocol::ids::SessionId::new(1), "phux").with_attrs(attrs);
+        let found = discover(&root, "mini", Some("Phux")).expect("discover");
+        let session = SessionInfo::new(phux_protocol::ids::SessionId::new(1), "phux")
+            .with_attrs(found.to_attrs());
         let project = of_session(&session).expect("identity");
-        assert_eq!(
-            project,
-            discover(&root, "mini", Some("Phux")).expect("discover")
-        );
+        assert_eq!(project, found);
         assert_eq!(project.name, "Phux");
         let outside = tempfile::tempdir().expect("tempdir");
         if find_checkout(outside.path()).is_none() {
-            assert!(creation_attrs(outside.path(), "mini", None).is_empty());
+            assert!(discover(outside.path(), "mini", None).is_none());
         }
         assert_eq!(
             of_session(&SessionInfo::new(

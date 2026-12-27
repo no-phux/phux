@@ -4,8 +4,6 @@
 //! the operations are free functions over it. An [`ArrangementDoc`] persists as the session's
 //! arrangement record ([`wire`]). Focus fields are non-authoritative.
 
-use std::borrow::Cow;
-
 use phux_protocol::ResourceId;
 use thiserror::Error;
 
@@ -19,7 +17,7 @@ pub use phux_core::arrangement::SplitDir;
 /// `validate_ratios` on one.
 pub type LayoutNode = phux_core::LayoutNode<ResourceId>;
 
-/// Cardinal direction for [`focus_direction`].
+/// Where a person moves the focus to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Up,
@@ -213,24 +211,19 @@ pub mod wire;
 
 pub use identity::fresh_id;
 
-/// The one Group that `Scope::Group` metadata lands in.
-pub const LAYOUT_METADATA_GROUP: phux_protocol::GroupId = phux_protocol::GroupId::new(1);
-
 mod arrangement;
 mod geometry;
-mod mutation;
 mod ops;
-mod rebase;
 mod slots;
 
 pub use arrangement::ArrangementDoc;
 pub use geometry::{ClientGeometry, GeometryError, TopologyClock, TopologySnapshot, TopologyToken};
-pub use mutation::{LayoutMutation, MutationError, adopt_unarranged_groups, apply_mutation};
-pub use ops::{contains, focus_direction, kill_pane, leaves, set_ratio_at, split_at};
+pub use ops::{contains, kill_pane, leaves, set_ratio_at, split_at};
 use ops::{repair_focus, shifted_index};
-pub use rebase::{RebaseConflict, rebase};
 pub use slots::Slot;
 
+#[cfg(test)]
+mod test_edits;
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
 mod tests;

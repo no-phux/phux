@@ -2462,7 +2462,7 @@ fn native_view_replacement_publishes_atomically_and_never_infers_a_lost_activati
     let fresh = agent_gen(7, 8);
     rig.ok(fresh.agent_begin(2));
     rig.ok(fresh.ready(None));
-    assert!(!rig.k.has_native_agent_view(&agent));
+    assert!(rig.k.native_agent_view(&agent).is_none());
 }
 
 #[test]

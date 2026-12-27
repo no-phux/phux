@@ -50,16 +50,6 @@ impl<E: EngineAdapter> SessionKernel<E> {
         Some(view)
     }
 
-    /// Whether this session retains a native projection, without cloning it.
-    /// Presence identifies native ownership, not readiness to accept commands.
-    #[must_use]
-    pub fn has_native_agent_view(&self, agent_session_id: &ResourceId) -> bool {
-        self.lanes.agent(agent_session_id).map_or_else(
-            || self.closed_native_views.contains_key(agent_session_id),
-            |stream| stream.native_view().is_some(),
-        )
-    }
-
     /// Identity and sequence cursor of an agent's committed generation.
     #[must_use]
     pub fn agent_stream_info(&self, terminal_id: &ResourceId) -> Option<AgentStreamInfo> {

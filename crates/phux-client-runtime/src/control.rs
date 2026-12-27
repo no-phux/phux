@@ -87,7 +87,6 @@ pub use events::{
 pub use extensions::{
     DirectoryChild, DirectoryFailure, DirectoryListing, FileUploadOutcome, FileUploadReceipt,
     MAX_PATH_ANSWERS, PathAnswer, PathFailure, PathMatch, PathMatchKind, PathSearchStatus,
-    TranscribeOutcome, TranscribeReceipt,
 };
 pub use geometry::TerminalResizeOutcome;
 pub use global_metadata::{GlobalMetadata, MAX_WATCHED_GLOBAL_KEYS};
@@ -95,7 +94,7 @@ pub use input::mint_input_operation_id;
 pub use mirror::{MirrorCall, MirrorError};
 pub use options::{ControlOptions, PredictionStyle, SessionRecovery};
 pub use org_plane::{ArrangementSubmitError, mint_operation};
-pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaState};
+pub use organization::{OrganizationReplica, ReplicaAction, ReplicaState};
 /// A pane's sizing client (`phux.sized-by/v1`), kept on [`PaneDescriptor::sized_by`].
 pub use phux_client_core::sized_by::SizedBy;
 /// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
@@ -175,8 +174,6 @@ enum Pending {
     Extension,
     /// One chunk of a runtime-owned durable upload.
     PutFile(u64),
-    /// A one-shot transcription request for a completed upload.
-    Transcribe(u64),
     /// A checkout method on this Terminal's checkout.
     Checkout(ResourceId),
     /// Dropping the request disconnects its waiter. Cleanup calls have no waiter.

@@ -1,12 +1,12 @@
-//! File-upload chunking and transcription results.
+//! File-upload chunking.
 
 use phux_client_core::input_replay::INPUT_RETRY_HORIZON;
 use phux_protocol::caps::ServerFeature;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 
 use super::{
     COMPLETED_UPLOADS_KEPT, ControlPlane, FileUploadOutcome, FileUploadReceipt, Pending,
-    PendingUpload, TranscribeOutcome, TranscribeReceipt, UPLOAD_CHUNK_BYTES,
+    PendingUpload, UPLOAD_CHUNK_BYTES,
 };
 
 const UPLOAD_INCARNATION_CHANGED: &str =
@@ -179,19 +179,7 @@ impl ControlPlane {
         id
     }
 
-    pub(super) fn push_transcribe_refusal(&mut self, transfer_id: u64, message: &str) {
-        self.extensions.transcribe_receipts.push(TranscribeReceipt {
-            request_id: 0,
-            transfer_id,
-            outcome: TranscribeOutcome::Refused,
-            text: None,
-            pasted: false,
-            code: Some(ErrorCode::InvalidCommand.as_wire()),
-            message: message.to_owned(),
-        });
-    }
-
-    pub(super) fn resolve_upload(&mut self, transfer_id: u64, result: CommandResult) {
+    pub(in crate::control) fn resolve_upload(&mut self, transfer_id: u64, result: CommandResult) {
         match result {
             CommandResult::OkWith(CommandValue::FileUpload(ack)) => {
                 let Some(upload) = self.extensions.uploads.get(&transfer_id) else {
@@ -291,65 +279,5 @@ impl ControlPlane {
             code,
             message: message.to_owned(),
         });
-    }
-
-    pub(super) fn resolve_transcribe(
-        &mut self,
-        request_id: u32,
-        transfer_id: u64,
-        result: CommandResult,
-    ) {
-        let receipt = match result {
-            CommandResult::OkWith(CommandValue::Json(json)) => {
-                let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-                let text = value
-                    .get("text")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned);
-                let pasted = value
-                    .get("pasted")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false);
-                text.map_or_else(
-                    || TranscribeReceipt {
-                        request_id,
-                        transfer_id,
-                        outcome: TranscribeOutcome::Unknown,
-                        text: None,
-                        pasted: false,
-                        code: None,
-                        message: "the server's reply carried no transcript field".to_owned(),
-                    },
-                    |text| TranscribeReceipt {
-                        request_id,
-                        transfer_id,
-                        outcome: TranscribeOutcome::Completed,
-                        text: Some(text),
-                        pasted,
-                        code: None,
-                        message: String::new(),
-                    },
-                )
-            }
-            CommandResult::Error { code, message } => TranscribeReceipt {
-                request_id,
-                transfer_id,
-                outcome: TranscribeOutcome::Refused,
-                text: None,
-                pasted: false,
-                code: Some(code.as_wire()),
-                message,
-            },
-            _ => TranscribeReceipt {
-                request_id,
-                transfer_id,
-                outcome: TranscribeOutcome::Unknown,
-                text: None,
-                pasted: false,
-                code: None,
-                message: "TRANSCRIBE returned an unexpected value".to_owned(),
-            },
-        };
-        self.extensions.transcribe_receipts.push(receipt);
     }
 }

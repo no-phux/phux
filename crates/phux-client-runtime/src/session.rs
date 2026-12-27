@@ -9,10 +9,9 @@
 
 use std::collections::VecDeque;
 
-use bytes::{Bytes, BytesMut};
-use phux_protocol::caps::{BootstrapLimits, ClientCapabilities, Layer, LayerSet, ServerFeature};
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{ErrorCode, FrameKind, RolePolicy};
+use bytes::Bytes;
+use phux_protocol::caps::{BootstrapLimits, ClientCapabilities, Layer, LayerSet};
+use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 #[cfg(unix)]
 use tokio::net::UnixStream;
 
@@ -22,11 +21,9 @@ use crate::dial::DIAL_TIMEOUT;
 pub use crate::dial::{Dial, NoServer};
 pub use crate::handshake::NegotiatedBootstrap;
 use crate::handshake::{self, HelloOk, ServerInfo};
-use multistream::Multistream;
 
 mod error;
 mod framed;
-mod multistream;
 #[cfg(unix)]
 mod relay;
 mod reply;
@@ -36,14 +33,9 @@ pub use error::SessionError;
 #[cfg(unix)]
 pub use relay::Relayed;
 pub use reply::{Answer, Refusal, Reply, unexpected_reply};
-pub use requests::METADATA_WINDOW;
 
-use framed::decode_frame;
 #[cfg(all(test, unix))]
-use {
-    crate::connection::io::is_pong, crate::control::encode, framed::check_barrier_bound,
-    multistream::MUX_FRAME_CHANNEL, phux_protocol::wire::framing,
-};
+use {crate::connection::io::is_pong, crate::control::encode, phux_protocol::wire::framing};
 
 /// The control-plane offer a verb negotiates by default: L3 metadata and
 /// the default bootstrap profile.
@@ -64,13 +56,9 @@ pub struct Session {
     link: Io,
     /// Complete control-stream frames read but not yet delivered.
     inbound: VecDeque<Bytes>,
-    /// The batch accumulating between [`Self::cork`] and [`Self::uncork`].
-    corked: Option<BytesMut>,
     /// What `HELLO_OK` negotiated; `None` until [`Self::negotiate`].
     server: Option<ServerInfo>,
     next_attach_id: u32,
-    /// Per-Terminal QUIC stream state; on a plain QUIC link only.
-    multistream: Option<Multistream>,
     /// A write found the server already gone.
     write_hit_closed_peer: bool,
 }
@@ -167,14 +155,11 @@ impl Session {
     }
 
     fn over(link: Io) -> Self {
-        let multistream = link.terminal_stream_connection().map(Multistream::new);
         Self {
             link,
             inbound: VecDeque::new(),
-            corked: None,
             server: None,
             next_attach_id: 1,
-            multistream,
             write_hit_closed_peer: false,
         }
     }
@@ -198,10 +183,10 @@ impl Session {
                 "HELLO negotiation already completed on this session".to_owned(),
             ));
         }
-        let offered = client_caps.with_quic_streams(self.multistream.is_some());
-        self.send(&handshake::hello(client_name, offered)).await?;
+        self.send(&handshake::hello(client_name, client_caps))
+            .await?;
         let answer = self.recv().await?;
-        self.server = Some(accept_hello_reply(&offered, answer)?);
+        self.server = Some(accept_hello_reply(&client_caps, answer)?);
         Ok(())
     }
 
@@ -221,21 +206,6 @@ impl Session {
     #[must_use]
     pub fn server_id(&self) -> Option<&[u8]> {
         self.server.as_ref().map(|server| server.id.as_slice())
-    }
-
-    /// The role an observer attaches with: `VIEWER` when the
-    /// server advertises `ATTACH_ROLES`, so it can never type into what it
-    /// watches.
-    #[must_use]
-    pub fn observer_role_policy(&self) -> Option<RolePolicy> {
-        self.advertises(ServerFeature::AttachRoles)
-            .then_some(RolePolicy::VIEWER)
-    }
-
-    fn advertises(&self, feature: ServerFeature) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|server| server.has(feature))
     }
 
     /// The server's pid, from the Unix socket's peer credentials (an OS
@@ -269,43 +239,11 @@ impl Session {
         self.write_hit_closed_peer
     }
 
-    /// Accumulate control-stream sends until [`Self::uncork`], so one input
-    /// batch costs one write. Callers MUST uncork on every exit path, errors
-    /// included. Only a Unix socket batches: QUIC coalesces in its own send
-    /// buffer, and WebSocket needs one message per frame.
-    pub fn cork(&mut self) {
-        if self.link.batches_writes() {
-            self.corked = Some(BytesMut::with_capacity(4096));
-        }
-    }
-
-    /// Ship everything corked since [`Self::cork`], in send order, in one
-    /// write. A no-op if nothing was sent or the transport does not cork.
-    ///
-    /// # Errors
-    ///
-    /// The batch's write failure.
-    pub async fn uncork(&mut self) -> Result<(), SessionError> {
-        let Some(batch) = self.corked.take() else {
-            return Ok(());
-        };
-        if batch.is_empty() {
-            return Ok(());
-        }
-        let shipped = self
-            .link
-            .write_frame(&batch)
-            .await
-            .map_err(SessionError::from);
-        self.note_write(shipped)
-    }
-
-    /// Close cleanly: finish every Terminal stream, then on QUIC send
+    /// Close cleanly: on QUIC send
     /// `CONNECTION_CLOSE` and wait until it is delivered, so the server
     /// reaps this consumer at once. Elsewhere dropping the link already is
     /// a clean close.
-    pub async fn shutdown(mut self) {
-        self.unbind_all_terminals();
+    pub async fn shutdown(self) {
         self.link.shutdown().await;
     }
 
@@ -314,65 +252,6 @@ impl Session {
         self.server
             .as_ref()
             .map_or_else(BootstrapLimits::default, |server| server.limits)
-    }
-}
-
-// ----- QUIC per-Terminal streams ------------------------------------------
-
-impl Session {
-    /// Whether this negotiated QUIC session carries per-Terminal streams:
-    /// a plain QUIC link (never UDS, WebSocket, or a relayed end-to-end
-    /// session, docs/protocol.md#quic-stream-routing) whose `HELLO_OK` advertised `QUIC_STREAMS`.
-    #[must_use]
-    pub fn multistream_enabled(&self) -> bool {
-        self.multistream.is_some() && self.advertises(ServerFeature::QuicStreams)
-    }
-
-    /// Whether a Terminal-targeted frame for `terminal_id` can be sent now.
-    ///
-    /// Always `true` off multistream, where every frame rides the one
-    /// control stream. On multistream it is `true` once the Terminal's
-    /// stream is bound (or has already ended, whose frames [`Self::send`]
-    /// drops): a Terminal whose attach has not been confirmed has no stream
-    /// yet, and sending to it is the caller bug [`Self::send`] refuses.
-    #[must_use]
-    pub fn can_route_terminal(&self, terminal_id: &ResourceId) -> bool {
-        if !self.multistream_enabled() {
-            return true;
-        }
-        self.multistream
-            .as_ref()
-            .is_some_and(|mux| mux.can_route(terminal_id))
-    }
-
-    /// Open and bind a QUIC stream for `terminal_id` (a no-op when
-    /// multistream is off or it is already bound).
-    ///
-    /// # Errors
-    ///
-    /// Past the stream cap, or when the stream cannot be opened or bound.
-    pub async fn bind_terminal(&mut self, terminal_id: &ResourceId) -> Result<(), SessionError> {
-        if !self.multistream_enabled() {
-            return Ok(());
-        }
-        match self.multistream.as_mut() {
-            Some(mux) => mux.bind(terminal_id).await,
-            None => Ok(()),
-        }
-    }
-
-    /// Finish and forget one Terminal stream, if it is bound.
-    pub fn unbind_terminal(&mut self, terminal_id: &ResourceId) {
-        if let Some(mux) = self.multistream.as_mut() {
-            mux.unbind(terminal_id);
-        }
-    }
-
-    /// Finish all client-opened Terminal streams.
-    pub fn unbind_all_terminals(&mut self) {
-        if let Some(mux) = self.multistream.as_mut() {
-            mux.unbind_all();
-        }
     }
 }
 

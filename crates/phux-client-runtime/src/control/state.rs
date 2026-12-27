@@ -134,14 +134,11 @@ impl ControlPlane {
             }
             // Refreshes and agent subscriptions need no receipt: the next
             // attach reads and subscribes again. Durable uploads retain
-            // their id and acknowledged offset for the next connection;
-            // transcribe correlations were resolved by
-            // `reset_extension_correlations`.
+            // their id and acknowledged offset for the next connection.
             Pending::RefreshTopology
             | Pending::OrgPage(_)
             | Pending::OrgArrangement(_)
             | Pending::PutFile(_)
-            | Pending::Transcribe(_)
             | Pending::Checkout(_)
             | Pending::Call(_)
             | Pending::AgentSubscription(_)
@@ -300,25 +297,6 @@ mod tests {
 
     use super::*;
     use crate::control::ControlOptions;
-
-    #[test]
-    fn lost_transcriptions_settle_once_even_across_reconnect() {
-        use crate::control::TranscribeOutcome;
-        let mut plane = ControlPlane::new(std::time::Instant::now(), ControlOptions::default());
-        plane.pending.insert(1, Pending::Transcribe(41));
-        plane.pending.insert(2, Pending::Transcribe(42));
-        plane.connection_lost(None);
-        let mut receipts = plane.take_transcribe_receipts();
-        receipts.sort_by_key(|r| r.request_id);
-        assert_eq!(receipts.len(), 2);
-        for (receipt, ids) in receipts.iter().zip([(1, 41), (2, 42)]) {
-            assert_eq!((receipt.request_id, receipt.transfer_id), ids);
-            assert_eq!(receipt.outcome, TranscribeOutcome::Unknown);
-            assert!(!receipt.pasted && receipt.text.is_none());
-        }
-        plane.connection_opened();
-        assert!(plane.take_transcribe_receipts().is_empty());
-    }
 
     #[test]
     fn undrained_clipboard_payloads_are_byte_bounded_and_drain_resets_the_budget() {

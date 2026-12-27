@@ -268,10 +268,10 @@ fn expired_agent_resume_staging_preserves_the_committed_generation() {
         let next = resumed();
         rig.batch(1, &[(1, "ask")]).unwrap();
         let committed = rig.cursor();
-        assert_eq!(rig.k.expire_bootstrap_staging(0, &mut rig.fx), 0);
+        assert_eq!(rig.k.sweep_at(0, &mut rig.fx), 0);
         rig.ok(next.resume(1, 1));
         let idle = MAX_BOOTSTRAP_STAGING_IDLE_MS;
-        assert_eq!(rig.k.expire_bootstrap_staging(idle, &mut rig.fx), 0);
+        assert_eq!(rig.k.sweep_at(idle, &mut rig.fx), 0);
         let expired = idle + 1;
         let input = match transition {
             0 => Some(next.chunk(0, b"")),
@@ -284,7 +284,7 @@ fn expired_agent_resume_staging_preserves_the_committed_generation() {
                 Err(KernelError::BootstrapStagingLimitExceeded)
             ));
         } else {
-            assert_eq!(rig.k.expire_bootstrap_staging(expired, &mut rig.fx), 1);
+            assert_eq!(rig.k.sweep_at(expired, &mut rig.fx), 1);
         }
         assert_eq!(rig.cursor(), committed);
         assert_eq!(rig.seqs(), [1]);

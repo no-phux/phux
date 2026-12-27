@@ -9,7 +9,6 @@
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
-pub mod activation;
 #[cfg(unix)]
 pub mod agent_forward;
 pub mod approvals;
@@ -35,7 +34,6 @@ mod projection;
 pub mod publication;
 pub mod reconnect;
 pub mod release;
-pub mod reverse_forward;
 pub mod runtime;
 pub mod session;
 pub mod session_order;

@@ -1,8 +1,6 @@
 //! Pure tree operations: split, resize, kill, focus movement, and leaf walks.
 
-use super::{
-    Direction, LayoutError, LayoutNode, LayoutState, NodePath, NodeStep, ResourceId, SplitDir,
-};
+use super::{LayoutError, LayoutNode, LayoutState, NodePath, NodeStep, ResourceId, SplitDir};
 
 /// Keep `state`'s focus when it is still a leaf, else fall back to the
 /// first leaf (or none for an empty tree).
@@ -113,27 +111,6 @@ pub fn kill_pane(
     Ok(slot)
 }
 
-/// The neighbour of `current` in direction `dir`, if any.
-#[must_use]
-pub fn focus_direction(
-    tree: &LayoutNode,
-    current: &ResourceId,
-    dir: Direction,
-) -> Option<ResourceId> {
-    let mut path: Vec<(SplitDir, ChildSide)> = Vec::new();
-    if !record_path(tree, current, &mut path) {
-        return None;
-    }
-    for i in (0..path.len()).rev() {
-        let (split_dir, came_from) = path[i];
-        if matches_to_sibling(split_dir, dir, came_from) {
-            let sibling = sibling_at_depth(tree, &path, i)?;
-            return Some(descend_to_leaf(sibling, dir, &path[i + 1..]));
-        }
-    }
-    None
-}
-
 /// Whether `node` holds a leaf for `target`.
 #[must_use]
 pub fn contains(node: &LayoutNode, target: &ResourceId) -> bool {
@@ -144,123 +121,4 @@ pub fn contains(node: &LayoutNode, target: &ResourceId) -> bool {
 #[must_use]
 pub fn leaves(node: &LayoutNode) -> Vec<ResourceId> {
     node.leaves().into_iter().cloned().collect()
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChildSide {
-    Left,
-    Right,
-}
-
-fn record_path(
-    node: &LayoutNode,
-    target: &ResourceId,
-    out: &mut Vec<(SplitDir, ChildSide)>,
-) -> bool {
-    match node {
-        LayoutNode::Leaf(p) => p == target,
-        LayoutNode::Split {
-            dir: sd,
-            left,
-            right,
-            ..
-        } => {
-            out.push((*sd, ChildSide::Left));
-            if record_path(left, target, out) {
-                return true;
-            }
-            out.pop();
-            out.push((*sd, ChildSide::Right));
-            if record_path(right, target, out) {
-                return true;
-            }
-            out.pop();
-            false
-        }
-    }
-}
-
-const fn matches_to_sibling(split: SplitDir, dir: Direction, came_from: ChildSide) -> bool {
-    matches!(
-        (split, dir, came_from),
-        (SplitDir::Horizontal, Direction::Right, ChildSide::Left)
-            | (SplitDir::Horizontal, Direction::Left, ChildSide::Right)
-            | (SplitDir::Vertical, Direction::Down, ChildSide::Left)
-            | (SplitDir::Vertical, Direction::Up, ChildSide::Right)
-    )
-}
-
-fn sibling_at_depth<'a>(
-    root: &'a LayoutNode,
-    path: &[(SplitDir, ChildSide)],
-    depth: usize,
-) -> Option<&'a LayoutNode> {
-    let mut cur = root;
-    for (_, side) in &path[..depth] {
-        let LayoutNode::Split { left, right, .. } = cur else {
-            return None;
-        };
-        cur = match side {
-            ChildSide::Left => left,
-            ChildSide::Right => right,
-        };
-    }
-    let LayoutNode::Split { left, right, .. } = cur else {
-        return None;
-    };
-    let (_, came_from) = path[depth];
-    Some(match came_from {
-        ChildSide::Left => right,
-        ChildSide::Right => left,
-    })
-}
-
-fn descend_to_leaf(
-    node: &LayoutNode,
-    dir: Direction,
-    suffix: &[(SplitDir, ChildSide)],
-) -> ResourceId {
-    let perp = perpendicular_axis(dir);
-    let mut hints = suffix
-        .iter()
-        .filter_map(|(sd, side)| (*sd == perp).then_some(*side));
-    let mut cur = node;
-    loop {
-        match cur {
-            LayoutNode::Leaf(p) => return p.clone(),
-            LayoutNode::Split {
-                dir: sd,
-                left,
-                right,
-                ..
-            } => {
-                if axis_parallel(*sd, dir) {
-                    cur = match dir {
-                        Direction::Right | Direction::Down => left,
-                        Direction::Left | Direction::Up => right,
-                    };
-                } else {
-                    cur = match hints.next().unwrap_or(ChildSide::Left) {
-                        ChildSide::Left => left,
-                        ChildSide::Right => right,
-                    };
-                }
-            }
-        }
-    }
-}
-
-const fn axis_parallel(split: SplitDir, dir: Direction) -> bool {
-    matches!(
-        (split, dir),
-        (SplitDir::Horizontal, Direction::Left | Direction::Right)
-            | (SplitDir::Vertical, Direction::Up | Direction::Down)
-    )
-}
-
-const fn perpendicular_axis(dir: Direction) -> SplitDir {
-    match dir {
-        Direction::Left | Direction::Right => SplitDir::Vertical,
-        Direction::Up | Direction::Down => SplitDir::Horizontal,
-    }
 }

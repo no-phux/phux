@@ -65,18 +65,6 @@ impl EntryBinding {
     pub fn entry(&self, handle: &ResourceId) -> Option<[u8; 16]> {
         self.entries.get(handle).copied()
     }
-
-    /// How many stored member entries have no live handle, including those
-    /// in hidden groups.
-    #[must_use]
-    pub fn unplaced_count(&self) -> usize {
-        let hidden: usize = self
-            .hidden
-            .iter()
-            .map(|hidden| wire_leaves(&hidden.group.tree).len())
-            .sum();
-        self.unplaced.len() + hidden
-    }
 }
 
 /// Why a client document could not be written as a stored arrangement.
@@ -214,24 +202,16 @@ pub fn to_protocol(
 /// Every entry of a stored tree, depth-first.
 #[must_use]
 pub fn wire_leaves(node: &WireNode) -> Vec<EntryRef> {
-    let mut out = Vec::new();
-    collect_wire_leaves(node, &mut out);
-    out
-}
-
-fn collect_wire_leaves(node: &WireNode, out: &mut Vec<EntryRef>) {
     match node {
-        WireNode::Leaf(entry) => out.push(entry.clone()),
-        WireNode::Split { first, second, .. } => {
-            collect_wire_leaves(first, out);
-            collect_wire_leaves(second, out);
-        }
+        WireNode::Leaf(entry) => vec![entry.clone()],
+        WireNode::Split { first, second, .. } => [wire_leaves(first), wire_leaves(second)].concat(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::test_edits::key;
     use crate::layout::{LayoutNode, SplitDir, split_at};
     use phux_protocol::ids::{ResourceKey, SatelliteHost};
     use phux_protocol::wire::frame::{EntryTarget, SplitDirection};
@@ -258,10 +238,6 @@ mod tests {
             EntryTarget::Member(key) => Some(*key),
             _ => None,
         }
-    }
-
-    fn key(n: u8) -> ResourceKey {
-        ResourceKey::new([n; 16]).unwrap()
     }
 
     fn entry(n: u8, target: EntryTarget) -> EntryRef {
@@ -353,7 +329,6 @@ mod tests {
             leaves(client.groups[0].state.tree.as_ref().unwrap()),
             vec![ResourceId::local(11), ResourceId::satellite("edge", 4)]
         );
-        assert_eq!(binding.unplaced_count(), 2);
         assert_eq!(unplaced_keys(&binding), vec![key(2), key(3)]);
 
         let written = to_protocol(&client, &handles, &binding).unwrap();

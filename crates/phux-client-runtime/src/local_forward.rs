@@ -30,7 +30,6 @@ pub use self::bind::bind_loopback;
 use self::bind::{Reuse, bind_both};
 pub use self::link::LoopbackLink;
 pub use self::open::Open;
-use self::remote::Reach;
 pub use self::remote::Remote;
 use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
@@ -220,7 +219,7 @@ impl LocalForwards {
             bind_loopback(port, wanted)?
         };
         let started = self
-            .start(listeners, Reach::Tcp(remote))
+            .start(listeners, remote)
             .map_err(|err| EnsureError::Listen(err.to_string()))?;
         let local = started.forward.local;
         self.announce(&started);
@@ -250,20 +249,6 @@ impl LocalForwards {
     /// # Errors
     /// Nothing could listen there.
     pub fn listen(&self, bind: impl ToSocketAddrs, remote: Remote) -> io::Result<SocketAddr> {
-        self.listen_to(bind, Reach::Tcp(remote))
-    }
-
-    /// Listen on `bind` and carry each connection to the Unix socket at
-    /// `path` on the server (`FORWARD_OPEN_UNIX`), which its `[forward]
-    /// allow` must list, as `phux forward -L PORT:/path` does.
-    ///
-    /// # Errors
-    /// Nothing could listen there.
-    pub fn listen_unix(&self, bind: impl ToSocketAddrs, path: String) -> io::Result<SocketAddr> {
-        self.listen_to(bind, Reach::Unix(path))
-    }
-
-    fn listen_to(&self, bind: impl ToSocketAddrs, reach: Reach) -> io::Result<SocketAddr> {
         phux_dial::network::MachinePolicy::read().transport("forward", None)?;
         let listener = std::net::TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
@@ -271,7 +256,7 @@ impl LocalForwards {
             let _runtime = self.handle.enter();
             TcpListener::from_std(listener)?
         };
-        let started = self.start(vec![listener], reach)?;
+        let started = self.start(vec![listener], remote)?;
         let local = started.forward.local;
         self.announce(&started);
         self.lock().push(started);
@@ -309,8 +294,7 @@ impl LocalForwards {
 
     /// Accept on `listeners` for `remote`; the forward runs until the
     /// returned [`Running`] is dropped.
-    fn start(&self, listeners: Vec<TcpListener>, reach: Reach) -> io::Result<Running> {
-        let remote = reach.listed();
+    fn start(&self, listeners: Vec<TcpListener>, remote: Remote) -> io::Result<Running> {
         let local = listeners
             .first()
             .ok_or_else(|| io::Error::from(io::ErrorKind::AddrNotAvailable))?
@@ -318,7 +302,6 @@ impl LocalForwards {
         let carrier = Arc::new(Carrier {
             client: self.client.clone(),
             remote: remote.clone(),
-            reach,
             report: Arc::clone(&self.report),
             said: Mutex::new(None),
         });
@@ -402,10 +385,8 @@ impl Accepting {
 /// What one forward's connections are carried with.
 struct Carrier {
     client: Client,
-    /// How the forward is listed and reported.
+    /// What it dials, and how it is listed and reported.
     remote: Remote,
-    /// What it dials.
-    reach: Reach,
     report: Report,
     /// The failure last reported, until a connection is carried.
     said: Mutex<Option<(Stage, ForwardError)>>,
@@ -442,11 +423,7 @@ impl Carrier {
             return;
         }
         let epoch = self.client.connection_epoch();
-        let opened = match &self.reach {
-            Reach::Unix(path) => forward::open_unix(&self.client, path).await,
-            Reach::Tcp(remote) => forward::open(&self.client, &remote.host, remote.port).await,
-        };
-        let id = match opened {
+        let id = match forward::open(&self.client, &self.remote.host, self.remote.port).await {
             Ok(id) => id,
             Err(error) => {
                 // A reset, so the application sees a refusal, not an empty

@@ -362,11 +362,6 @@ fn without_organization_nothing_is_read_and_submissions_are_not_sent() {
         [(op, OrgOutcome::NotSent { .. })] if *op == operation
     ));
     assert_eq!(plane.kill_session(skey(1)), Err(SubmitError::Unsupported));
-    assert!(!plane.session_project_supported());
-    assert_eq!(
-        plane.set_session_project(skey(1), Some("phux")),
-        Err(SubmitError::Unsupported)
-    );
 }
 
 #[test]
@@ -394,27 +389,59 @@ fn kill_session_is_one_server_command_resolved_like_any_other() {
     ));
 }
 
-#[test]
-fn set_session_project_sends_one_command_and_the_event_updates_the_record() {
-    let mut plane = seeded();
-    assert!(plane.session_project_supported());
-    let operation = plane
-        .set_session_project(skey(1), Some("phux"))
-        .expect("SESSION_PROJECT advertised");
-    let sent = commands(&mut plane);
+/// Page 1 of `page(5)`, its rest behind a cursor; returns the request that
+/// asks for the rest.
+fn first_page_of_two(plane: &mut ControlPlane, request: u32) -> u32 {
+    let mut first = page(5);
+    first.next_cursor = Some(vec![1]);
+    answer(plane, request, page_value(first));
+    let sent = commands(plane);
     let [
         (
-            id,
-            Command::SessionSetProject {
-                session, project, ..
+            next,
+            Command::GetOrganization {
+                cursor: Some(_), ..
             },
         ),
     ] = sent.as_slice()
     else {
-        panic!("expected one SESSION_SET_PROJECT, got {sent:?}");
+        panic!("expected the read of the rest, got {sent:?}");
     };
-    assert_eq!((*session, project.as_deref()), (skey(1), Some("phux")));
-    answer(&mut plane, *id, committed(operation, 3));
+    *next
+}
+
+fn expired_cursor() -> CommandResult {
+    CommandResult::Refused(Refusal::InvalidArgument {
+        field: "cursor".to_owned(),
+        reason: "expired".to_owned(),
+    })
+}
+
+#[test]
+fn a_read_whose_cursor_expired_starts_again_once_but_never_loops() {
+    let (mut plane, seed) = negotiated(true);
+    let _ = commands(&mut plane);
+    let rest = first_page_of_two(&mut plane, seed.expect("seed"));
+    answer(&mut plane, rest, expired_cursor());
+    let sent = commands(&mut plane);
+    let [(again, Command::GetOrganization { cursor: None, .. })] = sent.as_slice() else {
+        panic!("expected a new read, got {sent:?}");
+    };
+    let rest = first_page_of_two(&mut plane, *again);
+    assert_ne!(plane.organization().state(), ReplicaState::Live);
+    answer(&mut plane, rest, expired_cursor());
+    assert!(commands(&mut plane).is_empty(), "no third read");
+    assert!(
+        plane
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::OrganizationUnavailable { .. }))
+    );
+}
+
+#[test]
+fn a_project_set_elsewhere_updates_the_record() {
+    let mut plane = seeded();
     let seq = plane.organization().journal_seq() + 1;
     event(
         &mut plane,
@@ -434,13 +461,6 @@ fn set_session_project_sends_one_command_and_the_event_updates_the_record() {
         "{:?}",
         record.attrs
     );
-
-    plane.set_session_project(skey(1), None).expect("clear");
-    let sent = commands(&mut plane);
-    assert!(matches!(
-        sent.as_slice(),
-        [(_, Command::SessionSetProject { project: None, .. })]
-    ));
 }
 
 #[test]

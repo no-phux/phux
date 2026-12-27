@@ -2,11 +2,9 @@
 //! staging cuts, document recuts that never began, and streams whose frames
 //! keep naming a generation that is not current.
 //!
-//! A host whose connection can fall silent calls
-//! [`SessionKernel::expire_bootstrap_staging`] from a timer, and from its
-//! first call owns the checks. Until then an update checks them, as
-//! long as frames keep arriving: it reads the clock only while a deadline
-//! is pending and scans the lanes only once the earliest one is due.
+//! An update checks them, as long as frames keep arriving: it reads the
+//! clock only while a deadline is pending and scans the lanes only once the
+//! earliest one is due.
 
 use super::lane::ResourceLane;
 use super::{
@@ -20,31 +18,6 @@ use super::{
 pub(super) const MAX_BENIGN_DROPS: u32 = 64;
 
 impl<E: EngineAdapter> SessionKernel<E> {
-    /// Retire every incomplete bootstrap whose staging clock expired, and
-    /// report every stalled document. A Terminal or `AgentSession` cut emits
-    /// [`KernelStatus::ResyncRequired`]; a document emits
-    /// [`KernelStatus::DocumentStalled`] or [`KernelStatus::DocumentLost`].
-    /// Returns how many were reported.
-    ///
-    /// Drivers should call this from their existing connection timer using
-    /// the same monotonic millisecond source passed to [`Self::update_at`].
-    pub fn expire_bootstrap_staging(&mut self, now_ms: u64, effects: &mut EffectBuffer) -> usize {
-        self.inject_now(now_ms);
-        self.host_ticks = true;
-        effects.clear();
-        self.sweep_deadlines(self.monotonic_now_ms(), None, effects)
-    }
-
-    /// Milliseconds on the kernel's clock until the next staging cut or
-    /// awaited recut is overdue (`0` once one is); `None` when nothing is
-    /// pending. A host arms its timer for this.
-    #[must_use]
-    pub fn next_deadline_in_ms(&self) -> Option<u64> {
-        let now_ms = self.monotonic_now_ms();
-        self.earliest_deadline_ms()
-            .map(|deadline_ms| deadline_ms.saturating_sub(now_ms))
-    }
-
     fn earliest_deadline_ms(&self) -> Option<u64> {
         self.lanes
             .values()
@@ -64,9 +37,6 @@ impl<E: EngineAdapter> SessionKernel<E> {
     /// lane scan only once it is due. A frame's own resource is left to its
     /// lane, which judges that frame with its precise error.
     pub(super) fn check_deadlines(&mut self, input: &KernelInput<'_>, effects: &mut EffectBuffer) {
-        if self.host_ticks {
-            return;
-        }
         let Some(due_ms) = self.next_deadline_ms else {
             return;
         };
@@ -77,6 +47,8 @@ impl<E: EngineAdapter> SessionKernel<E> {
         self.sweep_deadlines(now_ms, stream_resource(input), effects);
     }
 
+    /// Retire every cut whose staging clock expired and report every stalled
+    /// document.
     fn sweep_deadlines(
         &mut self,
         now_ms: u64,
@@ -152,6 +124,31 @@ impl<E: EngineAdapter> SessionKernel<E> {
             }
         };
         effects.push(KernelEffect::Status(status));
+    }
+}
+
+/// A clock that tests set by hand.
+#[cfg(test)]
+impl<E: EngineAdapter> SessionKernel<E> {
+    pub(super) fn update_at(
+        &mut self,
+        now_ms: u64,
+        input: KernelInput<'_>,
+        effects: &mut EffectBuffer,
+    ) -> Result<(), KernelError<E::Error>> {
+        self.frozen_now_ms.set(Some(now_ms));
+        self.update(input, effects)
+    }
+
+    /// How many cuts and documents are overdue at `now_ms`.
+    pub(super) fn sweep_at(&mut self, now_ms: u64, effects: &mut EffectBuffer) -> usize {
+        effects.clear();
+        self.sweep_deadlines(now_ms, None, effects)
+    }
+
+    /// When the next cut or awaited recut is overdue.
+    pub(super) fn deadline_ms(&self) -> Option<u64> {
+        self.earliest_deadline_ms()
     }
 }
 

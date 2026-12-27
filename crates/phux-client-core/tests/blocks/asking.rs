@@ -304,11 +304,6 @@ fn the_other_requests_say_what_they_are_called() {
     let force = true;
     let stop = Op::StopRun { block, run, force };
     assert_eq!(*Request::stop(block, RunId(1), force).op(), stop);
-    let accept = Op::SessionAccept {
-        session,
-        expected: revision,
-    };
-    assert_eq!(*Request::accept_session(session, revision).op(), accept);
     let project = Some("api".to_owned());
     let link = Request::set_project(session, project.clone());
     assert_eq!(*link.op(), Op::SessionSetProject { session, project });

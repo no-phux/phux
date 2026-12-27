@@ -4,7 +4,7 @@
 //! Each call is one correlated command whose answer resolves a [`ForwardCall`],
 //! and [`relay`] pumps one local connection through a forward. Forward ids are
 //! the server's and die with the connection. The listener registry is
-//! [`listen`], [`announce`], [`list`] and [`stop`].
+//! [`announce`], [`list`] and [`stop`].
 
 use std::future::Future;
 use std::pin::Pin;
@@ -24,8 +24,8 @@ mod reverse;
 
 #[cfg(test)]
 pub(crate) use registry::announce_call;
-pub use registry::{ListenerEvent, announce, list, listen, listener_event, stop};
-pub use reverse::{Local, LocalTarget, dial, serve_accepted};
+pub use registry::{announce, list, stop, stopped_listener};
+pub use reverse::{Local, LocalTarget, dial};
 
 /// Why a forward call has no value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -99,18 +99,6 @@ impl ControlPlane {
         self.method_advertised("FORWARD_OPEN")
     }
 
-    /// Whether the connected server advertises `FORWARD_UNIX`.
-    #[must_use]
-    pub fn forward_unix_supported(&self) -> bool {
-        self.method_advertised("FORWARD_OPEN_UNIX")
-    }
-
-    /// Ask the server to connect to the Unix socket at `path`, which its
-    /// `[forward] allow` must list; the call resolves with the forward's id.
-    pub fn forward_open_unix(&mut self, path: String) -> Result<ForwardCall<u64>, ForwardError> {
-        self.send_forward(ForwardOp::OpenUnix { path }, opened)
-    }
-
     /// Ask the server to dial `addr:port`; the call resolves with the
     /// forward's id.
     pub fn forward_open(
@@ -182,11 +170,9 @@ impl ControlPlane {
         }
         let supported = match op {
             ForwardOp::AgentOffer | ForwardOp::AgentReply { .. } => self.forward_agent_supported(),
-            ForwardOp::Listen { .. }
-            | ForwardOp::Announce { .. }
-            | ForwardOp::List
-            | ForwardOp::Stop { .. } => self.forward_registry_supported(),
-            ForwardOp::OpenUnix { .. } => self.forward_unix_supported(),
+            ForwardOp::Announce { .. } | ForwardOp::List | ForwardOp::Stop { .. } => {
+                self.forward_registry_supported()
+            }
             _ => self.forward_supported(),
         };
         if !supported {
@@ -320,11 +306,6 @@ async fn call<T>(
     send: impl FnOnce(&mut ControlPlane) -> Result<ForwardCall<T>, ForwardError>,
 ) -> Result<T, ForwardError> {
     client.with_control(send)?.await
-}
-
-/// Ask the server behind `client` to connect to its Unix socket `path`.
-pub async fn open_unix(client: &Client, path: &str) -> Result<u64, ForwardError> {
-    call(client, |control| control.forward_open_unix(path.to_owned())).await
 }
 
 /// Ask the server behind `client` to dial `addr:port`.

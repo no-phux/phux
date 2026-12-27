@@ -135,26 +135,6 @@ pub struct ReplayReport {
     pub message: String,
 }
 
-impl ReplayReport {
-    /// The status-bar line for a non-delivered outcome.
-    #[must_use]
-    pub fn notice_line(&self) -> String {
-        let verdict = match self.disposition {
-            ReplayDisposition::Delivered => "delivered",
-            ReplayDisposition::Unknown => "delivery unknown — read the pane before retyping",
-            ReplayDisposition::Refused => "not delivered — safe to retype",
-        };
-        if self.message.is_empty() {
-            format!("paste {verdict} (op {})", self.operation_id)
-        } else {
-            format!(
-                "paste {verdict} (op {}): {}",
-                self.operation_id, self.message
-            )
-        }
-    }
-}
-
 /// The journal. See the module docs for the contract; every public method is
 /// synchronous and non-blocking so it can live inside the attach driver's
 /// select loop without adding an arm.

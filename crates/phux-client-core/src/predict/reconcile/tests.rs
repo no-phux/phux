@@ -113,7 +113,10 @@ use crate::predict::state::PredictionOutcome;
 fn contradict_one_insert(s: &mut PredictionState) {
     // Re-arm and place the cursor, then predict an insert.
     s.set_cursor(0, 0);
-    assert_eq!(s.predict_key(&key_text("h")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("h"), 0),
+        PredictionOutcome::Predicted
+    );
     // Server painted 'X' instead of 'h' → the insert is contradicted.
     let summary = reconcile_terminal_output_per_cell(s, 0, 1, row_reader(&[((0, 0), "X")]));
     assert_eq!(summary.contradicted, 1);
@@ -123,7 +126,10 @@ fn contradict_one_insert(s: &mut PredictionState) {
 /// a clean productive per-cell pass through the production path.
 fn confirm_one_insert(s: &mut PredictionState) {
     s.set_cursor(0, 0);
-    assert_eq!(s.predict_key(&key_text("h")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("h"), 0),
+        PredictionOutcome::Predicted
+    );
     let summary = reconcile_terminal_output_per_cell(s, 0, 1, row_reader(&[((0, 0), "h")]));
     assert_eq!(summary.confirmed, 1);
 }
@@ -147,7 +153,7 @@ fn tentative_then_clean_reconciles_lift_through_the_production_path() {
     assert!(!s.is_tentative(), "two clean passes lift the lock");
 
     s.set_cursor(0, 0);
-    s.predict_key(&key_text("a"));
+    s.predict_key_at(&key_text("a"), 0);
     assert!(s.should_display(0), "overlay displays again");
 }
 

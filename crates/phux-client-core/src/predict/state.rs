@@ -162,12 +162,6 @@ impl PredictionState {
         self.suspended = true;
     }
 
-    /// Whether prediction is currently suspended (see [`Self::suspend`]).
-    #[must_use]
-    pub const fn is_suspended(&self) -> bool {
-        self.suspended
-    }
-
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
         self.cfg.enabled

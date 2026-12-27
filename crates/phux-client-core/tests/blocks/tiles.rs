@@ -83,35 +83,10 @@ proptest! {
         }
     }
 
-    #[test]
-    fn dragging_a_divider_puts_it_under_the_pointer(
-        part in 1..Share::WHOLE,
-        row in any::<bool>(),
-        (width, height) in (10..9000_u32, 10..9000_u32),
-        to in 0..9000_u32,
-        gap in 0..4_u32,
-    ) {
-        let axis = if row { Axis::Row } else { Axis::Column };
-        let leaf = |n| LayoutNode::Leaf(Spot {
-            drawn: key(n), member: key(n), strip: vec![key(n)], guests: Vec::new(),
-        });
-        let cut = |share| {
-            let layout = LayoutNode::split(axis, share, leaf(1), leaf(2));
-            let area = Area { x: 5, y: 7, width, height };
-            screen(layout).tile(area, Measure::pixels(gap))
-        };
-        let divider = cut(Share::new(part).unwrap()).dividers[0];
-        prop_assert_eq!(divider.between, (key(1), key(2)));
-        let (start, length) = if row { (5, width) } else { (7, height) };
-        let to = start + 1 + to % (length - gap - 1).max(1);
-        let share = divider.share_at(to, to);
-        let moved = cut(share).dividers[0].area;
-        prop_assert_eq!(if row { moved.x } else { moved.y }, to);
-    }
 }
 
 #[test]
-fn a_pointer_finds_the_divider_it_is_near() {
+fn a_pointer_finds_the_spot_it_is_in() {
     let leaf = |n| {
         LayoutNode::Leaf(Spot {
             drawn: key(n),
@@ -129,30 +104,12 @@ fn a_pointer_finds_the_divider_it_is_near() {
         height: 41,
     };
     let tiles = screen(layout).tile(area, Measure::CELLS);
-    let at = |x, y, reach| tiles.divider_at(x, y, reach).map(|found| found.between);
-    let (upright, level) = (Some((key(1), key(2))), Some((key(2), key(3))));
-    assert_eq!((at(60, 5, 0), at(59, 5, 0)), (upright, None));
-    assert_eq!((at(58, 5, 2), at(57, 5, 2)), (upright, None));
-    assert_eq!((at(62, 5, 2), at(63, 5, 2)), (upright, None));
-    assert_eq!((at(80, 20, 0), at(80, 22, 1)), (level, None));
-    // The level one ends at the upright one.
-    assert_eq!(at(30, 20, 5), None);
-    // As near to both: the inner one.
-    assert_eq!(at(61, 21, 5), level);
-    assert_eq!(at(61, 20, 5), level);
+    let between: Vec<_> = tiles.dividers.iter().map(|found| found.between).collect();
+    assert_eq!(between, [(key(1), key(2)), (key(2), key(3))]);
     assert_eq!(tiles.at(10, 0).unwrap().spot.drawn, key(1));
     assert_eq!(tiles.at(110, 40).unwrap().spot.drawn, key(3));
     assert_eq!(tiles.at(60, 0), None);
     assert_eq!(tiles.at(111, 0), None);
-    // A divider that takes no room is still there to grab.
-    let two = LayoutNode::split(Axis::Row, Share::HALF, leaf(1), leaf(2));
-    let area = Area { x: 0, ..area };
-    let tiles = screen(two).tile(Area { width: 100, ..area }, Measure::pixels(0));
-    assert_eq!(
-        tiles.divider_at(48, 3, 2).unwrap().between,
-        (key(1), key(2))
-    );
-    assert_eq!(tiles.divider_at(47, 3, 2), None);
 }
 
 #[test]

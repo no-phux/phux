@@ -356,8 +356,11 @@ impl ControlPlane {
             placement: Some(Box::new(CreatePlacement::NewGroup)),
             retain_secs: None,
         };
+        let now_ms = self.now_ms();
         let operation = self
-            .journal_org_operation(command)
+            .org
+            .journal
+            .submit(command, now_ms)
             .map_err(|error| error.to_string())?;
         self.org.spawns.push((operation, request_id));
         self.flush_org_journal();

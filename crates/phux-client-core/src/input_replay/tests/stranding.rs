@@ -52,22 +52,6 @@ fn interrupted_answers_keep_the_specific_reconnect_diagnosis() -> Result<(), Rep
 }
 
 #[test]
-fn rolled_back_answer_is_refused_without_fencing_or_replaying() -> Result<(), ReplayReport> {
-    let mut journal = armed_journal();
-    queue_answer(&mut journal)?;
-    let (_, frames) = journal.next_frames_at(&mut 1, 101);
-    assert_eq!(frames.len(), 1);
-    journal.rollback_unsent(&frames);
-    let reports = journal.begin_connection_at(Some(&SERVER_A), true, 102);
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].disposition, ReplayDisposition::Refused);
-    assert!(!journal.delivery_fenced(&tid(1)));
-    assert_eq!((journal.retained_events, journal.retained_bytes), (0, 0));
-    assert!(journal.next_frame_at(&mut 2, 103).1.is_none());
-    Ok(())
-}
-
-#[test]
 fn cancelling_an_attempted_answer_reports_unknown_once() -> Result<(), ReplayReport> {
     let mut journal = armed_journal();
     queue_answer(&mut journal)?;
@@ -362,7 +346,6 @@ fn ordinary_error_on_a_retry_never_claims_safe_to_retype() {
             )
             .expect("retry result");
         assert_eq!(report.disposition, ReplayDisposition::Unknown, "{code:?}");
-        assert!(!report.notice_line().contains("safe to retype"));
     }
 }
 

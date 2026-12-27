@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use crate::layout::{
-    ArrangementDoc, ClientGeometry, GeometryError, Group, LayoutMutation, LayoutNode, LayoutState,
-    NodePath, Slot, SplitDir, apply_mutation, set_ratio_at,
+    ArrangementDoc, ClientGeometry, GeometryError, Group, LayoutNode, LayoutState, NodePath, Slot,
+    SplitDir, set_ratio_at,
 };
 use phux_protocol::ResourceId;
 
@@ -57,13 +57,7 @@ fn tree(doc: &ArrangementDoc, group: u8) -> &LayoutNode {
 
 /// Split pane 1 vertically, evenly, with the new pane 6.
 fn split_one(shared: &mut ArrangementDoc) {
-    let split = LayoutMutation::Split {
-        target: id(1),
-        new_pane: id(6),
-        dir: SplitDir::Vertical,
-        ratio: 0.5,
-    };
-    apply_mutation(shared, &split).unwrap();
+    shared.split_pane(&id(1), &id(6), SplitDir::Vertical, 0.5);
 }
 
 fn resized(doc: &ArrangementDoc, group: u8, path: &[bool], ratio: f32) -> LayoutNode {
@@ -176,7 +170,7 @@ fn stable_group_identity_survives_selection_reorder_rename_lock_and_focus() {
     shared.select(1);
     shared.move_group(0, 1);
     shared.select(1);
-    shared.rename_active("renamed".into());
+    shared.groups[1].name = "renamed".into();
     shared.groups[1].locked = true;
     shared.groups[1].state.focus = Some(id(2));
     geometry.reconcile(&shared);
@@ -223,26 +217,13 @@ fn slot_selection_and_default_preserve_geometry_membership_invalidates_only_its_
 
 #[test]
 fn topology_mutations_reject_stale_trees_and_invalidate_only_affected_group() {
-    let mutations = [
-        LayoutMutation::Split {
-            target: id(1),
-            new_pane: id(6),
-            dir: SplitDir::Vertical,
-            ratio: 0.5,
-        },
-        LayoutMutation::Close { target: id(2) },
-        LayoutMutation::Move {
-            source: id(2),
-            target: id(1),
-            dir: SplitDir::Vertical,
-            ratio: 0.5,
-        },
-        LayoutMutation::Swap {
-            first: id(1),
-            second: id(2),
-        },
+    let edits: [fn(&mut ArrangementDoc); 4] = [
+        split_one,
+        |shared| shared.close_pane(&id(2)).unwrap(),
+        |shared| shared.move_pane(&id(2), &id(1)),
+        |shared| shared.swap_panes(0, &id(1), &id(2)),
     ];
-    for mutation in mutations {
+    for edit in edits {
         let mut shared = shared();
         let mut geometry = ClientGeometry::default();
         let stale = resized(&shared, 1, &[], 0.7);
@@ -250,7 +231,7 @@ fn topology_mutations_reject_stale_trees_and_invalidate_only_affected_group() {
         geometry
             .record(&shared, [2; 16], &resized(&shared, 2, &[], 0.3))
             .unwrap();
-        apply_mutation(&mut shared, &mutation).unwrap();
+        edit(&mut shared);
         assert_eq!(
             geometry.record(&shared, [1; 16], &stale),
             Err(GeometryError::TopologyChanged)
@@ -273,7 +254,7 @@ fn reconcile_each_topology_fold_prevents_roundtrip_resurrection() {
     let mut geometry = resized_first_group(&shared);
     split_one(&mut shared);
     geometry.reconcile(&shared);
-    apply_mutation(&mut shared, &LayoutMutation::Close { target: id(6) }).unwrap();
+    shared.close_pane(&id(6)).unwrap();
     geometry.reconcile(&shared);
     assert_eq!(tree(&shared, 1), tree(&original, 1));
     assert!(matches!(geometry.project(&shared), Cow::Borrowed(_)));
@@ -303,16 +284,7 @@ fn cross_group_move_invalidates_both_affected_groups() {
     geometry
         .record(&shared, [2; 16], &resized(&shared, 2, &[], 0.3))
         .unwrap();
-    apply_mutation(
-        &mut shared,
-        &LayoutMutation::Move {
-            source: id(2),
-            target: id(4),
-            dir: SplitDir::Vertical,
-            ratio: 0.5,
-        },
-    )
-    .unwrap();
+    shared.move_pane(&id(2), &id(4));
     geometry.reconcile(&shared);
     assert!(matches!(geometry.project(&shared), Cow::Borrowed(_)));
 }
@@ -399,28 +371,16 @@ fn removed_empty_and_replaced_groups_do_not_recover_obsolete_geometry() {
 
 #[test]
 fn later_canonical_topology_write_never_publishes_private_ratios() {
-    use crate::layout::wire::{EntryBinding, HandleMap, to_protocol};
-    use phux_protocol::ids::ResourceKey;
+    use crate::layout::test_edits::handles;
+    use crate::layout::wire::{EntryBinding, to_protocol};
     use phux_protocol::wire::frame::ArrangementNode;
 
     let mut shared = shared();
     let original = shared.clone();
     let mut geometry = resized_first_group(&shared);
     assert_eq!(shared, original);
-    apply_mutation(
-        &mut shared,
-        &LayoutMutation::Split {
-            target: id(2),
-            new_pane: id(6),
-            dir: SplitDir::Vertical,
-            ratio: 0.6,
-        },
-    )
-    .unwrap();
-    let map = HandleMap::from_pairs(
-        (1u8..=6).map(|n| (ResourceKey::new([n; 16]).unwrap(), Some(id(u32::from(n))))),
-    );
-    let written = to_protocol(&shared, &map, &EntryBinding::default()).unwrap();
+    shared.split_pane(&id(2), &id(6), SplitDir::Vertical, 0.6);
+    let written = to_protocol(&shared, &handles(6), &EntryBinding::default()).unwrap();
     assert!(matches!(
         written.groups[0].tree,
         ArrangementNode::Split { ratio: 0.5, .. }

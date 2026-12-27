@@ -1,174 +1,6 @@
-//! Shared session-rename planning and framing.
-//!
-//! Against a server that advertises `ORGANIZATION`, a rename is one
-//! `SESSION_RENAME` naming the session's key ([`org_rename_command`]); the
-//! last writer wins, its `COMMITTED` or `REFUSED` reply is the outcome, and a
-//! resend after a lost reply reuses the operation id. Each caller classifies
-//! that reply through its own organization outcome path.
-//!
-//! Against an older server, a rename is a `SET_METADATA` of
-//! `phux.session.name/v1` (`current\0new`). The server applies it and
-//! broadcasts nothing when it refuses, and `SET_METADATA` has no reply. Every
-//! client therefore does the same three steps: judge the request against the
-//! session list it already trusts, send the write only when that list allows
-//! it, then read `GET_STATE` as an ordering barrier whose snapshot is the
-//! outcome.
-//!
-//! Either way the request is judged first with [`plan_rename`].
-//!
-//! The module is synchronous so a full-duplex client loop can
-//! correlate the barrier themselves; `phux-client` re-exports it.
+//! The names a session may be given.
 
 pub use phux_core::session_name::{MAX_SESSION_NAME_BYTES, SessionNameError, check_session_name};
-use phux_protocol::ids::{OperationId, SessionId, SessionKey};
-use phux_protocol::wire::frame::{
-    Command, FrameKind, SESSION_NAME_KEY, Scope, StateScope, encode_session_rename,
-};
-
-/// A session the rename policy can see: its stable id and its current name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NamedSession<'a> {
-    /// Stable session id. The barrier matches on this, not on the old name.
-    pub id: SessionId,
-    /// Human-readable name from the snapshot or the local roster.
-    pub name: &'a str,
-}
-
-/// Why a rename must not be sent.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum RenameRefusal {
-    /// `current` is not in the session list. Session names are hub-local.
-    #[error("no such session")]
-    NoSuchSession,
-    /// `new_name` is already held by another session.
-    #[error("'{new_name}' already exists")]
-    AlreadyExists { new_name: String },
-    /// `new_name` could not be typed back as a session selector.
-    #[error(transparent)]
-    InvalidName(#[from] SessionNameError),
-}
-
-/// What to do with a rename, judged before any write is sent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RenamePlan {
-    /// `current` already has `new_name`. Nothing to send.
-    Unchanged {
-        session_id: SessionId,
-    },
-    Refused(RenameRefusal),
-    /// Send the write, then a `GET_STATE` barrier.
-    Send {
-        /// The session the write names. The barrier looks this id up.
-        session_id: SessionId,
-    },
-}
-
-/// Judge `current` → `new_name` against `sessions`.
-///
-/// An unknown current name is refused. A new name no selector could address
-/// ([`check_session_name`]) is refused. A new name another session already
-/// holds is refused. Renaming a session to the name it already has does not
-/// send. Anything else may be written.
-#[must_use]
-pub fn plan_rename(sessions: &[NamedSession<'_>], current: &str, new_name: &str) -> RenamePlan {
-    let Some(session) = sessions.iter().find(|session| session.name == current) else {
-        return RenamePlan::Refused(RenameRefusal::NoSuchSession);
-    };
-    if let Err(invalid) = check_session_name(new_name) {
-        return RenamePlan::Refused(invalid.into());
-    }
-    if current == new_name {
-        return RenamePlan::Unchanged {
-            session_id: session.id,
-        };
-    }
-    if sessions
-        .iter()
-        .any(|other| other.name == new_name && other.id != session.id)
-    {
-        return RenamePlan::Refused(RenameRefusal::AlreadyExists {
-            new_name: new_name.to_owned(),
-        });
-    }
-    RenamePlan::Send {
-        session_id: session.id,
-    }
-}
-
-/// The write, then the ordering-barrier read, in that order.
-///
-/// Callers that own a request-id space pass the two ids they will correlate.
-/// `phux_client::session::rename_checked` sends the same two frames through
-/// its connection helper, which allocates its own ids.
-#[must_use]
-pub fn rename_frames(
-    write_id: u32,
-    barrier_id: u32,
-    current: &str,
-    new_name: &str,
-) -> (FrameKind, FrameKind) {
-    (
-        write_frame(write_id, current, new_name),
-        FrameKind::Command {
-            request_id: barrier_id,
-            command: Command::GetState {
-                scope: StateScope::Server,
-            },
-        },
-    )
-}
-
-/// The `SET_METADATA` write alone: `current\0new` under [`SESSION_NAME_KEY`].
-#[must_use]
-pub fn write_frame(request_id: u32, current: &str, new_name: &str) -> FrameKind {
-    FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Global,
-        key: SESSION_NAME_KEY.to_owned(),
-        value: encode_session_rename(current, new_name),
-    }
-}
-
-/// The `SESSION_RENAME` for a [`RenamePlan::Send`] against a server that
-/// advertises `ORGANIZATION`: the session's key and a caller-minted
-/// operation id that a resend reuses.
-#[must_use]
-pub fn org_rename_command(operation: OperationId, session: SessionKey, new_name: &str) -> Command {
-    Command::SessionRename {
-        operation,
-        session,
-        name: new_name.to_owned(),
-    }
-}
-
-/// What the barrier snapshot says about the session that was renamed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarrierVerdict {
-    /// That session's name is now `new_name`.
-    Applied,
-    /// That session id is no longer in the snapshot.
-    Gone,
-    /// The session is still there, under some other name.
-    NotApplied,
-}
-
-/// Read the barrier snapshot: the session id from [`RenamePlan::Send`] either
-/// carries `new_name`, is missing, or still has another name.
-#[must_use]
-pub fn barrier_verdict(
-    sessions: &[NamedSession<'_>],
-    session_id: SessionId,
-    new_name: &str,
-) -> BarrierVerdict {
-    let Some(session) = sessions.iter().find(|session| session.id == session_id) else {
-        return BarrierVerdict::Gone;
-    };
-    if session.name == new_name {
-        BarrierVerdict::Applied
-    } else {
-        BarrierVerdict::NotApplied
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -176,35 +8,10 @@ mod tests {
 
     use super::*;
 
-    fn roster<'a>(rows: &'a [(u32, &'a str)]) -> Vec<NamedSession<'a>> {
-        rows.iter()
-            .map(|(id, name)| NamedSession {
-                id: SessionId::new(*id),
-                name,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn plan_refuses_an_unknown_session_and_a_taken_name() {
-        let sessions = roster(&[(1, "work"), (2, "play")]);
-        assert_eq!(
-            plan_rename(&sessions, "gone", "x"),
-            RenamePlan::Refused(RenameRefusal::NoSuchSession)
-        );
-        assert_eq!(
-            plan_rename(&sessions, "work", "play"),
-            RenamePlan::Refused(RenameRefusal::AlreadyExists {
-                new_name: "play".to_owned()
-            })
-        );
-    }
-
     /// `phux rename work ""` once renamed the session to the empty string,
     /// and `x:y` or `@3` made a session no selector could reach again.
     #[test]
-    fn plan_refuses_a_name_no_selector_can_address() {
-        let sessions = roster(&[(1, "work")]);
+    fn a_name_no_selector_can_address_is_refused() {
         for (new_name, refusal) in [
             ("", SessionNameError::Empty),
             ("  ", SessionNameError::Empty),
@@ -221,11 +28,7 @@ mod tests {
             ("a\u{7f}", SessionNameError::ControlCharacter),
             ("a\u{85}", SessionNameError::ControlCharacter),
         ] {
-            assert_eq!(
-                plan_rename(&sessions, "work", new_name),
-                RenamePlan::Refused(RenameRefusal::InvalidName(refusal)),
-                "{new_name:?}"
-            );
+            assert_eq!(check_session_name(new_name), Err(refusal), "{new_name:?}");
         }
         for fine in [".config", "a.b", "a/b", "a b", "work-2", "x@y", "a=b"] {
             assert_eq!(check_session_name(fine), Ok(()), "{fine:?}");
@@ -233,75 +36,14 @@ mod tests {
         let at_limit = "a".repeat(MAX_SESSION_NAME_BYTES);
         assert_eq!(check_session_name(&at_limit), Ok(()));
         assert_eq!(
-            plan_rename(&sessions, "work", &format!("{at_limit}a")),
-            RenamePlan::Refused(RenameRefusal::InvalidName(SessionNameError::TooLong))
+            check_session_name(&format!("{at_limit}a")),
+            Err(SessionNameError::TooLong)
         );
         // An existing name is judged by the text rule only.
         assert_eq!(check_session_name_text("x:y"), Ok(()));
         assert_eq!(
             check_session_name_text("a\tb"),
             Err(SessionNameError::ControlCharacter)
-        );
-    }
-
-    #[test]
-    fn plan_sends_a_free_name_and_skips_a_no_op() {
-        let sessions = roster(&[(7, "work"), (8, "play")]);
-        assert_eq!(
-            plan_rename(&sessions, "work", "notes"),
-            RenamePlan::Send {
-                session_id: SessionId::new(7)
-            }
-        );
-        assert_eq!(
-            plan_rename(&sessions, "work", "work"),
-            RenamePlan::Unchanged {
-                session_id: SessionId::new(7)
-            }
-        );
-    }
-
-    #[test]
-    fn frames_are_the_write_then_a_server_get_state() {
-        let (write, barrier) = rename_frames(5, 6, "work", "notes");
-        assert_eq!(
-            write,
-            FrameKind::SetMetadata {
-                request_id: 5,
-                scope: Scope::Global,
-                key: SESSION_NAME_KEY.to_owned(),
-                value: b"work\0notes".to_vec(),
-            }
-        );
-        assert_eq!(
-            barrier,
-            FrameKind::Command {
-                request_id: 6,
-                command: Command::GetState {
-                    scope: StateScope::Server,
-                },
-            }
-        );
-    }
-
-    #[test]
-    fn barrier_names_applied_missing_and_unchanged() {
-        let applied = roster(&[(7, "notes"), (8, "play")]);
-        assert_eq!(
-            barrier_verdict(&applied, SessionId::new(7), "notes"),
-            BarrierVerdict::Applied
-        );
-
-        let unchanged = roster(&[(7, "work"), (8, "play")]);
-        assert_eq!(
-            barrier_verdict(&unchanged, SessionId::new(7), "notes"),
-            BarrierVerdict::NotApplied
-        );
-
-        let gone = roster(&[(8, "play")]);
-        assert_eq!(
-            barrier_verdict(&gone, SessionId::new(7), "notes"),
-            BarrierVerdict::Gone
         );
     }
 }

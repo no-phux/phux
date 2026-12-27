@@ -255,21 +255,6 @@ impl ControlPlane {
         }
     }
 
-    /// Stop following `terminal_id`'s listening ports: its descriptor's
-    /// ports read `None` again, and no later change is read or announced.
-    /// The wire has no unsubscribe, so the server holds the subscription
-    /// until this connection detaches; a reconnect does not renew it.
-    pub fn unfollow_ports(&mut self, terminal_id: &ResourceId) {
-        if self.roster.followed_ports.remove(terminal_id).is_none() {
-            return;
-        }
-        if let Some(pane) =
-            (self.topology.as_mut()).and_then(|topology| topology.pane_mut(terminal_id))
-        {
-            pane.ports = None;
-        }
-    }
-
     fn read_agent_metadata(&mut self, terminal_id: ResourceId, key: RosterKey) {
         if let Some(read) = self
             .roster

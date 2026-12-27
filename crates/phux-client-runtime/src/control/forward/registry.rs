@@ -19,17 +19,6 @@ impl ControlPlane {
         self.method_advertised("FORWARD_LISTEN")
     }
 
-    /// Ask the server to listen on its loopback (`spec.listen_host` is
-    /// `localhost`, `127.0.0.1`, or `::1`; port 0 picks one). Each
-    /// connection it accepts arrives as [`ListenerEvent::Accepted`]; the
-    /// call resolves with the listener, its bound port included.
-    pub fn forward_listen(
-        &mut self,
-        spec: ForwardSpec,
-    ) -> Result<ForwardCall<ForwardListener>, ForwardError> {
-        self.send_forward(ForwardOp::Listen { spec }, registered)
-    }
-
     /// Tell the server about a listener this client runs, so other clients
     /// list it and can stop it ([`ListenerEvent::Stopped`]).
     pub fn forward_announce(
@@ -76,48 +65,19 @@ fn listed(result: CommandResult) -> Result<Vec<ForwardListener>, ForwardError> {
     }
 }
 
-/// What the server tells the client that registered a listener.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListenerEvent {
-    /// Server listener `listener` accepted a connection, now `forward`:
-    /// dial the target and pump it ([`super::serve_accepted`]).
-    Accepted {
-        /// The listener [`listen`] answered with.
-        listener: u64,
-        /// The forward to pump.
-        forward: u64,
-    },
-    /// Listener `listener` was stopped. One this client announced must
-    /// stop listening; a server listener accepts nothing more, and its
-    /// open forwards go on.
-    Stopped {
-        /// The listener that ended.
-        listener: u64,
-    },
-}
-
-/// The listener event `event` carries, when it is one.
+/// The listener of this client's that `event` says another client stopped.
 #[must_use]
-pub fn listener_event(event: &Event) -> Option<ListenerEvent> {
+pub fn stopped_listener(event: &Event) -> Option<u64> {
     let Event::Frame(frame) = event else {
         return None;
     };
     match **frame {
         FrameKind::Event {
-            event: AgentEvent::ForwardAccepted { listener, forward },
-            ..
-        } => Some(ListenerEvent::Accepted { listener, forward }),
-        FrameKind::Event {
             event: AgentEvent::ForwardStopped { listener },
             ..
-        } => Some(ListenerEvent::Stopped { listener }),
+        } => Some(listener),
         _ => None,
     }
-}
-
-/// Ask the server behind `client` to listen ([`ControlPlane::forward_listen`]).
-pub async fn listen(client: &Client, spec: ForwardSpec) -> Result<ForwardListener, ForwardError> {
-    call(client, |control| control.forward_listen(spec)).await
 }
 
 /// Register a listener this client runs ([`ControlPlane::forward_announce`]).
