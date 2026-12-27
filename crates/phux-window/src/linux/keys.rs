@@ -91,9 +91,9 @@ const NAMED: [(PhysicalKey, Code, &str); 61] = [
 
 const CTRL: Code = 29;
 
-/// Numbers that nothing above has, for characters of other keyboards. X11 has
-/// none that is higher.
-const SPARE: std::ops::RangeInclusive<Code> = 140..=247;
+/// F13 through F24 are unused here and have physical keys in Chromium. It
+/// drops unknown codes (such as KEY_SETUP, 141) even with an XKB symbol.
+const SPARE: std::ops::RangeInclusive<Code> = 183..=194;
 
 /// What the keyboard is to do, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,8 +375,8 @@ mod tests {
     fn a_character_of_another_keyboard_gets_a_key_once() {
         let mut keyboard = Keyboard::default();
         let first = keyboard.types("é");
-        assert!(matches!(&first[0], Act::Keymap(map) if map.contains("key <K140> { [ U00E9 ] }")));
-        assert_eq!(first[1..3], [Act::Mods(0), Act::Key(140, true)]);
+        assert!(matches!(&first[0], Act::Keymap(map) if map.contains("key <K183> { [ U00E9 ] }")));
+        assert_eq!(first[1..3], [Act::Mods(0), Act::Key(183, true)]);
         assert_eq!(keyboard.types("é").len(), 4);
         let every = ('\u{4e00}'..).take(SPARE.count()).collect::<String>();
         let maps = keyboard.types(&every);

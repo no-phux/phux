@@ -227,6 +227,19 @@ fn a_program_with_windows_is_a_tile_like_any_other() {
     picture_of(&mut here.client, view, (600, 400));
 }
 
+/// Every spare key must reach the browser, including the first one reused.
+#[test]
+#[ignore = "needs sway and a browser, named by CHROME"]
+fn typing_across_keymaps_keeps_every_character() {
+    let mut here = Here::new();
+    let form = here.form();
+    here.types(form, "x");
+    let client = &mut here.client;
+    let text = "éж中ñßøüλàçΩяł";
+    call(client, form, "type", &json!({"text": text})).unwrap();
+    says(client, form, &format!("x{text} at 0"));
+}
+
 /// Without a change there is no other picture, however long somebody looks.
 #[test]
 #[ignore = "needs sway and a browser, named by CHROME"]
