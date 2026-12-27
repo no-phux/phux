@@ -149,6 +149,19 @@ impl Sizes {
         at.unwrap_or(usize::MAX)
     }
 
+    /// What each block goes back to once nobody shows it.
+    pub(super) fn kept(&self) -> impl Iterator<Item = (BlockKey, Size)> {
+        let lines = self.0.iter();
+        lines.filter_map(|(block, line)| Some((*block, line.keeps?)))
+    }
+
+    /// Know that again, of a server before this one.
+    pub(super) fn remember(&mut self, kept: Vec<(BlockKey, Size)>) {
+        for (block, size) in kept {
+            self.0.entry(block).or_default().keeps = Some(size);
+        }
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.0.remove(&block);
     }

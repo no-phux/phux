@@ -9,6 +9,7 @@ use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2::client::Hold;
 
+use crate::cli::phux;
 use crate::client::Client;
 use crate::life::{command, made, session, state};
 use crate::server::Server;
@@ -194,6 +195,32 @@ fn a_size_that_nothing_can_be_read_in_goes_with_its_view() {
         looks.until("nobody shows it", left);
         assert!(has(stays)(&looks), "{shown:?} {:?}", size(&looks, block));
     }
+}
+
+/// The block goes back to the size it had also in the server after an upgrade.
+#[test]
+fn an_upgrade_keeps_the_size_a_block_goes_back_to() {
+    let server = Server::new();
+    let mut desk = Client::new(&server.socket());
+    let session = session(&mut desk, "work");
+    let cat = command(&["/bin/cat"]);
+    let block = made(&desk.done(&Request::open_tab(session, None, &OpenTab::of(cat))));
+    let has = |width, is_ours| {
+        move |client: &Client| size(client, block) == Some((width, is_ours, false))
+    };
+    desk.open_view(block, Some((120, 40)));
+    desk.until("the desk's", has(120, true));
+    drop(desk);
+    let upgraded = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(upgraded.code, Some(0), "{upgraded:?}");
+
+    let mut looks = Client::new(&server.socket());
+    looks.watch(session);
+    let mut tiny = Client::new(&server.socket());
+    tiny.open_view(block, Some((3, 1)));
+    looks.until("shown", has(3, false));
+    drop(tiny);
+    looks.until("as before", has(120, false));
 }
 
 /// A phone beside a desk: the desk isn't squeezed, whoever comes or types.
