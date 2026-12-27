@@ -49,9 +49,7 @@ fn action_refusal(error: &phux_plugin::PluginActionError, json: bool) -> ExitCod
     use phux_plugin::PluginActionError;
     let unsupported = matches!(
         error,
-        PluginActionError::ClientOnlyUnsupported
-            | PluginActionError::ProtocolRequired
-            | PluginActionError::UnsupportedPlatform
+        PluginActionError::ClientOnlyUnsupported | PluginActionError::UnsupportedPlatform
     );
     let code = if unsupported {
         crate::commands::json_err::codes::FORMAT_UNSUPPORTED

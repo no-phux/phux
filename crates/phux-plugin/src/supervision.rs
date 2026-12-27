@@ -1,6 +1,5 @@
-//! One process/group owner for action transports: direct-child exit, cancellation,
-//! bounded terminal draining and awaited cleanup. No transport owns a second child.
-use crate::session::SessionOutcome;
+//! The owner of an action's process and group: direct-child exit, cancellation,
+//! bounded draining and awaited cleanup.
 use std::future::Future;
 use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
@@ -13,9 +12,19 @@ mod native_exit;
 mod owner;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
+pub(crate) use owner::OwnedGroup;
 use owner::OwnedProcess;
-pub(crate) use owner::{OwnedGroup, group_supported};
 use tokio::sync::watch;
+
+/// How a supervised child came to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ending {
+    Completed,
+    /// Its owner retired it.
+    Cancelled,
+    TimedOut,
+    Failed,
+}
 
 pub(crate) struct Signals {
     pub cancel: watch::Receiver<bool>,
@@ -23,12 +32,12 @@ pub(crate) struct Signals {
 }
 
 pub(crate) struct Supervised<T> {
-    pub outcome: SessionOutcome,
+    pub outcome: Ending,
     pub exit_code: Option<i32>,
     pub result: std::io::Result<T>,
 }
 
-type Failure = (SessionOutcome, std::io::Error);
+type Failure = (Ending, std::io::Error);
 type Terminal<T> = Result<(ExitStatus, T), Failure>;
 const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -41,7 +50,6 @@ pub(crate) struct ChildPipes {
 pub(crate) async fn supervise<T, F, Fut>(
     mut command: Command,
     deadline: Option<Duration>,
-    require_zero: bool,
     signals: Signals,
     exchange: F,
 ) -> Supervised<T>
@@ -55,19 +63,11 @@ where
         .stderr(Stdio::piped());
     let mut observed_exit = None;
     let retire = signals.retire.clone();
-    let result = lifecycle(
-        command,
-        deadline,
-        require_zero,
-        signals,
-        exchange,
-        &mut observed_exit,
-    )
-    .await;
+    let result = lifecycle(command, deadline, signals, exchange, &mut observed_exit).await;
     let _ = retire.send(true);
     match result {
         Ok((status, value)) => Supervised {
-            outcome: SessionOutcome::Completed,
+            outcome: Ending::Completed,
             exit_code: status.code(),
             result: Ok(value),
         },
@@ -82,7 +82,6 @@ where
 async fn lifecycle<T, F, Fut>(
     mut command: Command,
     deadline: Option<Duration>,
-    require_zero: bool,
     mut signals: Signals,
     exchange: F,
     observed_exit: &mut Option<i32>,
@@ -102,7 +101,6 @@ where
                 &mut owner,
                 &group,
                 deadline,
-                require_zero,
                 &mut signals,
                 exchange(pipes, group.clone()),
                 observed_exit,
@@ -124,7 +122,6 @@ async fn watch_child<T>(
     owner: &mut OwnedProcess,
     group: &OwnedGroup,
     deadline: Option<Duration>,
-    require_zero: bool,
     signals: &mut Signals,
     exchange: impl Future<Output = Result<T, String>>,
     observed_exit: &mut Option<i32>,
@@ -134,7 +131,7 @@ async fn watch_child<T>(
     tokio::select! {
         biased;
         _ = signals.cancel.changed() => Err(cancelled()),
-        status = owner.observe_exit() => after_exit(status.map_err(io_failed)?, group, &signals.retire, require_zero, observed_exit, &mut exchange).await,
+        status = owner.observe_exit() => after_exit(status.map_err(io_failed)?, group, &signals.retire, observed_exit, &mut exchange).await,
         () = &mut deadline => Err(timed_out()),
         result = &mut exchange => {
             // The exchange watches `cancel` too, and may be first to see it.
@@ -142,7 +139,7 @@ async fn watch_child<T>(
                 if *signals.cancel.borrow() { cancelled() } else { failed(error) }
             })?;
             let status = wait_for_exit(owner, &mut signals.cancel, deadline.as_mut()).await?;
-            after_exit(status, group, &signals.retire, require_zero, observed_exit, async { Ok(value) }).await
+            after_exit(status, group, &signals.retire, observed_exit, async { Ok(value) }).await
         },
     }
 }
@@ -172,7 +169,6 @@ async fn after_exit<T>(
     status: ExitStatus,
     group: &OwnedGroup,
     retire: &watch::Sender<bool>,
-    require_zero: bool,
     observed_exit: &mut Option<i32>,
     exchange: impl Future<Output = Result<T, String>>,
 ) -> Terminal<T> {
@@ -182,30 +178,24 @@ async fn after_exit<T>(
     let protocol = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, exchange)
         .await
         .unwrap_or_else(|_| Err("stdio did not drain within the post-exit bound".into()));
-    if require_zero && !status.success() {
-        let detail = protocol
-            .err()
-            .map_or_else(String::new, |error| format!("; {error}"));
-        return Err(failed(format!("action child exited with {status}{detail}")));
-    }
     protocol.map(|value| (status, value)).map_err(failed)
 }
 
 const fn io_failed(error: std::io::Error) -> Failure {
-    (SessionOutcome::Failed, error)
+    (Ending::Failed, error)
 }
 fn failed(error: impl std::fmt::Display) -> Failure {
     io_failed(std::io::Error::other(error.to_string()))
 }
 fn cancelled() -> Failure {
     (
-        SessionOutcome::Cancelled,
+        Ending::Cancelled,
         std::io::Error::new(std::io::ErrorKind::Interrupted, "invocation owner retired"),
     )
 }
 fn timed_out() -> Failure {
     (
-        SessionOutcome::TimedOut,
+        Ending::TimedOut,
         std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "plugin action deadline expired",

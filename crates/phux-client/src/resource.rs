@@ -1,11 +1,10 @@
 //! Resource kinds as a client sees them in a `GET_STATE` snapshot (ADR-0102).
 //!
 //! The one place the client decides which entries are panes (Terminal-kind)
-//! and which are `AgentSession` children bound to one, and the one join from
-//! a resource to the session it belongs to.
+//! and which are `AgentSession` children bound to one.
 
-use phux_protocol::ids::{ResourceId, ResourceKind, SessionId};
-use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
+use phux_protocol::ids::ResourceKind;
+use phux_protocol::wire::info::ResourceInfo;
 
 // The `phux resource` verbs: resumable exit wait, inspection, methods.
 pub mod document;
@@ -30,39 +29,4 @@ pub const AGENT_SESSION: &str = "agent_session";
 #[must_use]
 pub(crate) const fn kind_name(kind: ResourceKind) -> &'static str {
     kind.as_str()
-}
-
-/// The resource `id` names, of any kind.
-#[must_use]
-pub(crate) fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option<&'a ResourceInfo> {
-    snapshot.resources.iter().find(|info| info.id == *id)
-}
-
-/// The session `id` belongs to.
-///
-/// The snapshot's `session` facet, or, from a server that predates it, the
-/// session of the legacy window the resource sits in. `None` for a resource
-/// the snapshot does not list, or one whose session it cannot name (a
-/// satellite resource behind a hub).
-#[must_use]
-pub(crate) fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<SessionId> {
-    session_of_info(snapshot, find(snapshot, id)?)
-}
-
-/// [`session_of`] for a resource already in hand. A satellite resource's
-/// `session` facet names a session on the satellite, never one of these.
-pub(crate) fn session_of_info(
-    snapshot: &SessionSnapshot,
-    info: &ResourceInfo,
-) -> Option<SessionId> {
-    if !info.id.is_local() {
-        return None;
-    }
-    info.session.or_else(|| {
-        snapshot
-            .windows
-            .iter()
-            .find(|window| window.id == info.window_id)
-            .map(|window| window.session_id)
-    })
 }

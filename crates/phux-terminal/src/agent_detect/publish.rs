@@ -137,12 +137,6 @@ impl AgentDetector {
         settled
     }
 
-    /// Test seam: the state this detector last published.
-    #[cfg(test)]
-    pub(crate) fn published_state(&self) -> Option<DetectedState> {
-        self.published.as_ref().map(|report| report.state)
-    }
-    #[cfg(test)]
     /// Test seam: force an identity without a live PTY.
     #[cfg(test)]
     pub(crate) fn force_identity(&mut self, kind: &str, now: Instant) {

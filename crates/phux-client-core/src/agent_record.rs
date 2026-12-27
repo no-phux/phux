@@ -288,8 +288,28 @@ fn raw(value: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentAttention, AgentState, MAX_AGENT_RECORD_BYTES, StateReading, parse_agent_record,
+        AgentAttention, AgentRecordReading, AgentState, AttentionReading, MAX_AGENT_RECORD_BYTES,
+        StateReading, parse_agent_record,
     };
+
+    /// A record as released images wrote it.
+    #[test]
+    fn a_frozen_record_reads_whole() {
+        let frozen = include_bytes!("../tests/fixtures/frozen/agent-record/0001.json");
+        let read = AgentRecordReading {
+            name: "claude".to_owned(),
+            kind: Some("claude".to_owned()),
+            session: Some("fleet-1".to_owned()),
+            state: AgentState::Working,
+            state_reading: StateReading::Recognized,
+            // An open word: this build knows other ones, and keeps what was said.
+            attention: Some((
+                AgentAttention::Normal,
+                AttentionReading::Unsupported("needs-you".to_owned()),
+            )),
+        };
+        assert_eq!(parse_agent_record(frozen), Some(read));
+    }
 
     /// The serialized words are the `phux.agent/v1` vocabulary, and decode is
     /// open: a word this build does not know is the default, never an error.

@@ -32,6 +32,7 @@ export async function twoFarCheck(
   say: (line: string) => void,
 ): Promise<void> {
   const desk = new Server(phux);
+  desk.againByHand();
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });

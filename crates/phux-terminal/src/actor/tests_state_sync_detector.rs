@@ -71,36 +71,6 @@ fn input_snapshot_publishes_after_seed_output_and_resize() {
     assert_eq!(resized.cell_px, (11, 19));
 }
 
-/// Without a live `AgentSession`, a state record falls back to the
-/// detector path: a real report, not a swallowed one.
-#[test]
-fn a_synthesized_state_record_falls_back_to_the_detector_path() {
-    let bundle = TerminalActor::new(20, 5).expect("new");
-    let mut actor = bundle.actor;
-    let now = std::time::Instant::now();
-    let mut detector = AgentDetector::new(crate::agent_detect::rules::global(), now);
-    detector.force_identity("claude", now);
-    actor.agent_detect = Some(detector);
-    actor.agent_dirty_since_detect = false;
-
-    actor
-        .synthesize_state_record(crate::agent_detect::DetectedState::Blocked)
-        .expect("the fallback accepts the report");
-
-    assert_eq!(
-        actor
-            .agent_detect
-            .as_ref()
-            .and_then(AgentDetector::published_state),
-        Some(crate::agent_detect::DetectedState::Blocked),
-        "the hook's evidence still reaches the record",
-    );
-    assert!(
-        actor.agent_dirty_since_detect,
-        "and still forces one ordinary derivation, so it cannot latch",
-    );
-}
-
 #[test]
 fn program_status_bel_terminators_are_not_bells_but_ground_bel_is() {
     let mut actor = TerminalActor::new(20, 5).expect("new").actor;

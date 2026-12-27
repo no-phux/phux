@@ -1,5 +1,5 @@
-/// Runs an action that talks with the client: `crates/phux-plugin/src/session/process.rs`. What it
-/// asks for is `Core`'s to do; here are its pipes, its end and its place in the log.
+/// Runs an action that talks with the client. What it asks for is `Core`'s to do; here are its pipes,
+/// its end and its place in the log.
 namespace bphux.net
 
 priv const TALK_NS: u64 = 120000000000

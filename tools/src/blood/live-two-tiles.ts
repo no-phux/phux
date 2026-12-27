@@ -26,7 +26,7 @@ export async function twoTilesCheck(
   writeFileSync(ssh, `#!/bin/sh\n${bridge}\n`, { mode: 0o755 });
   writeFileSync(
     join(config, "phux/config.toml"),
-    '[[satellites]]\nname = "box"\nendpoint = "ssh://box"\n',
+    '[restore]\non-start = false\n[[satellites]]\nname = "box"\nendpoint = "ssh://box"\n',
   );
   const env = { ...desk.env, XDG_CONFIG_HOME: config, PHUX_SSH: ssh };
   const boot = (home: string): Bun.Subprocess =>

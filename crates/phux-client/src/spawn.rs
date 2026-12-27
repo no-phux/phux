@@ -2,8 +2,7 @@
 
 use std::path::Path;
 
-use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
-use phux_protocol::wire::info::SessionSnapshot;
+use phux_protocol::ids::IdempotencyKey;
 
 /// The environment variable the server injects into every pane: that pane's
 /// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
@@ -62,29 +61,4 @@ pub struct SpawnedDocument<'a> {
     pub satellite: Option<&'a str>,
     /// Whether a keyed retry answered an earlier spawn's pane.
     pub replayed: bool,
-}
-
-/// The session a Terminal belongs to, read out of a `GET_STATE` snapshot
-/// ([`crate::resource::session_of`]).
-#[must_use]
-pub(crate) fn ownership_for_terminal(
-    snapshot: &SessionSnapshot,
-    terminal: &ResourceId,
-) -> Option<SessionId> {
-    crate::resource::session_of(snapshot, terminal)
-}
-
-/// The name of the session a Terminal belongs to, read out of a `GET_STATE`
-/// snapshot.
-#[must_use]
-pub fn session_name_for_terminal(
-    snapshot: &SessionSnapshot,
-    terminal: &ResourceId,
-) -> Option<String> {
-    let session = ownership_for_terminal(snapshot, terminal)?;
-    snapshot
-        .sessions
-        .iter()
-        .find(|candidate| candidate.id == session)
-        .map(|session| session.name.clone())
 }

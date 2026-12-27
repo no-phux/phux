@@ -3219,16 +3219,10 @@ name = "phux-agent-session"
 version = "0.192.4"
 dependencies = [
  "bytes",
- "phux-agent-rules",
- "phux-core",
- "phux-frozen",
  "phux-protocol",
- "phux-resource",
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
- "toml",
 ]
 
 [[package]]
@@ -3280,7 +3274,6 @@ version = "0.192.4"
 dependencies = [
  "libghostty-vt",
  "phux-core",
- "phux-frozen",
  "phux-perf",
  "phux-protocol",
  "phux-vt",
@@ -3393,7 +3386,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "slotmap",
  "thiserror 2.0.21",
 ]
 
@@ -3565,7 +3557,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -3752,7 +3743,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]

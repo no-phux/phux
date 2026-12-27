@@ -31,6 +31,7 @@ export async function twoCheck(
   const config = join(desk.dir, "CONFIG/phux/config.toml");
   // The server names the first session. By default that is the folder of whoever runs this.
   appendFileSync(config, `session-name-template = "${WORK}"\n`);
+  desk.againByHand();
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });

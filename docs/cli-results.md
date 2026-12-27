@@ -61,8 +61,7 @@ still return a receipt on stdout.
 
 Before `agent answer` checks the question, target resolution can fail:
 
-- Exit 1: `invalid_selector`, `no_such_target` or `partial_view`
-  (partial fleet or agent index; the pane may still exist).
+- Exit 1: `invalid_selector` or `no_such_target`.
 - Exit 2: `ambiguous_target`, `selector_not_single`, `agent_withdrawn`
   or `wrong_resource_kind`. Check the terminal ID before retrying.
 
