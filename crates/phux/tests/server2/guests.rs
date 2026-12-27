@@ -339,9 +339,11 @@ fn a_key_starts_what_the_owner_left_in_a_block() -> Tested {
 fn a_key_starts_a_page() -> Tested {
     let host = Host::new()?;
     let config = host.here.home.path().join(".config/phux/config.toml");
-    let policy = std::fs::read_to_string(&config)?;
+    let said = std::fs::read_to_string(&config)?;
     let browser = "[defaults]\nbrowser = [\"/no/such/browser\"]\n";
-    std::fs::write(&config, format!("{browser}\n{policy}"))?;
+    let said = said.replacen("[defaults]\n", browser, 1);
+    assert!(said.contains(browser), "{said}");
+    std::fs::write(&config, said)?;
     let address = "http://a.invalid/";
     let opens = [
         "spawn",
@@ -354,7 +356,7 @@ fn a_key_starts_a_page() -> Tested {
         address,
     ];
     let said = host.here.phux(&opens)?;
-    assert!(said.err.contains("did not start: browser"), "{said:?}");
+    assert!(said.err.contains("/no/such/browser"), "{said:?}");
     let state = |at: Option<&str>| -> Tested<Value> {
         let listed = host.here.phux(&["ls", "--json"])?.json();
         let mut blocks = listed["blocks"].as_array().ok_or("no blocks")?.iter();
