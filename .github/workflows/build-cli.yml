@@ -206,7 +206,7 @@ jobs:
           rustup toolchain install "$channel" --profile minimal
 
       # Without a change to Rust, the phux that a green run on one of BLOOD's commits compiled is taken: as it was
-      # before Apple's signature, and never one of a release. What follows is done to it here again.
+      # before Apple's signature, and never a signed one. What follows is done to it here again.
       - &same
         name: Take the phux of a commit on BLOOD with the same Rust
         id: same

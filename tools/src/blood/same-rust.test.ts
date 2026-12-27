@@ -33,12 +33,23 @@ test("nothing of what does not count is built into phux, but for the client that
   const named = new Set<string>();
   for (const file of files) {
     const text = readFileSync(repoPath(file), "utf8");
-    for (const [, name = ""] of text.matchAll(/rerun-if-env-changed=(\w+)/g)) named.add(name);
+    // Cargo itself says the others.
+    if (file.endsWith("/build.rs")) {
+      for (const [, name = ""] of text.matchAll(/"(?:cargo::?rerun-if-env-changed=)?(PHUX_\w+)"/g))
+        named.add(name);
+    }
     // The tests are no part of it.
     if (/\/tests\/|\/tests\.rs$/.test(file)) continue;
-    for (const [, path = ""] of text.matchAll(/include(?:_str|_bytes)?!\(\s*"([^"]+)"/g)) {
+    const paths = /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*"([^"]+)"/g;
+    for (const [, path = ""] of text.matchAll(paths)) {
       const from = normalize(join(dirname(file), path));
       if (APART.test(from)) inside.push(`${file} has ${from}`);
+    }
+    // A build script says its paths from the root or from its crate.
+    if (!file.endsWith("/build.rs")) continue;
+    for (const [, path = ""] of text.matchAll(/"([\w./-]+)"/g)) {
+      const from = normalize(join(dirname(file), path));
+      if ([path, from].some((each) => APART.test(`${each}/`))) inside.push(`${file} names ${path}`);
     }
   }
   expect(files.length).toBeGreaterThan(100);

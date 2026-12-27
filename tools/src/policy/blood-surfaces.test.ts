@@ -276,7 +276,8 @@ test("a phux with the same Rust is taken in the place of compiling, and all else
   }
 });
 
-test("a downloaded phux never runs in a job that has Apple's keys", () => {
+// One that this run compiled or took does: the packer asks it, and an attach is tried with it.
+test("a published phux never runs in a job that has Apple's keys", () => {
   const build = workflow("build-cli.yml");
   const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
     steps(lane)
