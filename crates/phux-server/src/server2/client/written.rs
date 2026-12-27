@@ -110,8 +110,12 @@ impl Written {
         {
             self.write(&next, batch);
         }
-        // One at least each time, or a busy view would keep it back forever.
-        while let Some(next) = self.soon.pop_front() {
+        // One at least each time, or a busy view would keep it back forever. What
+        // holds back the view typed into waits for all that came before it there.
+        while let Some(next) = self.soon.front()
+            && (self.first.is_empty() || !self.holds(next))
+            && let Some(next) = self.soon.pop_front()
+        {
             self.holding -= usize::from(self.holds(&next));
             self.write(&next, batch);
             if batch.len() >= WRITE_BYTES {
@@ -119,27 +123,36 @@ impl Written {
             }
         }
         // The same.
-        let is_next = |view: &VecDeque<Queued>| {
-            let of = view.front().and_then(|next| next.about.view());
-            let mut before = self.first.iter().chain(&self.soon);
-            !before.any(|held| held.about.view() == of)
-        };
-        let next = self.later.iter().position(is_next);
-        if let Some(mut view) = next.and_then(|at| self.later.remove(at)) {
-            while let Some(next) = view.pop_front() {
+        let next = self.later.iter().position(|line| self.may_go(line));
+        if let Some(mut line) = next.and_then(|at| self.later.remove(at)) {
+            while self.may_go(&line)
+                && let Some(next) = line.pop_front()
+            {
                 self.write(&next, batch);
                 if next.turn == Turn::Picture {
                     break;
                 }
             }
-            if !view.is_empty() {
-                self.later.push_back(view);
+            if !line.is_empty() {
+                self.later.push_back(line);
             }
         }
         if let Some(piece) = self.last_of_all.pop_front() {
             self.write(&piece, batch);
         }
         batch.len() > had
+    }
+
+    /// Whether the next of a line behind a picture may go: nothing older waits
+    /// that is for the same view, or that may be about it.
+    fn may_go(&self, line: &VecDeque<Queued>) -> bool {
+        line.front().is_some_and(|next| {
+            let mut waits = self.first.iter().chain(&self.soon);
+            let of = next.about.view();
+            !waits.any(|one| {
+                one.nth < next.nth && one.about.view().is_none_or(|view| Some(view) == of)
+            })
+        })
     }
 
     fn write(&mut self, next: &Queued, batch: &mut BytesMut) {
@@ -236,186 +249,4 @@ impl Written {
 }
 
 #[cfg(test)]
-mod tests {
-    use bytes::{Bytes, BytesMut};
-    use phux_core::block::BlockKey;
-    use phux_protocol::ids::StreamId;
-    use phux_protocol::v2::server::{BlockResult, EventSent, Output, ToClient};
-    use phux_protocol::v2::{self as wire, Change, Data, Event, Extra, FromServer, Opaque, Open};
-    use phux_protocol::wire::framing::split_frame;
-
-    use super::{BEHIND_BYTES, Out, WRITE_BYTES, Written};
-
-    fn piece(request_id: u32, bytes: usize) -> BlockResult {
-        BlockResult {
-            request_id,
-            result: Opaque::new("a/1", vec![0; bytes]),
-            operation: None,
-        }
-    }
-
-    fn view(number: u64) -> StreamId {
-        StreamId::new(number).unwrap_or_else(|| unreachable!("0 is no view"))
-    }
-
-    const BLOCK: BlockKey = BlockKey::from_bytes([2; 16]);
-
-    /// Output `seq` of a view.
-    fn output(stream: u64, seq: u64, bytes: usize) -> Output {
-        Output {
-            stream: view(stream),
-            cut: 1,
-            seq,
-            bytes: Data(Bytes::from(vec![0; bytes])),
-        }
-    }
-
-    fn event(block: BlockKey) -> EventSent {
-        let block = wire::BlockKey::from_bytes(*block.as_bytes());
-        let at = wire::Stamp(1);
-        EventSent {
-            host: wire::HostKey::from_bytes([1; 16]),
-            session: None,
-            view: None,
-            live: Some(1),
-            event: Box::new(Event {
-                change: Open::Known(Change::Finished { block, at }),
-                extra: Extra::default(),
-            }),
-            body: None,
-            more: None,
-            operation: None,
-        }
-    }
-
-    /// The next batch: each output as its view and number, and 0 for the rest.
-    fn next(written: &mut Written) -> Vec<(u64, u64)> {
-        let mut batch = BytesMut::new();
-        if written.pull(&mut batch) {
-            written.wrote(batch.len());
-        }
-        let mut all = Vec::new();
-        while let Ok(Some(frame)) = split_frame(&mut batch) {
-            all.push(match FromServer::decode(&frame.freeze()) {
-                Ok(FromServer::Client(ToClient::Output(it))) => (it.stream.get(), it.seq),
-                _ => (0, 0),
-            });
-        }
-        all
-    }
-
-    /// Be it the first letter. Who types elsewhere then finds the same there.
-    #[test]
-    fn a_letter_goes_before_what_other_views_put_out() {
-        let (out, mut written) = Out::new();
-        for seq in 1..=12 {
-            out.say(output(1, seq, WRITE_BYTES / 4));
-        }
-        out.say(event(BlockKey::from_bytes([1; 16])));
-        assert_eq!(next(&mut written), [(1, 1), (1, 2), (1, 3), (1, 4)]);
-        out.types_into(view(2), BLOCK);
-        out.say(output(2, 1, 1));
-        assert_eq!(next(&mut written)[..2], [(2, 1), (1, 5)]);
-        out.types_into(view(1), BlockKey::from_bytes([1; 16]));
-        out.say(output(2, 2, 1));
-        out.say(output(1, 13, 1));
-        let rest = [next(&mut written), next(&mut written)].concat();
-        assert_eq!(
-            rest,
-            [(1, 9), (1, 10), (1, 11), (1, 12), (0, 0), (2, 2), (1, 13)]
-        );
-    }
-
-    /// An answer, a change of the tree and what is told of its own block keep
-    /// their place, before it and behind it.
-    #[test]
-    fn a_letter_stays_in_order_with_what_may_be_about_it() {
-        for about in [ToClient::from(piece(1, 1)), event(BLOCK).into()] {
-            let (out, mut written) = Out::new();
-            out.types_into(view(2), BLOCK);
-            out.say(output(1, 1, 1));
-            out.say(output(2, 1, 1));
-            out.say(about);
-            out.say(output(2, 2, 1));
-            out.say(output(1, 2, 1));
-            let all = [(2, 1), (1, 1), (0, 0), (2, 2), (1, 2)];
-            assert_eq!(next(&mut written), all);
-        }
-    }
-
-    /// It would wait for the rest of the picture forever if that began after it.
-    #[test]
-    fn a_picture_stays_behind_what_came_before_it() {
-        let (out, mut written) = Out::new();
-        for seq in 1..=5 {
-            out.say(output(1, seq, WRITE_BYTES / 4));
-        }
-        out.say(output(3, 1, 1));
-        out.say_picture(output(3, 2, 1));
-        assert_eq!(next(&mut written).len(), 4);
-        out.types_into(view(2), BLOCK);
-        out.say(output(2, 1, 1));
-        let all = [(2, 1), (1, 5), (3, 1), (3, 2)];
-        assert_eq!(next(&mut written), all);
-    }
-
-    /// Whoever types where a lot comes out does not stop the other views.
-    #[test]
-    fn the_others_go_on_while_someone_types() {
-        let (out, mut written) = Out::new();
-        out.types_into(view(2), BLOCK);
-        for seq in 1..=9 {
-            out.say(output(1, seq, 1));
-        }
-        for seq in 1..=9 {
-            out.say(output(2, 2 * seq - 1, WRITE_BYTES));
-            out.say(output(2, 2 * seq, WRITE_BYTES));
-            assert_eq!(next(&mut written), [(2, seq), (1, seq)]);
-        }
-    }
-
-    /// The view typed into goes on when the others stop, and stops too when it
-    /// has as much, or all of them twice that, wherever someone types then.
-    #[test]
-    fn what_waits_for_a_client_that_does_not_read_is_bounded() {
-        let (out, _written) = Out::new();
-        out.say(output(1, 1, BEHIND_BYTES));
-        out.types_into(view(2), BLOCK);
-        assert!(out.is_behind(view(1)) && !out.is_behind(view(2)));
-        out.say(output(2, 1, BEHIND_BYTES));
-        assert!(out.is_behind(view(2)));
-        out.types_into(view(3), BLOCK);
-        assert!(out.is_behind(view(3)));
-    }
-
-    fn numbers(batch: &mut BytesMut) -> Vec<u32> {
-        let mut numbers = Vec::new();
-        while let Ok(Some(frame)) = split_frame(batch) {
-            let frame: Bytes = frame.freeze();
-            let message = phux_protocol::v2::FromServer::decode(&frame);
-            if let Ok(phux_protocol::v2::FromServer::Client(ToClient::BlockResult(one))) = message {
-                numbers.push(one.request_id);
-            }
-        }
-        numbers
-    }
-
-    /// So a key waits for one piece at most, and no view stops because of a copy.
-    #[test]
-    fn what_a_forward_carries_waits_for_all_else() {
-        let (out, mut written) = Out::new();
-        for number in 1..=3 {
-            out.say_last(piece(number, BEHIND_BYTES));
-        }
-        out.say(piece(10, 1));
-        assert!(!out.is_behind(view(1)) && !out.is_full());
-        let mut batch = BytesMut::new();
-        assert!(written.pull(&mut batch));
-        let first = batch.len();
-        assert_eq!(numbers(&mut batch), [10, 1]);
-        assert!(written.wrote(first));
-        out.say(piece(11, 1));
-        assert!(written.pull(&mut batch));
-        assert_eq!(numbers(&mut batch), [11, 2]);
-    }
-}
+mod tests;
