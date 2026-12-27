@@ -233,6 +233,14 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if !text.is_empty() { i.out.push(.CopyText { text }) }
             // A click on a pane whose program is gone closes it.
             else if !left && p.ended is .Some(_) { i.out.push(.ClosePane { pane: pane.clone() }) }
+            else if !left && way_at(p, at.1, at.0) is .Some(way) { i.out.push(.Follow { pane: pane.clone(), way }) }
         },
     }
+}
+
+/// The way out of a document that is drawn there.
+priv fn way_at(p: bphux.state.Pane, row: u64, col: u64) -> Option<u64> {
+    if !p.is_content { return .None }
+    let uri = (p.replica.screen.hyperlink_at(row, col)?).uri
+    if uri.starts_with("#") { .Some(std.num.parse_u64(uri[1..]) ?? { return .None }) } else { .None }
 }

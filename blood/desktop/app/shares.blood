@@ -61,12 +61,19 @@ pub fn App.tend_shares(mut a: App) -> bool {
     any || came
 }
 
-/// The letters of the documents in the windows that nobody measured yet.
+priv fn needs_letters(text: str, mut out: Map<u32, bool>) { for ch in text.chars() { let letter: u32 = ch; let _ = out.insert(letter, true) } }
+
+/// The letters in the windows that are set like a document, and that nobody measured yet.
 pub fn App.unknown_letters(a: App) -> Vec<u32> {
     let out: Map<u32, bool> = Map.new()
     for w in a.windows {
         for p in w.areas.pages.pages { for (ch, _) in p.reader.paper.unknown.entries() { let _ = out.insert(ch, true) } }
         if w.areas.changes.page.paper is .Some(p) { for (ch, _) in p.unknown.entries() { let _ = out.insert(ch, true) } }
+        // What is typed or waits at a tile is set like a document.
+        for x in w.facts.shares {
+            if x.line is .Some(l) { needs_letters(l.0, mut out); needs_letters(x.composing, mut out) }
+            for t in x.tells { needs_letters(t, mut out) }
+        }
     }
     [ch for (ch, _) in out.entries() if a.letters.wide(ch, .Plain) is .None]
 }

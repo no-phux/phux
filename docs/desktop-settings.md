@@ -70,6 +70,15 @@ until it reads; box-drawing, block and Powerline glyphs keep their colours.
 Increase Contrast raises the floor to at least 4.5. Any `cursor-style` other
 than `"program"` overrides the program. Ligature features are dropped.
 
+Your own themes are files in a `themes` folder beside `config.toml`
+(`~/.config/phux/themes/`): Ghostty's (no extension or `.ghostty`), iTerm's
+(`.itermcolors`) and OpenCode's (`.json`). They stand in Settings, Color
+schemes, by the name of the file; in `desktop.toml` it is
+`theme = "file:<name>"`. An OpenCode file with both modes is `<name>` and
+`<name>-light`. A theme follows its file within a second of a save. A file
+that can't be read is listed with the reason: it needs a background, a text
+colour and the six hues. The terminal client takes the same files:
+`[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
 Bring a theme of your own, from a Ghostty or OpenCode file too, with
 [`phux theme install`](./themes.md#install-and-select).
 

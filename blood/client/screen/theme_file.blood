@@ -1,0 +1,175 @@
+/// Theme files of other programs, read into the names of `colors.toml`, so one reader decides what a theme is.
+namespace bphux.screen
+
+/// The colours in the file called `name`, each with what that adds to its name: `-light` for the light half of a
+/// file that has both. Else why there are none.
+pub fn palettes(name: str, text: str) -> Result<Vec<(str, Palette)>, str> {
+    if name.ends_with(".json") { return opencode(text) }
+    let named = if name.ends_with(".itermcolors") { iterm(text) } else if name.ends_with(".toml") { parsed(text) ?? { return .Err("it is not TOML") } } else { ghostty(text) }
+    match made(move named) { .Ok(p) => .Ok([("", p)]), .Err(why) => .Err(why) }
+}
+
+/// Whether a file of that name in a folder of themes is one.
+pub fn is_theme_file(name: str) -> bool {
+    !name.starts_with(".") && !name.ends_with("~") && (!name.contains(".") || name.ends_with(".ghostty") || name.ends_with(".itermcolors") || name.ends_with(".json"))
+}
+
+priv const NEEDED: [(str, str); 8] = [("background", "color0"), ("foreground", "color7"), ("red", "color1"), ("green", "color2"), ("yellow", "color3"), ("blue", "color4"), ("magenta", "color5"), ("cyan", "color6")]
+
+priv fn made(move v: toml.Value) -> Result<Palette, str> {
+    let n = Named { v }
+    let missing: Vec<str> = []
+    for (key, more) in NEEDED {
+        if n.get([key.clone(), more.clone()]) is .None { missing.push(key.clone()) }
+    }
+    if missing.is_empty() && palette_of(n, false) is .Some(p) { return .Ok(p) }
+    if missing.len() == 8 { .Err("it has no colours") } else { .Err("it has no ${std.text.join(missing, ", ")}") }
+}
+
+priv fn table_of(all: [(str, str)]) -> toml.Value { .Table { entries: [toml.Entry { key: x.0.clone(), value: .Str(x.1.clone()) } for x in all] } }
+
+/// `key = value` in every line, and the later ones count.
+priv fn ghostty(text: str) -> toml.Value {
+    let all: Map<str, str> = Map.new()
+    for line in text.split("\n") {
+        let at = line.find("=") ?? { continue }
+        let key = line[..at].trim()
+        let value = unquoted(line[at + 1..].trim())
+        if key == "palette" {
+            let cut = value.find("=") ?? { continue }
+            put(mut all, "color${value[..cut].trim()}", value[cut + 1..].trim())
+        } else if key == "background" || key == "foreground" { put(mut all, key, value) }
+        else if key == "cursor-color" { put(mut all, "cursor", value) }
+        else if key == "selection-background" { put(mut all, "selection", value) }
+    }
+    table_of([(k.clone(), v.clone()) for (k, v) in all.entries()])
+}
+
+priv fn unquoted(text: str) -> str { if text.len >= 2 && text.starts_with("\"") && text.ends_with("\"") { text[1..text.len - 1].clone() } else { text.clone() } }
+
+/// `#rrggbb`, `rrggbb` or `#rgb`. What is no colour leaves the one before it.
+priv fn put(mut all: Map<str, str>, key: str, value: str) {
+    let digits = if value.starts_with("#") { value[1..].clone() } else { value.clone() }
+    if digits.len() == 3 { digits = std.text.join([digits[i / 2..i / 2 + 1].clone() for i in 0..6], "") }
+    if hex_color("#${digits}") is .Some(_) { all.insert(key.clone(), "#${digits}") }
+}
+
+/// iTerm's names for them.
+priv const ITERM: [(str, str); 4] = [("Background Color", "background"), ("Foreground Color", "foreground"), ("Cursor Color", "cursor"), ("Selection Color", "selection")]
+
+/// A property list of colours by name, each a list of its parts. It is flat, so its keys are enough.
+priv fn iterm(text: str) -> toml.Value {
+    let all: Vec<(str, str)> = []
+    let name = ""
+    let rgb: [f64; 3] = [0.0, 0.0, 0.0]
+    let wide = false
+    let parts = std.text.split(text, "<key>")
+    for i in 1..parts.len() {
+        let part = parts[i].clone()
+        let end = part.find("</key>") ?? { continue }
+        let key = part[..end].trim()
+        let value = part[end + 6..].trim()
+        if value.starts_with("<dict>") { name = ours(key); rgb = [0.0, 0.0, 0.0]; wide = false }
+        else {
+            let from = (value.find(">") ?? { continue }) + 1
+            let word = value[from..from + (value[from..].find("<") ?? 0)].trim()
+            match key {
+                "Color Space" => { wide = word == "P3" },
+                "Red Component" => { rgb[0] = std.num.parse_f64(word) ?? 0.0 },
+                "Green Component" => { rgb[1] = std.num.parse_f64(word) ?? 0.0 },
+                "Blue Component" => { rgb[2] = std.num.parse_f64(word) ?? 0.0 },
+                _ => {},
+            }
+        }
+        if value.contains("</dict>") && !name.is_empty() { all.push((name.clone(), hex_of_parts(rgb, wide))); name = "" }
+    }
+    table_of(all)
+}
+
+priv fn ours(key: str) -> str {
+    for (theirs, name) in ITERM { if theirs == key { return name.clone() } }
+    if key.starts_with("Ansi ") && key.ends_with(" Color") { "color${key[5..key.len - 6]}" } else { "" }
+}
+
+priv fn hex_of_parts(rgb: [f64; 3], wide: bool) -> str {
+    let c = if wide { from_p3(rgb) } else { rgb }
+    let out = "#"
+    for x in c { out.push(std.text.fmt_hex_u64((std.f64.clamp(x, 0.0, 1.0) * 255.0).round().to_u64(), 2)) }
+    out
+}
+
+/// Display P3 as sRGB, cut to what that has.
+priv fn from_p3(rgb: [f64; 3]) -> [f64; 3] {
+    let l: [f64; 3] = [straight(rgb[0]), straight(rgb[1]), straight(rgb[2])]
+    [
+        curved(1.2249401 * l[0] - 0.2249404 * l[1]),
+        curved(1.0420571 * l[1] - 0.0420569 * l[0]),
+        curved(1.0982735 * l[2] - 0.0196376 * l[0] - 0.0786361 * l[1]),
+    ]
+}
+
+priv fn straight(x: f64) -> f64 { if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) } }
+
+priv fn curved(x: f64) -> f64 { if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 } }
+
+/// OpenCode's names for them in the theme of its terminal program. `phux theme install` takes the same.
+priv const OPENCODE: [(str, str); 11] = [
+    ("background", "background"), ("foreground", "text"), ("muted", "textMuted"), ("accent", "primary"), ("selection", "backgroundElement"),
+    ("red", "error"), ("green", "success"), ("yellow", "warning"), ("blue", "info"), ("magenta", "secondary"), ("cyan", "accent"),
+]
+
+/// And in the one of its app, the first that is there.
+priv const OPENCODE_APP: [(str, str, str); 9] = [
+    ("background", "neutral", ""), ("foreground", "ink", ""), ("accent", "primary", "interactive"), ("red", "error", "diffDelete"), ("green", "success", "diffAdd"),
+    ("yellow", "warning", ""), ("blue", "info", "interactive"), ("magenta", "accent", "primary"), ("cyan", "interactive", "info"),
+]
+
+/// A name in a file may lead to another so often.
+priv const HOPS: u64 = 8
+
+priv fn opencode(text: str) -> Result<Vec<(str, Palette)>, str> {
+    let doc = std.json.decode<std.json.Value>(text) ?? { return .Err("it is not JSON") }
+    let out: Vec<(str, Palette)> = []
+    let why = ""
+    for mode in ["dark", "light"] {
+        match made(table_of(if doc.get_view("theme") is .Some(_) { slots(doc, mode) } else { seeds(doc, mode) })) {
+            .Err(said) => if why.is_empty() { why = said },
+            .Ok(found) => {
+                let p = Palette { dark: mode == "dark", ..found }
+                if out.is_empty() { out.push(("", p)) } else if out[0].1.ansi != p.ansi || out[0].1.accent != p.accent { out.push(("-light", p)) }
+            },
+        }
+    }
+    if out.is_empty() { .Err(why) } else { .Ok(out) }
+}
+
+priv fn slots(doc: std.json.Value, mode: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for (key, slot) in OPENCODE { if led(doc, slot, mode, 0) is .Some(c) { out.push((key.clone(), c)) } }
+    out
+}
+
+/// The colour of a slot: written there, or under the name that is, for this mode.
+priv fn led(doc: std.json.Value, name: str, mode: str, hops: u64) -> Option<str> {
+    if hops == HOPS { return .None }
+    let v = if hops > 0 && in_table(doc.get_view("defs"), name) is .Some(d) { d } else { in_table(doc.get_view("theme"), name)? }
+    let word = if v.get_view(mode) is .Some(half) { half.as_str()? } else { v.as_str()? }
+    if hex_color(word) is .Some(_) { .Some(word) } else { led(doc, word, mode, hops + 1) }
+}
+
+priv fn in_table(table: Option<view std.json.Value>, name: str) -> Option<view std.json.Value> { table?.get_view(name) }
+
+priv fn word_of(v: std.json.Value, name: str) -> Option<str> { v.get_view(name)?.as_str() }
+
+priv fn seeds(doc: std.json.Value, mode: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let half = doc.get_view(mode) ?? { return [] }
+    let all = half.get_view("palette") ?? half.get_view("seeds") ?? { return [] }
+    for (key, first, then) in OPENCODE_APP {
+        let c = word_of(all, first) ?? word_of(all, then) ?? { continue }
+        out.push((key.clone(), c))
+    }
+    // Seeds name no ink: OpenCode takes the end that is far from the ground.
+    if !out.any({ x => x.0 == "foreground" }) { out.push(("foreground", if mode == "dark" { "#ffffff" } else { "#000000" })) }
+    out
+}

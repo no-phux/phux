@@ -1,14 +1,6 @@
 /// Reading links that another program may have written.
 namespace desk.base
 
-/// With `%41` read as `A`. None when that is not text, or has a control character.
-pub fn unescaped(text: str) -> Option<str> {
-    let said = ""
-    std.enc.push_percent_decode_lossy(mut said, text)
-    for c in said.chars() { if c < ' ' || c == '\u{7F}' || c == '\u{FFFD}' { return .None } }
-    .Some(said)
-}
-
 /// What the links that `phux pair` prints begin with. The last is how the web page hands one to the app.
 priv const PAIRS: [str; 3] = ["https://phux.sh/connect", "https://phux.phall.io/connect", "phux://connect"]
 

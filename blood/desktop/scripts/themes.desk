@@ -1,0 +1,23 @@
+# The person's own theme files stand beside the ones of the app, change as they are saved, and a bad one is named.
+# before mkdir -p "$XDG_CONFIG_HOME/phux/themes"; cd "$XDG_CONFIG_HOME/phux/themes"; h=""; for c in 1=ff5f5f 2=5fff87 3=ffd75f 4=5fafff 5=d787ff 6=5fd7d7; do h="$h$(printf '\npalette = %s' "$c")"; done; printf 'background = #20102a\nforeground = #f0e0ff%s\n' "$h" > plum; printf 'background = #101010\n' > half
+focus
+size 1000 760
+wait $
+run color-schemes
+wait keep it
+type h
+wait half can't be read: it has no foreground
+shot half.png
+repeat 4
+key down
+end
+sleep 200
+shot plum.png
+key enter
+sleep 400
+shot worn.png
+sh cat "$XDG_CONFIG_HOME/phux/desktop.toml"
+wait theme = "file:plum"
+sh sed -i.bak 's/20102a/102a20/' "$XDG_CONFIG_HOME/phux/themes/plum"
+sleep 1600
+shot saved.png

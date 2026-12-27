@@ -1,0 +1,50 @@
+/// The themes of the person's own folder.
+namespace desk.settings
+
+priv const HUES: str = "palette = 1=#ff0000\npalette = 2=#00ff00\npalette = 3=#ffff00\npalette = 4=#0000ff\npalette = 5=#ff00ff\npalette = 6=#00ffff\n"
+
+priv fn file(name: str, ground: str) -> (str, Result<str, str>) { (name.clone(), .Ok("background = ${ground}\nforeground = #e0e0e0\n${HUES}")) }
+
+priv fn started(own: str) -> State {
+    let s = State {}
+    begin(mut s, "", mut desk.base.Out {})
+    heard(mut s, facts(), .Ran { what: "path", status: .Some(0), out: "/home/me/.config/phux/config.toml", err: "" }, mut desk.base.Out {})
+    heard(mut s, facts(), .Loaded { what: "file", text: .Some(""), fault: "" }, mut desk.base.Out {})
+    heard(mut s, facts(), .Loaded { what: "desk", text: .Some(own.clone()), fault: "" }, mut desk.base.Out {})
+    s
+}
+
+priv fn painted(out: desk.base.Out) -> Option<vt.Rgb> {
+    for a in out.asks { if a is .Paint { ink: .Some(ink) } { return .Some(ink.bg) } }
+    .None
+}
+
+test "a theme in the folder is one of the list, and is worn anew when its file is saved" {
+    let s = started("theme = \"file:mine\"\n")
+    assert s.fault.is_empty()
+    let before = s.themes.len()
+    let out = desk.base.Out {}
+    heard(mut s, facts(), .Folder { what: "themes", files: [file("mine", "#102030"), file("mine.ghostty", "#ffffff")] }, mut out)
+    assert s.themes.len() == before + 1 && painted(out) == .Some(vt.Rgb { r: 16, g: 32, b: 48 })
+    assert theme_value(read_now(s)) == "mine" && s.fault.is_empty()
+    let again = desk.base.Out {}
+    heard(mut s, facts(), .Folder { what: "themes", files: [file("mine", "#112233")] }, mut again)
+    assert painted(again) == .Some(vt.Rgb { r: 17, g: 34, b: 51 })
+}
+
+test "a file that is no theme is named with its reason and can't be taken" {
+    let s = started("")
+    heard(mut s, facts(), .Folder { what: "themes", files: [("half", .Ok("background = #101010\n")), file("whole", "#101010"), ("shut.json", .Err("permission denied"))] }, mut desk.base.Out {})
+    let n = s.themes.len()
+    assert page(s, "themes") is .Some((_, rows)) && rows == n + 2
+    assert choice(s, facts(), "themes", n) == ("half", "can't be read") && unread_themes(s)[1].1 == "permission denied"
+    s.pick = n
+    let out = desk.base.Out {}
+    keep_theme(mut s, facts(), mut out)
+    assert out.asks.is_empty() && s.fault.is_empty()
+    // The one that is worn is said, and what is shown stays.
+    let worn = started("theme = \"file:half\"\n")
+    let said = desk.base.Out {}
+    heard(mut worn, facts(), .Folder { what: "themes", files: [("half", .Ok("background = #101010\n"))] }, mut said)
+    assert worn.fault.starts_with("The theme half can't be used: it has no foreground") && painted(said) is .None
+}
