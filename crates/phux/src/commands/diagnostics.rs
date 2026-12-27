@@ -124,7 +124,7 @@ pub(crate) fn print_attach_error(err: &AttachError, socket_path: &Path, session:
 /// cause), so they stay single-line. `Disconnected` gets its own arm:
 /// the server vanished mid-session, so the remedy is its
 /// log and doctor, not this client's. The fallthrough —
-/// `Protocol`/`Terminal`/`Ghostty`/… — is where the sentence alone was a
+/// `Protocol` and others — is where the sentence alone was a
 /// dead end: those failures leave their reason in this
 /// client's own log, and a `Protocol` error in particular usually means the
 /// binaries disagree, so the remedy block names the client log, `phux

@@ -132,10 +132,12 @@ impl Any {
     }
 }
 
-/// The shell on the screen is reached, and it is left again.
+/// The shell on the screen is reached, and it is left again. Only what differs
+/// from the last screen is painted, so no digit may be where it was before.
 pub fn adds_up(person: &mut PtyAttach, sum: &str, is: &str) {
-    person.send(format!("clear; echo is-$(({sum}))\r").as_bytes());
-    person.await_painted(&[&format!("is-{is}")], SOON);
+    let sum = format!("$(({sum}))").repeat(3);
+    person.send(format!("clear; echo {sum}\r").as_bytes());
+    person.await_painted(&[&is.repeat(3)], SOON);
     person.send(b"\x01d");
     assert!(person.wait_exit(SOON).success());
 }

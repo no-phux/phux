@@ -22,6 +22,7 @@ use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 
 use super::{asks, lost::Lost};
@@ -176,6 +177,19 @@ impl From<AttachError> for NotOver {
     }
 }
 
+/// Refuses a server or a named session that is not there, in better words than
+/// the client has.
+async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachError> {
+    let _reached = UnixStream::connect(socket).await.map_err(AttachError::Io)?;
+    if let AttachTarget::ByName(name) = target
+        && let Ok(view) = phux_client::state::get_state(socket).await
+        && super::local::session_is_missing(view.snapshot(), name)
+    {
+        return Err(AttachError::Refused(format!("no session named {name}")));
+    }
+    Ok(())
+}
+
 async fn attached(
     client: &Path,
     dial: &Dial,
@@ -184,12 +198,10 @@ async fn attached(
     card: Option<String>,
     again: bool,
 ) -> Result<(), NotOver> {
-    if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
+    if let Dial::Uds(socket) = dial
         && !far::is_way(socket)
-        && let Ok(view) = phux_client::state::get_state(socket).await
-        && super::local::session_is_missing(view.snapshot(), name)
     {
-        return Err(AttachError::Refused(format!("no session named {name}")).into());
+        is_there(socket, target).await?;
     }
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
