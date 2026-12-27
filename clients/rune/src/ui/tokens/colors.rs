@@ -1,7 +1,7 @@
 use phux_design::{Mode, Rgb8, Roles};
 use rune::Color;
 
-use super::{Form, Inputs, phone};
+use super::{Form, Inputs};
 use crate::num;
 use crate::theme::Theme;
 
@@ -36,7 +36,7 @@ pub(super) fn roles_for(inputs: &Inputs) -> Roles {
         && inputs.forced.is_none()
         && let Some(theme) = palette(inputs).and_then(|t| phux_design::catalog().find(t.id))
     {
-        phone::apply_inks(theme, &mut roles);
+        super::phone::apply_inks(theme, &mut roles);
     }
     if let Some(accent) = inputs.accent {
         follow_accent(&mut roles, accent);
