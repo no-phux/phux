@@ -110,7 +110,9 @@ impl Site {
             false,
         )?;
         let records = policy.workload_registry();
-        place.host.with(|server, _| server.records = records);
+        place
+            .host
+            .with(|server, _| server.registry.around_mut().records = records);
         let (open, is_open) = watch::channel(true);
         let entry = Entry {
             host: place.host.clone(),

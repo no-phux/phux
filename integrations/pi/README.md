@@ -33,9 +33,6 @@ records off; `=full` adds tool output.
 Inside a phux pane it waits for the pane's mail (`phux mail wait --lease`) and
 adds each message to the conversation with `pi.sendMessage` as a `phux.mail`
 follow-up that starts a turn when pi is idle. Nothing is typed into the pane.
-With this integration installed, `phux chat run NAME -- pi` also receives mail
-outside a pane: the CLI validates `PHUX_CHAT_RECORD` and selects its inbox
-without changing the generic address or claim holder.
 
 ## Safety
 

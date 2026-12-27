@@ -114,6 +114,66 @@ On the `next` channel; not in a numbered release yet.
 
 `phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, `phux pair` shows a six-digit code made from the link's ticket and the device's own key, and asks whether the device shows the same one; an enrolling computer prints it during `phux host add`, and the phux phone app shows it on its pairing screen. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. The server must run a phux that knows `--confirm` (`phux upgrade` first): an older one refuses every enrollment ticket until the confirm ticket is cleaned out a day later.
 
+### Inviting somebody to one block
+
+```sh
+phux pair --only plan --may type --as Ana
+```
+
+The link lets one person see the block `plan`, and with `--may type` also type
+into it. They get nothing else of this computer. Without `--may` they only look.
+
+- It works once, for ten minutes. Who paired with it stays for a year, or as
+  long as `--expires` says.
+- Others read them as `Ana (guest)`.
+- They don't answer questions that the block asks, and approve nothing.
+- They do read the name of the session that the block is in.
+- `phux pair ls` lists them, and `phux pair revoke t-ID` ends one at once. All
+  of a block end when it is closed for good.
+
+A phux 2.0 from before guests, as after `phux update --rollback`, still lets in who
+has paired, and neither lists them in `phux pair ls` nor ends them with their
+block. `phux workload list` shows them there and `phux workload revoke` ends them.
+A link that nobody used yet does not work there.
+
+Whoever may type into a terminal has your shell, and whoever may type into a web
+page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
+
+### Letting another computer start one command
+
+You choose the command and leave it in a block. The other computer gets a key
+that starts this block and shows how it went, and nothing else:
+
+```sh
+# here
+phux spawn --retain -c ~/src/api -- make nightly       # prints its id, such as @7
+phux pair --only @7 --may start --as nightly           # a link, good once
+
+# there
+phux host add box --code LINK
+phux relaunch box/@7
+phux resource wait box/@7
+phux snapshot box/@7
+```
+
+- `phux pair` shows with the link what it starts: the command, its folder and the
+  names of its variables, or the address of a page. `--json` has it in
+  `only.runs`. Read it before you hand the link on.
+- The key can't bring a command, a folder or variables of its own, type, or see
+  another block. It lasts 30 days, or as long as `--expires` says.
+- While somebody has such a key, or a link for one, only you change what the
+  block runs, at a terminal outside of phux. Each run begins in the folder that
+  you chose, not where the last one ended.
+- The command can still read what it finds there. A script in a folder that
+  others write to is theirs to change.
+- A script that may ask twice says after which run: `phux relaunch --json
+  --after 3 box/@7` starts it only if run 3 was the last. `--json` prints the
+  `run` it started.
+- `phux pair revoke t-ID` ends the key at once.
+
+Between your own computers you need none of this: `phux host add` lets each do
+everything on the other.
+
 ## Relays
 
 When neither machine can reach the other, run a relay both can reach:

@@ -3,7 +3,8 @@
 use phux_client_core::blocks::{Activity, SessionView, State, Status, card};
 use phux_core::PrincipalId;
 use phux_core::block::{
-    ActsFor, Attribution, Block, BlockKey, BlockRef, Home, Open, Outcome, OutsideKind, Party, Why,
+    ActsFor, Attribution, Block, BlockKey, BlockRef, Home, Notices, Open, Outcome, OutsideKind,
+    Party, Why,
 };
 use phux_protocol::v2::terminal::Detail;
 use phux_protocol::v2::words::Place;
@@ -52,6 +53,9 @@ pub struct BlockRow {
     pub converses: bool,
     /// Whether it waits for a person.
     pub needs_you: bool,
+    /// What a person hears of it: `on`, `unread_only` or `off`. More words may
+    /// be added.
+    pub notices: &'static str,
     /// The key of its session.
     pub session: String,
     /// Where it is.
@@ -190,6 +194,7 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
         note: card.note,
         converses: block.is_some_and(|block| block.facts.converses),
         needs_you: live.is_some_and(phux_client_core::blocks::Live::needs_you),
+        notices: block.map_or("on", |block| heard(&block.notices)),
         session: view.session().key.to_string(),
         place: place(view, key),
         runs_in: block.and_then(|block| Some(block.runs_in?.into())),
@@ -210,6 +215,15 @@ fn program(status: &Status) -> Option<String> {
     let detail = Detail::deserialize(status.detail.as_ref()?).ok()?;
     let occupant = detail.occupant?;
     Some(occupant.script.unwrap_or(occupant.foreground))
+}
+
+/// What a newer build made of it is heard, as nothing says otherwise here.
+const fn heard(notices: &Open<Notices>) -> &'static str {
+    match notices.known() {
+        Some(Notices::UnreadOnly) => "unread_only",
+        Some(Notices::Off) => "off",
+        Some(Notices::On) | None => "on",
+    }
 }
 
 const fn state(state: &State) -> (&'static str, Option<&'static str>) {

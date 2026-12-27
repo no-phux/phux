@@ -1,0 +1,114 @@
+/// The line at the end of a tile that converses and takes no keys, such as a chat: Enter tells it what was typed there.
+namespace bphux.state
+
+/// What was told to a block and has no answer yet. It is sent again on a new connection, and counts once.
+pub struct Telling {
+    pub text: str,
+    priv operation: bphux.two.Key,
+    /// 0 while it is not sent.
+    priv request: u32 = 0,
+}
+
+/// Whether the person here types on such a line there.
+pub fn Core.has_line(c: Core, id: PaneId) -> bool { c.role != bphux.VIEWER && (if c.client.pane(id) is .Some(p) { p.has_line() } else { false }) }
+
+priv fn Pane.has_line(p: Pane) -> bool { p.is_content && p.converses && !p.takes && p.stopped.is_empty() }
+
+/// Does what a key or a paste does on that line. False when it is nothing for it.
+pub fn Core.types_line(mut c: Core, i: u64, a: Action) -> bool {
+    if !c.has_line(c.client.panes[i].id) { return false }
+    let k = c.content_at(c.client.panes[i].id) ?? { return false }
+    let used = match a {
+        .Paste { text } => { c.contents[k].line.insert(std.text.from_utf8_lossy(text).replace("\r\n", " ").replace("\n", " ").replace("\t", " ")); true },
+        .SendKey { key } => {
+            if key.press is .Release { return true }
+            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) { c.tells(k); true } else { c.contents[k].line.takes(key) }
+        },
+        _ => false,
+    }
+    if used { c.scroll_pane(i, .Bottom) }
+    used
+}
+
+/// An empty line leaves the keys that also move a page to the page.
+priv fn bphux.input.Line.takes(mut l: bphux.input.Line, key: Key) -> bool {
+    if l.text.is_empty() && (key.code == bphux.input.K_HOME || key.code == bphux.input.K_END) { return false }
+    l.key(key)
+}
+
+priv fn Core.tells(mut c: Core, k: u64) {
+    let text = std.mem.replace(mut c.contents[k].line, bphux.input.Line {}).text.trim().clone()
+    if text.is_empty() { return }
+    let operation = bphux.two.operation(c.seed, c.number())
+    c.contents[k].tells.push(Telling { text, operation })
+}
+
+/// Sends what waits, where the block is shown.
+pub fn Core.settle_telling(mut c: Core) {
+    for k in 0..c.contents.len() {
+        if !c.contents[k].tells.any({ t => t.request == 0 }) { continue }
+        let block = c.block_of(c.contents[k].id) ?? { continue }
+        if !(if c.link_of(block) is .Some(l) { l.knows(block) } else { false }) { continue }
+        let tells = std.mem.take(mut c.contents[k].tells)
+        c.on_link(block) { mut l, mut out => for t in mut tells { if t.request == 0 { t.request = l.tell_block(mut out, t.operation, block, t.text) } } }
+        c.contents[k].tells = move tells
+    }
+}
+
+/// The connection that it was sent on is gone.
+pub fn Content.tells_again(mut m: Content) { for t in mut m.tells { t.request = 0 } }
+
+/// Takes the answer to one of them, from the computer `far` or from the server here. What was refused is on the line again.
+pub fn Core.told_two(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
+    if kind != bphux.ERROR && kind != bphux.two.BLOCK_RESULT { return false }
+    let request = bphux.uint(body, 1).to_u32()
+    for k in 0..c.contents.len() {
+        let i = c.contents[k].tells.find_index({ t => t.request == request && request != 0 }) ?? { continue }
+        let of: Option<u64> = if c.block_of(c.contents[k].id) is .Some(b) { c.far_of(b) } else { .None }
+        if of != far { continue }
+        let t = c.contents[k].tells.remove(i) ?? { return true }
+        if kind == bphux.ERROR {
+            let was = c.contents[k].line.text.clone()
+            let text = if was.is_empty() { t.text.clone() } else { "${t.text} $was" }
+            c.contents[k].line = bphux.input.Line.of(text, text.len())
+            c.say(.Warning, "That was not said: ${one_line(text_of(body, 3))}")
+        }
+        return true
+    }
+    false
+}
+
+/// Writes under a text what was told and has no answer, and the line with its cursor.
+pub fn Content.put_line(m: Content, mut out: std.bytes.Bytes, cols: u64) {
+    out.push_str("\r\n")
+    for t in m.tells { out.push_str("\r\n\x1b[2m${std.text.join(line_rows(t.text, 0, cols).rows, "\r\n")}\x1b[0m") }
+    let line = line_rows(m.line.text, m.line.at, cols)
+    out.push_str("\r\n${std.text.join(line.rows, "\r\n")}")
+    let up = line.rows.len() - 1 - line.row
+    if up > 0 { out.push_str("\x1b[${up}A") }
+    out.push_str("\x1b[${line.col + 1}G\x1b[?25h")
+}
+
+priv const PROMPT: str = "> "
+
+/// The line as rows, and the cell of its cursor.
+pub struct LineRows { pub rows: Vec<str>, pub row: u64, pub col: u64 }
+
+/// In rows of `cols` cells, with the cursor before the byte `at`.
+pub fn line_rows(text: str, at: u64, cols: u64) -> LineRows {
+    let out = LineRows { rows: [PROMPT.clone()], row: 0, col: 0 }
+    let col = std.text.str_width(PROMPT)
+    let i: u64 = 0
+    for ch in "$text ".chars() {
+        let one = ""
+        std.text.push_scalar(mut one, ch)
+        let w = std.text.str_width(one)
+        if col + w > cols && col > 0 { out.rows.push(""); col = 0 }
+        if i == at { out.row = out.rows.len() - 1; out.col = col }
+        // The last one only makes room for the cursor.
+        if i < text.len() { out.rows[out.rows.len() - 1].push(one) }
+        col += w
+        i += one.len()
+    }
+    out
+}

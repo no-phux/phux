@@ -35,6 +35,7 @@ pub struct OtherPane {
     /// What it was started as, when it does not run: `shell` or `command`.
     pub ended: Option<str> = .None,
     pub made: Shown = .Terminal,
+    pub notices: bphux.two.Notices = .On,
 }
 
 pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Alias, Axis, Block, BlockKey, Extra, Facts, Home, Kept, LayoutNode, OnEnd, Reach, Share, Stack,
-    Tab,
+    Alias, Axis, Block, BlockKey, Extra, Facts, Home, Kept, LayoutNode, OnEnd, Open, Reach, Share,
+    Stack, Tab,
 };
 use phux_core::{
     EntryRef, EntryTarget, Group, ResourceKind, Revision, Session, SessionKey, SplitDir, Stamp,
@@ -54,6 +54,7 @@ impl Remote {
             made_by: flavor_of(ResourceKind::Terminal, "shell").into(),
             name: None,
             tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: None,
             bound_to: None,
             runs_in: None,

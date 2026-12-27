@@ -49,16 +49,17 @@ pub fn Replica.note(mut r: Replica, text: str) {
 }
 
 /// Shows `sent`, which this client made for so many cells, from its first row. One that comes again stays where the
-/// person reads.
-pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64) {
+/// person reads, and with `follows` at the end when they are there.
+pub fn Replica.show(mut r: Replica, sent: [u8], cols: u64, rows: u64, follows: bool) {
+    let at_end = follows && (!r.shown || r.screen.viewport_offset() == 0)
     let above = r.screen.scrollback_len()
     let top = if r.shown { above - std.num.min(r.screen.viewport_offset(), above) } else { 0 }
     let next = blank(rows, cols)
     next.pixel_size = pixels(rows, cols, r.cell)
-    next.feed(sent)
     next.feed(b"\x1b[?25l")
+    next.feed(sent)
     let now = next.scrollback_len()
-    next.scroll(.Delta((now - std.num.min(top, now)).to_i64()))
+    if !at_end { next.scroll(.Delta((now - std.num.min(top, now)).to_i64())) }
     r.screen = move next
     r.gen = Generation { stream: 0, bootstrap: 1 }
     r.shown = true

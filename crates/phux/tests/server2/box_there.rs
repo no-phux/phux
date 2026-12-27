@@ -58,8 +58,21 @@ impl Any {
 
     /// Its person does this at a terminal.
     pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        self.at_a_terminal_with(&[], verb, args)
+    }
+
+    /// The same with this in the environment too.
+    pub fn at_a_terminal_with(
+        &self,
+        env: &[(&str, &PathBuf)],
+        verb: &str,
+        args: &[&str],
+    ) -> PtyAttach {
         PtyAttach::start_client(verb, args, (100, 24), |_, command| {
             for (key, value) in command_env(self.home(), &self.socket()) {
+                command.env(key, value);
+            }
+            for (key, value) in env {
                 command.env(key, value);
             }
             command.env("XDG_CONFIG_HOME", self.home().join(".config"));

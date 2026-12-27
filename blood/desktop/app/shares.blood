@@ -30,25 +30,35 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
         for m in a.lines[n].core.contents {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
-            out.push(desk.base.Share { on, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
+            let line: Option<(str, u64)> = if a.lines[n].core.has_line(m.id) { .Some((m.line.text.clone(), m.line.at)) } else { .None }
+            let composing = if line is .Some(_) && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
+            out.push(desk.base.Share { on, line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
         }
     }
     out
 }
 
-/// Tells the windows what there is to show. True when a document came.
+/// Whether something else stands on a line that is typed on, or above it. No server answers a key there.
+priv fn types_anew(was: [desk.base.Share], now: [desk.base.Share]) -> bool {
+    now.any({ x => (x.line is .Some(_) || !x.tells.is_empty()) && !was.any({ y => y.on == x.on && y.line == x.line && y.composing == x.composing && y.tells == x.tells }) })
+}
+
+/// Tells the windows what there is to show. True when a document came, or somebody typed under one.
 pub fn App.tend_shares(mut a: App) -> bool {
+    let any = false
     for w in 0..a.windows.len() {
-        a.windows[w].facts.shares = a.shares(w)
+        let now = a.shares(w)
+        if types_anew(a.windows[w].facts.shares, now) { any = true }
+        a.windows[w].facts.shares = move now
         a.windows[w].look_at_shares()
     }
     for l in mut a.lines {
         if std.mem.take(mut l.core.content_copy) is .Some(text) { a.effects.push(.Copy { text }) }
     }
-    let any = false
-    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { any = true } } }
-    if any { for w in mut a.windows { let frames = std.mem.take(mut w.facts.frames); for f in mut frames { w.tell_found(mut f) }; w.facts.frames = move frames } }
-    any
+    let came = false
+    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { came = true } } }
+    if came { for w in mut a.windows { let frames = std.mem.take(mut w.facts.frames); for f in mut frames { w.tell_found(mut f) }; w.facts.frames = move frames } }
+    any || came
 }
 
 /// The letters of the documents in the windows that nobody measured yet.

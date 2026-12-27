@@ -17,17 +17,23 @@
     "expect": 0,
     "sleep": 0
   },
+  "phux-chat": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-client-core": {
     "allow": 20,
     "unwrap": 368,
-    "expect": 228,
+    "expect": 224,
     "sleep": 0
   },
   "phux-client-runtime": {
-    "allow": 21,
-    "unwrap": 675,
-    "expect": 351,
-    "sleep": 27
+    "allow": 20,
+    "unwrap": 674,
+    "expect": 329,
+    "sleep": 26
   },
   "phux-client": {
     "allow": 6,
@@ -46,12 +52,6 @@
     "unwrap": 70,
     "expect": 259,
     "sleep": 2
-  },
-  "phux-coordinator": {
-    "allow": 0,
-    "unwrap": 0,
-    "expect": 0,
-    "sleep": 0
   },
   "phux-core": {
     "allow": 4,
@@ -74,7 +74,7 @@
   "phux-dial": {
     "allow": 1,
     "unwrap": 58,
-    "expect": 139,
+    "expect": 138,
     "sleep": 7
   },
   "phux-frozen": {
@@ -188,12 +188,12 @@
   "phux-work": {
     "allow": 0,
     "unwrap": 43,
-    "expect": 205,
-    "sleep": 12
+    "expect": 59,
+    "sleep": 10
   },
   "phux": {
-    "allow": 47,
-    "unwrap": 675,
+    "allow": 45,
+    "unwrap": 672,
     "expect": 574,
     "sleep": 56
   }

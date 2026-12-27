@@ -10,7 +10,7 @@
 use phux_client::blocks::{Asker, LinkError, NotOne, only_one, row, same};
 use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, Facts};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::{Phrase, Target};
 
@@ -285,6 +285,17 @@ impl Two {
             }
             Err(why) => Err(LinkError::NotOne(why).into()),
         }
+    }
+
+    /// What holds for all blocks of its kind.
+    pub(crate) async fn facts(&mut self, found: &wire::Match) -> Result<Facts, Refusal> {
+        self.row(found).await?;
+        let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
+        let view = self.link.mirror().view();
+        let block = view.and_then(|view| view.block(key));
+        block.map(|block| block.facts.known).ok_or_else(|| {
+            Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE)
+        })
     }
 
     /// The JSON of a block. Its session's records are read for it.

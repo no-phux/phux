@@ -229,11 +229,6 @@ fn holder(me: &AsOpt, json: bool) -> Result<String, ExitCode> {
 
 pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
     let action = args.action;
-    // Set by a chat of 1.x. Its mail is for that conversation alone, and must
-    // not go into another store.
-    if std::env::var_os("PHUX_CHAT_RECORD").is_some() {
-        return super::two::only_in_one("`phux chat`", "").emit(crate::json_output_requested());
-    }
     let address = match mail_address(&action) {
         Ok(address) => address,
         Err(code) => return code,
@@ -330,6 +325,14 @@ fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
             list(path.as_deref(), holder.clone(), json.json)
         }
     })
+}
+
+/// The same store as [`store`], for one who has no command line to answer.
+pub(crate) fn open_store() -> Result<phux_work::Client, String> {
+    phux_client::hub_mail::hub_link()?.map_or_else(
+        || super::store::client().map_err(|why| why.to_string()),
+        |link| Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
+    )
 }
 
 /// The hub's store when this host joined one, else this host's.

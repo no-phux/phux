@@ -714,7 +714,8 @@ The exact JSON of each is in the
 ## Test yours
 
 A line longer than the `line` in `limits` ends the connection.
-At most 32 programs are connected at once.
+At most 32 programs are connected at once. Another one is refused at its first
+byte: when you can't write, read what phux said before you give up.
 
 `phux-creator-kit` runs 32 checks against any creator, also one that is a
 program of its own. It cuts the connection after every message and tries what

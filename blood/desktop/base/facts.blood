@@ -197,6 +197,7 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
+    pub notices: bphux.two.Notices = .On,
     /// For how long that has been so, once it is a minute or more, and when the app saw it begin.
     pub lasts: str = "",
     /// The whole folder it is in. It tells twins apart.
@@ -247,6 +248,8 @@ pub struct Waiting {
     pub asked: str = "",
     pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
+    /// The person wants to find it here, and no notice of it.
+    pub silent: bool = false,
 }
 
 /// The folder that a pane in view is in, or nothing.
@@ -424,6 +427,12 @@ pub struct Share {
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
+    /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
+    /// no answer.
+    pub line: Option<(str, u64)> = .None,
+    /// Letters that an input method still puts together, at the cursor of that line.
+    pub composing: str = "",
+    pub tells: Vec<str> = [],
 }
 
 /// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.

@@ -18,6 +18,16 @@ test "agents of other sessions are counted by what they want from the person" {
     assert c.client.sessions[1].finished == 1
 }
 
+test "one that is muted is listed and not counted, and one without notices still is" {
+    let c = a_core()
+    c.client.sessions = [row_of(OTHER, "there")]
+    c.peers = [Peer { notices: .Off, ..peer(8, OTHER, "claude", "blocked", "") }, Peer { notices: .Off, ..peer(9, OTHER, "claude", "done", "") }, Peer { notices: .UnreadOnly, ..peer(10, OTHER, "claude", "blocked", "") }]
+    c.count_peers()
+    assert c.client.sessions[0].blocked == 1 && c.client.sessions[0].finished == 0
+    assert c.client.waiting == [(at(10), "there")]
+    assert [a.notices for a in c.client.far_agents] == [bphux.two.Notices.Off, .Off, .UnreadOnly]
+}
+
 test "agents of other sessions are listed in the order of the sessions, with those that ask" {
     let c = a_core()
     c.client.sessions = [row_of(OTHER, "first"), row_of(S, "here"), row_of(SECOND, "there")]

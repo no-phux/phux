@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn the_refusal_names_the_foreground_process_and_the_escape_hatch() {
         let err = not_available_error(
-            "work:1.0",
+            "@7",
             "cargo build",
             &ShellAvailability::BusyProcess("vim".to_owned()),
         );

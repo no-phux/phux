@@ -193,7 +193,7 @@ priv fn scrolled(kind: ui.InputKind) -> ui.Reply<Msg> {
 
 /// The folder gives way to what is told of the pane.
 priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
-    let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
+    let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone(), r.muted.clone()] if !x.is_empty()], " ")
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
