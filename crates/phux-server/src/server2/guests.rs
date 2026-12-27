@@ -2,19 +2,28 @@
 //! gone. A block that was closed is there until that can't be undone any more.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
-use phux_core::block::{BlockKey, Event};
+use phux_core::block::{BlockKey, Event, HostKey};
 
 use super::host::Server;
-use crate::workload::{ReloadingWorkloadRegistry, tickets};
+use crate::atomic::write_atomic;
+use crate::workload::{ReloadingWorkloadRegistry, WorkloadError, tickets};
+
+/// Which host the server in a directory was when it last ended its guests. A
+/// store that began anew, or was replaced, has another.
+const FILE: &str = "guests-of";
 
 impl Server {
-    /// Know from `records` who is paired, and end the guests of blocks that are
-    /// gone.
-    pub(super) fn reads_who_is_paired(&mut self, records: Option<Arc<ReloadingWorkloadRegistry>>) {
+    /// Know from `records` who is paired, and end the guests of what is gone.
+    pub(super) fn reads_who_is_paired(
+        &mut self,
+        records: Option<Arc<ReloadingWorkloadRegistry>>,
+        dir: &Path,
+    ) {
         self.registry.around_mut().records = records;
-        self.end_left_guests();
+        self.end_left_guests(dir);
     }
 
     /// Take back what they have who were invited to a block that has just left.
@@ -30,9 +39,25 @@ impl Server {
     }
 
     /// The same for blocks that left while no server ran, or when one ended.
-    fn end_left_guests(&self) {
+    /// Whoever was invited to what the server in `dir` was before has nothing
+    /// left either.
+    fn end_left_guests(&self, dir: &Path) {
+        self.end_former_guests(dir);
         let there: BTreeSet<_> = self.known.blocks().map(|block| block.key).collect();
         self.end_guests_where(move |block| !there.contains(&block));
+    }
+
+    fn end_former_guests(&self, dir: &Path) {
+        let Some(records) = &self.registry.around().records else {
+            return;
+        };
+        let (registry, file) = (records.path().to_owned(), dir.join(FILE));
+        let host = self.known.host();
+        tokio::task::spawn_blocking(move || match end_former(&registry, &file, host) {
+            Ok(0) => {}
+            Ok(ended) => tracing::info!(ended, "guests of the store before this one were ended"),
+            Err(why) => tracing::error!(%why, "guests of the store before were not ended"),
+        });
     }
 
     fn end_guests_where(&self, is_gone: impl Fn(BlockKey) -> bool + Send + 'static) {
@@ -50,4 +75,18 @@ impl Server {
             },
         );
     }
+}
+
+fn end_former(registry: &Path, file: &Path, host: HostKey) -> Result<usize, WorkloadError> {
+    let former = std::fs::read_to_string(file).ok();
+    let former = former.and_then(|host| host.trim().parse::<HostKey>().ok());
+    if former == Some(host) {
+        return Ok(0);
+    }
+    // Written down last, so that what fails is done at the next start.
+    let ended = former.map_or(Ok(0), |former| {
+        tickets::end_guests(registry, former, |_| true)
+    })?;
+    write_atomic(file, host.to_string().as_bytes())?;
+    Ok(ended)
 }

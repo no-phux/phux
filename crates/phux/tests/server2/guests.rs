@@ -11,12 +11,12 @@ use crate::line::Computer;
 use crate::paired;
 use crate::server::until;
 
-type Tested<T = ()> = Result<T, Box<dyn Error>>;
+pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// A server that others can pair with, and its own two sessions.
-struct Host {
-    here: Computer,
-    server: Child,
+pub struct Host {
+    pub here: Computer,
+    pub server: Child,
     quic: String,
     web: String,
 }
@@ -30,7 +30,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    fn new() -> Tested<Self> {
+    pub fn new() -> Tested<Self> {
         let here = Computer::new()?;
         paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
@@ -67,8 +67,13 @@ impl Host {
     }
 
     /// End it, and start one in its place.
-    fn starts_again(&mut self) -> Tested {
+    pub fn starts_again(&mut self) -> Tested {
         self.here.stops()?;
+        self.follows()
+    }
+
+    /// Start one where the last has ended, or was killed.
+    pub fn follows(&mut self) -> Tested {
         self.server.wait()?;
         self.server = Self::serves(&self.here, &self.quic, &self.web)?;
         Ok(())
@@ -78,17 +83,21 @@ impl Host {
         Some(self.guest(id).ok()?["status"].as_str()?.to_owned())
     }
 
-    fn invites(&self, args: &[&str]) -> Value {
-        let args = [&["pair", "--json", "--only"][..], args].concat();
+    pub fn invites(&self, args: &[&str]) -> Value {
+        self.asks_for_a_link(&[&["pair", "--json", "--only"][..], args].concat())
+    }
+
+    /// What a verb answers that makes a link.
+    pub fn asks_for_a_link(&self, args: &[&str]) -> Value {
         until("a door to pair with", || {
-            let said = self.here.phux(&args).ok()?;
+            let said = self.here.phux(args).ok()?;
             (said.code == Some(0)).then(|| said.json())
         })
     }
 
     /// The link that a person is given. On an address of this computer alone
     /// phux makes none.
-    fn link(&self, pair: &Value) -> Tested<String> {
+    pub fn link(&self, pair: &Value) -> Tested<String> {
         let text = |key: &str| {
             pair[key]
                 .as_str()
@@ -408,6 +417,26 @@ fn a_guest_stays_over_a_restart_and_only_while_there_is_the_block() -> Tested {
         (host.status(id)? == "revoked").then_some(())
     });
     assert_ne!(looks()?.code, Some(0));
+    Ok(())
+}
+
+/// The blocks that they were invited to are in the store that was replaced.
+#[test]
+fn guests_end_when_the_server_begins_anew() -> Tested {
+    let mut host = Host::new()?;
+    let ana = Computer::new()?;
+    let pair = host.invites(&["plan", "--as", "Ana"]);
+    let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
+    ana.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    assert_eq!(host.status(id).as_deref(), Some("active"));
+    host.here.stops()?;
+    host.server.wait()?;
+    host.here.does(&["server", "restore", "--empty", "--yes"])?;
+    host.follows()?;
+    until("the guest's end", || {
+        (host.status(id)? == "revoked").then_some(())
+    });
+    assert_ne!(ana.phux(&["ls", "--remote", "box"])?.code, Some(0));
     Ok(())
 }
 

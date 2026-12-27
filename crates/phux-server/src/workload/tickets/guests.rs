@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Enrolls, MintedTicket, TicketRecord, WorkloadError, commit, load};
 use crate::secure_file;
-use crate::workload::{EnrolledFor, WorkloadRegistry};
+use crate::workload::{EnrolledFor, RegisteredCredential, WorkloadRegistry, credential_id};
 
 /// File name beside the workload registry.
 const GUESTS_FILE: &str = "guests";
@@ -115,6 +115,21 @@ pub(super) struct GuestPart {
     /// What was enrolled with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credential: Option<String>,
+}
+
+impl TicketRecord {
+    /// When there is nothing more to say of it. A guest's ticket says who has
+    /// the credential for as long as there is one.
+    pub(super) const fn is_over_at(&self) -> i64 {
+        match (self.revoked_at, self.used_at) {
+            (Some(at), _) => at,
+            (None, Some(at)) => match &self.guest {
+                Some(guest) => guest.until,
+                None => at,
+            },
+            (None, None) => self.expires_at,
+        }
+    }
 }
 
 impl GuestPart {
@@ -263,17 +278,51 @@ pub fn guest_came_with(registry: &Path, id: &str, bearer: &str) -> Result<(), Wo
     })
 }
 
+/// Enroll `public_key` with the ticket `id` of `guest`.
+pub(super) fn enroll(
+    registry: &Path,
+    id: &str,
+    public_key: &[u8],
+    scopes: Vec<String>,
+    expires_at: i64,
+    guest: &Newcomer,
+) -> Result<RegisteredCredential, WorkloadError> {
+    // Its ticket names it first, so it is found whatever happens in between.
+    comes(registry, id, &credential_id(public_key))?;
+    let registered =
+        WorkloadRegistry::register_guest(registry, public_key, scopes, expires_at, guest);
+    if matches!(registered, Err(WorkloadError::AlreadyRegistered(_))) {
+        // Somebody else enrolled it just then.
+        has(registry, id, None)?;
+    }
+    let registered = registered?;
+    came(registry, id, &registered.id)?;
+    Ok(registered)
+}
+
 /// Note what is about to be enrolled with the ticket `id`.
-pub(super) fn comes(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+///
+/// Not what is enrolled already: that is somebody's own, and would end with the
+/// guest.
+fn comes(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+    let records = WorkloadRegistry::load(registry)?;
+    let mut enrolled = records.credentials().iter();
+    if enrolled.any(|record| record.id == credential) {
+        return Err(WorkloadError::AlreadyRegistered(credential.to_owned()));
+    }
+    has(registry, id, Some(credential))
+}
+
+fn has(registry: &Path, id: &str, credential: Option<&str>) -> Result<(), WorkloadError> {
     change(registry, id, |ticket| {
         if let Some(guest) = &mut ticket.guest {
-            guest.credential = Some(credential.to_owned());
+            guest.credential = credential.map(str::to_owned);
         }
     })
 }
 
 /// It is enrolled. If the ticket was revoked meanwhile, so is this.
-pub(super) fn came(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+fn came(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
     let file = load(&guests_path(registry))?;
     let mut all = file.tickets.iter();
     if all.any(|ticket| ticket.id == id && ticket.revoked_at.is_none()) {

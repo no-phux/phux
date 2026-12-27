@@ -1,0 +1,17 @@
+namespace desk.app
+
+priv fn on_line(text: str, tells: Vec<str>) -> [desk.base.Share; 1] {
+    let on = desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId.local(7) }
+    [desk.base.Share { on, picture: false, line: .Some((text.clone(), 0)), tells: tells.clone() }]
+}
+
+test "a letter typed under a text is drawn, and nothing is when nothing was typed" {
+    assert types_anew([], on_line("", []))
+    assert !types_anew(on_line("m", []), on_line("m", []))
+    assert types_anew(on_line("m", []), on_line("me", []))
+    // Said, and then heard.
+    assert types_anew(on_line("me", []), on_line("", ["me"]))
+    assert types_anew(on_line("", ["me"]), on_line("", []))
+    let without = desk.base.Share { line: .None, ..on_line("", [])[0].clone() }
+    assert !types_anew([], [without])
+}

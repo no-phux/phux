@@ -36,7 +36,7 @@ attach work
 audit verify
 bootstrap
 channel
-chat status x
+chat read x
 claim list
 clipboard copy
 completion zsh

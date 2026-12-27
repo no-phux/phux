@@ -47,6 +47,8 @@ pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
 
+use super::chat::ChatArgs;
+
 #[derive(Debug, Subcommands)]
 pub(crate) enum Command {
     /// Run the bundled agent-stats plugin's native worker.
@@ -162,9 +164,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
-    /// Words between people and agents
-    #[usage(hide)]
-    Chat(Refused),
+    #[usage(help_heading = "Agents", display_order = 64)]
+    Chat(ChatArgs),
 
     #[usage(help_heading = "Agents", display_order = 66)]
     Claim(ClaimArgs),

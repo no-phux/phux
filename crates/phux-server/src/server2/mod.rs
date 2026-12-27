@@ -353,7 +353,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     let links = Links::start(&entry.ways, config.uplinks, address.path());
     host.with(|server, _| {
-        server.reads_who_is_paired(policy.workload_registry());
+        server.reads_who_is_paired(policy.workload_registry(), &config.dir);
         server.links = Some(links);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
