@@ -114,8 +114,11 @@ async fn a_key_that_is_taken_back_starts_nothing_that_waits() -> Tested {
                 assert!(!heard.iter().any(is_told), "{heard:?}");
                 assert_eq!(reason, Some(DetachReason::AuthorizationRevoked));
                 goes_on();
-                tokio::time::sleep(SOON).await;
-                assert_eq!(run_of(place, block), run, "{name}");
+                let ran = |server: &Server| {
+                    let row = server.known.block(block);
+                    row.and_then(|row| row.run.as_ref()).map(|run| run.id) != run
+                };
+                assert!(!place.host.until(SOON, ran).await, "{name}");
             } else {
                 goes_on();
                 assert_eq!(far.answer().await?, "done");
