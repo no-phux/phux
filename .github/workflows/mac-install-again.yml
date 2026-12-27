@@ -1,0 +1,76 @@
+# Throwaway: the install proof on a Mac, with the packages of run 52099602045. Never lands.
+name: mac-install-again
+on:
+  push:
+    branches: [bloodtui/mac-install-again]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the app of that run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52099602045 -R "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/dist"
+      - run: brew install --quiet minisign
+      - name: Make a copy of phux that takes a key of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN: "true"
+          REF: 148aeb746b7c6a0f9a1f72c272b859c3f8e3412a
+          UNSIGNED: "1"
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          archive="phux-blood.$REF-$TARGET.tar.gz" earlier=""
+          fetched() { # NAME SHA256
+            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$1"
+            echo "$2  $1" | shasum -a 256 --check
+          }
+          if [ "$OWN" = true ]; then
+            gh run download 52099602045 -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
+            # The newest one that is out and comes before this commit, which may be out itself by now.
+            gh release view blood -R "$GITHUB_REPOSITORY" --json assets >out.json
+            while read -r name digest; do
+              sha="${name#phux-blood.}"
+              its="$(gh api "repos/$GITHUB_REPOSITORY/compare/${sha%%-*}...$REF" --jq .status)"
+              if [ "$its" = ahead ]; then earlier="$name"; fetched "$name" "$digest"; break; fi
+            done < <(jq -r --arg end "-$TARGET.tar.gz" '.assets | sort_by(.createdAt) | reverse[] |
+              select(.name | startswith("phux-blood.") and endswith($end)) | "\(.name) \(.digest | ltrimstr("sha256:"))"' out.json)
+            if [ -z "$earlier" ]; then echo "::notice::No phux that is out comes before this one: no update from it is shown"; fi
+          else
+            gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
+            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
+            archive="$(named name)"
+            fetched "$archive" "$(named sha256)"
+          fi
+          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit" ${earlier:+"$earlier"}
+      - name: Unpack the app
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+      - name: Install Phux, the app that must stay as it is
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 60 --json tagName --jq '[.[].tagName | select(startswith("rune-v"))][0]')"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-macos-arm64.zip' --output "$RUNNER_TEMP/phux.zip"
+          ditto -x -k "$RUNNER_TEMP/phux.zip" "$RUNNER_TEMP/phux"
+          app="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
+          ditto "$app" /Applications/Phux.app
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
+      - name: Install, use, update, go back and remove
+        env:
+          RUST_APP: /Applications/Phux.app
+          SIGNED: "0"
+        run: bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
