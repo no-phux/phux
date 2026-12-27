@@ -73,23 +73,28 @@ export class Attach {
   output = "";
   private readonly child: Bun.Subprocess;
   private readonly terminal: Bun.Terminal;
-  private readonly before = modes(new Bun.Terminal({}));
+  private readonly before: string;
 
   constructor(home: Home, args: readonly string[], env: Env, program: string) {
     const decoder = new TextDecoder();
-    // Bun gives a program control of a terminal, as a shell does, only when it opens it here.
+    const options: Bun.TerminalOptions = {
+      cols: 100,
+      rows: 30,
+      data: (_, data) => {
+        this.output += decoder.decode(data, { stream: true });
+      },
+    };
+    // As every new one is, and nothing has changed it yet.
+    const untouched = new Bun.Terminal(options);
+    this.before = modes(untouched);
+    untouched.close();
+    // Only one that Bun makes together with the program is its controlling terminal, as a person's is.
     this.child = Bun.spawn([program, ...args], {
       env: { ...home.env, ...env },
       cwd: home.folder,
-      terminal: {
-        cols: 100,
-        rows: 30,
-        data: (_, data) => {
-          this.output += decoder.decode(data, { stream: true });
-        },
-      },
+      terminal: options,
     });
-    if (this.child.terminal === undefined) throw new Failure("Bun opened no terminal");
+    if (this.child.terminal === undefined) throw new Failure("no terminal for phux");
     this.terminal = this.child.terminal;
   }
 
