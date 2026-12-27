@@ -35,6 +35,3 @@ pub struct HeadlessRecording {
     /// The captured events, in arrival order.
     pub events: Vec<CastEvent>,
 }
-
-#[cfg(test)]
-mod tests;

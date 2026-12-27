@@ -34,6 +34,7 @@ use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use tokio_util::sync::CancellationToken;
 
 use store::ShareStore;
+#[cfg(test)]
 pub(crate) use wait_permit::try_wait_permit;
 
 /// Whether this share removal is past the bulk-delete rail and must be held.

@@ -45,10 +45,6 @@ pub enum PostureError {
 
 /// What [`PolicyPosture::resolve`] decides from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent startup facts, each named"
-)]
 pub(crate) struct PostureInputs {
     /// `[policy] mode`.
     pub mode: Option<phux_config::PolicyMode>,

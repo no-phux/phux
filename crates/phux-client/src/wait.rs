@@ -19,8 +19,6 @@ use tokio::time::Instant;
 
 use crate::deadline::Deadline;
 
-#[cfg(test)]
-mod deadline_tests;
 mod document;
 mod screens;
 

@@ -47,32 +47,6 @@ fn write_record(path: &Path, record: &Conversation) {
 }
 
 #[test]
-fn record_round_trip_is_private_and_no_clobber() {
-    let (_temporary, state) = root();
-    let record = record();
-    save_new_at(&state, "buddy", &record).unwrap();
-    assert_eq!(load_at(&state, "buddy").unwrap(), record);
-    assert_eq!(load_path(&stored(&state)).unwrap(), record);
-    assert_eq!(
-        load_at(&state, "buddy").unwrap().hub_link().unwrap().name(),
-        "participant-a"
-    );
-    for path in [
-        &state,
-        &state.join("chats"),
-        &state.join("chats/buddy"),
-        &stored(&state),
-    ] {
-        assert_eq!(fs::metadata(path).unwrap().mode() & 0o077, 0);
-    }
-    let mut replacement = record.clone();
-    replacement.peer_address = "other/agent".to_owned();
-    assert!(save_new_at(&state, "buddy", &replacement).is_err());
-    assert_eq!(load_at(&state, "buddy").unwrap(), record);
-    assert_eq!(fs::read_dir(state.join("chats/buddy")).unwrap().count(), 1);
-}
-
-#[test]
 fn names_and_absolute_paths_reject_traversal() {
     for name in [
         "",

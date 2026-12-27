@@ -41,6 +41,10 @@ pub(crate) mod policy;
 pub(crate) mod push;
 pub mod runtime;
 pub(crate) mod secure_file;
+#[expect(
+    dead_code,
+    reason = "2.0 has no shares; they go or come with the owner's answer"
+)]
 pub(crate) mod share;
 pub(crate) mod ssh_agent;
 pub mod state;

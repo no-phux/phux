@@ -12,6 +12,5 @@ pub mod input_replay;
 pub mod outcome;
 mod reply_deadline;
 
-pub use connection::{CertTrust, Dial, NoServer, QuicDial, WsDial};
-pub use input_replay::{InputReplayJournal, mint_input_operation_id};
+pub use connection::{Dial, NoServer, QuicDial, WsDial};
 pub use outcome::{AttachError, is_incompatible_protocol};

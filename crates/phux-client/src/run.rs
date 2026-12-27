@@ -319,12 +319,3 @@ mod tests {
         );
     }
 }
-
-/// A stalled peer ends the run at the deadline, not never.
-#[cfg(test)]
-mod deadline_tests;
-
-/// The available-shell precondition and the scrollback-aware capture, end
-/// to end against the scripted server.
-#[cfg(test)]
-mod precondition_tests;

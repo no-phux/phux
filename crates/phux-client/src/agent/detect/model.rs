@@ -1,5 +1,4 @@
-use crate::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
-use phux_config::plugin::{PluginAgentAttention, PluginAgentState};
+use crate::agent_meta::{AgentAttention, AgentMetaState};
 use serde::Serialize;
 
 /// One pane's projected agent state: an element of `agents[]` in
@@ -140,8 +139,6 @@ pub struct AgentIdentity {
 pub struct AgentKind(std::borrow::Cow<'static, str>);
 
 impl AgentKind {
-    /// A `[[plugins]]` agent declaration.
-    pub const PLUGIN: Self = Self(std::borrow::Cow::Borrowed("plugin"));
     /// ADR-0040: identity declared via a `phux.agent/v1` record whose kind
     /// slug has no manifest family and is not a configured plugin.
     pub const DECLARED: Self = Self(std::borrow::Cow::Borrowed("declared"));
@@ -152,12 +149,6 @@ impl AgentKind {
     #[must_use]
     pub fn of_kind(kind: &str) -> Option<Self> {
         phux_agent_rules::identity::family(kind).map(|family| Self(family.into()))
-    }
-
-    /// The `agent.kind` spelling.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
@@ -200,153 +191,5 @@ impl AgentSource {
             rule: None,
             region: None,
         }
-    }
-
-    /// Attach the detection-manifest rule this source came from.
-    #[must_use]
-    pub(crate) fn with_rule(mut self, rule: impl Into<String>, region: impl Into<String>) -> Self {
-        self.rule = Some(rule.into());
-        self.region = Some(region.into());
-        self
-    }
-}
-
-/// What the projection knows about one pane before it decides anything.
-#[derive(Debug, Clone)]
-pub struct PaneEvidence {
-    /// The pane's canonical selector (`@N`).
-    pub terminal: String,
-    /// The phux session the pane is in, or `unknown`.
-    pub session: String,
-    /// The legacy window label.
-    pub window: String,
-    /// The pane's live OSC title.
-    pub title: Option<String>,
-    /// The pane's user-set label (`phux rename`), shown as the report's
-    /// title when the program set none; never detection evidence.
-    pub label: Option<String>,
-    /// The pane's working directory.
-    pub cwd: Option<String>,
-    /// ADR-0040: the pane's decoded `phux.agent/v1` record, when declared.
-    /// Outranks every heuristic source below.
-    pub record: Option<AgentRecord>,
-    /// ADR-0103: the pane's live `AgentSession` child and the state its
-    /// stream derived, when the server serves one.
-    pub agent_session: Option<SessionEvidence>,
-    /// The visible screen, one string per row.
-    pub lines: Vec<String>,
-    /// Whether any visible cell is OSC-133 input.
-    pub semantic_input: bool,
-    /// The server-observed foreground process, when the detector has
-    /// published one. A pane whose foreground is its own shell runs no
-    /// agent, whatever its screen says.
-    pub occupant: Option<crate::agent_meta::PaneOccupantRecord>,
-}
-
-/// The `AgentSession` facet a snapshot carries for a pane's child.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionEvidence {
-    /// The session's canonical selector (`@N`).
-    pub resource: String,
-    /// The harness slug the session was opened with.
-    pub provider: String,
-    /// The provider's own session id, when it has one.
-    pub native_id: Option<String>,
-    /// The stream-derived state word (open vocabulary on the wire).
-    pub state: AgentMetaState,
-}
-
-impl SessionEvidence {
-    /// The report's `agent_session` object.
-    #[must_use]
-    pub fn to_json(&self) -> AgentSessionJson {
-        AgentSessionJson {
-            resource: self.resource.clone(),
-            provider: self.provider.clone(),
-            native_id: self.native_id.clone(),
-        }
-    }
-}
-
-impl PaneEvidence {
-    /// A pane with only these fields set, for tests of the projection.
-    #[cfg(any(test, feature = "testkit"))]
-    #[must_use]
-    pub fn for_test(terminal: &str, title: Option<&str>, lines: &[&str]) -> Self {
-        Self {
-            terminal: terminal.to_owned(),
-            session: "test".to_owned(),
-            window: "window-0".to_owned(),
-            title: title.map(str::to_owned),
-            label: None,
-            cwd: None,
-            record: None,
-            agent_session: None,
-            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-            semantic_input: false,
-            occupant: None,
-        }
-    }
-}
-
-/// An agent a `[[plugins]]` manifest declares.
-#[derive(Debug, Clone)]
-pub struct PluginAgent {
-    /// The agent's slug.
-    pub id: String,
-    /// The name to show.
-    pub label: String,
-    /// The state the plugin reports for it.
-    pub state: PluginAgentState,
-    /// The attention the plugin reports for it.
-    pub attention: PluginAgentAttention,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct StateSignal {
-    pub(super) state: AgentMetaState,
-    pub(super) confidence: f32,
-    pub(super) explanation: String,
-}
-
-impl StateSignal {
-    pub(super) fn new(state: AgentMetaState, confidence: f32, explanation: &str) -> Self {
-        Self {
-            state,
-            confidence,
-            explanation: explanation.to_owned(),
-        }
-    }
-
-    pub(super) fn from_plugin(state: PluginAgentState) -> Self {
-        match state {
-            PluginAgentState::Unknown => {
-                Self::new(AgentMetaState::Unknown, 0.55, "plugin reports unknown")
-            }
-            PluginAgentState::Idle => Self::new(AgentMetaState::Idle, 0.55, "plugin reports idle"),
-            PluginAgentState::Working => {
-                Self::new(AgentMetaState::Working, 0.55, "plugin reports working")
-            }
-            PluginAgentState::Blocked => {
-                Self::new(AgentMetaState::Blocked, 0.55, "plugin reports blocked")
-            }
-        }
-    }
-}
-
-pub(super) const fn plugin_attention(attention: PluginAgentAttention) -> AgentAttention {
-    match attention {
-        PluginAgentAttention::None => AgentAttention::None,
-        PluginAgentAttention::Low => AgentAttention::Low,
-        PluginAgentAttention::Normal => AgentAttention::Normal,
-        PluginAgentAttention::High => AgentAttention::High,
-    }
-}
-
-pub(super) fn identity(id: &str, label: &str, kind: AgentKind) -> AgentIdentity {
-    AgentIdentity {
-        id: id.to_owned(),
-        label: label.to_owned(),
-        kind,
     }
 }
