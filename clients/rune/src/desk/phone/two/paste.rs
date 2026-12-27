@@ -3,19 +3,18 @@
 //! It goes to the program that was on the screen when it was asked for, or
 //! nowhere.
 
-use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use rune::Tx;
 
 use crate::desk::input::paste::paste_needs_confirmation;
 use crate::desk::{Desk, NoticeKind, Pending};
-use crate::two::given::{GONE, Place, What};
+use crate::two::given::{GONE, Place, What, paste};
 use crate::two::pane::Pane;
 
 impl Desk {
     /// The person asked to paste.
-    pub(in crate::desk) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
-        if !self.pastes_allowed() {
+    pub(crate) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
+        // Into an open draft it goes too ([`Self::paste_into_place`]).
+        if self.active_composer().is_none() && !self.pastes_allowed() {
             return;
         }
         let Some(place) = self.place_of_two() else {
@@ -23,6 +22,8 @@ impl Desk {
             return;
         };
         if self.native.is_some() && !self.rune_hosted() {
+            // What was copied may be a picture, which answers this number.
+            self.note_pick(place.clone());
             self.wait_for_paste(Some(place));
             if let Some(native) = &mut self.native {
                 native.paste_requested = true;
@@ -30,7 +31,7 @@ impl Desk {
             return;
         }
         tx.read_clipboard(move |desk: &mut Self, content, _| {
-            desk.paste_into_place(place, content.text());
+            desk.paste_copied(place, content);
         });
     }
 
@@ -51,6 +52,10 @@ impl Desk {
         if text.is_empty() {
             return;
         }
+        let composer = self.phone.as_mut().map(|phone| &mut phone.composer);
+        if let Some(draft) = composer.and_then(|all| all.open_draft_for(place.block())) {
+            return draft.edit.insert(text);
+        }
         if !self.pastes_allowed() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
@@ -70,13 +75,4 @@ impl Desk {
             self.say(NoticeKind::Error, words.unwrap_or_default());
         }
     }
-}
-
-/// A paste of the person's own. What needs a question had it here, as in 1.x,
-/// so that the server doesn't refuse its lines.
-fn paste(text: &str) -> InputEvent {
-    InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: text.as_bytes().to_vec(),
-    })
 }

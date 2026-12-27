@@ -144,11 +144,33 @@ fn effective(snapshot: &SettingsSnapshot, spec: &SettingSpec) -> Option<String> 
 
 fn default(snapshot: &SettingsSnapshot, spec: &SettingSpec) -> Option<String> {
     if spec.section == SettingSection::Theme {
-        return phux_tui::render::theme::slot_default(spec.leaf());
+        return slot_default(spec.leaf());
     }
     snapshot
         .default_at(spec.key)
         .map(|value| render_value(Some(value)))
+}
+
+/// The house look's colour for a `[theme]` slot, on a dark terminal.
+fn slot_default(slot: &str) -> Option<String> {
+    let roles = phux_design::Roles::house(phux_design::Mode::Dark);
+    let colour = match slot {
+        "shadow" => return Some("reset".to_owned()),
+        "accent" | "action" | "divider_focus" | "pane_title_focus" => roles.emphasis(),
+        "text" | "title" | "chord" => roles.text.text,
+        "dim" | "section_header" | "pane_title" => roles.text.dim,
+        "border" | "divider" | "sidebar_section" => roles.text.faint,
+        "surface" => roles.layer.sidebar,
+        "selection_fg" => roles.selection.fg,
+        "selection_bg" => roles.selection.bg,
+        "attention" | "agent_blocked" => roles.status.needs_you,
+        "error" | "agent_failed" => roles.status.failed,
+        "agent_idle" => roles.status.idle,
+        "agent_working" => roles.status.working,
+        "agent_done" => roles.status.done,
+        _ => return None,
+    };
+    Some(format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b))
 }
 
 fn shown(value: Option<String>) -> String {
@@ -222,4 +244,21 @@ fn invalid(json: bool, message: String) -> ExitCode {
         1,
     )
     .emit(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_config::theme_slots::{is_color, slot_names};
+
+    /// `phux config` says what a colour is when nobody set it, for each one.
+    #[test]
+    fn every_colour_slot_has_a_default() {
+        for slot in slot_names() {
+            let colour = super::slot_default(slot);
+            assert!(
+                colour.as_deref().is_some_and(is_color),
+                "{slot}: {colour:?}"
+            );
+        }
+    }
 }

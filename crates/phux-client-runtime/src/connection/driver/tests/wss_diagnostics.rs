@@ -64,13 +64,11 @@ async fn stalled_peer(
     impl std::future::Future<Output = usize>,
     mpsc::Receiver<()>,
 ) {
-    let directory = tempfile::tempdir().unwrap();
-    let cert = directory.path().join("cert.pem");
-    let key = directory.path().join("key.pem");
-    phux_server::transport::tls::ensure_self_signed_for(&cert, &key, &["localhost".to_owned()])
-        .unwrap();
+    let server = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let cert = server.cert.der().clone();
+    let pin = phux_dial::tls::authority_fingerprint(&cert).replace("sha256:", "");
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(server.signing_key.serialize_der());
     let (ca, chain) = client_chain(signer.as_ref());
-    let mut acceptor = phux_server::transport::tls::acceptor_from_pem(&cert, &key).unwrap();
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca).unwrap();
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -84,17 +82,17 @@ async fn stalled_peer(
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
         .with_client_cert_verifier(verifier)
-        .with_cert_resolver(Arc::clone(&acceptor.config().cert_resolver));
-    acceptor = Arc::new(tls).into();
+        .with_single_cert(vec![cert], key.into())
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut target = Target::ws(format!("wss://{}/", listener.local_addr().unwrap()));
     target.name = "private-host-sentinel".to_owned();
-    target.cert_fingerprint = Some(phux_dial::cert::cert_fingerprint(&cert).unwrap());
+    target.cert_fingerprint = Some(pin);
     target.token = Some("abcd".to_owned());
     target.client_identity = TlsClientIdentity::Held(held_identity(&chain, signer).unwrap());
     let (ready, receiver) = mpsc::channel(connections);
     let peer = async move {
-        let _directory = directory;
         for _ in 0..connections {
             let (mut tcp, _) = listener.accept().await.unwrap();
             let mut stream: ClientStream = match stall {

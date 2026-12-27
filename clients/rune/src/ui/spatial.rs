@@ -39,21 +39,9 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     // (`link::stage`), never twice.
     let key = desk.page_key();
     // The pane map floats above the viewport without changing the PTY size.
-    let viewport = el()
+    let viewport = paged(desk, phone, &key, content, &page)
         .key("phone-spatial-stage")
-        .grow(1.0)
-        .w_full()
-        .min_h(0.0)
-        .min_w(0.0)
-        .clip_rounded(0.0)
         .on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
-        .children(peek(desk, phone, &page))
-        .child(pages(
-            desk,
-            phone,
-            pager(phone, &key, content, &page),
-            &page,
-        ))
         .children(
             (phone.navigating() && !desk.pane_swipe_blocked())
                 .then(|| minimap(&all, &shown.resource, &page)),
@@ -61,6 +49,18 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     area.key("phone-spatial-shell")
         .on_layout(|d: &mut Desk, r| d.phone_shell_laid_out(r))
         .child(viewport)
+}
+
+/// The stage with one page on it, called `key`, which a sideways finger
+/// carries to the next.
+pub(super) fn paged(desk: &Desk, phone: &Phone, key: &str, content: El, p: &Look) -> El {
+    el().grow(1.0)
+        .w_full()
+        .min_h(0.0)
+        .min_w(0.0)
+        .clip_rounded(0.0)
+        .children(peek(desk, phone, p))
+        .child(pages(desk, phone, pager(phone, key, content, p), p))
 }
 
 /// The pane picker, while it shows, in `page`'s look: the scrim and the
@@ -85,6 +85,13 @@ fn page_spring(p: &Look) -> rune::Spring {
     p.motion.page.enter
 }
 
+/// What a pinch scales, about the fingers, inside the canvas.
+pub(in crate::ui) fn pinched(phone: &Phone, p: &Look) -> El {
+    el().key("phone-canvas-zoom")
+        .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
+        .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter))
+}
+
 fn canvas(
     desk: &Desk,
     phone: &Phone,
@@ -104,12 +111,7 @@ fn canvas(
         .motion(page_spring(p));
     // A pinch scales the text live about the fingers, inside the canvas a
     // drag carries; the viewport clips.
-    let mut zoom = el()
-        .key("phone-canvas-zoom")
-        .absolute(0.0, 0.0)
-        .size(cw, ch)
-        .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
-        .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter));
+    let mut zoom = pinched(phone, p).absolute(0.0, 0.0).size(cw, ch);
     for (id, rect) in all {
         let focused = desk
             .connection
@@ -249,18 +251,16 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
     let next = swipe.beside.as_ref()?;
     let w = phone.stage[0];
     let forward = swipe.page < 0.0;
-    let (name, over, room) = match next {
-        Beside::Tab(at) => {
-            let tab = desk.connection.tabs.list.get(*at)?;
-            (desk.tab_label(tab), None, PAGE_COMMIT)
-        }
-        Beside::Session(name) => {
+    let name = desk.beside_name(next)?;
+    let (over, room) = match next {
+        Beside::Tab(_) => (None, PAGE_COMMIT),
+        Beside::Session(_) => {
             let over = if forward {
                 "Next session"
             } else {
                 "Previous session"
             };
-            (name.clone(), Some(over), SESSION_COMMIT * SESSION_GIVE)
+            (Some(over), SESSION_COMMIT * SESSION_GIVE)
         }
     };
     let ink = if swipe.lit {
@@ -314,6 +314,12 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
     Some(lane.child(cue))
 }
 fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
+    let spots = all.iter().map(|(id, r)| (id.to_string(), *r, id == focus));
+    map(spots, p)
+}
+
+/// Where things lie in a tab, each with its key and whether it is the one.
+pub(super) fn map(spots: impl Iterator<Item = (String, Rect, bool)>, p: &Look) -> El {
     let (w, h) = PHONE.minimap;
     let hairline = p.space.hairline;
     let ground = p.roles.layer.ground.paint();
@@ -328,14 +334,14 @@ fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
         .transition(super::motion::fade_on(p.motion.press, p))
         .inert()
         .a11y_hidden();
-    for (id, r) in all {
-        let ink = if id == focus {
+    for (key, r, is_it) in spots {
+        let ink = if is_it {
             p.roles.accent.accent
         } else {
             p.roles.border.control
         };
         map = map.child(
-            el().key(format!("phone-map-pane-{id}"))
+            el().key(format!("phone-map-pane-{key}"))
                 .absolute(r.x * w, r.y * h)
                 .size(r.w * w, r.h * h)
                 .fill(ink.paint())

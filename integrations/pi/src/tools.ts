@@ -495,7 +495,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
         ...(params.ratio === undefined ? {} : { ratio: params.ratio }),
         ...execution(params, signal),
       });
-      return spatialResult("insert_pane", `inserted @${String(result.new_terminal_id)} beside @${String(result.target_terminal_id)}`, result.session_id, target);
+      return spatialResult("insert_pane", `inserted @${String(result.new_terminal_id)} beside @${String(result.target_terminal_id)}`, target);
     },
     renderCall: (args, theme) => callText(theme, `insert ${args.new_pane} beside ${args.target}`),
   });
@@ -512,7 +512,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
         ...(params.ratio === undefined ? {} : { ratio: params.ratio }),
         ...execution(params, signal),
       });
-      return spatialResult("move_pane", `moved @${String(result.source_terminal_id)} beside @${String(result.target_terminal_id)}`, result.session_id, source);
+      return spatialResult("move_pane", `moved @${String(result.source_terminal_id)} beside @${String(result.target_terminal_id)}`, source);
     },
     renderCall: (args, theme) => callText(theme, `move ${args.source} beside ${args.target}`),
   });
@@ -525,7 +525,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
     async execute(_id, params, signal) {
       const [first, second] = await resolveSpatialPair(params.first, params.second, store, signal);
       const result = await cli.swapPane(first, second, execution(params, signal));
-      return spatialResult("swap_pane", `swapped @${String(result.first_terminal_id)} and @${String(result.second_terminal_id)}`, result.session_id, first);
+      return spatialResult("swap_pane", `swapped @${String(result.first_terminal_id)} and @${String(result.second_terminal_id)}`, first);
     },
     renderCall: (args, theme) => callText(theme, `swap ${args.first} and ${args.second}`),
   });
@@ -628,8 +628,8 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
 
   registerPhuxTool(pi, {
     name: "phux_rendered_snapshot",
-    description: "Capture the client's composited multi-pane frame at bounded dimensions. This canonical CLI mode attaches headlessly and may resize its client view.",
-    promptSnippet: "Inspect the composited shared-terminal client view",
+    description: "Read a whole phux session in one picture of bounded dimensions: its panes and the lines between them. No pane is resized. Needs a phux 2.0 server.",
+    promptSnippet: "Look at a whole shared session at once",
     parameters: PhuxRenderedSnapshotParams,
     async execute(_id, params, signal) {
       const frame = await cli.renderedSnapshot({
@@ -822,10 +822,9 @@ async function bindCreatedAlias(
 function spatialResult(
   operation: "insert_pane" | "move_pane" | "swap_pane",
   summary: string,
-  sessionId: number,
   target: string,
 ): AgentToolResult<PhuxToolDetails> {
-  return toolResult(`${summary} in session ${String(sessionId)}.`, {
+  return toolResult(`${summary}.`, {
     operation,
     summary,
     target,

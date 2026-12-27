@@ -3,6 +3,7 @@ namespace bphux.net
 
 priv const PLUGIN_LIST: u64 = 1
 priv const NOTIFIER: u64 = 2
+priv const NEWER: u64 = 5
 /// The bar's commands count from here, and plugins' actions from there.
 priv const COMMANDS: u64 = 1000
 priv const ACTIONS: u64 = 1000000
@@ -12,6 +13,11 @@ priv const LIST_NS: u64 = 10000000000
 /// Tidying up every session can take a model's time to think.
 priv const ERRAND_NS: u64 = 300000000000
 priv const MOST_LINE: u64 = 4096
+/// Whether a newer phux is out is asked once all is on the screen, and then as often as phux itself looks.
+priv const NEWER_FIRST_NS: u64 = 10000000000
+priv const NEWER_AGAIN_NS: u64 = 21600000000000
+/// It is said only once, so it stands longer than other notices.
+priv const NEWER_SAID_NS: u64 = 20000000000
 
 /// Asks the phux that started this client which plugins are on. False when none will say, as for a
 /// client run by hand.
@@ -20,6 +26,27 @@ pub fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) -> bool needs { std.sys.Env, std.
     let phux = var("PHUX_BIN")
     if phux.is_empty() { return false }
     ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
+}
+
+/// Asks phux for a line about a newer one. It knows whether the policy and the config let it look, and says nothing otherwise.
+priv fn Ui.ask_newer(mut ui: Ui, core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    if !newer_due(mut ui.newer_at, core.placed, core.now_ns) { return }
+    let phux = var("PHUX_BIN")
+    if !phux.is_empty() { let _ = ui.jobs.start(Task { tag: NEWER, argv: [phux, "update", "--notice"], limit_ns: ERRAND_NS, most: MOST_LINE }, core.now_ns) }
+}
+
+/// Whether to ask now. Until a session is shown there is no time for it: the loop would not wait for one that is past.
+priv fn newer_due(mut at: Option<u64>, placed: bool, now_ns: u64) -> bool {
+    let due = if at is .Some(t) { placed && now_ns >= t } else { false }
+    if !placed { at = .None } else if due { at = .Some(now_ns + NEWER_AGAIN_NS) } else if at is .None { at = .Some(now_ns + NEWER_FIRST_NS) }
+    due
+}
+
+priv fn newer_said(d: Done, mut core: bphux.state.Core) -> bool {
+    let line = bphux.state.one_line(d.out.trim())
+    if d.status != .Some(0) || line.is_empty() { return false }
+    core.client.notices.push(bphux.state.Notice { level: .Info, text: line, until_ns: core.now_ns + NEWER_SAID_NS })
+    true
 }
 
 /// Starts the bar's commands over, after the config was read.
@@ -39,6 +66,7 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
         ui.due[i] = now + ui.commands[i].every_ns
         let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
     }
+    ui.ask_newer(core)
     for r in std.mem.take(mut core.running) { if r.plugin == bphux.state.LUA { ui.run_lua(r, mut core); continue }; ui.actions += 1; ui.acting.begin(r, ACTIONS + ui.actions, mut ui.jobs, mut core) }
     for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
     let done = ui.jobs.look(now)
@@ -48,6 +76,7 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
     ui.tend_lua(mut core)
     for d in done {
         if d.tag == NOTIFIER { continue }
+        if d.tag == NEWER { if newer_said(d, mut core) { ui.dirty = true }; continue }
         if d.tag == LUA_HOST { ui.dirty = true; ui.lua_ended(d, mut core); continue }
         if d.tag == AGENT { ui.dirty = true; ui.agent.ended(d, mut core); continue }
         ui.dirty = true
@@ -73,6 +102,7 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
 /// When a job or a command is next to be looked after.
 pub fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
     let at = ui.jobs.wake(now_ns)
+    if ui.newer_at is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if ui.lua.wake(now_ns) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for i in 0..ui.due.len() { if !ui.jobs.busy(COMMANDS + i) { at = .Some(std.num.min(at ?? ui.due[i], ui.due[i])) } }
     at

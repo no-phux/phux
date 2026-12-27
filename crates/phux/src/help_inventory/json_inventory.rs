@@ -111,8 +111,6 @@ const NO_JSON: &[(&str, &str)] = &[
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),
     ("phux mission keeper", "the work store's background process"),
-    ("phux native attach", "an interactive native client"),
-    ("phux native create", "an interactive native client"),
     (
         "phux omarchy keys",
         "a cheat sheet; `phux config keys --json` is the data",

@@ -1,6 +1,9 @@
 //! What a command asks a [`Link`]: a question, and the answer to it.
 
 mod files;
+mod upload;
+
+pub use upload::Upload;
 
 use phux_protocol::approvals::Approval;
 use phux_protocol::ids::ApprovalId;
@@ -26,7 +29,7 @@ pub struct DataRow {
     pub revision: Option<u64>,
 }
 
-fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
+pub(super) fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
     let bytes = serde_json::to_vec(ask).map_err(|why| LinkError::Nonsense(why.to_string()))?;
     Ok(wire::Opaque::new(JSON, bytes))
 }

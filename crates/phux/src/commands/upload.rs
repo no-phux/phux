@@ -191,7 +191,7 @@ pub(super) fn managed_target(dial: Dial) -> Target {
             return target;
         }
         #[cfg(all(unix, feature = "line2"))]
-        Dial::Linked { socket, computer } => return Target::linked(socket, computer),
+        Dial::Linked { through, computer } => return managed_target(*through).behind(computer),
         Dial::Ws(ws) => {
             let mut target = Target::ws(ws.url);
             target.token = ws.token;

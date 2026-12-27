@@ -13,7 +13,7 @@ use phux_protocol::wire::frame::AttachTarget;
 /// without the hint does.
 async fn first_open(hint: bool) -> Open {
     let dir = TempDir::new().unwrap();
-    let ((shutdown, server), mut plane, mut socket) = connect(&dir).await;
+    let (server, mut plane, mut socket) = connect(&dir).await;
     let terminal = ResourceId::local(1);
     let session = plane
         .topology()
@@ -43,7 +43,7 @@ async fn first_open(hint: bool) -> Open {
         Some((PHONE.cols, PHONE.rows))
     );
     drop((plane, socket));
-    join_after_shutdown(shutdown, server).await;
+    server.stop().await.unwrap();
     open
 }
 
@@ -60,5 +60,6 @@ fn the_first_session_attach_sends_one_screen_already_at_the_phone_size() {
         // Only the attach's replies lead it, no screen at the old size.
         assert!(ahead.ahead < 2 * 1024, "{ahead:?}");
         assert_eq!(ahead.screen, behind.screen, "the same screen, once");
-    });
+    })
+    .unwrap();
 }

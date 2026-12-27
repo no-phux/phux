@@ -5,43 +5,65 @@ namespace desk.settings
 pub fn is_group(row: str) -> bool { row.starts_with("group-") }
 
 pub fn group_title(row: str) -> str {
-    match row { "group-look" => "Look", "group-terminal" => "Terminal", "group-alerts" => "Alerts", _ => "General" }
+    match row {
+        "group-look" => "Appearance",
+        "group-terminal" => "Typography",
+        "group-cursor" => "Cursor",
+        "group-input" => "Input",
+        "group-alerts" => "Notifications",
+        _ => "General",
+    }
 }
 
-/// The rows of the settings, in groups. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
+priv fn terminal_group(group: str) -> bool {
+    group == "group-terminal" || group == "group-cursor" || group == "group-input"
+}
+
+priv fn section_title(group: str) -> str {
+    if terminal_group(group) { "Terminal" } else { group_title(group) }
+}
+
+/// The rows in keyboard order, including the Mac keyboard and startup preferences.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
-        "group-look", "theme", "font", "size", "cursor", "padding", "motion",
-        "group-terminal", "scrollback", "copy", "meta", "keys",
-        "group-alerts", "notes", "ended", "bell",
-        "group-app", "start", "check-update", "channels", "quick", "icon", "login", "awake", "updates",
+        "group-look", "theme", "motion", "keys",
+        "group-terminal", "font", "size", "padding",
+        "group-cursor", "cursor", "rounded", "cursor-motion", "laser",
+        "group-input", "repeat", "meta", "copy", "scrollback", "bell",
+        "group-alerts", "notes", "ended",
+        "group-app", "check-update", "channels", "updates",
+        "start", "login", "quick", "icon", "awake",
     ].to_vec()
-    if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
+    if !mac { rows.retain { r => r != "meta" && r != "repeat" && r != "icon" && r != "login" } }
     rows
 }
 
-priv const LABELS: [(str, str, str); 22] = [
+priv const LABELS: [(str, str, str); 26] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("font", "Font", "Typeface for terminal text"),
     ("size", "Text size", "Terminal text in points"),
-    ("cursor", "Cursor", "Shape of the terminal cursor"),
+    ("cursor", "Cursor style", "Shape of the terminal cursor"),
+    ("rounded", "Rounded corners", "Round the corners of the cursor"),
+    ("cursor-motion", "Cursor motion", "Adjust with − or +. Press Enter to match the app"),
+    ("laser", "Laser trail", "Fade a beam behind the moving cursor"),
     ("padding", "Space around text", "Inset from each edge of a pane"),
-    ("motion", "Motion smoothing", "Smooth cursor movement and UI animations"),
+    ("motion", "Motion smoothing", "Smooth interface animations"),
     ("scrollback", "Scrollback", "Applies when the server starts"),
     ("copy", "Copy on select", "Send selected text to the clipboard"),
-    ("meta", "Option key types Alt", "Choose which Option key sends Alt"),
-    ("keys", "Keys", "View and change keyboard shortcuts"),
-    ("notes", "Notifications", "Allow system notifications"),
+    ("meta", "Option as Alt", "Choose which Option key sends Alt"),
+    ("repeat", "Hold a letter", "Repeat letters or show accents after restart"),
+    ("keys", "Shortcuts", "View and change keyboard shortcuts"),
+    ("notes", "System notifications", "Allow alerts from Phux"),
     ("ended", "When an agent finishes", "How to signal a completed task"),
-    ("bell", "Sound at a bell", "Play a sound for terminal bells"),
-    ("start", "Window start", "What opens in a new window"),
-    ("quick", "Quick terminal", "Show or hide the quick terminal"),
-    ("icon", "Icon in the menu bar", "Show Phux in the menu bar"),
-    ("login", "Open at login", "Start Phux when you sign in"),
-    ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
+    ("bell", "Terminal bell", "Play a sound when a program rings the bell"),
     ("check-update", "Check for updates", "Review the latest version before installing"),
     ("channels", "Update channel", "Blood, Stable, Next or LTS"),
-    ("updates", "Look for new versions", "Automatically check for updates once a day"),
+    ("updates", "Automatic update checks", "Check daily without installing"),
+    ("start", "New windows", "Restore your workspace or open a shell"),
+    ("login", "Open at login", "Start Phux when you sign in"),
+    ("quick", "Quick terminal", "Shortcut to show or hide the terminal"),
+    ("icon", "Menu bar icon", "Show Phux in the menu bar"),
+    ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
     ("old", "From the old app", "Review imported preferences"),
 ]
 

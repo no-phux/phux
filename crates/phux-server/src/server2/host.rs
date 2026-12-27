@@ -29,6 +29,8 @@ use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
 use super::links::Links;
+use super::listeners::Outside;
+use super::makers::Makers;
 use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
@@ -96,6 +98,8 @@ pub(super) struct Server {
     pub(super) comes: Rc<Notify>,
     /// Those who went on to another computer on the word of a record.
     pub(super) passing: BTreeMap<u32, Passing>,
+    /// Creators that are started here when they are needed.
+    pub(super) makers: Makers,
     /// Links with computers that one of the two has to open by itself.
     pub(super) links: Option<Rc<Links>>,
     /// The ports that clients forward.
@@ -107,7 +111,9 @@ pub(super) struct Server {
     /// Whether the owner's own tailnet devices come in without a record, once
     /// that is known.
     pub(super) tailnet_owner: Option<bool>,
-    /// Where others come in, and what became of each listener.
+    /// How others come in, unless the config is wrong.
+    pub(super) outside: Option<Outside>,
+    /// Where they do, and what became of each listener.
     pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
@@ -169,11 +175,13 @@ impl Host {
                 last_client: 0,
                 comes: Rc::default(),
                 passing: BTreeMap::new(),
+                makers: Makers::default(),
                 links: None,
                 forwards: Forwards::default(),
                 at: PathBuf::new(),
                 records: None,
                 tailnet_owner: None,
+                outside: None,
                 reached_at: ListenerReport::default(),
                 door,
                 returns: None,
@@ -239,16 +247,20 @@ impl Host {
 
     /// Wait until a step makes it so. `false`: not `within` this long.
     pub(super) async fn until(&self, within: Duration, is_so: impl Fn(&Server) -> bool) -> bool {
-        let becomes = async {
-            loop {
-                let notified = self.door_waits.notified();
-                if is_so(&self.server.borrow()) {
-                    return;
-                }
-                notified.await;
+        tokio::time::timeout(within, self.becomes(is_so))
+            .await
+            .is_ok()
+    }
+
+    /// The same, however long that takes.
+    pub(super) async fn becomes(&self, is_so: impl Fn(&Server) -> bool) {
+        loop {
+            let notified = self.door_waits.notified();
+            if is_so(&self.server.borrow()) {
+                return;
             }
-        };
-        tokio::time::timeout(within, becomes).await.is_ok()
+            notified.await;
+        }
     }
 
     /// Wait until the registry has let a creator go.

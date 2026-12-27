@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client::blocks::{Link, terminal};
+use phux_client::blocks::terminal;
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
@@ -13,7 +13,7 @@ use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
 use phux_server::ServerEnv;
-use phux_server::server2::{Again, Config, Listen, Start, dir_of, until_signal};
+use phux_server::server2::{Again, Config, Listen, Programs, Start, dir_of, until_signal};
 use phux_server::transport::iroh::{IrohListen, relay_urls};
 
 use super::run::{
@@ -21,7 +21,9 @@ use super::run::{
 };
 use super::{restore, startup};
 use crate::commands::ServerArgs;
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::service::SERVICE_MANAGED_ENV;
+use crate::exit_codes::EXIT_FAILURE;
 
 /// Be the server until it is to end.
 pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -123,6 +125,7 @@ fn prepared(
         alone_for: (args.exit_after_idle).map(|limit| Duration::from_secs(limit.secs_ceil())),
     };
     Ok(Config {
+        programs: programs(),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
@@ -130,6 +133,14 @@ fn prepared(
         again: Some(again),
         ..config
     })
+}
+
+/// The creators that phux can be itself, and what it is started with for that.
+#[must_use]
+pub fn programs() -> Programs {
+    let page = phux_page::CREATOR.parse();
+    let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
+    page.into_iter().collect()
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.
@@ -190,18 +201,23 @@ fn first(args: &ServerArgs, shell: &str) -> Result<Option<(Op, Vec<Opaque>)>, Ex
     Ok(Some(first.into_parts()))
 }
 
-/// Ask the server on `socket` to end, as the system would. `None` when nobody
-/// knows which process it is.
-pub(crate) async fn ask_to_end(socket: &Path) -> Option<()> {
-    end(&crate::commands::two::connect(socket).await.ok()?)
-}
-
-/// The same of the server at the other end of `link`.
-pub(crate) fn end(link: &Link) -> Option<()> {
+/// Ask the server on `socket` to end, as the system would.
+pub(crate) async fn ask_to_end(socket: &Path) -> Result<(), Refusal> {
     use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
 
-    let pid = nix::unistd::Pid::from_raw(link.server_pid()?);
-    kill(pid, Signal::SIGTERM).ok()
+    let link = crate::commands::two::connect(socket).await?;
+    let asked = link
+        .server_pid()
+        .and_then(|pid| kill(Pid::from_raw(pid), Signal::SIGTERM).ok());
+    asked.ok_or_else(|| {
+        Refusal::new(
+            codes::CLI_ERROR,
+            "the server can't be ended from here: its process is not known, or another user's",
+            "`phux status` says which process it is",
+            EXIT_FAILURE,
+        )
+    })
 }
 
 /// Tell the server on `socket` that it is started again after its end, so that

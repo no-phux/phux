@@ -90,9 +90,11 @@ mod linked;
 mod links;
 mod listeners;
 mod machine;
+mod makers;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
 mod old;
+mod one_attach;
 mod others;
 mod place;
 mod plugins;
@@ -157,10 +159,11 @@ use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
-pub use came::{Came, restore_old};
+pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use listeners::Listen;
+pub use makers::Programs;
 pub use old::Old;
 pub use place::{SOCKET, dir_of, dir_seen};
 pub use settings::Settings;
@@ -184,6 +187,8 @@ pub struct Config {
     /// More creators that are built into it, beside those of terminals and of
     /// agents' sessions.
     pub creators: Vec<Arc<dyn Creator>>,
+    /// Those that this program is when it is started for them.
+    pub programs: Programs,
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
@@ -224,6 +229,7 @@ impl Config {
             engine,
             settings: Settings::of(theirs),
             creators: Vec::new(),
+            programs: Programs::new(),
             judges_within: JUDGES_WITHIN,
             linked: SatelliteSource::new(|| {
                 let config = loader::load().map_err(|why| why.to_string())?;
@@ -293,7 +299,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
     let others: Vec<_> = config.creators.into_iter().chain([agents]).collect();
 
-    let mut before = take_over(config.again.as_ref());
+    let mut before = Before::of(config.again.as_ref());
     let names = others.iter().map(|one| one.declare().name);
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map_or_default(|before| before.keys(&names));
@@ -304,6 +310,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     });
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
+    makers::lives_at(&host, address.path(), config.programs);
     offer_agent(&host, address.path(), &config.stop);
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
@@ -346,7 +353,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| {
         server.records = policy.workload_registry();
         server.links = Some(links);
-        address.path().clone_into(&mut server.at);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
@@ -431,6 +437,9 @@ fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
 
 /// The server with what is on record, before anything happens in it.
 fn host(config: &Config, door: Door) -> Result<Host, Error> {
+    if let Some(again) = &config.again {
+        again.remember_permissions();
+    }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
     let opened = open(&path, place::is_usual(&config.dir), now)?;
@@ -486,15 +495,6 @@ fn hold(
     ((name, linked), pump)
 }
 
-/// What the server process before left, if there was one. When that can't be
-/// read its programs are lost, and the records say so.
-fn take_over(again: Option<&Again>) -> Option<Before> {
-    let before = Before::take(again?.resume?);
-    before
-        .inspect_err(|why| tracing::error!(%why, "nothing goes on from the server before"))
-        .ok()
-}
-
 /// The store, made if there is none: with what the 1.x server has, if this one
 /// `follows` it.
 fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened, v2::Error> {
@@ -522,6 +522,7 @@ pub fn run(
     name: String,
     engine: Arc<dyn TerminalEngineFactory>,
     again: Again,
+    programs: Programs,
 ) -> Result<(), Error> {
     // Only fails when there is one already, which is then as good.
     drop(
@@ -536,6 +537,7 @@ pub fn run(
     })?;
     until_signal(Config {
         name,
+        programs,
         again: Some(again),
         ..Config::of(&theirs, dir, engine)
     })

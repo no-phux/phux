@@ -26,7 +26,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
 use super::far::none_runs;
-use super::reconnect::{ProbeAttempt, verdict};
+use super::lost::Lost;
 
 pub(crate) fn run(host: &str, socket: Option<&Path>, no_server: NoServer) -> ExitCode {
     let runtime = match crate::commands::cli_runtime() {
@@ -134,11 +134,11 @@ fn told(host: &str, dial: &Dial, failure: AttachError) -> String {
     if said.contains(NO_SERVER) {
         return format!("lost {}", none_runs(host, &said));
     }
-    match verdict(dial, failure) {
-        ProbeAttempt::HostKey(why) => line("sign-in", &why),
+    match Lost::of(dial, failure) {
+        Some(Lost::HostKey(why)) => line("sign-in", &why),
         // ssh's own last line; hints for a terminal are before it.
-        ProbeAttempt::SignIn(why) => line("sign-in", why.lines().last().unwrap_or_default()),
-        ProbeAttempt::Refused(why) => line("refused", &why.to_string()),
+        Some(Lost::SignIn(why)) => line("sign-in", why.lines().last().unwrap_or_default()),
+        Some(Lost::Refused(why)) => line("refused", &why.to_string()),
         _ => line("lost", &said),
     }
 }

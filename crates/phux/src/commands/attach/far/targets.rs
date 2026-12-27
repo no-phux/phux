@@ -75,6 +75,7 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
     let (remote, json) = match command {
         C::Ls(args) => (&mut args.remote, args.json.json),
         C::Whoami(args) => (&mut args.remote, args.json.json),
+        C::Version(args) => (&mut args.remote, args.json.json),
         C::New(args) => (&mut args.remote, args.json),
         // A server is only ended on its own computer, which `kill` says.
         C::Kill(args) if !args.server => (&mut args.remote, args.json),
@@ -218,7 +219,6 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Organize(args) => (args.session.as_ref(), SESSION, args.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
-        C::Native(args) => (args.attached(), SHOWS, false),
         C::Launch(args) => (
             args.target.as_ref().or(args.session.as_ref()),
             STARTS,

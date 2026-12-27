@@ -423,6 +423,16 @@ fn launch(
     socket: Option<PathBuf>,
     json: bool,
 ) -> Result<Option<Value>, ExitCode> {
+    #[cfg(feature = "line2")]
+    let argv = {
+        let at = socket.clone().unwrap_or_else(default_socket_path);
+        if phux_config::socket::is_line_two(&at) {
+            return crate::commands::two::migrate(argv, dir.to_owned(), at)
+                .unwrap_or(Err(ExitCode::FAILURE))
+                .map(Some);
+        }
+        argv
+    };
     let cwd = dir.to_string_lossy().into_owned();
     if let Some(pane) = own_pane(socket.as_deref()) {
         let socket_path = socket.unwrap_or_else(default_socket_path);

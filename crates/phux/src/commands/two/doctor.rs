@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use phux_protocol::v2::host::CHECKLIST;
+use phux_client::blocks::LinkError;
+use phux_protocol::v2::host::{CHECKLIST, PERMISSIONS};
+use phux_protocol::wire::frame::ErrorCode;
 use serde_json::{Value, json};
 
 use super::{EXIT_FAILURE, EXIT_UNREACHABLE, Refusal, codes, connect};
@@ -11,6 +13,7 @@ use crate::commands::attach::far::{Ends, Far, Takes};
 use crate::commands::build_cli_runtime;
 use crate::commands::doctor::Check;
 use crate::commands::doctor::count;
+use crate::commands::server::permissions::too_old;
 use crate::commands::update::handoff::command_at;
 
 /// Whether it answers, and what it has.
@@ -47,6 +50,16 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     let upgrade = command_at(socket);
     let upgrade = format!("`{upgrade}` takes it along; what runs in it goes on");
     Check::warn("server", format!("{detail}; this phux is {ours}"), upgrade)
+}
+
+/// What macOS lets the server on `socket` do.
+pub(crate) async fn permissions(socket: &Path) -> Result<Value, Refusal> {
+    let mut link = connect(socket).await?;
+    let held = link.read_host(PERMISSIONS, &json!({})).await;
+    held.map_err(|why| match why {
+        LinkError::Refused(no) if no.code == ErrorCode::NotFound => too_old(),
+        why => why.into(),
+    })
 }
 
 /// What works on `computer`, as its own server says.

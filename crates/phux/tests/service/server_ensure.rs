@@ -38,10 +38,22 @@ const ENSURE_TIMEOUT_RENDERED: &str = "within 1s";
 /// watchdog fired.
 const HANG_GUARD: Duration = Duration::from_secs(15);
 
+/// What a server says in its log when it is there.
+const STARTED: &str = "phux: info: server: phux 2.0";
+
 impl Fixture {
     fn new() -> Self {
+        Self::at("phux-ensure/phux2.sock")
+    }
+
+    /// Its server speaks 1.x, as the socket says.
+    fn line_one() -> Self {
+        Self::at("phux-ensure/phux.sock")
+    }
+
+    fn at(socket: &str) -> Self {
         let dir = tempfile::tempdir().expect("isolated environment");
-        let socket = dir.path().join("phux-ensure/phux.sock");
+        let socket = dir.path().join(socket);
         std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("runtime dir");
         std::fs::create_dir_all(dir.path().join("phux")).expect("config dir");
         Self {
@@ -70,6 +82,9 @@ impl Fixture {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if self.socket.ends_with("phux.sock") {
+            cmd.env("PHUX_SOCKET", &self.socket);
+        }
         cmd
     }
 
@@ -108,6 +123,16 @@ impl Fixture {
         let output = bounded_output(self.command().args(["status", "--json"]));
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice(&output.stdout).expect("status document")
+    }
+
+    /// The names of the sessions with something in them. A 2.0 server has one
+    /// more from the start, for what comes without a session.
+    fn sessions(&self) -> Vec<String> {
+        let status = self.status();
+        let rows = status["sessions"].as_array().expect("sessions");
+        let used = rows.iter().filter(|row| row["blocks"] != 0);
+        used.map(|row| row["name"].as_str().expect("a name").to_owned())
+            .collect()
     }
 
     fn assert_cleaned_up(&self) {
@@ -159,7 +184,7 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     assert_success(&fixture.ensure());
     UnixStream::connect(&fixture.socket).expect("accepting immediately after ensure exits");
     let first = fixture.status();
-    assert_eq!(first["sessions"][0]["name"], "bootstrap-seed", "{first}");
+    assert_eq!(fixture.sessions(), ["bootstrap-seed"]);
     let deadline = Instant::now() + Duration::from_secs(3);
     while !fixture.dir.path().join("seed-marker").exists() {
         assert!(Instant::now() < deadline);
@@ -168,7 +193,7 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     assert_success(&fixture.ensure());
     let second = fixture.status();
     assert_eq!(first["pid"], second["pid"]);
-    assert_eq!(second["sessions"].as_array().expect("sessions").len(), 1);
+    assert_eq!(fixture.sessions().len(), 1);
     fixture.assert_cleaned_up();
 }
 
@@ -225,10 +250,7 @@ fn json_contract_reports_cold_owner_then_exact_socket_reuse() {
     assert!(warm.stderr.is_empty(), "{warm:?}");
     assert_eq!(warm_doc["socket"], cold_doc["socket"]);
     assert_eq!(warm_doc["disposition"], "reused");
-    assert_eq!(
-        fixture.status()["sessions"].as_array().map(Vec::len),
-        Some(1)
-    );
+    assert_eq!(fixture.sessions().len(), 1);
     fixture.assert_cleaned_up();
 }
 
@@ -302,7 +324,7 @@ fn foreign_version_coordinator_is_reused_without_reexecution() {
     }
     assert_eq!(fixture.status()["pid"], first["pid"]);
     let log = std::fs::read_to_string(state.join("server.log")).expect("log");
-    assert_eq!(log.matches("phux: info: server listening on").count(), 1);
+    assert_eq!(log.matches(STARTED).count(), 1);
     fixture.assert_cleaned_up();
 }
 

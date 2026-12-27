@@ -14,6 +14,8 @@ pub struct View {
     pub blocks: Vec<Row> = [],
     pub closes: Vec<Close> = [],
     pub left: Vec<Left> = [],
+    /// What went with the session itself, once that is gone.
+    pub went: Vec<Left> = [],
     /// Where this person was when it was read.
     pub last: Option<(Key, Option<Key>)> = .None,
 }
@@ -171,7 +173,10 @@ pub fn View.take(mut v: View, u: Update) -> Step {
     let (had, new) = match u.at { .View { n } => (v.view, n), .Live { n } => (v.live, n) }
     if new <= had { return .Old }
     if new - had > 1 { return .ReadAgain }
-    if u.changes.any({ c => c is .SessionGone }) { return .Gone }
+    if u.changes.any({ c => c is .SessionGone }) {
+        for c in u.changes { if c is .Left { left } { v.went.push(left.clone()) } }
+        return .Gone
+    }
     let next = v.clone()
     let touched = Touched {}
     for c in u.changes { if !next.change(c, mut touched) { return .ReadAgain } }

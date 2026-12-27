@@ -8,14 +8,14 @@ use crate::{common, listeners};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
 use crate::hermetic::{
-    NO_ENV, READY_DEADLINE, Server, await_success, hermetic_env, json_doc, phux, phux_with,
-    prepare_dirs, server_command, start_server, text,
+    NO_ENV, ONE, READY_DEADLINE, Server, TWO, await_success, hermetic_env, json_doc, phux,
+    phux_with, prepare_dirs, server_command, start_server, start_two, text,
 };
 
 const REMOTE: &str = "loop";
@@ -112,10 +112,10 @@ fn bound_quic_port(socket: &Path) -> u16 {
     listeners::bound_listener_addr(socket, listeners::RemoteListenerTransport::Quic).port()
 }
 
-/// Register the server on `dir`'s socket as [`REMOTE`], by the QUIC port it
+/// Register the server on that socket in `dir` as [`REMOTE`], by the QUIC port it
 /// bound.
-fn register_loopback_remote(dir: &Path) {
-    let port = bound_quic_port(&dir.join("s.sock"));
+fn register_loopback_remote(dir: &Path, socket: &str) {
+    let port = bound_quic_port(&dir.join(socket));
     let config = dir.join("config/phux/config.toml");
     let body = format!(
         "{}[[remote]]\nname = \"{REMOTE}\"\nendpoint = \"quic://127.0.0.1:{port}\"\n",
@@ -141,7 +141,6 @@ include!("workload_e2e/authority.rs");
 include!("workload_e2e/paired_repair.rs");
 include!("workload_e2e/pairing.rs");
 include!("workload_e2e/secrets_and_startup.rs");
-include!("workload_e2e/approvals.rs");
 include!("workload_e2e/host_harness.rs");
 include!("workload_e2e/raw_session.rs");
 include!("workload_e2e/host_enrollment.rs");

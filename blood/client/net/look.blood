@@ -99,7 +99,7 @@ priv fn Look.name_window(mut l: Look, c: bphux.state.Client, mut out: std.bytes.
 }
 
 /// Passes on the cursor colour the program in use chose, and gives the terminal its own back after.
-priv fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
+pub fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.bytes.Bytes) {
     let color: Option<vt.Rgb> = .None
     if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { color = p.replica.screen.palette.cursor_override } }
     if color == l.cursor { return }

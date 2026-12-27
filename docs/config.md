@@ -95,7 +95,7 @@ confirms only that the request was sent.
 | `[[hooks.<event>]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On server reload |
 | `[defaults]`: `shell`, `term`, `history-*`, `cwd-inheritance`, `fixed-cwd`, `agent-log-bytes`, `window-size`, `keep-awake` | On server reload, for what opens after it |
 | `[sidebar]` layout and hosts, `mouse` | On the next attach |
-| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks on attach; reloading with `check = false` also suppresses pending notices |
+| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks every six hours and the desktop app once a day while it is on |
 | The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[forward]`, `[[restore.program]]` | When the server starts; the reload names each one that waits |
 
 Replacing [hooks](./reference/hooks.md) cancels running hooks and discards

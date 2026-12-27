@@ -86,3 +86,14 @@ async fn what_is_typed_for_a_computer_that_is_shut_is_refused_at_once() -> Teste
     assert_eq!(begun.elapsed(), Duration::ZERO);
     Ok(())
 }
+
+/// Else the sessions of the computer that leads there would be shown as its.
+#[test]
+fn a_linked_computer_of_1x_is_refused_and_not_shown_as_1x() {
+    let near = Target::quic("127.0.0.1:1");
+    assert_eq!(of(&LinkError::Old, &near), State::Old);
+    let there = near.behind("mini".to_owned());
+    assert_eq!(there.beside_old(), None);
+    let state = of(&LinkError::Old, &there);
+    assert!(matches!(&state, State::Refused(_)), "{state:?}");
+}

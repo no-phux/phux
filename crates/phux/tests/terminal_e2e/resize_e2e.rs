@@ -129,28 +129,6 @@ fn resize_json_reports_requested_and_applied() {
 
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
-fn rendered_snapshot_does_not_resize_the_panes() {
-    let server = start_server();
-    server.success(&["resize", SESSION, "140x45"]);
-    let rendered = server.success(&[
-        "snapshot",
-        "--rendered",
-        "--cols",
-        "40",
-        "--rows",
-        "10",
-        SESSION,
-    ]);
-    assert_eq!(
-        rendered.lines().count(),
-        10,
-        "the composite is the requested size:\n{rendered}"
-    );
-    assert_eq!(pane_size(&server), (140, 45));
-}
-
-#[test]
-#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn resize_refuses_an_unknown_target_without_touching_any_pane() {
     let server = start_server();
     server.success(&["resize", SESSION, "110x35"]);

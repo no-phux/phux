@@ -14,21 +14,41 @@ priv fn bounds(rows: [str], at: u64) -> (u64, u64) {
     (start, rows.len())
 }
 
-priv fn tabs(f: desk.base.Facts, rows: [str], start: u64, mut v: ui.View<Msg>) {
+priv const TAB_H: f32 = 36.0
+
+priv fn navigation_rows(rows: [str], terminal: bool) -> Vec<u64> {
+    let first = sections(rows)
+    if terminal { return [i for i in first if terminal_group(rows[i - 1])] }
+    [i for i in first if rows[i - 1] == parent_group(rows[i - 1])]
+}
+
+priv fn current_group(rows: [str], start: u64) -> str {
+    if start == 0 { "" } else { rows[start - 1].clone() }
+}
+
+priv fn parent_group(group: str) -> str {
+    if terminal_group(group) { "group-terminal" } else { group.clone() }
+}
+
+priv fn tabs(f: desk.base.Facts, rows: [str], current: str, terminal: bool, mut v: ui.View<Msg>) {
+    let size = if f.window.w < 440.0 { desk.base.SMALL } else { desk.base.BODY }
     let track = ui.Style { bg: .Some(f.look.side), radius: desk.base.ROUND, pad: ui.Insets.all(3.0) }
-    v.row("sections", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 2.0, style: v.style(track) }) { mut v =>
-        for first in sections(rows) {
+    let key = if terminal { "terminal" } else { "sections" }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: TAB_H }, gap: 2.0, style: v.style(track) }) { mut v =>
+        for first in navigation_rows(rows, terminal) {
             let group = rows[first - 1].clone()
-            let here = first == start
+            let title = if terminal { group_title(group) } else { section_title(group) }
+            let here = if terminal { group == current } else { group == parent_group(current) }
             let style = desk.base.row_ground(f, here)
             v.row(group, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
                 v.on_click(.Section { first })
-                v.describe(if here { ui.SELECTED } else { 0 }, group_title(group))
+                v.describe(if here { ui.SELECTED } else { 0 }, title)
                 let ink = if here { f.look.text } else { f.look.quiet }
-                v.text("name", group_title(group), v.style(ui.Style { font: ui.Font.sized(desk.base.BODY, ui.FACE_MEDIUM), ..desk.base.words(desk.base.BODY, ink) }))
+                v.text("name", title, v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }))
             }
         }
     }
+    v.describe(0, if terminal { "Terminal settings" } else { "Settings navigation" })
 }
 
 priv fn size_keys(f: desk.base.Facts, usual: str) -> str {
@@ -57,7 +77,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         return
     }
     let ink = desk.base.words(desk.base.SMALL, f.look.text)
-    if name == "size" || name == "padding" || name == "scrollback" || name == "motion" {
+    if stepper(name) {
         desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
         v.describe(0, "Decrease ${label(name)}")
         v.text("value", value, v.style(ink))
@@ -65,7 +85,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         v.describe(0, "Increase ${label(name)}")
         return
     }
-    if name == "copy" || name == "bell" || name == "notes" || name == "icon" {
+    if switched(name) {
         toggle(f, value == "On", mut v)
         return
     }
@@ -74,6 +94,14 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         desk.base.one_line("value", value, .Hug, ink, mut v)
         v.text("arrow", "›", v.style(desk.base.words(desk.base.TITLE, f.look.quiet)))
     }
+}
+
+priv fn stepper(name: str) -> bool {
+    match name { "size" | "padding" | "scrollback" | "motion" | "cursor-motion" => true, _ => false }
+}
+
+priv fn switched(name: str) -> bool {
+    match name { "copy" | "bell" | "notes" | "icon" | "rounded" | "laser" => true, _ => false }
 }
 
 priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {

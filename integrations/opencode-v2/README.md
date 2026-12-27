@@ -24,12 +24,10 @@ Running phux shells stay open.
 
 ## OpenCode Desktop
 
-On OpenCode Desktop, enter `/phux` or run **Phux: Open terminal** to create one
-shell in the workspace directory. OpenCode owns the terminal tabs and layout.
-Phux keeps each shell in the `opencode` session when you close its tab or
-detach with Ctrl-]. Find the local address with `phux ls opencode`, then reopen
-it with `/phux @7`; another client on the same server can use
-`phux native attach @7`. An address alone grants no access.
+On OpenCode Desktop, enter `/phux` or run **Phux: Open terminal** to begin
+a phux session in the workspace directory. It goes on when you close its tab.
+`phux ls` has its name: `/phux NAME` shows it in a tab again, and
+`phux attach NAME` in any other terminal. A name alone grants no access.
 
 The command needs a writable local connection, GUI contract 1.20, and the
 `terminal` capability. It honors the plugin's `executable` and `socket`
@@ -41,8 +39,7 @@ options. Desktop does not expose a default terminal provider; to opt ordinary
 if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING &&
       -z $PHUX_TERMINAL_ID && -x $HOME/.local/bin/phux &&
       $(/bin/ps -p "$PPID" -o comm=) == */opencode-pty ]]; then
-  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh -fc \
-    'print -r -- "Phux @${PHUX_TERMINAL_ID}"; exec /bin/zsh'
+  exec "$HOME/.local/bin/phux" new -c "$PWD"
 fi
 ```
 

@@ -12,7 +12,7 @@ use rune::{ClipboardContent, Tx};
 use super::{Desk, NoticeKind};
 
 /// `path` as one shell word.
-pub(super) fn quoted(path: &Path) -> String {
+pub(crate) fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+=:@%,".contains(c);
     if !path.is_empty() && path.chars().all(safe) {
@@ -97,13 +97,6 @@ impl Desk {
         if let Some(place) = self.take_paste_place() {
             return self.paste_into_place(place, text);
         }
-        if !self.pastes_allowed() {
-            return self.say(NoticeKind::Error, "Nothing was pasted.");
-        }
-        // One that nobody here asked for, or a second answer.
-        if self.shows_two() {
-            return self.say(NoticeKind::Error, "Nothing was pasted.");
-        }
         // An open composer is where the person is typing: the paste is
         // part of its draft, sent with it.
         if let Some(owner) = self.active_composer().cloned()
@@ -113,6 +106,13 @@ impl Desk {
                 .and_then(|p| p.composer.draft_mut(&owner))
         {
             return draft.edit.insert(text);
+        }
+        if !self.pastes_allowed() {
+            return self.say(NoticeKind::Error, "Nothing was pasted.");
+        }
+        // One that nobody here asked for, or a second answer.
+        if self.shows_two() {
+            return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
         if let Some(terminal) = self.shown_resource().cloned() {
             self.paste(&terminal, text);

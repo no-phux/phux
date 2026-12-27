@@ -1,5 +1,6 @@
 //! `phux ls` on a 2.0 server.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -75,21 +76,11 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
     };
     let mut sessions = session_rows(&host, &lines)?;
     let with_blocks = two.json || args.detail || args.session.is_some();
-    let mut blocks = Vec::new();
-    if with_blocks {
-        for line in &lines {
-            two.watch(line).await?;
-            let view = two.link.mirror().view();
-            blocks.extend(view.into_iter().flat_map(|view| {
-                let here = view.tabs().flat_map(|tab| tab.layout.leaves());
-                let rest = view.detached().into_iter().map(|block| block.key);
-                here.flat_map(|stack| stack.blocks().to_vec())
-                    .chain(rest)
-                    .map(|key| row(view, key))
-                    .collect::<Vec<_>>()
-            }));
-        }
-    }
+    let blocks = if with_blocks {
+        blocks_in(&mut two, &lines).await?
+    } else {
+        Vec::new()
+    };
     let mut computers = Vec::new();
     if args.session.is_none() && !args.quiet {
         computers = elsewhere(&mut two).await?;
@@ -115,6 +106,44 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         old::say(&two.socket);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn blocks_in(two: &mut Two, lines: &[SessionLine]) -> Result<Vec<BlockRow>, Refusal> {
+    let mut blocks = Vec::new();
+    for line in lines {
+        two.watch(line).await?;
+        let view = two.link.mirror().view();
+        blocks.extend(view.into_iter().flat_map(|view| {
+            let here = view.tabs().flat_map(|tab| tab.layout.leaves());
+            let rest = view.detached().into_iter().map(|block| block.key);
+            here.flat_map(|stack| stack.blocks().to_vec())
+                .chain(rest)
+                .map(|key| row(view, key))
+                .collect::<Vec<_>>()
+        }));
+    }
+    Ok(blocks)
+}
+
+/// What a command on the server on `socket` can be aimed at, for the shell to
+/// complete, and what each is: its sessions and what is in them.
+pub(crate) async fn targets(socket: &Path) -> Result<Vec<(String, String)>, Refusal> {
+    let mut two = Two {
+        link: connect(socket).await?,
+        json: false,
+        socket: socket.to_owned(),
+    };
+    let host = two.host().await?;
+    let lines = in_order(&host)?;
+    let mut sessions = session_rows(&host, &lines)?;
+    leave_out_empty_intake(&mut sessions, &host);
+    let sessions = sessions.into_iter();
+    let mut found: Vec<_> = sessions
+        .map(|session| (session.name, "session".to_owned()))
+        .collect();
+    let blocks = blocks_in(&mut two, &lines).await?.into_iter();
+    found.extend(blocks.filter_map(|block| Some((block.at?, printable(&block.title)))));
+    Ok(found)
 }
 
 /// This host's sessions as every client lists them, with the intake last.

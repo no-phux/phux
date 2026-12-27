@@ -229,7 +229,7 @@ const SECTIONS: &[Section] = &[
         key: "update",
         header: "[update]",
         summary: "The terminal UI's background release check: `check = false` \
-                  stops it looking for a newer phux when a client attaches, \
+                  stops it looking for a newer phux while a client is attached, \
                   and the Blood desktop app from looking once a day.",
     },
     Section {
@@ -347,11 +347,6 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "labs.block-model",
         "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
          phux 2.0 will use and logs any difference, after `phux config reload`",
-    ),
-    (
-        "labs.blood-ui",
-        "unset — on in phux from the `blood` channel, which alone has the terminal UI written \
-         in Blood. `false` attaches with the Rust one; `PHUX_UI` decides for one command",
     ),
     (
         "policy.mode",

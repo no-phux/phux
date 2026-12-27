@@ -214,6 +214,8 @@ pub fn default_boundary() -> Vec<u32> {
 @repr(C) @derive(Copy)
 priv struct CWordOptions { size: u64, at: CGridRef, points: Slot, len: u64 }
 @repr(C) @derive(Copy)
+priv struct CWordBetweenOptions { size: u64, start: CGridRef, end: CGridRef, points: Slot, len: u64 }
+@repr(C) @derive(Copy)
 priv struct CLineOptions { size: u64, at: CGridRef, points: Slot, len: u64, semantic: bool }
 
 /// Whether an options struct holds at least the fields this version reads. The line options are the
@@ -222,11 +224,17 @@ priv fn holds(options: Addr, bytes: u64) -> bool needs { std.Unsafe } { load<u64
 
 /// Answers a selection query about the cell `r` names.
 priv fn select_at(t: Addr, r: CGridRef, out: Addr, f: (vt.Screen, vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)>) -> i32 needs { std.Unsafe } {
+    select_from(t, r, r, out) { s, p, _ => f(s, p) }
+}
+
+/// Answers a selection query about the cells `from` and `to` name.
+priv fn select_from(t: Addr, from: CGridRef, to: CGridRef, out: Addr, f: (vt.Screen, vt.AbsPoint, vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)>) -> i32 needs { std.Unsafe } {
     let .Some(term) = take(t) else { return INVALID }
     defer { give(t, move term) }
     unpack(mut term[0])
-    let .Some(p) = ref_at(term[0], r) else { return INVALID }
-    let .Some((a, b)) = f(active_screen(term[0].vt), p) else { return NO_VALUE }
+    let .Some(p) = ref_at(term[0], from) else { return INVALID }
+    let .Some(q) = ref_at(term[0], to) else { return INVALID }
+    let .Some((a, b)) = f(active_screen(term[0].vt), p, q) else { return NO_VALUE }
     store_selection(t, term[0], out, a, b, false)
 }
 
@@ -238,6 +246,17 @@ pub fn terminal_select_word(t: Option<Addr>, options: Option<Addr>, out: Option<
         let o = load<CWordOptions>(options)
         let .Some(boundary) = code_list(o.points, o.len, default_boundary().view_of()) else { return INVALID }
         select_at(t, o.at, out) { s, p => select_word(s, p, boundary) }
+    }
+}
+
+@export("ghostty_terminal_select_word_between")
+pub fn terminal_select_word_between(t: Option<Addr>, options: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(t), .Some(options), .Some(out)) = (t, options, out) else { return INVALID }
+        if !holds(options, std.mem.size_of<CWordBetweenOptions>()) { return INVALID }
+        let o = load<CWordBetweenOptions>(options)
+        let .Some(boundary) = code_list(o.points, o.len, default_boundary().view_of()) else { return INVALID }
+        select_from(t, o.start, o.end, out) { s, from, to => select_word_between(s, from, to, boundary) }
     }
 }
 
@@ -272,5 +291,31 @@ pub fn terminal_select_all(t: Option<Addr>, out: Option<Addr>) -> i32 {
     }
 }
 
-// Selections as values
-
+test "a host finds the first word between two cells, either way" {
+    provide { std.Unsafe, Heap } {
+        let bytes = std.mem.size_of<CWordBetweenOptions>()
+        // As in libghostty's header.
+        assert bytes == 56
+        let (slot, options, out) = (c_memory(8), c_memory(bytes), c_memory(std.mem.size_of<CSelection>()))
+        defer { c_release(slot.slot()); c_release(options.slot()); c_release(out.slot()) }
+        assert terminal_new(.None, .Some(slot), 20, 2) == OK
+        let t = load<Slot>(slot).at(0)
+        // Between them nothing was ever written; spaces would be a word of their own.
+        terminal_vt_write(.Some(t), std.bytes.of_str("one\x1b[7Gtwo"))
+        let cells: Vec<CGridRef> = []
+        for x in 0..9 {
+            assert terminal_grid_ref(.Some(t), CPoint { tag: 0, pad0: 0, x: x.to_u16(), y: 0, pad1: 0 }, .Some(out)) == OK
+            cells.push(load<CGridRef>(out))
+        }
+        let asks: [(u64, u64, i32, u16, u16)] = [(4, 8, OK, 6, 8), (4, 0, OK, 0, 2), (3, 5, NO_VALUE, 0, 0)]
+        for (from, to, result, first, last) in asks {
+            let asked = CWordBetweenOptions { size: bytes, start: cells[from], end: cells[to], points: null(), len: 0 }
+            assert store<CWordBetweenOptions>(options, asked) == OK
+            assert terminal_select_word_between(.Some(t), .Some(options), .Some(out)) == result
+            if result != OK { continue }
+            let word = load<CSelection>(out)
+            assert (word.start.x, word.end.x) == (first, last)
+        }
+        terminal_free(.Some(t))
+    }
+}

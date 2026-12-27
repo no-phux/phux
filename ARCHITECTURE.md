@@ -13,9 +13,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-crash`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
-| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-server`, `phux-server-testkit`, `phux-terminal` |
-| Adapters | `phux-agent-host`, `phux-client-ffi`, `phux-lua`, `phux-mcp`, `phux-producer`, `phux-tui` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-server-testkit`, `phux-terminal` |
+| Adapters | `phux-agent-host`, `phux-client-ffi`, `phux-lua`, `phux-mcp`, `phux-producer` |
 | Composition | `phux` |
 
 - `phux-core` owns domain records and pure state transitions (`apply()`).
@@ -35,10 +35,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
   primitives; `phux-git` wraps Git; `phux-work` is the SQLite work store;
   `phux-coordinator` is the durable coordination event authority.
 - `phux-agent-rules` defines detection manifests; `phux-usage` collects plan
-  usage; `phux-perf` records timing; `phux-crash` restores the terminal on
-  fatal signals; `phux-frozen` and `phux-wire-fixtures` supply test data;
+  usage; `phux-perf` records timing; `phux-frozen` and `phux-wire-fixtures` supply test data;
   `phux-creator-kit` checks any creator against the contract in
-  `phux-resource`; `phux-server-testkit` is runtime test scaffolding.
+  `phux-resource`; `phux-old-server` and `phux-server-testkit` are runtime test scaffolding.
 
 The desktop/mobile app in `clients/rune` (code name Rune), the browser client
 in `clients/phux-web`, and the Neovim companion in `plugins/nvim` have their
@@ -58,8 +57,8 @@ TUI drive the client kernel in their own loops. Host packages in
   state.
 - **Terminal output is bytes; input is events.** A client bootstraps a
   replica, then applies the ordered VT stream. The server encodes structured
-  key, mouse, focus, and paste events for the current terminal modes. The TUI
-  paints pane content from its replica and chrome with ratatui.
+  key, mouse, focus, and paste events for the current terminal modes. The
+  terminal UI paints both panes and chrome from cells of its own.
 - **Live terminals stay on their owning thread.** A current-thread Tokio
   runtime and `LocalSet` host the `!Send` libghostty terminal. Release the
   `ServerState` lock before awaiting. Other threads receive snapshots and

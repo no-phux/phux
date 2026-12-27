@@ -1,5 +1,5 @@
 /// What a person looks for across the panes: links, and lines with a text in them
-/// (crates/phux-tui/src/attach/input_dispatch/run_action/urls.rs, crates/phux-client/src/search.rs).
+/// (as crates/phux-client/src/search.rs finds them).
 namespace bphux.input
 
 priv const MAX_LINKS: u64 = 200

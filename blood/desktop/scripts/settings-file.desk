@@ -5,27 +5,34 @@ focus
 size 1000 760
 wait $
 run settings
-wait Text size
-click Increase Text size
-wait 14 pt
-click Increase Space around text
+wait Motion smoothing
 click Decrease Motion smoothing
 wait Low
-click Cursor
-wait Underline
-click Bar
-wait Text size
 # The theme that has the mark is the one from the file.
 click Theme
 wait keep it
 key enter
-wait Text size
+wait Motion smoothing
 click button, Terminal
+wait Text size
+click Increase Text size
+wait 14 pt
+click Increase Space around text
+gone Space around text, None
+click button, Cursor
+wait Move the preview cursor
+click Cursor style
+wait Underline
+click Bar
+wait Cursor style, Bar
+click Rounded corners
+wait Rounded corners, On
+click button, Input
 wait Scrollback
-click Decrease Scrollback
 click Copy on select
+click Decrease Scrollback
 click button, Notifications
-wait Sound at a bell
+wait When an agent finishes
 click When an agent finishes
 sh cd "$XDG_CONFIG_HOME/phux"; cat config.toml desktop.toml; echo kinds $(grep -cE "^ *(font-size|cursor-style|history-limit|copy-on-select|file) *=" config.toml)
 wait kinds 5

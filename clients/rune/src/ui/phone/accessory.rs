@@ -281,8 +281,7 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .children(pair_pad)
         .child(keyboard_control(desk, native_field, p))
         .children(pair_enter);
-    // Commands are those of the 1.x view.
-    let leading = (!desk.shows_two() || desk.settings_open).then(|| leading_tools(desk, p));
+    let leading = leading_tools(desk, p);
     // The pinned tools and the scroller share one backing. Their spacing
     // and widths (including the room reserved for large Done) stay intact.
     let keys = row()
@@ -290,7 +289,7 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .gap(s.s1)
         .items_center()
         .radius(p.radius.full)
-        .children(leading)
+        .child(leading)
         .child(strip(
             desk,
             phone,
@@ -353,6 +352,16 @@ fn pad_caption(phone: &Phone, p: &Look) -> El {
 }
 
 fn leading_tools(desk: &Desk, p: &Look) -> El {
+    // The commands are those of the 1.x view.
+    let has_command = desk.settings_open || !desk.shows_two();
+    let command = has_command.then(|| command_tool(desk, p));
+    let is_open = desk.active_composer().is_some();
+    let composer = desk.composer_owner();
+    let composer = composer.map(|_| super::composer::toggle(desk, is_open, p));
+    row().items_center().children(command).children(composer)
+}
+
+fn command_tool(desk: &Desk, p: &Look) -> El {
     let (face, ink) = face(p, false);
     let (label, face) = if desk.settings_open {
         (
@@ -368,19 +377,13 @@ fn leading_tools(desk: &Desk, p: &Look) -> El {
     };
     let command =
         accessory_key("phone-command".into(), label, face, p).on_press(Desk::phone_commands);
-    let command = if desk.settings_open {
-        command
-    } else {
-        super::hosted(
-            desk,
-            command,
-            crate::mobile::Control::painted("phone-command", label, true),
-        )
-    };
-    row().items_center().child(command).children(
-        desk.composer_owner()
-            .is_some()
-            .then(|| super::composer::toggle(desk, desk.active_composer().is_some(), p)),
+    if desk.settings_open {
+        return command;
+    }
+    super::hosted(
+        desk,
+        command,
+        crate::mobile::Control::painted("phone-command", label, true),
     )
 }
 
@@ -395,7 +398,7 @@ fn return_key(p: &Look) -> El {
 /// The paperclip: the phone's photos, camera and files, for the agent in
 /// this pane. What ⇧⌘O is to a desktop's screenshots.
 fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
-    if desk.native.is_none() || native_field || desk.settings_open || desk.shows_two() {
+    if desk.native.is_none() || native_field || desk.settings_open {
         return None;
     }
     Some(

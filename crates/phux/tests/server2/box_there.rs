@@ -1,6 +1,7 @@
 //! A computer you added, from one 2.0 server to another. The way there is a
 //! stand-in for ssh, which runs what it is given as that computer would.
 
+use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
@@ -8,12 +9,14 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use portable_pty::CommandBuilder;
 use tempfile::TempDir;
 
 use crate::cli::Said;
-use crate::desk::{Desk, cells};
-use crate::server::{Server, built, until};
+use crate::common::PtyAttach;
+use crate::devices::dials;
+use crate::line::Computer;
+use crate::phone::Paired;
+use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
 pub enum Any {
@@ -62,16 +65,15 @@ impl Any {
         }
     }
 
-    pub fn at_a_terminal(&self, args: &[&str]) -> Desk {
-        let mut command = CommandBuilder::new(built("phux"));
-        command.env_clear();
-        for (key, value) in command_env(self.home(), &self.socket()) {
-            command.env(key, value);
-        }
-        command.env("TERM", "xterm-256color");
-        command.cwd(self.home());
-        command.args(args);
-        Desk::of(command, cells(100, 24))
+    /// Its person does this at a terminal.
+    pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        PtyAttach::start_client(verb, args, (100, 24), |_, command| {
+            for (key, value) in command_env(self.home(), &self.socket()) {
+                command.env(key, value);
+            }
+            command.env("XDG_CONFIG_HOME", self.home().join(".config"));
+            command.cwd(self.home());
+        })
     }
 
     pub fn does(&self, args: &[&str]) -> String {
@@ -103,35 +105,22 @@ impl Any {
 
     /// Have `box` in the config, where phux runs as in `there`.
     pub fn knows(&self, as_one_of: &str, there: &Command) {
-        let phux = PathBuf::from(built("phux"));
-        let mut env = OsString::new();
-        for (key, value) in there.get_envs() {
-            for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
-                env.push(part);
-            }
-            // Where that computer finds phux.
-            if key == "PATH" {
-                env.push(":");
-                env.push(phux.parent().unwrap());
-            }
-            env.push("'");
-        }
-        // Without a command it is asked to sign in, or whether it has.
-        let ssh = format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
-             [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
-             exec env -i{} /bin/sh -c \"$*\"\n",
-            self.home().join("ssh.log").display(),
-            env.display(),
-        );
-        let path = self.home().join("ssh");
-        std::fs::write(&path, ssh).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        stands_in(self.home(), there);
+        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         let config = self.home().join(".config/phux");
         std::fs::create_dir_all(&config).unwrap();
-        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         std::fs::write(config.join("config.toml"), known).unwrap();
     }
+}
+
+/// The shell on the screen is reached, and it is left again. Only what differs
+/// from the last screen is painted, so no digit may be where it was before.
+pub fn adds_up(person: &mut PtyAttach, sum: &str, is: &str) {
+    let sum = format!("$(({sum}))").repeat(3);
+    person.send(format!("clear; echo {sum}\r").as_bytes());
+    person.await_painted(&[&is.repeat(3)], SOON);
+    person.send(b"\x01d");
+    assert!(person.wait_exit(SOON).success());
 }
 
 impl Drop for Any {
@@ -196,17 +185,16 @@ fn a_block_on_an_added_computer_is_reached() {
 
 /// Whether it was added or is linked, and nothing is set up there first.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_person_attaches_to_another_computer() {
     for know in [Any::adds, Any::links] {
         let near = Any::start(2);
         let far = Any::start(2);
         know(&near, &far);
         far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
-        for args in [&["attach", "box"][..], &["attach", "box/work"]] {
-            let mut desk = near.at_a_terminal(args);
-            desk.runs("clear; echo $((40+2))", "42");
-            assert!(far.does(&["snapshot", "@1"]).contains("42"));
-            desk.detaches();
+        for (target, sum, is) in [("box", "40+2", "42"), ("box/work", "50+5", "55")] {
+            adds_up(&mut near.at_a_terminal("attach", &[target]), sum, is);
+            assert!(far.does(&["snapshot", "@1"]).contains(is));
         }
     }
 }
@@ -216,28 +204,118 @@ fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
     let near = Any::start(2);
     let far = Any::start(2);
     near.adds(&far);
-    near.at_a_terminal(&["attach", "box/nothing"])
-        .shows("phux ls box");
-    near.at_a_terminal(&["attach", "nobox"])
-        .shows("no session or computer called `nobox`");
+    near.at_a_terminal("attach", &["box/nothing"])
+        .await_painted(&["phux ls box"], SOON);
+    near.at_a_terminal("attach", &["nobox"])
+        .await_painted(&["no session or computer called `nobox`"], SOON);
+}
+
+/// The server here is 2.0 and could show a session itself.
+#[test]
+fn attach_goes_over_ssh_when_told_so() {
+    let near = Any::start(2);
+    near.at_a_terminal("attach", &["--ssh", "box"])
+        .await_painted(&["box over ssh"], SOON);
 }
 
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(Any::adds, "'box' runs phux 1.x");
+}
+
+#[test]
+fn a_linked_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(
+        Any::links,
+        "phux there has to be updated: run `phux update` there",
+    );
+}
+
+/// Over QUIC it hangs up before its refusal is out.
+#[test]
+fn over_quic_a_computer_that_runs_1x_is_to_be_updated() -> Result<(), Box<dyn Error>> {
+    let mut far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
+    let near = Any::start(2);
+    let config = near.home().join(".config/phux/config.toml");
+    std::fs::create_dir_all(near.home().join(".config/phux"))?;
+    std::fs::write(&config, "")?;
+    dials(&config, "box", &format!("quic://{}", far.quic), &far.trust)?;
+    refuses_all(&near);
+    let mut stop = far.here.command(&["server", "stop", "--yes"]);
+    assert!(stop.env("PHUX_SOCKET", far.here.old()).status()?.success());
+    far.server.wait()?;
+    Ok(())
+}
+
+/// Whatever is asked of a 1.x computer says what to do, and does nothing there.
+fn is_refused(know: fn(&Any, &Any), unlisted: &str) {
     let near = Any::start(2);
     let far = Any::start(1);
-    near.adds(&far);
-    for args in [&["ls", "box"][..], &["snapshot", "box/@1"]] {
-        let said = near.says(args);
-        assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
-    }
+    know(&near, &far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    let is_there = || (far.does(&["ls", "--json"]), files_in(far.home()));
+    let before = is_there();
+    refuses_all(&near);
     let listed = near.does(&["ls", "--all"]);
+    let unlisted = format!("box can't be listed: {unlisted}");
+    assert!(listed.contains(&unlisted), "{listed}");
+    assert_eq!(is_there(), before, "nothing starts or changes there");
+}
+
+/// What `near` asks of its `box`.
+fn refuses_all(near: &Any) {
+    let remedy = "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it";
+    let refuses = |said: &str| {
+        assert!(said.contains("'box' runs phux 1.x"), "{said}");
+        assert!(said.contains(remedy), "{said}");
+    };
+    for args in [
+        &["ls", "box"][..],
+        &["ls", "--remote", "box"],
+        &["snapshot", "box/@1"],
+        &["send-keys", "box/@1", "echo typed", "Enter"],
+        &["new", "--json", "--remote", "box", "-s", "more"],
+    ] {
+        let said = near.says(args);
+        assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
+        refuses(&(said.out + &said.err));
+    }
+    for args in [&["box"][..], &["box/work"], &["--remote", "box", "work"]] {
+        let mut person = near.at_a_terminal("attach", args);
+        assert!(!person.wait_exit(SOON).success(), "{}", person.painted());
+        refuses(&person.painted());
+    }
+}
+
+/// What is in `dir`, at any depth.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_in(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn the_version_there_is_not_that_of_here() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
     assert!(
-        listed.contains("box can't be listed: 'box' runs phux 1.x"),
-        "{listed}"
+        near.does(&["version", "--remote", "box"])
+            .contains("Server version")
     );
-    near.at_a_terminal(&["attach", "box"])
-        .shows("'box' runs phux 1.x");
+    far.does(&["kill", "--server", "--yes"]);
+    let said = near.says(&["version", "--remote", "box"]);
+    assert!(
+        said.err.contains("no phux server runs on 'box'"),
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -301,4 +379,32 @@ fn the_lua_of_a_client_works_on_an_added_computer() -> Result<(), Box<dyn std::e
     assert!(far.does(&["ls"]).contains("made"));
     assert!(!near.does(&["ls"]).contains("made"));
     Ok(())
+}
+
+/// Put the stand-in for ssh into `home`: phux runs as in `there`.
+pub fn stands_in(home: &Path, there: &Command) {
+    let phux = PathBuf::from(built("phux"));
+    let mut env = OsString::new();
+    for (key, value) in there.get_envs() {
+        for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
+            env.push(part);
+        }
+        // Where that computer finds phux.
+        if key == "PATH" {
+            env.push(":");
+            env.push(phux.parent().unwrap());
+        }
+        env.push("'");
+    }
+    // Without a command it is asked to sign in, or whether it has.
+    let ssh = format!(
+        "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
+         [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
+         exec env -i{} /bin/sh -c \"$*\"\n",
+        home.join("ssh.log").display(),
+        env.display(),
+    );
+    let path = home.join("ssh");
+    std::fs::write(&path, ssh).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
 }

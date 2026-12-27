@@ -2,7 +2,7 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`REVIEW`] and [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is, and what is about the [`clipboard`]. Each other one but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`RETURNS`], [`SSH_REPLY`] and
+//! it is, and what is about the [`clipboard`] and [`one_attach`]. Each other one but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`RETURNS`], [`SSH_REPLY`] and
 //! [`UPGRADE`] only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] and
 //! [`AWAKE`] take `Input` or more, for they show what no pane does: a client that
 //! only looks gets none.
@@ -20,6 +20,7 @@ use crate::wire::encode::Encoder;
 use crate::wire::frame::{FileChunk, FrameKind, MAX_FILE_UPLOAD_CHUNK, write_file_chunk};
 
 pub mod clipboard;
+pub mod one_attach;
 
 /// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
 /// [`CheckoutAnswer`](crate::checkout::CheckoutAnswer) in [`JSON`].
@@ -73,6 +74,13 @@ pub const AWAY: &str = "host.away";
 /// What works on this computer, and what mends the rest. Asked `{}`, it answers
 /// in [`JSON`] the `checklist` of `phux doctor --json` run there.
 pub const CHECKLIST: &str = "host.checklist";
+
+/// What macOS lets this server do, and so each program that it starts.
+///
+/// Asked `{}`, it answers in [`JSON`] what `phux server permissions --json` says,
+/// but for its `bundle`. Only who may do everything here may ask it.
+pub const PERMISSIONS: &str = "host.permissions";
+
 /// The computers that are linked here, and what runs on each. Asked `{}`, it
 /// answers a list of [`Computer`] in [`JSON`].
 pub const COMPUTERS: &str = "host.computers";

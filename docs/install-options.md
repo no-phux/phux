@@ -90,6 +90,7 @@ nix profile install github:no-phux/phux
 
 In a flake, use `inputs.phux.packages.${system}.default`. Nix builds
 uncached revisions locally. Update with `nix profile upgrade phux`.
+This build has no terminal UI yet: it runs servers and commands, and can't attach.
 
 ## macOS permissions
 
@@ -247,10 +248,11 @@ phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
-To go back to the Rust one, set `blood-ui = false` under `[labs]` in
-`config.toml`, or `PHUX_UI=rust` for one command. phux also uses the Rust one,
-and says why, when the Blood one cannot start. On a Mac this channel needs
+**Blood** is phux 2.0. What runs in your 1.x server goes on in it, and
+[your sessions come along](./recovery.md#coming-from-phux-1x).
+On this channel, `phux` and `phux attach` draw with a terminal UI written in
+Blood. A phux built from source has no terminal UI unless it is built with one:
+`just blood-tui attach`. On a Mac this channel needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop
 before they replace anything.
 
@@ -309,8 +311,14 @@ Install the [platform packages](./development.md#platform-packages), then:
 
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
+export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
+bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
 cargo install --locked --path crates/phux
 ```
+
+The terminal UI is a program that `phux` carries. Without
+`PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
+`phux attach` can't, and says so.
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
 Debug builds and binaries under `target/` default to `dev`. Check the

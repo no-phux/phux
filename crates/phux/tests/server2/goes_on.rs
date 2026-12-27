@@ -17,18 +17,19 @@ use phux_protocol::v2::client::Target;
 use phux_protocol::v2::host::{JSON, REVIEW, Reviewed};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{CONVERSATION, CONVERSATION_ARGS, Conversation};
-use portable_pty::CommandBuilder;
+use portable_pty::{CommandBuilder, PtySize};
 use serde_json::json;
 use tempfile::TempDir;
 
 use crate::cli::{Said, phux_at, phux_command};
 use crate::client::{Client, rand_bytes, same};
-use crate::desk::cells;
 use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{built, tell, until};
 
 mod meanwhile;
+mod off;
+mod pages;
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -289,7 +290,11 @@ fn answers(home: &Home, key: &str, answer: &str) -> Result<String, Box<dyn Error
     command.env("PHUX_SOCKET", home.socket());
     command.cwd(home.home.path());
     command.args(["relaunch", key, "--approve-raw"]);
-    let pair = portable_pty::native_pty_system().openpty(cells(200, 24))?;
+    let pair = portable_pty::native_pty_system().openpty(PtySize {
+        rows: 24,
+        cols: 200,
+        ..PtySize::default()
+    })?;
     let mut child = pair.slave.spawn_command(command)?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader()?;
@@ -427,12 +432,14 @@ fn a_command_runs_again_only_when_a_person_says_so() -> Tested {
     Ok(())
 }
 
-/// It says how in a signed report, as `phux` tells it to in its environment.
+/// It says how, and in which folder, in a signed report, as `phux` tells it to
+/// in its environment.
 const EDITOR: &str = r#"#!/bin/sh
 echo "ed $1" >> "$HOME/ran"
 [ "$1" = done ] && exit 0
+mkdir "$HOME/there"
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
-body=$(printf 'pid=%s:time=%s:argv=%s,%s' "$$" "$(date +%s)" "$(b64 "$0")" "$(b64 "$2")")
+body=$(printf 'pid=%s:time=%s:cwd=%s:argv=%s,%s' "$$" "$(date +%s)" "$(b64 "$HOME/there")" "$(b64 "$0")" "$(b64 "$2")")
 mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
 printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
 echo "it is open"
@@ -494,9 +501,9 @@ fn a_program_that_said_how_is_tried_once_in_its_shell() -> Tested {
     });
     home.again(libc::SIGKILL)?;
     home.ran(&["ed new", "ed done"]);
-    // It is over, and its shell is there.
-    types(&home, "echo $((40+2))");
-    shows(&home, "42");
+    // It is over, and its shell is where it was.
+    types(&home, "echo \"<${PWD##*/}>\"");
+    shows(&home, "<there>");
     home.again(libc::SIGKILL)?;
     types(&home, "echo $((41+2))");
     shows(&home, "43");

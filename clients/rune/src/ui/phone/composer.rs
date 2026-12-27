@@ -9,13 +9,22 @@ use crate::ui::tokens::Paint;
 pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let owner = desk.active_composer()?.clone();
     let draft = desk.composer_draft(&owner)?;
-    let target = super::bars::pane_title(desk);
+    let target = title(desk);
     let hint = match target.trim() {
         "" => "Message terminal…".to_owned(),
         name => format!("Message {name}…"),
     };
     let card = editor(desk, owner, draft, hint, p);
     Some(el().w_full().px(p.space.s2).py(p.space.s1).child(card))
+}
+
+/// What takes the draft.
+fn title(desk: &Desk) -> String {
+    #[cfg(feature = "line2")]
+    if let Some(two) = desk.two() {
+        return two.title().unwrap_or_default();
+    }
+    super::bars::pane_title(desk)
 }
 
 pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {

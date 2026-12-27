@@ -40,7 +40,7 @@ pub use document::{COPY, LOOK, TREE};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
-pub use requests::DataRow;
+pub use requests::{DataRow, Upload};
 pub use row::{BlockRow, Placed, RowOutcome, RowPlace, RowRef, Who, WhoKind, row};
 pub use same::{NotTheSame, changes, read, same};
 pub use sending::Sending;

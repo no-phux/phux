@@ -4,7 +4,6 @@ use crate::layout::{
     ArrangementDoc, ClientGeometry, GeometryError, Group, LayoutMutation, LayoutNode, LayoutState,
     NodePath, Slot, SplitDir, apply_mutation, set_ratio_at,
 };
-use crate::multi_pane::pane_rects;
 use phux_protocol::ResourceId;
 
 fn id(n: u32) -> ResourceId {
@@ -98,11 +97,8 @@ fn independent_owners_project_existing_tiler_without_mutating_canonical() {
         b.record(&shared, [1; 16], &resized(&shared, 1, &[], 0.3))
             .unwrap()
     );
-    let a_rects = pane_rects(tree(&a.project(&shared), 1), (120, 40));
-    let b_rects = pane_rects(tree(&b.project(&shared), 1), (120, 40));
-    let canonical_rects = pane_rects(tree(&shared, 1), (120, 40));
-    assert!(a_rects[&id(1)].w > canonical_rects[&id(1)].w);
-    assert!(b_rects[&id(1)].w < canonical_rects[&id(1)].w);
+    assert_eq!(tree(&a.project(&shared), 1), &resized(&shared, 1, &[], 0.7));
+    assert_eq!(tree(&b.project(&shared), 1), &resized(&shared, 1, &[], 0.3));
     assert_eq!(shared, original);
     a.clear();
     assert!(matches!(a.project(&shared), Cow::Borrowed(_)));

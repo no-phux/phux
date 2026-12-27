@@ -86,13 +86,31 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
 sidebar or click **Search settings** to find a control across sections. When
 space is tight, the sections appear as tabs. Scrolling stays in the current section.
-Up and Down move through all four
-sections. Type the first letter of a setting to jump to it.
+Up and Down move through all four sections. Type the first letter of a setting to jump to it.
+
+| Section | What you can change |
+| --- | --- |
+| Appearance | Theme, interface motion, and shortcuts |
+| `Terminal` | Typography, cursor, input, scrollback, and bell |
+| Notifications | System alerts and agent completion |
+| General | Updates and release channel, startup, quick terminal, and sleep |
+
+On Mac, `Terminal › Input › Hold a letter` defaults to **Repeat**. Choose **Accent menu**
+if you prefer holding a letter to pick an accented character. Quit with **Cmd+Q**
+and reopen Phux Blood after changing this setting. It affects only Phux Blood.
+macOS Keyboard settings control the repeat delay and speed.
 
 Use **−** and **+** or Left and Right to adjust text size, padding, scrollback, and motion smoothing.
 Under **Appearance › Motion smoothing**, choose **Off** for instant movement, **Low** for
-short transitions, **Medium** (the default), or **High** for a longer glide. This affects
-the cursor and interface animations. System reduced motion takes priority.
+short transitions, **Medium** (the default), or **High** for a longer glide.
+
+In `Terminal › Cursor`, choose a block, bar, or underline. Turn on **Rounded corners**
+to soften the edges. Cursor movement follows the app by default. Choose a separate
+level with **−** or **+** to change just the cursor. Press Enter on **Cursor motion**
+to match the app again. **Laser trail** adds a fading streak during movement.
+Click in the preview to try it. Instant cursor movement and system reduced motion
+disable the trail.
+
 Press Enter to open a list or switch an option. In the theme list, use Up and Down
 to preview colors, Enter to keep them, or Esc to go back.
 

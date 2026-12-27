@@ -129,7 +129,7 @@ export const CONFIG: Record<string, Probe> = {
     covers: ["config:[[icons]]"],
     config: '[[icons]]\nicon = "not one"\nprocess = "sh"\n',
     async run(c) {
-      // The Rust client has room for no more of it.
+      // A narrow screen has room for no more of it.
       await c.sees("config error:");
       await ready(c);
     },

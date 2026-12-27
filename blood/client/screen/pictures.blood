@@ -17,8 +17,7 @@ priv const MOST: u64 = 128
 priv const PIECE: u64 = 3072
 priv const ROUND: u64 = 3 * PIECE
 
-/// A terminal may drop a picture without a word, so each is sent again after this. As in
-/// `crates/phux-tui/src/attach/kitty_heal.rs`.
+/// A terminal may drop a picture without a word, so each is sent again after this.
 priv const HEAL_NS: u64 = 60_000_000_000
 priv const RETURN_NS: u64 = 5_000_000_000
 priv const HEAL_BYTES: u64 = 256 * 1024

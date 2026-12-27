@@ -355,7 +355,9 @@ pub enum Refusal {
     #[error("block {0} can't be started again")]
     OnlyOnce(BlockKey),
     /// The creator is not registered, so nothing can start.
-    #[error("{0} is not here to start it")]
+    #[error(
+        "{0} is not here to start it. Start the program that makes it on the computer of this server"
+    )]
     CreatorAway(CreatorName),
     /// Someone closed what this creator announces, so it stays closed until
     /// someone opens it again.

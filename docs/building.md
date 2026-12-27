@@ -24,7 +24,7 @@ Drive a pane from code, show agent activity or report the status of your own pro
 - [Resource kinds](./resource-kinds.md): `phux agent doc serve` publishes a
   typed document over a pipe.
 - [Write a creator](./creators.md): show your own conversations and jobs as
-  blocks. For phux 2.0; not in a release yet.
+  blocks. For phux 2.0, which the `blood` channel has.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program)
   and [Embed phux](./embedding.md).
@@ -284,7 +284,7 @@ typed into the pane (key/paste, attached or `send-keys`):
 ```
 
 `client` matches `input_holder`/`viewers`; `client_name` is self-reported or
-`null` from `phux-tui/<v>`, `phux-cli/<v>` (any headless verb including MCP
+`null` from `bphux/<v>`, `phux-cli/<v>` (any headless verb including MCP
 `phux_run`), or `phux-mcp/<v>`. `route` is `phux whoami`'s `auth_route`;
 `remote` is false for owner socket and loopback; `platform` is the client's
 `HELLO` word (`[a-z0-9-]{1,16}`), absent if none. `controller` clears when the

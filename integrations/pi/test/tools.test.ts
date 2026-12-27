@@ -163,7 +163,7 @@ function fixture(options: {
           schema_version: 1, operation: "insert-pane", session_id: 1,
           target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
         }));
-        case "move-pane": return completed(JSON.stringify({
+        case "mv": return completed(JSON.stringify({
           schema_version: 1, operation: "move-pane", session_id: 1,
           source_terminal_id: 4, target_terminal_id: 3, direction: "horizontal", ratio: 0.6,
         }));
@@ -352,7 +352,7 @@ test("placement and spatial tools execute exact bounded CLI actions", async () =
     ["spawn", "--json", "--target", "@3", "--split", "vertical", "--ratio", "0.4", "--socket", "/tmp/phux.sock"],
     ["launch", "--json", "--target", "@3", "--split", "horizontal", "--ratio", "0.6", "--socket", "/tmp/phux.sock", "codex"],
     ["insert-pane", "--json", "--split", "vertical", "--ratio", "0.4", "--socket", "/tmp/phux.sock", "@3", "@4"],
-    ["move-pane", "--json", "--split", "horizontal", "--ratio", "0.6", "--socket", "/tmp/phux.sock", "@4", "@3"],
+    ["mv", "--json", "--split", "horizontal", "--ratio", "0.6", "--socket", "/tmp/phux.sock", "@4", "@3"],
     ["swap-pane", "--json", "--socket", "/tmp/phux.sock", "@3", "@4"],
   ]);
   assert.equal(requests[0]?.timeoutMs, 700);

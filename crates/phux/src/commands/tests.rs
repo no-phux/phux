@@ -140,10 +140,6 @@ fn attach_error_lines_name_their_cause_and_remedy() {
             AttachError::Refused("no such session".to_owned()),
             "server refused attach: no such session",
         ),
-        (
-            AttachError::NotATty,
-            "attach requires an interactive terminal (stdin is not a TTY).",
-        ),
     ] {
         assert_eq!(lines(&err), [line]);
     }

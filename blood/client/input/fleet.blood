@@ -1,6 +1,5 @@
-/// The list of every pane with its agent, and the agents of the other sessions, as
-/// crates/phux-tui/src/attach/fleet.rs makes it. A row says itself which session it is of, where the
-/// Rust client's list has a heading.
+/// The list of every pane with its agent, and the agents of the other sessions. A row
+/// says itself which session it is of.
 namespace bphux.input
 
 priv fn fleet_mark(s: bphux.screen.State) -> (str, str) {

@@ -8,6 +8,8 @@ use serde::Serialize;
 
 use super::Desk;
 use crate::activity::Mark;
+use phux_client_runtime::approvals::Approval;
+
 use crate::inbox::{Item, approval_title};
 
 /// Opens the inbox.
@@ -168,18 +170,22 @@ fn headline(waiting: usize, working: usize) -> String {
 
 fn waiting_row(item: &Item) -> Row {
     match item {
-        Item::Approval(approval) => Row {
-            title: approval_title(approval),
-            detail: "Approval".to_owned(),
-            state: "needs_you",
-            link: INBOX.to_owned(),
-        },
+        Item::Approval(approval) => approval_row(approval),
         Item::Terminal(w) => Row {
             title: w.label.clone(),
             detail: detail(w.agent.as_deref(), &w.session),
             state: w.mark.state().map_or("needs_you", phux_design::State::key),
             link: format!("phux://pane/{}", w.terminal),
         },
+    }
+}
+
+fn approval_row(approval: &Approval) -> Row {
+    Row {
+        title: approval_title(approval),
+        detail: "Approval".to_owned(),
+        state: "needs_you",
+        link: INBOX.to_owned(),
     }
 }
 

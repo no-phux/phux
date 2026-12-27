@@ -53,28 +53,17 @@ SSH. The browser can split panes in the current tab but can't move your
 focus. If a left or upward split fails after creating a pane, check the
 pane named in the error before retrying.
 
-## Native terminal windows
-
-`phux native create` shows one server-owned pane in a native terminal window
-of your emulator, with no sidebar, tabs, status bar, or layout; your
-window manager tiles them.
+On a 2.0 server that socket isn't there, so `--split` opens no pane. Use phux's
+own [web page](./creator-tiles.md#web-pages) instead, which needs Chrome or
+Chromium on the server's computer:
 
 ```sh
-phux native create                      # a new terminal in session omarchy
-phux native create -s work -c ~/src -- bash
-phux ls omarchy
-phux native attach @3                   # reattach by exact address
+phux spawn --app chrome --browser http://localhost:3000
 ```
 
-Each `create` makes a distinct terminal. Ctrl-] detaches and the process
-keeps running; Ctrl-C and Ctrl-Z go to the program; close the terminal window
-and the shell keeps running. The app and the CLI see and manage the same
-terminals on the same server. Native clients never change layout or focus,
-and one PTY has one size, so the last resize wins.
-
-Limits: local sockets only; the emulator renders VT output (image and
-scrollback fidelity follow the compatibility emitter); there is no automatic
-reconnect, so reattach after a connection failure.
+It takes `http` and `https` addresses, not local files. To go on with
+terminal-browser's splits, start it from a pane of a 1.x server:
+`phux --socket OLD attach`, where OLD is the path of its `phux.sock`.
 
 <a id="phux-rune"></a>
 
@@ -106,8 +95,8 @@ phux host color mini auto        # back to the hash
 
 ## Host themes
 
-Add `theme` to an existing `[[remote]]` entry. It applies when you attach to
-that host or focus its satellite pane. Choose a theme from `phux theme list`
+Add `theme` to an existing `[[remote]]` entry. It applies in the desktop app
+while you look at that host; the terminal UI keeps its own theme. Choose a theme from `phux theme list`
 or the app's picker.
 
 ```toml
@@ -120,8 +109,7 @@ theme = "red-alert"
 theme = "nord"        # this machine's own panes
 ```
 
-For missing themes, the app keeps your chosen theme. The terminal UI uses its
-default at startup and rejects the change on reload.
+For missing themes, the app keeps your chosen theme.
 
 ## Pane icons
 

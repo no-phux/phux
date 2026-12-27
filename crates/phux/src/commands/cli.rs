@@ -72,9 +72,6 @@ pub(crate) enum Command {
     #[usage(help_heading = "Sessions", display_order = 10)]
     Attach(AttachArgs),
 
-    #[usage(help_heading = "Tabs and panes", display_order = 50)]
-    Native(super::native_terminal::NativeArgs),
-
     #[usage(help_heading = "Machines", display_order = 91)]
     Server(ServerArgs),
 

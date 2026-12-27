@@ -72,7 +72,14 @@ test "a letter goes to the next row that begins with it" {
     f.over = [desk.base.Over { area: "settings", what: "sheet" }]
     s.at = 1
     update(mut s, f, .Letter { text: "S" }, mut out)
+    assert sheet(f.mac)[s.at] == "keys"
+    update(mut s, f, .Letter { text: "S" }, mut out)
     assert label(sheet(f.mac)[s.at]) == "Space around text"
+    update(mut s, f, .Letter { text: "L" }, mut out)
+    assert sheet(f.mac)[s.at] == "laser"
+    f.mac = true
+    update(mut s, f, .Letter { text: "h" }, mut out)
+    assert sheet(f.mac)[s.at] == "repeat" && label("repeat") == "Hold a letter"
 }
 
 priv fn house_for_test() -> Vec<Theme> {

@@ -105,7 +105,7 @@ export const GO: Record<string, Probe> = {
       await secondTab(c);
       await answered(c, () => c.type(F1));
       c.type("\r");
-      // Not by the panes' widths: the Rust UI leaves the one beside at its old size on the server.
+      // By the server, not by what the screen shows of it.
       await until(async () => (await c.server.tabs(c.session)) === 1, "one tab", {
         show: c.screen,
       });

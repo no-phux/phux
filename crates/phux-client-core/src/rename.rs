@@ -152,22 +152,6 @@ pub enum BarrierVerdict {
     NotApplied,
 }
 
-impl BarrierVerdict {
-    /// The refusal sentence a frontend shows when the barrier did not apply.
-    ///
-    /// `None` when the rename [applied](Self::Applied).
-    #[must_use]
-    pub const fn refusal_reason(self) -> Option<&'static str> {
-        match self {
-            Self::Applied => None,
-            Self::Gone => Some("the session no longer exists"),
-            Self::NotApplied => Some(
-                "the server did not rename the session (the name may have been taken meanwhile)",
-            ),
-        }
-    }
-}
-
 /// Read the barrier snapshot: the session id from [`RenamePlan::Send`] either
 /// carries `new_name`, is missing, or still has another name.
 #[must_use]
@@ -307,31 +291,17 @@ mod tests {
             barrier_verdict(&applied, SessionId::new(7), "notes"),
             BarrierVerdict::Applied
         );
-        assert_eq!(
-            barrier_verdict(&applied, SessionId::new(7), "notes").refusal_reason(),
-            None
-        );
 
         let unchanged = roster(&[(7, "work"), (8, "play")]);
         assert_eq!(
             barrier_verdict(&unchanged, SessionId::new(7), "notes"),
             BarrierVerdict::NotApplied
         );
-        assert!(
-            barrier_verdict(&unchanged, SessionId::new(7), "notes")
-                .refusal_reason()
-                .unwrap_or_default()
-                .contains("did not rename")
-        );
 
         let gone = roster(&[(8, "play")]);
         assert_eq!(
             barrier_verdict(&gone, SessionId::new(7), "notes"),
             BarrierVerdict::Gone
-        );
-        assert_eq!(
-            barrier_verdict(&gone, SessionId::new(7), "notes").refusal_reason(),
-            Some("the session no longer exists")
         );
     }
 }

@@ -2,7 +2,7 @@
 //! person is, the Inbox, and the tabs and blocks beside this one.
 
 use phux_client::blocks::State as Link;
-use phux_client_core::blocks::{Own, SessionView, card, rows, title};
+use phux_client_core::blocks::{Own, Row, SessionView, card, rows, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_design::State;
@@ -12,12 +12,13 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
+use crate::desk::phone::two::blocks_here;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
 use crate::ui::tokens::{Paint, Voice};
 
-/// Back, the place, and the Inbox with a dot while something waits.
+/// Back, the place, find while there is a picture, and the Inbox with a dot
+/// while something waits.
 pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
     let s = &p.space;
@@ -58,8 +59,31 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
             .window_drag()
             .child(back)
             .child(place(desk, p))
+            .children(find(desk, p))
             .child(inbox),
     )
+}
+
+/// Looks for words in what the block showed. A second tap has it away.
+fn find(desk: &Desk, p: &Look) -> Option<El> {
+    desk.two()?.pane.as_ref()?.seen()?;
+    let look = floating_round(
+        desk,
+        "phone-find-open",
+        "Find",
+        &icons::SEARCH,
+        "magnifyingglass",
+        None,
+        p,
+    );
+    Some(look.on_press(|d: &mut Desk, tx: &mut rune::Tx| {
+        if d.is_finding() {
+            d.close_find();
+            tx.blur();
+        } else {
+            d.open_find();
+        }
+    }))
 }
 
 /// What is on screen, over its session and the computer.
@@ -104,11 +128,8 @@ fn words(desk: &Desk) -> (String, String) {
         Link::Refused(_) => Some(format!("Not let in · {name}")),
         Link::Here(_) | Link::Old => None,
     };
-    let here = two.look(|view, own| {
-        let block = own.focused(view)?;
-        Some((title(view, block), view.session().name.clone()))
-    });
-    match (here.flatten(), away) {
+    let session = two.look(|view, _| view.session().name.clone());
+    match (two.title().zip(session), away) {
         (Some((title, _)), Some(away)) => (title, away),
         (Some((title, session)), None) => (title, format!("{session} · {name}")),
         // The stage says how far it is.
@@ -142,14 +163,7 @@ pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
         .into_iter()
         .map(|(tab, chip)| match blocks.take_if(|_| chip.active) {
             Some(blocks) => group(chip, session, blocks, p),
-            None => pill(chip, p, move |d: &mut Desk| {
-                let turn = d
-                    .phone
-                    .as_mut()
-                    .and_then(Phone::two_mut)
-                    .map(|on| on.two.show_tab(tab));
-                d.took_turn(turn.unwrap_or_default());
-            }),
+            None => pill(chip, p, move |d: &mut Desk| d.go_to_tab_on_two(tab)),
         });
     let chips: Vec<_> = chips.collect();
     let s = &p.space;
@@ -183,7 +197,7 @@ fn group(tab: Chip, session: SessionKey, blocks: Vec<(BlockKey, Chip)>, p: &Look
         .children(blocks)
 }
 
-fn marked(view: &SessionView, row: &phux_client_core::blocks::Row) -> Mark {
+fn marked(view: &SessionView, row: &Row) -> Mark {
     let state = card(view, row.block).state;
     mark_of(&state, row.needs_you, row.finished_unseen)
 }
@@ -203,22 +217,17 @@ fn tab_chips(view: &SessionView, own: &Own) -> Vec<(TabKey, Chip)> {
     view.tabs().map(|tab| (tab.key, chip(tab.key))).collect()
 }
 
-/// What is in the tab on screen, or shown with it.
 fn block_chips(view: &SessionView, own: &Own) -> Vec<(BlockKey, Chip)> {
-    let shown = own.focused(view);
-    let tab = shown.and_then(|block| view.tab_of(block));
-    let here = |row: &phux_client_core::blocks::Row| {
-        let of_tab = row.tab.or_else(|| view.tab_of(row.seen_in?));
-        tab.is_some() && of_tab == tab
+    let chip = |(row, active): (Row, bool)| {
+        let chip = Chip {
+            key: format!("phone-two-block-{}", row.block),
+            label: title(view, row.block),
+            mark: marked(view, &row),
+            active,
+        };
+        (row.block, chip)
     };
-    let chip = |row: &phux_client_core::blocks::Row| Chip {
-        key: format!("phone-two-block-{}", row.block),
-        label: title(view, row.block),
-        mark: marked(view, row),
-        active: shown == Some(row.block),
-    };
-    let rows = rows(view).into_iter().filter(here);
-    rows.map(|row| (row.block, chip(&row))).collect()
+    blocks_here(view, own).into_iter().map(chip).collect()
 }
 
 fn pill(chip: Chip, p: &Look, press: impl Fn(&mut Desk) + 'static) -> El {

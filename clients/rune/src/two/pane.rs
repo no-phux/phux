@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use phux_client_core::blocks::Card;
-use phux_client_core::shown::{Fit, Heard, Of, Picture, Shown};
+use phux_client_core::shown::{Fit, Heard, Letter, Of, Picture, Shown};
 use phux_client_runtime::engine::TerminalTheme;
 use phux_client_runtime::publication::GridFrame;
 use phux_client_runtime::shown::Frames;
@@ -15,6 +15,7 @@ use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::Say;
+use super::find::Find;
 
 /// The smallest a picture is drawn that has another's size. Smaller, its
 /// letters are hard to read on a phone: the rest is a drag away.
@@ -33,6 +34,8 @@ pub(crate) struct Pane {
     pub(crate) run: Option<wire::RunId>,
     /// Whether this phone's size was asked for, for everybody.
     pub(crate) claimed: bool,
+    /// How wide this phone has room for.
+    room: u32,
     /// It has no output that this app draws, and never had.
     no_picture: bool,
     /// How far the first line on screen is above the room, less than one
@@ -41,6 +44,8 @@ pub(crate) struct Pane {
     /// Where the person moved a picture larger than the room to, from its
     /// top left. `None`: where the cursor is.
     at: Option<[f32; 2]>,
+    /// What is looked for in it, while the bar for that is open.
+    pub(crate) find: Option<Find>,
 }
 
 /// Where a picture lies in its room.
@@ -78,6 +83,17 @@ impl Lie {
         self.over[0] > 0.0
     }
 
+    /// Whether a finger that goes by `dx` brings more of it in.
+    pub(crate) fn has_more(&self, dx: f32) -> bool {
+        // Not for a rounding error.
+        const SOME: f32 = 0.5;
+        if dx < 0.0 {
+            self.over[0] - self.at[0] > SOME
+        } else {
+            self.at[0] > SOME
+        }
+    }
+
     /// A point of the room, in the points of the whole picture.
     pub(crate) fn inside(&self, at: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| ((at[i] + self.at[i]) / self.scale).max(0.0))
@@ -101,9 +117,11 @@ impl Pane {
             stale: false,
             run: None,
             claimed: false,
+            room: 0,
             no_picture: false,
             rise: 0.0,
             at: None,
+            find: None,
         })
     }
 
@@ -134,6 +152,7 @@ impl Pane {
         number: impl FnOnce() -> u32,
         block: wire::BlockRef,
     ) -> Option<Say> {
+        self.room = size.width;
         match self.shown.fit(size, of) {
             Fit::Fits => None,
             Fit::Resize(resize) => Some(resize.into()),
@@ -146,6 +165,12 @@ impl Pane {
         }
     }
 
+    /// Whether it is as wide as this phone, as far as is known.
+    pub(super) fn has_our_size(&self) -> bool {
+        let frame = self.frame.as_ref();
+        frame.is_none_or(|frame| u32::from(frame.cols) == self.room)
+    }
+
     /// Draw what is new since the last frame, before one is painted.
     pub(crate) fn draw(&mut self) {
         if !std::mem::take(&mut self.stale) {
@@ -154,6 +179,26 @@ impl Pane {
         if let Some(picture) = self.shown.seen() {
             self.frame = self.frames.draw(picture).ok();
         }
+    }
+
+    /// Choose the words between two letters, or nothing.
+    pub(crate) fn choose(&mut self, words: Option<(Letter, Letter)>) {
+        let Some(picture) = self.shown.seen() else {
+            return;
+        };
+        match words {
+            Some((from, to)) => {
+                let _ = picture.choose(from, to);
+            }
+            None => picture.choose_nothing(),
+        }
+        self.redraw();
+    }
+
+    /// Draw it although nothing came: what is marked in it is other.
+    pub(super) fn redraw(&mut self) {
+        self.stale = true;
+        self.draw();
     }
 
     /// Give it the colors of a theme. Whether that was possible.
@@ -269,6 +314,37 @@ impl Pane {
             up: asks,
             past: past.max(0.0),
         }
+    }
+
+    /// Have a letter in the room, with lines around it. A place that is on
+    /// screen already stays where it is.
+    pub(crate) fn go_to(&mut self, (column, row): Letter, cell: [f32; 2], room: [f32; 2]) {
+        let Some((lie, first, rows)) = self
+            .lie(cell, room)
+            .zip(self.seen())
+            .map(|(lie, seen)| (lie, seen.first(), i64::from(seen.extent().1)))
+        else {
+            return;
+        };
+        let wanted = i64::from(row);
+        if !(first..first + rows).contains(&wanted) {
+            let by = wanted - rows / 2 - first;
+            self.shown.scroll(isize::try_from(by).unwrap_or(0));
+            self.rise = 0.0;
+            self.stale = true;
+        }
+        let row = wanted - self.seen().map_or(first, Picture::first);
+        let row = f32::from(u16::try_from(row).unwrap_or(0));
+        let place = [f32::from(column), row];
+        // Only a picture larger than the room has places beside it.
+        let at = [0, 1].map(|i| {
+            let size = cell[i] * lie.scale;
+            let from = place[i] * size;
+            let is_seen = from >= lie.at[i] && from + size <= lie.at[i] + room[i];
+            let middle = (from - room[i] / 2.0).clamp(0.0, lie.over[i]);
+            if is_seen { lie.at[i] } else { middle }
+        });
+        self.at = lie.over.iter().any(|over| *over > 0.0).then_some(at);
     }
 
     /// Back to what it shows now, where the cursor is. Whether it was

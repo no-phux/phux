@@ -50,9 +50,6 @@ pub struct Connection {
     reply_deadline: Option<Duration>,
 }
 
-/// Product token the interactive client sends in `HELLO.client_name`.
-pub const TUI_CLIENT_PRODUCT: &str = "phux-tui";
-
 /// Product token a headless `phux` verb sends (`send-keys`, `paste`, `run`,
 /// and the other one-shot commands).
 pub const CLI_CLIENT_PRODUCT: &str = "phux-cli";
@@ -60,9 +57,8 @@ pub const CLI_CLIENT_PRODUCT: &str = "phux-cli";
 /// Product token a connection opened by the MCP adapter sends.
 pub const MCP_CLIENT_PRODUCT: &str = "phux-mcp";
 
-// One process is one product. Headless verbs use the default below. The
-// interactive client passes [`TUI_CLIENT_PRODUCT`] on its attach connection.
-// The MCP adapter installs [`MCP_CLIENT_PRODUCT`] before it serves, because
+// One process is one product. Headless verbs use the default below. The MCP
+// adapter installs [`MCP_CLIENT_PRODUCT`] before it serves, because
 // its tools call [`Connection::connect`] inside this crate.
 static INSTALLED_CLIENT_NAME: Mutex<Option<String>> = Mutex::new(None);
 
@@ -95,6 +91,19 @@ pub(crate) fn default_client_name() -> String {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .unwrap_or_else(|| product_client_name(CLI_CLIENT_PRODUCT))
+}
+
+/// Whether a 1.x server answers there.
+///
+/// Over QUIC one hangs up before its refusal of a 2.0 client is out, so it is
+/// asked in its own words. Nowhere else: another way may ask the person to sign
+/// in once more.
+pub async fn is_old(dial: &Dial, name: &str, within: Duration) -> bool {
+    if !matches!(dial, Dial::Quic(_) | Dial::Iroh(_)) {
+        return false;
+    }
+    let asks = Box::pin(Session::connect(dial, name.to_owned(), control_caps()));
+    matches!(tokio::time::timeout(within, asks).await, Ok(Ok(_)))
 }
 
 impl Connection {
@@ -475,13 +484,12 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, TUI_CLIENT_PRODUCT, product_client_name};
+    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, product_client_name};
 
     #[test]
     fn product_client_names_are_name_version_and_distinct() {
         let version = env!("CARGO_PKG_VERSION");
         let names = [
-            product_client_name(TUI_CLIENT_PRODUCT),
             product_client_name(CLI_CLIENT_PRODUCT),
             product_client_name(MCP_CLIENT_PRODUCT),
         ];

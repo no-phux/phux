@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::cli::{Said, claude, phux, shows, with};
-use crate::desk::Desk;
 use crate::server::{Server, built, until};
+use crate::shown::{named, person};
 
 fn refusal(server: &Server, args: &[&str]) -> String {
     phux(server, args).refusal().0
@@ -185,12 +185,11 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(noted["note"]["level"], "error");
     let nowhere = refusal(&server, &["notify", "--json", "built"]);
     assert_eq!(nowhere, "ambiguous_target");
-    phux(&server, &["send-keys", &at, "drawn", "Enter"]).ok();
-    let mut desk = Desk::new(&server, "work");
-    // Before that, the terminal itself shows what is typed.
-    desk.until("the pane", |screen| screen.iter().any(|on| on == "drawn"));
-    desk.runs("in front", "in front");
-    let from_outside = phux(&server, &["notify", "--json", "built"]).json();
+    let _person = person(&server, named(&server, "work"));
+    let from_outside = until("it is in front", || {
+        let said = phux(&server, &["notify", "--json", "built"]);
+        (said.code == Some(0)).then(|| said.json())
+    });
     assert_eq!(from_outside["terminal"], at, "the one in front");
 }
 
@@ -269,4 +268,31 @@ fn agents_are_listed_and_named() {
     assert_eq!(cleared.code, Some(0), "{cleared:?}");
     let shown = phux(&server, &["agent", "show", "--json", &at]).json();
     assert_eq!(shown["agents"][0]["address"], "%critic");
+}
+
+/// `phux pick` in a block shows its choice to whoever looks. It is made there:
+/// nothing is typed for a program that is no agent.
+#[test]
+fn a_choice_is_seen_from_elsewhere_and_made_in_its_block() {
+    let server = Server::new();
+    let phux_at = built("phux");
+    let picks = |prompt, items| format!("'{}' pick --prompt {prompt} {items}", phux_at.display());
+    let script = format!(
+        "printf 'alpha\\nbeta\\n' | {}; echo ended $?; {}; echo ended $?; exec cat",
+        picks("Which", ""),
+        picks("Again", "gamma")
+    );
+    let at = with(&server, "work", &["sh", "-c", &script]);
+    asks_in(&server, &at);
+    let asked = open_in(&server, &at);
+    assert_eq!(asked["question"], "Which", "{asked}");
+    assert_eq!(asked["suggestions"], serde_json::json!(["alpha", "beta"]));
+    phux(&server, &["send-keys", &at, "2", "Enter"]).ok();
+    shows(&server, &at, "beta\nended 0");
+    until("the next one", || {
+        (open_in(&server, &at)["question"] == "Again").then_some(())
+    });
+    phux(&server, &["send-keys", &at, "Escape"]).ok();
+    shows(&server, &at, "ended 1");
+    assert!(open_in(&server, &at).is_null());
 }

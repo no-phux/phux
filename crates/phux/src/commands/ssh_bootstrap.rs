@@ -2,7 +2,7 @@
 //! ssh authenticates and gets out of the way; the session rides QUIC:
 //!
 //! 1. `ssh -T HOST phux bootstrap` starts the server if needed and opens a
-//!    per-attach listener (`OPEN_LISTENER`);
+//!    listener for this attach alone;
 //! 2. its one JSON line names the port, the fingerprint to pin, and the token,
 //!    delivered over authenticated ssh (not trust on first use);
 //! 3. `ssh -G HOST` names the address ssh itself would connect to;
@@ -16,10 +16,11 @@
 
 use std::process::{Command, ExitCode, Stdio};
 
-use phux_client_core::handshake::protocol_compatible;
-use phux_protocol::{PROTOCOL_VERSION, Version};
+use phux_config::socket::default_socket_path;
+use phux_protocol::Version;
 
 use super::attach;
+use super::bootstrap::{protocol_version, spoken};
 use super::enroll::{authority, login, ssh_hostname, ssh_program};
 use super::rec::RecordSpec;
 use crate::exit_codes::{EXIT_FAILURE, ssh_exit};
@@ -129,9 +130,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    // The probe's connection is the attach's first, so the attach does not
-    // pay a second QUIC handshake and HELLO.
-    let (plan, first) = match probe(&rt, &target, &report, args.identity.clone()) {
+    let plan = match probe(&rt, &target, &report, args.identity.clone()) {
         Ok(probed) => probed,
         Err(reason) => {
             return fall_back(
@@ -141,16 +140,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         }
     };
     info!("attaching over QUIC to {target}; ssh is out of the path");
-    attach::remote::attach_quic_planned(
-        &rt,
-        plan,
-        &target,
-        args.session,
-        args.rec,
-        Some(first),
-        None,
-    )
-    .code
+    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec).code
 }
 
 /// While this attach rides ssh, bootstrap a listener without a prompt and
@@ -224,7 +214,7 @@ fn run_attach_over_ssh(host: &str, remote_phux: &str, session: Option<&str>) -> 
     command.args(phux_client_runtime::connection::ssh_control_options());
     command.arg("-t").arg(host).arg(remote_phux).arg("attach");
     // Who only looks does not type there because another way was taken.
-    if phux_tui::attach::attach_role().is_viewer() {
+    if attach::asks::role().is_viewer() {
         command.arg("--viewer");
     }
     if let Some(session) = session {
@@ -300,7 +290,8 @@ fn bootstrap(args: &SshAttach<'_>) -> Result<Report, Failure> {
 
     let report =
         parse_report(&String::from_utf8_lossy(&output.stdout)).map_err(Failure::Fallback)?;
-    check_protocol(report.protocol_version.as_deref(), &args.destination)
+    let ours = spoken(&default_socket_path());
+    check_protocol(ours, report.protocol_version.as_deref(), &args.destination)
         .map_err(Failure::Fallback)?;
     Ok(report)
 }
@@ -423,36 +414,33 @@ fn parse_report(stdout: &str) -> Result<Report, String> {
 /// Refuse a host on another protocol major. Any minor or patch on our
 /// major interoperates, older or newer. HELLO would refuse a foreign major
 /// too, but only after the dial, and with less to go on.
-fn check_protocol(theirs: Option<&str>, destination: &str) -> Result<(), String> {
+fn check_protocol(ours: Version, theirs: Option<&str>, destination: &str) -> Result<(), String> {
     let Some(theirs) = theirs else {
         return Ok(());
     };
     let mut parts = theirs.split('.').map(str::parse::<u16>);
-    let (Some(Ok(major)), Some(Ok(minor))) = (parts.next(), parts.next()) else {
+    let (Some(Ok(major)), Some(Ok(_))) = (parts.next(), parts.next()) else {
         return Err(format!(
             "{destination} reported an unreadable protocol version {}",
             crate::output::quoted(theirs)
         ));
     };
-    let patch = parts.next().and_then(Result::ok).unwrap_or(0);
-    if protocol_compatible(Version {
-        major,
-        minor,
-        patch,
-    }) {
+    if major == ours.major {
         return Ok(());
     }
     Err(format!(
         "{destination} speaks phux protocol {theirs}, this phux speaks {}; \
          protocol {major}.x and {}.x do not interoperate, so update one side",
-        super::bootstrap::protocol_version(),
-        PROTOCOL_VERSION.major
+        protocol_version(ours),
+        ours.major
     ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{check_protocol, parse_report, remote_command, shell_quote};
+    use phux_protocol::Version;
+
+    use super::{check_protocol, parse_report, protocol_version, remote_command, shell_quote};
 
     const DOC: &str = r#"{"schema_version":1,"transport":"quic","port":60123,"cert_fingerprint":"AB:CD","token":"00ff","protocol_version":"0.9.0"}"#;
 
@@ -478,21 +466,37 @@ mod tests {
 
     #[test]
     fn protocol_major_must_match_and_minor_patch_may_differ() {
-        use phux_protocol::PROTOCOL_VERSION as V;
-        let ours = super::super::bootstrap::protocol_version();
-        assert!(check_protocol(Some(&ours), "box").is_ok());
+        for v in [(1, 9, 4), (2, 0, 1)] {
+            let (major, minor, patch) = v;
+            majors_match(Version {
+                major,
+                minor,
+                patch,
+            });
+        }
+    }
+
+    fn majors_match(v: Version) {
+        let ours = protocol_version(v);
+        assert!(check_protocol(v, Some(&ours), "box").is_ok());
         assert!(
-            check_protocol(None, "box").is_ok(),
+            check_protocol(v, None, "box").is_ok(),
             "an older document says nothing"
         );
-        let older = format!("{}.{}.0", V.major, V.minor.wrapping_sub(1));
-        let newer = format!("{}.{}.4", V.major, V.minor + 1);
-        assert!(check_protocol(Some(&older), "box").is_ok(), "older minor");
-        assert!(check_protocol(Some(&newer), "box").is_ok(), "newer minor");
-        let foreign = format!("{}.0.0", V.major + 1);
-        let err = check_protocol(Some(&foreign), "box").unwrap_err();
+        let older = format!("{}.{}.0", v.major, v.minor.saturating_sub(1));
+        let newer = format!("{}.{}.4", v.major, v.minor + 1);
+        assert!(
+            check_protocol(v, Some(&older), "box").is_ok(),
+            "older minor"
+        );
+        assert!(
+            check_protocol(v, Some(&newer), "box").is_ok(),
+            "newer minor"
+        );
+        let foreign = format!("{}.0.0", v.major + 1);
+        let err = check_protocol(v, Some(&foreign), "box").unwrap_err();
         assert!(err.contains(&foreign) && err.contains(&ours), "{err}");
-        assert!(check_protocol(Some("garbage"), "box").is_err());
+        assert!(check_protocol(v, Some("garbage"), "box").is_err());
     }
 
     #[test]

@@ -8,10 +8,10 @@
 //! [`Computer`] keeps the connection in the background. [`Two::poll`] takes
 //! what it says, once for each turn of the app, and never waits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
-use phux_client::blocks::{Computer, News, Once, State};
-use phux_client_core::blocks::{HostView, Own, Request, SessionView};
+use phux_client::blocks::{Became, Computer, News, Once, State};
+use phux_client_core::blocks::{HostView, Own, Request, SessionView, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_protocol::v2 as wire;
@@ -19,12 +19,21 @@ use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose}
 use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
+pub(crate) mod approvals;
+pub(crate) mod changes;
+mod files;
+pub(crate) mod find;
 pub(crate) mod given;
 pub(crate) mod inbox;
+mod linked;
 pub(crate) mod pane;
+mod talk;
 
+use approvals::Approvals;
+use changes::{Closed, Going};
 use given::What;
 use inbox::Answers;
+use linked::Linked;
 use pane::Pane;
 
 /// One computer over protocol 2, and what this phone shows of it.
@@ -34,13 +43,24 @@ pub(crate) struct Two {
     /// What this phone calls it.
     pub(crate) name: String,
     session: Option<SessionKey>,
+    /// Rises when the screen goes to another tab or session.
+    page: u64,
     own: Own,
     /// A block to go to once its session is here.
     wish: Option<BlockKey>,
+    /// Something new that this phone goes to.
+    going: Option<Going>,
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
+    pub(crate) approvals: Approvals,
+    pub(crate) linked: Linked,
+    /// One that this one leads to is on the screen.
+    rests: bool,
     /// What was given and is not known to be done.
     owed: BTreeMap<wire::OperationId, What>,
+    /// Files on their way, and the request with a piece of the first.
+    files: VecDeque<files::File>,
+    piece: Option<u32>,
     /// What the server was last told is on this screen.
     said: Option<Showing>,
     /// How many panes there were, to tell one's frames from another's.
@@ -65,6 +85,14 @@ pub(crate) struct Turn {
     pub(crate) moved: bool,
     /// What did not work, in the words for a person.
     pub(crate) refused: Vec<String>,
+    /// The same of what the person said aloud, with their words.
+    pub(crate) unheard: Vec<(String, String)>,
+    /// This phone came to something new that it asked for.
+    pub(crate) arrived: bool,
+    /// Something closes, which can be taken back.
+    pub(crate) closed: Option<Closed>,
+    /// Drafts whose fate is known, by their numbers.
+    pub(crate) drafts: Vec<(u64, Became)>,
 }
 
 impl Two {
@@ -73,11 +101,18 @@ impl Two {
             computer,
             name,
             session: None,
+            page: 0,
             own: Own::new(None),
             wish: None,
+            going: None,
             pane: None,
             answers: Answers::default(),
+            approvals: Approvals::default(),
+            linked: Linked::default(),
+            rests: false,
             owed: BTreeMap::new(),
+            files: VecDeque::new(),
+            piece: None,
             said: None,
             panes: 0,
             seen: true,
@@ -91,10 +126,20 @@ impl Two {
     /// which size.
     pub(crate) fn poll(&mut self, size: Option<&wire::Size>) -> Turn {
         let mut turn = Turn::default();
+        let place = if self.rests {
+            self.on_it()
+        } else {
+            String::new()
+        };
         for news in self.computer.news() {
             turn.changed = true;
-            self.hear(news, &mut turn);
+            self.hear(news, &place, &mut turn);
         }
+        self.give_up_files(&place, &mut turn.refused);
+        if let Some(closed) = &mut turn.closed {
+            closed.name.push_str(&place);
+        }
+        turn.changed |= !turn.refused.is_empty();
         if turn.changed {
             self.settle(&mut turn);
         }
@@ -104,7 +149,8 @@ impl Two {
         turn
     }
 
-    fn hear(&mut self, news: News, turn: &mut Turn) {
+    /// `place`: how to name this computer, where another one is on the screen.
+    fn hear(&mut self, news: News, place: &str, turn: &mut Turn) {
         match news {
             News::Here => {
                 if let State::Here(welcome) = self.computer.state() {
@@ -113,17 +159,16 @@ impl Two {
                 self.came += 1;
                 self.said = None;
                 self.leave_view();
+                self.push_file_again();
+                self.listen_for_approvals(None);
             }
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
             News::Became { operation, how } => {
-                if let Some(words) = self.became(operation, &how, "")
-                    && !turn.refused.contains(&words)
-                {
-                    turn.refused.push(words);
-                }
+                self.follow(operation, &how, turn);
+                self.became(operation, how, place, turn);
             }
-            News::Said(message) => self.said_to_us(&message, turn),
+            News::Said(message) => self.said_to_us(&message, place, turn),
         }
     }
 
@@ -131,12 +176,22 @@ impl Two {
     fn leave_view(&mut self) {
         if let Some(pane) = &mut self.pane {
             pane.shown.leave();
+            pane.claimed &= pane.has_our_size();
         }
     }
 
-    fn said_to_us(&mut self, message: &ToClient, turn: &mut Turn) {
+    fn said_to_us(&mut self, message: &ToClient, place: &str, turn: &mut Turn) {
         let taken = self.pane.as_mut().is_some_and(|pane| pane.hear(message));
+        if taken && matches!(message, ToClient::ViewOpened(_)) {
+            self.claim_again();
+        }
         if taken {
+            return;
+        }
+        if self.hear_approvals(message) || self.hear_linked(message) {
+            return;
+        }
+        if self.hear_file(message, place, &mut turn.refused) {
             return;
         }
         match message {
@@ -154,6 +209,7 @@ impl Two {
 
     /// Follow the records: which session, which block.
     fn settle(&mut self, turn: &mut Turn) {
+        turn.arrived |= self.arrive();
         self.choose_session();
         let Some(session) = self.session else {
             turn.moved = self.pane.take().is_some();
@@ -198,12 +254,20 @@ impl Two {
         }
     }
 
+    /// Go to a session that the person chose.
+    pub(crate) fn pick_session(&mut self, session: SessionKey) -> Turn {
+        self.going = None;
+        self.show_session(session);
+        self.settled()
+    }
+
     /// Go to a session. Its blocks come with its records.
-    pub(crate) fn show_session(&mut self, session: SessionKey) {
+    fn show_session(&mut self, session: SessionKey) {
         if self.session == Some(session) {
             return;
         }
         self.session = Some(session);
+        self.page += 1;
         let us = match self.computer.state() {
             State::Here(welcome) => Some(welcome.client),
             _ => None,
@@ -215,6 +279,7 @@ impl Two {
 
     /// Go to a block, in whichever session it is.
     pub(crate) fn show_block(&mut self, session: SessionKey, block: BlockKey) -> Turn {
+        self.going = None;
         self.show_session(session);
         self.wish = Some(block);
         self.settled()
@@ -222,6 +287,10 @@ impl Two {
 
     /// Go to a tab of the session on screen, as it was left.
     pub(crate) fn show_tab(&mut self, tab: TabKey) -> Turn {
+        self.going = None;
+        if self.tab() != Some(tab) {
+            self.page += 1;
+        }
         let own = &mut self.own;
         if let Some(session) = self.session {
             self.computer.records(|records| {
@@ -230,6 +299,26 @@ impl Two {
             });
         }
         self.settled()
+    }
+
+    /// Go to another block of the tab on screen, as to a page beside it.
+    pub(crate) fn show_next(&mut self, block: BlockKey) -> Turn {
+        let Some(session) = self.session else {
+            return Turn::default();
+        };
+        self.page += 1;
+        self.show_block(session, block)
+    }
+
+    /// The tab on the screen.
+    pub(crate) fn tab(&self) -> Option<TabKey> {
+        self.look(|view, own| view.tab_of(own.focused(view)?))
+            .flatten()
+    }
+
+    /// Which page the screen is on, to tell one from the next.
+    pub(crate) const fn page(&self) -> u64 {
+        self.page
     }
 
     /// Follow what the person chose.
@@ -322,6 +411,19 @@ impl Two {
         }
     }
 
+    /// Another computer, which this one leads to, comes on the screen.
+    pub(crate) fn rest(&mut self) {
+        self.rests = true;
+        self.close_pane();
+        self.set_seen(false);
+    }
+
+    /// Back on the screen, as it was left.
+    pub(crate) fn wake(&mut self) -> Turn {
+        self.rests = false;
+        self.settled()
+    }
+
     /// Have the block drawn at this phone's size for everybody, or give that
     /// back.
     pub(crate) fn claim_size(&mut self, take: bool) {
@@ -329,6 +431,14 @@ impl Two {
         pane.claimed = take;
         let block = pane.block;
         self.claim(block, if take { Hold::Take } else { Hold::Release });
+    }
+
+    /// A view that was opened again has no claim yet. The person did not give
+    /// theirs back, and nobody else had the size when the connection broke.
+    fn claim_again(&self) {
+        if let Some(pane) = self.pane.as_ref().filter(|pane| pane.claimed) {
+            self.claim(pane.block, Hold::Take);
+        }
     }
 
     fn claim(&self, block: BlockKey, claim: Hold) {
@@ -364,6 +474,11 @@ impl Two {
         let session = self.session?;
         self.computer
             .records(|records| Some(look(records.session(session)?, &self.own)))
+    }
+
+    /// What the block on the screen is called.
+    pub(crate) fn title(&self) -> Option<String> {
+        self.look(|view, own| Some(title(view, own.focused(view)?)))?
     }
 
     /// What is being done while it does not answer.
@@ -414,10 +529,12 @@ impl Two {
         }
     }
 
-    /// How many blocks wait for a person, on the whole computer.
+    /// How many blocks and approvals wait for a person, on the whole computer.
     pub(crate) fn needs_you(&self) -> u64 {
-        self.computer
-            .records(|records| records.host().map_or(0, HostView::needs_you))
+        let blocks = self
+            .computer
+            .records(|records| records.host().map_or(0, HostView::needs_you));
+        blocks + self.approvals.list().len() as u64
     }
 }
 

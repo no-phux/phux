@@ -1,6 +1,6 @@
 /// What the config's plugins add to the client: actions in the palette and on keys, programs to open
 /// and parts of the sidebar. `phux plugin list --json` reads the manifests, so their rules are in one
-/// place. Counterpart of `crates/phux-tui/src/attach/plugin_*.rs`.
+/// place.
 namespace bphux.state
 
 @derive(Copy, Eq, Show)

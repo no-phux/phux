@@ -71,11 +71,14 @@ func chord(_ name: String) {
   let words = name.split(separator: "-").map(String.init)
   let held: [String: CGEventFlags] = ["cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "ctrl": .maskControl]
   var flags: CGEventFlags = []
-  for word in words.dropLast() { flags.insert(held[word]!) }
+  for word in words.dropLast() where word != "repeat" { flags.insert(held[word]!) }
   checkKeys()
-  for down in [true, false] {
-    let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[words.last!]!, keyDown: down)!
+  // One physical press, optional system repeats, then a single release.
+  let presses = words.first == "repeat" ? 4 : 1
+  for i in 0...presses {
+    let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[words.last!]!, keyDown: i < presses)!
     event.flags = flags
+    if i > 0 && i < presses { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
     event.post(tap: .cghidEventTap)
     pause(40)
   }

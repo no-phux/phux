@@ -41,42 +41,6 @@ pub fn configure_terminal_for_kitty_graphics(
     Ok(())
 }
 
-/// Re-emit the delta of `terminal`'s visible Kitty graphics against what
-/// `residency` says the outer terminal already holds.
-///
-/// `origin` is the outer-terminal cell coordinate for pane-local `(0, 0)`.
-/// `clip` is the pane's visible cell extent. Only images referenced by
-/// collected, clipped placements are kept in the outer terminal: an image
-/// whose content generation the outer terminal lacks is transmitted once, an
-/// image whose placements moved is re-placed without its payload, and an
-/// image that is no longer visibly placed is deleted. Unchanged state writes
-/// nothing. Image ids go through a [`KittyResidency::shared`] mapping.
-/// Placements keep their original identities, source rectangles,
-/// offsets and stacking order. Raw pixel payloads travel zlib-compressed
-/// (`o=z`) when that is smaller.
-///
-/// Returns `true` when a classic (cell-anchored) placement was written or
-/// removed: the cursor moved and cells may be overlaid. Payload transmission
-/// and Unicode-placeholder placements leave cells and cursor alone.
-///
-/// The caller calls [`KittyResidency::forget`] whenever the outer terminal
-/// may have lost or never received what was emitted (a screen clear, a
-/// dropped frame).
-pub fn emit_kitty_graphics_replay(
-    terminal: &GhosttyTerminal<'_>,
-    placement_iter: &mut PlacementIterator<'_>,
-    residency: &mut KittyResidency,
-    out: &mut impl Write,
-    origin: (u16, u16),
-    clip: (u16, u16),
-) -> Result<bool, KittyReplayError> {
-    let Some(graphics) = kitty_graphics(terminal)? else {
-        return Ok(false);
-    };
-    let replay = sorted_placements(terminal, &graphics, placement_iter, Some(clip))?;
-    residency.replay(&graphics, &replay, origin, out)
-}
-
 /// Restore graphics into a dedicated terminal replica.
 ///
 /// The receiver clips its own viewport. Preserve right/bottom extents so a
@@ -96,11 +60,11 @@ pub fn emit_kitty_graphics_snapshot(
     };
     let mut image_ids = Vec::new();
     graphics.image_ids_into(&mut image_ids)?;
-    let mut replay = sorted_placements(terminal, &graphics, placement_iter, None)?;
+    let mut replay = sorted_placements(terminal, &graphics, placement_iter)?;
     transmit_images(&graphics, out, &mut image_ids)?;
     replay.retain(|p| image_ids.binary_search(&p.image_id).is_ok());
     for placement in replay {
-        placement.write(out, (0, 0), placement.image_id)?;
+        placement.write(out)?;
     }
     Ok(!image_ids.is_empty())
 }
@@ -116,14 +80,13 @@ fn kitty_graphics<'t>(
     }
 }
 
-/// Collect `clip`ped placements, grouped by image in a stable order.
+/// Collect the placements, grouped by image in a stable order.
 fn sorted_placements(
     terminal: &GhosttyTerminal<'_>,
     graphics: &graphics::Graphics<'_>,
     placement_iter: &mut PlacementIterator<'_>,
-    clip: Option<(u16, u16)>,
 ) -> Result<Vec<ReplayPlacement>, KittyReplayError> {
-    let mut replay = collect_placements(terminal, graphics, placement_iter, clip)?;
+    let mut replay = collect_placements(terminal, graphics, placement_iter)?;
     // Preserve default-placeholder preference without exposing internal IDs.
     replay.sort_by_key(|p| (p.image_id, !p.external, p.placement_id));
     Ok(replay)
@@ -160,7 +123,6 @@ fn collect_placements(
     terminal: &GhosttyTerminal<'_>,
     graphics: &graphics::Graphics<'_>,
     iter: &mut PlacementIterator<'_>,
-    clip: Option<(u16, u16)>,
 ) -> Result<Vec<ReplayPlacement>, KittyReplayError> {
     let cell = cell_pixels(terminal)?;
     let mut placements = iter.update(graphics)?;
@@ -170,8 +132,7 @@ fn collect_placements(
         let Some(image) = graphics.image(id) else {
             continue;
         };
-        if let Some(placement) = ReplayPlacement::new(id, placement, &image, terminal, cell, clip)?
-        {
+        if let Some(placement) = ReplayPlacement::new(id, placement, &image, terminal, cell)? {
             replay.push(placement);
         }
     }
@@ -179,7 +140,7 @@ fn collect_placements(
 }
 
 /// Raw placement controls. Preserve zero dimensions (natural size/aspect ratio)
-/// unless clipping requires a smaller destination and source rectangle.
+/// unless a part above the viewport requires a smaller destination and source rectangle.
 struct PlacementGeometry {
     cols: u32,
     rows: u32,
@@ -208,15 +169,13 @@ impl ReplayPlacement {
         image: &Image<'_>,
         terminal: &GhosttyTerminal<'_>,
         cell: (u32, u32),
-        clip: Option<(u16, u16)>,
     ) -> Result<Option<Self>, libghostty_vt::Error> {
         let virtual_placement = placement.is_virtual()?;
         let mut geometry = PlacementGeometry::from_placement(placement)?;
         let position = if virtual_placement {
             None
         } else {
-            let Some(position) =
-                geometry.clip(&placement.render_info(image, terminal)?, cell, clip)
+            let Some(position) = geometry.clip(&placement.render_info(image, terminal)?, cell)
             else {
                 return Ok(None);
             };
@@ -233,25 +192,15 @@ impl ReplayPlacement {
         }))
     }
 
-    /// Write this placement for the outer terminal's image `image_id`.
-    fn write(
-        &self,
-        out: &mut impl Write,
-        origin: (u16, u16),
-        image_id: u32,
-    ) -> Result<(), KittyReplayError> {
+    fn write(&self, out: &mut impl Write) -> Result<(), KittyReplayError> {
         if let Some((col, row)) = self.position {
-            write_cup(
-                out,
-                row.saturating_add(origin.1),
-                col.saturating_add(origin.0),
-            )?;
+            write_cup(out, row, col)?;
         }
         let geometry = &self.geometry;
         write!(
             out,
             "\x1b_Ga=p,i={},p={},U={},c={},r={},x={},y={},w={},h={},X={},Y={},z={},C=1,q=2;\x1b\\",
-            image_id,
+            self.image_id,
             if self.external { self.placement_id } else { 0 },
             u8::from(self.virtual_placement),
             geometry.cols,
@@ -288,7 +237,6 @@ impl PlacementGeometry {
         &mut self,
         info: &libghostty_vt::kitty::graphics::PlacementRenderInfo,
         cell: (u32, u32),
-        clip: Option<(u16, u16)>,
     ) -> Option<(u16, u16)> {
         let viewport = info.viewport?;
         let col = clip_axis(
@@ -296,7 +244,6 @@ impl PlacementGeometry {
             info.grid_size.cols,
             info.pixel_size.width,
             cell.0,
-            clip.map(|clip| clip.0),
             info.source_rect.x,
             info.source_rect.width,
             &mut self.cols,
@@ -309,7 +256,6 @@ impl PlacementGeometry {
             info.grid_size.rows,
             info.pixel_size.height,
             cell.1,
-            clip.map(|clip| clip.1),
             info.source_rect.y,
             info.source_rect.height,
             &mut self.rows,
@@ -333,7 +279,6 @@ fn clip_axis(
     grid_size: u32,
     pixel_size: u32,
     cell_size: u32,
-    clip: Option<u16>,
     source_start: u32,
     source_size: u32,
     cells: &mut u32,
@@ -342,7 +287,7 @@ fn clip_axis(
     offset: &mut u32,
 ) -> Option<u16> {
     let (start, end, visible_position) =
-        visible_cell_interval(position, grid_size, pixel_size, source_size, clip)?;
+        visible_cell_interval(position, grid_size, pixel_size, source_size)?;
     if start == i64::from(position) && end == i64::from(position) + i64::from(grid_size) {
         return Some(visible_position);
     }
@@ -364,10 +309,9 @@ fn visible_cell_interval(
     grid_size: u32,
     pixel_size: u32,
     source_size: u32,
-    clip: Option<u16>,
 ) -> Option<(i64, i64, u16)> {
     let start = i64::from(position).max(0);
-    let end = (i64::from(position) + i64::from(grid_size)).min(clip.map_or(i64::MAX, i64::from));
+    let end = i64::from(position) + i64::from(grid_size);
     if start >= end || grid_size == 0 || pixel_size == 0 || source_size == 0 {
         return None;
     }
@@ -442,11 +386,6 @@ fn write_image_apc(
 /// Delete image `id` with its placements and pixels (`d=I`).
 fn write_delete_image(out: &mut impl Write, id: u32) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
-}
-
-/// Delete image `id`'s placements but keep its pixels resident (`d=i`).
-fn write_delete_placements(out: &mut impl Write, id: u32) -> io::Result<()> {
-    write!(out, "\x1b_Ga=d,d=i,i={id},q=2;\x1b\\")
 }
 
 /// `data` deflated into a zlib stream (Kitty's `o=z`), or `None` when that
@@ -565,12 +504,6 @@ fn write_cup(out: &mut impl Write, row: u16, col: u16) -> io::Result<()> {
         col.saturating_add(1)
     )
 }
-
-mod ids;
-mod residency;
-
-pub use ids::write_orphaned_deletes;
-pub use residency::{ImageSend, KittyResidency};
 
 #[cfg(test)]
 mod tests;

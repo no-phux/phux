@@ -6,7 +6,7 @@
 //! Any other has its card, whatever it is.
 
 use phux_client::blocks::State as Link;
-use phux_client_core::blocks::{Action, Activity, Card, Request, State, card};
+use phux_client_core::blocks::{Action, Activity, Area, Card, Measure, Request, State, card};
 use phux_client_runtime::publication::GridFrame;
 use phux_core::block::{CloseTarget, Open, Outcome};
 use rune::{Color, El, col, el, row, text};
@@ -16,6 +16,8 @@ use super::{Look, icons};
 use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
+use crate::desk::phone::spatial::Rect;
+use crate::desk::phone::swipe::{Beside, TabAt};
 use crate::desk::phone::two::OnPhone;
 use crate::grid;
 use crate::two::Two;
@@ -23,12 +25,12 @@ use crate::two::pane::{Lie, Pane};
 use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Button, Size};
 
+/// The units a tab is measured in for its map.
+const WHOLE: u16 = 10_000;
+
 mod bars;
 pub(in crate::ui) mod inbox;
 pub(super) use bars::{tabs, top_bar};
-
-/// How long a close can be taken back, in milliseconds.
-const UNDO_FOR: u32 = 10_000;
 
 /// How a block is, as the marks of every list show it.
 pub(super) const fn mark_of(state: &State, needs_you: bool, unseen: bool) -> Mark {
@@ -59,8 +61,48 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
     Some(grid::background(frame))
 }
 
-/// What stands between the bars.
+/// The page between the bars, which a finger carries to the tab beside.
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
+    let page = col().w_full().h_full().child(standing(desk, p)?);
+    let key = desk.page_key();
+    let phone = desk.phone.as_ref()?;
+    let paged = crate::ui::spatial::paged(desk, phone, &key, page, p);
+    Some(paged.children(map(desk, phone, p)))
+}
+
+/// While a finger goes from one block of a tab to another: where they lie,
+/// and which one a lift goes to.
+fn map(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
+    let swipe = &phone.swipe;
+    let Some(Beside::Tab(TabAt::Block(next))) = swipe.beside.as_ref().filter(|_| swipe.paging)
+    else {
+        return None;
+    };
+    let screen = desk.two()?.look(|view, own| own.screen(view)).flatten()?;
+    let it = if swipe.lit { *next } else { screen.focus };
+    let whole = Area {
+        width: WHOLE.into(),
+        height: WHOLE.into(),
+        ..Area::default()
+    };
+    let part = |units: u32| f32::from(u16::try_from(units).unwrap_or(WHOLE)) / f32::from(WHOLE);
+    let spots = screen.tile(whole, Measure::pixels(0)).spots;
+    let spots = spots.into_iter().map(|tile| {
+        let (at, spot) = (tile.area, tile.spot);
+        let rect = Rect {
+            x: part(at.x),
+            y: part(at.y),
+            w: part(at.width),
+            h: part(at.height),
+        };
+        let is_it = spot.strip.contains(&it) || spot.guests.contains(&it);
+        (spot.member.to_string(), rect, is_it)
+    });
+    Some(crate::ui::spatial::map(spots, p))
+}
+
+/// What stands on it.
+fn standing(desk: &Desk, p: &Look) -> Option<El> {
     let on = desk.on_two()?;
     let pad = crate::ui::PHONE_PAD;
     let room = el()
@@ -76,14 +118,14 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
         });
     // What was on it stays readable above the refusal.
     if let (Some(pane), Link::Refused(why)) = (&on.two.pane, on.two.computer.state()) {
-        let below = refused(&on.two.name, &why, p).w_full().py(p.space.s4);
+        let below = refused(desk, &on.two.name, &why, p).w_full().py(p.space.s4);
         let both = col().w_full().grow(1.0).min_h(0.0);
         return Some(both.child(shown(desk, on, pane, room, p)).child(below));
     }
     Some(match (&on.two.pane, on.two.session()) {
         (Some(pane), _) => shown(desk, on, pane, room, p),
-        (None, Some(_)) => room.child(waits(empty(&on.two), None, p)),
-        (None, None) => room.child(no_session(&on.two, p)),
+        (None, Some(_)) => sideways(room.child(waits(empty(&on.two), None, p))),
+        (None, None) => room.child(no_session(desk, &on.two, p)),
     })
 }
 
@@ -98,25 +140,28 @@ fn empty(two: &Two) -> String {
 
 /// Before there is a session: how far the computer is, in its own words
 /// where it has any.
-fn no_session(two: &Two, p: &Look) -> El {
+fn no_session(desk: &Desk, two: &Two, p: &Look) -> El {
     let name = &two.name;
     match two.computer.state() {
         Link::Looking { why } => waits(format!("{} {name}…", two.looking()), why, p),
-        Link::Refused(why) => middle(refused(name, &why, p)),
+        Link::Refused(why) => middle(refused(desk, name, &why, p)),
         Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
     }
 }
 
 /// A computer that takes this phone no more, and what helps.
-fn refused(name: &str, why: &str, p: &Look) -> El {
+fn refused(desk: &Desk, name: &str, why: &str, p: &Look) -> El {
     let title = format!("{name} refused");
     let words = crate::ui::empty_state(None, title, Some(why.to_owned()), &p.phone, p);
-    let pair = button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
-        .on_press(Desk::toggle_machines);
+    // A linked one is let in by the computer that leads to it.
+    let pair = (!desk.shows_linked()).then(|| {
+        button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
+            .on_press(Desk::toggle_machines)
+    });
     let again = button("phone-two-look", "Try again", ButtonVariant::Outline, p)
         .on_press(|d: &mut Desk| look_again(d));
     let both = col().items_center().gap(p.space.s3);
-    both.child(words.role("status")).child(pair).child(again)
+    both.child(words.role("status")).children(pair).child(again)
 }
 
 fn look_again(desk: &Desk) {
@@ -153,10 +198,17 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
             .min_h(0.0)
             .child(room)
             .child(facts(&card, pane, false, p)),
-        Some(card) => room.center().child(facts(&card, pane, true, p)),
+        Some(card) => sideways(room.center().child(facts(&card, pane, true, p))),
         None if has_picture => room.children(fit_button(desk, on, pane, p)),
-        None => room.child(waits("Opening…".to_owned(), None, p)),
+        None => sideways(room.child(waits("Opening…".to_owned(), None, p))),
     }
+}
+
+/// A page without a picture, which a finger carries to the one beside as it
+/// does a picture.
+fn sideways(page: El) -> El {
+    page.touch_drag_axis(true)
+        .on_drag(|d: &mut Desk, drag, tx| d.touch_two([drag.x, drag.y], drag, tx))
 }
 
 /// The picture, where the person moved it to. A finger on it is
@@ -195,9 +247,14 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
         .children(ime(desk, frame, typing, p));
     let stretched = el().w_full().h_full().child(layer);
     let stretched = match &desk.phone {
-        Some(phone) => stretched.live_offset(phone.follow.overscroll.smooth(p.motion.page.enter)),
+        Some(phone) => {
+            let pull = phone.follow.overscroll.smooth(p.motion.page.enter);
+            let zoom = crate::ui::spatial::pinched(phone, p).w_full().h_full();
+            zoom.child(stretched.live_offset(pull))
+        }
         None => stretched,
     };
+    let canvas = el().key("phone-canvas").w_full().h_full().child(stretched);
     Some(
         el().key("phone-two-stage")
             .w_full()
@@ -208,7 +265,7 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
             .on_drag(move |d: &mut Desk, drag, tx| {
                 d.touch_two([drag.x - pad, drag.y - pad], drag, tx);
             })
-            .child(stretched),
+            .child(canvas),
     )
 }
 
@@ -233,13 +290,11 @@ fn fit_button(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let metrics = desk.metrics();
     let lie = pane.lie([metrics.cell_w, metrics.cell_h], on.room);
     let is_small = lie.is_some_and(|lie| lie.scale < 1.0 || Lie::is_wide(&lie));
-    if !is_small && !pane.claimed {
-        return None;
-    }
-    let (label, take) = if pane.claimed {
-        ("Give the size back", false)
-    } else {
-        ("Fit to this phone", true)
+    // Another screen may have taken the size since this phone did.
+    let (label, take) = match (is_small, pane.claimed) {
+        (true, _) => ("Fit to this phone", true),
+        (false, true) => ("Give the size back", false),
+        (false, false) => return None,
     };
     let press = button("phone-two-fit", label, ButtonVariant::Outline, p)
         .fill(p.roles.layer.raised.paint())
@@ -312,6 +367,11 @@ fn actions(card: &Card, p: &Look) -> El {
 impl Desk {
     /// Do what a card offers.
     fn act_on_two(&mut self, action: Action, block: phux_core::block::BlockKey) {
+        if action == Action::Close {
+            let session = self.two().and_then(Two::session);
+            let close = session.map(|session| (session, CloseTarget::Block(block)));
+            return close.map_or((), |(session, block)| self.close_in_two(session, block));
+        }
         let request = self.two().and_then(|two| {
             two.look(|view, _| match action {
                 Action::RunAgain => {
@@ -322,7 +382,6 @@ impl Desk {
                     let close = view.closing(block)?.close;
                     Some(Request::undo_close(Some(close)))
                 }
-                Action::Close => Some(Request::close(CloseTarget::Block(block), UNDO_FOR)),
                 _ => None,
             })
         });

@@ -7,16 +7,15 @@ use std::time::{Duration, Instant};
 use phux_client_runtime::control::{ControlOptions, SessionRecovery, Status};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
+use phux_old_server::{OldServer, connect, recv_until, run_local, send_frame};
 use phux_protocol::wire::frame::{
     AttachTarget, Command, CommandResult, CommandValue, FrameKind, StateScope,
 };
-use phux_server_testkit::{recv_until, run_local, send_frame, wait_for_socket};
-use tempfile::TempDir;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
 async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
-    phux_server_testkit::eventually(what, DEADLINE, Duration::from_millis(10), || {
+    phux_old_server::eventually(what, DEADLINE, Duration::from_millis(10), || {
         ready().then_some(())
     })
     .await;
@@ -39,18 +38,8 @@ async fn wait_for_status(client: &Client, status: Status) {
     }
 }
 
-fn spawn_durable_server(
-    socket: &std::path::Path,
-    dir: &std::path::Path,
-) -> phux_server_testkit::ServerHandles {
-    let store = dir.join("org.v1.sqlite3");
-    phux_server_testkit::spawn_server_with(socket.to_path_buf(), Some("main"), move |config| {
-        config.org_store = phux_server::OrgStoreLocation::Path(store);
-    })
-}
-
 async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 {
-    let mut stream = wait_for_socket(socket, DEADLINE).await;
+    let mut stream = connect(socket).await.unwrap();
     send_frame(
         &mut stream,
         &FrameKind::Command {
@@ -60,8 +49,9 @@ async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 
             },
         },
     )
-    .await;
-    recv_until(&mut stream, |_, frame| match frame {
+    .await
+    .unwrap();
+    recv_until(&mut stream, |frame| match frame {
         FrameKind::CommandResult {
             request_id: 1,
             result: CommandResult::OkWith(CommandValue::State(snapshot)),
@@ -73,6 +63,7 @@ async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 
         _ => None,
     })
     .await
+    .unwrap()
 }
 
 fn rune_like_options() -> ClientOptions {
@@ -94,9 +85,8 @@ fn rune_like_options() -> ClientOptions {
 #[test]
 fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_restart() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::start().unwrap();
+        let socket = server.socket.clone();
 
         let client =
             Runtime::connect(Target::uds(&socket), rune_like_options()).expect("connect browsing");
@@ -133,11 +123,10 @@ fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_re
 
         // Restart the server: CallerValidated reconnects as browsing again, and
         // re-selecting the session re-anchors the server-side attach.
-        drop(shutdown);
-        server.await.unwrap().unwrap();
+        let tmp = server.stop_for_restart().await.unwrap();
         wait_for_status(&client, Status::Connecting).await;
 
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_until("reconnected browsing inventory", || {
             client.connection_epoch() > epoch
                 && client.status() == Status::Attached
@@ -165,14 +154,14 @@ fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_re
         );
 
         client.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Make session `name` running `argv` from a raw socket, then leave it.
 async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
-    let mut stream = wait_for_socket(socket, DEADLINE).await;
+    let mut stream = connect(socket).await.unwrap();
     send_frame(
         &mut stream,
         &FrameKind::Attach {
@@ -188,11 +177,13 @@ async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
             role_policy: None,
         },
     )
-    .await;
-    recv_until(&mut stream, |_, frame| {
+    .await
+    .unwrap();
+    recv_until(&mut stream, |frame| {
         matches!(frame, FrameKind::Attached { .. }).then_some(())
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 /// The server ends a client's event subscription with its attach, and a
@@ -203,9 +194,8 @@ async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
 #[test]
 fn a_session_ending_after_the_attached_one_leaves_the_topology() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
+        let server = OldServer::start().unwrap();
+        let socket = server.socket.clone();
         create_session(&socket, "shown", &["sh"]).await;
         create_session(&socket, "next", &["sh"]).await;
 
@@ -262,7 +252,7 @@ fn a_session_ending_after_the_attached_one_leaves_the_topology() {
 
         client.close();
         killer.close();
-        drop(shutdown);
-        server.await.unwrap().unwrap();
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

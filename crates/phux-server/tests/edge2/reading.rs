@@ -1,7 +1,7 @@
 //! What a viewer may learn, and what it is told first.
 
-use phux_core::SessionKey;
 use phux_core::block::{CloseTarget, Op, Outcome, PlaceAt, Reach, Withdrawn};
+use phux_core::{SessionKey, SessionLifetime};
 use phux_protocol::v2::{Change, LeftWhy, Open, SessionView};
 use phux_server::edge2::Viewer;
 
@@ -138,6 +138,39 @@ fn a_block_that_ended_says_how() {
     };
     let exited = phux_protocol::v2::Outcome::Exited { code: 3 };
     assert_eq!(*outcome, exited.into());
+}
+
+/// The last thing a client hears of a session is why there is none any more.
+#[test]
+fn a_session_that_ends_says_how_its_last_block_went() {
+    let mut host = Host::new();
+    let (session, blocks) = session(&mut host, "ends", &[Reach::Granted]);
+    let lifetime = SessionLifetime::Ephemeral;
+    host.ask(Op::SessionSetLifetime { session, lifetime })
+        .unwrap();
+    let run = host.model.block(blocks[0]).unwrap();
+    let run = run.run.as_ref().unwrap().id;
+    let done = host
+        .ask(Op::RunEnded {
+            block: blocks[0],
+            run,
+            outcome: Outcome::Exited { code: 3 },
+            why: None,
+        })
+        .unwrap();
+    let told = changes(&host, &done, &Viewer::owner());
+    let [
+        ..,
+        Change::BlockGone {
+            left: Some(left), ..
+        },
+        Change::SessionGone,
+    ] = &told[..]
+    else {
+        panic!("{told:?}")
+    };
+    let outcome = phux_protocol::v2::Outcome::Exited { code: 3 }.into();
+    assert_eq!(left.why, LeftWhy::Ended { outcome }.into());
 }
 
 /// The number every event has is the one a read has next.

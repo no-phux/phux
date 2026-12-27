@@ -139,7 +139,20 @@ static void check_opened(void) {
 int main(void) {
     @autoreleasepool {
         CHECK(set_menus("") == NATIVE_ERR_FAILED);
+        [NSUserDefaults.standardUserDefaults removeVolatileDomainForName:NSArgumentDomain];
+        phux_native_repeat_letters(1);
+        CHECK([[NSUserDefaults.standardUserDefaults objectForKey:@"ApplePressAndHoldEnabled"] isEqual:@NO]);
+        NSMutableDictionary *args = [NSMutableDictionary dictionary];
+        args[@"ApplePressAndHoldEnabled"] = @NO;
+        args[@"OtherArgument"] = @"keep";
+        [NSUserDefaults.standardUserDefaults removeVolatileDomainForName:NSArgumentDomain];
+        [NSUserDefaults.standardUserDefaults setVolatileDomain:args forName:NSArgumentDomain];
+        phux_native_repeat_letters(0);
+        CHECK([[NSUserDefaults.standardUserDefaults objectForKey:@"ApplePressAndHoldEnabled"] isEqual:@YES]);
+        phux_native_repeat_letters(1);
         CHECK(phux_native_app_start() == NATIVE_OK && phux_native_app_start() == NATIVE_OK);
+        CHECK([[NSUserDefaults.standardUserDefaults objectForKey:@"ApplePressAndHoldEnabled"] isEqual:@NO]);
+        CHECK([[NSUserDefaults.standardUserDefaults stringForKey:@"OtherArgument"] isEqual:@"keep"]);
         check_menus();
         check_opened();
         while (phux_native_app_event_len() > 0) take();

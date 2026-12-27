@@ -10,14 +10,14 @@ use phux_config::instance::running_executable;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
-use phux_protocol::v2::host::clipboard;
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, AWAY, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS,
     CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked,
-    LISTENERS, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH,
-    SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes,
-    read_ssh_replied, reply_bytes,
+    LISTENERS, PATHS, PERMISSIONS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW,
+    ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
+    piece_bytes, read_ssh_replied, reply_bytes,
 };
+use phux_protocol::v2::host::{clipboard, one_attach as attach};
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
@@ -30,6 +30,7 @@ use super::clipboard as clipboards;
 use super::forwards;
 use super::host::Host;
 use super::keys;
+use super::one_attach;
 use super::search;
 use super::settings;
 use super::terminal::named;
@@ -66,7 +67,8 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 /// reads more of the machine than what its blocks show. The search and the
 /// clipboard take nothing by themselves: they ask for each block that they are
 /// about. Only who may do everything replaces the server, makes it read the
-/// config again, or reads the command line of a block, which may hold a secret.
+/// config again, or reads the command line of a block, which may hold a secret, and
+/// what macOS lets the programs here read.
 /// What is about approvals, and what a phone hears while it is away, takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
@@ -141,9 +143,11 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let wholes = [
         whole(RELOAD, Effect::Write, Repeat::Safe),
         whole(COMPUTERS, Effect::Read, Repeat::Safe),
+        whole(PERMISSIONS, Effect::Read, Repeat::Safe),
         whole(RETURNS, Effect::Write, Repeat::Safe),
         whole(REVIEW, Effect::Read, Repeat::Safe),
         whole(UPGRADE, Effect::Write, Repeat::Once),
+        whole(attach::OPEN, Effect::Write, Repeat::Once),
     ];
     reads.chain(wholes).collect()
 });
@@ -203,7 +207,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
         APPROVE => {
             let ask: ApproveAsked = asked(&call)?;
-            json(&approvals::decide(&host, client, &ask)?)
+            json(&approvals::decide(&host, client, &ask).await?)
         }
         AWAY => {
             let ask = asked(&call)?;
@@ -239,6 +243,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 result,
             }))
         }
+        PERMISSIONS => permissions().await,
         REVIEW => {
             let ask: ReviewAsked = asked(&call)?;
             json(&again::read(&host, client, ask).await?)
@@ -253,6 +258,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
         }
+        attach::OPEN => one_attach::open(&host, client, &asked(&call)?),
         clipboard::COPY => {
             let ask: clipboard::Copied = asked(&call)?;
             json(&clipboards::ask(&host, client, ask.block, Some(ask.text)).await?)
@@ -335,6 +341,11 @@ async fn agents(host: &Host) -> Answered {
     json(&found.ok_or_else(|| CallFailed::Failed {
         why: "the shell did not say what it would run".to_owned(),
     })?)
+}
+
+async fn permissions() -> Answered {
+    let held = about::privacy::status().await;
+    json(&held.map_err(|why| CallFailed::Failed { why: why.into() })?)
 }
 
 async fn file(ask: FileAsked) -> Answered {

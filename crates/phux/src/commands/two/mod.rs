@@ -29,18 +29,21 @@ mod doctor;
 mod document;
 mod download;
 mod enter;
+mod film;
 mod fork;
 mod forward;
 mod git;
 mod launch;
 mod look;
-mod ls;
+pub(crate) mod ls;
+mod migrate;
 mod named;
 mod old;
 mod open;
 mod open_url;
 mod paste;
 mod place;
+pub(crate) mod play;
 mod rec;
 mod refusals;
 mod reopen;
@@ -63,6 +66,7 @@ pub(crate) mod worktree;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use doctor::doctor;
+pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
@@ -81,11 +85,16 @@ use tokio::time::error::Elapsed;
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::new::check_name;
+use crate::commands::status::not_running;
 use crate::commands::update::handoff::typed_at;
-use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
+use crate::commands::{
+    AgentArgs, Command, DoctorArgs, KillArgs, LaunchArgs, RecOpts, StatusArgs, socketless_verb,
+    verb_remote,
+};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::checklist_of;
+pub(crate) use doctor::{checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
@@ -110,10 +119,31 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         return Err(Box::new(command));
     }
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    let starts = matches!(command, Command::Attach(_) | Command::New(_));
-    let Some((runtime, two)) = there(socket, starts) else {
+    if let Command::New(args) = &command
+        && let Some(name) = args.name.as_ref().or(args.session.as_ref())
+        && let Err(why) = check_name(name)
+    {
+        // Before a server is started for it.
+        return Ok(why.emit(args.json));
+    }
+    // Who only looks begins nothing, so a server would have nothing to show.
+    let starts = match &command {
+        Command::Attach(args) => !args.viewer,
+        Command::New(_) => true,
+        _ => false,
+    };
+    let Some((runtime, two)) = there(socket.clone(), starts) else {
         return Err(Box::new(command));
     };
+    if two.is_err() && matches!(command, Command::Version(_)) {
+        about::client_version();
+    }
+    if let (Command::Status(StatusArgs { json }), Err(why)) = (&command, &two)
+        && json.json
+        && why.err.code == codes::NO_SERVER
+    {
+        return Ok(not_running((*why.err).clone(), &socket));
+    }
     Ok(done(runtime, two, |two| verb(two, command)))
 }
 
@@ -171,6 +201,7 @@ fn is_far(command: &Command, socket: Option<&Path>) -> bool {
     matches!(command, Command::Attach(args)
         if args.quic.is_some()
             || args.ws.is_some()
+            || args.ssh.is_some()
             || args.code.is_some()
             || socket.is_none()
                 && args.session.as_deref().is_some_and(super::attach::far::is_elsewhere))
@@ -185,6 +216,8 @@ const fn stays(command: &Command) -> bool {
             | Command::AgentStatsWorker { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
+            // None that runs is as good as one that was ended.
+            | Command::Kill(KillArgs { server: true, .. })
             // Read or kept here.
             | Command::Agent(AgentArgs {
                 action: AgentAction::Usage { .. }
@@ -203,10 +236,12 @@ const fn stays(command: &Command) -> bool {
             | Command::PreviewUpgrade(_)
             // A script asks what server there is once it runs.
             | Command::Lua(_)
+            // Asks one only to start an agent.
+            | Command::Migrate(_)
             | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)
-            | Command::Doctor(_)
+            | Command::Doctor(DoctorArgs { reboot: false, .. })
             | Command::Update(_)
             | Command::Upgrade(_)
             | Command::Channel(_)
@@ -260,8 +295,11 @@ impl Two {
     async fn next_server(&self) -> Option<Link> {
         let reach = async {
             loop {
-                if let Ok(link) = connect(&self.socket).await {
-                    return link;
+                // Not `connect`, which asks whether it is a 1.x one: it was not.
+                let within = answers_within();
+                let met = tokio::time::timeout(within, greeted(&self.socket)).await;
+                if let Ok(Ok(link)) = met {
+                    return link.answers_within(within);
                 }
                 tokio::time::sleep(LOOK_AGAIN).await;
             }
@@ -292,11 +330,13 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    judged(
-        socket,
-        within,
-        tokio::time::timeout(within, greeted(socket)).await,
-    )
+    let met = match tokio::time::timeout(within, greeted(socket)).await {
+        Ok(Err(why)) if why.is_lost() && super::attach::far::is_old(socket).await => {
+            Ok(Err(LinkError::Old))
+        }
+        met => met,
+    };
+    judged(socket, within, met)
 }
 
 /// What a person is told when a server was not met.
@@ -311,6 +351,7 @@ fn judged(
             use super::attach::far::{asked, asked_at};
             old::there(asked_at(socket).or_else(asked).as_deref())
         }
+        Ok(Err(why @ LinkError::Newer)) => why.into(),
         Ok(Err(LinkError::Io(why)))
             if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
         {
@@ -407,7 +448,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Snapshot(args) => snapshot::run(two, args).await,
         Command::Take(args) => wheel::take(two, args).await,
         Command::Wait(args) => wait::wait(two, args).await,
-        other => for_a_person(two, other).await,
+        other => Box::pin(for_a_person(two, other)).await,
     }
 }
 

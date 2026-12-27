@@ -1,4 +1,3 @@
--- From crates/phux-tui/src/attach/driver/loop_state_tests/extensions/lua.rs.
 rex.action{ name = "window", title = "Window", run = function()
   local options = { command = { "/bin/cat" } }
   local window, err = rex.session.new_window{ window_label = "Created by Lua",

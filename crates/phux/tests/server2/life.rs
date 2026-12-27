@@ -1,5 +1,6 @@
 //! A terminal from its opening to after a restart.
 
+use std::path::Path;
 use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
@@ -64,6 +65,19 @@ pub fn session(client: &mut Client, name: &str) -> SessionKey {
     let session = same(&client.done(&create).session.unwrap());
     client.watch(session);
     session
+}
+
+/// "work" with one tab, whose shell is the same for everyone who runs this.
+pub fn with_sh(server: &Server) -> Client {
+    with_sh_at(&server.socket())
+}
+
+/// The same on whatever serves there.
+pub fn with_sh_at(socket: &Path) -> Client {
+    let mut client = Client::new(socket);
+    let key = session(&mut client, "work");
+    client.done(&Request::open_tab(key, None, &OpenTab::of(sh())));
+    client
 }
 
 pub fn state(client: &Client, block: BlockKey) -> Option<RunState> {

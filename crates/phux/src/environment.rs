@@ -66,9 +66,9 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_SOCKET",
         lines: &[
             "Server socket. `--socket` wins. The `default` profile",
-            "uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR",
-            "is unset, /run/user/<uid>/phux/phux.sock if that directory",
-            "exists, else /tmp/phux-$USER/phux.sock.",
+            "uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR",
+            "is unset, /run/user/<uid>/phux/phux2.sock if that directory",
+            "exists, else /tmp/phux-$USER/phux2.sock.",
         ],
     },
     EnvVarSpec {
@@ -78,14 +78,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
             "sessions and logs separate. If blank or unset, debug builds",
             "and binaries under Cargo's target/ use `dev`; others use",
             "`default`. Run `phux doctor` to see the active profile.",
-        ],
-    },
-    EnvVarSpec {
-        name: "PHUX_UI",
-        lines: &[
-            "`rust` or `blood`: the terminal UI of this attach, over",
-            "`labs.blood-ui`. Only phux from the blood channel has the",
-            "Blood UI, and uses it by default.",
         ],
     },
     EnvVarSpec {
@@ -288,8 +280,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
     EnvVarSpec {
         name: "PHUX_NO_UPDATE_CHECK",
         lines: &[
-            "Set (non-empty) to keep the terminal UI from looking for a",
-            "newer phux when it attaches, as `[update] check = false`",
+            "Set (non-empty) to keep the terminal UI and the desktop app",
+            "from looking for a newer phux, as `[update] check = false`",
             "does.",
         ],
     },

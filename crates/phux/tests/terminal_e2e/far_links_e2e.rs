@@ -2,7 +2,7 @@
 //! and questions to this machine's ssh-agent.
 
 use crate::common;
-use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp, with_blood};
+use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp};
 
 use std::io::Write as _;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -41,7 +41,7 @@ fn listens(port: u16) -> bool {
 #[test]
 #[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
 fn a_link_to_a_port_of_another_machine_opens_once_the_port_is_here() {
-    let far = Far::start("far-port");
+    let far = Far::two("far-port");
     let bin = tmp();
     let log = bin.path().join("opened");
     for opener in ["open", "xdg-open"] {
@@ -66,6 +66,11 @@ fn a_link_to_a_port_of_another_machine_opens_once_the_port_is_here() {
     let phux = crate::runner::phux_bin();
     client
         .send(format!("clear; '{phux}' open-url http://0.0.0.0:{port}/a; echo rc=$?\r").as_bytes());
+    // It waits until the person asks for it.
+    client.await_painted(&["Open a li"], DEADLINE);
+    client.send(b"\x01q");
+    client.await_painted(&["Open the link"], DEADLINE);
+    client.send(b"\x1b[B\x1b[B\r");
     client.await_painted(
         &["Open a link?", "forwards that port", "mini first."],
         DEADLINE,
@@ -145,7 +150,7 @@ fn lists_the_key(client: &mut common::PtyAttach) {
 #[test]
 #[ignore = "spawns a real server and an attached PTY client; run in the e2e lane"]
 fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
-    let far = Far::start("far-agent");
+    let far = Far::two("far-agent");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
     let mut client = attached(&far, "forward-agent = true\n", |command| {
@@ -188,7 +193,7 @@ fn a_pane_of_another_machine_signs_with_a_key_of_this_one_after_a_yes() {
 #[test]
 #[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
 fn no_agent_is_served_unasked_and_a_missing_one_holds_nothing_up() {
-    let far = Far::start("far-no-agent");
+    let far = Far::two("far-no-agent");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
     let mut noted = false;
@@ -257,14 +262,11 @@ fn kill(pid: u32) {
     assert!(killed.is_ok_and(|status| status.success()), "kill {pid}");
 }
 
-/// The Blood client has the agent served by a process of its own.
+/// The client has the agent served by a process of its own.
 #[test]
 #[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
 fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
-    if !with_blood() {
-        return;
-    }
-    let far = Far::start("far-agent-dies");
+    let far = Far::two("far-agent-dies");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
     let start = || {
@@ -299,7 +301,7 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
 
 /// A Blood client whose phux starts to serve the agent once `gate` is there.
 fn blood_with_a_slow_agent(dir: &Path, gate: &Path) -> std::path::PathBuf {
-    let client = std::env::var("PHUX_TEST_BLOOD_TUI").expect("the Blood client");
+    let client = common::terminal_client().into_string().expect("UTF-8 path");
     let phux = crate::runner::phux_bin();
     let (slow, wrapped) = (dir.join("slow-phux"), dir.join("bphux"));
     common::write_executable(
@@ -325,10 +327,7 @@ fn blood_with_a_slow_agent(dir: &Path, gate: &Path) -> std::path::PathBuf {
 #[test]
 #[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
 fn a_request_waits_for_an_agent_that_starts_late_and_is_refused_when_it_never_does() {
-    if !with_blood() {
-        return;
-    }
-    let far = Far::start("far-agent-late");
+    let far = Far::two("far-agent-late");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
     let public = dir.path().join("key.pub");

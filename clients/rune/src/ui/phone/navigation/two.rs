@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TabKey};
+use phux_core::block::{BlockKey, CloseTarget, TabKey};
 use rune::{El, col, row, text};
 
 use super::{Desk, Look, card as surface, control, grid, icons, note};
@@ -17,6 +17,11 @@ use crate::two::inbox::Waiting;
 use crate::ui::phone::two::mark_of;
 use crate::ui::tokens::{Paint, Voice};
 
+mod changes;
+mod linked;
+pub(super) use changes::{footer, menu};
+use changes::{holds, with_actions};
+
 /// One line of the page.
 struct Line {
     key: String,
@@ -24,35 +29,36 @@ struct Line {
     detail: String,
     mark: Mark,
     current: bool,
-    identity: Identity,
+    /// None for a computer.
+    identity: Option<Identity>,
 }
 
-/// Every session of the computer. Those of others it is linked to are named
-/// too, and opened where they are.
+/// Every session of the computer, and under them those of the computers that
+/// it has linked.
 pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
     let two = desk.two()?;
     let lines = two.computer.records(|records| {
         let host = records.host()?;
-        let named = |line: &SessionLine| {
-            let far = !crate::two::is_here(host, line);
-            let far = far.then(|| host.hosts().find(|other| other.host == line.host));
-            (line.clone(), far.flatten().map(|host| host.name.clone()))
-        };
         // Where new things land that name no session: not worth a line empty.
-        let is_shown = |line: &SessionLine| line.blocks > 0 || line.session.key != host.intake();
-        let lines = host.sessions().into_iter().filter(|line| is_shown(line));
-        Some(lines.map(named).collect::<Vec<_>>())
+        let is_shown = |line: &&SessionLine| {
+            let is_empty = line.blocks == 0 && line.session.key == host.intake();
+            crate::two::is_here(host, line) && !is_empty
+        };
+        let lines = host.sessions().into_iter().filter(is_shown);
+        Some(lines.cloned().collect::<Vec<_>>())
     });
     let list = col()
         .key("phone-two-sessions")
         .w_full()
         .gap(grid::block_gap(p));
     let Some(lines) = lines else {
-        return Some(list.child(note(not_yet(two), p)));
+        let note = note(not_yet(two), p);
+        return Some(list.children(linked::back(desk, p)).child(note));
     };
     let sections: Vec<_> = lines
         .iter()
-        .filter_map(|(line, far)| section(desk, line, far.as_deref(), query, p))
+        .filter_map(|line| section(desk, line, query, p))
+        .chain(linked::list(two, query, p))
         .collect();
     if sections.is_empty() {
         let words = if query.is_empty() {
@@ -63,7 +69,9 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
         return Some(list.child(note(words, p)));
     }
     let waiting = query.is_empty().then(|| waiting(two, p)).flatten();
-    Some(list.children(waiting).children(sections))
+    let back = query.is_empty().then(|| linked::back(desk, p)).flatten();
+    let list = list.children(back).children(waiting);
+    Some(list.children(sections))
 }
 
 fn not_yet(two: &Two) -> String {
@@ -93,7 +101,7 @@ fn waiting(two: &Two, p: &Look) -> Option<El> {
                 let view = records.session(one.session)?;
                 let row = rows(view).into_iter().find(|row| row.block == one.block)?;
                 Some(identity(view, &row))
-            })?,
+            }),
             detail: needs_you(one.ask.as_ref().map_or("", |ask| &ask.title)),
             title: one.who,
             mark: Mark::Blocked,
@@ -115,24 +123,18 @@ fn needs_you(ask: &str) -> String {
 
 /// One session: its own line, and what is in it when that was read and it is
 /// on screen, or when something in it is searched for.
-fn section(
-    desk: &Desk,
-    line: &SessionLine,
-    far: Option<&str>,
-    query: &[String],
-    p: &Look,
-) -> Option<El> {
+fn section(desk: &Desk, line: &SessionLine, query: &[String], p: &Look) -> Option<El> {
     let two = desk.two()?;
     let key = line.session.key;
-    let current = far.is_none() && two.session() == Some(key);
+    let current = two.session() == Some(key);
     let nothing = Own::new(None);
     let own = if current { two.own() } else { &nothing };
     let blocks = two.computer.records(|records| {
-        let view = records.session(key).filter(|_| far.is_none())?;
+        let view = records.session(key)?;
         Some(block_lines(view, own))
     });
     let name = &line.session.name;
-    let matched = super::inventory::matches(query, &[name, far.unwrap_or_default()]);
+    let matched = super::inventory::matches(query, &[name]);
     let blocks: Vec<_> = blocks
         .unwrap_or_default()
         .into_iter()
@@ -144,7 +146,7 @@ fn section(
     if !matched && blocks.is_empty() {
         return None;
     }
-    let mut lines = vec![head(line, far, current, p)];
+    let mut lines = vec![head(desk, line, current, p)];
     let names: Vec<_> = blocks
         .iter()
         .map(|(_, line, _)| line.title.clone())
@@ -155,38 +157,40 @@ fn section(
         let heads = tab_before != Some(at.tab) && !names.contains(&tab);
         tab_before = Some(at.tab);
         let row = line_row(&line, p, opens(key, at.block));
+        let row = holds(row, &line.key, key, CloseTarget::Block(at.block));
         let heading = heads.then(|| tab_line(&tab, at.tab, p));
         lines.push(col().w_full().children(heading).child(row));
     }
     Some(surface(lines, p).key(format!("phone-two-session-{key}")))
 }
 
-fn head(line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
-    let count = u64::from(line.blocks);
-    let count = phux_design::plural("count.panes", count).unwrap_or_default();
-    let detail = far.map_or(count, |far| format!("on {far}: open it there"));
-    let mark = match (line.needs_you, line.unseen) {
-        (0, 0) => Mark::None,
-        (0, _) => Mark::Done,
-        _ => Mark::Blocked,
-    };
+fn head(desk: &Desk, line: &SessionLine, current: bool, p: &Look) -> El {
     let key = line.session.key;
-    let head = Line {
-        key: format!("phone-two-session-head-{key}"),
-        title: line.session.name.clone(),
-        detail,
-        mark,
-        current: false,
-        identity: Identity {
-            glyph: None,
-            ..Identity::kind(phux_protocol::ids::ResourceKind::AgentSession)
-        },
-    };
+    let head = session_line(
+        format!("phone-two-session-head-{key}"),
+        line.session.name.clone(),
+        (line.blocks, line.needs_you, line.unseen),
+    );
     let row = line_row(&head, p, move |d: &mut Desk| d.open_session_of_two(key));
-    if far.is_some() || current {
-        row.disabled(far.is_some())
-    } else {
-        row
+    with_actions(desk, row, line, current, p)
+}
+
+/// A session, with how many blocks it has, how many of them wait for
+/// somebody, and how many have something new.
+fn session_line(key: String, title: String, (blocks, needs_you, unseen): (u32, u32, u32)) -> Line {
+    Line {
+        key,
+        title,
+        detail: phux_design::plural("count.panes", blocks.into()).unwrap_or_default(),
+        mark: match (needs_you, unseen) {
+            (0, 0) => Mark::None,
+            (0, _) => Mark::Done,
+            _ => Mark::Blocked,
+        },
+        current: false,
+        identity: Some(Identity::kind(
+            phux_protocol::ids::ResourceKind::AgentSession,
+        )),
     }
 }
 
@@ -226,7 +230,7 @@ fn block_lines(view: &SessionView, own: &Own) -> Vec<(Row, Line, String)> {
                 detail: detail(&card, ask),
                 mark: mark_of(&card.state, row.needs_you, row.finished_unseen),
                 current: shown == Some(row.block),
-                identity: identity(view, &row),
+                identity: Some(identity(view, &row)),
             };
             (row, line, tab.unwrap_or_else(|| "In no tab".to_owned()))
         })
@@ -274,12 +278,10 @@ fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) 
     // next to none of it.
     let most = if p.large_text() { 6 } else { 2 };
     let height = p.phone.body.line_px();
-    let mark = crate::ui::tile::mark(
-        &line.identity,
-        line.mark,
-        grid::card_fill(p),
-        grid::glyph(p),
-        p,
+    let size = grid::glyph(p);
+    let mark = line.identity.as_ref().map_or_else(
+        || rune::icon(&icons::MACHINES, size).color(p.roles.text.dim.paint()),
+        |identity| crate::ui::tile::mark(identity, line.mark, grid::card_fill(p), size, p),
     );
     let words = col()
         .grow(1.0)
@@ -326,6 +328,8 @@ fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) 
 pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
     let on = desk.phone.as_ref().and_then(Phone::two)?;
     let (label, detail) = match (on.aside, on.two.computer.state()) {
+        // There is no newer one just now.
+        (Some(_), Link::Old) => return None,
         (Some(Aside::Chosen), _) => ("Back to phux 2", "The newer server on this computer"),
         (None, Link::Here(welcome)) if welcome.old_too => (
             "Older sessions",
@@ -374,15 +378,12 @@ pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
 impl Desk {
     /// Go to a session of the computer on screen, with the page still open:
     /// what is in it comes under its name.
-    fn open_session_of_two(&mut self, session: SessionKey) {
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
-            on.two.show_session(session);
-        }
+    pub(crate) fn open_session_of_two(&mut self, session: SessionKey) {
         let turn = self
             .phone
             .as_mut()
             .and_then(Phone::two_mut)
-            .map(|on| on.two.settled());
+            .map(|on| on.two.pick_session(session));
         self.took_turn(turn.unwrap_or_default());
     }
 

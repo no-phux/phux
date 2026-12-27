@@ -82,7 +82,6 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-git` | the user's `git`/`gh` behind checkout methods |
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |
-| `phux-crash` | fatal-signal terminal restore |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
 | `phux-work` | SQLite work store with single-writer keeper, and missions |
 | `phux-coordinator` | durable coordinator event authority: witness fence, command admission, event log, projection, retention |
@@ -103,9 +102,9 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-terminal-api` | engine-independent Terminal contracts and ports |
 | `phux-server` | the daemon; links no VT library and no PTY |
 | `phux-agent-host` | guardian process for native agent sessions over ACP |
-| `phux-tui` | terminal UI, native VT driver, and the only ratatui chrome |
 | `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-server-testkit` | server wire-test fixtures; dev-only |
+| `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
 | `phux` | the `phux` binary: argument parsing and dispatch; `agent tree|surface|page|doc|app` run `phux-producer` |
@@ -128,7 +127,7 @@ These hold because a gate fails when they break.
 - `bun tools/main.ts build-features-check` reads Cargo's production graph:
   `phux-server`, `phux-terminal-api`, and `phux-config` reach no
   `phux-terminal`, libghostty, or PTY crate; `phux-server` reaches no
-  `phux-client-core`; `phux-mcp` by itself reaches no ratatui.
+  `phux-client-core`.
 - Resource-kind correspondence and parent-first upgrade ordering are checked in
   [`upgrade/kinds/tests.rs`](../crates/phux-server/src/runtime/upgrade/kinds/tests.rs);
   host-operation and consumer tests cover authority, publication, and
@@ -166,8 +165,8 @@ handoff; direct control-plane drivers supply fresh observations themselves.
 Native construction/lifetime and callback retirement stay separate from the
 synchronous handle.
 
-The TUI paints pane interiors from libghostty through a cell-diffed buffer
-and chrome with ratatui in disjoint regions. Rune paints the runtime draw
+The terminal UI (`blood/client`) paints pane interiors from libghostty and its
+chrome into one buffer of cells, and writes what changed. Rune paints the runtime draw
 list with the [Rune](https://github.com/anomalyco/rune) framework.
 
 ### Layout stability
@@ -217,7 +216,7 @@ Vendor rate limits still apply.
 | server behavior | `phux-server/src/runtime/mod.rs`, `runtime/connections/`, `state/mod.rs`, `runtime/apps/` |
 | organization | `phux-core/src/apply.rs`, `phux-server/src/state/org.rs`, `org_store/` |
 | input handling | `phux-server/src/runtime/apps/terminal/input_lane/` |
-| TUI rendering | `phux-tui/src/attach/render.rs`, `attach/paint.rs`, `render/chrome`, `render/overlay` |
+| terminal UI | `blood/client`: `net/`, `state/`, `input/`, `screen/` |
 | the wire | `phux-protocol/src/wire/frame/catalog.rs`, `wire/frame/{tags,command_tags}.rs`, `wire/field/`, `caps/server_features.rs`, `kinds.rs`; then [regenerate](./protocol.md) |
 | CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |

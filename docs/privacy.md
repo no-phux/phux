@@ -24,8 +24,8 @@ Never on its own: phux.sh
 
 | What | Connects to | When | Sends | Turn it off |
 | --- | --- | --- | --- | --- |
-| Update check in the terminal UI | `github.com/no-phux/phux/releases/download/channels/<channel>.json` and its `.minisig`; `api.github.com/repos/no-phux/phux/releases` if that fails | In the background when you attach, at most once every 6 hours (answer cached in `update-check.json` in the state directory) | A plain `GET` with curl's or wget's own User-Agent; the path names your channel | `[update] check = false`, `PHUX_NO_UPDATE_CHECK=1` in the environment that runs `phux`, or [machine policy](./machine-policy.md) `allow-update-check = false` for every user |
-| Update check in the Blood desktop app | The same as the terminal UI | 10 seconds after it opens and once a day | The same as the terminal UI | Settings → **Look for new versions**, which writes `[update] check`, or any of the terminal UI's switches |
+| Update check in the terminal UI | The same as in the next row | While you are attached: 10 seconds after the session shows, and at most once every 6 hours for all terminals together | A plain `GET` with curl's or wget's own User-Agent; the path names your channel | `[update] check = false`, `PHUX_NO_UPDATE_CHECK=1` in the environment that runs `phux`, or [machine policy](./machine-policy.md) `allow-update-check = false` for every user |
+| Update check in the Blood desktop app | `github.com/no-phux/phux/releases/download/channels/<channel>.json` and its `.minisig`; `api.github.com/repos/no-phux/phux/releases` if that fails | 10 seconds after it opens and once a day | A plain `GET` with curl's or wget's own User-Agent; the path names your channel | Settings → General → **Automatic update checks**, which writes `[update] check`, `PHUX_NO_UPDATE_CHECK=1` in its environment, or [machine policy](./machine-policy.md) `allow-update-check = false` for every user |
 | Update check in the desktop app | `github.com/no-phux/phux/releases/download/channels/rune.json`, with the same `api.github.com` fallback; it also runs `phux update --check` for the CLI | At launch and every 6 hours, in an installed app only, never on iPhone | A plain `GET` with curl's User-Agent | Settings → About & Updates: turn off **Check automatically** and the switch that updates phux with the app |
 | Linux package repository | `github.com/no-phux/phux/releases/download/repodata/` | Whenever apt or dnf refreshes, on Debian, Ubuntu, Fedora and RHEL hosts where the [install script](./install-options.md#install-script) added it | What your package manager sends | Install with `--no-repo` (or `PHUX_NO_REPO=1`), or remove the repository file |
 | Hosts in the sidebar | Each machine you added with `phux host add` | Every 10 seconds while the terminal UI is attached; nothing until you add a host | An authenticated request for that machine's sessions | `[sidebar] hosts = false` |
@@ -68,7 +68,7 @@ after it.
 ## Turning it off for a machine
 
 An administrator can block remote access, relays, iroh, phone notifications,
-Tailscale lookups and the terminal UI's update check for every user with the
-[machine policy](./machine-policy.md). The policy does not cover the desktop
-app's update check, `phux organize` or Git installs; `phux organize` stays
+Tailscale lookups and the update checks of the terminal UI and the Blood
+desktop app for every user with the [machine policy](./machine-policy.md). The policy does not cover the older
+desktop app's update check, `phux organize` or Git installs; `phux organize` stays
 local unless a user sets `[organize] jev = true`.

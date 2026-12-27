@@ -5,7 +5,7 @@ import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
 import { deskRun } from "./desk-run.ts";
-import { echoCheck, overLimits, summary } from "./echo.ts";
+import { echoCheck } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
@@ -19,8 +19,6 @@ import { luaCheck, luaTwoCheck } from "./live-lua.ts";
 import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
-import { escapeGaps } from "./outer-escape.ts";
-import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
@@ -29,7 +27,6 @@ import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
-import { realCheck } from "./outer-real.ts";
 import { check } from "./run.ts";
 
 export const commands: Record<string, Command> = {
@@ -96,15 +93,14 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
-    usage: "CLIENT PHUX PHUX2-SERVER PHUX2-ATTACH",
-    help: "PHUX is built with `--features blood-tui`, the last two with `--features line2`.",
+    usage: "CLIENT PHUX PHUX2-SERVER",
+    help: "PHUX2-SERVER is built with `--features line2`.",
     async run(args) {
-      const [client, phux, server, rust, ...rest] = args;
+      const [client, phux, server, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
       const two = {
         client: required(client, "CLIENT"),
         server: required(server, "PHUX2-SERVER"),
-        rust: required(rust, "PHUX2-ATTACH"),
       };
       for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
@@ -215,83 +211,33 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-echo": {
-    summary:
-      "Time typed letters and count frames in the Blood client and the Rust one, side by side",
-    usage: "CLIENT PHUX [ROUNDS]",
-    help:
-      "Both binaries must be release builds. It fails when a letter takes more than 1.5 times as\n" +
-      "long as in the Rust client and over 1 ms more, or a flood is drawn more than 1.25 times as often.",
-    async run(args) {
-      const [client, phux, rounds = "8"] = args;
-      const rust = required(phux, "PHUX");
-      const clients = { rust, blood: required(client, "CLIENT") };
-      const all = await echoCheck(clients, rust, Number(rounds), 60, (line) => {
-        console.log(line);
-      });
-      for (const line of summary(all)) console.log(`all  ${line}`);
-      const over = overLimits(all);
-      for (const line of over) console.log(`over  ${line}`);
-      return over.length === 0 ? 0 : 1;
-    },
-  },
-  "blood-outer": {
-    summary: "Type the same at the Blood client and the Rust one in the same outer terminals",
-    usage: "CLIENT PHUX [PART...]",
-    help: "PART picks the cases whose name has it. It fails when a pane got something else.",
-    async run(args) {
-      const [client, phux, ...only] = args;
-      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
-      const differ = await outerCheck(clients, only, (line) => {
-        console.log(line);
-      });
-      return differ === 0 ? 0 : 1;
-    },
-  },
-  "blood-escape": {
-    summary: "Measure how far apart an Escape and the rest of a key may arrive",
-    usage: "CLIENT PHUX [PART...]",
-    help: "PART picks the measurements whose name has it. tmux, nvim and bash are measured too.",
-    async run(args) {
-      const [client, phux, ...only] = args;
-      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
-      await escapeGaps(clients, only, (line) => {
+    summary: "Time typed letters and count frames in the Blood client, or in builds of it in turn",
+    usage: "PHUX CLIENT...",
+    help: "All must be release builds. One line for each scene and client.",
+    async run([phux, ...clients]) {
+      required(clients[0], "CLIENT");
+      await echoCheck(clients, required(phux, "PHUX"), 8, 60, (line) => {
         console.log(line);
       });
       return 0;
     },
   },
-  "blood-outer-real": {
-    summary: "The same in real terminals, on displays nobody looks at",
-    usage: "CLIENT PHUX [TERMINAL...]",
-    help:
-      "OUTER_WAYLAND and OUTER_X11 name scripts that run a command on a sway without a screen and\n" +
-      "on an Xvfb. TERMINAL is foot, kitty, alacritty or xterm.",
-    async run(args) {
-      const [client, phux, ...only] = args;
-      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
-      const wrong = await realCheck(clients, only, (line) => {
-        console.log(line);
-      });
-      return wrong === 0 ? 0 : 1;
-    },
-  },
   "blood-exits": {
-    summary: "Leave both clients in every way and look at the terminal they were in",
+    summary: "Leave the Blood client in every way and look at the terminal it was in",
     usage: "CLIENT PHUX",
-    help: "It fails when the Blood client leaves a mode, a setting or an answer behind.",
-    async run(args) {
-      const [client, phux] = args;
-      const clients = { rust: required(phux, "PHUX"), blood: required(client, "CLIENT") };
-      const traces = await exitCheck(clients, (line) => {
+    help: "It fails when the client leaves a mode, a setting or an answer behind.",
+    async run([client, phux]) {
+      const say = (line: string) => {
         console.log(line);
-      });
+      };
+      const traces = await exitCheck(required(client, "CLIENT"), required(phux, "PHUX"), say);
       return traces === 0 ? 0 : 1;
     },
   },
   "blood-tui-check": {
     summary: "Drive the Blood client through every probe, then phux's end-to-end tests with it",
     usage: "--phux PATH --blood PATH [--jobs N] [PROBE...]",
-    help: "PHUX is built with `blood-tui`. All must pass. With PROBE it runs those and no end-to-end tests.",
+    help: "All must pass. With PROBE it runs those and no end-to-end tests.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,

@@ -31,10 +31,9 @@ mlua = { version = "0.12", features = ["lua51", "vendored"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# `PhuxHost`: Rex's server methods over the phux client library. Without
-# the native terminal engine, as the MCP adapter builds it.
+# `PhuxHost`: Rex's server methods over the phux client library.
 base64 = { workspace = true, optional = true }
-phux-client = { path = "../phux-client", default-features = false, optional = true }
+phux-client = { workspace = true, optional = true }
 phux-client-core = { workspace = true, optional = true }
 phux-config = { workspace = true, optional = true }
 phux-core = { workspace = true, optional = true }

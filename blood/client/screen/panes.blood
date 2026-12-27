@@ -1,5 +1,4 @@
 /// The panes of the active tab: their cells, the rules between them, and the titles in those rules.
-/// The look is `crates/phux-tui/src/render/chrome/dividers.rs`.
 namespace bphux.screen
 
 /// What a pane's own cells are changed by.

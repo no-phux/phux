@@ -3,12 +3,13 @@
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use phux_client::blocks::{BlockRow, LinkError, same, terminal};
 use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt};
+use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt, RunState};
 use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
@@ -23,6 +24,9 @@ use crate::commands::new::{
     check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
 };
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
+
+/// How long somebody waits to hear that a program could not be started.
+const STARTS_WITHIN: Duration = Duration::from_secs(10);
 
 /// What `--json` answers for a block that was made. Its first fields are those
 /// of a 1.x server.
@@ -125,22 +129,6 @@ impl Two {
         }
     }
 
-    /// [`Self::make`] for what phux has the program for: if nobody is there who
-    /// makes it, that is started. It stays beside its server, so on another
-    /// computer nothing is started from here.
-    async fn make_with_ours(
-        &mut self,
-        operation: Option<wire::OperationId>,
-        request: &Request,
-    ) -> Result<wire::Applied, LinkError> {
-        if far::is_way(&self.socket) {
-            return self.make(operation, request).await;
-        }
-        let phux = std::env::current_exe()?;
-        let link = &mut self.link;
-        phux_page::make(link, phux.as_os_str(), &self.socket, operation, request).await
-    }
-
     /// What a request did, if it was carried out before.
     pub(super) async fn done_before(
         &mut self,
@@ -152,10 +140,31 @@ impl Two {
         })
     }
 
-    /// The JSON of a block that was made, unless its program did not start.
+    /// Whether the program of a block has yet to say that it runs.
+    fn starts(&self, block: BlockKey) -> bool {
+        let block = self.link.mirror().view().and_then(|view| view.block(block));
+        let run = block.and_then(|block| block.run.as_ref());
+        run.is_some_and(|run| run.state == RunState::Starting)
+    }
+
+    /// The JSON of a block that was made, unless its program did not start. A
+    /// browser takes a moment to say so.
     async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
-        let row = self.row(found).await?;
+        let mut row = self.row(found).await?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
+        if self.starts(key) {
+            let runs = async {
+                while self.starts(key) {
+                    self.link.next().await?;
+                }
+                Ok::<_, LinkError>(())
+            };
+            // What takes longer still is there, and says itself that it starts.
+            if let Ok(over) = tokio::time::timeout(STARTS_WITHIN, runs).await {
+                over?;
+            }
+            row = self.row(found).await?;
+        }
         let block = self.link.mirror().view().and_then(|view| view.block(key));
         let outcome = block.and_then(|block| block.run.as_ref()?.outcome.as_ref());
         let Some(Open::Known(Outcome::NotStarted { stage, errno })) = outcome else {
@@ -259,7 +268,7 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         applied => applied?,
     };
     if !json {
-        return two.present(AttachTarget::ByName(name), None, false).await;
+        return two.present(AttachTarget::ByName(name), None).await;
     }
     let made = two.made(&applied).await?;
     Ok(crate::output::json(&made))
@@ -301,7 +310,7 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
         let mut page = page_at(browser, url, &args.command)?;
         keeps(&mut page, keep);
-        put(&mut two, page, operation, at, Maker::Ours).await?
+        put(&mut two, page, operation, at).await?
     } else {
         let want = ToMake {
             argv: args.command,
@@ -362,7 +371,7 @@ pub(super) async fn page(
 ) -> Done {
     let opening = page_at(browser, url, &args)?;
     let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;
-    let made = put(&mut two, opening, None, at, Maker::Ours).await?;
+    let made = put(&mut two, opening, None, at).await?;
     Ok(say_made(&two, made))
 }
 
@@ -371,7 +380,7 @@ pub(super) async fn page(
 pub(super) async fn make_terminal(two: &mut Two, want: ToMake) -> Result<Made, Refusal> {
     let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
     keeps(&mut block, want.keep);
-    put(two, block, want.operation, want.at, Maker::There).await
+    put(two, block, want.operation, want.at).await
 }
 
 const fn keeps(block: &mut Opening, keep: bool) {
@@ -380,29 +389,16 @@ const fn keeps(block: &mut Opening, keep: bool) {
     }
 }
 
-/// Who makes a block.
-#[derive(Clone, Copy)]
-enum Maker {
-    /// Somebody the server knows.
-    There,
-    /// A program that phux has, and starts if it is away.
-    Ours,
-}
-
 async fn put(
     two: &mut Two,
     block: Opening,
     operation: Option<wire::OperationId>,
     at: Result<PlaceAt, Refusal>,
-    by: Maker,
 ) -> Result<Made, Refusal> {
     let applied = match at {
         Ok(at) => {
             let request = Request::open(&block, at, None);
-            match by {
-                Maker::There => two.make(operation, &request).await?,
-                Maker::Ours => two.make_with_ours(operation, &request).await?,
-            }
+            two.make(operation, &request).await?
         }
         Err(why) => match two.done_before(operation).await? {
             Some(done) if !done.blocks.is_empty() => done,
@@ -431,7 +427,7 @@ pub(super) async fn where_to(
     })
 }
 
-async fn beside(
+pub(super) async fn beside(
     two: &mut Two,
     target: &str,
     split: SpawnSplit,

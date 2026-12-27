@@ -1,4 +1,4 @@
-//! Conformance: the three libghostty cell projections must agree.
+//! Conformance: the server's cells and those of a recording must agree.
 
 use libghostty_vt::Terminal as GhosttyTerminal;
 use phux_core::screen::{
@@ -6,7 +6,6 @@ use phux_core::screen::{
 };
 use phux_record::Replayer;
 use phux_terminal::grid::SnapshotSynthesizer;
-use phux_tui::attach::render::{ReplicaWalk, TerminalRenderer};
 
 mod corpus;
 use corpus::{CORPUS, Case, MAX_SCROLLBACK};
@@ -26,26 +25,7 @@ fn fed_terminal(case: &Case) -> GhosttyTerminal<'static> {
     term
 }
 
-/// Projection 1: the client's dense `RenderedFrame` (`snapshot --rendered`),
-/// single-pane at origin; multi-pane offsets are the compositor's concern.
-fn client_frame(case: &Case) -> RenderedFrame {
-    let term = fed_terminal(case);
-    let mut renderer = TerminalRenderer::new().expect("terminal renderer");
-    let mut frame = RenderedFrame::blank(case.cols, case.rows);
-    // With one pane the cursor election is the identity, and the walk-identity
-    // token is a fixed constant (one terminal, walked once).
-    frame.cursor = renderer
-        .render_at_cells(
-            ReplicaWalk::for_test(&term),
-            &mut frame,
-            (0, 0),
-            (case.cols, case.rows),
-        )
-        .expect("render_at_cells");
-    frame
-}
-
-/// Projection 2: the server's sparse `ScreenState` (`snapshot --cells`).
+/// The server's sparse `ScreenState` (`snapshot --cells`).
 fn server_state(case: &Case) -> ScreenState {
     let term = fed_terminal(case);
     let mut synth = SnapshotSynthesizer::new().expect("snapshot synthesizer");
@@ -54,7 +34,7 @@ fn server_state(case: &Case) -> ScreenState {
         .expect("screen_state_with_scrollback")
 }
 
-/// Projection 3: the recorder's dense `RenderedFrame` (`phux rec`).
+/// The recorder's dense `RenderedFrame` (`phux rec`).
 fn replay_frame(case: &Case) -> RenderedFrame {
     let mut replayer = Replayer::new(case.cols, case.rows).expect("replayer");
     replayer.feed(case.bytes.as_bytes());
@@ -139,52 +119,9 @@ fn debug_rows(frame: &RenderedFrame) -> Vec<String> {
 }
 
 #[test]
-fn client_and_replay_frames_are_identical() {
+fn server_state_matches_the_recorders_frame() {
     for case in CORPUS {
-        let client = client_frame(case);
-        let replay = replay_frame(case);
-        assert_eq!(
-            client.cols, replay.cols,
-            "[{}] client/replay disagree on width",
-            case.name
-        );
-        assert_eq!(
-            client.rows, replay.rows,
-            "[{}] client/replay disagree on height",
-            case.name
-        );
-        assert_eq!(
-            client.cursor, replay.cursor,
-            "[{}] client/replay disagree on the cursor",
-            case.name
-        );
-        // Per-cell first: a whole-frame `assert_eq!` on a 20x4 grid prints
-        // 80 cells and names none of them.
-        for row in 0..client.rows {
-            for col in 0..client.cols {
-                assert_eq!(
-                    client.cell(row, col),
-                    replay.cell(row, col),
-                    "[{}] client/replay disagree at (row {row}, col {col})\n\
-                     client rows: {:?}\nreplay rows: {:?}",
-                    case.name,
-                    debug_rows(&client),
-                    debug_rows(&replay),
-                );
-            }
-        }
-        assert_eq!(
-            client, replay,
-            "[{}] client/replay frames differ outside the per-cell walk",
-            case.name
-        );
-    }
-}
-
-#[test]
-fn server_state_matches_the_dense_projections() {
-    for case in CORPUS {
-        let frame = client_frame(case);
+        let frame = replay_frame(case);
         let expected = dense_as_screen_state(&frame, 0);
         let actual = server_state(case);
 
@@ -233,33 +170,30 @@ fn wide_tail_is_dense_only_and_the_server_omits_it() {
         .find(|case| case.name == "wide_cjk_styled")
         .expect("the styled wide-glyph case is in the corpus");
 
-    let client = client_frame(case);
-    let replay = replay_frame(case);
+    let frame = replay_frame(case);
 
     // Column 0 is the wide base and carries the whole cluster; column 1 is
     // its tail and carries nothing; column 2 is the next real glyph.
-    for (which, frame) in [("client", &client), ("replay", &replay)] {
-        let base = frame.cell(0, 0).expect("wide base cell");
-        let tail = frame.cell(0, 1).expect("wide tail cell");
-        let next = frame.cell(0, 2).expect("cell after the wide glyph");
-        assert_eq!(
-            base.grapheme, "語",
-            "{which}: the wide base must carry the whole cluster",
-        );
-        assert_eq!(
-            tail.grapheme, "",
-            "{which}: a SpacerTail must be the empty string, not a space",
-        );
-        assert_eq!(
-            next.grapheme, "X",
-            "{which}: the glyph after a wide one must land at column 2",
-        );
-        assert_eq!(
-            tail.style, base.style,
-            "{which}: the tail inherits the base cell's style, so a background \
+    let base = frame.cell(0, 0).expect("wide base cell");
+    let tail = frame.cell(0, 1).expect("wide tail cell");
+    let next = frame.cell(0, 2).expect("cell after the wide glyph");
+    assert_eq!(
+        base.grapheme, "語",
+        "the wide base must carry the whole cluster",
+    );
+    assert_eq!(
+        tail.grapheme, "",
+        "a SpacerTail must be the empty string, not a space",
+    );
+    assert_eq!(
+        next.grapheme, "X",
+        "the glyph after a wide one must land at column 2",
+    );
+    assert_eq!(
+        tail.style, base.style,
+        "the tail inherits the base cell's style, so a background \
              painted across a wide glyph covers both of its columns",
-        );
-    }
+    );
 
     let server = server_state(case);
     let cells = server
@@ -330,7 +264,7 @@ fn osc133_semantics_are_server_only() {
 
     // The dense frame draws the same glyphs: the asymmetry is in annotation,
     // not content.
-    let frame = client_frame(case);
+    let frame = replay_frame(case);
     for cell in &semantic_only {
         let dense = frame
             .cell(cell.row, cell.col)

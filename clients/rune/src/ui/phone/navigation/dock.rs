@@ -29,14 +29,10 @@ pub(super) fn footer(
 ) -> El {
     let large_text = p.large_text();
     let pending = desk.session_creation_pending();
-    let (label, title) = if pending {
-        ("Opening new session".to_owned(), "Opening…")
-    } else if starter.is_some() {
+    let (label, title) = if starter.is_some() && !pending {
         ("New session".to_owned(), "Terminal")
-    } else if name.is_empty() {
-        ("New session".to_owned(), "New session")
     } else {
-        (format!("Open or create “{name}”"), "Open or create session")
+        words(name, pending)
     };
     let dock = Dock {
         key: "phone-session-new",
@@ -94,6 +90,31 @@ pub(super) fn footer(
         .gap(p.space.s1)
         .child(context)
         .child(surface(pair.child(agent), p))
+}
+
+/// What the button for a session is called, and what stands on it.
+fn words(name: &str, pending: bool) -> (String, &'static str) {
+    if pending {
+        ("Opening new session".to_owned(), "Opening…")
+    } else if name.is_empty() {
+        ("New session".to_owned(), "New session")
+    } else {
+        (format!("Open or create “{name}”"), "Open or create session")
+    }
+}
+
+/// The dock of a computer over protocol 2.
+#[cfg(feature = "line2")]
+pub(super) fn of_two(desk: &Desk, two: &crate::two::Two, name: &str, p: &Look) -> El {
+    let (label, title) = words(name, two.is_making());
+    let dock = Dock {
+        key: "phone-session-new",
+        label,
+        title,
+        enabled: two.is_here() && !two.is_making(),
+    };
+    let button = button(desk, &dock, p, |d, _| d.open_session_in_two());
+    surface(row().child(button), p)
 }
 
 fn surface(group: El, p: &Look) -> El {

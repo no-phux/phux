@@ -64,7 +64,7 @@ test("only the blood channel is built with line2, and none with every feature", 
   const [before = "", ofBlood = "", after = ""] = read(BUILD).split(
     /^if \[\[ \$\{PHUX_BUILD_CHANNEL:-stable\} == blood \]\]; then$|^else$/m,
   );
-  expect(ofBlood).toContain('features=(--features "phux/blood-tui,phux/line2")');
+  expect(ofBlood).toContain("features=(--features phux/line2)");
   for (const others of [before, after]) expect(others).not.toMatch(/line2|phux2/);
   expect(scripts.filter((path) => read(path).includes("--all-features"))).toEqual([]);
 });

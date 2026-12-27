@@ -100,6 +100,7 @@ fn send_submit_reads_stdin_and_submits_it_once() {
 }
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn send_submit_counts_events_before_a_tagged_pane_times_out() {
     let server = cat_v_server("submit-tag");
     server.success(&["tag", "add", "work", "batch"]);

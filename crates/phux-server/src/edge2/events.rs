@@ -112,18 +112,23 @@ impl Commit<'_> {
             let Some(mut changes) = self.changes(session, &touched, &was, &is)? else {
                 continue;
             };
+            let mut left = Vec::new();
             for (_, departed) in followed
                 .departed
                 .iter()
                 .filter(|(from, _)| *from == session)
             {
-                // Whoever could not see it is not told that it left. And
-                // when the session is gone, that said it all.
-                let saw = was.block(departed.block.key, session).is_some();
-                if saw && is.session(session).is_some() {
-                    changes.push(gone(departed, viewer)?);
+                // Whoever could not see it is not told that it left.
+                if was.block(departed.block.key, session).is_some() {
+                    left.push(gone(departed, viewer)?);
                 }
             }
+            // Of a session that is gone nothing more is told, so how its last
+            // blocks went comes before that.
+            if is.session(session).is_none() {
+                std::mem::swap(&mut changes, &mut left);
+            }
+            changes.append(&mut left);
             let events = group(self.after, Some(session), number, changes, self.operation);
             out.extend(events);
         }

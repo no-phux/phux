@@ -9,7 +9,7 @@ type echo after-find-$((1+1))
 key enter
 wait after-find-2
 run settings
-wait Text size
+wait Motion smoothing
 key escape
 type echo after-settings-$((1+1))
 key enter

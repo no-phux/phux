@@ -69,9 +69,9 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "update.check",
         section: SettingSection::Update,
         kind: SettingKind::Bool,
-        summary: "Look for a newer phux in the background when you attach",
-        detail: "At most every six hours, the terminal UI asks GitHub for the latest \
-                 release on your channel and toasts a newer one. false sends nothing; \
+        summary: "Look for a newer phux in the background",
+        detail: "The terminal UI every six hours, and the desktop app once a day, ask \
+                 GitHub for the latest release on your channel and tell you of a newer one. false sends nothing; \
                  `phux update` still checks when you run it.",
         applies: Applies::NextAttach,
     },
@@ -187,15 +187,5 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  the form phux 2.0 will use, repeats each change in it and logs any \
                  difference. Nothing uses the copy. Apply with phux config reload.",
         applies: Applies::LiveReload,
-    },
-    SettingSpec {
-        key: "labs.blood-ui",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "Attach with the terminal UI written in Blood",
-        detail: "Only phux from the blood channel has it, and there unset and true use it; \
-                 false goes back to the Rust UI. PHUX_UI=rust or PHUX_UI=blood decides for \
-                 one command. Other channels ignore it.",
-        applies: Applies::NextAttach,
     },
 ];
