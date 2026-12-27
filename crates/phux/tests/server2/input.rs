@@ -162,6 +162,40 @@ fn a_size_is_claimed_pinned_and_given_up() {
     });
 }
 
+/// Of a window that was all but closed. What a client claims is meant so.
+#[test]
+fn a_size_that_nothing_can_be_read_in_goes_with_its_view() {
+    let server = Server::new();
+    let mut looks = Client::new(&server.socket());
+    let session = session(&mut looks, "work");
+    let cat = command(&["/bin/cat"]);
+    let block = made(&looks.done(&Request::open_tab(session, None, &OpenTab::of(cat))));
+    let has = |width| move |client: &Client| size(client, block).is_some_and(|now| now.0 == width);
+    let leaves = |shown: (u32, u32), claims: bool, looks: &mut Client| {
+        let mut other = Client::new(&server.socket());
+        other.open_view(block, Some(shown));
+        if claims {
+            other.claim(block, Hold::Take).unwrap();
+        }
+        looks.until("shown", has(shown.0));
+    };
+    let left = |client: &Client| {
+        let live = client.mirror.view().and_then(|view| view.live_of(block));
+        live.and_then(|live| live.size.as_ref())
+            .is_some_and(|size| size.owner.is_none())
+    };
+    for (shown, claims, stays) in [
+        ((3, 1), false, 80),
+        ((70, 20), false, 70),
+        ((3, 1), false, 70),
+        ((3, 1), true, 3),
+    ] {
+        leaves(shown, claims, &mut looks);
+        looks.until("nobody shows it", left);
+        assert!(has(stays)(&looks), "{shown:?} {:?}", size(&looks, block));
+    }
+}
+
 /// A phone beside a desk: the desk isn't squeezed, whoever comes or types.
 #[test]
 fn a_view_that_gives_way_sizes_a_block_only_while_it_is_alone() {
