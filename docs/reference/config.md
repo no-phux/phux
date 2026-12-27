@@ -173,8 +173,8 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `organize` | `phux organize` does not run there; `phux mv` moves a pane |
 | `share` | `phux share` does not run there |
 | `voice` | nothing there turns speech into text |
-| `mirrors` | nothing there mirrors a display or a window |
-| `producers` | none is started; `phux spawn -- COMMAND` runs one, but does not start it again |
+| `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
+| `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
 | `labs.block-model` | 2.0 is what it tried out |
 | `labs.resync-logs` | the 2.0 server logs no such thing |
 
