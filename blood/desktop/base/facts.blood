@@ -176,8 +176,6 @@ pub struct Session {
     pub known: bool = false,
     /// Panes that run and that no tab shows, since the person chose to keep them running. `Show` brings one back.
     pub hidden: Vec<PaneRow> = [],
-    /// Panes that a restart of the server ended, and that it does not start by itself.
-    pub lost: Vec<Lost> = [],
     pub in_view: bool = false,
     /// The person folded it in the list, on this computer.
     pub folded: bool = false,
@@ -185,18 +183,6 @@ pub struct Session {
     pub key: Option<str> = .None,
     /// Where that order puts it. `UNPLACED` when it does not name it.
     pub place: u64 = UNPLACED,
-}
-
-/// A pane that did not come back. `key` is its lasting name.
-pub struct Lost {
-    pub key: str,
-    pub name: str,
-    pub path: Option<str> = .None,
-    /// What would run, in full, and what is set for it. None while the server has not said it.
-    pub command: Option<str> = .None,
-    pub env: Vec<str> = [],
-    /// Why it cannot be started from here.
-    pub fault: Option<str> = .None,
 }
 
 /// `unnamed`: nobody gave it its name, which says what runs in it.
@@ -320,9 +306,6 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
 /// Whether some pane was kept running off the screen.
 pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }
 
-/// Whether some pane did not come back with its server.
-pub fn Facts.lost(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) }
-
 /// What the list knows of a pane, whether it is in view or not.
 pub fn Facts.row(f: Facts, pane: PaneRef) -> Option<view PaneRow> {
     for c in 0..f.computers.len() { for s in 0..f.computers[c].sessions.len() {
@@ -405,7 +388,6 @@ pub struct Faces {
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
 pub struct Share {
     pub on: PaneRef,
-    pub parent: Option<PaneRef> = .None,
     /// It is seen as a picture, not read as text.
     pub picture: bool,
     pub name: str = "",
@@ -419,8 +401,6 @@ pub struct Share {
     pub says: str = "",
     /// What it says of itself beside its name, such as an address.
     pub note: str = "",
-    /// This person uses it now.
-    pub drives: bool = false,
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
@@ -439,8 +419,6 @@ pub fn Facts.picture_of(f: Facts, on: PaneRef, file: Option<str>) -> Option<view
     .Some(f.pictures[i])
 }
 
-pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone()) && f.tile(x.on) is .None] }
-
 /// Whether the computer of a pane in view is out of reach now.
 pub fn Facts.is_away(f: Facts, on: PaneRef) -> bool { f.frames.any({ x => x.line.n == on.line.n && (x.notice is .Some(_) || x.tiles.is_empty() && !x.still.is_empty()) }) }
 
@@ -450,7 +428,7 @@ pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {
     on.clone()
 }
 
-/// The areas that are shown beside the panes. Every command goes on working while one has the keyboard.
-pub fn is_beside(area: str) -> bool { area == "changes" || area == "pages" }
+/// The area that is shown beside the panes. Every command goes on working while it has the keyboard.
+pub fn is_beside(area: str) -> bool { area == "changes" }
 
 pub fn Facts.beside_has_keys(f: Facts) -> bool { if f.over.is_empty() { false } else { is_beside(f.over[f.over.len() - 1].area) } }

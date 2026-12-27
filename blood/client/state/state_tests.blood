@@ -1,109 +1,45 @@
 namespace bphux.state
 
-priv fn id16(n: u8) -> Vec<u8> { let v: Vec<u8> = []; for _ in 0..16 { v.push(n) }; v }
-priv fn one(n: u8) -> DocNode { .Leaf { slot: DocSlot { entries: [DocEntry { entry: id16(n), key: id16(n) }] } } }
-priv fn member(n: u8) -> Member { Member { key: id16(n), session: id16(200), live: .Some(PaneId.local(n.to_u32())), instance: id16(1), activation: 1 } }
-
-/// Two columns; the right one is split in two: 1 | (2 / 3).
-priv fn doc() -> Doc {
-    let right: DocNode = .Split { dir: .Vertical, ratio: 0.5, first: one(2), second: one(3) }
-    Doc { groups: [DocGroup { id: id16(100), root: .Split { dir: .Horizontal, ratio: 0.5, first: one(1), second: right } }, DocGroup { id: id16(101), root: one(4) }] }
-}
-
-priv fn at(n: u32) -> PaneId { PaneId.local(n) }
-
 test "focus moves across splits and keeps the row" {
-    let t = project(doc(), [member(1), member(2), member(3), member(4)], [])
-    let r = t[0].root.clone()
+    let r = a_core().client.tabs[0].root.clone()
     assert neighbour(r, at(1), .Right) == .Some(at(2))
     assert neighbour(r, at(3), .Left) == .Some(at(1))
     assert neighbour(r, at(3), .Up) == .Some(at(2))
     assert neighbour(r, at(1), .Left) is .None && neighbour(r, at(1), .Down) is .None
 }
 
-test "a pane whose program ended leaves its room to its neighbour" {
-    let t = project(doc(), [member(1), member(3)], [])
-    assert t.len() == 1
-    let spots = lay(t[0].root, Rect { w: 81, h: 24 })
+test "a pane that went leaves its room to its neighbour" {
+    let c = a_core()
+    second_goes(mut c)
+    let spots = lay(c.client.tabs[0].root, Rect { w: 81, h: 24 })
     assert spots == [Spot { pane: at(1), rect: Rect { w: 40, h: 24 } }, Spot { pane: at(3), rect: Rect { x: 41, w: 40, h: 24 } }]
 }
 
-test "the nearest divider moves by cells" {
-    let t = project(doc(), [member(1), member(2), member(3), member(4)], [])
-    let m = nudge(t[0].root, at(3), .Up, 6, Rect { w: 80, h: 24 })
-    let .Some(v) = m else { assert false; return }
-    assert v.a == id16(2) && v.b == id16(3) && v.ratio == 0.25
-    assert nudge(t[1].root, at(4), .Up, 1, Rect { w: 80, h: 24 }) is .None
+test "this client's focus and zoom outlive a new layout, and end with their pane" {
+    let c = a_core()
+    let _ = c.focus_pane(at(3))
+    c.act(.ToggleZoom)
+    second_goes(mut c)
+    assert c.client.tabs[0].focus == at(3) && c.client.tabs[0].zoomed
+    becomes(mut c, 6, [(T, leaf_json(block(1)))], [1])
+    assert c.client.tabs.len() == 1 && c.client.tabs[0].focus == at(1) && !c.client.tabs[0].zoomed
 }
 
-test "a layout change is made again on a layout someone else changed" {
-    let d = doc()
-    d.groups.remove(1)?
-    d.edit(.Ratio { a: id16(3), b: id16(1), ratio: 0.25 })
-    // The other way round names no divider.
-    assert d.groups[0].root == doc().groups[0].root
-    d.edit(.Ratio { a: id16(1), b: id16(3), ratio: 0.25 })
-    assert d.groups[0].root is .Split { ratio, .. } && ratio == 0.25
-    d.edit(.Rename { tab: id16(101), name: "gone" })
-    assert d.groups.len() == 1
-}
-
-test "this client's focus and zoom outlive a new layout" {
-    let members = [member(1), member(2), member(3), member(4)]
-    let t = project(doc(), members, [])
-    t[0].focus = at(3)
-    t[0].zoomed = true
-    let again = project(doc(), members, t)
-    assert again[0].focus == at(3) && again[0].zoomed
-    let less = project(doc(), [member(1), member(2)], again)
-    assert less[0].focus == at(1) && !less[0].zoomed
+test "a divider moves by cells" {
+    let c = a_core()
+    let _ = c.focus_pane(at(2))
+    c.act(.ResizePane { to: .Left, cells: 8 })
+    assert asked(mut c).len() == 1 && c.client.tabs[0].root is .Split { ratio, .. } && ratio < 0.41 && ratio > 0.39
 }
 
 test "a person's paste is trusted, and a path from a list is not" {
-    let c = talking()
-    c.out.clear()
+    let c = a_typed_core()
     c.act(.Paste { text: b"one\ntwo\n".to_vec() })
     c.act(.PasteTo { pane: at(1), text: "'a file'" })
-    let want = std.bytes.Bytes.new()
-    bphux.send_paste(mut want, at(1), b"one\ntwo\n", true)
-    bphux.send_paste(mut want, at(1), b"'a file'", false)
-    assert c.out.view_of() == want.view_of()
-}
-
-test "the terminal's colours are told to a server that takes them, once it has attached this client" {
-    let c = a_core()
-    c.client.connection = .Connecting
-    c.out.clear()
-    c.host_colors([1, 2, 3, 4, 5, 6])
-    let hello = std.bytes.Bytes.new()
-    bphux.put_field(mut hello, 4, [7, 0, 0, 0, 0, 0x20, 0, 0, 0])
-    let _ = try c.apply(bphux.HELLO_OK, hello)
-    assert c.out.is_empty()
-    let want = std.bytes.Bytes.new()
-    bphux.viewport_colors(mut want, [1, 2, 3, 4, 5, 6])
-    // The terminal tells others before the server answers: only the last ones count.
-    c.host_colors([9, 9, 9, 4, 5, 6])
-    c.host_colors([1, 2, 3, 4, 5, 6])
-    assert c.out.is_empty()
-    let nobody = std.bytes.Bytes.new()
-    for _ in 0..64u64 { nobody.push_byte(0) }
-    let attached = std.bytes.Bytes.new()
-    bphux.put_field(mut attached, 1, nobody)
-    // The second time is after the connection was lost.
-    for _ in 0..2u64 {
-        let _ = try c.apply(bphux.ATTACHED, attached)
-        assert c.out.len() > want.len() && c.out.view_of()[..want.len()] == want.view_of()
-        c.client.connection = .Lost { why: "gone", tries: 1 }
-        c.out.clear()
-        let _ = try c.apply(bphux.HELLO_OK, hello)
-        assert c.out.is_empty()
-    }
-    c.client.connection = .Attached
-    c.out.clear()
-    c.host_colors([1, 2, 3, 4, 5, 6])
-    assert c.out.is_empty()
-    c.host_colors([9, 2, 3, 4, 5, 6])
-    assert !c.out.is_empty()
+    let sent = gone_out(mut c)
+    assert sent.len() == 2
+    // The byte after the tag of a paste says whether it is trusted.
+    assert (bphux.field(sent[0].1, 7) ?? b"")[..2] != (bphux.field(sent[1].1, 7) ?? b"")[..2]
 }
 
 test "a client that has lost its server does not wake to pack history" {

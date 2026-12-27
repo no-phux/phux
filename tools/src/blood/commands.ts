@@ -10,13 +10,10 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
-import { liveCheck, Server } from "./live.ts";
+import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
-import { linkedCheck } from "./live-linked.ts";
 import { olderCheck } from "./live-older.ts";
-import { harmCheck } from "./live-harm.ts";
-import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { luaCheck, luaTwoCheck } from "./live-lua.ts";
 import { showsCheck } from "./live-shows.ts";
@@ -71,14 +68,13 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
-    usage: "CLIENT PHUX [--two]",
-    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server. --two: against a 2.0 server; without the checks that change what 1.x sends or link computers its way.",
+    usage: "CLIENT PHUX",
+    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server.",
     async run(args) {
-      const two = args.includes("--two");
-      const [client, phux, ...rest] = args.filter((word) => word !== "--two");
+      const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      if (two) Server.socketName = "phux2.sock";
-      const both = [
+      const checks = [
+        showsCheck,
         besideCheck,
         talkCheck,
         luaCheck,
@@ -87,7 +83,7 @@ export const commands: Record<string, Command> = {
         pointerCheck,
         liveCheck,
       ];
-      for (const one of two ? [showsCheck, ...both] : [...both, linkedCheck, harmCheck, gapCheck]) {
+      for (const one of checks) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });

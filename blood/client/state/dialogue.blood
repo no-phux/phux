@@ -54,21 +54,11 @@ pub fn Core.begin_talk(mut c: Core, plugin: str) -> u64 {
 pub fn Core.end_talk(mut c: Core) {
     let t = std.mem.replace(mut c.talking, Talking {})
     if t.waits is .Dialog { .. } && asks_for_plugin(c.client.overlay) { c.client.overlay = .None }
-    for o in t.owned { let _ = c.shut(o.1, .Gone) }
+    for o in t.owned { let _ = c.shut(o.1) }
 }
 
 /// Closes a pane that the action opened.
-pub fn Core.shut(mut c: Core, pane: PaneId, move why: Why) -> u32 {
-    if c.two is .Some(_) { return c.shut_two(pane) }
-    if c.is_popup(pane) {
-        c.client.popup = .None
-        c.client.panes.retain { x => x.id != pane }
-        c.sized.retain { x => x.pane != pane }
-    }
-    let n = c.ask(move why)
-    bphux.kill_pane(mut c.out, n, pane)
-    n
-}
+pub fn Core.shut(mut c: Core, pane: PaneId) -> u32 { c.shut_two(pane) }
 
 priv fn asks_for_plugin(o: Option<Overlay>) -> bool {
     match o {
@@ -190,7 +180,6 @@ pub fn Core.effect(mut c: Core, e: Effect) {
         .ReadPanes => c.tell_panes(),
         .ReadScreen => c.tell_screen(),
         .ListPaths { query } => {
-            if !c.can.paths { c.no(.Unsupported, "captured server does not advertise ordinary host path queries"); return }
             let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured path-search host"); return }
             if c.talking.cwd.is_empty() { c.no(.Refused, "captured pane has no observed cwd"); return }
             let why = c.host_cannot(.Some(p.clone()))
@@ -198,7 +187,7 @@ pub fn Core.effect(mut c: Core, e: Effect) {
             let n = c.number()
             let root = c.talking.cwd.clone()
             c.talking.waits = .Paths { request: n, root: root.clone() }
-            c.ask_paths(n, root, query, p.host)
+            c.ask_paths(n, root, query)
         },
         .FocusPane { pane } => {
             let to: Option<PaneId> = .None
@@ -209,20 +198,20 @@ pub fn Core.effect(mut c: Core, e: Effect) {
             }
             let .Some(p) = to else { c.no(.Refused, "pane is not visible in this client's arrangement"); return }
             let _ = c.focus_pane(p)
-            if c.two is .None { c.client.tabs[c.client.active].zoomed = false } else if c.client.tab() is .Some(t) && t.zoomed { c.zoom_two() }
+            if c.client.tab() is .Some(t) && t.zoomed { c.zoom_two() }
             c.well("{\"kind\":\"focused\"}")
         },
         .ResizePane { to, cells } => {
             let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured pane"); return }
             let .Some(i) = c.client.tabs.find_index({ t => t.root.holds(p) }) else { c.no(.Refused, "captured pane is no longer visible"); return }
-            let moved = if c.two is .None { c.nudge_pane(i, p, to, cells) } else if nudge(c.client.tabs[i].root, p, to, cells, c.area) is .Some(m) { c.divides_two(i, m) } else { false }
+            let moved = if nudge(c.client.tabs[i].root, p, to, cells, c.area) is .Some(m) { c.divides_two(i, m) } else { false }
             if moved { c.well("{\"kind\":\"resized\"}") } else { c.no(.Refused, "no resizable boundary in that direction") }
         },
         .OpenPane { pane, place } => c.open_for_plugin(pane, place),
         .ClosePane { handle } => {
             let .Some(i) = c.talking.owned.find_index({ o => o.0 == handle }) else { c.no(.Refused, "handle is not owned by this invocation"); return }
             if c.pane_at(c.talking.owned[i].1) is .None { c.talking.owned.retain { o => o.0 != handle }; c.well("{\"kind\":\"closed\"}"); return }
-            let request = c.shut(c.talking.owned[i].1.clone(), .Talk)
+            let request = c.shut(c.talking.owned[i].1.clone())
             c.talking.waits = .Close { request, handle: handle.clone() }
         },
         .Paste { text } => c.paste_for_plugin(text),
@@ -287,12 +276,8 @@ priv fn Core.pane_fact(c: Core, id: PaneId) -> str {
 
 priv fn Core.tell_screen(mut c: Core) {
     let .Some(p) = c.talking.anchor else { c.no(.Refused, "no captured pane to observe"); return }
-    let .Some(i) = c.pane_at(p) else { c.no(.Refused, "captured pane no longer exists"); return }
-    if c.two is .Some(_) { c.ask_screen_two(p); return }
-    if !c.client.panes[i].replica.drawable() { c.no(.Refused, "captured pane has no committed terminal publication"); return }
-    let rows: Vec<str> = []
-    for y in 0..c.client.panes[i].replica.screen.rows() { rows.push(c.client.panes[i].replica.screen.row_text(y).trim_end().clone()) }
-    c.screen_is(rows)
+    if c.pane_at(p) is .None { c.no(.Refused, "captured pane no longer exists"); return }
+    c.ask_screen_two(p)
 }
 
 pub fn Core.screen_is(mut c: Core, rows: Vec<str>) {
@@ -307,25 +292,14 @@ priv fn Core.open_for_plugin(mut c: Core, name: str, wish: PluginPlace) {
     if !from.host.is_empty() || !c.client.away.is_empty() { c.no(.Unsupported, "the captured host has no executable mapping for this local plugin package"); return }
     if c.talking.owned.len() >= MOST_OPENED { c.no(.Refused, "invocation pane limit reached"); return }
     if place is .Overlay && c.client.popup is .Some(_) { c.no(.Refused, "another floating pane is already open"); return }
-    let .Some(tab) = c.client.tabs.find_index({ t => t.root.holds(from) }) else { c.no(.Refused, "captured anchor group is no longer visible"); return }
+    if !c.client.tabs.any({ t => t.root.holds(from) }) { c.no(.Refused, "captured anchor group is no longer visible"); return }
     let .Some(p) = c.plugin(c.talking.plugin) else { c.no(.Refused, "the plugin is no longer enabled"); return }
     let .Some(i) = p.panes.find_index({ x => x.id == name }) else { c.no(.Refused, "pane is not declared by the invoking plugin"); return }
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
     launch.env.push(("PHUX_PLUGIN_INVOCATION", c.talking.place.clone()))
-    if c.two is .Some(_) {
-        if place is .Split | .Zoomed { let _ = c.focus_two(from) }
-        if c.launch_two(launch, entry.title, place, .Some(from.clone())) is .Some(request) { c.talking.waits = .Open { request } } else { c.no(.Refused, "the pane cannot be split") }
-        return
-    }
-    let was = c.request
-    match place {
-        .Overlay => c.open_box(launch, entry.title, false, ""),
-        .Tab => c.create(launch, c.area.w, c.area.h, .Tab, entry.title, false),
-        .Split | .Zoomed => { c.select(tab); c.split(from, .Horizontal, launch, place is .Zoomed) },
-    }
-    if c.request == was { c.no(.Refused, "the pane cannot be split"); return }
-    c.talking.waits = .Open { request: c.request }
+    if place is .Split | .Zoomed { let _ = c.focus_pane(from) }
+    if c.launch_two(launch, entry.title, place, .Some(from.clone())) is .Some(request) { c.talking.waits = .Open { request } } else { c.no(.Refused, "the pane cannot be split") }
 }
 
 /// Types into the pane it is about, and into no other that is in step with it. Nobody is asked, so
@@ -340,13 +314,6 @@ priv fn Core.paste_for_plugin(mut c: Core, text: str) {
         c.no(.Refused, "unsafe paste needs explicit user confirmation; no input delivered")
         return
     }
-    if c.two is .Some(_) && bytes.len() <= MOST_PASTE { c.paste_two(p, bytes); return }
-    if !c.can.receipts || !p.host.is_empty() || bytes.len() > MOST_PASTE {
-        bphux.send_paste(mut c.out, p, bytes, false)
-        c.no(.UnknownDelivery, "raw untrusted paste sent once without a delivery receipt; do not retry blindly")
-        return
-    }
-    let request = c.ask(.Talk)
-    bphux.apply_paste(mut c.out, request, c.operation(request), p, bytes)
-    c.talking.waits = .Paste { request }
+    if bytes.len() > MOST_PASTE { c.no(.Refused, "paste is too long; no input delivered"); return }
+    c.paste_two(p, bytes)
 }

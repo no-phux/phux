@@ -52,7 +52,6 @@ pub fn Core.talk_comes(mut c: Core) {
 
 /// Which run of its program a pane holds: the server it began under, and a number.
 pub fn Core.held_run(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
-    if c.two is .None { return c.run_of(id) }
     let block = c.block_of(id)?
     let .Some(l) = c.link_of(block) else { return .None }
     let .Some(v) = l.records(block) else { return .None }
@@ -95,7 +94,7 @@ pub fn Core.shut_two(mut c: Core, pane: PaneId) -> u32 {
 }
 
 /// Whether what a pane shows is what its program shows now. One that no tab in view has gets no news.
-pub fn Core.is_seen_two(c: Core, pane: PaneId) -> bool { c.two is .None || c.in_view.contains(pane) }
+pub fn Core.is_seen_two(c: Core, pane: PaneId) -> bool { c.in_view.contains(pane) }
 
 /// The block of a pane whose server is the one here. Only that one answers what an action asks for, so another is
 /// refused, which is said.

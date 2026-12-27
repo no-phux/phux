@@ -71,14 +71,12 @@ priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg)
 
 /// The keys act on the chosen card, the buttons on their own.
 priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
-    if c.credential { v.text("where", "Approve it in the terminal client.", v.style(ink(f, f.look.quiet))) }
     v.row("decide", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-        if !c.credential { decision(s, f, c, "Approve", true, mut v) }
+        decision(s, f, c, "Approve", true, mut v)
         decision(s, f, c, "Deny", false, mut v)
     }
     if !here { return }
-    let yes = if c.credential { "" } else { "${f.keys_of("approve")} approves. " }
-    v.text("keys", "${yes}${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
+    v.text("keys", "${f.keys_of("approve")} approves. ${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
 }
 
 priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {

@@ -1,31 +1,6 @@
 namespace bphux.input
 
-priv fn held(method: str, signal: str, subjects: Vec<str>) -> str {
-    held_words(Approval { id: "0", who: Who {}, method: method.clone(), signal: if signal.is_empty() { .None } else { .Some(signal.clone()) }, subjects: subjects.clone() })
-}
-
-// The cases of crates/phux-client-runtime/src/approvals/words.rs.
-test "a held action says what it does to what" {
-    let cases: Vec<(str, str, Vec<str>, str)> = [
-        ("KILL_RESOURCE", "", ["terminal:4"], "Close pane @4"),
-        ("SIGNAL_TERMINAL", "TERM", ["terminal:4"], "Send TERM to pane @4"),
-        ("SIGNAL_TERMINAL", "interrupt", ["terminal:mini/2"], "Interrupt pane mini/@2"),
-        ("SESSION_KILL", "", ["session:work"], "Close session 'work'"),
-        ("HOLD_CLOSE", "", ["session:work", "terminal:1"], "Close session 'work'"),
-        ("HOLD_CLOSE", "", ["terminal:1"], "Close pane @1"),
-        ("SHUTDOWN", "", ["global"], "Shut down the server"),
-        ("KILL_RESOURCES", "", ["terminal:1", "terminal:2", "terminal:3", "terminal:5"], "Close 4 panes"),
-        ("RENAME_SESSION", "", ["session:a\u{202e}b"], "Rename session 'a\\u{202e}b'"),
-        ("SIGNAL_TERMINAL", "HUP\n", ["terminal:4"], "Send HUP to pane @4"),
-        ("UPGRADE", "", [], "Upgrade"),
-        ("ÄNDERN_X", "", [], "Ändern x"),
-        ("", "", ["odd"], " 'odd'"),
-        ("KILL_RESOURCE", "", ["terminal:a b/1"], "Close pane 'a b'/@1"),
-    ]
-    for c in cases { std.test.assert_eq("${c.0} ${held(c.0, c.1, c.2)}", held(c.0, c.1, c.2), c.3) }
-}
-
-test "a 2.0 server says itself what it would do, and nothing in it steers the screen" {
+test "the server says what it would do, and nothing in it steers the screen" {
     let json = "{\"approvals\":[{\"id\":\"cc\",\"requester\":{\"client\":3},\"method\":\"signal\",\"says\":\"Use 'signal' on 'a\\u001b[2J' (@4)\",\"sent\":\"one\\ntwo\\u202e\",\"subjects\":[\"resource:x\"]}]}"
     let rows = approval_rows(json) ?? []
     std.test.assert_eq("title", rows[0].title, "Use 'signal' on 'a[2J' (@4)")
@@ -34,10 +9,10 @@ test "a 2.0 server says itself what it would do, and nothing in it steers the sc
     assert lines.contains("  one") && lines.contains("  two")
 }
 
-priv const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
-priv const SECRET: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"desktop\",\"references\":[\"op://vault/item/field\"],\"purpose\":\"Run tests\"},\"provider\":{\"client\":2}},\"requested_at_ms\":1,\"expires_at_ms\":2}"
+priv const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"close\",\"says\":\"Close pane @4\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
+priv const OTHER: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"end\",\"says\":\"End make\",\"requested_at_ms\":1,\"expires_at_ms\":2}"
 
-priv fn listed() -> str { "{\"schema_version\":1,\"approvals\":[${PLAIN},${SECRET}]}" }
+priv fn listed() -> str { "{\"schema_version\":1,\"approvals\":[${PLAIN},${OTHER}]}" }
 
 /// The errands an action asks for, one to a line.
 pub fn Rig.errands(mut r: Rig) -> str {
@@ -54,7 +29,7 @@ test "approvals lists what is held, and Enter reads the list again for one in fu
     r.send("rm\r")
     assert r.typed() == "" && r.errands() == "" && r.core.client.overlay is .Some(.Wait { .. })
     r.core.act(.Show { overlay: approvals_shown(listed(), .None) })
-    std.test.assert_eq(r.menu(), r.menu(), "Approvals: Close pane @4 · requester 3 · 'aa', 1Password credential request · requester 3 · 'bb', Look again,")
+    std.test.assert_eq(r.menu(), r.menu(), "Approvals: Close pane @4 · requester 3 · 'aa', End make · requester 3 · 'bb', Look again,")
     r.send("\r")
     assert r.core.errands[0].then == .Review { id: "aa" }
     std.test.assert_eq("reads again", r.errands(), "approvals --json")
@@ -78,48 +53,6 @@ test "only a agrees, and only once, and to what was read" {
     r.send("\x1b")
     r.wait(1000)
     assert r.core.client.overlay is .None && r.core.errands.is_empty()
-}
-
-test "a credential request is approved only by a, on the sheet that says what it gives away" {
-    let r = Rig.new("")
-    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
-    let .Some(.Sheet { lines, keys, foot, .. }) = r.core.client.overlay else { assert false; return }
-    assert lines[0].starts_with("a: approve once") && foot.contains("a approve") && keys.len() == 2
-    let all = std.text.join(lines, "\n")
-    for part in ["  'op://vault/item/field'", "  'Run tests'", "Bound provider: client 2", "Approving lets this requester receive these credential values once."] { std.test.assert_eq("${part} in ${all}", all.contains(part), true) }
-    for keys in ["\r", "y", " ", "A", "\x01"] {
-        r.send(keys)
-        assert r.core.releasing is .None && r.core.errands.is_empty() && r.core.client.overlay is .Some(.Sheet { .. })
-    }
-    r.send("d")
-    std.test.assert_eq("denies", r.errands(), "deny --json bb")
-    assert r.core.releasing is .None
-    r.core.act(.Show { overlay: approvals_shown(listed(), .Some("bb")) })
-    r.send("a")
-    // Never through phux, which refuses to approve one for a program.
-    assert r.core.releasing == .Some("bb") && r.core.errands.is_empty() && r.core.client.overlay is .Some(.Wait { .. })
-}
-
-test "a credential request that does not say all it asks for cannot be approved" {
-    let bare = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"subjects\":[]}"
-    let odd = [bare, SECRET.replace("op://vault/item/field", "op://vault/item/$$FIELD"), SECRET.replace("op://vault/item/field", "op://vault/field"), SECRET.replace("Run tests", ""), SECRET.replace("Run tests", "a\\u001b[2J"), SECRET.replace("desktop", "my desktop"), SECRET.replace("[\"op://vault/item/field\"]", "[]")]
-    for record in odd {
-        let r = Rig.new("")
-        r.core.act(.Show { overlay: approvals_shown("{\"approvals\":[${record}]}", .Some("bb")) })
-        r.send("a")
-        std.test.assert_eq("nothing for ${record}", r.core.releasing is .None && r.core.errands.is_empty() && !may_release(record, "bb"), true)
-        let .Some(.Sheet { lines, .. }) = r.core.client.overlay else { assert false; return }
-        assert lines[0].starts_with("Approval disabled")
-    }
-    assert may_release(SECRET, "bb") && !may_release(SECRET, "aa") && !may_release(PLAIN, "aa") && !may_release("${SECRET},${SECRET}", "bb") && !may_release("${SECRET},${PLAIN}", "bb") && !may_release("${PLAIN},${SECRET}", "bb") && !may_release("", "bb")
-}
-
-test "no key in a config approves a credential" {
-    for name in ["approval-decide", "approval-review", "release-credential"] {
-        let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"${name}\", id = \"bb\", decision = \"approve\" }\n")
-        r.send("\x1bOP")
-        assert r.core.releasing is .None && r.core.errands.is_empty()
-    }
 }
 
 test "what a requester says cannot steer the terminal" {

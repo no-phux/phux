@@ -10,7 +10,7 @@ priv fn also(attrs: [(str, str)], link: str) -> Vec<(str, str)> { let v = attrs.
 /// group, with the linked worktrees in brackets.
 priv fn shown(all: [(Vec<(str, str)>, str)]) -> str {
     let origins: Vec<Origin> = []
-    for a in all { origins.push(origin_of(a.0, a.1)) }
+    for a in all { let attrs = a.0.clone(); attrs.push(("project.label", a.1.clone())); origins.push(origin_of(attrs)) }
     let rows: Vec<SessionRow> = []
     for p in projects(origins) { rows.push(SessionRow { id: 0, name: "", project: p.clone() }) }
     let out: Vec<str> = []
@@ -58,17 +58,4 @@ test "folding a project keeps the keys sorted, and again unfolds it" {
     assert c.folded && c.client.collapsed == ["a", "m", "q", "z"]
     c.act(.FoldProject { key: "m" })
     assert c.client.collapsed == ["a", "q", "z"]
-}
-
-test "a session has its project once the server lists it, and the stored label follows its name" {
-    let c = a_core()
-    c.client.session = SessionRow { id: 1, name: "here" }
-    let here = SessionRecord { key: id16(200), name: "here", live: .Some(1), attrs: repo("gh/x", "x", false, "h") }
-    c.paged(Page { sessions: [here, SessionRecord { key: id16(201), name: "there", live: .Some(2) }] })
-    assert c.client.session.project == .Some(Project { key: "gh/x", name: "x", host: "h" })
-    assert c.client.sessions[1].project is .None
-    c.project_tag(b"there\x00api")
-    assert c.client.sessions[1].project == .Some(Project { key: "label:api", name: "api" })
-    c.project_tag(b"there\x00")
-    assert c.client.sessions[1].project is .None
 }

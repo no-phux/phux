@@ -22,47 +22,6 @@ priv fn blank(rows: u64, cols: u64) -> vt.Terminal {
     t
 }
 
-/// `sent` as a program would have written it, so that it wraps well at another width. The server ends
-/// every row of `cols` cells with a line break and fills it with plain spaces: the spaces go, and so
-/// does the break after a full row that text follows, which is one long line.
-priv fn unpadded(sent: [u8], cols: u64) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.with_capacity(sent.len())
-    let plain = true
-    let col: u64 = 0
-    let i: u64 = 0
-    while i < sent.len() {
-        let from = i
-        let b = sent[i]
-        if b == 27 {
-            i = past_escape(sent, i + 1)
-            if sent[i - 1] == 109 { plain = sent[from..i] == b"\x1b[0m" || sent[from..i] == b"\x1b[m" }
-        } else if b == 32 {
-            while i < sent.len() && sent[i] == 32 { i += 1 }
-            if plain && i + 1 < sent.len() && sent[i] == 13 && sent[i + 1] == 10 { continue }
-            col += i - from
-        } else if b > 32 && b != 127 {
-            while i < sent.len() && sent[i] > 32 && sent[i] != 127 { i += 1 }
-            col += std.text.str_width(std.text.from_utf8_lossy(sent[from..i]))
-        } else {
-            i += 1
-            if b == 13 && i < sent.len() && sent[i] == 10 {
-                i += 1
-                let whole = col == cols && sent[from - 1] != 32
-                col = 0
-                if whole && starts_with_text(sent, i) { continue }
-            }
-        }
-        out.push_bytes(sent[from..i])
-    }
-    out
-}
-
-priv fn starts_with_text(b: [u8], from: u64) -> bool {
-    let i = from
-    while i < b.len() && b[i] == 27 { i = past_escape(b, i + 1) }
-    i < b.len() && b[i] > 32 && b[i] != 127
-}
-
 /// Shows `sent`, the screen of a full-screen program, over the normal screen that `old` has. The server
 /// does not send that one, not even when the program ends.
 priv fn cover(mut old: vt.Terminal, rows: u64, cols: u64, sent: [u8]) {

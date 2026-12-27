@@ -215,10 +215,6 @@ priv fn staged(s: Scene) -> Vec<str> {
             // The pane on another machine keeps its number, so only the title shows the difference.
             c.panes[1].frozen = true
             c.panes[1].holder = .Some(false)
-            c.panes[1].history_lost = true
-            c.panes[1].typed_by = "claude"
-            c.panes[2].typed_by = "bob"
-            c.panes[2].typed_faded = true
             move_to_edge(mut c, 0)
         },
         .Down => {
@@ -262,9 +258,4 @@ test "a light theme, the mirrored layout and copy mode are drawn as recorded" {
     bad.push(differences("down", staged(Scene { rows: 6, over: .Down }), golden_down()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
-}
-
-test "who typed is named in a person's words" {
-    assert typist_name("phux-tui/0.191.0") == "another terminal" && typist_name("bphux/0.1.0") == "another terminal"
-    assert typist_name("claude") == "claude" && typist_name(" my-tool/2 ") == "my-tool" && typist_name("") == ""
 }

@@ -32,9 +32,8 @@ pub struct Glass {
     priv clicked: Option<(u64, u64)> = .None,
     /// The row at the top when a search began, counted like `left`.
     priv searched: Option<u64> = .None,
-    /// What the person looks at, and what of it is still to be found in a terminal that was sent anew.
+    /// What the person looks at, to be found again in a terminal that is sent anew.
     pub held: Option<Hold> = .None,
-    pub lost: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
@@ -310,7 +309,6 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
-    p.all[i].lost = .None
     let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),

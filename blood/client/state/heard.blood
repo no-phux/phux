@@ -100,52 +100,37 @@ priv fn Core.ask_read(mut c: Core, pane: PaneId) {
 }
 
 /// A program waits for the clipboard. `asked` while the person or their terminal has not answered.
-/// `quiet`: it was heard in what the program printed, and a no is told to nobody.
-/// `wanted`: a 2.0 server waits for what becomes of it. With a text in there it copies.
-pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub quiet: bool = false, pub wanted: Option<bphux.two.Wanted> = .None }
+/// `wanted`: the server waits for what becomes of it. With a text in there it copies. Without, it was heard in what the
+/// program printed, and a no is told to nobody.
+pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub wanted: Option<bphux.two.Wanted> = .None }
 
 /// How long the terminal has to answer: some never do.
 priv const READING_NS: u64 = 5000000000
 
-pub fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
-    if c.reads is .Deny { c.refuse_read(pane, 1); return }
-    if c.focused() != .Some(pane.clone()) || c.reading is .Some(_) || (c.reads is .Ask && c.client.overlay is .Some(_)) { c.refuse_read(pane, 0); return }
-    c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns })
-    if c.reads is .Allow { c.read_clipboard(pane) } else { c.ask_read(pane) }
-}
-
 /// Between two times that a program may have the person asked.
 priv const PESTER_NS: u64 = 3000000000
 
-/// The program in the pane `i` printed the sequence that reads the clipboard. An old server leaves it to its clients.
+/// The program in the pane `i` printed the sequence that reads the clipboard.
 pub fn Core.program_reads(mut c: Core, i: u64) {
     if !std.mem.replace(mut c.client.panes[i].scan.wants, false) || c.reads is .Deny { return }
     let id = c.client.panes[i].id.clone()
     if c.focused() != .Some(id.clone()) || c.reading is .Some(_) || c.client.overlay is .Some(_) { return }
     if c.client.panes[i].scan.asked_ns is .Some(t) { if c.now_ns < t + PESTER_NS { return } }
     c.client.panes[i].scan.asked_ns = .Some(c.now_ns)
-    c.wants_clipboard(id)
-    if c.reading is .Some(r) { c.reading = .Some(Reading { quiet: true, ..r.clone() }) }
+    c.reading = .Some(Reading { pane: id.clone(), since_ns: c.now_ns })
+    if c.reads is .Allow { c.read_clipboard(id) } else { c.ask_read(id) }
 }
 
 priv fn Core.refuse(mut c: Core, r: Reading, why: u8) {
-    if r.wanted is .Some(w) {
-        if why == 2 { if c.pane_of(w.block) is .Some(i) { c.client.panes[i].scan.asked_ns = .Some(c.now_ns) } }
-        c.clipped(w, if why == 1 { .Disabled } else if why == 2 { .Declined } else { .Unavailable })
-        return
-    }
-    if !r.quiet { c.refuse_read(r.pane, why) }
-}
-
-priv fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
-    let n = c.ask(.Plain { what: "Could not refuse the clipboard" })
-    bphux.refuse_clipboard(mut c.out, n, pane, why)
+    let .Some(w) = r.wanted else { return }
+    if why == 2 { if c.pane_of(w.block) is .Some(i) { c.client.panes[i].scan.asked_ns = .Some(c.now_ns) } }
+    c.clipped(w, if why == 1 { .Disabled } else if why == 2 { .Declined } else { .Unavailable })
 }
 
 /// Asks the terminal for its clipboard.
 pub fn Core.read_clipboard(mut c: Core, pane: PaneId) {
     let now = Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true }
-    if c.reading is .Some(r) { now.quiet = r.quiet; now.wanted = r.wanted.clone() }
+    if c.reading is .Some(r) { now.wanted = r.wanted.clone() }
     c.reading = .Some(move now)
     c.tty.push_str("\x1b]52;c;?\x1b\\")
 }
@@ -165,7 +150,6 @@ pub fn Core.clipboard(mut c: Core, base64: [u8]) {
 }
 
 priv fn Core.give_clipboard(mut c: Core, pane: PaneId, text: str) {
-    if c.two is .None { bphux.send_clipboard(mut c.out, pane, text); return }
     let .Some(k) = c.block_of(pane) else { return }
     let seed = c.seed.clone()
     c.on_link(k) { mut l, mut out => l.give_clipboard(mut out, seed, k, text) }
@@ -216,78 +200,9 @@ pub fn Core.settle_reading(mut c: Core) {
     else if no || c.now_ns >= r.since_ns + READING_NS * 12 { c.reading = .None; c.refuse(r, 2) }
 }
 
-/// The answer about a question that is older than this attach.
-pub fn Core.asked_before(mut c: Core, pane: PaneId, json: str) {
-    let .Some(q) = first_question(json) else { return }
-    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .Some(q) } else { c.asked_elsewhere(pane, .Some(q)) }
-}
-
-priv fn first_question(json: str) -> Option<Question> {
-    let v = std.json.decode<std.json.Value>(json) ?? { return .None }
-    let all = v.get_view("questions")?
-    let n: u64 = 0
-    while all.at_view(n) is .Some(q) {
-        n += 1
-        if word(q, "type") != "pty_evidence" || word(q, "question").trim().is_empty() { continue }
-        let ask = Question { id: word(q, "id"), text: word(q, "question") }
-        if q.get_view("suggestions") is .Some(a) {
-            let k: u64 = 0
-            while a.at_view(k) is .Some(x) { ask.answers.push(x.as_str() ?? ""); k += 1 }
-            ask.answers = plain_answers(ask.answers)
-        }
-        return .Some(ask)
-    }
-    .None
-}
-
-/// The question in an event, or none when it is withdrawn.
-priv fn question_in(v: [u8]) -> Option<Question> {
-    let q = Question { id: text_of(v, 1), text: text_of(v, 2), answers: plain_answers(bphux.each_text(v, 3)) }
-    if q.text.trim().is_empty() { .None } else { .Some(q) }
-}
-
-pub fn Core.asked(mut c: Core, i: u64, v: [u8]) { c.client.panes[i].ask = question_in(v) }
-
 /// What a pane of any session asks, and whether the program that asked is gone.
 pub fn Core.question_of(c: Core, pane: PaneId) -> Option<(str, bool)> {
     if c.pane_at(pane) is .Some(i) { return if c.client.panes[i].ask is .Some(q) { .Some((q.id.clone(), c.client.panes[i].asker_gone)) } else { .None } }
     let p = c.pane_elsewhere(pane)?
     if p.ask is .Some(q) { .Some((q.id.clone(), p.asker_gone)) } else { .None }
-}
-
-/// Types the answer and withdraws the question; no answer only withdraws it.
-pub fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str>) {
-    let known = c.pane_at(pane) is .Some(_) || c.pane_elsewhere(pane) is .Some(_)
-    if !known { return }
-    let .Some((now, gone)) = c.question_of(pane) else { c.tty.push_byte(7); return }
-    if now != id { c.tty.push_byte(7); return }
-    if text is .Some(t) {
-        if t.trim().is_empty() || t.contains("\n") || t.contains("\r") {
-            c.say(.Warning, "Answer not typed: it is empty or has a line break")
-            return
-        }
-        // At its prompt the shell would run the answer as a command.
-        if gone { c.say(.Warning, "The program that asked has finished, so your answer was not typed") }
-        else if c.pane_at(pane) is .None { c.answer_elsewhere(pane, id, t); return }
-        else {
-            bphux.send_paste(mut c.out, pane, std.bytes.of_str(t), true)
-            bphux.send_key(mut c.out, pane, Key { code: bphux.KEY_ENTER})
-        }
-    }
-    c.withdraw(pane, id)
-    if c.pane_at(pane) is .Some(i) { c.client.panes[i].ask = .None } else { c.asked_elsewhere(pane, .None) }
-}
-
-/// The server drops what is typed plainly into a pane that this client does not show, and says nothing.
-priv fn Core.answer_elsewhere(mut c: Core, pane: PaneId, id: str, text: str) {
-    if !c.can.receipts { c.say(.Warning, c.needs_newer("Answering a pane that is not shown")); return }
-    let n = c.ask(.Answered { pane: pane.clone(), id: id.clone() })
-    bphux.apply_line(mut c.out, n, c.operation(n), pane, std.bytes.of_str(text))
-    c.asked_elsewhere(pane, .None)
-}
-
-/// Tells the server that the question is answered.
-pub fn Core.withdraw(mut c: Core, pane: PaneId, id: str) {
-    let n = c.ask(.Plain { what: "Could not withdraw the question" })
-    bphux.withdraw_question(mut c.out, n, pane, id)
 }

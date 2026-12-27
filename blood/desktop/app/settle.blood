@@ -45,13 +45,11 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.reach_hosts()
     a.find_kept()
     a.look_everywhere()
-    a.show_started()
     a.share_agent()
     a.look_for_updates()
     a.settle_plugins()
     a.settle_lua()
     a.settle_widgets()
-    for l in mut a.lines { l.core.learn_folders() }
     a.copy_late()
     let looked = a.look_after_server()
     let waited = a.asked.len() + a.early.len()
@@ -132,7 +130,6 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)
-        a.tell_lost(front, computers)
         a.leave_brought(computers)
         a.greet(front)
     }
@@ -183,7 +180,7 @@ priv fn App.find_kept(mut a: App) {
     for s in std.mem.take(mut a.seek) {
         let n = a.numbered(s.0) ?? { a.seek.push(s.clone()); continue }
         if !a.lines[n].core.placed { a.seek.push(s.clone()); continue }
-        if a.lines[n].core.called(s.1) is .Some(p) { a.lines[n].core.go_to_pane(p) }
+        if a.lines[n].core.called(s.1) is .Some(p) { a.lines[n].core.act(.FocusPane { pane: p }) }
     }
 }
 
@@ -210,11 +207,10 @@ priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) ->
     out
 }
 
-/// A line that no window shows any more is told that nobody looks at it, and sizes nothing.
+/// A line that no window shows any more is told that nobody looks at it.
 priv fn App.hide(mut a: App) {
     for n in 0..a.lines.len() {
         if a.used(a.lines[n].id.n) { continue }
-        a.lines[n].core.give_back([])
         if a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
     }
 }

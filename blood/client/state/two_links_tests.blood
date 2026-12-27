@@ -34,8 +34,6 @@ test "a page opens once the server took the yes, and not when somebody else was 
         assert c.opening is .None && c.client.overlay is .None
         verdict(mut c, out[0], word)?
         assert (c.opening is .Some(o) && o.url == "https://id.example/a?b=c" && o.port is .None) == opens
-        c.answer_link(PaneId.local(1), 0, true)
-        assert gone_out(mut c).all({ f => f.0 != bphux.two.ASK_ANSWER })
     }
 }
 
@@ -114,4 +112,19 @@ test "a page of the server's machine needs its port here" {
     c.act(.LinkOpen)
     verdict(mut c, sent_reply(mut c)[0], 1)?
     assert c.opening is .Some(o) && o.port == .Some(5173)
+}
+
+test "a key resets the second that a yes has to wait, and a window too small for the site's name takes none" {
+    let c = asks_page(true, "https://id.example/a")?
+    c.act(answers_of(c)[2].action)
+    assert c.client.overlay is .Some(.Link { link }) && link.who == "pane 1 in work on this server asks to open this link here:"
+    c.now_ns += 900000000
+    c.act(.LinkTouch)
+    c.now_ns += 900000000
+    c.act(.LinkOpen)
+    assert sent_reply(mut c).is_empty() && c.client.overlay is .Some(_)
+    c.client.rows = 6
+    c.now_ns += 2000000000
+    c.act(.LinkOpen)
+    assert sent_reply(mut c).is_empty() && c.client.overlay is .Some(_)
 }

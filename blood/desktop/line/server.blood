@@ -28,9 +28,6 @@ priv const GREETS_NS: u64 = 1000000000
 /// And before the person may cut it off. It is not cut off by itself.
 priv const STUCK_NS: u64 = 60000000000
 
-/// How long a session that is not there is looked for once its server has come back. A server that starts
-/// again brings its sessions back one after the other.
-priv const RETURNS_NS: u64 = 10000000000
 
 pub struct Server {
     pub path: str,
@@ -65,8 +62,6 @@ pub struct Server {
     priv wished: bool = false,
     /// The connections there have been.
     priv dials: u64 = 0,
-    /// It refused the version it was greeted with.
-    pub refused: bool = false,
     priv asked_ns: u64 = 0,
     /// It took the connection a while ago and has not answered. One that is upgraded with much in it can take a
     /// minute, so it is waited for as long as the connection stands.
@@ -85,10 +80,6 @@ pub struct Server {
     pub away: bool = false,
     /// Nothing was there at the last try to connect to this computer's own server.
     pub absent: bool = false,
-    /// The server was gone, so its session may still be on its way.
-    priv returns: bool = false,
-    /// Until when a session that is not there is looked for again.
-    priv looks_until_ns: Option<u64> = .None,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
     priv reply: Option<Reply> = .None,
@@ -188,7 +179,6 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
         .Err(_) => {
             let first = !s.absent
             s.absent = true
-            s.returns = true
             s.wait(core.now_ns)
             s.stands = .Lost
             core.client.connection = .Lost { why: if why.is_empty() { "no phux server answers at ${s.path}" } else { why.clone() }, tries: s.tries }
@@ -202,16 +192,15 @@ pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 /// Says who this is and which session it wants, over a way that is open.
 pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     s.tx.clear()
-    let two = std.mem.take(mut core.two)
+    let two = std.mem.take(mut core.two) ?? s.link()
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
     let role = if core.role == bphux.TAKE { 0 } else { core.role }
-    if s.dials > 0 { core = bphux.net.renewed(mut core, move two, role) } else if move two is .Some(l) { core.meet(move l) }
+    if s.dials > 0 { core = bphux.net.renewed(mut core, .Some(move two), role) } else { core.meet(move two) }
     core.client.away = s.host.clone()
     s.dials += 1
     s.asked_ns = core.now_ns
     s.waited_ns = core.now_ns
     s.waits = true
-    bphux.net.ask_for(mut core, s.target, s.typing.resumes(), bphux.Offer { opens: true, packs: true })
     s.send(mut core)
     true
 }
@@ -250,7 +239,7 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Ok(read) => { n = read },
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
-        // It hung up after it named another version. That is no loss: `follow` greets it again.
+        // It hung up after it named another version, which `follow` says.
         if n == 0 && core.other_version { return true }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
         s.typing.heard_ns = core.now_ns
@@ -267,7 +256,7 @@ pub fn frames(mut rx: std.bytes.Bytes, mut core: bphux.state.Core, mut typing: b
     while bphux.frame_len(rx, at)? is .Some(n) {
         let kind = rx.view_of()[at + 4]
         let body = rx.view_of()[at + 5..at + 4 + n]
-        if kind == bphux.HELLO_OK { typing.greeted(body) }
+        if kind == bphux.HELLO_OK { typing.greets() }
         if kind == bphux.PONG { typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
         at += 4 + n
     }
@@ -286,7 +275,6 @@ priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
     s.stands = .Lost
-    s.returns = true
     s.wait(core.now_ns)
     core.client.connection = .Lost { why: why.clone(), tries: s.tries }
     true
@@ -328,56 +316,30 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 /// What greets a 2.0 server.
 pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins }) }
 
-/// Goes where the person or the server says: another session, another version of the protocol, away.
+/// Goes where the person or the server says: another session, or away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.refused = false; s.starts = false; s.wished = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    if core.placed && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = .Here; }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
-        if s.refused {
-            core.other_version = false
-            if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
-            return s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
-        }
-        s.refused = true
-        let had = std.mem.take(mut core.two)
-        core.two = if had is .Some(_) { .None } else { .Some(s.link()) }
-        return s.again(mut core)
+        core.other_version = false
+        if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
+        return s.lose(mut core, "this server does not speak this version of phux's protocol")
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {
         s.target = to.clone()
-        let had = std.mem.take(mut core.two)
-        if had is .Some(_) { core.two = .Some(bphux.net.link_to(to, had, .Begins {})) }
+        core.two = .Some(bphux.net.link_to(to, std.mem.take(mut core.two), .Begins {}))
         return s.again(mut core)
     }
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
     if core.stopping { return s.lose(mut core, "the server has stopped") }
     if core.client.connection is .Ended { .. } {
-        if s.may_return(core) { return s.look_again(mut core) }
         s.close()
         s.left = true
         return true
     }
     false
-}
-
-/// The server came back a moment ago and does not have the session yet.
-priv fn Server.may_return(mut s: Server, core: bphux.state.Core) -> bool {
-    if !s.returns || core.clean || core.placed || s.goes_to().is_empty() { return false }
-    let until = s.looks_until_ns ?? core.now_ns + RETURNS_NS
-    s.looks_until_ns = .Some(until)
-    core.now_ns < until
-}
-
-/// Asks for the same session again in a moment, and does not count it as a server that does not answer.
-priv fn Server.look_again(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
-    s.close()
-    s.forget_keys(mut core)
-    s.stands = .Trying
-    s.retry_ns = core.now_ns + RETRY_NS
-    core.client.connection = .Lost { why: "the session is not back yet", tries: s.tries }
-    true
 }
 
 /// Another connection, at once.

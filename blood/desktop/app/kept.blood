@@ -106,3 +106,9 @@ pub fn App.kept(a: App) -> str {
     }
     if all.windows.is_empty() { "" } else { "${std.json.encode(all)}\n" }
 }
+
+/// So many are written down for the next start.
+priv const MOST_KEPT: u64 = 200
+
+/// The newest of them.
+priv fn newest(all: [str]) -> Vec<str> { all[all.len - std.num.min(all.len, MOST_KEPT)..].to_vec() }

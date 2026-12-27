@@ -15,7 +15,7 @@ pub fn App.look_everywhere(mut a: App) {
 /// there, since what the person does shows there at once.
 pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
     let out: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: false, old: a.old.clone() }]
-    for h in a.listed() { out.push(desk.base.Computer { name: h.name.clone(), up: false, stands: if h.paused { .Paused } else { .Trying } }) }
+    for h in a.hosts { out.push(desk.base.Computer { name: h.name.clone(), up: false, stands: if h.paused { .Paused } else { .Trying } }) }
     for l in a.lines {
         if l.server.left { if l.is_empty_there() { for c in mut out { if c.name == l.computer && c.stands is .Trying { c.stands = .Empty } } }; continue }
         let at = out.find_index({ c => c.name == l.computer }) ?? {
@@ -45,7 +45,6 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
             out[at].sessions[i].hidden = move hidden
         }
     }
-    a.add_lost(mut out)
     let had: Vec<(u64, u64)> = []
     for l in a.lines {
         let c = out.find_index({ c => c.name == l.computer }) ?? { continue }

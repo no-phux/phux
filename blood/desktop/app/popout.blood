@@ -10,7 +10,6 @@ pub struct Detached {
     pub lasting: str,
     pub tab: Vec<u8>,
     pub split: Option<(bphux.state.PaneId, bphux.state.Direction)> = .None,
-    pub layout: Option<(bphux.state.Doc, bphux.state.Doc)> = .None,
     pub moved: Option<Held> = .None,
     pub replaced: bool = false,
     pub at: u64,
@@ -59,10 +58,8 @@ priv fn App.take_frame(mut a: App, w: u64, n: u64, mut d: Detached) -> bool {
 
 priv fn App.separate(mut a: App, n: u64, mut d: Detached, stay: bphux.state.PaneId) {
     d.split = a.lines[n].core.neighbour_of(d.on.pane)
-    let before = a.lines[n].core.layout_now()
     a.lines[n].core.act(.PaneToTab { pane: d.on.pane.clone() })
-    if a.lines[n].core.two is .None { d.layout = .Some((before, a.lines[n].core.layout_now())) }
-    a.lines[n].core.go_to_pane(stay)
+    a.lines[n].core.act(.FocusPane { pane: stay.clone() })
 }
 
 pub fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef, whole: bool) {
@@ -117,10 +114,6 @@ priv fn Window.restore_frame(mut w: Window, d: Detached) -> bool {
 }
 
 priv fn App.restore_split(mut a: App, n: u64, d: Detached) {
-    if d.layout is .Some(pair) && a.lines[n].core.layout_now() == pair.1 {
-        a.lines[n].core.act(.PutBack { doc: pair.0.clone(), pane: d.on.pane.clone() })
-        return
-    }
     let .Some(by) = d.split else { return }
     let c: view bphux.state.Client = a.lines[n].core.client
     if !c.tabs.any({ t => t.id == d.tab && t.root.holds(by.0) }) { return }
@@ -145,7 +138,7 @@ pub fn App.return_to_origin(mut a: App, w: u64) -> bool {
     a.restore_split(n, d)
     a.windows[home].to_panes()
     a.windows[home].unfill(a.lines[n].core.lasting(d.on.pane))
-    a.lines[n].core.go_to_pane(d.on.pane)
+    a.lines[n].core.act(.FocusPane { pane: d.on.pane.clone() })
     a.windows[home].returning = .Some(d.on.clone())
     a.windows[home].arrivals += 1.0
     a.opened = .Some(d.win)
