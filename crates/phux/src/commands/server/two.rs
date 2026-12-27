@@ -13,7 +13,7 @@ use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
 use phux_server::ServerEnv;
-use phux_server::server2::{Again, Config, Listen, Start, dir_of, until_signal};
+use phux_server::server2::{Again, Config, Listen, Programs, Start, dir_of, until_signal};
 use phux_server::transport::iroh::{IrohListen, relay_urls};
 
 use super::run::{
@@ -123,6 +123,7 @@ fn prepared(
         alone_for: (args.exit_after_idle).map(|limit| Duration::from_secs(limit.secs_ceil())),
     };
     Ok(Config {
+        programs: programs(),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
@@ -130,6 +131,14 @@ fn prepared(
         again: Some(again),
         ..config
     })
+}
+
+/// The creators that phux can be itself, and what it is started with for that.
+#[must_use]
+pub fn programs() -> Programs {
+    let page = phux_page::CREATOR.parse();
+    let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
+    page.into_iter().collect()
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.

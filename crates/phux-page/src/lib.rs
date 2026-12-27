@@ -35,4 +35,4 @@ mod tools;
 pub use browser::{Settings, is_browser};
 pub use declare::{CREATOR, FLAVOR, FORMAT, Options};
 pub use host::run;
-pub use open::{make, opening};
+pub use open::opening;

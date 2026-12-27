@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use phux_core::block::{Attribution, CreatorName, OutsideKind, Party};
-use phux_core::{OperationId, PrincipalId, Stamp};
+use phux_core::{PrincipalId, Stamp};
 use phux_resource::creator::{
-    Ask, AskId, Cut, Delivery, Flavor, InputVerdict, Item, LogRecord, MAX_OPEN_ASKS,
-    MAX_OPEN_ASKS_BYTES, MAX_RECORD_BYTES, MAX_RECORD_GAP, MAX_SNAPSHOT_BYTES, NewSnapshot,
-    SnapshotValue, Status, Tag, vouched,
+    Ask, AskId, Cut, Delivery, Flavor, Item, LogRecord, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES,
+    MAX_RECORD_BYTES, MAX_RECORD_GAP, MAX_SNAPSHOT_BYTES, NewSnapshot, SnapshotValue, Status, Tag,
+    vouched,
 };
 
 /// One running block's outputs, state and open questions.
@@ -22,7 +22,6 @@ pub(super) struct Live {
     pub(super) streams: BTreeMap<Tag, Stream>,
     /// Each event and the size of its body: events are passed on, not kept.
     pub(super) events: Vec<(Tag, usize)>,
-    pub(super) inputs: BTreeMap<OperationId, InputVerdict>,
 }
 
 #[derive(Debug, Default)]

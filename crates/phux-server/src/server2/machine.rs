@@ -203,7 +203,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
         APPROVE => {
             let ask: ApproveAsked = asked(&call)?;
-            json(&approvals::decide(&host, client, &ask)?)
+            json(&approvals::decide(&host, client, &ask).await?)
         }
         AWAY => {
             let ask = asked(&call)?;

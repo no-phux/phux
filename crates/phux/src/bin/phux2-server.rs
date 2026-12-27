@@ -33,11 +33,11 @@ fn say(why: std::fmt::Arguments<'_>) {
 }
 
 fn main() -> ExitCode {
-    // What a server asks the program that is to take its place, and what stands
-    // in for a shell while a program goes on in it.
+    // What a server asks the program that is to take its place, what stands in
+    // for a shell while a program goes on in it, and what it starts itself.
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|arg| {
-        ["--version", "config", "resume-then-shell"]
+        ["--version", "config", "creator", "resume-then-shell"]
             .iter()
             .any(|own| arg == *own)
     }) {
@@ -54,7 +54,13 @@ fn main() -> ExitCode {
         say(format_args!("{USAGE}"));
         return ExitCode::from(2);
     };
-    match phux_server::server2::run(dir, name, Arc::new(phux_terminal::TerminalEngine), again) {
+    match phux_server::server2::run(
+        dir,
+        name,
+        Arc::new(phux_terminal::TerminalEngine),
+        again,
+        phux::programs(),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             say(format_args!("phux2-server: {error}"));

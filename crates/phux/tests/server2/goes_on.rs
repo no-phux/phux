@@ -28,6 +28,7 @@ use crate::person::configure;
 use crate::server::{built, tell, until};
 
 mod meanwhile;
+mod pages;
 
 type Tested = Result<(), Box<dyn Error>>;
 

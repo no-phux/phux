@@ -11,7 +11,7 @@ use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
 use phux_resource::proc_query::is_there;
 use tokio_util::sync::CancellationToken;
 
-use super::again::{self, Ended};
+use super::again;
 use super::host::{Host, Server};
 
 /// How long a program that lost its terminal gets to be gone.
@@ -24,8 +24,6 @@ const LOOK_LATER: Duration = Duration::from_millis(200);
 /// What an earlier server process left.
 #[derive(Debug, Default)]
 pub(super) struct Left {
-    /// What ended with it.
-    pub ended: Vec<Ended>,
     /// What was still there when nobody waited any longer.
     late: Vec<(BlockKey, RunId, ProcIdentity)>,
 }
@@ -64,9 +62,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
                 }
             }
         };
-        if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
-            found.ended.push((block, Some(run)));
-        }
+        report(host, &op);
     }
     host.wait_for_disk(true);
     found
