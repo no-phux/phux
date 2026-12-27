@@ -216,20 +216,64 @@ fn attach_goes_over_ssh_when_told_so() {
 
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(Any::adds, "'box' runs phux 1.x");
+}
+
+#[test]
+fn a_linked_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(
+        Any::links,
+        "phux there has to be updated: run `phux update` there",
+    );
+}
+
+/// Whatever is asked of a 1.x computer says what to do, and does nothing there.
+fn is_refused(know: fn(&Any, &Any), unlisted: &str) {
     let near = Any::start(2);
     let far = Any::start(1);
-    near.adds(&far);
-    for args in [&["ls", "box"][..], &["snapshot", "box/@1"]] {
+    know(&near, &far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    let is_there = || (far.does(&["ls", "--json"]), files_in(far.home()));
+    let before = is_there();
+    let remedy = "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it";
+    let refuses = |said: &str| {
+        assert!(said.contains("'box' runs phux 1.x"), "{said}");
+        assert!(said.contains(remedy), "{said}");
+    };
+    for args in [
+        &["ls", "box"][..],
+        &["ls", "--remote", "box"],
+        &["snapshot", "box/@1"],
+        &["send-keys", "box/@1", "echo typed", "Enter"],
+        &["new", "--json", "--remote", "box", "-s", "more"],
+    ] {
         let said = near.says(args);
-        assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
+        assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
+        refuses(&(said.out + &said.err));
     }
     let listed = near.does(&["ls", "--all"]);
-    assert!(
-        listed.contains("box can't be listed: 'box' runs phux 1.x"),
-        "{listed}"
-    );
-    near.at_a_terminal("attach", &["box"])
-        .await_painted(&["'box' runs phux 1.x"], SOON);
+    let unlisted = format!("box can't be listed: {unlisted}");
+    assert!(listed.contains(&unlisted), "{listed}");
+    for args in [&["box"][..], &["box/work"], &["--remote", "box", "work"]] {
+        let mut person = near.at_a_terminal("attach", args);
+        assert!(!person.wait_exit(SOON).success(), "{}", person.painted());
+        refuses(&person.painted());
+    }
+    assert_eq!(is_there(), before, "nothing starts or changes there");
+}
+
+/// What is in `dir`, at any depth.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_in(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
 }
 
 #[test]
