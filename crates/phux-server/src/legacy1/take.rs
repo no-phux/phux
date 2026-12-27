@@ -13,7 +13,6 @@
 //!   be changed gets the session's key added.
 //! - Run zero is the first.
 
-#[cfg(feature = "line2")]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -297,7 +296,6 @@ pub(super) fn name(old: &str) -> Option<String> {
 
 /// Put a pane's 1.x tags on the block that kept its number. A value that is
 /// not the JSON array 1.x stores, or a name that is not a tag, is left out.
-#[cfg(feature = "line2")]
 pub(crate) fn give_tags(rows: &mut Rows, tags: &BTreeMap<u32, Vec<u8>>) {
     if tags.is_empty() {
         return;
@@ -310,7 +308,6 @@ pub(crate) fn give_tags(rows: &mut Rows, tags: &BTreeMap<u32, Vec<u8>>) {
     }
 }
 
-#[cfg(feature = "line2")]
 fn read_tags(bytes: &[u8]) -> BTreeSet<phux_core::block::TagName> {
     let Ok(names) = serde_json::from_slice::<Vec<String>>(bytes) else {
         return BTreeSet::new();

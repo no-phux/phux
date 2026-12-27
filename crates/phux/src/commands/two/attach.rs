@@ -28,7 +28,7 @@ pub(super) async fn alone(two: Two, rec: &RecOpts) -> Done {
 }
 
 async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecOpts) -> Done {
-    drop(declare_size_lock(lock_size));
+    declare_size_lock(lock_size);
     let rec = match plan_rec(rec) {
         Ok(rec) => rec,
         // It has said why.
@@ -48,6 +48,11 @@ pub(super) async fn there(
     asks::set_computer(computer);
     let target = two.target(session).await?;
     two.present(target, rec).await
+}
+
+/// This computer has no session called `name`.
+pub(crate) fn no_session(name: &str) -> Refusal {
+    not_found(name, None)
 }
 
 fn not_found(name: &str, there: Option<String>) -> Refusal {

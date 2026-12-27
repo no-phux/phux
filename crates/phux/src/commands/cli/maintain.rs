@@ -215,7 +215,6 @@ pub(crate) struct AuditArgs {
 /// here, from private copies it removes again, and says what would become of
 /// each. A running server is not asked and not touched. Exits 0 when there is
 /// nothing to look at, 10 when there is, and 1 when nothing can be said.
-#[cfg(feature = "line2")]
 #[derive(Debug, Args)]
 #[usage(
     example = "phux preview-upgrade",

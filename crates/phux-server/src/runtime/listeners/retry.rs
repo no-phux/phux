@@ -26,10 +26,6 @@ pub(crate) enum Waits {
     /// [`IN_USE_WINDOW`].
     Briefly,
     /// Without an end, and behind the server of phux 1.x, if that lives.
-    #[cfg_attr(
-        not(any(test, feature = "line2")),
-        expect(dead_code, reason = "only a 2.0 server waits this way")
-    )]
     Behind(Box<dyn Fn() -> bool>),
 }
 
@@ -134,10 +130,6 @@ pub(super) async fn retry_until_bindable(
 /// Wait until no 1.x server lives that comes first, and none came back for
 /// [`STAYS_FREE`]. Whether it is so; if not, the server stops. For a way that
 /// has no port of its own: both servers would be found under one name.
-#[cfg_attr(
-    not(any(test, feature = "line2")),
-    expect(dead_code, reason = "only a 2.0 server waits this way")
-)]
 pub(super) async fn until_alone(waits: impl Fn() -> Waits, token: &CancellationToken) -> bool {
     let old = waits();
     if !old.is_behind() {

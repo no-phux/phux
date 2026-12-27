@@ -149,7 +149,6 @@ impl QuicMuxReader {
 
 impl FrameReader for QuicMuxReader {
     /// It has only the one stream: a 2.0 connection has no others.
-    #[cfg(feature = "line2")]
     async fn drain(&mut self) {
         if let Some(control) = self.control.as_mut() {
             control.drain().await;

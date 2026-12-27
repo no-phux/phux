@@ -6,7 +6,6 @@
 use std::process::ExitCode;
 
 use phux_client::org::OrgError;
-#[cfg(feature = "line2")]
 use phux_config::socket::{default_socket_path, is_line_two};
 
 use super::checklist;
@@ -19,7 +18,6 @@ use crate::commands::sh_quote;
 /// locally), 1 when it could not be had.
 pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
     let host = spec.remote.clone().unwrap_or_default();
-    #[cfg(feature = "line2")]
     if is_line_two(&default_socket_path()) {
         return match crate::commands::two::checklist_of(&host, CHECKS_TAKE) {
             Ok(doc) => show(json, &host, &doc),
@@ -76,7 +74,6 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
 /// some are missing, then each fix as a command run from here. Best effort
 /// and bounded; `None` when they are fine or the host can't say.
 pub(crate) fn missing_agents(host: &str) -> Option<Vec<String>> {
-    #[cfg(feature = "line2")]
     if is_line_two(&default_socket_path()) {
         return agent_lines(
             host,
@@ -112,7 +109,6 @@ fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
 }
 
 /// How long all the checks there may take: its server gives them 30 s.
-#[cfg(feature = "line2")]
 const CHECKS_TAKE: std::time::Duration = std::time::Duration::from_secs(35);
 
 /// How long `host add` waits for the new host's checklist.

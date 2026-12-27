@@ -1,6 +1,9 @@
 use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
+
+use phux_config::socket::default_socket_path;
 
 use crate::commands::rec::RecordSpec;
 
@@ -25,6 +28,33 @@ pub(crate) fn interactive_tty_preflight() -> Result<(), ExitCode> {
         return Err(ExitCode::FAILURE);
     }
     Ok(())
+}
+
+/// How long the look before the terminal waits for the server.
+const MISSING_SESSION_PROBE: Duration = Duration::from_secs(2);
+
+/// `phux attach NAME` without a terminal: when the server here has no `NAME`,
+/// that is the mistake to report, ahead of the terminal. Starts no server.
+pub(crate) fn missing_session_without_tty(
+    args: &crate::commands::AttachArgs,
+    socket: Option<&Path>,
+) -> Option<ExitCode> {
+    if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        return None;
+    }
+    let name = args.session.as_deref()?;
+    let is_dialed = args.quic.is_some() || args.ws.is_some() || args.ssh.is_some();
+    if is_dialed || args.remote.is_some() || socket.is_none() && far::is_elsewhere(name) {
+        return None;
+    }
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
+    let runtime = crate::commands::build_cli_runtime().ok()?;
+    let look = async {
+        let look = crate::commands::two::names(name, &socket);
+        tokio::time::timeout(MISSING_SESSION_PROBE, look).await
+    };
+    let is_there = runtime.block_on(look).ok()?.ok()?;
+    (!is_there).then(|| crate::commands::two::no_session(name).emit(false))
 }
 
 /// The override for [`nested_attach_guard`]: set non-empty to attach a TUI to
@@ -91,15 +121,12 @@ pub(crate) fn client_cwd() -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// One config snapshot per attach; an unreadable file is not a missing one.
-pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigError>;
-
 pub(crate) mod asks;
 mod blood;
 mod bridge;
 pub(crate) mod far;
-mod home;
 pub(crate) mod host_pipe;
+mod home;
 mod local;
 mod lost;
 pub(crate) mod native;
@@ -107,11 +134,6 @@ pub(crate) mod remote;
 mod stdio;
 pub(crate) use blood::attach;
 pub(crate) use home::{configured_seed, configured_session_name_template};
-#[cfg(test)]
-use local::{missing_session_lines, session_is_missing};
-pub(crate) use local::{
-    missing_session_without_tty, run_attach, run_attach_rec, session_of_target,
-};
 pub(crate) use remote::{Repair, run_attach_remote, run_attach_remote_outcome};
 pub(crate) use stdio::run_attach_stdio;
 

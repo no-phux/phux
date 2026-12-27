@@ -35,16 +35,10 @@ pub fn dir_of(socket: &Path) -> PathBuf {
     with_store(socket).unwrap_or_else(default_dir)
 }
 
-#[cfg(feature = "line2")]
 fn with_store(socket: &Path) -> Option<PathBuf> {
     let two = Some(socket).filter(|socket| phux_config::socket::is_line_two(socket))?;
     let store = crate::server2::dir_seen(two).ok()?;
     Some(store.join(DIR))
-}
-
-#[cfg(not(feature = "line2"))]
-const fn with_store(_: &Path) -> Option<PathBuf> {
-    None
 }
 
 /// Start recording for this process (the server, once at startup) using the
@@ -89,7 +83,6 @@ impl Recording {
     }
 
     /// Start recording in `store`, a server's own directory.
-    #[cfg(feature = "line2")]
     #[must_use]
     pub(crate) fn start_in(store: &Path, reads: AuditReads) -> Self {
         init_with_reads(&store.join(DIR), reads);
@@ -117,7 +110,6 @@ pub fn shutdown() {
 
 /// Write what is still only counted, and go on: this process is about to
 /// become another program.
-#[cfg(feature = "line2")]
 pub(crate) fn write_out() {
     let mut log = LOG
         .lock()

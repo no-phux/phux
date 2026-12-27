@@ -315,7 +315,6 @@ impl<'a> LiveUpgrade<'a> {
 
 impl UpgradeEnv for LiveUpgrade<'_> {
     fn send_upgrade(&mut self) -> Result<UpgradeAck, AttachError> {
-        #[cfg(feature = "line2")]
         if phux_config::socket::is_line_two(self.socket) {
             return self.send_two();
         }
@@ -406,7 +405,6 @@ pub(crate) fn resolve_socket(socket: Option<PathBuf>) -> (PathBuf, Option<PathBu
 }
 
 pub(crate) mod all;
-#[cfg(feature = "line2")]
 mod two;
 mod verb;
 pub(crate) use verb::run_upgrade;

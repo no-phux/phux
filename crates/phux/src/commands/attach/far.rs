@@ -38,16 +38,13 @@ mod ways;
 use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
-#[cfg(feature = "line2")]
 pub(crate) use failed::why_alone;
-#[cfg(feature = "line2")]
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
 pub(super) use failed::{none_runs, tried};
 use here::is_number;
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
-#[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
 pub(super) use ways::{WAY_ENV, behind};
@@ -367,7 +364,6 @@ fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, R
 }
 
 /// Whether what `phux attach` is given names another computer, or may.
-#[cfg(feature = "line2")]
 pub(crate) fn is_elsewhere(text: &str) -> bool {
     is_known(text) || !matches!(split(text, &default_socket_path()), Ok(None))
 }

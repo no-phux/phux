@@ -284,7 +284,6 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         );
     };
 
-    #[cfg(feature = "line2")]
     if is_line_two(socket_path) {
         return rt.block_on(super::two::doctor(socket_path));
     }

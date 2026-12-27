@@ -66,6 +66,7 @@ use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use doctor::doctor;
 pub(crate) use migrate::migrate;
+pub(crate) use attach::no_session;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
@@ -78,6 +79,7 @@ use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
+use phux_protocol::wire::frame::AttachTarget;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
@@ -101,8 +103,8 @@ pub(crate) struct Two {
 
 type Done = Result<ExitCode, Refusal>;
 
-/// Run `command` if `socket` is one of a 2.0 server. `Err` gives it
-/// back: it is not, or this is nothing a server is asked for.
+/// Run `command` on the server at `socket`. `Err` gives it back: this is
+/// nothing a server is asked for.
 pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, Box<Command>> {
     if socketless_verb(&command).is_some()
         || verb_remote(&command).is_some()
@@ -114,42 +116,59 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
     }
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let starts = matches!(command, Command::Attach(_) | Command::New(_));
-    let Some((runtime, two)) = there(socket, starts) else {
-        return Err(Box::new(command));
-    };
-    if two.is_err() && matches!(command, Command::Version(_)) {
-        about::client_version();
-    }
-    Ok(done(runtime, two, |two| verb(two, command)))
+    Ok(match there(socket, starts) {
+        Ok((runtime, two)) => {
+            if two.is_err() && matches!(command, Command::Version(_)) {
+                about::client_version();
+            }
+            done(runtime, two, |two| verb(two, command))
+        }
+        Err(code) => code,
+    })
 }
 
-/// `phux` alone, which shows a session. `None` when `socket` is not one of a
-/// 2.0 server.
-pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
+/// `phux` alone, which shows a session.
+pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> ExitCode {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    let (runtime, two) = there(socket, true)?;
-    Some(done(runtime, two, |two| attach::alone(two, rec)))
+    match there(socket, true) {
+        Ok((runtime, two)) => done(runtime, two, |two| attach::alone(two, rec)),
+        Err(code) => code,
+    }
 }
 
-/// The 2.0 server on `socket`, or why it can't be asked. `None` when it is
-/// none. Whoever wants to see or make a session (`starts`) is not told to start
-/// the server of this computer first, as on a 1.x one.
-fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>)> {
+/// Show the session `name` of this computer in this terminal.
+pub(crate) fn show(name: String, socket: Option<PathBuf>) -> ExitCode {
+    match there(socket.unwrap_or_else(default_socket_path), true) {
+        Ok((runtime, two)) => done(runtime, two, |two| two.present(AttachTarget::ByName(name), None)),
+        Err(code) => code,
+    }
+}
+
+/// Say that `command` can't be done here.
+pub(crate) fn refused(command: &Command) -> ExitCode {
+    no_command(command).emit(crate::json_output_requested())
+}
+
+/// The server on `socket`, or why it can't be asked. Whoever wants to see or
+/// make a session (`starts`) is not told to start the server of this computer
+/// first.
+fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>), ExitCode> {
     let json = crate::json_output_requested();
-    // The verb says so itself when there is none.
-    let runtime = super::build_cli_runtime().ok()?;
-    let is_here = is_line_two(&socket) && !super::attach::far::is_way(&socket);
-    let link = if starts && is_here {
+    let runtime = super::cli_runtime()?;
+    let is_way = super::attach::far::is_way(&socket);
+    let link = if !is_way && !is_line_two(&socket) {
+        Err(old::no_line_two(&socket))
+    } else if starts && !is_way {
         let link = started::started(&runtime, &socket, json);
         if link.is_ok() && !json {
             old::say(&socket);
         }
         link
     } else {
-        runtime.block_on(reach(&socket)).transpose()?
+        runtime.block_on(connect(&socket))
     };
     let two = link.map(|link| Two { link, json, socket });
-    Some((runtime, two))
+    Ok((runtime, two))
 }
 
 fn done<F: Future<Output = Done>>(
@@ -227,28 +246,6 @@ const fn stays(command: &Command) -> bool {
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
     )
-}
-
-/// The 2.0 server on `socket`. `None` when it is none.
-async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
-    // What a way to another computer is called says nothing of the server there.
-    let is_way = super::attach::far::is_way(socket);
-    if !is_way && !is_line_two(socket) {
-        return Ok(None);
-    }
-    match connect(socket).await {
-        Ok(link) => Ok(Some(link)),
-        // The verb says what is wrong with the way. A 1.x server here has the
-        // verbs for one there.
-        Err(why)
-            if is_way
-                && (why.err.code != codes::UNSUPPORTED_SERVER
-                    || !is_line_two(&default_socket_path())) =>
-        {
-            Ok(None)
-        }
-        Err(why) => Err(why),
-    }
 }
 
 /// A server that is replaced just then hangs up, and the next one answers.

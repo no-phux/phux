@@ -26,7 +26,6 @@ impl LiveUpgrade<'_> {
     /// image answers once it has resumed). `None` when it never answers or
     /// predates `whoami`.
     pub(super) fn server_version(&self, patience: Duration) -> Option<String> {
-        #[cfg(feature = "line2")]
         if phux_config::socket::is_line_two(self.socket) {
             return self.version_of_two();
         }

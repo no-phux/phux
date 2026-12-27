@@ -77,18 +77,11 @@ impl TerminalReady {
 
 mod native;
 
-/// `phux launch` — resolve a named agent integration
-/// template from an enabled plugin and spawn a pane running its `[launch]`
-/// command.
-pub(crate) fn run(args: crate::commands::LaunchArgs, socket: Option<PathBuf>) -> ExitCode {
+/// `phux launch --list` and `--print`, which need no server.
+pub(crate) fn run(args: crate::commands::LaunchArgs) -> ExitCode {
     match prepare(args) {
         Ready::Done(code) => code,
-        Ready::Native {
-            resolved,
-            session,
-            json,
-        } => native::spawn(&resolved, session.as_deref(), socket.as_deref(), json),
-        Ready::Terminal(ready) => spawn_ready(&ready, socket),
+        Ready::Native { .. } | Ready::Terminal(_) => ExitCode::FAILURE,
     }
 }
 

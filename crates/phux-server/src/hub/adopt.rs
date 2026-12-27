@@ -98,7 +98,6 @@ impl SatelliteAdopter {
 
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
     /// its connection.
-    #[cfg(feature = "line2")]
     pub(crate) fn accept_only(&self, hosts: &[SatelliteHost]) {
         let mut slots = self.lock();
         let all = std::mem::take(&mut *slots);
@@ -116,7 +115,6 @@ impl SatelliteAdopter {
 
     /// The connection that `host` has here now. It stays for the next one who
     /// asks: on a 2.0 server each client has a stream of its own on it.
-    #[cfg(feature = "line2")]
     pub(crate) fn current(&self, host: &SatelliteHost) -> Option<Adopted> {
         self.with_slot(host, |slot| slot.waiting.clone())?
             .filter(|adopted| adopted.connection.close_reason().is_none())

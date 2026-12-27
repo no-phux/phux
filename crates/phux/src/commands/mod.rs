@@ -68,7 +68,6 @@ pub(crate) mod config_action;
 pub(crate) mod confirm;
 pub(crate) mod coord;
 pub(crate) mod cp;
-#[cfg(feature = "line2")]
 pub(crate) mod creator;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
@@ -108,7 +107,6 @@ pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod org;
 pub(crate) mod organize;
-#[cfg(feature = "line2")]
 pub(crate) mod own_program;
 #[cfg(feature = "line2")]
 pub(crate) mod pair;
@@ -161,7 +159,6 @@ pub(crate) mod terminal;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
-#[cfg(feature = "line2")]
 pub(crate) mod two;
 pub(crate) mod update;
 pub(crate) mod upgrade;

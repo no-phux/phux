@@ -100,7 +100,6 @@ fn announce(socket_path: &Path) {
     use phux_protocol::wire::frame::{FrameKind, Scope};
 
     let ring = async {
-        #[cfg(feature = "line2")]
         if phux_config::socket::is_line_two(socket_path) {
             return super::two::comes_back(socket_path).await;
         }

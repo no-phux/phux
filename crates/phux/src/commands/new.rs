@@ -49,7 +49,6 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod workflow_tests;
 
-#[cfg(feature = "line2")]
 pub(crate) use create::name_taken;
 pub(crate) use create::{
     committed_session_error, create_seeded_session, report_create_session_error,
@@ -57,7 +56,6 @@ pub(crate) use create::{
 pub(crate) use empty::ensure_local_unseeded_server;
 use empty::{run_new_empty_attached, run_new_empty_json};
 pub(crate) use naming::check_name;
-#[cfg(feature = "line2")]
 pub(crate) use naming::new_session_name;
 pub(crate) use naming::requested_session_name;
 use naming::resolve_session_name;

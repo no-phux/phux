@@ -23,19 +23,17 @@ test = false
 # The unfinished 2.0 server (`phux_server::server2`). No release builds it.
 name = "phux2-server"
 path = "src/bin/phux2-server.rs"
-required-features = ["line2"]
 test = false
 
 [[test]]
 name = "server2"
 path = "tests/server2/main.rs"
-required-features = ["line2"]
 
 [features]
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
 # The unfinished 2.0: `phux preview-upgrade`, `phux creator run`
 # and `phux2-server`. Only the `blood` channel's releases have it.
-line2 = ["dep:phux-page", "phux-page/line2", "phux-server/line2", "phux-lua/line2", "phux-protocol/line2", "phux-client/line2", "phux-client-core/line2", "phux-client-core/native-engine", "phux-client-runtime/line2"]
+line2 = []
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
@@ -44,7 +42,7 @@ getrandom = "0.4"
 hex = "0.4"
 # Native ANSI tokens only; output.rs owns the styling policy.
 anstyle = "1.0"
-phux-protocol.workspace = true
+phux-protocol = { workspace = true, features = ["line2"] }
 phux-core.workspace = true
 bytes.workspace = true
 # `snapshot --format vt` decodes the server's base64 rendered capture.
@@ -59,11 +57,11 @@ phux-agent-rules.workspace = true
 phux-agent-session.workspace = true
 # Durable SDK owner; the daemon-managed guardian outlives native viewers.
 phux-agent-host.workspace = true
-phux-client.workspace = true
+phux-client = { workspace = true, features = ["line2"] }
 # `archive import --plan` prints the shared host/directory/project lines.
-phux-client-core.workspace = true
+phux-client-core = { workspace = true, features = ["line2"] }
 # The attach loop's reconnect cadence is the client runtime's ladder.
-phux-client-runtime = { workspace = true, features = ["iroh"] }
+phux-client-runtime = { workspace = true, features = ["line2", "iroh"] }
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.
 phux-perf.workspace = true
 phux-config.workspace = true
@@ -74,7 +72,7 @@ phux-resource.workspace = true
 # `phux mission`: the mission documents and the work store's keeper and client.
 phux-work.workspace = true
 phux-plugin.workspace = true
-phux-lua.workspace = true
+phux-lua = { workspace = true, features = ["line2"] }
 # `phux mcp`, which `phux-mcp` also starts.
 phux-mcp.workspace = true
 # `phux agent usage`: the plan-usage collector.
@@ -82,7 +80,7 @@ phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
 phux-producer.workspace = true
 # `phux creator page`: browser pages on a 2.0 server.
-phux-page = { workspace = true, optional = true }
+phux-page = { workspace = true, features = ["line2"] }
 # `phux doctor` probes its own listener through the dial stack real clients
 # use; `relay` is the reference relay behind `phux relay` and `phux pair`.
 phux-dial = { workspace = true, features = ["relay"] }

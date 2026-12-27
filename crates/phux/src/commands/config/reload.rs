@@ -163,7 +163,6 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, R
     use phux_protocol::caps::ServerFeatureExt2;
     use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
 
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket_path) {
         return reload_two(socket_path).await;
     }
@@ -211,7 +210,6 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, R
 }
 
 /// The same of a 2.0 server, which answers for itself alone.
-#[cfg(feature = "line2")]
 async fn reload_two(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
     use phux_client::blocks::{Link, LinkError};
     use phux_protocol::v2::host::{RELOAD, Reloaded as Answer};

@@ -22,7 +22,6 @@ pub(crate) struct Listening {
 ///
 /// It can't be reached, or it does not answer this.
 pub(crate) async fn listening(socket: &Path) -> Result<Listening, AttachError> {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
         return two(socket).await;
     }
@@ -33,7 +32,6 @@ pub(crate) async fn listening(socket: &Path) -> Result<Listening, AttachError> {
     Ok(Listening { server, report })
 }
 
-#[cfg(feature = "line2")]
 async fn two(socket: &Path) -> Result<Listening, AttachError> {
     use phux_client::blocks::{Link, LinkError};
     use phux_protocol::v2::host::LISTENERS;

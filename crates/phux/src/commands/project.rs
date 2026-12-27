@@ -379,7 +379,7 @@ fn run_open(
     };
     drop(lock);
     if !json {
-        return super::attach::run_attach(Some(session), socket);
+        return super::two::show(session, socket);
     }
     crate::output::json(&serde_json::json!({
         "schema_version": SCHEMA_VERSION,

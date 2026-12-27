@@ -4,7 +4,6 @@
 mod agents;
 mod attach;
 mod clipboard;
-#[cfg(feature = "line2")]
 mod creator;
 mod credentials;
 mod fleet;
@@ -31,7 +30,6 @@ mod terminfo;
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
-#[cfg(feature = "line2")]
 pub(crate) use self::creator::*;
 pub(crate) use self::credentials::*;
 pub(crate) use self::fleet::*;
@@ -427,11 +425,9 @@ pub(crate) enum Command {
 
     // These two only in 2.0, and hidden until it is released. The last 1.x
     // points people here.
-    #[cfg(feature = "line2")]
     #[usage(name = "preview-upgrade", hide)]
     PreviewUpgrade(PreviewUpgradeArgs),
 
-    #[cfg(feature = "line2")]
     #[usage(hide)]
     Creator(CreatorArgs),
 

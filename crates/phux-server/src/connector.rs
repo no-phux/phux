@@ -118,7 +118,6 @@ impl crate::transport::FrameReader for BridgedReader {
             .await
     }
 
-    #[cfg(feature = "line2")]
     async fn drain(&mut self) {
         self.frames = crate::transport::FrameAssembler::default();
         let mut lost = [0; 4096];

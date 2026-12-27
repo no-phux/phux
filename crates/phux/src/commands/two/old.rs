@@ -4,7 +4,7 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
-use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
+use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET, default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
 use serde_json::{Value, json};
@@ -89,6 +89,13 @@ fn on_card(old: &Old, came: Option<&Came>) -> String {
         typed_at(&old.socket, "attach"),
         typed_at(&old.socket, "server stop")
     )
+}
+
+/// `socket` is none of a 2.0 server, and none of a 1.x one that runs.
+pub(super) fn no_line_two(socket: &Path) -> Refusal {
+    let message = format!("no server running at {}", socket.display());
+    let remedy = format!("the socket of a phux server is called `{LINE_TWO_SOCKET}`");
+    Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
 }
 
 /// The server on that computer speaks 1.x.

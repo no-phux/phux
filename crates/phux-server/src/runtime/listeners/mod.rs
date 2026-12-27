@@ -19,7 +19,6 @@ pub(super) mod one;
 pub(super) mod remote;
 mod retry;
 mod stand_in;
-#[cfg(feature = "line2")]
 pub(crate) mod two;
 
 /// The server that whoever comes in on these listeners is for.

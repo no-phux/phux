@@ -33,7 +33,7 @@ pub(super) async fn run(two: Two, args: RecArgs) -> Done {
     let Some(out) = args.out.clone() else {
         return Ok(rec::missing_out(json));
     };
-    let asked = rec::asked(&args, &out, None);
+    let asked = rec::asked(&args, &out);
     // What is wrong with the flags is said before anything is recorded.
     let plan = match Plan::of(&asked) {
         Ok(plan) => plan,

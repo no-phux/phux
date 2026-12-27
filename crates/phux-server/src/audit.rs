@@ -28,7 +28,6 @@ pub use phux_config::AuditReads;
 pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
-#[cfg(feature = "line2")]
 pub(crate) use sink::write_out;
 pub use sink::{
     Recording, default_dir, dir_of, emit, enabled, flush_due, init, init_with_reads, record,

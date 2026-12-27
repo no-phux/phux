@@ -91,7 +91,6 @@ pub(in crate::commands) async fn observe(
     socket: &Path,
     source: &CatalogSnapshot,
 ) -> Observation {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
         return observe_two(state, socket, source).await;
     }
@@ -118,7 +117,6 @@ pub(in crate::commands) async fn observe(
     )
 }
 /// The same of a 2.0 server.
-#[cfg(feature = "line2")]
 async fn observe_two(state: &Path, socket: &Path, source: &CatalogSnapshot) -> Observation {
     let link = phux_client::blocks::Link::connect(socket, "phux");
     let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(2), link).await else {

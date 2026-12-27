@@ -57,14 +57,8 @@ pub(super) fn say() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(feature = "line2")]
 fn words() -> Option<String> {
     crate::commands::two::after_update()
-}
-
-#[cfg(not(feature = "line2"))]
-const fn words() -> Option<String> {
-    None
 }
 
 #[cfg(test)]

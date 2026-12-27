@@ -435,7 +435,6 @@ fn host_add_code_registers_a_relay_link_from_stdin_once() {
     registers_a_link_once("s.sock");
 }
 
-#[cfg(feature = "line2")]
 #[test]
 #[ignore = "spawns a real relay and server; runs in the e2e lane"]
 fn a_2_0_server_is_reached_through_a_relay() {

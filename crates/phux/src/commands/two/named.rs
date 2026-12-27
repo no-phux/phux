@@ -6,50 +6,47 @@ use phux_client::blocks::LinkError;
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::aim::read;
-use super::{Refusal, Two, codes, reach};
+use super::{Refusal, Two, codes, connect, no_session};
 
-/// Ask the server on `socket`. `None` when it is no 2.0 server.
-async fn ask(socket: &Path) -> Result<Option<Two>, Refusal> {
-    Ok(reach(socket).await?.map(|link| Two {
-        link,
+/// Ask the server on `socket`.
+async fn ask(socket: &Path) -> Result<Two, Refusal> {
+    Ok(Two {
+        link: connect(socket).await?,
         json: false,
         socket: socket.to_owned(),
-    }))
+    })
 }
 
 /// Whether a session, a tab or a block there has this name.
-pub(crate) async fn names(text: &str, socket: &Path) -> Result<Option<bool>, Refusal> {
+pub(crate) async fn names(text: &str, socket: &Path) -> Result<bool, Refusal> {
     let mut two = match ask(socket).await {
-        Ok(Some(two)) => two,
-        Ok(None) => return Ok(None),
+        Ok(two) => two,
         // Nothing runs here, so nothing here has that name.
-        Err(why) if why.err.code == codes::NO_SERVER => return Ok(Some(false)),
+        Err(why) if why.err.code == codes::NO_SERVER => return Ok(false),
         Err(why) => return Err(why),
     };
     if two.session(text).await?.is_some() {
-        return Ok(Some(true));
+        return Ok(true);
     }
     let Ok(said) = read(text) else {
-        return Ok(Some(false));
+        return Ok(false);
     };
-    Ok(Some(match two.link.resolve(&said).await {
+    Ok(match two.link.resolve(&said).await {
         Ok(found) => !found.is_empty(),
         Err(LinkError::Refused(no)) if no.code == ErrorCode::NotFound => false,
         // It is known here, and is a tab.
         Err(LinkError::Refused(no)) if no.code == ErrorCode::InvalidCommand => true,
         Err(why) => return Err(why.into()),
-    }))
+    })
 }
 
 /// The session that has what `target` means.
-pub(crate) async fn session_of(target: &str, socket: &Path) -> Result<Option<String>, Refusal> {
-    let Some(mut two) = ask(socket).await? else {
-        return Ok(None);
-    };
+pub(crate) async fn session_of(target: &str, socket: &Path) -> Result<String, Refusal> {
+    let mut two = ask(socket).await?;
     let found = two.block(target).await?;
     let host = two.host().await?;
     let mut lines = host.sessions.into_iter();
-    Ok(lines
-        .find(|line| line.session.key == found.session)
-        .map(|line| line.session.name.clone()))
+    let held = lines.find(|line| line.session.key == found.session);
+    held.map(|line| line.session.name.clone())
+        .ok_or_else(|| no_session(target))
 }

@@ -174,14 +174,12 @@ fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
 }
 
 /// The same for whoever knows only the socket.
-#[cfg(feature = "line2")]
 pub(crate) fn command_at(socket: &Path) -> String {
     typed_at(socket, "upgrade")
 }
 
 /// `phux` with `words` for the server at `socket`. Without a name it takes the
 /// usual one.
-#[cfg(feature = "line2")]
 pub(crate) fn typed_at(socket: &Path, words: &str) -> String {
     use phux_config::socket::{default_socket_path, same_socket};
     typed(socket, same_socket(socket, &default_socket_path()), words)

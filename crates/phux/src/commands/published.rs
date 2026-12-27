@@ -29,7 +29,6 @@ pub(crate) async fn read(
     target: &ServerTarget,
     keys: &[&str],
 ) -> Result<Vec<Option<Vec<u8>>>, AttachError> {
-    #[cfg(feature = "line2")]
     if let Some(mut link) = two::link(target).await? {
         return two::read(&mut link, keys).await;
     }
@@ -38,7 +37,6 @@ pub(crate) async fn read(
 }
 
 pub(crate) async fn write(target: &ServerTarget, key: &str, value: Vec<u8>) -> Result<(), NotKept> {
-    #[cfg(feature = "line2")]
     if let Some(mut link) = two::link(target).await? {
         return two::write(&mut link, key, &value).await;
     }
@@ -50,7 +48,6 @@ pub(crate) async fn write(target: &ServerTarget, key: &str, value: Vec<u8>) -> R
     })
 }
 
-#[cfg(feature = "line2")]
 mod two {
     use phux_client::blocks::{Link, LinkError};
     use phux_config::socket::is_line_two;

@@ -54,14 +54,6 @@ pub(super) fn one(bytes: &[u8]) -> Result<(), String> {
     crate::state::upgrade_blob::dry_run_records(&blob).map_err(|error| error.to_string())
 }
 
-#[cfg(feature = "line2")]
 fn two(file: File, engine: &dyn TerminalEngineFactory) -> Result<(), String> {
     crate::server2::handover::preflight(file, engine)
-}
-
-#[cfg(not(feature = "line2"))]
-fn two(_: File, _: &dyn TerminalEngineFactory) -> Result<(), String> {
-    let why = "this build has no 2.0 server, and what a 2.0 server keeps can't be read without \
-        one. Nothing was changed: the server and everything in it go on";
-    Err(why.to_owned())
 }

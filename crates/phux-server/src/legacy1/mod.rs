@@ -27,9 +27,7 @@ use phux_core::block::{self, Broken, Model, Record};
 use phux_core::{Delta, Op, Org, Stamp, Transition};
 
 pub(crate) use describe::word;
-#[cfg(feature = "line2")]
 pub(crate) use take::give_tags;
-#[cfg(feature = "line2")]
 pub(crate) use take::tab_key;
 pub(crate) use take::{block_key, take};
 

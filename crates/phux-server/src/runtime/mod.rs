@@ -92,21 +92,18 @@ pub use config::{
 };
 use listeners::DISABLE_AUTO_LISTEN_ENV;
 pub(crate) use listeners::Home;
-#[cfg(feature = "line2")]
 pub(crate) use listeners::Waits;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;
 use listeners::remote::remote_certificate;
-#[cfg(feature = "line2")]
 pub(crate) use listeners::two::Listening;
-#[cfg(all(test, feature = "line2"))]
+#[cfg(test)]
 pub(crate) use listeners::{AutoOverlayPorts, serve_auto_overlay_listeners};
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
 #[cfg(test)]
 use phux_protocol::wire::ListenerDisabledReason;
-#[cfg(all(test, feature = "line2"))]
+#[cfg(test)]
 pub(crate) use posture::auto_overlay_allowed;
-#[cfg(feature = "line2")]
 pub(crate) use revocation::Watcher;
 pub use server::ServerRuntime;
 

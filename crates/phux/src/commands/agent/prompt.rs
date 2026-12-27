@@ -36,7 +36,6 @@ use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 mod error_projection;
-#[cfg(feature = "line2")]
 pub(crate) use error_projection::failure_details;
 pub(crate) use error_projection::{FailureVerb, refusal_code, report_failure};
 

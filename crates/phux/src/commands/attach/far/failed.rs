@@ -12,7 +12,6 @@ use crate::commands::attach::bridge::Ending;
 use crate::commands::attach::lost::Lost;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::remote;
-#[cfg(feature = "line2")]
 use crate::exit_codes::EXIT_FAILURE;
 
 /// The computer that can't be reached any more, and why. The verb sees only
@@ -36,7 +35,6 @@ pub(super) fn lost(computer: &str, ending: Ending) {
 }
 
 /// Why the way at `socket` comes back no more, when it does not.
-#[cfg(feature = "line2")]
 pub(crate) fn given_up(socket: &Path) -> Option<Refusal> {
     let computer = super::asked_at(socket)?;
     let mut lost = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -55,7 +53,6 @@ pub(in crate::commands::attach) fn tried(socket: &Path, why: &AttachError) {
 }
 
 /// What the last try over the way at `socket` failed of, for who waits.
-#[cfg(feature = "line2")]
 pub(crate) fn last_try(socket: &Path) -> Option<String> {
     let computer = super::asked_at(socket)?;
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
@@ -152,7 +149,6 @@ fn not_reached(computer: &str) -> String {
 }
 
 /// Only the reason of what [`refused`] says, for a list that names the computer.
-#[cfg(feature = "line2")]
 pub(crate) fn why_alone(computer: &str, said: String) -> String {
     let why = said.strip_prefix(&not_reached(computer)).map(str::to_owned);
     why.unwrap_or(said)

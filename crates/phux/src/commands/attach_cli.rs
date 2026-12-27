@@ -144,7 +144,7 @@ fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
     )
     .map_err(refused)?;
     let session = commands::cli_runtime()?
-        .block_on(commands::attach::session_of_target(far.socket(), &target))
+        .block_on(commands::two::session_of(&target, far.socket()))
         .map_err(refused)?;
     Ok(Some((computer, session)))
 }
@@ -208,7 +208,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             return ExitCode::from(exit_codes::EXIT_USAGE);
         }
     };
-    let config = declare_size_lock(lock_size);
+    declare_size_lock(lock_size);
     if let Some(destination) = ssh {
         return commands::ssh_bootstrap::run(commands::ssh_bootstrap::SshAttach {
             destination,
@@ -252,42 +252,28 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             tls_server_name,
             rec_spec,
         ),
-        (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec, config),
-        (Some(_), Some(_)) => {
+        // Any other attach is a request to the server.
+        _ => {
             error!("choose only one remote attach transport (--quic or --ws)");
             ExitCode::FAILURE
         }
     }
 }
 
-/// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
-/// claims the view size lock. A local attach reuses the config that was read,
-/// failures included. An explicit flag defers the read to dispatch.
-pub(crate) fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
-    if flag {
-        asks::lock_size(true);
-        return None;
-    }
-    let config = phux_config::loader::load();
-    asks::lock_size(config.as_ref().is_ok_and(|cfg| cfg.defaults.lock_size));
-    Some(config)
+/// `--lock-size` or `defaults.lock-size`: every attach of this process claims
+/// the view size lock.
+pub(crate) fn declare_size_lock(flag: bool) {
+    let configured = || phux_config::loader::load().is_ok_and(|config| config.defaults.lock_size);
+    asks::lock_size(flag || configured());
 }
 
-/// Run the naked `phux` — no verb, so attach to the user's session, locally
-/// or at the root `--remote` target.
-pub(crate) fn run_naked_invocation(
-    root_rec: &commands::RecOpts,
-    root_remote: Option<String>,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let rec_spec = match plan_rec(root_rec) {
-        Ok(spec) => spec,
+/// `phux --remote COMPUTER` and nothing else: the session there that was shown
+/// last.
+pub(crate) fn there(computer: &str, rec: &commands::RecOpts) -> ExitCode {
+    let rec = match plan_rec(rec) {
+        Ok(rec) => rec,
         Err(code) => return code,
     };
-    let config = declare_size_lock(false);
-    if let Some(target) = root_remote {
-        // The `--socket` collision was already refused post-parse.
-        return attach_remote_target(&target, None, None, false, rec_spec.as_ref());
-    }
-    commands::attach::run_attach_rec(None, socket, rec_spec.as_ref(), config)
+    declare_size_lock(false);
+    attach_remote_target(computer, None, None, false, rec.as_ref())
 }

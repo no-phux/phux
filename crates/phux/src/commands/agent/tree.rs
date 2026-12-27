@@ -35,7 +35,6 @@ mod surface_standing;
 
 pub(crate) use app_run::{AppAction, DisplayAction, run_app, run_display};
 pub(crate) use doc::{DocAction, run_doc};
-#[cfg(feature = "line2")]
 pub(crate) use page::parse_key;
 pub(crate) use page::{PageAction, run_page};
 pub(crate) use phux_producer::report;

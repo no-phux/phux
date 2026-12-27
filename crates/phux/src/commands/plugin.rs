@@ -122,18 +122,11 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
 }
 
 /// Where the server on `socket` keeps the logs of what it runs.
-#[cfg_attr(
-    not(feature = "line2"),
-    expect(clippy::unnecessary_wraps, reason = "only a 2.0 server's can fail")
-)]
 fn state_beside(socket: &Path) -> Result<PathBuf, String> {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
         let dir = phux_server::server2::dir_seen(socket);
         return dir.map_err(|why| format!("the server's directory: {why}"));
     }
-    #[cfg(not(feature = "line2"))]
-    let _ = socket;
     Ok(phux_config::instance::state_dir())
 }
 

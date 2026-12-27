@@ -26,8 +26,6 @@ pub(crate) use spec::RecordSpec;
 
 mod capture;
 mod output;
-use capture::capture;
-#[cfg(feature = "line2")]
 pub(crate) use capture::{Counter, into_timeline};
 use output::{export, read_cast_file, report, report_export_failure, write_cast_file};
 pub(crate) use output::{finalize, human_bytes};
@@ -70,8 +68,6 @@ pub(crate) struct RecArgs<'a> {
     pub(crate) cast_version: u8,
     /// Emit one JSON object on stdout instead of the human one-liner.
     pub(crate) json: bool,
-    /// Override the UDS path.
-    pub(crate) socket: Option<PathBuf>,
     /// Capture the whole session.
     pub(crate) composited: bool,
     /// Render-time factor for marker spans. The archival cast is unchanged.
@@ -80,40 +76,14 @@ pub(crate) struct RecArgs<'a> {
     pub(crate) marker_labels: bool,
 }
 
-/// Run `phux rec`. Capture subscribes with `ATTACH_RESOURCE` and never
-/// attaches or resizes, so it is safe on a live session. Ctrl-C is success: what
-/// was captured is written and exported.
-pub(crate) fn run_rec(mut args: RecArgs<'_>) -> ExitCode {
-    let plan = match Plan::of(&args) {
-        Ok(plan) => plan,
-        Err(code) => return code,
-    };
-    // The capture owns the path it dials.
-    let socket = args.socket.take();
-    match source(&args, socket, &plan) {
-        Ok((header, events)) => plan.finish(&args, header, events),
-        Err(code) => code,
-    }
-}
-
-/// Source the timeline: an existing cast (`--from`, no server),
-/// or one pane.
-fn source(
-    args: &RecArgs<'_>,
-    socket: Option<PathBuf>,
-    plan: &Plan,
-) -> Result<(CastHeader, Vec<CastEvent>), ExitCode> {
-    let duration = args.duration.map(Duration::from_secs);
-    if let Some(from) = args.from {
-        return read_cast_file(from).map_err(|err| {
-            error!("rec: cannot read {}: {err}", from.display());
-            ExitCode::FAILURE
-        });
-    }
-    if args.composited {
-        return Err(undrawn(args.json));
-    }
-    capture(args.target, socket, duration, args.json, plan.idle_limit)
+/// Render an existing cast again.
+fn render_again(args: &RecArgs<'_>, from: &Path) -> Result<ExitCode, ExitCode> {
+    let plan = Plan::of(args)?;
+    let (header, events) = read_cast_file(from).map_err(|err| {
+        error!("rec: cannot read {}: {err}", from.display());
+        ExitCode::FAILURE
+    })?;
+    Ok(plan.finish(args, header, events))
 }
 
 /// What the flags say about the files to write, checked before anything is
@@ -240,23 +210,21 @@ fn idle_limit(secs: f64) -> Option<f64> {
     (secs.is_finite() && secs > 0.0).then_some(secs)
 }
 
-/// Run `phux rec` as parsed: `rec mark` posts a marker; anything else
-/// records, which needs `-o`.
-pub(crate) fn run(mut args: crate::commands::RecArgs, socket: Option<PathBuf>) -> ExitCode {
+/// What `phux rec` does without a server: `mark`, and `--from`.
+pub(crate) fn run(mut args: crate::commands::RecArgs) -> ExitCode {
     if let Some(RecAction::Mark { label, json }) = &args.action {
         return run_mark(label, args.json.json || json.json);
     }
-    let Some(out) = args.out.take() else {
+    let (Some(out), Some(from)) = (args.out.take(), &args.from) else {
         return missing_out(args.json.json);
     };
-    run_rec(asked(&args, &out, socket))
+    render_again(&asked(&args, &out), from).unwrap_or_else(|code| code)
 }
 
 /// A recording to `out`, as parsed.
 pub(crate) fn asked<'a>(
     args: &'a crate::commands::RecArgs,
     out: &'a Path,
-    socket: Option<PathBuf>,
 ) -> RecArgs<'a> {
     RecArgs {
         target: args.target.as_deref(),
@@ -271,7 +239,6 @@ pub(crate) fn asked<'a>(
         max_bytes: args.max_bytes,
         cast_version: args.cast_version,
         json: args.json.json,
-        socket,
         composited: args.composited,
         speed_marked: args.speed_marked,
         marker_labels: args.marker_labels,

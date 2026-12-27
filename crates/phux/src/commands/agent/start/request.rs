@@ -1,6 +1,5 @@
 //! What `phux agent start` was asked, and the line it types for that.
 
-#[cfg(feature = "line2")]
 use super::{Plan, Refusal, shell_line, shell_line_refusal};
 
 /// One `agent start` invocation, as parsed.
@@ -17,7 +16,6 @@ pub(crate) struct StartRequest<'a> {
     pub(crate) args: &'a [String],
 }
 
-#[cfg(feature = "line2")]
 impl Plan {
     /// The line that starts it, without a credential of its own.
     pub(crate) fn line(&self) -> Result<String, Refusal> {

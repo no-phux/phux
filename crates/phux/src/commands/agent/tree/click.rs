@@ -66,7 +66,6 @@ impl ClickArgs {
     }
 
     /// Whether nothing is asked for beside the press itself.
-    #[cfg(feature = "line2")]
     pub(crate) const fn is_only_a_click(&self) -> bool {
         !self.pixel && self.wait_until.is_none()
     }

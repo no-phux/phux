@@ -204,22 +204,7 @@ pub(super) fn end_bound_session(
 /// nothing: the caller's document may be all that stdout holds.
 fn kill_session(name: &str, socket: Option<&Path>) -> Result<(), String> {
     let socket_path = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    #[cfg(feature = "line2")]
-    if let Some(closed) = crate::commands::two::worktree::close(name, &socket_path) {
-        return closed;
-    }
-    let selector = selector::parse(name).map_err(|err| err.to_string())?;
-    let rt = cli_runtime().map_err(|_| "no async runtime".to_owned())?;
-    rt.block_on(async {
-        let server = ServerTarget::local(&socket_path);
-        let mut conn = server.connect().await.map_err(|err| err.to_string())?;
-        let mut notices = Vec::new();
-        let plan = phux_client::kill::resolve(&mut conn, &selector, name, None, &mut notices)
-            .await
-            .map_err(|err| err.to_string())?;
-        plan.run(&mut conn).await.map_err(|err| err.to_string())
-    })
-    .map(drop)
+    crate::commands::two::worktree::close(name, &socket_path)
 }
 
 /// How long `remove` waits for a killed session to leave the snapshot.
@@ -256,18 +241,7 @@ pub(crate) fn live_session_names(socket: Option<&Path>) -> Option<Vec<String>> {
 /// versus `-`).
 pub(super) fn live_sessions(socket: Option<&Path>) -> Option<Vec<SessionInfo>> {
     let socket_path = socket.map_or_else(default_socket_path, Path::to_path_buf);
-    #[cfg(feature = "line2")]
-    if let Some(sessions) = crate::commands::two::worktree::sessions(&socket_path) {
-        return sessions.ok();
-    }
-    let rt = cli_runtime().ok()?;
-    // `sessions` never aggregates across a federation, so a degraded view is
-    // still exact here.
-    let snapshot = rt
-        .block_on(phux_client::state::get_state(&socket_path))
-        .ok()?
-        .into_snapshot_ignoring_degradation();
-    Some(snapshot.sessions)
+    crate::commands::two::worktree::sessions(&socket_path)
 }
 
 #[cfg(test)]

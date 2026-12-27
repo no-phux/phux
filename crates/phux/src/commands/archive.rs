@@ -38,21 +38,11 @@ use model::{RestoreSummary, WorkspaceWindow, parse_archive, restore_plan};
 use snapshot::archive_from_snapshot;
 
 /// `phux archive <action>`.
-pub(crate) fn run_archive(action: &ArchiveAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
-        ArchiveAction::Export { output } => run_export(socket, output.as_ref()),
-        ArchiveAction::Import {
-            archive,
-            plan: true,
-            json,
-        } => crate::output::prose_as_json(*json, "archive import --plan", || print_plan(archive)),
-        // `import` prints its summary document with or without `--json`.
-        ArchiveAction::Import {
-            archive,
-            plan: false,
-            json: _,
-        } => run_import(archive, socket),
-    }
+pub(crate) fn run_archive(action: &ArchiveAction) -> ExitCode {
+    let ArchiveAction::Import { archive, json, .. } = action else {
+        return ExitCode::FAILURE;
+    };
+    crate::output::prose_as_json(*json, "archive import --plan", || print_plan(archive))
 }
 
 include!("archive/export.rs");

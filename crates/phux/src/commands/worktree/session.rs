@@ -6,7 +6,6 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-#[cfg(feature = "line2")]
 use crate::commands::two;
 use crate::commands::{cli_runtime, ensure_socket_path_fits, new, server, server_target};
 
@@ -185,85 +184,16 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         attach,
         json,
     } = req;
-    #[cfg(feature = "line2")]
     let want = two::worktree::Wanted {
         name,
         path: cwd,
         branch,
-        command: command.clone(),
+        command,
         attach,
         json,
         open: false,
     };
-    #[cfg(feature = "line2")]
-    if let Some(code) =
-        two::worktree::bind(&socket.clone().unwrap_or_else(default_socket_path), want)
-    {
-        return code;
-    }
-    if attach {
-        // `--json` and `--attach` are mutually exclusive at the clap level:
-        // an attached session owns the terminal, so there is no stdout left
-        // to put a document on.
-        return new::run_new(
-            None,
-            Some(name.to_owned()),
-            Some(cwd.to_path_buf()),
-            server_target::ServerSpec::local(socket),
-            new::NewMode {
-                attrs: own_directory(cwd),
-                ..new::NewMode::default()
-            },
-            command,
-            Vec::new(),
-        );
-    }
-
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    if let Err(code) = ensure_socket_path_fits(&socket_path) {
-        return code;
-    }
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    // Auto-spawn unseeded: the session we are about to create is
-    // the only one, rather than one beside a stray `default` seed.
-    if let Err(err) = server::ensure_server_unseeded(&socket_path, json) {
-        // Under `--json` the failure stays off stderr, which carries only the
-        // error document; the verb reports it there (as
-        // `error.auto_start_error`) when the dial fails.
-        if json {
-            tracing::debug!(error = %err, "auto-spawn failed on the --json worktree path");
-        } else {
-            warn!("auto-spawn skipped ({err}). Start a server manually with `phux server`.");
-        }
-    }
-
-    let command = if command.is_empty() {
-        None
-    } else {
-        Some(command)
-    };
-    match rt.block_on(new::create_seeded_session(
-        &server_target::ServerTarget::local(&socket_path),
-        name,
-        command,
-        Some(cwd.to_string_lossy().into_owned()),
-        BTreeMap::default(),
-        None,
-        json,
-        None,
-        // A worktree's session is named after it: persistent.
-        phux_protocol::wire::frame::SessionLifetime::Persistent,
-        &own_directory(cwd),
-    )) {
-        // The create already told us the seed pane's id; `--json` just stops
-        // throwing it away.
-        Ok(terminal_id) => emit_binding(json, branch, cwd, name, terminal_id),
-        Err(code) => code,
-    }
+    two::worktree::bind(&socket.unwrap_or_else(default_socket_path), want)
 }
 
 /// A session created for one mission task. The name is derived from the

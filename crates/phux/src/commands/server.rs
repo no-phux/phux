@@ -8,13 +8,11 @@ use phux_config::socket::{default_socket_path, is_line_two};
 pub(super) mod ensure;
 pub(crate) mod permissions;
 mod restart;
-#[cfg(feature = "line2")]
 mod restore;
 mod run;
 mod spawn;
 mod startup;
 mod stop;
-#[cfg(feature = "line2")]
 pub(crate) mod two;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;
@@ -185,7 +183,6 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
             ensure_server_unseeded(socket_path, true)
         }
     };
-    #[cfg(feature = "line2")]
     if is_line_two(socket_path) {
         return crate::commands::two::started::ensured(socket_path, ensure);
     }
@@ -221,7 +218,7 @@ impl std::error::Error for OtherMajor {}
 /// Fail when the server that is there speaks another protocol major: every
 /// command after this one would be refused.
 fn refuse_another_major(socket_path: &Path) -> std::io::Result<()> {
-    if cfg!(feature = "line2") && is_line_two(socket_path) {
+    if is_line_two(socket_path) {
         return Ok(());
     }
     let hello = async {
@@ -247,7 +244,6 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         Some(crate::commands::ServerAction::Restart { json }) => {
             return restart::run(socket, json.json);
         }
-        #[cfg(feature = "line2")]
         Some(crate::commands::ServerAction::Restore {
             from,
             empty,
@@ -262,17 +258,11 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
             };
             return restore::run(socket, wanted, yes, json.json);
         }
-        #[cfg(not(feature = "line2"))]
-        Some(crate::commands::ServerAction::Restore { .. }) => {
-            error!("server restore: this phux has no 2.0 server");
-            return ExitCode::FAILURE;
-        }
         Some(crate::commands::ServerAction::Stop { yes, json }) => {
             return stop::run(socket, yes, json.json);
         }
         None => {}
     }
-    #[cfg(feature = "line2")]
     if is_line_two(&socket.clone().unwrap_or_else(default_socket_path)) {
         return two::run(&args, socket);
     }

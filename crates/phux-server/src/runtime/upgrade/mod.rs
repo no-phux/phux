@@ -25,7 +25,6 @@ pub(in crate::runtime) use plan::UpgradePlan;
 mod tests;
 pub(super) mod validate;
 
-#[cfg(feature = "line2")]
 pub(crate) use validate::have_same_bytes;
 pub(crate) use validate::{
     InheritedUpgradeEnv, PROBE_TIMEOUT, PinnedExecutable, cleanup_executable_snapshot,

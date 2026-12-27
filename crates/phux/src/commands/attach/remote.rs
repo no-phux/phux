@@ -245,7 +245,6 @@ impl RemoteAttachOutcome {
 
 /// Attach to `computer` when the one here is 2.0: by the way that every verb
 /// takes, with nothing set up there over ssh first. `None`: it is 1.x.
-#[cfg(feature = "line2")]
 pub(crate) fn run_attach_two(
     computer: &str,
     session: Option<String>,
@@ -255,15 +254,6 @@ pub(crate) fn run_attach_two(
 
     is_line_two(&default_socket_path())
         .then(|| crate::commands::two::attach_there(computer, session, rec))
-}
-
-#[cfg(not(feature = "line2"))]
-pub(crate) fn run_attach_two(
-    _computer: &str,
-    _session: Option<String>,
-    _rec: Option<&RecordSpec>,
-) -> Option<ExitCode> {
-    None
 }
 
 /// Attach through a registered `[[remote]]` entry. `ssh://`

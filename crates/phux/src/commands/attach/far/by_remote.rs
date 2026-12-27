@@ -45,7 +45,6 @@ pub(super) fn open(command: &mut Command) -> Result<Option<Far>, ExitCode> {
 
 /// The way for a session that a person makes there.
 fn begin(computer: &str, ends: Ends) -> Result<Far, Refusal> {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(&default_socket_path()) {
         return crate::commands::two::begin_there(computer, ends);
     }

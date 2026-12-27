@@ -143,7 +143,6 @@ impl Watcher {
 
     /// Whether the registry has been broken for so long that nobody has
     /// anything on its word any more.
-    #[cfg(feature = "line2")]
     pub(crate) fn has_given_up(&self) -> bool {
         self.broken_since
             .as_ref()

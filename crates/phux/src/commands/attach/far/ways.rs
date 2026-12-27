@@ -18,10 +18,6 @@ pub(super) struct Way {
     /// How it is reached: `ssh`, `quic` and the like.
     pub(super) through: &'static str,
     /// A server was started there for it.
-    #[cfg_attr(
-        not(feature = "line2"),
-        expect(dead_code, reason = "only a 2.0 server's answers say it")
-    )]
     pub(super) started: bool,
 }
 
@@ -76,7 +72,6 @@ pub(in crate::commands::attach) fn behind(socket: &Path) -> Option<(String, &'st
 }
 
 /// Whether phux was started on the computer of this process's target.
-#[cfg(feature = "line2")]
 pub(crate) fn has_started() -> bool {
     computer_of(|way| way.started).is_some()
 }

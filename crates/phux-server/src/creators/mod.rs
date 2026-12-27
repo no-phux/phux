@@ -48,7 +48,6 @@ mod behind;
 mod catalog;
 mod commit;
 mod conn;
-#[cfg(feature = "line2")]
 mod edge;
 mod leave;
 mod live;
@@ -78,7 +77,6 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use catalog::Known;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
-#[cfg(feature = "line2")]
 pub use edge::{Apply, MayGo, MayOpen};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};

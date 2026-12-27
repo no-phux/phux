@@ -258,7 +258,6 @@ impl FrameReader for QuicReader {
         self.frames.read_frame_capped(&mut self.recv, max_len).await
     }
 
-    #[cfg(feature = "line2")]
     async fn drain(&mut self) {
         self.frames = super::FrameAssembler::default();
         let mut lost = [0; 4096];

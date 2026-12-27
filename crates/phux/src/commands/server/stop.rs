@@ -29,7 +29,6 @@ pub(super) fn run(socket: Option<PathBuf>, yes: bool, json: bool) -> ExitCode {
 /// The question, with what the server says it runs. One that does not
 /// answer is asked about all the same.
 fn action(socket_path: &Path) -> String {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket_path) {
         return super::two::runs(socket_path)
             .map_or_else(whatever, |(count, names)| ending(count, &names));

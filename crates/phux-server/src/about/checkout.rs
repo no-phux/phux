@@ -51,7 +51,6 @@ pub(crate) async fn of_terminal(
 }
 
 /// Answer one request about the checkout that this folder is in.
-#[cfg(feature = "line2")]
 pub(crate) async fn of_folder(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
     if let CheckoutRequest::Wait { seen, path } = request {
         let folder = async || Some(cwd.clone());

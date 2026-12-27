@@ -24,11 +24,11 @@ measure = []
 testing = []
 # Compiles the unfinished 2.0 code in beside 1.x. It changes nothing that runs,
 # and no release turns it on.
-line2 = ["phux-protocol/line2"]
+line2 = []
 
 
 [dependencies]
-phux-protocol.workspace = true
+phux-protocol = { workspace = true, features = ["line2"] }
 phux-core.workspace = true
 # The substrate every kind shares.
 phux-resource.workspace = true
@@ -156,17 +156,14 @@ required-features = ["stress"]
 [[test]]
 name = "creators"
 path = "tests/creators/main.rs"
-required-features = ["line2"]
 
 [[test]]
 name = "store2"
 path = "tests/store2/main.rs"
-required-features = ["line2"]
 
 [[test]]
 name = "edge2"
 path = "tests/edge2/main.rs"
-required-features = ["line2"]
 
 [[test]]
 name = "perf"
@@ -183,4 +180,4 @@ harness = false
 [[bench]]
 name = "icount2"
 harness = false
-required-features = ["line2", "testing"]
+required-features = ["testing"]
