@@ -292,7 +292,9 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let was: view desk.base.Facts = w.drawn()
     let ground = if was.glass && w.frosted { ui.Color.clear() } else { f.look.ground }
-    let entrance = if f.detached { desk.base.comes(f, 4.0) } else { ui.Style {} }
+    let entrance = if f.detached {
+        ui.Style { fade_enter: true, enter_dy: 4.0, transition: f.smoothing.curve(desk.base.REFLOW) }
+    } else { ui.Style {} }
     v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground), ..entrance }))) { mut v =>
         if w.tui is .Some(t) && t.ready {
             if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
