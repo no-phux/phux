@@ -18,13 +18,7 @@ impl Desk {
     /// a caret move changes no text and keeps the place.
     pub fn settings_search_edited(&self, tx: &mut Tx) {
         tx.scroll_to_instant(self.settings_scroller(), 0.0, 0.0);
-        if self.phone.is_some() {
-            tx.instant();
-        } else {
-            // Animate the clear button and selection while results update
-            // immediately with each edit.
-            tx.animated();
-        }
+        tx.instant();
     }
 
     pub const fn focus_settings_search(&mut self) {
@@ -54,7 +48,7 @@ impl Desk {
     }
 
     fn settings_dismiss(&mut self) {
-        if self.phone.is_some() && self.settings_ui.category.is_some() {
+        if self.settings_ui.category.is_some() {
             self.settings_back();
         } else {
             self.close_settings();
@@ -64,7 +58,7 @@ impl Desk {
     /// Escape in the search field. A phone clears the search first; on the
     /// desktop one press closes Settings, whatever was typed or focused.
     pub fn settings_escape(&mut self, tx: &mut Tx) {
-        if self.phone.is_none() || self.settings_ui.query.text.is_empty() {
+        if self.settings_ui.query.text.is_empty() {
             self.settings_dismiss();
         } else {
             self.clear_settings_search(tx);

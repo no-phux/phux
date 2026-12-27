@@ -3,7 +3,9 @@
 //! Rust in phux-rune. No unsafe permission is added to the application crate.
 #[cfg(any(all(target_os = "ios", target_abi = "sim"), test))]
 mod diagnostics;
+#[cfg(any(target_os = "ios", test))]
+mod ffi;
 #[cfg(target_os = "ios")]
 mod host;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 mod identity;

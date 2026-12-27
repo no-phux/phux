@@ -24,6 +24,20 @@ pub(crate) struct Slot {
     pub(crate) given: Given,
 }
 
+impl Slot {
+    /// The one on the screen, and the one behind it.
+    pub(super) fn all(&self) -> impl Iterator<Item = &OnPhone> {
+        let all = self.on.iter().chain(&self.behind);
+        all.map(|on| &**on)
+    }
+
+    /// Those, and the ones that were left while they owed something.
+    pub(super) fn computers(&mut self) -> impl Iterator<Item = &mut Two> {
+        let on = self.on.iter_mut().chain(&mut self.behind);
+        on.map(|on| &mut on.two).chain(&mut self.given.left)
+    }
+}
+
 impl Phone {
     pub(crate) fn two(&self) -> Option<&OnPhone> {
         self.two.on.as_deref()
@@ -103,10 +117,7 @@ impl Desk {
         let Some((undo, _)) = slot.given.undo.take() else {
             return;
         };
-        let on = slot.on.iter_mut().chain(&mut slot.behind);
-        let on = on.map(|on| &mut on.two);
-        let mut all = on.chain(&mut slot.given.left);
-        if !all.any(|two| two.take_back(undo)) {
+        if !slot.computers().any(|two| two.take_back(undo)) {
             let words = "Not undone: that computer is not connected";
             self.say(NoticeKind::Error, words);
         }

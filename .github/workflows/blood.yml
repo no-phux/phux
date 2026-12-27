@@ -333,8 +333,6 @@ jobs:
       - *checkout
       - uses: ./.github/actions/rune-host
         with:
-          name: linux-x86_64
-          qualify: "false"
           phase: test
 
   passed:

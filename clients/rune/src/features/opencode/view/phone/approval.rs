@@ -71,7 +71,7 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, height: f32) -> Option<El> {
             .px(page_margin())
             .pb(t.space.s3)
             .child(
-                crate::ui::card(crate::ui::CardSize::Compact, t)
+                crate::ui::card(t)
                     .key(permission::PERMISSION_FOCUS)
                     .w_full()
                     .role("region")

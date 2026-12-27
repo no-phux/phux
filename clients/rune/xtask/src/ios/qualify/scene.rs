@@ -46,7 +46,7 @@ impl Lane {
         json(path)
     }
 
-    fn documents(&self) -> Result<PathBuf> {
+    pub(crate) fn documents(&self) -> Result<PathBuf> {
         let documents = self.documents.clone();
         documents.context("app data container was not resolved before launch")
     }

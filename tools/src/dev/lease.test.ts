@@ -334,7 +334,8 @@ describe("just wiring", () => {
   // it through crate-check). A new one belongs here and on worktree-claim.
   test.each([
     "check",
-    "rune-check",
+    "rune-lint",
+    "rune-test",
     "ui-test",
     "rust-lint",
     "gc",

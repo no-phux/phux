@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::{Desk, NoticeKind};
 use super::Machines;
-use crate::machines::{self, Add};
+use crate::machines::Add;
 
 #[derive(Debug, Default)]
 pub struct Ssh {
@@ -34,22 +34,6 @@ pub enum Offered {
 }
 
 impl Machines {
-    /// What the step offers, in order: `(ssh destination, name)` for each
-    /// host in the ssh config, then each tailnet machine not already one.
-    pub fn offered(&self) -> Vec<(String, String)> {
-        let config = self
-            .ssh
-            .hosts
-            .iter()
-            .map(|alias| (alias.clone(), alias.clone()));
-        let tailnet = self
-            .peers
-            .iter()
-            .filter(|peer| peer.online && !self.ssh.hosts.contains(&peer.name))
-            .map(|peer| (peer.ssh_host.clone(), peer.name.clone()));
-        config.chain(tailnet).collect()
-    }
-
     /// The ssh config's hosts not yet registered, nor offered from the tailnet.
     pub fn unregistered_ssh(&self) -> impl Iterator<Item = &String> {
         let peer = |alias: &String| self.peers.iter().any(|peer| &peer.name == alias);
@@ -107,37 +91,6 @@ impl Machines {
 }
 
 impl Desk {
-    /// List again, reading the ssh config afresh.
-    pub fn list_machines(&mut self) {
-        self.machines.refresh();
-    }
-
-    pub fn pick_machine(&mut self, target: &str) {
-        self.machines.ssh.failed.remove(target);
-        let picked = &mut self.machines.ssh.picked;
-        if !picked.remove(target) {
-            picked.insert(target.to_owned());
-        }
-    }
-
-    /// Set up every ticked machine, one after another.
-    pub fn set_up_picked(&mut self) {
-        let list = &mut self.machines;
-        for (target, name) in list.offered() {
-            if list.offer_state(&target) != Offered::Pick(true) {
-                continue;
-            }
-            let peer = machines::peer_for(&list.peers, &target).is_some();
-            list.enqueue(Add {
-                name: peer.then_some(name),
-                tailnet: peer,
-                target,
-                code: None,
-            });
-        }
-        list.ssh.picked.clear();
-    }
-
     /// A host from the ssh config, pressed in the Machines sheet.
     pub fn add_ssh_host(&mut self, alias: &str) {
         if !matches!(

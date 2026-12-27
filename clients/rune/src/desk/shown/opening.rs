@@ -191,11 +191,7 @@ impl Desk {
     }
 
     pub(crate) fn choose_terminal(&mut self) {
-        if self.phone.is_some() {
-            self.open_phone_sessions();
-        } else {
-            self.open_palette(crate::palette::Mode::All);
-        }
+        self.open_phone_sessions();
     }
 
     /// Start a fresh attach. Nudging the old socket can succeed even when

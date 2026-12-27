@@ -30,7 +30,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     };
     let page = super::phone::page_look(desk);
     let content = canvas(desk, phone, &all, *focus, ink, &page);
-    let content = if desk.phone_content_blocked() {
+    let content = if desk.is_covered() {
         content.inert()
     } else {
         content
@@ -133,7 +133,7 @@ fn canvas(
         } else {
             *rect
         };
-        let pane = panes::pane(desk, id, false, ink);
+        let pane = panes::pane(desk, id, ink);
         let pane = if focused { pane } else { pane.inert() };
         zoom = zoom.child(
             el().key(format!("phone-spatial-pane-{id}"))

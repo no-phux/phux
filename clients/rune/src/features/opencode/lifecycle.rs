@@ -199,9 +199,6 @@ fn prune_offscreen(desk: &mut Desk) -> bool {
     if oc.front.is_none() {
         oc.clear_media_fetcher();
     }
-    if dropped_front && desk.phone.is_none() {
-        super::native_fields::blur(desk);
-    }
     drained || pruned || dropped_front || dropped_active
 }
 

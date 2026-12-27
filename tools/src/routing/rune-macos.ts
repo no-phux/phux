@@ -1,7 +1,7 @@
-// Which macOS legs one rune-macos.yml run launches.
+// Whether one rune-macos.yml run builds and qualifies the iOS app.
 //
 // ci.yml's Rune lane is Linux-only. A pull request reports a cheap passing
-// check. Every other selected run executes BOTH Apple legs.
+// check.
 import { ROOT_TRAIN } from "../cargo/release-orchestration.ts";
 import type { Classification } from "./classify.ts";
 import { classifyDetection, NO_LANES, type Detection } from "./detect.ts";
@@ -25,38 +25,24 @@ export function classifyRuneMacos(detection: Detection): Classification {
 export function releasePush(event: string, diff: Detection): boolean {
   if (event !== "push") return false;
   if (diff.kind !== "paths") return diff.kind === "release-metadata";
-  return (
-    diff.paths.includes(ROOT_TRAIN.manifest) ||
-    (diff.paths.includes("clients/rune/Cargo.toml") &&
-      diff.paths.includes("clients/rune/RELEASE_NOTES.md"))
-  );
+  return diff.paths.includes(ROOT_TRAIN.manifest);
 }
 
 export type RuneEvent = "pull_request" | "push";
 
 export interface RuneMacosPlan {
-  /** Launch the macOS build leg. Never for a pull request. */
-  readonly macos: boolean;
-  /** Launch the iOS simulator leg. Never for a pull request. */
+  /** Build and qualify the iOS app. Never for a pull request. */
   readonly ios: boolean;
-  /**
-   * Legs this run actually executes. A pull request is empty, so its receipt
-   * cannot stand in for a main push.
-   */
+  /** What this run executes. Empty for a pull request, so its receipt cannot stand in for a push. */
   readonly coverage: string;
 }
 
 export function runeMacosPlan(c: Classification, event: RuneEvent): RuneMacosPlan {
-  if (event === "pull_request") return { macos: false, ios: false, coverage: "" };
-  const macos = c.needed.has("rune");
-  return {
-    macos,
-    ios: macos,
-    coverage: macos ? "macos,rune_ios" : "",
-  };
+  const ios = event === "push" && c.needed.has("rune");
+  return { ios, coverage: ios ? "rune_ios" : "" };
 }
 
 /** A push that already has a matching receipt launches nothing. Coverage stays. */
 export function reusedMacos(p: RuneMacosPlan): RuneMacosPlan {
-  return { ...p, macos: false, ios: false };
+  return { ...p, ios: false };
 }

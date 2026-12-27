@@ -21,7 +21,7 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use super::super::{Desk, Shown};
 
 mod ask;
-mod screen;
+pub(crate) mod screen;
 
 pub(crate) use ask::{LOADING_DELAY, Picture};
 
@@ -47,6 +47,12 @@ impl PreviewKey {
         let session = session
             .key
             .map_or_else(|| Named::Name(session.name.clone()), Named::Key);
+        Self { namespace, session }
+    }
+
+    #[cfg(feature = "line2")]
+    pub(crate) const fn keyed(namespace: u64, key: SessionKey) -> Self {
+        let session = Named::Key(key);
         Self { namespace, session }
     }
 
@@ -81,7 +87,7 @@ impl Preview {
     }
 
     /// The grid on screen, which changes in place: no revision to tell.
-    fn live(frame: Arc<GridFrame>) -> Self {
+    pub(crate) fn live(frame: Arc<GridFrame>) -> Self {
         Self {
             anchor: anchor(&frame),
             revision: 0,
@@ -188,6 +194,10 @@ impl Desk {
     /// The selected session's picture, from its live frame: kept as it
     /// is now, before a switch takes it off screen.
     pub(super) fn keep_current_preview(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.keep_picture_of_two();
+        }
         let Some(frame) = self.shown_frame() else {
             return;
         };

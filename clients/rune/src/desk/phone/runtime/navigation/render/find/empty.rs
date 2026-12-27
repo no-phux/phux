@@ -107,56 +107,6 @@ fn empty_phone_find_tabs_directly_to_done_then_typing_restores_navigation() {
 }
 
 #[test]
-fn desktop_find_with_no_matches_can_still_refresh_new_output() {
-    let (client, mut rt) = scene((1100, 720), false, false, false, false);
-    query(&mut rt, "later output");
-    assert!(!disabled(&rt, "find-older"));
-    client
-        .feed(phux_wire_fixtures::output(
-            &ResourceId::local(1),
-            2,
-            b"\r\nlater output",
-        ))
-        .unwrap();
-    settle_for_snapshot(&mut rt);
-    assert!(rt.accessibility_action("find-older", rune::a11y::Action::Click, None));
-    settle_for_snapshot(&mut rt);
-    assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(0));
-    no_terminal_input(&client);
-}
-
-#[test]
-fn empty_desktop_find_mouse_keeps_editing_and_tab_skips_navigation() {
-    let (client, mut rt) = scene((1100, 720), false, false, false, false);
-    query(&mut rt, "");
-    for key in controls(false) {
-        let (x, y) = rt.find(key).unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        settle_for_snapshot(&mut rt);
-        assert!(element(&rt, "find-query").focused);
-        assert!(rt.state.connection.find_query.focused);
-    }
-    let mut reached_close = false;
-    for _ in 0..8 {
-        rt.key(crate::keys::plain(Key::Tab));
-        settle_for_snapshot(&mut rt);
-        for key in controls(false) {
-            assert!(!element(&rt, key).focused);
-        }
-        if element(&rt, "find-close").focused {
-            reached_close = true;
-            break;
-        }
-    }
-    assert!(
-        reached_close,
-        "the available Close remains keyboard reachable"
-    );
-    no_terminal_input(&client);
-}
-
-#[test]
 fn disabled_phone_find_taps_keep_drawn_and_native_replacement_typing_in_the_field() {
     use crate::desk::native_input::Bridge;
     for native in [false, true] {

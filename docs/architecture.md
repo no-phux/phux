@@ -13,7 +13,7 @@ The server runs programs. Clients render their output and send input.
 
 Each user runs one `phux-server` per profile (runtime and state paths carry
 the profile name). The server hosts resources: identity, kind, lifecycle, and
-ordered output stream. Everything else is a client: TUI, Rune desktop/mobile
+ordered output stream. Everything else is a client: TUI, desktop, Rune mobile
 app (`clients/rune`), browser, `phux` subcommands, MCP adapter, and remote
 attach.
 

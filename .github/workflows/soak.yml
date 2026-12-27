@@ -118,8 +118,9 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: test
-      # Releases with the soak participants (#3349, #3350) also soak two
-      # headless Rune windows (desktop and phone) and a headless Chrome page.
+      # Releases with the soak participants (#3349, #3350) also soak the phone
+      # client and a Chrome page, both headless. Until the desktop app left
+      # clients/rune, the phone needed `--with-rune-phone` beside it.
       - name: Detect soak participants
         id: participants
         run: |
@@ -129,7 +130,7 @@ jobs:
           else
             echo "::notice::this release predates the Rune and browser soak participants"
           fi
-      - name: Build the phux app
+      - name: Build the phone client
         if: ${{ steps.participants.outputs.on }}
         run: |
           nix develop -c cargo build --locked --release \
@@ -161,11 +162,15 @@ jobs:
           test -n "$icd"
           export VK_DRIVER_FILES="$icd" WGPU_BACKEND=vulkan
           rune="$PWD/clients/rune/target/release/phux-rune"
+          args=(--artifacts "$out" --with-rune "$rune" --with-browser)
+          if grep -q -- --with-rune-phone crates/phux-server/examples/release_soak/main.rs; then
+            args+=(--with-rune-phone)
+          fi
           # shellcheck disable=SC2016 # expanded inside the dev shell
           nix develop .#browser -c bash -euo pipefail -c '
             export CHROME="$(command -v chromium)" CHROMEDRIVER="$(command -v chromedriver)"
-            just soak-long 1h --artifacts "$0" --with-rune "$1" --with-rune-phone --with-browser
-          ' "$out" "$rune"
+            just soak-long 1h "$@"
+          ' soak "${args[@]}"
       # The hour runs the routable posture (TLS and a bearer everywhere);
       # this runs the one `phux server` keeps on localhost: no bearer, and
       # the plaintext `ws://` a local page dials.

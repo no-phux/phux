@@ -137,17 +137,6 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
     }
 }
 
-#[test]
-fn minimum_desktop_category_rail_has_directional_overflow_cues() {
-    let mut rt = runtime((520.0, 360.0), false);
-    settle_frames(&mut rt, 2, 1.0);
-    assert_edges(&rt, "settings-navigation", 0.0, -24.0);
-    wheel(&mut rt, "settings-navigation", -40.0);
-    assert_edges(&rt, "settings-navigation", 16.0, -24.0);
-    wheel(&mut rt, "settings-navigation", -100_000.0);
-    assert_edges(&rt, "settings-navigation", 16.0, 0.0);
-}
-
 /// Where the content stands: scrolled (a top fade) or not, and whether more
 /// waits below.
 fn edges(rt: &Runtime<Desk>) -> (bool, bool) {

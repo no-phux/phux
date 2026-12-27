@@ -76,7 +76,7 @@ fn a_frames_requests_are_taken_once_and_copies_leave_as_plain_text() {
             let quiet = json!({"connection": false, "paste": false, "attach": null,
         "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
         "open_urls": [], "open_in_app": [], "haptics": [], "presence": null,
-        "attached": false, "paste_menu": null});
+        "attached": false, "paste_menu": null, "covered": false});
             assert_eq!(take_requests(&mut rt), quiet);
             rt.update(|state, tx| {
                 state.toggle_machines();
@@ -94,7 +94,7 @@ fn a_frames_requests_are_taken_once_and_copies_leave_as_plain_text() {
             "open_urls": [], "open_in_app": ["http://localhost:5173/"],
             "haptics": ["medium", "selection"],
             "presence": null,
-            "attached": false, "paste_menu": null})
+            "attached": false, "paste_menu": null, "covered": false})
             );
             assert_eq!(take_requests(&mut rt), quiet, "each request is served once");
         },

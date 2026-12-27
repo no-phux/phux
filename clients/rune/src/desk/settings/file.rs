@@ -5,7 +5,7 @@ use phux_config_core::rune::MotionStyle;
 use phux_config_core::{ClientConfig, RuneCfg};
 use rune::Tx;
 
-use crate::desk::{Desk, Ground, NoticeKind};
+use crate::desk::{Desk, NoticeKind};
 
 /// `config.toml` as a client reads it, and what was wrong with the file if
 /// it did not load; its `[[sessions]]` colours and `[[icons]]` are learned on
@@ -62,19 +62,13 @@ impl Desk {
         let mut table = RuneCfg {
             theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
             font_size: Some(settings.font_size),
-            interface_size: Some(settings.interface_size),
             font_family: Some(settings.font_family.clone()),
             glass: Some(settings.glass),
-            sidebar_width: settings.sidebar_width,
             notifications: Some(settings.notifications),
             option_as_meta: Some(settings.option_as_meta),
-            copy_on_select: Some(settings.copy_on_select),
             wheel_arrows: Some(settings.wheel_arrows),
             smooth_scroll: (!settings.smooth_scroll).then_some(false),
-            trackpad_gestures: (!settings.trackpad_gestures).then_some(false),
             confirm_close: Some(settings.confirm_close),
-            tab_bar: Some(settings.tab_bar),
-            title_bar: Some(settings.title_bar),
             system_accent: settings.system_accent.then_some(true),
             motion: (settings.motion != MotionStyle::Natural).then_some(settings.motion),
             font_features: (!settings.font_features.is_empty())
@@ -82,11 +76,6 @@ impl Desk {
             ..RuneCfg::default()
         };
         settings.terminal.table(&mut table);
-        settings.mac.table(&mut table);
-        settings.chrome.table(&mut table);
-        table.ground = (settings.ground != Ground::Flat).then(|| settings.ground.into());
-        table.ground_image =
-            (!settings.ground_image.is_empty()).then(|| settings.ground_image.clone());
         table
     }
 }

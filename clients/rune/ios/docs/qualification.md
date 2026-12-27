@@ -36,6 +36,10 @@ simulator or production socket.
    has replaced the covered bar's glass with its own glass dock and Done
    (`rune-glass.json`, `ios-glass-sessions.png`). A second probe walks VoiceOver
    elements (`rune-reader.json`).
+7. **Everyday gestures, over 2.0 only.** The probe pastes, makes a tab, swipes back,
+   holds a finger still to copy words (`rune-paste.json`, `rune-hands.json`) and says
+   yes in the Inbox (`rune-answer.json`) to a guest of the server that has to ask; the
+   guest's own command must then succeed. Over 1.x the runner says that it skips them.
 
 Qualification-only launch arguments are compiled out on devices.
 
@@ -86,4 +90,4 @@ Calling the UIKit input override is not physical keyboard, autocorrect, dictatio
 CJK IME automation, and a simulator screenshot plus a device link are not real-device
 GPU, battery, accessibility or TestFlight proof. The Rune CI lane requires native
 simulator qualification over paired QUIC and WSS (enrolling over QUIC either way),
-plus the existing desktop and desktop-hosted phone checks.
+plus the headless phone checks.

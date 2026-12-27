@@ -1,19 +1,16 @@
 # OpenCode timeline
 
-Tap a conversation by name in **Sessions** on phone or in the desktop sidebar.
+Tap a conversation by name in **Sessions**.
 To [start one](#starting-and-resuming-from-phux), choose **OpenCode** beside
-**Session** on desktop or **Terminal** on phone. Only conversations reported by
+**Terminal**. Only conversations reported by
 the connected phux server are listed; archived OpenCode sessions are not
 browsed. If the pane changes during a pending launch, the new conversation
 stays in the list rather than taking focus.
 
-Move the pointer to a desktop pane's top-right corner or Tab to the **Pane
-view** switch; it stays there in both views and each split has its own switch.
-Terminal is left, OpenCode right; the highlighted side is active. Switching
-back keeps the draft, and on desktop each side keeps its view across focus
-changes and resizes. A terminal with several conversations lets **Sessions**
+Terminal is left, OpenCode right in the pane's view switch; the highlighted
+side is active. Switching back keeps the draft. A terminal with several conversations lets **Sessions**
 choose one. When writable, **Send** and **Stop** go to OpenCode, not the
-terminal. On phone Return adds a line and **Done** lowers the keyboard without
+terminal. Return adds a line and **Done** lowers the keyboard without
 sending; finish marked text before sending. **Stopping…** awaits a reply. A
 permission or question replaces the composer until answered; **Allow once**
 and **Allow always** are separate.
@@ -21,7 +18,7 @@ and **Allow always** are separate.
 See [Native OpenCode sessions](./OPENCODE_NATIVE.md) for milestones and
 evidence.
 
-The default `opencode-view` feature ships on desktop and phone, linking
+The default `opencode-view` feature ships on the phone, linking
 `session-view`, `opencode-kit` and `opencode-pickers` from [OpenCode's desktop
 workspace](https://github.com/anomalyco/opencode/tree/dev/packages/desktop)
 (MIT) at the commit `Cargo.toml` pins. `Desk` implements session-view's
@@ -35,25 +32,21 @@ need an authorized endpoint; otherwise the view is read-only. Builds without
 
 ```sh
 (cd clients/rune && env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
-  cargo run -- --socket /tmp/phux-test/s)
+  cargo run -- --phone --socket /tmp/phux-test/s)
 just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ```
 
 ### Opening a timeline
 
 A single conversation and its terminal share a row; several conversations on
-one terminal stay individually selectable. The desktop session switcher
-resumes by conversation title or `OpenCode`; type `new opencode` to start one.
-On phone, search `OpenCode` plus part of the title, even if renamed.
+one terminal stay individually selectable. Search `OpenCode` plus part of the title, even if renamed.
 
 ### Starting and resuming from Phux
 
 A current Phux server can start its configured OpenCode integration. An older
 server doesn't advertise the capability, so no launch control is shown.
 
-- **Desktop:** ⌘K → **New OpenCode session**, or select an existing
-  conversation. The row names host, session and folder.
-- **Phone:** **Sessions** → **OpenCode**.
+Choose **Sessions** → **OpenCode**.
 
 New uses the session on screen: its durable organization key and the absolute
 folder of the shown terminal (else the shown conversation's parent terminal,
@@ -81,8 +74,7 @@ when OpenCode starts there. It requires `opencode-timeline`. Choosing
   enabled and open a conversation there. The companion reports the exact TUI
   session; the command name alone doesn't identify it. Keep using the shared
   host service for live access.
-- **Start from Phux:** choose **OpenCode** in phone **Sessions** or desktop
-  ⌘K; the host resolves its configured integration and current session folder.
+- **Start from Phux:** choose **OpenCode** in **Sessions**; the host resolves its configured integration and current session folder.
   [ACP launch](../../docs/acp.md) and the CLI remain the route for an agent in
   a terminal pane. Either way the session becomes eligible once it reports its
   OpenCode session ID.
@@ -148,8 +140,8 @@ Open the agent session with the lab on.
 ## Writing
 
 The keyboard-focus pane draws session-view's composer under the timeline and
-writes on its read connection (`src/features/opencode/compose.rs`). Return on
-desktop or **Send** on phone submits a prompt with a client message ID. The
+writes on its read connection (`src/features/opencode/compose.rs`). **Send**
+submits a prompt with a client message ID. The
 line below says **Sending…** until OpenCode takes it, **Queued** behind a
 running turn, and why on refusal (words return to the field). A send whose
 answer never arrived says it may have arrived and is never resent
@@ -186,8 +178,7 @@ on the session terminal and on the server
 that can already type into the agent. Without it (or while looking/stopped), a
 window draws no composer/dock and writes nothing; its caption says read-only.
 
-**Agent and model.** Controls above the phone conversation or in the desktop
-composer toolbar choose agent, model and available effort for the next prompt;
+**Agent and model.** Controls above the conversation choose agent, model and available effort for the next prompt;
 `/agent` and `/model` open the same pickers (`compose/pick.rs`). They list the
 session directory's providers, models, agents, configured model and slash
 commands, read off the window thread (`live/catalog.rs`). An incomplete
@@ -197,7 +188,7 @@ rides the next prompt, which switches before OpenCode takes it; once the server
 reports the session running with it, the pick clears so OpenCode-side changes
 show here. Provider connections stay in OpenCode.
 
-**Files.** On desktop, a pasted image, pasted/dropped files, or **+** choose
+**Files.** A pasted image or **+** chooses
 files that join the prompt as session-view chips with remove buttons
 (`compose/attach.rs`), read off the window thread. Images, PDFs and text files
 go; limits are 10 files, 20 MB each, 30 MB total (OpenCode's limits); a model
@@ -216,14 +207,12 @@ cancelling immediately on connection drop.
 The iOS bridge keeps an explicit `opencode-view` alias
 (`ios/bridge/Cargo.toml`) and inherits the feature from `phux-rune`'s shipping
 graph, so simulator/device builds link it and the phone watcher needs no
-feature flag. The lab still controls access; a desktop preview capture or
+feature flag. The lab still controls access; a preview capture or
 static link is not proof of writable iPhone use.
 
 To update OpenCode, pin all three crates to one `dev` commit, match every Rune
 revision to `packages/desktop/Cargo.toml` there, refresh the lockfile and run
-policy tests; `opencode_pins_our_rune` reports mismatches. `cargo xtask package`
-builds the shipping graph including `opencode-view`; `PHUX_RUNE_FEATURES` adds
-opt-ins like `plugin-ui`.
+policy tests; `opencode_pins_our_rune` reports mismatches.
 
 The feature also unifies `x11`, rune-kit's `markdown`, `math`, `mermaid` and
 `syntax`, and serde_json's `preserve_order`. With preserve_order, JSON keeps

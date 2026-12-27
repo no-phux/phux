@@ -3,8 +3,6 @@ use super::*;
 mod axis;
 mod coast;
 mod converge;
-mod converge_layout;
-mod converge_use;
 mod divider;
 mod fixture;
 mod flick;
@@ -426,40 +424,6 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
 }
 
 #[test]
-#[expect(clippy::float_cmp, reason = "the dragged ratio is stored as given")]
-fn desktop_keeps_splits_zoom_divider_preview_and_all_pane_sizing() {
-    use phux_client_core::layout::leaves;
-    let (client, mut rt) = fixture(false);
-    assert_eq!(
-        leaves(rt.state.connection.layout.as_ref().unwrap()),
-        [id(1), id(2), id(3), id(4)]
-    );
-    assert_eq!(rt.state.on_screen().len(), 4);
-    assert!(rt.state.connection.fitted.contains_key(&id(2)));
-    assert!(rt.state.connection.fitted.contains_key(&id(3)));
-    assert!(rt.find("phone-canvas").is_none());
-    assert!(rt.find("divider-[]").is_some());
-    rt.update(|d, _| d.drag_divider(vec![], 0.6, false));
-    assert!(
-        matches!(rt.state.connection.layout.as_ref().unwrap(), LayoutNode::Split { ratio, .. } if *ratio == 0.6)
-    );
-    rt.update(|d, _| {
-        d.connection.divider.held = None;
-        d.toggle_zoom();
-    });
-    assert_eq!(
-        leaves(rt.state.connection.layout.as_ref().unwrap()),
-        [id(1)]
-    );
-    rt.update(|d, _| d.toggle_zoom());
-    assert_eq!(
-        leaves(rt.state.connection.layout.as_ref().unwrap()).len(),
-        4
-    );
-    no_input(&client);
-}
-
-#[test]
 fn identity_changes_cancel_navigation_even_with_identical_resource_rectangles() {
     let (client, mut rt) = fixture(true);
     let (x, y) = swipe_origin(&rt, false);
@@ -499,39 +463,4 @@ fn dead_views_are_recreated_and_closed_terminal_focus_uses_full_group() {
     assert!(!rt.state.connection.others.contains_key(&id(3)));
     assert!(!rt.state.layout_is_stale());
     no_input(&client);
-}
-
-#[test]
-fn a_divider_drag_cancels_preview_or_commits_only_private_geometry() {
-    let (client, mut rt) = fixture(false);
-    let canonical = rt.state.arrangement(&client).unwrap().1;
-    let ratio = |rt: &rune::Runtime<Desk>| match rt.state.connection.layout.as_ref() {
-        Some(&LayoutNode::Split { ratio, .. }) => ratio,
-        other => panic!("not a split: {other:?}"),
-    };
-    let (x, y) = rt.find("divider-[]").unwrap();
-    for cancel in [true, false] {
-        let writes = rt.state.connection.layout_ops.len();
-        rt.pointer_down(x, y);
-        rt.pointer_move(x + 60.0, y);
-        rt.frame(1.0 / 60.0);
-        assert!(ratio(&rt) > 0.25, "the drag previews");
-        if cancel {
-            rt.key(crate::keys::plain(rune::Key::Escape));
-        }
-        rt.pointer_up(x + 60.0, y);
-        settle_springs(&mut rt);
-        assert!(!rt.state.connection.divider.dragging());
-        assert_eq!(
-            rt.state.connection.layout_ops.len(),
-            writes,
-            "neither a cancelled nor a committed local drag publishes a shared write"
-        );
-        assert_eq!(rt.state.arrangement(&client).unwrap().1, canonical);
-        if cancel {
-            assert_eq!(ratio(&rt), 0.25, "a cancel restores the ratio");
-        } else {
-            assert!(ratio(&rt) > 0.25, "release retains the private ratio");
-        }
-    }
 }

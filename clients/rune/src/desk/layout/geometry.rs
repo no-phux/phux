@@ -21,7 +21,7 @@ use phux_protocol::ids::{ArrangementKey, Revision, SessionKey};
 use crate::desk::Desk;
 
 #[derive(Debug, Default)]
-pub(super) struct Geometry {
+pub(crate) struct Geometry {
     owner: Option<Owner>,
     ratios: ClientGeometry,
     observation: TopologySnapshot,
@@ -71,12 +71,6 @@ impl Geometry {
         self.owner.is_some()
     }
 
-    /// How many sessions' ratios wait for their session to show again.
-    #[cfg(test)]
-    pub(super) const fn held_away(&self) -> usize {
-        self.away.len()
-    }
-
     pub(super) fn group_token(&self, group: [u8; 16]) -> Option<TopologyToken> {
         self.observation.group_token(group)
     }
@@ -124,6 +118,12 @@ impl Geometry {
         !same
     }
 
+    /// How many sessions' ratios wait for their session to show again.
+    #[cfg(test)]
+    pub(super) const fn held_away(&self) -> usize {
+        self.away.len()
+    }
+
     /// Set the leaving owner's ratios aside and take up the arriving one's.
     /// With no owner nothing is held on screen: no document can be projected
     /// with ratios nobody witnesses. Ratios from another link never return.
@@ -164,20 +164,12 @@ impl Desk {
     pub(super) fn reconcile_client_geometry(
         &mut self,
         owner: Option<Owner>,
-        canonical: Option<(SessionKey, &ArrangementDoc, &TopologySnapshot)>,
+        canonical: Option<(&ArrangementDoc, &TopologySnapshot)>,
     ) {
-        let reset = self
-            .connection
-            .divider
-            .geometry
-            .reconcile(owner, canonical.map(|(_, doc, _)| doc));
-        if reset {
-            self.connection.divider.forget();
-        }
-        if let Some((session, doc, observation)) = canonical {
-            self.connection
-                .divider
-                .reconcile_observed(session, doc, observation);
+        let geometry = &mut self.connection.divider;
+        geometry.reconcile(owner, canonical.map(|(doc, _)| doc));
+        if let Some((doc, observation)) = canonical {
+            geometry.observe(doc, observation);
         }
     }
 
@@ -185,11 +177,11 @@ impl Desk {
     /// handle or arrangement, or belonged to another connection go with it:
     /// what the window holds is bounded by the sessions it could show.
     pub(super) fn forget_departed_geometry(&mut self, client: &Client) {
-        if self.connection.divider.geometry.away.is_empty() {
+        if self.connection.divider.away.is_empty() {
             return;
         }
         let living: Vec<Owner> = client.with_control(|control| {
-            let held = self.connection.divider.geometry.away.iter();
+            let held = self.connection.divider.away.iter();
             held.filter_map(|(owner, _)| {
                 let id = &owner.identity;
                 let record = control.organization().session(&id.session)?;
@@ -197,7 +189,7 @@ impl Desk {
             })
             .collect()
         });
-        self.connection.divider.geometry.forget_departed(&living);
+        self.connection.divider.forget_departed(&living);
     }
 
     /// Read the canonical document and its identity under one runtime lock.
@@ -222,7 +214,7 @@ impl Desk {
         client: &Client,
     ) -> Option<(SessionKey, ArrangementDoc)> {
         let (held, doc) = self.arrangement(client)?;
-        Some((held.session, self.connection.divider.geometry.project(&doc)))
+        Some((held.session, self.connection.divider.project(&doc)))
     }
 
     /// Commit ratios to this window, not to an arrangement operation/receipt.
@@ -234,7 +226,7 @@ impl Desk {
     ) -> Result<bool, String> {
         // The candidate belongs to the incumbent projection, not an owner
         // the first read below might newly adopt after a reconnect.
-        let (owner, token) = self.connection.divider.geometry.candidate(group)?;
+        let (owner, token) = self.connection.divider.candidate(group)?;
         let (session, _) = self
             .effective_arrangement(client)
             .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
@@ -245,7 +237,6 @@ impl Desk {
         if !self
             .connection
             .divider
-            .geometry
             .accepts_candidate(&owner, group, token)
         {
             return Err("The tab's layout changed meanwhile".to_owned());
@@ -253,7 +244,6 @@ impl Desk {
         let changed = self
             .connection
             .divider
-            .geometry
             .ratios
             .record(&canonical, group, resized_tree)
             .map_err(|error| error.to_string())?;

@@ -48,8 +48,7 @@ test.each<[string[], Surface[]]>([
   [["docs/spec/wire-schema.json"], ["phux"]],
   [["docs/spec/wire-schema-2.json"], ["phux"]],
   [["docs/spec/config.schema.json"], ["phux"]],
-  [["docs/getting-started.md"], ["rune"]],
-  [["docs/reference/app-keys.md"], ["phux", "rune"]],
+  [["docs/getting-started.md"], []],
   [["docs/agent-reference.md"], ["phux"]],
   [["examples/agents/06-client.sh"], ["phux"]],
   [["docs/consumers/agents.md"], []],
@@ -63,7 +62,7 @@ test.each<[string[], Surface[]]>([
   [["plugins/nvim/tests/attached.py"], ["phux", "native"]],
   [["plugins/nvim/build.py"], ["phux", "native"]],
   [["examples/plugins/theme-pack/phux-plugin.toml"], ["phux"]],
-  [["examples/plugins/agent-board/ui.js"], ["phux", "rune"]],
+  [["examples/plugins/agent-board/ui.js"], ["phux"]],
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
   [["clients/phux-web/src/lib.rs"], ["web"]],
   [["tools/src/web/browser.ts"], ["web"]],
@@ -78,7 +77,7 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-server/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-config-core/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-config/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-plugin/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-plugin/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-mcp/tests/golden/catalog.json"], ["phux", "integrations"]],
   [["crates/phux-client/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
@@ -147,8 +146,6 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-design/tokens/src/house.json"], ["phux", "web", "rune"]],
   [["tools/src/design/tokens.ts"], []],
   [["clients/rune/scripts/notices.ts"], ["rune"]],
-  [["clients/rune/packaging/AppIcon.png"], ["rune"]],
-  [["brand.lock.json", "clients/rune/packaging/AppIcon.png"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
     ["phux", "web", "rune"],
@@ -157,7 +154,6 @@ test.each<[string[], Surface[]]>([
   [["just/rune.just"], ["rune"]],
   [[".github/workflows/rune-build.yml"], ["rune"]],
   [[".github/workflows/rune-macos.yml"], ["rune"]],
-  [[".github/workflows/rune-client.yml"], []],
   [["crates/phux-client-runtime/src/lib.rs"], ["phux", "web", "rune"]],
   [["docs/development.md", "tools/src/dev/doctor.ts"], ["native"]],
   [["docs/development.md", "clients/phux-web/src/lib.rs"], ["web"]],
@@ -225,8 +221,7 @@ test("docs_only holds only for documentation no build reads", () => {
     [["docs/development.md", "docs/spec/wire-schema.json"], false],
     [["docs/plugins.md"], true],
     [["docs/reference/cli.md"], false],
-    [["docs/reference/app-keys.md"], false],
-    [["docs/getting-started.md"], false],
+    [["docs/getting-started.md"], true],
     [["docs/agent-reference.md"], false],
     [["docs/consumers/agents.md"], true],
     [["CHANGELOG.md"], false],
@@ -242,38 +237,31 @@ test("docs_only holds only for documentation no build reads", () => {
 test("docs a crate reads leave the docs-only path", () => {
   // A quoted docs/ path in Rust source is a fixture or an embedded input.
   const literal = /"(?:\.\.\/)*(docs\/[^"\s{}]+)"/g;
-  const scopes: [glob: string, surface: Surface][] = [
-    [":(glob)crates/**/*.rs", "phux"],
-    [":(glob)clients/rune/**/*.rs", "rune"],
-  ];
-  for (const [glob, surface] of scopes) {
-    const read = new Set<string>();
-    // Git's fixed-string scan skips ignored build output and avoids opening
-    // every Rust file a second time in the JS process.
-    const candidates = git([
-      "grep",
-      "--threads=2",
-      "--untracked",
-      "-l",
-      "-z",
-      "-F",
-      "docs/",
-      "--",
-      glob,
-    ]);
-    for (const source of candidates.split("\0").filter(Boolean)) {
-      for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
-        const path = match[1] ?? "";
-        if (statSync(join(ROOT, path), { throwIfNoEntry: false }))
-          read.add(path.replace(/\/$/, ""));
-      }
+  const read = new Set<string>();
+  // Git's fixed-string scan skips ignored build output and avoids opening
+  // every Rust file a second time in the JS process.
+  const candidates = git([
+    "grep",
+    "--threads=2",
+    "--untracked",
+    "-l",
+    "-z",
+    "-F",
+    "docs/",
+    "--",
+    ":(glob)crates/**/*.rs",
+  ]);
+  for (const source of candidates.split("\0").filter(Boolean)) {
+    for (const match of readFileSync(join(ROOT, source), "utf8").matchAll(literal)) {
+      const path = match[1] ?? "";
+      if (statSync(join(ROOT, path), { throwIfNoEntry: false })) read.add(path.replace(/\/$/, ""));
     }
-    expect([glob, read.size > 0]).toEqual([glob, true]);
-    for (const path of read) {
-      const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
-      const result = classifier.classify([probe]);
-      expect([probe, result.docsOnly, result.needed.has(surface)]).toEqual([probe, false, true]);
-    }
+  }
+  expect(read.size).toBeGreaterThan(0);
+  for (const path of read) {
+    const probe = statSync(join(ROOT, path)).isFile() ? path : `${path}/probe`;
+    const result = classifier.classify([probe]);
+    expect([probe, result.docsOnly, result.needed.has("phux")]).toEqual([probe, false, true]);
   }
 });
 

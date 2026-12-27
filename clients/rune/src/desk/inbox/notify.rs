@@ -21,15 +21,6 @@ impl Desk {
     /// Post, take back, and count when what they read from moved; then
     /// follow any notification clicked.
     pub(in crate::desk) fn sync_alerts(&mut self) -> bool {
-        let rang = self.inbox.alerts.bell.settle(self.clock);
-        rang | self.sync_notifications()
-    }
-
-    fn sync_notifications(&mut self) -> bool {
-        // The main window posts them; a second poster would double each.
-        if self.quick.is_some() {
-            return false;
-        }
         let relisted = self.relist();
         let inputs = self.alert_inputs();
         if self.inbox.synced.as_ref() == Some(&inputs) && !self.inbox.alerts.clicked() {
@@ -39,10 +30,6 @@ impl Desk {
         self.inbox.dismissed.keep_listed(&listed);
         let items = self.inbox_items();
         self.keep_pick(&items);
-        if !self.posts_alerts() {
-            self.inbox.synced = Some(inputs);
-            return relisted;
-        }
         let (focused, open) = (inputs.focused, inputs.open);
         let (on_screen, enabled) = (&inputs.on_screen, inputs.enabled);
         let muted = &self.inbox.muted;
@@ -105,7 +92,6 @@ impl Desk {
     fn raise_focused_mark(&mut self, terminal: &ResourceId, mark: Mark) {
         if !self.settings.alert_focused
             || !self.settings.notifications
-            || !self.posts_alerts()
             || !self.pane_alerts(terminal)
             || self.activities.mark(terminal) == mark
         {
@@ -132,7 +118,7 @@ impl Desk {
             recap: pane.recap.clone().filter(|_| mark == Mark::Done),
         });
         if let Some(alert) = crate::alerts::alert(&item) {
-            self.inbox.alerts.raise_edge(alert);
+            self.inbox.alerts.raise_edge(&alert);
         }
     }
 

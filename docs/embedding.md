@@ -8,8 +8,7 @@ order: 7
 `phux-client-runtime` runs the libghostty replica in your process and returns
 a `draw::DrawList` to paint.
 
-The [desktop app](../clients/rune/README.md) and [phone apps](./clients.md#phones)
-share the Rune client. See the [iOS bridge](../clients/rune/ios/bridge)
+The [phone apps](./clients.md#phones) are the [Rune client](../clients/rune/README.md). See the [iOS bridge](../clients/rune/ios/bridge)
 and [Android library](../clients/rune/android) for native entry points.
 Depend on these crates by path or git.
 
