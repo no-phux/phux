@@ -5,8 +5,6 @@ use std::path::Path;
 use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
 use phux_protocol::wire::info::SessionSnapshot;
 
-mod placed;
-
 /// The environment variable the server injects into every pane: that pane's
 /// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
 /// themselves.

@@ -82,7 +82,6 @@ use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
-use phux_protocol::wire::frame::AttachTarget;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 

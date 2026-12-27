@@ -7,7 +7,7 @@ use std::path::Path;
 use phux_client::project_identity;
 use phux_client::session::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
 use phux_config::socket::default_socket_path;
-use phux_core::project_identity::{MAX_ATTR_BYTES, attr};
+use phux_core::project_identity::attr;
 use phux_protocol::wire::info::SessionInfo;
 
 use super::{Consent, Refusal, session_name_for};

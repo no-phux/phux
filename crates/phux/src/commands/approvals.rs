@@ -8,18 +8,13 @@
 //! the workload that asked, under that workload's own grant; `deny` refuses
 //! it. The wire work is [`phux_client::approvals`].
 
-use std::io::IsTerminal;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::approvals::{Approval, ApprovalDecidedDocument, ApprovalError, Decision};
+use phux_client::approvals::{Approval, ApprovalDecidedDocument, Decision};
 use phux_protocol::ids::ApprovalId;
 use phux_resource::now_unix_ms as now_ms;
 
-use crate::commands::confirm;
-use crate::commands::ctx::{self, Ctx};
-use crate::commands::json_err::{self, CliError, Refusal, codes};
-use crate::commands::server_target::{ServerSpec, ServerTarget};
+use crate::commands::json_err::{Refusal, codes};
 use crate::exit_codes::EXIT_USAGE;
 
 /// Keep the original CLI `approval` alias for scripts reading v1 replies.

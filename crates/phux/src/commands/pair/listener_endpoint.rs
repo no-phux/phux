@@ -1,11 +1,8 @@
 //! Public endpoint selection from the running server's actual listeners.
 
-use std::net::SocketAddr;
 use std::path::Path;
 
-use super::{
-    PairHost, bound_or_refusal, query_live_listeners, resolve_quic_endpoint, resolve_server_url,
-};
+use super::{bound_or_refusal, query_live_listeners, resolve_quic_endpoint};
 
 /// The `HOST:PORT` another machine dials this server's live QUIC listener at,
 /// resolved as a pairing link's `quic` is (overlay address, `MagicDNS`

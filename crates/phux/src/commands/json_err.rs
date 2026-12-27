@@ -1,7 +1,7 @@
 //! The stable JSON error contract shared by every `--json` verb (ADR-0065
 //! §4): a failure is one JSON line on stderr, stdout stays empty, and exit
 //! codes are unchanged (`0` success, `1` miss / no server, `2` refusal / usage,
-//! `3` partial view, `4` server timed out / unreachable, `124`/`125` timeouts):
+//! `4` server timed out / unreachable, `124`/`125` timeouts):
 //!
 //! ```json
 //! {"schema_version":1,"error":{"code":"no_server","message":"..."},"remedy":"...","exit_code":1}

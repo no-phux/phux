@@ -11,11 +11,10 @@
     reason = "argv and parsed args are deliberately adjacent in canonical CLI adapters"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use phux_client::attach::AttachError;
-use phux_client::contract::{Refusal, error_document, transport_refusal};
+use phux_client::contract::{Refusal, error_document};
 use phux_client::selector::{self, Selector};
 use serde_json::{Value, json};
 

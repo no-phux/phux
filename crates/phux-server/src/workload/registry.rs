@@ -4,7 +4,6 @@ use std::io;
 use std::path::Path;
 
 use jiff::Timestamp;
-use phux_protocol::share::ShareScope;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 

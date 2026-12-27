@@ -1,7 +1,5 @@
 //! What `phux status` says of a server and of none.
 
-mod time;
-
 use std::path::Path;
 use std::process::ExitCode;
 

@@ -23,5 +23,3 @@ fn emit_records_are_validated_before_any_byte_is_sent() {
     assert_eq!(object, serde_json::json!({ "type": "stop", "data": {} }));
     assert_eq!(line.last(), Some(&b'\n'));
 }
-
-mod follow_gaps;
