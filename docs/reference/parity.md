@@ -13,10 +13,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | Tool | CLI verb | Runs | Read-only | Destructive |
 |---|---|---|---|---|
 | `phux_operation_status` | none (automation only) | in-process | yes | no |
-| `phux_terminal_operation` | `phux terminal operation` | in-process | yes | no |
-| `phux_terminal_create` | `phux terminal create` | in-process | no | no |
-| `phux_execution_result` | `phux resource execution` | in-process | yes | no |
-| `phux_api_describe` | `phux api list` | in-process | yes | no |
 | `phux_ls` | `phux ls` | in-process | yes | no |
 | `phux_upload` | `phux upload` | in-process | no | yes |
 | `phux_git` | `phux git` | in-process | no | yes |
@@ -147,7 +143,6 @@ Agent-facing verbs that have no MCP tool yet:
 - `phux mcp`: launches this adapter itself.
 - `phux agent respond-question`: structured responses require a human principal.
 - `phux agent question-receipt`: operator recovery for the structured response workflow.
-- `phux terminal run`: shell-facing composition returns the child's exit status; MCP uses `phux_terminal_create` and `phux_execution_result`.
 - `phux on`: foreground shell subscription invokes an explicit local program; MCP does not run event handlers.
 - `phux deny`: `phux_approve` decides both ways: `decision: deny` is `phux deny`.
 - `phux resize`: not exposed over MCP yet; a known parity gap.

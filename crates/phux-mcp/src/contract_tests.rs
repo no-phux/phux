@@ -88,35 +88,6 @@ fn structured_content_and_text_are_the_same_document_for_success_and_errors() {
         assert_eq!(text, document);
     }
 }
-#[tokio::test]
-async fn successful_resource_inspection_allows_refused_metadata_reads() {
-    use phux_client::testkit::{ScriptSpec, ScriptedServer};
-    use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
-    use phux_protocol::wire::frame::ErrorCode;
-    use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-    let temp = tempfile::tempdir().unwrap();
-    let socket = temp.path().join("inspect.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-    let state = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(7))
-        .with_resources(vec![
-            ResourceInfo::new(ResourceId::local(7), WindowId::new(1), 0, 0)
-                .with_kind(ResourceKind::AgentSession),
-        ]);
-    let spec = ScriptSpec::new()
-        .state(state)
-        .refuse_metadata(ErrorCode::PermissionDenied, "permission denied");
-    let server = tokio::spawn(async move { ScriptedServer::accept(&listener, spec).await });
-    let document = crate::tools::call_registered(
-        "phux_resource_show",
-        &json!({"target":"@7","socket":socket}),
-    )
-    .await
-    .unwrap();
-    server.await.unwrap();
-    assert!(document["tags"].is_null());
-    validate_output("phux_resource_show", &document);
-}
-
 #[test]
 fn project_contract_advertises_the_actual_repository_field() {
     let doc = json!({"schema_version":1,"repo":{"path":"/checkout","head":null,"branch":null,"detached":true},"worktrees":[]});
@@ -154,19 +125,6 @@ fn initialization_negotiates_supported_older_hosts() {
     );
 }
 
-#[tokio::test]
-async fn exact_resource_id_does_not_require_an_inventory_connection() {
-    let selector = crate::tools::parse_selector("host/@7").unwrap();
-    let id = crate::tools::resolve_kinded(
-        std::path::Path::new("/nonexistent/no-inventory.sock"),
-        &selector,
-        true,
-    )
-    .await
-    .unwrap()
-    .id;
-    assert_eq!(phux_client::selector::format_terminal_id(&id), "host/@7");
-}
 /// No published schema carries an integer-width `format` word (Ajv-based
 /// clients print a warning per word), while a property named `format` stays.
 #[test]

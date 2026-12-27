@@ -2,26 +2,16 @@
 //! `?signal` grant holds for a decision, and decide one. Approving releases
 //! the held action, so it needs `confirm: true`; a denial never asks.
 
-use phux_client::agent::document::V1;
-use phux_client::approvals::{
-    ApprovalDecidedDocument, ApprovalError, ApprovalsDocument, ApprovalsRequest, ApproveRequest,
-    Decision,
-};
-use phux_client::attach::connection::Connection;
-use phux_protocol::ids::ApprovalId;
-use serde_json::{Value, json};
+use phux_client::approvals::{ApprovalsRequest, ApproveRequest};
+use serde_json::Value;
 
-use crate::cli_tools::{typed_args, typed_schema};
-use crate::tools::{ToolError, ToolSpec, socket_or_default};
+use crate::cli_tools::typed_schema;
+use crate::tools::ToolSpec;
 
 /// The approval tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
-    ToolSpec::in_process("phux_approvals", approvals_schema, |args| {
-        Box::pin(approvals(args))
-    }),
-    ToolSpec::in_process("phux_approve", approve_schema, |args| {
-        Box::pin(approve(args))
-    }),
+    ToolSpec::verb("phux_approvals", approvals_schema),
+    ToolSpec::verb("phux_approve", approve_schema),
 ];
 
 fn approvals_schema() -> Value {
@@ -38,57 +28,11 @@ fn approve_schema() -> Value {
     )
 }
 
-async fn approvals(args: &Value) -> Result<Value, ToolError> {
-    typed_args::<ApprovalsRequest>(args)?;
-    let listed = {
-        let mut conn = connect(args).await?;
-        phux_client::approvals::list(&mut conn).await
-    };
-    let approvals = listed.map_err(approval_error)?;
-    Ok(json!(ApprovalsDocument {
-        schema_version: V1,
-        approvals: &approvals,
-    }))
-}
-
-async fn approve(args: &Value) -> Result<Value, ToolError> {
-    let request = typed_args::<ApproveRequest>(args)?;
-    let id = ApprovalId::parse(&request.id)
-        .ok_or_else(|| ToolError::new("`id` must be the 32-hex-digit id phux_approvals lists"))?;
-    let decision = match request.decision.as_str() {
-        "approve" => Decision::Approve,
-        "deny" => Decision::Deny,
-        _ => return Err(ToolError::new("`decision` must be `approve` or `deny`")),
-    };
-    let decided = {
-        let mut conn = connect(args).await?;
-        phux_client::approvals::decide(&mut conn, id, decision).await
-    };
-    decided.map_err(approval_error)?;
-    Ok(json!(ApprovalDecidedDocument::new(id, decision)))
-}
-
-async fn connect(args: &Value) -> Result<Connection, ToolError> {
-    Ok(Connection::connect(&socket_or_default(args)).await?)
-}
-
-fn approval_error(err: ApprovalError) -> ToolError {
-    match err {
-        ApprovalError::Transport(err) => err.into(),
-        other => crate::tools::contract_error(
-            "approval_refused",
-            other.to_string(),
-            "use a caller with inventory and observe on Global approval records; deciding additionally requires the held verbs un-held on the subject",
-            1,
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use phux_client::testkit::{ScriptSpec, ScriptedServer};
-    use phux_protocol::wire::frame::FrameKind;
+    use phux_client::agent::document::V1;
+    use phux_client::approvals::{ApprovalDecidedDocument, ApprovalsDocument, Decision};
+    use serde_json::json;
 
     /// Both replies, built from the shared types, match their schemas.
     #[test]
@@ -122,9 +66,9 @@ mod tests {
         crate::contract_tests::validate_output("phux_approve", &decided);
     }
 
-    /// A malformed decision is refused by name before any connection.
+    /// A malformed decision is refused by name before the verb runs.
     #[tokio::test]
-    async fn approve_refuses_malformed_arguments_before_connecting() {
+    async fn approve_refuses_malformed_arguments() {
         let id = "0123456789abcdef0123456789abcdef";
         for (args, named) in [
             (json!({ "id": "0123", "decision": "deny" }), "`id`"),
@@ -138,25 +82,9 @@ mod tests {
                 "`bogus`",
             ),
         ] {
-            let err = approve(&args).await.expect_err("refused");
+            let err = crate::tools::call_registered("phux_approve", &args).await;
+            let err = err.expect_err("refused");
             assert!(err.0.contains(named), "{args}: {err:?}");
         }
-    }
-
-    #[tokio::test]
-    async fn mcp_approval_connections_do_not_claim_interactive_credential_review() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("approval.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let server = ScriptedServer::accept(&listener, ScriptSpec::new());
-        let client = async {
-            let conn = connect(&json!({ "socket": socket })).await.unwrap();
-            conn.shutdown().await;
-        };
-        let (seen, ()) = tokio::join!(server, client);
-        assert!(matches!(
-            seen.as_slice(),
-            [FrameKind::Hello { client_caps, .. }] if !client_caps.credential_approvals
-        ));
     }
 }

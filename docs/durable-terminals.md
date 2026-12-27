@@ -18,13 +18,13 @@ phux api list
 phux api describe terminal.create
 ```
 
-| Intention | CLI | MCP |
-| --- | --- | --- |
-| Create, place, start | `phux terminal create --request-json JSON` | `phux_terminal_create` |
-| Recover a receipt, no effects | `phux terminal operation` | `phux_terminal_operation` |
-| Reconcile a resource | `phux resource show --json ^RESOURCE_KEY` | `phux_resource_show` |
-| Read or wait for one execution | `phux resource execution --request-json JSON` | `phux_execution_result` |
-| Read current questions | `phux api call question.list` | `phux_agent_questions` |
+| Intention | CLI |
+| --- | --- |
+| Create, place, start | `phux terminal create --request-json JSON` |
+| Recover a receipt, no effects | `phux terminal operation` |
+| Reconcile a resource | `phux resource show --json ^RESOURCE_KEY` |
+| Read or wait for one execution | `phux resource execution --request-json JSON` |
+| Read current questions | `phux api call question.list` |
 
 For the simple case, `phux terminal run` launches argv in a new terminal and
 waits for it:

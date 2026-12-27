@@ -39,10 +39,10 @@ MCP's tool and argument names.
 6. Diagnose unexpected state with the read-only `phux_status` and `phux_doctor`
    tools before guessing.
 
-On a phux 2.0 server `phux_ls` lists `blocks`, whose `at` is the `@N`. A tool
-that does not work there yet, such as the share tools, answers
-`unsupported_server` and does nothing. For a pane that is made only once, use
-`phux_spawn` with an `idempotency_key`, not `phux_terminal_create`.
+`phux_ls` lists `blocks`, whose `at` is the `@N`. A tool that the server does
+not serve yet, such as the share tools, answers `unsupported_server` and does
+nothing. For a pane that is made only once, use `phux_spawn` with an
+`idempotency_key`.
 
 ## Lifecycle and delivery
 
@@ -61,8 +61,8 @@ and `timed_out` means nothing was sent.
 
 Cancellation or a local deadline ends observation only; it does not undo input
 or stop the process. For `phux_resource_wait`, retain the returned cursor for
-resumption; a 2.0 server gives none, and the same call again answers. `gone`, `timed_out`, or lost journal evidence is not a successful
-process exit.
+resumption; if there is none, the same call again answers. `gone`, `timed_out`,
+or lost journal evidence is not a successful process exit.
 
 ## Coordinating with other agents
 

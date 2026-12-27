@@ -71,10 +71,6 @@ pub const CLI_ONLY: &[(&str, &str)] = &[
         "operator recovery for the structured response workflow",
     ),
     (
-        "terminal run",
-        "shell-facing composition returns the child's exit status; MCP uses `phux_terminal_create` and `phux_execution_result`",
-    ),
-    (
         "on",
         "foreground shell subscription invokes an explicit local program; MCP does not run event handlers",
     ),

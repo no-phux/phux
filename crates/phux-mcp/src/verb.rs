@@ -1,10 +1,9 @@
-//! A tool on a 2.0 server is its verb: `phux VERB --json`.
+//! A tool that asks the server is its verb: `phux VERB --json`.
 //!
-//! This crate speaks 1.x. The verb speaks 2.0 already, so a tool whose handler
-//! would talk to the server runs the program instead, with the words that
-//! [`cli_inputs::argv`] makes from the CLI's own grammar. Here is only what
-//! that grammar cannot tell: where a tool's argument is another thing than the
-//! flag of its name. What the server does not do, the verb refuses.
+//! The words are those that [`cli_inputs::argv`] makes from the CLI's own
+//! grammar. Here is only what that grammar cannot tell: where a tool's argument
+//! is another thing than the flag of its name. What the server does not do, the
+//! verb refuses.
 
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -12,16 +11,16 @@ use std::time::Duration;
 use phux_client::contract::codes;
 use phux_client::tree::Document;
 use phux_client::tree::replies::TreeWaitDocument;
-use phux_config::socket::is_line_two;
+use phux_config::socket::{default_socket_path, is_line_two};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
 use crate::cli_adapter::{CliAdapter, read_stderr};
 use crate::cli_inputs;
 use crate::document_tools::{WAIT_DEFAULT_SECS, surface_json};
-use crate::tool_table::{self, Exec, Row, Touches};
+use crate::tool_table::{self, Touches};
 use crate::tools::document::WatchDocument;
-use crate::tools::{ToolError, ToolSpec, contract_error, socket_arg, socket_or_default};
+use crate::tools::{ToolError, ToolSpec, contract_error, socket_arg};
 
 /// The verb ends by itself, or waits for as long as it is asked to. The child
 /// dies with the call.
@@ -29,33 +28,16 @@ const UNTIL_CANCELLED: Duration = Duration::MAX;
 /// How a verb exits when its `--timeout` is over: what it saw is the result.
 const TIMED_OUT: i32 = 124;
 
-/// Whether `args` lead to a 2.0 server.
-pub(crate) fn serves(args: &Value) -> bool {
-    is_line_two(&socket_or_default(args))
-}
-
-/// Whether `spec` runs its verb for `args`. One that needs no server runs here
-/// on either line, and one that ran the CLI already goes on as it did.
-pub(crate) fn takes(spec: &ToolSpec, args: &Value) -> bool {
-    tool_table::row(spec.name)
-        .is_some_and(|row| matches!(row.exec, Exec::InProcess) && asks_the_server(row))
-        && serves(args)
-}
-
-const fn asks_the_server(row: &Row) -> bool {
-    matches!(row.touches, Touches::Wire(_))
-}
-
 /// Take the `outputSchema` from the tools that ask the server when it is a 2.0
 /// one: they are of the 1.x documents, and a client may refuse a result that is
 /// not what they say.
 pub(crate) fn without_outputs(mut catalog: Value) -> Value {
-    if !serves(&Value::Null) {
+    if !is_line_two(&default_socket_path()) {
         return catalog;
     }
     for tool in catalog.as_array_mut().into_iter().flatten() {
         let row = tool["name"].as_str().and_then(tool_table::row);
-        if row.is_some_and(asks_the_server) {
+        if row.is_some_and(|row| matches!(row.touches, Touches::Wire(_))) {
             take(tool, "outputSchema");
         }
     }
@@ -135,13 +117,6 @@ fn words(name: &str, args: &Value) -> Result<Vec<String>, ToolError> {
             is_denial = take(&mut args, "decision") == "deny";
             if is_denial {
                 take(&mut args, "confirm");
-            }
-        }
-        "phux_terminal_create" | "phux_execution_result" => {
-            let socket = take(&mut args, "socket");
-            args = json!({ "request_json": args });
-            if socket.is_string() {
-                args["socket"] = socket;
             }
         }
         _ => {}

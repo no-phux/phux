@@ -377,16 +377,13 @@ phones included.
 
 The [CLI reference](./reference/cli.md) has their arguments and
 [parity](./reference/parity.md) names each one's MCP tool.
-`terminal create` and `terminal operation` are the durable creation
-workflow in [scripting](./scripting.md#durable-terminal-creation).
 
-`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`, `api list`,
+`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`,
 `approvals`, `ask`, `channel`, `config agents`, `config run`, `host add`,
 `host discover`, `host ls`, `host renew`, `host upgrade`, `kill`, `launch`,
 `logs`, `ls`, `mcp`, `new`, `organize`, `play`, `rec mark`, `relaunch`, `resize`,
 `resource methods`, `resource show`, `resource wait`, `restore`, `rm`,
-`run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
-`terminal operation`, `update`, `wait`, `watch`,
+`run`, `signal`, `snapshot`, `spawn`, `status`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
 `claim release`, `claim list`, `share ls`, `share read`, `share grep`,
 `share write`, `share rm`.

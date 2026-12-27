@@ -2,10 +2,9 @@
 //! freezes only its own argument shape (ADR-0071 point 7(b)); an `action`
 //! multiplexer would freeze the union of every verb's arguments.
 //!
-//! The level reads (`phux_agent_list|show|explain`) run in-process over
-//! `phux_client::agent::reads`, and `phux_agent_set` / `phux_agent_clear`
-//! over `phux_client::agent_record`; the rest run the canonical CLI through
-//! [`crate::cli_adapter`] (reasons in `crate::tool_table`). There is
+//! The level reads (`phux_agent_list|show|explain`) and `phux_agent_set` /
+//! `phux_agent_clear` are their verb as it stands; the rest make more of it
+//! (reasons in `crate::tool_table`). There is
 //! deliberately no attach/observe (a live stream has no request/response
 //! shape), no blind auto-answer, no second read tool (ADR-0077), and no
 //! offline `explain --file`. `phux_agent_prompt` fuses submit and wait in
@@ -53,24 +52,12 @@ const EXIT_WAIT_TIMEOUT: i32 = 124;
 
 /// The agent tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
-    ToolSpec::in_process("phux_agent_list", reads::list_schema, |args| {
-        Box::pin(reads::list(args))
-    }),
-    ToolSpec::in_process("phux_agent_show", reads::show_schema, |args| {
-        Box::pin(reads::projection(args))
-    }),
-    ToolSpec::in_process("phux_agent_explain", reads::explain_schema, |args| {
-        Box::pin(reads::projection(args))
-    }),
-    ToolSpec::in_process("phux_agent_questions", questions::schema, |args| {
-        Box::pin(questions::current(args))
-    }),
-    ToolSpec::in_process("phux_agent_set", identity::set_schema, |args| {
-        Box::pin(identity::set(args))
-    }),
-    ToolSpec::in_process("phux_agent_clear", identity::clear_schema, |args| {
-        Box::pin(identity::clear(args))
-    }),
+    ToolSpec::verb("phux_agent_list", reads::list_schema),
+    ToolSpec::verb("phux_agent_show", reads::show_schema),
+    ToolSpec::verb("phux_agent_explain", reads::explain_schema),
+    ToolSpec::verb("phux_agent_questions", questions::schema),
+    ToolSpec::verb("phux_agent_set", identity::set_schema),
+    ToolSpec::verb("phux_agent_clear", identity::clear_schema),
     ToolSpec::cli(
         "phux_agent_wait",
         turn_driving::wait_schema,

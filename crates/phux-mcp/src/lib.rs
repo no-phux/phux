@@ -33,24 +33,19 @@ mod diagnostic_tools;
 mod document_tools;
 mod far;
 mod git_tool;
-#[cfg(test)]
-mod goldens;
 mod jsonrpc;
-mod line_two;
 #[cfg(test)]
 mod operation_tests;
 mod operations;
 mod org_tools;
-mod pane_tools;
 mod perf_tools;
 mod plugin_tools;
 mod resource_tools;
 mod share_tools;
 mod stdio;
-mod successor;
-mod terminal_tools;
 pub mod tool_table;
 mod tools;
+mod verb;
 #[cfg(test)]
 mod vocabulary_tests;
 pub mod words;

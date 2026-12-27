@@ -1,9 +1,8 @@
-//! Schemas for the orchestration tools, and the two that still run the CLI.
+//! Schemas for the orchestration tools, and those that make more of their verb.
 //!
-//! `phux_launch`, `phux_archive`, and `phux_project_inspect` stay on the CLI
-//! residue (their reasons are in `crate::tool_table`); spawn, signal, tag,
-//! rename, and the spatial edits run in-process in `crate::pane_tools`,
-//! registered from here.
+//! `phux_launch`, `phux_archive`, and `phux_project_inspect` check more than
+//! the grammar before they run it (their reasons are in `crate::tool_table`);
+//! the others are their verb as it stands.
 
 #![allow(
     clippy::similar_names,
@@ -21,7 +20,6 @@ use serde_json::{Value, json};
 
 use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
 use crate::cli_inputs::{argv, strict};
-use crate::pane_tools::{self, Spatial};
 use crate::tools::{ToolError, ToolSpec};
 
 /// The orchestration tools, in catalog order.
@@ -29,27 +27,13 @@ pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::cli("phux_launch", launch_schema, |args, adapter| {
         Box::pin(launch(args, adapter))
     }),
-    ToolSpec::in_process("phux_spawn", spawn_schema, |args| {
-        Box::pin(pane_tools::spawn(args))
-    }),
-    ToolSpec::in_process("phux_signal", signal_schema, |args| {
-        Box::pin(pane_tools::signal(args))
-    }),
-    ToolSpec::in_process("phux_tag", tag_schema, |args| {
-        Box::pin(pane_tools::tag(args))
-    }),
-    ToolSpec::in_process("phux_rename", rename_schema, |args| {
-        Box::pin(pane_tools::rename(args))
-    }),
-    ToolSpec::in_process("phux_insert_pane", insert_schema, |args| {
-        Box::pin(pane_tools::spatial(args, Spatial::Insert))
-    }),
-    ToolSpec::in_process("phux_move_pane", move_schema, |args| {
-        Box::pin(pane_tools::spatial(args, Spatial::Move))
-    }),
-    ToolSpec::in_process("phux_swap_pane", swap_schema, |args| {
-        Box::pin(pane_tools::spatial(args, Spatial::Swap))
-    }),
+    ToolSpec::verb("phux_spawn", spawn_schema),
+    ToolSpec::verb("phux_signal", signal_schema),
+    ToolSpec::verb("phux_tag", tag_schema),
+    ToolSpec::verb("phux_rename", rename_schema),
+    ToolSpec::verb("phux_insert_pane", insert_schema),
+    ToolSpec::verb("phux_move_pane", move_schema),
+    ToolSpec::verb("phux_swap_pane", swap_schema),
     ToolSpec::cli("phux_archive", archive_schema, |args, adapter| {
         Box::pin(archive(args, adapter))
     }),
@@ -59,10 +43,6 @@ pub(crate) const SPECS: &[ToolSpec] = &[
         |args, adapter| Box::pin(project_inspect(args, adapter)),
     ),
 ];
-
-pub(crate) fn string_schema() -> Value {
-    json!({ "type": "string", "minLength": 1, "maxLength": 4096 })
-}
 
 #[allow(
     clippy::needless_pass_by_value,
