@@ -25,7 +25,7 @@ const WITHIN: Duration = Duration::from_secs(3);
 
 /// Of `phux ls --json`. Up to 4 it is a 1.x server's
 /// ([`phux_core::session_list::SessionListJson`]).
-const SCHEMA_VERSION: u32 = 5;
+pub(crate) const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Serialize)]
 struct Listing {

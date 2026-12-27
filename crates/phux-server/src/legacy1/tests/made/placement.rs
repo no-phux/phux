@@ -1,11 +1,11 @@
-//! Placement: extracted from the shared module.
+//! Placement.
 use super::{
     ActivationId, ArrangementKey, ArrangementOwner, BTreeMap, BTreeSet, CreatePlacement, Created,
     Event, ExitPolicy, FreshKeys, Group, HashSet, InverseEdit, MAX_MOVE_BATCH, NewResource,
     OperationId, Out, RecordRef, Refusal, ResourceKey, Revision, RevisionPin, SessionKey,
     SourcePin, Tx, Undo, arrangement_replace, first_group, resources::locked_refusal, set_intake,
 };
-use crate::arrangement::EntryRef;
+use phux_core::arrangement::EntryRef;
 
 // ---- membership ------------------------------------------------------------
 
@@ -20,7 +20,7 @@ pub(super) fn resource_create(
     if tx.session(session).is_none() {
         return Err(Refusal::NotFound);
     }
-    if placement.is_some() && spec.kind == crate::ResourceKind::Process {
+    if placement.is_some() && spec.kind == phux_core::ResourceKind::Process {
         return Err(Refusal::invalid("placement", "a process has no pane"));
     }
     let key = tx.create_resource(fresh, session, spec)?;
@@ -51,7 +51,7 @@ pub(super) fn place_created_resource(
     resource: ResourceKey,
     placement: &CreatePlacement,
 ) -> Result<(ArrangementKey, [u8; 16]), Refusal> {
-    use crate::arrangement::LayoutNode;
+    use phux_core::arrangement::LayoutNode;
     let key = tx
         .session(session)
         .and_then(|s| s.arrangement)
@@ -97,7 +97,7 @@ pub(super) fn split_created_entry(
     anchor: [u8; 16],
     target: ResourceKey,
     entry: EntryRef,
-    dir: crate::arrangement::SplitDir,
+    dir: phux_core::arrangement::SplitDir,
     ratio: f32,
 ) -> Result<(), Refusal> {
     let (group, slot) = groups
@@ -128,7 +128,7 @@ pub(super) fn validate_placement_target(
     tx: &Tx<'_>,
     session: SessionKey,
     resource: ResourceKey,
-    instance: crate::keys::InstanceId,
+    instance: phux_core::keys::InstanceId,
     activation: ActivationId,
 ) -> Result<(), Refusal> {
     let record = tx.resource(resource).ok_or(Refusal::NotFound)?;
@@ -233,7 +233,7 @@ fn move_with_undo(
         .filter(|m| tx.resource(m.resource).is_some_and(|r| r.session != m.to))
         .map(|m| m.resource)
         .collect();
-    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &leaving) {
+    if let Some(tab) = super::locks::locked_tab_closed_by(tx.org, &leaving) {
         return Err(locked_refusal(&tab));
     }
     let mut shown: BTreeMap<(SessionKey, ResourceKey), Vec<ResourceKey>> = BTreeMap::new();

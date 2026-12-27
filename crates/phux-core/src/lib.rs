@@ -1,10 +1,9 @@
 //! Core domain types for phux.
 //!
 //! Defines the organization records (sessions, resources, arrangements,
-//! activations), their persistent keys, and the pure [`apply()`] function
-//! that validates a command against them, as pure data: no I/O, no clock,
-//! no randomness, no terminal emulation, no PTY handling. The server crate
-//! persists transitions and runs their effects.
+//! activations) that 1.x stored, and the [`block`]s that take their place, as
+//! pure data: no I/O, no clock, no randomness, no terminal emulation, no PTY
+//! handling. The server crate persists transitions and runs their effects.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -12,7 +11,6 @@
 
 pub mod activation;
 pub mod actor;
-pub mod apply;
 pub mod arrangement;
 mod binding;
 pub mod block;
@@ -38,14 +36,12 @@ pub use activation::{
     SessionLifetime, Stamp,
 };
 pub use actor::{Actor, PrincipalId, Verb};
-pub use apply::apply;
 pub use arrangement::{
     Arrangement, ArrangementError, ArrangementOwner, EntryRef, EntryTarget, Group, LayoutError,
     LayoutNode, SplitDir, first_group,
 };
 pub use command::{
-    Applied, Command, CreatePlacement, Created, Effect, LaunchMode, NewResource, Op, Refusal,
-    Reply, SourcePin, TerminateMode,
+    CreatePlacement, Created, LaunchMode, NewResource, Op, Reply, SourcePin, TerminateMode,
 };
 pub use keys::{
     ActivationId, ArrangementKey, AuthorityId, FreshKeys, InstanceId, Key16, LeaseEpoch,

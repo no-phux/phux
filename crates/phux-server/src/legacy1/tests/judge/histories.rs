@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use phux_core::block::Model;
 use phux_core::{
-    Actor, AuthorityId, Command, Delta, FreshKeys, InstanceId, Op, OperationId, Org,
-    SequentialKeys, SessionKey, Stamp, apply,
+    Actor, AuthorityId, Delta, FreshKeys, InstanceId, Op, OperationId, Org, SequentialKeys,
+    SessionKey, Stamp,
 };
 
 use super::super::super::take;
+use super::super::made::{Command, apply};
 use super::super::world::{Dice, World};
 use super::compare::{Keys, compare};
 use super::damage::damage;
@@ -132,11 +133,11 @@ impl Play {
         let mut tag = [0; 8];
         tag.copy_from_slice(&command.operation.as_bytes()[8..]);
         let mut fresh = SequentialKeys::new(tag);
-        let Ok(applied) = apply(&self.org, command, &actor, Stamp(now), &mut fresh) else {
+        let Ok((reply, change)) = apply(&self.org, command, &actor, Stamp(now), &mut fresh) else {
             return Ok(false);
         };
         // The server's own check, before anything is stored.
-        let refused = applied.transition.deltas.iter().any(
+        let refused = change.deltas.iter().any(
             |delta| matches!(delta, Delta::PutArrangement(layout) if !limits::is_taken(layout)),
         );
         if refused {
@@ -144,7 +145,7 @@ impl Play {
             return Ok(false);
         }
         let before = self.org.clone();
-        self.org.commit(&applied.transition);
+        self.org.commit(&change);
         if is_too_deep(&self.org) {
             // A pane that came back to a tab no one could cut so deep today.
             // There is no model of that, and it must say so.
@@ -155,13 +156,9 @@ impl Play {
             self.org = before;
             return Ok(false);
         }
-        self.gone.note(&applied.transition);
+        self.gone.note(&change);
         *self.done.entry(word(&command.op)).or_default() += 1;
-        if !memory::is_there(
-            &applied.reply,
-            &self.org,
-            &read(&self.org).map_err(Fault::NoModel)?,
-        ) {
+        if !memory::is_there(&reply, &self.org, &read(&self.org).map_err(Fault::NoModel)?) {
             let mut report = Report::default();
             report.add(Kind::AnswerMissing);
             return Err(Fault::Read(report));
