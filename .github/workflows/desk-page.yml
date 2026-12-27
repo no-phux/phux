@@ -49,7 +49,7 @@ jobs:
           build-cache: none
       - name: Build phux
         run: |
-          nix develop -c cargo build --locked -p phux
+          nix develop -c cargo build --locked -p phux --features phux/line2
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: Use the page
         run: bun tools/main.ts desk page
