@@ -85,6 +85,13 @@ fn page_spring(p: &Look) -> rune::Spring {
     p.motion.page.enter
 }
 
+/// What a pinch scales, about the fingers, inside the canvas.
+pub(in crate::ui) fn pinched(phone: &Phone, p: &Look) -> El {
+    el().key("phone-canvas-zoom")
+        .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
+        .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter))
+}
+
 fn canvas(
     desk: &Desk,
     phone: &Phone,
@@ -104,12 +111,7 @@ fn canvas(
         .motion(page_spring(p));
     // A pinch scales the text live about the fingers, inside the canvas a
     // drag carries; the viewport clips.
-    let mut zoom = el()
-        .key("phone-canvas-zoom")
-        .absolute(0.0, 0.0)
-        .size(cw, ch)
-        .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
-        .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter));
+    let mut zoom = pinched(phone, p).absolute(0.0, 0.0).size(cw, ch);
     for (id, rect) in all {
         let focused = desk
             .connection

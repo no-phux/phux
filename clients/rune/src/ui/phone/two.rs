@@ -210,9 +210,14 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
         .children(ime(desk, frame, typing, p));
     let stretched = el().w_full().h_full().child(layer);
     let stretched = match &desk.phone {
-        Some(phone) => stretched.live_offset(phone.follow.overscroll.smooth(p.motion.page.enter)),
+        Some(phone) => {
+            let pull = phone.follow.overscroll.smooth(p.motion.page.enter);
+            let zoom = crate::ui::spatial::pinched(phone, p).w_full().h_full();
+            zoom.child(stretched.live_offset(pull))
+        }
         None => stretched,
     };
+    let canvas = el().key("phone-canvas").w_full().h_full().child(stretched);
     Some(
         el().key("phone-two-stage")
             .w_full()
@@ -223,7 +228,7 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
             .on_drag(move |d: &mut Desk, drag, tx| {
                 d.touch_two([drag.x - pad, drag.y - pad], drag, tx);
             })
-            .child(stretched),
+            .child(canvas),
     )
 }
 
