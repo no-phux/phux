@@ -243,11 +243,7 @@ impl Server {
         let view = self.moment().host(&self.name, &one.viewer());
         let mut view = view.map_err(|why| broken(&why))?;
         self.say_shown(one, &mut view);
-        let always = self.settings.now().first.always;
-        // Who may not see it is not told of it.
-        view.opens = always.filter(|name| {
-            one.viewer().sees_all() || view.sessions.iter().any(|line| line.session.name == *name)
-        });
+        view.opens = self.always(one);
         one.out.say(HostViewed {
             request_id: ask.request_id,
             view: Box::new(view),
@@ -280,23 +276,6 @@ impl Server {
             more: None,
         });
         Ok(())
-    }
-
-    /// The session called `name`, or the one for whoever names none. When the
-    /// config has one for that and it is not there, there is none: the client
-    /// asks for it to be made.
-    fn meant(&self, one: &Client, name: &str) -> Option<SessionKey> {
-        let (moment, viewer, shown) = (self.moment(), one.viewer(), self.shown_to(one));
-        if name.is_empty()
-            && let Some(always) = self.settings.now().first.always
-        {
-            let found = moment.meant(&always, &viewer, &shown);
-            // Who may not see it goes where they may.
-            if found.is_some() || viewer.sees_all() {
-                return found;
-            }
-        }
-        moment.meant(name, &viewer, &shown)
     }
 
     fn is_here(&self, host: wire::HostKey) -> bool {

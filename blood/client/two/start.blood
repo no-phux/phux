@@ -43,10 +43,11 @@ pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
 /// session yet is the last choice.
 pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     let may_begin = l.start is .Begins { .. } && !l.watches
-    let name = if l.name.is_empty() { l.sessions.opens.clone() } else { l.name.clone() }
-    let found: Option<Key> = if name.is_empty() { .None } else { l.sessions.named(name) }
-    // Who begins nothing goes where there is something.
-    if found is .None && l.name.is_empty() && (name.is_empty() || !may_begin) { found = l.sessions.liveliest() }
+    let found = if !l.name.is_empty() { l.sessions.named(l.name) } else if l.sessions.opens.is_empty() { l.sessions.liveliest() } else {
+        let own = l.sessions.own_named(l.host, l.sessions.opens)
+        // Who begins nothing goes where there is something.
+        if own is .None && !may_begin { l.sessions.liveliest() } else { own }
+    }
     if found is .Some(session) { l.watch(mut out, session); return .Nothing }
     if !l.name.is_empty() { return .NoSession { why: "there is no session ${l.name}" } }
     let .Begins { cwd } = l.start else { return .NoSession { why: "nothing is open there" } }
