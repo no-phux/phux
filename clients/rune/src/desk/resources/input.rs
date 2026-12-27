@@ -285,16 +285,8 @@ impl Desk {
         self.document_typed_key(&key, Mods::default())
     }
 
-    /// A key from the drawn keyboard or the accessory bar, for a shown
-    /// surface that takes input.
-    pub(in crate::desk) fn document_soft(&mut self, soft: &super::super::phone::Soft) -> bool {
-        match soft {
-            super::super::phone::Soft::Char(c) => self.document_text(&c.to_string()),
-            super::super::phone::Soft::Key(key) => self.document_typed_key(key, Mods::default()),
-        }
-    }
-
-    fn document_typed_key(&mut self, key: &Key, mods: Mods) -> bool {
+    /// One key for the shown surface that takes input; true when it took it.
+    pub(in crate::desk) fn document_typed_key(&mut self, key: &Key, mods: Mods) -> bool {
         let Some(id) = self.shown_input_document() else {
             return false;
         };

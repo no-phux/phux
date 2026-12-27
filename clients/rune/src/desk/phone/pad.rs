@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rune::{Key, Phase, Tx};
+use rune::{Key, Mods, Phase, Tx};
 
 use super::Soft;
 use super::haptics::Feedback;
@@ -213,6 +213,15 @@ impl Desk {
         }
         if any {
             self.phone_feedback(Feedback::Step, tx);
+        }
+    }
+
+    /// A key from the drawn keyboard or the accessory bar, for a shown
+    /// surface that takes input; true when the surface took it.
+    pub(in crate::desk) fn document_soft(&mut self, soft: &Soft) -> bool {
+        match soft {
+            Soft::Char(c) => self.document_text(&c.to_string()),
+            Soft::Key(key) => self.document_typed_key(key, Mods::default()),
         }
     }
 }
