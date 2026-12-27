@@ -10,9 +10,10 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_ENV, build_kind};
+use phux_config::socket::{LINE_TWO_SOCKET, is_line_two};
 
 use super::{UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
-use crate::upgrade::PREFLIGHT_PASSED;
+use crate::upgrade::{PREFLIGHT_PASSED, SERVES_ANY_NAME};
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
@@ -192,9 +193,11 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// Ask the candidate to read the staged blob, leaving the file rewound for
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
-/// answers `--version`, and proceeds as upgrades always did.
+/// answers `--version`, and proceeds as upgrades always did. Only one that
+/// says so goes on at a socket with a name of its person's own.
 pub(crate) fn preflight_blob(
     exe: &Path,
+    socket: &Path,
     blob: &mut File,
     within: Duration,
 ) -> Result<(), UpgradeError> {
@@ -207,7 +210,15 @@ pub(crate) fn preflight_blob(
     )?;
     blob.rewind()?;
     if output.status.success() {
-        if !String::from_utf8_lossy(&output.stdout).contains(PREFLIGHT_PASSED) {
+        let says = String::from_utf8_lossy(&output.stdout);
+        if !is_line_two(socket) && !says.contains(SERVES_ANY_NAME) {
+            return Err(UpgradeError::Validation(format!(
+                "{} serves no socket but one called `{LINE_TWO_SOCKET}`, and this server is on {}",
+                exe.display(),
+                socket.display()
+            )));
+        }
+        if !says.contains(PREFLIGHT_PASSED) {
             tracing::warn!("upgrade candidate predates the blob preflight; resuming unverified");
         }
         return Ok(());
