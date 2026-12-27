@@ -45,6 +45,22 @@ pub fn bench_draw_letter(mut b: std.perf.Bencher) -> u64 {
     out.len()
 }
 
+/// The same, drawn alone.
+pub fn bench_draw_letter_alone(mut b: std.perf.Bencher) -> u64 {
+    let c = busy()
+    let s = Screen.new([], Outer {})
+    let out = std.bytes.Bytes.new()
+    for _ in 0..2 { s.draw(c, 0, mut out) }
+    out.clear()
+    let alone: u64 = 0
+    while b.step() {
+        c.panes[0].replica.screen.feed_str("x\x08y\x08")
+        if s.draw_rows(c, mut out) { alone += 1 }
+        out.clear()
+    }
+    alone
+}
+
 /// A line of output, which scrolls a pane.
 pub fn bench_draw_scroll(mut b: std.perf.Bencher) -> u64 {
     let c = busy()
