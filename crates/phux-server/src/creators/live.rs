@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use phux_core::Stamp;
 use phux_core::block::{Block, BlockKey, CreatorName};
 use phux_resource::creator::{
-    Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status,
+    Activity, Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status,
 };
 
 use super::registry::{Failed, Registry};
@@ -27,8 +27,10 @@ pub const SETTLED_ASKS: usize = 256;
 /// One running block's state and open questions.
 #[derive(Debug, Default)]
 pub(super) struct Live {
-    pub(super) status: Status,
+    status: Status,
     pub(super) asks: BTreeMap<AskId, Ask>,
+    /// Whether it asked something after it last said to do something else.
+    asked_last: bool,
     /// The last revision of each question that was answered or withdrawn, the
     /// newest last.
     settled: VecDeque<(AskId, u64)>,
@@ -56,6 +58,7 @@ impl Live {
             let why = format!("asks more than {MAX_OPEN_ASKS} things at once");
             return Err(Refused::new(why));
         }
+        let is_new = !self.asks.contains_key(&ask.id);
         let size = |ask: &Ask| serde_json::to_vec(ask).map_or(usize::MAX, |json| json.len());
         let others = self.asks.values().filter(|open| open.id != ask.id);
         let total = others.map(size).fold(size(ask), usize::saturating_add);
@@ -64,7 +67,30 @@ impl Live {
             return Err(Refused::new(why));
         }
         self.asks.insert(ask.id.clone(), ask.clone());
+        self.asked_last |= is_new;
         Ok(true)
+    }
+
+    /// Take what it says of itself. Whether anything is new.
+    pub(super) fn says(&mut self, status: &Status) -> bool {
+        if self.status == *status {
+            return false;
+        }
+        if self.status.activity != status.activity {
+            self.asked_last = false;
+        }
+        self.status = status.clone();
+        true
+    }
+
+    /// What it says of itself. While a question is open that came after that,
+    /// it waits for a person.
+    fn status(&self) -> Status {
+        let mut status = self.status.clone();
+        if self.asked_last && !self.asks.is_empty() {
+            status.activity = Activity::NeedsYou;
+        }
+        status
     }
 
     pub(super) fn settle(&mut self, ask: &AskId) -> bool {
@@ -91,7 +117,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     #[must_use]
     pub fn status(&self, block: BlockKey) -> Status {
         let live = self.live.get(&block);
-        let mut status = live.map_or_else(Status::default, |live| live.status.clone());
+        let mut status = live.map_or_else(Status::default, Live::status);
         if let Some(why) = self.model.block(block).and_then(why) {
             status.note = Some(why.to_owned());
         }
