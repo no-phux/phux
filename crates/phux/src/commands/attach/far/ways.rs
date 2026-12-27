@@ -68,6 +68,17 @@ pub(crate) fn is_way(socket: &Path) -> bool {
     asked_at(socket).is_some() || std::env::var_os(WAY_ENV).is_some_and(|way| way == socket)
 }
 
+/// Whether the server at `socket` is on this computer: phux answers there. A
+/// socket that ssh forwards leads to another one.
+pub(crate) async fn is_near(socket: &Path) -> std::io::Result<bool> {
+    let peer = tokio::net::UnixStream::connect(socket).await?.peer_cred();
+    let program = (peer.ok())
+        .and_then(|peer| peer.pid())
+        .and_then(phux_resource::proc_query::process_executable);
+    let name = program.as_deref().and_then(Path::file_name);
+    Ok(name.is_some_and(|name| name.to_string_lossy().starts_with("phux")))
+}
+
 pub(super) fn computer_of(is: impl Fn(&Way) -> bool) -> Option<String> {
     WAYS.lock()
         .unwrap_or_else(PoisonError::into_inner)

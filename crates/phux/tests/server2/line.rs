@@ -20,6 +20,7 @@ use crate::life::{made, session, shell, state};
 use crate::server::{built, in_this_thread, plain, until};
 
 mod old;
+mod reads_back;
 
 type Tested = Result<(), Box<dyn Error>>;
 

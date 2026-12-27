@@ -186,6 +186,8 @@ struct Said {
     name: (u64, u64),
     about: About,
     is_picture: bool,
+    /// It is a picture, or waited behind one of its view when it was said.
+    is_behind: bool,
 }
 
 /// What was said of `all`, and what was written of it, in that order.
@@ -199,10 +201,14 @@ struct Line {
 
 impl Line {
     fn says(&mut self, name: (u64, u64), about: About, is_picture: bool) {
+        let waits = |one: &Said| !self.had.contains(&one.name);
+        let mut before = self.said.iter().filter(|one| one.about == about);
+        let is_behind = is_picture || before.any(|one| one.is_behind && waits(one));
         self.said.push(Said {
             name,
             about,
             is_picture,
+            is_behind,
         });
     }
 
@@ -231,10 +237,7 @@ impl Line {
             (About::Block(block), About::View(_, shown)) => shown != block,
             (About::View(_, shown), About::Block(block)) if shown != block => true,
             // All else goes before a picture and what its view says after it.
-            (About::View(..), _) => {
-                let mut older = self.said[..=before].iter();
-                older.any(|one| one.is_picture && one.about == said.about)
-            }
+            (About::View(..), _) => said.is_behind,
             (About::Any | About::Block(_), _) => false,
         }
     }

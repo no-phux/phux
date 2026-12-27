@@ -22,7 +22,6 @@ use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
-use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 
 use super::{asks, lost::Lost};
@@ -171,12 +170,6 @@ impl From<AttachError> for NotOver {
     }
 }
 
-/// Refuses a server that is not there, in better words than the client has.
-async fn is_there(socket: &Path) -> Result<(), AttachError> {
-    UnixStream::connect(socket).await.map(drop)?;
-    Ok(())
-}
-
 async fn attached(
     client: &Path,
     dial: &Dial,
@@ -185,11 +178,13 @@ async fn attached(
     card: Option<String>,
     again: bool,
 ) -> Result<(), NotOver> {
-    if let Dial::Uds(socket) = dial
-        && !far::is_way(socket)
-    {
-        is_there(socket).await?;
-    }
+    // Refuses a server that is not there, in better words than the client has.
+    let near = match dial {
+        Dial::Uds(socket) if !far::is_way(socket) => {
+            far::is_near(socket).await.map_err(AttachError::Io)?
+        }
+        _ => false,
+    };
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
     // First, so that a failure is said on an untouched terminal.
@@ -223,6 +218,9 @@ async fn attached(
     args.extend(asked);
     if tap.is_some() {
         args.push("--recorded".into());
+    }
+    if near {
+        args.push("--near".into());
     }
     if let Some(card) = card {
         args.extend(["--card".into(), card.into()]);

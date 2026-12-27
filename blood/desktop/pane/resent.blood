@@ -54,6 +54,7 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     let read = std.mem.take(mut pane.read_before)
     let to_end = pane.goal is .Newest
     if to_end { pane.goal = .Nowhere }
+    let had = g.seen
     let same = if g.held is .Some(h) { h.gen == pane.replica.gen } else { true }
     if same { return }
     let .Some(l) = std.mem.take(mut g.held) else { return }
@@ -63,11 +64,36 @@ pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if pane.goal is .Oldest { l.back = ALL_THE_WAY; l.read = .None }
     if pane.replica.screen.is_alt_screen() { return }
     pane.replica.screen.scroll(.Bottom)
-    if l.read is .Some(r) { if below(pane.replica, r) is .Some(n) { l.back = n } }
+    let clicked = std.mem.take(mut g.clicked)
+    if l.read is .Some(r) {
+        if below(pane.replica, r) is .Some(n) { l.back = n }
+        g.clicked = moved_with(clicked, had, r.place.top, pane.replica.finds(r.place, r.had), pane.replica.screen.primary.evicted_rows)
+    }
     if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
+    if g.to_prompt && !pane.replica.left_out {
+        g.to_prompt = false
+        pane.searched = g.view.overlay is .Find(_) || g.whole
+        let t: view vt.Terminal = pane.replica.screen
+        if prompt_above(t) is .Some(row) { let up = top_of(t) - row; pane.replica.screen.scroll(.Delta(up.to_i64())) }
+    }
     pane.scroll = pane.replica.screen.viewport_offset()
     g.left = if pane.scroll > 0 { .Some(ever(pane.replica.screen).saturating_sub(g.below)) } else { .None }
     if l.picked is .Some(p) { if again(pane.replica.screen, p, l.above) is .Some(s) { pane.replica.screen.set_selection(s) } }
+}
+
+/// The first row in view, counted like the rows of a selection.
+priv fn top_of(t: vt.Terminal) -> u64 { t.scrollback_len() - t.viewport_offset() }
+
+priv fn prompt_above(t: vt.Terminal) -> Option<u64> { t.prev_prompt_row(top_of(t)) }
+
+/// Where the last click is now. What was read moved from the row `top` to `now`, and `gone` rows were let go of the
+/// new terminal.
+priv fn moved_with(at: Option<(u64, u64)>, had: Option<Seen>, top: u64, now: Option<u64>, gone: u64) -> Option<(u64, u64)> {
+    let (row, col) = at?
+    let was = had?
+    let from = was.all - was.held + top
+    let to = gone + now?
+    if row + to < from { .None } else { .Some((row + to - from, col)) }
 }
 
 /// How many rows are below what was read. Those may wrap in other places than they did.
