@@ -72,7 +72,7 @@ impl Two {
 
     /// The sessions of this computer with something in them, as every list
     /// has them.
-    fn sessions(&self) -> Vec<(SessionKey, String)> {
+    pub(super) fn sessions(&self) -> Vec<(SessionKey, String)> {
         let sessions = self.computer.records(|records| {
             let host = records.host()?;
             let lines = host.sessions().into_iter();

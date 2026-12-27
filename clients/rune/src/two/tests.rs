@@ -29,6 +29,7 @@ mod links;
 mod pinch;
 mod rename;
 mod swipe;
+mod switcher;
 mod talk;
 mod version;
 

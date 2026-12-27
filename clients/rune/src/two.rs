@@ -26,8 +26,9 @@ pub(crate) mod find;
 pub(crate) mod given;
 pub(crate) mod inbox;
 mod linked;
-pub(crate) mod pane;
 mod names;
+pub(crate) mod pane;
+mod peek;
 mod ports;
 mod talk;
 
@@ -37,6 +38,7 @@ use given::What;
 use inbox::Answers;
 use linked::Linked;
 use pane::Pane;
+use peek::Peek;
 use ports::Pages;
 
 /// One computer over protocol 2, and what this phone shows of it.
@@ -58,6 +60,7 @@ pub(crate) struct Two {
     pub(crate) approvals: Approvals,
     pub(crate) linked: Linked,
     pages: Pages,
+    peek: Peek,
     /// One that this one leads to is on the screen.
     rests: bool,
     /// What was given and is not known to be done.
@@ -114,6 +117,7 @@ impl Two {
             approvals: Approvals::default(),
             linked: Linked::default(),
             pages: Pages::default(),
+            peek: Peek::default(),
             rests: false,
             owed: BTreeMap::new(),
             files: VecDeque::new(),
@@ -163,6 +167,7 @@ impl Two {
                 }
                 self.came += 1;
                 self.said = None;
+                self.peek.forget();
                 self.leave_view();
                 self.push_file_again();
                 self.listen_for_approvals(None);
@@ -193,7 +198,11 @@ impl Two {
         if taken {
             return;
         }
-        if self.hear_approvals(message) || self.hear_linked(message) || self.hear_pages(message) {
+        if self.hear_approvals(message)
+            || self.hear_linked(message)
+            || self.hear_pages(message)
+            || self.hear_peek(message)
+        {
             return;
         }
         if self.hear_file(message, place, &mut turn.refused) {

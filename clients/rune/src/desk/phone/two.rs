@@ -41,6 +41,7 @@ mod paste;
 mod scroll;
 mod slot;
 mod swipe;
+mod switcher;
 mod talk;
 mod version;
 
@@ -225,7 +226,7 @@ impl Desk {
         self.put_two(on);
         self.keep_find_on_two(tx);
         let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);
-        self.took_turn(turn) | coasted | left
+        self.took_turn(turn) | self.poll_switcher_of_two() | coasted | left
     }
 
     /// Give the picture the colors of the theme that is chosen.

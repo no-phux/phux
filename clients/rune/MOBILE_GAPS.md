@@ -35,7 +35,6 @@ phux 2.0:
 
 - See the splits of a tab side by side. The phone shows one pane at a time;
   a swipe sideways goes through them, with a small map of where they lie.
-- See previews of the panes in the switcher.
 - Read an agent's session as a chat. Its terminal shows as usual.
 
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has

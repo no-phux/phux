@@ -27,7 +27,7 @@ pub(crate) mod ride;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
 pub(crate) mod swipe;
-mod switcher;
+pub(crate) mod switcher;
 pub(crate) mod talk;
 pub(crate) mod touch;
 #[cfg(feature = "line2")]

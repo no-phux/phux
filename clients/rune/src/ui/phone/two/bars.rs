@@ -97,7 +97,7 @@ fn place(desk: &Desk, p: &Look) -> El {
             .color(ink.paint())
             .truncate()
     };
-    let label = format!("{title}, {detail}. Sessions");
+    let label = format!("{title}, {detail}. Switch session");
     let lines = col()
         .min_w(0.0)
         .shrink()
@@ -113,7 +113,7 @@ fn place(desk: &Desk, p: &Look) -> El {
         .radius(p.radius.md)
         .items_center()
         .label(label)
-        .on_press(Desk::open_phone_sessions)
+        .on_press(Desk::open_phone_switcher)
         .child(lines);
     touchable(place, p)
 }
