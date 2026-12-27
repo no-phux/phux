@@ -157,7 +157,7 @@ test "an empty session says whether it has no panes or is not loaded yet" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", line, known: true }, desk.base.Session { name: "b", line }] }]
-    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
+    assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · connecting|a|no panes|b|not loaded yet"
 }
 
 test "single-pane sessions keep their own heading and tab" {

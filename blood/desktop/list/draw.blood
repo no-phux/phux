@@ -32,7 +32,7 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let all = shown_rows(s, f)
     if all.is_empty() && s.filtering {
         v.col("tree", ui.Box.fill()) { mut v =>
-            desk.base.one_line("empty", "No matches", .Fill, ink(f, f.look.quiet), mut v)
+            desk.base.one_line("empty", "No matches", .Fill, ui.Style { pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.quiet) }, mut v)
         }
         return
     }

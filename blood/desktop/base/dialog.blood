@@ -105,7 +105,7 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
 
 /// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
 pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
-    v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+    v.row("keys", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
         // The first has no gap before it.
         let left = wide + 12.0 - needs(keys[keys.len - 1])
         for i in 0..keys.len {

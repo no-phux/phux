@@ -51,8 +51,12 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
         // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
         // goes no tool takes its place, where the second press of a double click would hit it.
-        let width = end - if show || has_button(f, t) { fits * TOOL } else { 0.0 }
+        let kept = if show || has_button(f, t) { fits * TOOL } else { 0.0 }
+        // As far from the first tool as the tools are from each other.
+        let apart = if kept > 0.0 { std.num.min((TOOL - 16.0) / 2.0, end - kept) } else { 0.0 }
+        let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
+        if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
         if show && fits > 0.0 { tools(f, t, fits, here, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
