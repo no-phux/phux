@@ -3,10 +3,13 @@
 //! the one place that says what became of it, also when the phone shows
 //! another computer by then.
 
+use std::collections::VecDeque;
+
 use phux_client::blocks::{Became, News, Once, State};
 use phux_client_core::blocks::Ask;
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
+use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2 as wire;
 
 use super::Two;
@@ -45,6 +48,9 @@ pub(crate) struct Given {
     pub(crate) left: Vec<Two>,
     /// Where the clipboard's text goes that the system was asked for.
     pub(crate) paste: Option<Place>,
+    /// The last few requests for a picture or a file, the newest first, each
+    /// with its number for the system.
+    pub(crate) picks: VecDeque<(u64, Place)>,
     /// The last thing closed that can be taken back, and on which computer.
     pub(crate) undo: Option<(String, phux_core::OperationId)>,
 }
@@ -84,14 +90,22 @@ impl Two {
     /// The program that gets what is typed now.
     pub(crate) fn place(&self) -> Option<Place> {
         let pane = self.pane.as_ref()?;
+        Some(Place {
+            block: super::block_ref(self.host()?, pane.block),
+            run: pane.run?,
+        })
+    }
+
+    /// Whether the program is one of this computer.
+    pub(crate) fn has(&self, place: &Place) -> bool {
+        self.host() == Some(place.block.host)
+    }
+
+    fn host(&self) -> Option<wire::HostKey> {
         let host = self
             .computer
             .records(|records| Some(records.host()?.host()))?;
-        let host = wire::HostKey::from_bytes(*host.as_bytes());
-        Some(Place {
-            block: super::block_ref(host, pane.block),
-            run: pane.run?,
-        })
+        Some(wire::HostKey::from_bytes(*host.as_bytes()))
     }
 
     /// Put `events` into the program they are for, once, in order, and after
@@ -103,7 +117,6 @@ impl Two {
         to: Option<Place>,
         events: &[InputEvent],
     ) -> Option<String> {
-        let first = events.first()?;
         if what == What::Scroll && !self.is_here() {
             return None;
         }
@@ -116,6 +129,13 @@ impl Two {
         if self.place().as_ref() != Some(&to) {
             return what.failed(GONE);
         }
+        self.put_into(what, &to, events);
+        None
+    }
+
+    /// The same for a program that the person may have left since.
+    pub(super) fn put_into(&mut self, what: What, to: &Place, events: &[InputEvent]) {
+        let Some(first) = events.first() else { return };
         let input = Once::Input {
             block: to.block,
             run: to.run,
@@ -123,7 +143,6 @@ impl Two {
             input: wire::Opaque::new(wire::terminal::EVENTS, wire::terminal::events_bytes(events)),
         };
         self.once(what, input);
-        None
     }
 
     /// Send the answer to `ask` as it was filled in, once.
@@ -165,7 +184,7 @@ impl Two {
     }
 
     pub(crate) fn owes(&self) -> bool {
-        !self.owed.is_empty()
+        !self.owed.is_empty() || !self.files.is_empty()
     }
 
     /// What became of the things given here, while another is on the screen.
@@ -173,10 +192,26 @@ impl Two {
         let place = format!(" on {}", self.name);
         let mut say = Vec::new();
         for news in self.computer.news() {
-            if let News::Became { operation, how } = news {
-                say.extend(self.became(operation, &how, &place));
+            match news {
+                News::Became { operation, how } => {
+                    say.extend(self.became(operation, &how, &place));
+                }
+                News::Said(message) => {
+                    self.hear_file(&message, &place, &mut say);
+                }
+                News::Here => self.push_file_again(),
+                News::Away | News::Records => {}
             }
         }
         say
     }
+}
+
+/// A paste of the person's own. What needs a question had it before, as in
+/// 1.x, so that the server doesn't refuse its lines.
+pub(crate) fn paste(text: &str) -> InputEvent {
+    InputEvent::Paste(PasteEvent {
+        trust: PasteTrust::Trusted,
+        data: text.as_bytes().to_vec(),
+    })
 }

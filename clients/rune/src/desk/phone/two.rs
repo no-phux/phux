@@ -28,6 +28,7 @@ use crate::two::{Turn, Two};
 
 mod changes;
 mod choosing;
+mod files;
 mod paste;
 mod scroll;
 mod slot;

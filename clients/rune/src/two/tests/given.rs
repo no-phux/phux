@@ -4,6 +4,8 @@ use phux_client::blocks::{Became, Once, State};
 use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::host::{MAX_PUT, PUT, Put, read_put};
 use phux_protocol::v2::terminal::events_bytes;
 
 use super::super::scene::choice;
@@ -154,4 +156,63 @@ fn what_a_computer_owes_is_said_after_it_was_left() {
         "Maybe not typed on studio: the connection broke"
     );
     assert_eq!(left(&phone), 0);
+}
+
+/// The pieces of a file that were asked for, each with its request.
+fn pieces(phone: &Phone) -> Vec<(u32, Put)> {
+    let (_, said) = phone.scene.asked();
+    let pieces = said.into_iter().filter_map(|message| match message {
+        FromClient::BlockCall(call) if call.method == PUT => {
+            Some((call.request_id, read_put(&call.args.bytes).unwrap()))
+        }
+        _ => None,
+    });
+    pieces.collect()
+}
+
+#[test]
+fn a_picture_goes_on_after_a_break_and_its_path_to_where_it_was_picked() {
+    let mut phone = Phone::ready();
+    let place = phone.rt.state.place_of_two().unwrap();
+    let data = vec![7; MAX_PUT + 3];
+    let sent = (place, data.clone());
+    phone.does(|desk| desk.send_file_to_place(sent.0, "png", sent.1));
+    let [(number, first)] = pieces(&phone).try_into().unwrap();
+    assert_eq!((first.offset, first.sha256), (0, None));
+    phone.scene.landed(number, MAX_PUT as u64, None);
+    phone.turn();
+    let [(_, lost)] = pieces(&phone).try_into().unwrap();
+
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.scene.comes();
+    phone.turn();
+    let [(number, again)] = pieces(&phone).try_into().unwrap();
+    assert_eq!(again, lost);
+    assert!(again.sha256.is_some());
+    let board = phone.scene.board;
+    phone.goes_to(board);
+    let sending = |phone: &Phone| phone.rt.state.toasts().front().is_some();
+    assert!(sending(&phone));
+    let whole = data.len() as u64;
+    phone.scene.landed(number, whole, Some("/tmp/up/a b.png"));
+    phone.turn();
+    assert_eq!(phone.gave(), [pasted("'/tmp/up/a b.png' ")]);
+    assert!(!sending(&phone), "it is over");
+}
+
+#[test]
+fn a_file_that_is_refused_says_why() {
+    let mut phone = Phone::ready();
+    let place = phone.rt.state.place_of_two().unwrap();
+    phone.does(|desk| desk.send_file_to_place(place, "png", vec![1]));
+    let [(number, _)] = pieces(&phone).try_into().unwrap();
+    phone.scene.refuses(number, "this device may only look");
+    phone.turn();
+    assert_eq!(phone.heard(), "Not sent: this device may only look");
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.scene.comes();
+    phone.turn();
+    assert!(pieces(&phone).is_empty());
 }

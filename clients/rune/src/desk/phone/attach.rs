@@ -9,7 +9,7 @@ use super::super::{Desk, NoticeKind};
 
 /// How many requests can still be answered: a photo may be loading from
 /// iCloud while the next one, or a paste, is asked for.
-const ANSWERABLE: usize = 8;
+pub(super) const ANSWERABLE: usize = 8;
 
 /// The pane an attachment is for, chosen when it was asked for: a picker can
 /// stay open while the keyboard, the connection or the machine moves on.
@@ -71,6 +71,10 @@ impl Desk {
         if let Some(native) = &mut self.native {
             native.paste_requested = false;
         }
+        #[cfg(feature = "line2")]
+        if self.two().is_some() {
+            return self.ask_file_for_two();
+        }
         let captured = self.pastes_allowed() && self.begin_attaching();
         if let Some(native) = &mut self.native {
             native.attach_requested = captured;
@@ -105,6 +109,16 @@ impl Desk {
             incarnation,
         });
         true
+    }
+
+    /// The number of the newest request, which the system's answer names.
+    pub(crate) fn attaching_now(&self) -> Option<u64> {
+        #[cfg(feature = "line2")]
+        if self.two().is_some() {
+            return self.newest_pick();
+        }
+        let native = self.native.as_ref()?;
+        native.attaching.front().map(|asked| asked.id)
     }
 
     pub(in crate::desk) fn expire_paste_on(&mut self, old: &ResourceId) {
@@ -160,6 +174,10 @@ impl Desk {
                 "Not attached: it couldn't be read, or is over 48 MB.",
             );
         };
+        #[cfg(feature = "line2")]
+        if let Some(place) = self.place_picked_for(id) {
+            return self.send_file_to_place(place, extension, data);
+        }
         let asked = self.native.as_ref().and_then(|native| {
             let mut asked = native.attaching.iter();
             asked.find(|asked| asked.id == id).cloned()

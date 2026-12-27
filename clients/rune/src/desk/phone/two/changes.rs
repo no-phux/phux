@@ -78,6 +78,9 @@ impl Desk {
 
     /// Follow what was made, and offer to take back what closes.
     pub(super) fn took_changes(&mut self, turn: &mut Turn) {
+        if turn.changed {
+            self.end_sending();
+        }
         if turn.arrived {
             self.close_phone_sessions_picked();
         }

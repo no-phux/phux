@@ -8,7 +8,7 @@
 //! [`Computer`] keeps the connection in the background. [`Two::poll`] takes
 //! what it says, once for each turn of the app, and never waits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use phux_client::blocks::{Computer, News, Once, State};
 use phux_client_core::blocks::{HostView, Own, Request, SessionView};
@@ -20,6 +20,7 @@ use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
 pub(crate) mod changes;
+mod files;
 pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;
@@ -45,6 +46,9 @@ pub(crate) struct Two {
     pub(crate) answers: Answers,
     /// What was given and is not known to be done.
     owed: BTreeMap<wire::OperationId, What>,
+    /// Files on their way, and the request with a piece of the first.
+    files: VecDeque<files::File>,
+    piece: Option<u32>,
     /// What the server was last told is on this screen.
     said: Option<Showing>,
     /// How many panes there were, to tell one's frames from another's.
@@ -87,6 +91,8 @@ impl Two {
             pane: None,
             answers: Answers::default(),
             owed: BTreeMap::new(),
+            files: VecDeque::new(),
+            piece: None,
             said: None,
             panes: 0,
             seen: true,
@@ -122,6 +128,7 @@ impl Two {
                 self.came += 1;
                 self.said = None;
                 self.leave_view();
+                self.push_file_again();
             }
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
@@ -150,6 +157,9 @@ impl Two {
             self.claim_again();
         }
         if taken {
+            return;
+        }
+        if self.hear_file(message, "", &mut turn.refused) {
             return;
         }
         match message {
