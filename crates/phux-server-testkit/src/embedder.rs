@@ -13,9 +13,8 @@
 use std::sync::Arc;
 
 use phux_protocol::policy::PeerIdentity;
-use phux_server::ServerConfig;
 use phux_server::auth::AuthenticatedCredential;
-use phux_server::policy::{ConnectionGrant, GrantFuture, PolicyEngine};
+use phux_server::policy::{ConnectionGrant, PolicyEngine};
 
 /// Grants every admitted connection the owner's authority. Test-only: no
 /// configuration of `phux server` selects it.

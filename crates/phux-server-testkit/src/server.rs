@@ -4,7 +4,7 @@ use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server::policy::PolicyEngine;
-use phux_server::{LaunchCommand, ServerConfig, ServerError, ServerRuntime};
+use phux_server::{LaunchCommand, ServerError, };
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};

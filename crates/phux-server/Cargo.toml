@@ -14,8 +14,7 @@ authors.workspace = true
 workspace = true
 
 [features]
-# `policy::testing::FnPolicy`, a scripted HELLO engine for other crates'
-# live-server tests. Never enabled by a runtime dependency.
+# `server2::measured`, for the benches. Never enabled by a runtime dependency.
 testing = []
 
 
