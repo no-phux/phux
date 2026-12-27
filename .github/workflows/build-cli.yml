@@ -319,6 +319,14 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # Next to the last phux 1.x, on the same machine at the same time. After the upload, so that a phux
+      # that is too slow can be fetched and timed by hand. A landing takes what a candidate has passed here.
+      - name: Compare how soon a typed letter is seen
+        if: >-
+          inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
+          hashFiles('tools/src/blood/echo.ts') != ''
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$(bun tools/main.ts old-phux)" target/release/phux
+
   # Waits for no engine: it needs one of its own, and Macs are the slowest.
   mac:
     name: build aarch64-apple-darwin
