@@ -30,7 +30,7 @@ fn a_locked_tab_survives_repeated_terminates() {
     refused(h.judge(&h.terminating(right)));
     h.report(ended(right, exited())).expect("a natural exit");
     let key = h.session(work).arrangement.expect("arranged");
-    assert_eq!(h.reg.org().arrangement(&key).expect("kept").groups, []);
+    assert_eq!(h.org.arrangement(&key).expect("kept").groups, []);
 }
 
 /// A pane kept after it stops keeps its tab, so the other one may go.
@@ -86,7 +86,7 @@ fn a_replace_cannot_leave_a_locked_tab_to_a_stopping_pane() {
         let key = h.session(work).arrangement.expect("arranged");
         Op::ArrangementReplace {
             owner: ArrangementOwner::Session(work),
-            expected: h.reg.org().arrangement(&key).expect("kept").revision,
+            expected: h.org.arrangement(&key).expect("kept").revision,
             groups,
             slot_tabs: true,
         }

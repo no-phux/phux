@@ -11,9 +11,7 @@ use phux_client_core::org_ops::{
 use phux_protocol::ResourceId;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{OperationId, ResourceKey, Revision, SessionKey};
-use phux_protocol::wire::frame::{
-    Command, Committed, MAX_ORG_BATCH, SessionLifetime, TerminateMode,
-};
+use phux_protocol::wire::frame::{Command, Committed, MAX_ORG_BATCH, TerminateMode};
 
 use super::super::{ControlPlane, Event};
 use super::{BulkMove, BulkPhase, CloseBatch, mint_operation};
@@ -67,23 +65,6 @@ impl ControlPlane {
             operation: mint_operation(),
             session,
             project: project.map(str::to_owned),
-        })
-    }
-
-    /// Make a session persistent or ephemeral (the last writer wins).
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::rename_session`].
-    pub fn set_session_lifetime(
-        &mut self,
-        session: SessionKey,
-        lifetime: SessionLifetime,
-    ) -> Result<OperationId, SubmitError> {
-        self.submit_organization(Command::SessionSetLifetime {
-            operation: mint_operation(),
-            session,
-            lifetime,
         })
     }
 
@@ -267,28 +248,6 @@ impl ControlPlane {
             operation: mint_operation(),
             resource,
             expected,
-        })
-    }
-
-    /// Terminate a resource's current activation here.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError::NotAnOperation`] when nothing executes here.
-    pub fn terminate_resource(
-        &mut self,
-        resource: ResourceKey,
-        mode: TerminateMode,
-    ) -> Result<OperationId, SubmitError> {
-        let target = self
-            .organization
-            .resource(&resource)
-            .and_then(live_target)
-            .ok_or(SubmitError::NotAnOperation)?;
-        self.submit_organization(Command::ResourceTerminate {
-            operation: mint_operation(),
-            target,
-            mode,
         })
     }
 

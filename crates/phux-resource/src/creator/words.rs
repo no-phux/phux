@@ -2,9 +2,8 @@
 
 /// `text` as plain words of a Markdown document.
 ///
-/// It is a title, a name or a message that anybody chose. Nothing in it is a
-/// mark, a link or the end of a line, so it can stand in a line, a table cell
-/// and the words of a link.
+/// It is a title, a name or a message that anybody chose. Nothing in it is a mark, a link or the end of a line,
+/// so it can stand in a line, a table cell and the words of a link.
 ///
 /// A document in `text/markdown;by=creator` can have buttons. Put everything
 /// in it through this that is not the creator's own; a quote is not enough.

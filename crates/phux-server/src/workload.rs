@@ -73,9 +73,6 @@ const DIGEST_PREFIX: &str = "sha256:";
 /// Also keeps an issued certificate's validity inside X.509's date range.
 pub(crate) const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
 
-/// Default lifetime of a share grant: one hour.
-pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
-
 /// Longest lifetime of a share grant: twelve hours. A share grant has no
 /// non-expiring form.
 pub const MAX_SHARE_TTL_SECONDS: i64 = 12 * 60 * 60;

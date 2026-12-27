@@ -244,10 +244,6 @@ pub struct TerminalActor {
     /// "Does this pane own a live `AgentSession` child?",
     /// handed to the detector when [`Self::run`] builds it.
     live_session_probe: Option<phux_terminal_api::agent_detect::LiveSessionProbe>,
-    /// The bound `AgentSession` child's producer channel. With one bound, a
-    /// hook report is appended to its stream; a closed channel
-    /// behaves like no child.
-    agent_session_append: Option<mpsc::Sender<phux_agent_session::session::AppendRequest>>,
     /// Grid-mutation flag for the detector's slower tick; distinct from
     /// `terminal_dirty_since_tick`, which `tick_emit` clears far more often.
     agent_dirty_since_detect: bool,

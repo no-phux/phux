@@ -29,12 +29,11 @@ impl ResourceOps for OtherFacet {
 fn stub_handle() -> ResourceHandle {
     let (core, channels) = ResourceCore::new(
         ResourceKind::Terminal,
-        None,
         CancellationToken::new(),
         DEFAULT_OUTPUT_BROADCAST,
     );
     drop(core);
-    ResourceHandle::new(None, channels.output, StubFacet(80))
+    ResourceHandle::new(channels.output, StubFacet(80))
 }
 
 #[test]
@@ -70,7 +69,6 @@ fn a_companion_resolves_by_type_and_the_newest_wins() {
 fn next_seq_is_checked() {
     let (mut core, _channels) = ResourceCore::new(
         ResourceKind::Terminal,
-        None,
         CancellationToken::new(),
         DEFAULT_OUTPUT_BROADCAST,
     );
@@ -85,7 +83,6 @@ fn next_seq_is_checked() {
 fn exit_notify_fires_once() {
     let (mut core, channels) = ResourceCore::new(
         ResourceKind::Terminal,
-        None,
         CancellationToken::new(),
         DEFAULT_OUTPUT_BROADCAST,
     );

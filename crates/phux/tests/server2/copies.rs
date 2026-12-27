@@ -72,7 +72,7 @@ fn carry(mut from: &UnixStream, mut to: &UnixStream) -> bool {
 fn server_with(name: &str, value: &str) -> Result<Server, Box<dyn Error>> {
     let home = tempfile::tempdir()?;
     let program = home.path().join("server");
-    let built = built("phux2-server");
+    let built = built("phux");
     let script = format!(
         "#!/bin/sh\n{name}={value} exec '{}' \"$@\"\n",
         built.display()

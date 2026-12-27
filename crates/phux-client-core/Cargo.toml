@@ -42,7 +42,6 @@ libghostty-vt = { workspace = true, optional = true }
 phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 
 [dev-dependencies]
-phux-frozen.workspace = true
 proptest.workspace = true
 
 [[test]]

@@ -32,7 +32,6 @@ pub mod mailbox;
 pub mod proc_query;
 pub mod replication;
 
-pub use phux_core::ids::ResourceId;
 pub use phux_core::resource::ResourceKind;
 
 /// The server's wall clock in Unix milliseconds, `0` if it reads before the
@@ -62,12 +61,6 @@ static OUTPUT_BROADCAST_CAPACITY: AtomicUsize = AtomicUsize::new(DEFAULT_OUTPUT_
 #[must_use]
 pub fn output_broadcast_capacity() -> usize {
     OUTPUT_BROADCAST_CAPACITY.load(Ordering::Relaxed).max(1)
-}
-
-/// Override [`output_broadcast_capacity`] for this process (tests force
-/// lag cheaply; nextest isolates processes).
-pub fn set_output_broadcast_capacity_for_test(capacity: usize) {
-    OUTPUT_BROADCAST_CAPACITY.store(capacity.max(1), Ordering::Relaxed);
 }
 
 // ---- output stream ----------------------------------------------------------
@@ -216,8 +209,6 @@ pub trait ResourceOps: Send + Sync + std::fmt::Debug {
 pub struct ResourceHandle {
     /// Which engine is behind this handle.
     pub kind: ResourceKind,
-    /// The resource this one is bound to, if any (immutable).
-    pub parent: Option<ResourceId>,
     /// Output broadcast: live chunks, resyncs, and ordered control.
     pub output: broadcast::Sender<ResourceOutput>,
     /// The kind-specific channels. Reach them through [`Self::facet`].
@@ -234,15 +225,10 @@ type Companion = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 impl ResourceHandle {
     /// A handle for a resource of `F::KIND`, carrying `facet`.
     #[must_use]
-    pub fn new<F: ResourceFacet>(
-        parent: Option<ResourceId>,
-        output: broadcast::Sender<ResourceOutput>,
-        facet: F,
-    ) -> Self {
+    pub fn new<F: ResourceFacet>(output: broadcast::Sender<ResourceOutput>, facet: F) -> Self {
         let facet = std::sync::Arc::new(facet);
         Self {
             kind: F::KIND,
-            parent,
             output,
             ops: facet.clone(),
             facet,
@@ -297,8 +283,6 @@ impl ResourceHandle {
 pub struct ResourceCore {
     /// Which engine owns this core.
     pub kind: ResourceKind,
-    /// The resource this one is bound to, if any.
-    pub parent: Option<ResourceId>,
     /// Resource-global raw output sequence; advanced only by
     /// [`Self::next_seq`].
     pub seq: u64,
@@ -321,11 +305,10 @@ pub struct ResourceCoreChannels {
 }
 
 impl ResourceCore {
-    /// Build a core for `kind` bound to `parent`, watching `token`.
+    /// Build a core for `kind`, watching `token`.
     #[must_use]
     pub fn new(
         kind: ResourceKind,
-        parent: Option<ResourceId>,
         token: CancellationToken,
         output_capacity: usize,
     ) -> (Self, ResourceCoreChannels) {
@@ -333,7 +316,6 @@ impl ResourceCore {
         let (exit_tx, exit_rx) = oneshot::channel();
         let core = Self {
             kind,
-            parent,
             seq: 0,
             output_tx: output_tx.clone(),
             exit_notify: Some(exit_tx),
@@ -350,12 +332,6 @@ impl ResourceCore {
     #[must_use]
     pub const fn kind(&self) -> ResourceKind {
         self.kind
-    }
-
-    /// The resource this one is bound to, if any.
-    #[must_use]
-    pub const fn parent(&self) -> Option<ResourceId> {
-        self.parent
     }
 
     /// The last output sequence issued (`0` before the first).
@@ -387,7 +363,6 @@ impl std::fmt::Debug for ResourceCore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResourceCore")
             .field("kind", &self.kind)
-            .field("parent", &self.parent)
             .field("seq", &self.seq)
             .finish_non_exhaustive()
     }
