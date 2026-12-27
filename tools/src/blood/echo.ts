@@ -1,6 +1,7 @@
 // How long a typed letter takes to be drawn, and how often a flood is: a phux and its terminal client,
 // next to other ones, in turn. The gate fails when one is slower than another differs from itself.
 import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
 import { lateServer, type LateWay } from "./late.ts";
@@ -307,16 +308,18 @@ export function verdict(
 export async function echoGate(
   before: Side,
   after: Side,
-  { rounds, letters }: { rounds: number; letters: number },
+  { rounds, letters, beside }: { rounds: number; letters: number; beside?: Side | undefined },
   say: (line: string) => void,
 ): Promise<boolean> {
   let slower = false;
+  // GitHub gives one or another, and a letter takes longer on some.
+  say(`on ${cpus()[0]?.model ?? "an unknown processor"}`);
+  const sides = [before, before, after, ...(beside === undefined ? [] : [beside])];
   for (const scene of SCENES) {
     if (scene.room === undefined) continue;
     const [middle, slow] = scene.room;
     const all: Measure[][] = [];
-    for (let round = 0; round < rounds; round++)
-      all.push(await measure([before, before, after], scene, letters, 1));
+    for (let round = 0; round < rounds; round++) all.push(await measure(sides, scene, letters, 1));
     say(`${scene.name}: ms of before, before again and after, in rounds of ${letters} letters`);
     for (const [share, room] of [
       [0.5, middle],
@@ -335,6 +338,8 @@ export async function echoGate(
         `  ${found.slower ? "SLOWER " : ""}p${share * 100} ${lines.join(" | ")} · ` +
           `${found.extra.toFixed(2)} more${may}`,
       );
+      const other = all.flatMap((round) => (round[3] ? [at(round[3].echo, share).toFixed(2)] : []));
+      if (other.length > 0) say(`    beside it ${other.join(" | ")}`);
     }
   }
   return slower;
