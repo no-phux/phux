@@ -163,8 +163,9 @@ impl Written {
             // What went first had to stay behind none of the others.
             let first = std::mem::take(&mut self.first);
             let soon = std::mem::take(&mut self.soon);
+            // A picture of the same view that waits came after them.
             for queued in first.into_iter().chain(soon) {
-                self.sort(queued);
+                self.line_up(queued);
             }
         }
         while let Ok(more) = self.recv.try_recv() {
@@ -187,16 +188,20 @@ impl Written {
             self.last_of_all.push_back(queued);
             return;
         }
-        let goes_first = self.holding == 0 && self.is_own(&queued);
-        let holds = self.holds(&queued);
         match self.later.iter_mut().find(is_its) {
             Some(view) => view.push_back(queued),
             None if queued.turn == Turn::Picture => self.later.push_back(VecDeque::from([queued])),
-            None if goes_first => self.first.push_back(queued),
-            None => {
-                self.holding += usize::from(holds);
-                self.soon.push_back(queued);
-            }
+            None => self.line_up(queued),
+        }
+    }
+
+    /// Put it behind what came before it and goes before pictures.
+    fn line_up(&mut self, queued: Queued) {
+        if self.holding == 0 && self.is_own(&queued) {
+            self.first.push_back(queued);
+        } else {
+            self.holding += usize::from(self.holds(&queued));
+            self.soon.push_back(queued);
         }
     }
 
@@ -336,6 +341,22 @@ mod tests {
             let all = [(2, 1), (1, 1), (0, 0), (2, 2), (1, 2)];
             assert_eq!(next(&mut written), all);
         }
+    }
+
+    /// It would wait for the rest of the picture forever if that began after it.
+    #[test]
+    fn a_picture_stays_behind_what_came_before_it() {
+        let (out, mut written) = Out::new();
+        for seq in 1..=5 {
+            out.say(output(1, seq, WRITE_BYTES / 4));
+        }
+        out.say(output(3, 1, 1));
+        out.say_picture(output(3, 2, 1));
+        assert_eq!(next(&mut written).len(), 4);
+        out.types_into(view(2), BLOCK);
+        out.say(output(2, 1, 1));
+        let all = [(2, 1), (1, 5), (3, 1), (3, 2)];
+        assert_eq!(next(&mut written), all);
     }
 
     /// Whoever types where a lot comes out does not stop the other views.

@@ -264,7 +264,11 @@ impl Out {
     /// Someone types into this view, so what it shows goes first from now on.
     pub(super) fn types_into(&self, view: StreamId, block: BlockKey) {
         let block = wire::BlockKey::from_bytes(*block.as_bytes());
-        self.typed.set(Some(Typed { view, block }));
+        let typed = Some(Typed { view, block });
+        if self.typed.replace(typed) != typed {
+            // Of the one before. The writer counts what waits for this one.
+            self.own.set(0);
+        }
     }
 
     fn is_typed(&self, view: Option<StreamId>) -> bool {
