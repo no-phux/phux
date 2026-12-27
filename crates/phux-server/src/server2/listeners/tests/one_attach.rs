@@ -121,9 +121,10 @@ async fn nothing_listens_once_it_is_over() -> Tested {
     .await
 }
 
-/// Whoever is connected from elsewhere opens no more ways in.
+/// Whoever is connected from elsewhere opens no more ways in, not even through
+/// a linked computer, which is at the socket here.
 #[tokio::test(start_paused = true)]
-async fn only_this_user_here_opens_one() -> Tested {
+async fn only_the_owner_opens_one() -> Tested {
     local(async {
         let site = Site::new().await?;
         let (dial, _) = site.pair("all", &["*@global"])?;
@@ -132,6 +133,9 @@ async fn only_this_user_here_opens_one() -> Tested {
         let no = far.ask(|n| opens(Asked::default(), n)).await?;
         let no = no.err().ok_or("it was opened from elsewhere")?;
         assert_eq!(why(&no), "refused", "{no:?}");
+        let mut passed_on = site.place.passed_on(&["*@global"]);
+        let no = passed_on.ask(|n| opens(Asked::default(), n)).await?;
+        assert_eq!(no.err().as_ref().map(why).as_deref(), Some("refused"));
         let mut guest = site.place.guest(&["observe,input@global"])?;
         let no = guest.ask(|n| opens(Asked::default(), n)).await?;
         assert_eq!(no.err().as_ref().map(why).as_deref(), Some("not_allowed"));

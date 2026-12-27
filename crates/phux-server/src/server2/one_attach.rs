@@ -1,4 +1,4 @@
-//! A way in for one attach, that whoever is here opens for themselves:
+//! A way in for one attach, that the owner opens from here:
 //! `phux attach --ssh`.
 
 use phux_protocol::v2::host::one_attach::{Asked, Opened};
@@ -12,15 +12,19 @@ use crate::runtime::one_attach;
 
 /// `client` asks it.
 pub(super) fn open(host: &Host, client: u32, asked: &Asked) -> Answered {
-    let (is_here, outside) = host.with(|server, _| {
-        let one = server.clients.get(&client);
-        let from = one.map(|one| one.actor.transport);
-        // One that came through the bridge of `ssh` is at the socket too.
-        let is_here = matches!(from, Some(Transport::Local | Transport::Ssh));
-        (is_here, server.outside.clone())
+    let (may, outside) = host.with(|server, _| {
+        let may = server.clients.get(&client).is_some_and(|one| {
+            // One that came through the bridge of `ssh` is at the socket too,
+            // and so is a guest whom a linked computer passed on.
+            let is_here = matches!(one.actor.transport, Transport::Local | Transport::Ssh);
+            is_here && one.rights.is_owners()
+        });
+        (may, server.outside.clone())
     });
-    if !is_here {
-        return Err(refused("only a program on that computer opens a way in"));
+    if !may {
+        return Err(refused(
+            "only its owner opens a way in, on that computer or through one it is linked to",
+        ));
     }
     let outside = outside.ok_or_else(|| {
         refused(
