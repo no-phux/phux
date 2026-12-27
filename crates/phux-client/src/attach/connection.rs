@@ -99,7 +99,7 @@ pub(crate) fn default_client_name() -> String {
 /// asked in its own words. Nowhere else: another way may ask the person to sign
 /// in once more.
 pub async fn is_old(dial: &Dial, name: &str, within: Duration) -> bool {
-    if !matches!(dial, Dial::Quic(_) | Dial::Iroh(_)) {
+    if !matches!(dial.transport_name(), "quic" | "iroh") {
         return false;
     }
     let asks = Box::pin(Session::connect(dial, name.to_owned(), control_caps()));

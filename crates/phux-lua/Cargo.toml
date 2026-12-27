@@ -14,7 +14,7 @@ workspace = true
 
 [features]
 decision-inbox = []
-# `PhuxHost`, which maps Rex's server methods onto a phux server through the
+# `BlocksHost`, which maps Rex's server methods onto a phux server through the
 # phux client library. A host that brings its own `Host` (Rune, the server)
 # turns it off and gets the runtime core alone: the Lua state, the `rex`
 # table, its phase rules, capabilities and budgets.
@@ -28,7 +28,7 @@ mlua = { version = "0.12", features = ["lua51", "vendored"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# `PhuxHost`: Rex's server methods over the phux client library.
+# `BlocksHost`: Rex's server methods over the phux client library.
 base64 = { workspace = true, optional = true }
 phux-client = { workspace = true, optional = true }
 phux-client-core = { workspace = true, optional = true }
