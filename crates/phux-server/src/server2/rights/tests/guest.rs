@@ -1,5 +1,9 @@
 //! Who comes in with a grant, what they ask, and what they hear.
 
+mod claims;
+
+pub(in crate::server2) use claims::{lease, lease_an_hour, size};
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +15,7 @@ use phux_core::{FreshKeys as _, SessionLifetime};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::client::{self as ask, FromClient, Hold};
+use phux_protocol::v2::client::{self as ask, FromClient};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{
@@ -534,41 +538,6 @@ pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromCl
         asked_by: None,
     };
     send.into()
-}
-
-/// Take the keyboard, for an hour at most.
-pub(in crate::server2) fn lease_an_hour(block: wire::BlockRef, request_id: u32) -> FromClient {
-    match lease(block, request_id) {
-        FromClient::LeaseClaim(claim) => ask::LeaseClaim {
-            for_ms: Some(3_600_000),
-            ..claim
-        }
-        .into(),
-        other => other,
-    }
-}
-
-pub(in crate::server2) fn lease(block: wire::BlockRef, request_id: u32) -> FromClient {
-    let lease = ask::LeaseClaim {
-        request_id,
-        caller: None,
-        block,
-        claim: Hold::Take,
-        for_ms: None,
-        asked_by: None,
-    };
-    lease.into()
-}
-
-pub(in crate::server2) fn size(block: wire::BlockRef, request_id: u32) -> FromClient {
-    let size = ask::SizeClaim {
-        request_id,
-        caller: None,
-        block,
-        claim: Hold::Take,
-        asked_by: None,
-    };
-    size.into()
 }
 
 /// Everything that names a block, beside a change of the records.
