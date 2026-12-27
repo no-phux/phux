@@ -30,6 +30,30 @@ priv const LETTERS: f32 = 100.0
 /// The size of what is said. A page is read for longer than a prompt.
 pub fn prose(f: desk.base.Facts) -> f32 { f.look.size + 1.0 }
 
+/// Where lines begin and end in a room: no longer than one likes to read, and in the middle of a wide one.
+pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {
+    let most = WIDEST * prose(f)
+    let edge = std.num.max(std.num.clamp((wide * 0.035).round(), 10.0, 28.0), ((wide - most) / 2.0).floor())
+    (edge, edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * prose(f)))
+}
+
+/// Where to break plain words that are set like a document. There is always one line.
+pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
+    let all: Vec<Glyph> = []
+    let at: u64 = 0
+    let run = bphux.screen.Joining.new()
+    for ch in text.chars() {
+        let len = scalar_len(ch)
+        let cells = run.take(ch) ?? 1
+        let wide = if cells == 0 { 0.0 } else if f.letters.wide(ch, .Plain) is .Some(w) { w * prose(f) } else { cells.to_f32() * f.cell.w }
+        all.push(Glyph { at, len, wide, run: 0, blank: ch == ' ' })
+        at += len
+    }
+    let spans = broken(all, room, .AtBlanks)
+    all.push(Glyph { at, len: 0, wide: 0.0, run: 0, blank: false })
+    [(all[s.0].at, all[s.1].at) for s in spans]
+}
+
 priv fn scale_of(kind: Kind) -> f32 {
     match kind { .Head { level } => if level == 1 { 1.7 } else if level == 2 { 1.35 } else if level == 3 { 1.15 } else { 1.0 }, _ => 1.0 }
 }
@@ -47,11 +71,9 @@ pub fn Paper.fit(mut p: Paper, f: desk.base.Facts, wide: f32) -> bool {
     p.rows.clear()
     p.parts.clear()
     let size = prose(f)
-    // Lines are no longer than one likes to read, and stand in the middle of a wide tile. Source stays at the left.
-    let most = if p.plain { LETTERS * f.cell.w } else { WIDEST * size }
-    let edge = if p.plain { 8.0 } else { std.num.max(std.num.clamp((wide * 0.035).round(), 10.0, 28.0), ((wide - most) / 2.0).floor()) }
+    let (edge, end): (f32, f32) = if p.plain { (8.0, 8.0 + std.num.max(std.num.min(wide - 16.0, LETTERS * f.cell.w), LEAST * size)) } else { column(f, wide) }
     p.begin = edge
-    p.edge = edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * size)
+    p.edge = end
     let items = std.mem.take(mut p.items)
     let widths: Vec<f32> = []
     for i in 0..items.len() {

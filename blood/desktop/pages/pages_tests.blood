@@ -151,8 +151,8 @@ test "the row with the cursor is shown of a line with many" {
     let f = facts()
     let x = desk.base.Share { on: at(11), picture: false, line: .Some(("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
     let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
-    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("> word")
+    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
     x.line = .Some(("one", 3))
     let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
-    assert short.rows == ["> before", "> one"] && short.waits == 1 && (short.row, short.col) == (1, 5)
+    assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
 }

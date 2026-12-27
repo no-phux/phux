@@ -1,43 +1,65 @@
-/// The line at the end of what converses, as it is typed on, over which stands what has no answer yet.
+/// The line at the end of what converses, as it is typed on, over which stands what has no answer yet. It is set like
+/// the document above it, in the same column.
 namespace desk.pages
 
-/// Rows of it that are shown, those that wait first. `waits` is how many wait.
-pub struct Typing { rows: Vec<str> = [], waits: u64 = 0, row: u64 = 0, col: u64 = 0 }
+/// Rows of it that are shown, those that wait first. `waits` is how many wait, and `before` what the row of the cursor
+/// has before it.
+pub struct Typing { rows: Vec<str> = [], waits: u64 = 0, row: u64 = 0, before: str = "" }
 
 /// More rows than this are not shown at a time, nor more than half of the tile.
 priv const MOST_ROWS: u64 = 8
-priv const ABOVE: f32 = 6.0
+/// Around the words in their field, and around the field.
+priv const PAD: f32 = 10.0
+priv const ABOVE: f32 = 7.0
+priv const AROUND: f32 = 10.0
 
 /// None where there is no such line.
 pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> Option<Typing> {
     let .Some((text, at)) = x.line else { return .None }
-    let cols = std.num.max((std.num.max(wide - 2.0 * EDGE, 0.0) / std.num.max(f.cell.w, 1.0)).to_u64(), 4)
+    let (from, to) = desk.paper.column(f, wide)
+    let room = to - from - 2.0 * PAD
     let out = Typing {}
-    for t in x.tells { let told = bphux.state.line_rows(t, 0, cols); out.rows.append_move(move told.rows) }
+    for t in x.tells { for s in desk.paper.lines_of(f, t, room) { out.rows.push(t[s.0..s.1].clone()) } }
     let waits = out.rows.len()
-    let line = bphux.state.line_rows(text, at, cols)
-    let row = waits + line.row
-    let col = line.col
-    out.rows.append_move(move line.rows)
+    let row = waits
+    for s in desk.paper.lines_of(f, text, room) {
+        if at >= s.0 { row = out.rows.len(); out.before = text[s.0..std.num.min(at, s.1)].clone() }
+        out.rows.push(text[s.0..s.1].clone())
+    }
     // The row of the cursor is always among them.
-    let most = std.num.clamp((high / 2.0 / std.num.max(f.cell.h, 1.0)).to_u64(), 1, MOST_ROWS)
+    let most = std.num.clamp((high / 2.0 / tall(f)).to_u64(), 1, MOST_ROWS)
     let first = std.num.min(out.rows.len().saturating_sub(most), row)
     let end = std.num.min(first + most, out.rows.len())
-    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, col })
+    .Some(Typing { rows: out.rows[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before })
 }
 
-pub fn Typing.high(t: Typing, f: desk.base.Facts) -> f32 { t.rows.len().to_f32() * f.cell.h + 2.0 * ABOVE }
+/// A row of it.
+priv fn tall(f: desk.base.Facts) -> f32 { (desk.paper.prose(f) * 1.5).round() }
+
+pub fn Typing.high(t: Typing, f: desk.base.Facts) -> f32 { t.rows.len().to_f32() * tall(f) + 2.0 * (ABOVE + AROUND) }
 
 pub fn line(t: Typing, f: desk.base.Facts, here: bool, wide: f32, mut v: ui.View<Msg>) {
-    v.stack("line", ui.Box.fixed(wide, t.high(f))) { mut v =>
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, wide, 1.0), fill: f.look.line })
-        let cursor = ui.Rect.new(EDGE + t.col.to_f32() * f.cell.w, ABOVE + t.row.to_f32() * f.cell.h, 2.0, f.cell.h)
-        let _ = v.paint_rect(ui.PaintRect { at: cursor, fill: if here { f.look.accent } else { f.look.line } })
-        for i in 0..t.rows.len() {
-            v.row_at("row", i, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: EDGE, top: ABOVE + i.to_f32() * f.cell.h, right: 0.0, bottom: 0.0 } }) }) { mut v =>
-                let ink = if i < t.waits { f.look.quiet } else { f.look.text }
-                v.text_box("text", t.rows[i], .Fixed { pt: wide - EDGE }, .Fixed { pt: f.cell.h }, v.style(ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink), skip_text_measure: true }))
+    let (from, to) = desk.paper.column(f, wide)
+    let size = desk.paper.prose(f)
+    v.col("line", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: t.high(f) }, style: v.style(ui.Style { pad: ui.Insets { left: from, top: AROUND, right: wide - to, bottom: AROUND } }) }) { mut v =>
+        let field = ui.Style { pad: ui.Insets.xy(PAD, ABOVE), ..desk.base.field_look(f, here, f.look.text) }
+        v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v =>
+            for i in 0..t.rows.len() {
+                v.stack_at("row", i, ui.Box { w: .Fill, h: .Fixed { pt: tall(f) } }) { mut v =>
+                    if i == t.row { cursor(t.before, f, here, size, mut v) }
+                    let empty = i == t.row && t.rows[i].is_empty() && t.rows.len() == t.waits + 1
+                    let ink = if i < t.waits || empty { f.look.quiet } else { f.look.text }
+                    v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => v.text_box("text", if empty { "Write a message" } else { t.rows[i] }, .Fill, .Hug, v.style(desk.base.words(size, ink))) }
+                }
             }
         }
+    }
+}
+
+/// It stands where the words before it end, which only the window can tell: they are laid there again without ink.
+priv fn cursor(before: str, f: desk.base.Facts, here: bool, size: f32, mut v: ui.View<Msg>) {
+    v.row("cursor", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        if !before.is_empty() { v.text("before", before, v.style(desk.base.words(size, ui.Color.clear()))) }
+        v.rect("bar", ui.Box.fixed(1.5, (size * 1.3).round()).with_style(v.style(ui.Style { bg: .Some(if here { f.look.accent } else { f.look.line }) })))
     }
 }
