@@ -207,6 +207,17 @@ impl PtyAttach {
         self.writer.flush().expect("flush attach PTY");
     }
 
+    /// Whether something that was typed is there for the client, unread. The
+    /// system may take a while to pass it on.
+    pub fn has_typed(&self) -> bool {
+        let terminal = self
+            .master
+            .tty_name()
+            .expect("name of the client's terminal");
+        let terminal = std::fs::File::open(terminal).expect("the client's terminal");
+        rustix::io::ioctl_fionread(terminal).expect("what is unread") > 0
+    }
+
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
