@@ -76,7 +76,7 @@ fn paired_repair_takes_effect_only_after_reconnect_on_the_same_certificate() {
         &["inventory,observe,create,bind,input,signal@global"],
     );
     let _server = start_server(dir.path(), &["--quic", listeners::LOOPBACK_ANY_PORT], &[]);
-    let port = bound_quic_port(&dir.path().join("s.sock"));
+    let port = bound_quic_port(&dir.path().join(ONE));
     let mut original = RawSession::open_cert(port, &cert, &key);
     original.await_hello_ok();
     let operation = |byte| OperationId::new([byte; 16]).unwrap();
