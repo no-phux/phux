@@ -161,21 +161,53 @@ priv fn App.place_frame(mut a: App, w: u64, line: u32, k: u64, side: bphux.state
     a.windows[w].facts.at = i
 }
 
+/// Two windows on one session have independent keyboards.
+priv fn App.undo_line(a: App, w: u64, u: Undo) -> Option<u64> {
+    for h in a.windows[w].frames {
+        let n = a.numbered(h.line) ?? { continue }
+        if a.lines[n].is_to(u.computer, u.session) && !a.lines[n].server.left { return .Some(n) }
+    }
+    let own = a.lines.find_index({ l => l.is_to(u.computer, u.session) && !l.server.left })
+    if own is .Some(_) { return own }
+    a.lines.find_index({ l => l.computer == u.computer && !l.server.left })
+}
+
+priv fn closing(c: bphux.state.Core, u: Undo) -> bool {
+    if c.two is .None || !(u.how is .Closed | .Hidden { .. }) { return false }
+    if c.client.pane(u.pane) is .Some(p) { !p.going.is_empty() } else { false }
+}
+
+/// When only another window shows the session, use the connection Visit
+/// chooses for this window. An opening request changes its sender's focus.
+priv fn App.restore_elsewhere(mut a: App, w: u64, n: u64, u: Undo) -> bool {
+    if a.lines[n].core.two is .None || !(u.how is .Closed | .Hidden { .. }) { return false }
+    let line = a.lines[n].id.n
+    if !a.used(line) || a.windows[w].frames.any({ h => h.line == line }) { return false }
+    a.visit(w, u.computer, u.session, .None, .Here)
+    let to = a.keyed(w) ?? { return false }
+    if !a.keep(w, to, .First, .Restore { undo: u.clone() }) { a.undo.push(u.clone()) }
+    true
+}
+
 /// Takes back the newest close or move, and goes to its pane.
 pub fn App.undo_last(mut a: App, w: u64) {
     let last = try a.undo.pop()
     let .Ok(u) = last else { return }
     if u.how is .Frames { a.show_again(u); return }
-    let own = a.lines.find_index({ l => l.is_to(u.computer, u.session) && !l.server.left })
-    let any = a.lines.find_index({ l => l.computer == u.computer && !l.server.left })
-    let n = own ?? any ?? { return }
-    a.take_back(n, u)
+    let n = a.undo_line(w, u) ?? { return }
+    if a.restore_elsewhere(w, n, u) { return }
     let line = a.lines[n].id.n
     if !a.windows[w].frames.any({ h => h.line == line }) { a.show_again(u) }
+    let waits = closing(a.lines[n].core, u)
+    if waits {
+        let gen = a.lines[n].id.gen
+        if !a.keep(w, line, .Next { gen }, .Restore { undo: u.clone() }) { a.undo.push(move u); return }
+    } else { a.take_back(n, u) }
     // Quicker than the server, which may only now say that the pane had left.
     for h in mut a.windows[w].frames { if h.line == line { h.stays = a.now + UNDONE_NS } }
     let place = desk.base.Place { line: a.lines[n].id, session: u.session.clone(), pane: .Some(u.pane.clone()) }
-    a.visit(w, u.computer, u.session, .Some(place), .Here)
+    let opening = waits || a.lines[n].core.is_opening()
+    a.visit(w, u.computer, u.session, if opening { .None } else { .Some(place) }, .Here)
 }
 
 /// Gives the window what it showed then, where all of that is still connected.
@@ -188,17 +220,44 @@ priv fn App.show_again(mut a: App, u: Undo) {
     a.windows[w].facts.at = u.at
 }
 
-priv fn App.take_back(mut a: App, n: u64, u: Undo) {
+priv fn pending_close(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<(bphux.two.Key, bphux.two.Key)> {
+    let .Some(link) = c.two else { return .None }
+    let .Some(v) = link.mirror.view else { return .None }
+    let block = c.block_of(pane)?
+    .Some((block, v.closing(block)?))
+}
+
+/// On 2.0 the keyboard belongs to this client. Tie it and any early typing to
+/// the undo request, since the restored tab is absent from the current view.
+priv fn reopen(mut c: bphux.state.Core, pane: bphux.state.PaneId) {
+    let .Some((block, close)) = pending_close(c, pane) else {
+        // Older servers, or a close that expired and needs the usual warning.
+        c.act(.Reopen { panes: [pane.clone()] })
+        return
+    }
+    if c.pane_at(pane) is .Some(i) { c.client.panes[i].going.clear() }
+    let _ = c.opens_two(bphux.two.undo_close(close), .Some(block)) ?? { return }
+}
+
+priv fn restore_hidden(mut c: bphux.state.Core, pane: bphux.state.PaneId, by: Option<(bphux.state.PaneId, bphux.state.Direction)>) {
+    if c.two is .None { c.act(.ShowPane { pane: pane.clone() }) }
+    if by is .Some(b) { c.act(.MovePane { pane: pane.clone(), beside: b.0.clone(), side: b.1 }); return }
+    // ShowPane can display a hidden block by itself. Undo restores its tab.
+    if c.two is .Some(_) && c.block_of(pane) is .Some(block) && c.hidden_two().contains(block) {
+        c.act(.TakePane { pane: pane.clone(), key: block.bytes().view_of().to_vec(), beside: .None, side: .Right })
+    }
+}
+
+pub fn App.take_back(mut a: App, n: u64, u: Undo) {
     match u.how {
         .Closed => {
             let key = a.lines[n].core.key_name(u.pane)
             a.gone.retain { k => k != key }
-            a.lines[n].core.act(.Reopen { panes: [u.pane.clone()] })
+            reopen(mut a.lines[n].core, u.pane)
         },
         // Without a connection to its session, going there shows it.
         .Hidden { by } => if a.lines[n].is_to(u.computer, u.session) && a.lines[n].core.placed {
-            if by is .None || a.lines[n].core.two is .None { a.lines[n].core.act(.ShowPane { pane: u.pane.clone() }) }
-            if by is .Some(b) { a.lines[n].core.act(.MovePane { pane: u.pane.clone(), beside: b.0.clone(), side: b.1 }) }
+            restore_hidden(mut a.lines[n].core, u.pane, by)
         },
         .Layout { doc } => a.lines[n].core.act(.PutBack { doc: doc.clone(), pane: u.pane.clone() }),
         .Beside { by } => {

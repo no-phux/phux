@@ -1,6 +1,60 @@
 /// What is typed after a close, while the server has not answered: it is for the pane that has the keyboard next.
 namespace desk.app
 
+priv fn with_closed_tab() -> App fails { std.Malformed } {
+    let s = met()?
+    let p = s.app.lines[0].core.client.tabs[1].focus.clone()
+    let block = s.app.lines[0].core.block_of(p) ?? { assert false; return move s.app }
+    let close = bphux.two.Key { hi: 1, lo: 99 }
+    let change = "{\"closing\":{\"close\":\"${close.text()}\",\"target\":{\"block\":\"${block.text()}\"},\"until\":9}}"
+    s.tell(change)?
+    let a = move s.app
+    a.undo.push(Undo { computer: "", session: "last", pane: p, name: "", how: .Closed, win: a.windows[0].id, frames: a.windows[0].frames.clone(), at: 0 })
+    a
+}
+
+test "Undo asks for the keyboard on the invoking window's connection to a shared session" {
+    let a = with_closed_tab()?
+    let second = with_closed_tab()?
+    let other = second.lines.remove(0) ?? { assert false; return }
+    other.id.n = a.next
+    a.next += 1
+    let w = a.open_with([Held { line: other.id.n }], 0, true, 220.0)
+    a.lines.push(move other)
+    a.undo_last(w)
+    assert !a.lines[0].core.is_opening()
+    assert a.lines[1].core.is_opening()
+}
+
+test "Undo from a different session waits for its own connection" {
+    let a = with_closed_tab()?
+    let w = a.open_with([], 0, true, 220.0)
+    a.undo_last(w)
+    let line = a.keyed(w) ?? { assert false; return }
+    assert line != a.lines[0].id.n && !a.lines[0].core.is_opening()
+    let second = with_closed_tab()?
+    let other = second.lines.remove(0) ?? { assert false; return }
+    other.id.n = line
+    a.lines.push(move other)
+    a.hand_over()
+    assert a.lines[1].core.is_opening()
+}
+
+test "a refused close cannot hand keys queued after Undo to the current tab" {
+    let s = met()?
+    let a = move s.app
+    let on = a.windows[0].facts.focus.clone() ?? { assert false; return }
+    a.shut(0, on, true)
+    let p = a.lines[0].core.pane_at(on.pane) ?? { assert false; return }
+    let request = a.lines[0].core.client.panes[p].going[0]
+    a.undo_last(0)
+    types(mut a, "x")
+    assert a.early.len() == 2
+    a.lines[0].core.lets_stay(request)
+    a.hand_over()
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
+}
+
 /// Panes 1 and 2, of which the first has the keyboard and was just closed. Then `a` and Return were typed.
 priv fn closing_app() -> App {
     let a = app_with("")

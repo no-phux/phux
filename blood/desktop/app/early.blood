@@ -30,6 +30,8 @@ pub enum Typed {
     Run { act: bphux.input.Named },
     Focus { pane: bphux.state.PaneId },
     Go { place: desk.base.Place },
+    /// The server has not named the close yet. Keep Undo ahead of later keys.
+    Restore { undo: Undo },
     Make { cwd: str, argv: Vec<str> },
 }
 
@@ -193,9 +195,24 @@ priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     if a.lines[n].core.awaits() is .Some(until) {
         if a.now < until { return .Wait }
         a.lines[n].core.give_up()
+        if e.what is .Restore { .. } { return .LeaveAllOut }
         return .LeaveOut
     }
+    if e.what is .Restore { undo } { return restore_turn(a.lines[n].core, undo, wait) }
     if !e.is_text() { return .Send }
+    a.text_turn(n, e, wait)
+}
+
+/// A failed close or a vanished pane must never send the following keys to
+/// whichever tab happens to be active.
+priv fn restore_turn(c: bphux.state.Core, u: Undo, wait: Turn) -> Turn {
+    if closing(c, u) { return wait }
+    if u.how is .Closed && pending_close(c, u.pane) is .None { return .LeaveAllOut }
+    if u.how is .Hidden { .. } && !c.hidden().any({ h => h.0 == u.pane }) { return .LeaveAllOut }
+    .Send
+}
+
+priv fn App.text_turn(a: App, n: u64, e: Early, wait: Turn) -> Turn {
     // A question about a paste is open. What was typed after it comes after it.
     if a.asks_about_paste(e) { return .Wait }
     let p = a.pane_of(n, e.to) ?? { return wait }
@@ -225,27 +242,30 @@ priv fn App.hand(mut a: App, e: Early) {
     let n = a.numbered(e.line) ?? { return }
     match e.what {
         .Key { key } => if a.pane_of(n, e.to) is .Some(p) { a.type_into(n, p, .SendKey { key: key.clone() }) },
-        .Text { text } => {
-            let on = desk.base.PaneRef { line: a.lines[n].id, pane: a.pane_of(n, e.to) ?? { return } }
-            // What is no terminal runs none of it.
-            if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text ?? "") }); return }
-            let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
-            // Without its window nobody can be asked about it.
-            let w = a.window(e.win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
-            let out = desk.base.Out {}
-            let top = a.windows[w].top()
-            desk.pane.paste_into(mut a.windows[w].areas.pane, on, text ?? "", whole, mut out)
-            a.carry_out(w, mut out)
-            if a.windows[w].top() != top { a.opened = .Some(e.win) }
-        },
+        .Text { text } => a.hand_paste(n, e, text ?? ""),
         .Run { act } => {
             let pane: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
             a.perform(n, pane, act)
         },
         .Focus { pane } => a.lines[n].core.act(.FocusPane { pane: pane.clone() }),
         .Go { place } => a.lines[n].go(place),
+        .Restore { undo } => a.take_back(n, undo),
         .Make { cwd, argv } => a.lines[n].core.act(.NewPaneIn { cwd: cwd.clone(), argv: argv.clone() }),
     }
+}
+
+priv fn App.hand_paste(mut a: App, n: u64, e: Early, text: str) {
+    let on = desk.base.PaneRef { line: a.lines[n].id, pane: a.pane_of(n, e.to) ?? { return } }
+    // What is no terminal runs none of it.
+    if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text) }); return }
+    let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
+    // Without its window nobody can be asked about it.
+    let w = a.window(e.win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
+    let out = desk.base.Out {}
+    let top = a.windows[w].top()
+    desk.pane.paste_into(mut a.windows[w].areas.pane, on, text, whole, mut out)
+    a.carry_out(w, mut out)
+    if a.windows[w].top() != top { a.opened = .Some(e.win) }
 }
 
 /// Types into a pane, whether or not it has the keyboard by now.
