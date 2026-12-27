@@ -144,6 +144,77 @@ priv fn printed(mut c: Core, cut: u64, seq: u64, text: str) fails { std.Malforme
     c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(cut, 4)), (5, num(seq, 8)), (6, std.bytes.of_str(text))]))?
 }
 
+/// The same pane at a server on this computer, which has printed 3000 lines more since.
+priv fn flooded() -> Core fails { std.Malformed } {
+    let c = cut_short()?
+    c.near = true
+    c.settle()
+    drawn(mut c, 1, 7, counted(3000 - 1021 - 22, 3000), true)?
+    printed(mut c, 1, 8, counted(3000, 6000))?
+    c.settle()
+    c
+}
+
+priv fn read_now(c: Core) -> str { c.client.panes[c.pane_at(PaneId.local(1)) ?? 9].replica.screen.row_text(0).clone() }
+
+test "a flood nobody looks back in keeps few lines, and a server far away has all of them here" {
+    let c = flooded()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    let r: view bphux.Replica = c.client.panes[i].replica
+    assert r.screen.scrollback_len() >= 1100 && r.screen.scrollback_len() < 2500 && r.left_out
+    assert ups(mut c) == 0
+    // Also after a program reset the terminal.
+    printed(mut c, 1, 9, "\x1bc")?
+    printed(mut c, 1, 10, counted(6000, 9000))?
+    assert c.client.panes[i].replica.screen.scrollback_len() < 2500
+    let far = cut_short()?
+    printed(mut far, 1, 8, counted(3000, 6000))?
+    assert far.client.panes[i].replica.screen.scrollback_len() == 4021
+    far.act(.Scroll { pane: PaneId.local(1), rows: 100 })
+    assert ups(mut far) == 0
+}
+
+test "whoever scrolls back loses no line from then on, and asks before the top" {
+    let c = flooded()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.act(.Scroll { pane: PaneId.local(1), rows: 10 })
+    c.settle()
+    let read = read_now(c)
+    assert read == "line 5968" && ups(mut c) == 0
+    let had = c.client.panes[i].replica.screen.scrollback_len()
+    printed(mut c, 1, 9, counted(6000, 9000))?
+    assert read_now(c) == read && c.client.panes[i].replica.screen.scrollback_len() == had + 3000
+    c.act(.Scroll { pane: PaneId.local(1), rows: (had - 12 - AHEAD * c.client.panes[i].replica.screen.rows()).to_i64() })
+    assert ups(mut c) == 0
+    c.act(.Scroll { pane: PaneId.local(1), rows: 3 })
+    assert ups(mut c) == 1
+    // The rows that are left come into view before the answer does.
+    c.act(.Scroll { pane: PaneId.local(1), rows: 50 })
+    let next = read_now(c)
+    printed(mut c, 1, 10, counted(9000, 9040))?
+    drawn(mut c, 2, 10, counted(0, 9040), false)?
+    assert read_now(c) == next && ups(mut c) == 0
+    c.act(.ScrollToTop)
+    c.settle()
+    assert read_now(c) == "line 0" && ups(mut c) == 0
+}
+
+test "at the bottom again few lines are kept, and the older ones are asked for once more" {
+    let c = flooded()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.act(.ScrollToTop)
+    assert ups(mut c) == 1
+    c.act(.Scroll { pane: PaneId.local(1), rows: -9000 })
+    c.settle()
+    drawn(mut c, 2, 8, counted(0, 6000), false)?
+    assert ups(mut c) == 0 && c.client.panes[i].replica.screen.scrollback_len() < 2500
+    c.act(.ScrollToTop)
+    assert ups(mut c) == 1
+    drawn(mut c, 3, 8, counted(0, 6000), false)?
+    c.settle()
+    assert read_now(c) == "line 0" && ups(mut c) == 0
+}
+
 /// The text where copying is, and where its selection begins.
 priv fn held(c: Core) -> (str, str) {
     let .Some(k) = c.client.copy else { return ("none", "none") }
@@ -154,6 +225,25 @@ priv fn held(c: Core) -> (str, str) {
 
 priv fn holds(mut c: Core, from: u64, to: u64) {
     c.act(.SetCopy { copy: Copy { pane: PaneId.local(1), cursor: Pos { row: to, col: 3 }, anchor: .Some(Pos { row: from, col: 2 }) } })
+}
+
+test "a selection stays on its text while the pane prints and when the older lines come" {
+    let c = flooded()?
+    holds(mut c, 4, 1000)
+    // Of one frame: no line went before there was room for all.
+    c.settle()
+    let was = held(c)
+    printed(mut c, 1, 9, counted(6000, 9000))?
+    c.settle()
+    // Neither does it fetch what nobody looks at.
+    assert held(c) == was && was.0.starts_with("2 line ") && ups(mut c) == 0
+    c.act(.ScrollToTop)
+    assert ups(mut c) == 1
+    printed(mut c, 1, 10, counted(9000, 9100))?
+    drawn(mut c, 2, 10, counted(0, 9100), false)?
+    assert held(c) == was
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    assert c.client.panes[i].replica.screen.scrollback_row_text(5).trim() == "line 5"
 }
 
 test "where even all of the room is full, a selection goes up with its text and ends with it" {
@@ -173,4 +263,23 @@ test "where even all of the room is full, a selection goes up with its text and 
     assert seq > 20 && seq < 40
     let .Some(k) = far.client.copy else { assert false; return }
     assert k.anchor is .None && k.cursor == Pos {}
+}
+
+test "a search asks for all of it at once" {
+    let c = flooded()?
+    c.act(.SetCopy { copy: Copy { pane: PaneId.local(1), cursor: Pos { row: 1000 }, search: "line 5" } })
+    assert ups(mut c) == 1
+}
+
+test "a pane whose lines are all here is not asked for" {
+    let c = met()?
+    c.near = true
+    open_first(mut c)?
+    drawn(mut c, 1, 7, counted(0, 500), false)?
+    c.act(.ScrollToTop)
+    c.settle()
+    let read = read_now(c)
+    printed(mut c, 1, 8, counted(500, 5000))?
+    c.settle()
+    assert ups(mut c) == 0 && read_now(c) == read
 }

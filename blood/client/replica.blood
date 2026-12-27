@@ -36,6 +36,8 @@ pub struct Replica {
     priv short: bool = false,
     pub left_out: bool = false,
     pub asked_older: bool = false,
+    /// Whether it has room for all of the history, or only for the newest.
+    pub roomy: bool = true,
     pub stale_frames: u64,
     /// The pixels of a cell that the server was told last.
     priv cell: (u64, u64),
@@ -73,15 +75,27 @@ pub fn Replica.drop_replies(mut r: Replica) {
 pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     let next = blank(r.size.0, r.size.1)
     next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
+    if !r.roomy { hold_to(mut next, FEW_ROWS) }
     next.feed(sent)
     if next.modes.screen is .Primary {
+        // The rest is with the server.
+        if !r.roomy { r.screen = move next; return false }
         let whole = keep_history(mut r.screen, next, sent)
         let kept = whole is .Some(_)
         r.screen = if move whole is .Some(t) { move t } else { move next }
         return kept
     }
     cover(mut r.screen, next.rows(), next.cols(), sent)
+    r.gets_room(r.roomy)
     true
+}
+
+/// Room for `all` of the history, or only for the newest.
+pub fn Replica.gets_room(mut r: Replica, all: bool) {
+    r.roomy = all
+    // What was asked for does not stay in less.
+    if !all { r.asked_older = false }
+    hold_to(mut r.screen, if all { HISTORY_ROWS } else { FEW_ROWS })
 }
 
 /// What the rows of a terminal are counted from: the oldest one it still has.

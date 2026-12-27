@@ -39,6 +39,8 @@ pub struct Way {
     pub recorded: bool = false,
     /// The one before it crashed.
     pub again: bool = false,
+    /// As in `Core.near`.
+    pub near: bool = false,
     pub start: Option<Start> = .None,
     /// As in `Client.linked`.
     pub linked: Vec<str> = [],

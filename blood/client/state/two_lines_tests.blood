@@ -159,8 +159,10 @@ priv fn Lines.looks(mut l: Lines) { l.reads = if l.screen().viewport_offset() > 
 test "what someone reads and selects stays what it is, whatever the program and the window do" (seed: u64, mut t: std.Tape) {
     let _ = seed
     let c = met()?
+    c.near = t.pick(2) == 0
     open_first(mut c)?
     let l = Lines { c, keeps: if t.pick(2) == 0 { 8000 } else { 40000 } }
+    l.did = if l.c.near { "near" } else { "far" }
     // Often more than a client keeps.
     l.next = t.pick(if t.pick(2) == 0 { 4000 } else { 40000 })
     l.first = l.next.saturating_sub(l.keeps)

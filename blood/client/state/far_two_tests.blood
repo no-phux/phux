@@ -103,6 +103,9 @@ test "a tile of another computer is asked for there and nothing of it here" {
     assert c.client.tabs[0].root.slots()[1].pane() == PaneId { host: "box", id: 3 }
     shows_there(mut c, "$ far away")?
     assert text_there(c).starts_with("$ far away")
+    // All of its history is kept here, though this computer's server is near.
+    c.near = true
+    for i in 0..c.client.panes.len() { assert c.keeps_all(c.client.panes[i]) == (c.client.panes[i].id.host == "box") }
 }
 
 test "what is typed into it goes there" {
