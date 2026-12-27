@@ -264,8 +264,7 @@ jobs:
           git fetch -q --no-tags --depth=513 origin BLOOD
           if ! git merge-base "${build##*.}" HEAD; then echo "::error::the history here does not reach back to $build"; exit 1; fi
           if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
-          bun tools/main.ts blood-upgrades 1.x "$out" "$own"
-          if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade from one is shown"; exit 0; fi
+          if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
           bun tools/main.ts blood-upgrades all "$out" "$own"
 

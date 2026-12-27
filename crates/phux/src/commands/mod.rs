@@ -110,6 +110,7 @@ pub(crate) mod org;
 pub(crate) mod organize;
 #[cfg(feature = "line2")]
 pub(crate) mod own_program;
+#[cfg(feature = "line2")]
 pub(crate) mod pair;
 pub(crate) mod pane;
 pub(crate) mod partial;

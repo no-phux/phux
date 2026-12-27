@@ -321,7 +321,9 @@ install_server_app() {
   for entry in "$versions"/*; do
     case "${entry##*/}" in
       Current | "$release" | "$previous") ;;
-      *) rm -rf "$entry" ;;
+      # A 1.x server is reached only by the program it still runs.
+      *) PATH="$PATH:/usr/sbin" lsof -t "$entry/phux Server.app/Contents/MacOS/phux" >/dev/null 2>&1 \
+        || rm -rf "$entry" ;;
     esac
   done
   detail ok "installed phux Server.app ${build_id} to ${versions}/Current"

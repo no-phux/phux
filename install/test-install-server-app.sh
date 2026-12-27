@@ -67,11 +67,14 @@ install_mac >/dev/null 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 [[ $(readlink "$versions/Current") == v9.8.7 ]] || fail "Current: $(ls -l "$versions")"
 grep -Fxq 'server v9.8.7' "$versions/Current/phux Server.app/Contents/MacOS/phux" || fail "bundle binary"
 
-# Older releases are pruned; the one Current named before is kept.
-mkdir -p "$versions/v1.0.0" "$versions/v2.0.0"
+# Older releases are pruned; the one Current named before is kept, and so is
+# one that a server still runs.
+printf '#!/bin/sh\ncase "$*" in "-t "*/Versions/v1.5.0/*) echo 4711 ;; *) exit 1 ;; esac\n' > "$TMP/bin/lsof"
+chmod 755 "$TMP/bin/lsof"
+mkdir -p "$versions/v1.0.0" "$versions/v1.5.0" "$versions/v2.0.0"
 ln -sfn v2.0.0 "$versions/Current"
 install_mac >/dev/null 2>&1 || fail "reinstall"
-[[ $(cd "$versions" && echo *) == 'Current v2.0.0 v9.8.7' ]] || fail "prune: $(cd "$versions" && echo *)"
+[[ $(cd "$versions" && echo *) == 'Current v1.5.0 v2.0.0 v9.8.7' ]] || fail "prune: $(cd "$versions" && echo *)"
 [[ $(readlink "$versions/Current") == v9.8.7 ]] || fail "Current after reinstall"
 
 # next installs its bundle by commit and keeps the release it replaced.
@@ -81,7 +84,7 @@ install_mac --channel next >/dev/null 2>"$TMP/err" || fail "next install: $(cat 
 grep -Fxq 'phux next' "$TMP/cli/phux" || fail "next CLI"
 [[ $(readlink "$versions/Current") == "next.$sha" ]] || fail "next Current: $(ls -l "$versions")"
 grep -Fxq 'server next' "$versions/Current/phux Server.app/Contents/MacOS/phux" || fail "next bundle binary"
-[[ $(cd "$versions" && echo *) == "Current next.$sha v9.8.7" ]] || fail "next prune: $(cd "$versions" && echo *)"
+[[ $(cd "$versions" && echo *) == "Current next.$sha v1.5.0 v9.8.7" ]] || fail "next prune: $(cd "$versions" && echo *)"
 
 # A next build published without the asset still installs the CLI, and says so.
 rm -rf "$HOME/Library" "$SERVED/phux-server-next.$sha-$TARGET.tar.gz"*
