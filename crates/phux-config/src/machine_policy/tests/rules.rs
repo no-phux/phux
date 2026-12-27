@@ -117,3 +117,15 @@ fn share_relay_and_transport_denials_are_independent() {
         assert!(policy.ws_plugin(false).is_err());
     }
 }
+
+#[test]
+fn allow_update_check_false_turns_the_check_off_and_a_broken_policy_does_too() {
+    assert!(read("").allows_update_check());
+    assert!(read("allow-remote = false\n").allows_update_check());
+    assert!(!read("allow-update-check = false\n").allows_update_check());
+    assert!(!read("min-version = \"9999.0.0\"\n").allows_update_check());
+    assert!(!read("allow-update-check = \"no\"\n").allows_update_check());
+    let mut policy = read("");
+    policy.profile = Some(read("allow-update-check = false\n").file);
+    assert!(!policy.allows_update_check(), "either source turns it off");
+}

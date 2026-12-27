@@ -69,9 +69,9 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "update.check",
         section: SettingSection::Update,
         kind: SettingKind::Bool,
-        summary: "Look for a newer phux in the background, in the desktop app",
-        detail: "Once a day, the app asks GitHub for the latest release on your \
-                 channel and tells you of a newer one. false sends nothing; \
+        summary: "Look for a newer phux in the background",
+        detail: "The terminal UI every six hours, and the desktop app once a day, ask \
+                 GitHub for the latest release on your channel and tell you of a newer one. false sends nothing; \
                  `phux update` still checks when you run it.",
         applies: Applies::NextAttach,
     },
