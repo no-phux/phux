@@ -109,10 +109,10 @@ impl AgentDetector {
         !matches!(std::mem::replace(&mut self.held, Held::No), Held::No)
     }
 
-    /// Somebody may have given it what it waited for, so a title counts again.
+    /// Somebody may have given it what it waited for.
     pub(crate) const fn maybe_answered(&mut self) {
-        if matches!(self.held, Held::Blocked) {
-            self.held = Held::UntilARule;
+        if matches!(self.held, Held::Blocked { .. }) {
+            self.held = Held::UntilNews;
         }
     }
 

@@ -45,7 +45,7 @@ fn start(bundle: TerminalActorBundle) -> (ResourceHandle, CancellationToken) {
     (handle, token)
 }
 
-fn stored(copy: &EngineCopy) -> Tested<StoredEngine> {
+pub(in crate::actor) fn stored(copy: &EngineCopy) -> Tested<StoredEngine> {
     let file = tempfile::tempfile()?;
     file.write_all_at(&copy.bytes, 0)?;
     Ok(StoredEngine {
