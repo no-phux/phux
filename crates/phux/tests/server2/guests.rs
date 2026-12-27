@@ -36,21 +36,46 @@ impl Host {
         here.does(&["workload", "authority", "--init"])?;
         let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
         let web = TcpListener::bind("127.0.0.1:0")?.local_addr()?.to_string();
-        let ways = ["--quic", &quic, "--listen", &web];
-        let args = [&["server", "--session", "plan"][..], &ways].concat();
-        let server = here.command(&args).env("PHUX_WS_SECURE", "1").spawn()?;
+        let server = Self::serves(&here, &quic, &web)?;
         let host = Self {
             here,
             server,
             quic,
             web,
         };
-        until("the server", || {
-            (host.here.phux(&["ls"]).ok()?.code == Some(0)).then_some(())
-        });
         host.here
             .does(&["new", "--json", "-s", "secret", "--", "/bin/cat"])?;
         Ok(host)
+    }
+
+    /// Start one, which answers when this returns.
+    fn serves(here: &Computer, quic: &str, web: &str) -> Tested<Child> {
+        let args = [
+            "server",
+            "--session",
+            "plan",
+            "--quic",
+            quic,
+            "--listen",
+            web,
+        ];
+        let server = here.command(&args).env("PHUX_WS_SECURE", "1").spawn()?;
+        until("the server", || {
+            (here.phux(&["ls"]).ok()?.code == Some(0)).then_some(())
+        });
+        Ok(server)
+    }
+
+    /// End it, and start one in its place.
+    fn starts_again(&mut self) -> Tested {
+        self.here.stops()?;
+        self.server.wait()?;
+        self.server = Self::serves(&self.here, &self.quic, &self.web)?;
+        Ok(())
+    }
+
+    fn status(&self, id: &str) -> Option<String> {
+        Some(self.guest(id).ok()?["status"].as_str()?.to_owned())
     }
 
     fn invites(&self, args: &[&str]) -> Value {
@@ -85,6 +110,16 @@ impl Host {
         let mut all = listed["guests"].as_array().ok_or("no guests")?.iter();
         let found = all.find(|guest| guest["id"] == id);
         Ok(found.ok_or("not in the list")?.clone())
+    }
+}
+
+/// Another server, which ends also when the test fails.
+struct Second(Child);
+
+impl Drop for Second {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
     }
 }
 
@@ -282,5 +317,76 @@ fn a_key_starts_what_the_owner_left_in_a_block() -> Tested {
     let ended = starts(&[])?;
     assert_ne!(ended.code, Some(0), "{ended:?}");
     ran_times(3);
+    Ok(())
+}
+
+/// A guest is one of the server that has the block, for as long as it has it.
+#[test]
+fn a_guest_stays_over_a_restart_and_only_while_there_is_the_block() -> Tested {
+    let mut host = Host::new()?;
+    let ana = Computer::new()?;
+    let pair = host.invites(&["plan", "--as", "Ana"]);
+    let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
+    ana.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    host.starts_again()?;
+    let looks = || ana.phux(&["snapshot", "box/@1"]);
+    until("the way in again", || {
+        (looks().ok()?.code == Some(0)).then_some(())
+    });
+
+    // Another server of the same person has none of these blocks.
+    let beside = host.here.home.path().join("beside.sock");
+    let server = |args: &[&str]| host.here.command_at(&beside, args);
+    let mut second = Second(server(&["server", "--session", "other"]).spawn()?);
+    until("the second server", || {
+        let listed = server(&["ls"]).output().ok()?;
+        listed.status.success().then_some(())
+    });
+    // It has looked whom to end by the time it has ended.
+    let stopped = server(&["server", "stop", "--yes"]).output()?;
+    assert!(stopped.status.success(), "{stopped:?}");
+    second.0.wait()?;
+    assert_eq!(host.status(id).as_deref(), Some("active"));
+    assert_eq!(looks()?.code, Some(0));
+
+    // The server ends before the closing of the block is final.
+    host.here.does(&["kill", "--yes", "@1"])?;
+    host.starts_again()?;
+    until("the guest's end", || {
+        (host.status(id)? == "revoked").then_some(())
+    });
+    assert_ne!(looks()?.code, Some(0));
+    Ok(())
+}
+
+/// After a rollback the file may be that of a newer phux.
+#[test]
+fn others_are_listed_and_revoked_when_the_guests_can_not_be_read() -> Tested {
+    let host = Host::new()?;
+    host.invites(&["plan", "--as", "Ana"]);
+    let other = host.here.phux(&["pair", "--json", "--enroll"])?.json();
+    let [token, ticket] = ["credential_id", "enrollment_ticket_id"].map(|key| &other[key]);
+    let [token, ticket] = [token, ticket].map(|id| id.as_str().unwrap_or_default());
+    let found = std::process::Command::new("find")
+        .arg(host.here.home.path())
+        .args(["-name", "guests", "-type", "f"])
+        .output()?;
+    let path = String::from_utf8(found.stdout)?;
+    let written = std::fs::read_to_string(path.trim())?;
+    let newer = written.replace("\"look\"", "\"conduct\"");
+    assert_ne!(newer, written);
+    std::fs::write(path.trim(), newer)?;
+
+    let listed = host.here.phux(&["pair", "ls", "--json"])?;
+    assert_eq!(listed.code, Some(0), "{listed:?}");
+    assert!(listed.out.contains(token), "{listed:?}");
+    assert!(listed.json()["guests"].is_null(), "{listed:?}");
+    host.here.does(&["pair", "revoke", token])?;
+    host.here.does(&["workload", "revoke", ticket])?;
+    let more = host.here.phux(&["pair", "--json", "--enroll"])?.json();
+    let more = more["enrollment_ticket_id"].as_str().ok_or("no ticket")?;
+    host.here.does(&["pair", "revoke", more])?;
+    let said = host.here.phux(&["pair", "revoke", "t-00000000"])?;
+    assert_ne!(said.code, Some(0), "{said:?}");
     Ok(())
 }

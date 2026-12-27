@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::{LinkError, same};
-use phux_core::block::{Block, BlockKey, OnEnd, Reach};
+use phux_core::block::{Block, BlockKey, BlockRef, OnEnd, Reach};
 
 use super::{EXIT_USAGE, Refusal, Two, codes};
 
@@ -15,14 +15,14 @@ pub(crate) fn guests_block(
     target: &str,
     starts: bool,
     socket: &Path,
-) -> Result<(BlockKey, String), ExitCode> {
+) -> Result<(BlockRef, String), ExitCode> {
     let (runtime, two) = super::there(socket.to_owned(), false)?;
     let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target, starts)));
     runtime.shutdown_background();
     found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
 }
 
-async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockKey, String), Refusal> {
+async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockRef, String), Refusal> {
     let refused = |message: String, remedy: &str| {
         Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE)
     };
@@ -50,5 +50,6 @@ async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockKey, S
         let remedy = "`phux spawn --retain -- COMMAND` makes one that stays";
         return Err(refused(message, remedy));
     }
-    Ok((key, called))
+    let host = same(&found.block.host).map_err(LinkError::from)?;
+    Ok((BlockRef { host, block: key }, called))
 }

@@ -131,6 +131,11 @@ into it. They get nothing else of this computer. Without `--may` they only look.
 - `phux pair ls` lists them, and `phux pair revoke t-ID` ends one at once. All
   of a block end when it is closed for good.
 
+A phux 2.0 from before guests, as after `phux update --rollback`, still lets in who
+has paired, and neither lists them in `phux pair ls` nor ends them with their
+block. `phux workload list` shows them there and `phux workload revoke` ends them.
+A link that nobody used yet does not work there.
+
 Whoever may type into a terminal has your shell, and whoever may type into a web
 page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
 

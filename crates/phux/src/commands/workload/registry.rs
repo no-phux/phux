@@ -408,11 +408,12 @@ pub(super) fn revoke(paths: &WorkloadPaths, credential_id: &str) -> Result<Repor
 /// like a consumed one.
 fn revoke_ticket(paths: &WorkloadPaths, ticket_id: &str) -> Result<Report, CliError> {
     let registry = &paths.registry;
-    let is_guest = workload::tickets::is_guest(registry, ticket_id);
-    let newly_revoked = if is_guest.map_err(|error| cli_error(&error))? {
-        workload::tickets::end_guest(registry, ticket_id)
-    } else {
-        workload::tickets::revoke_ticket(&workload::tickets::tickets_path(registry), ticket_id)
+    let path = workload::tickets::tickets_path(registry);
+    let newly_revoked = match workload::tickets::revoke_ticket(&path, ticket_id) {
+        Err(workload::WorkloadError::NotFound(_)) => {
+            workload::tickets::end_guest(registry, ticket_id)
+        }
+        revoked => revoked,
     }
     .map_err(|error| cli_error(&error))?;
     let prose = vec![if newly_revoked {

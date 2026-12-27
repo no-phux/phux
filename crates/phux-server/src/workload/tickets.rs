@@ -28,8 +28,8 @@ use confirm::await_approval;
 pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, require_confirmation};
 use guests::GuestPart;
 pub use guests::{
-    Guest, GuestState, Invite, May, end_guest, end_guests, guest_came_with, guests, guests_path,
-    invite, is_guest, starter_of,
+    Guest, GuestState, Invite, May, Newcomer, end_guest, end_guests, guest_came_with, guests,
+    guests_path, invite, starter_of,
 };
 
 /// File name beside the workload registry.
@@ -116,8 +116,11 @@ impl TicketRecord {
     /// the credential for as long as there is one.
     const fn is_over_at(&self) -> i64 {
         match (self.revoked_at, self.used_at) {
-            (None, Some(at)) if self.guest.is_some() => at.saturating_add(self.credential_seconds),
-            (Some(at), _) | (None, Some(at)) => at,
+            (Some(at), _) => at,
+            (None, Some(at)) => match &self.guest {
+                Some(guest) => guest.until,
+                None => at,
+            },
             (None, None) => self.expires_at,
         }
     }
@@ -169,7 +172,7 @@ pub struct Redeemed {
     /// Issue only once the person approves the claim.
     pub confirm: bool,
     /// Whom the credential is recorded for, for a guest's ticket.
-    pub subject: Option<(String, EnrolledFor)>,
+    pub guest: Option<Newcomer>,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -370,19 +373,16 @@ fn redeem(path: &Path, secret: &[u8], code: Option<&str>) -> Result<Redeemed, Wo
         let redeemed = Redeemed {
             id: ticket.id.clone(),
             scopes: ticket.scopes.clone(),
-            credential_expires_at: if durable {
-                0
-            } else {
-                now.saturating_add(ticket.credential_seconds)
+            credential_expires_at: match &ticket.guest {
+                Some(guest) => guest.until,
+                None if durable => 0,
+                None => now.saturating_add(ticket.credential_seconds),
             },
             satellite: ticket.satellite.clone(),
             share: ticket.share.clone(),
             durable,
             confirm: ticket.confirm_bearer.is_some(),
-            subject: ticket
-                .guest
-                .as_ref()
-                .map(|guest| (guest.subject.clone(), guest.may.who())),
+            guest: ticket.guest.as_ref().map(GuestPart::newcomer),
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -421,6 +421,15 @@ pub fn revoke_ticket(path: &Path, id: &str) -> Result<bool, WorkloadError> {
         commit(path, &file, held)?;
         Ok(true)
     })
+}
+
+/// Whether the store at `path` has the ticket `id`.
+///
+/// # Errors
+///
+/// A store failure.
+pub fn has_ticket(path: &Path, id: &str) -> Result<bool, WorkloadError> {
+    Ok(load(path)?.tickets.iter().any(|ticket| ticket.id == id))
 }
 
 /// A device enrolled with a ticket.
@@ -507,13 +516,16 @@ pub fn enroll_with_ticket(
             name,
             redeemed.credential_expires_at,
         )?
-    } else if let Some((subject, who)) = &redeemed.subject {
+    } else if let Some(guest) = &redeemed.guest {
+        // Its ticket names it first, so it is found whatever happens in between.
+        let credential = super::credential_id(prepared.public_key());
+        guests::comes(&paths.registry, &redeemed.id, &credential)?;
         let registered = super::WorkloadRegistry::register_guest(
             &paths.registry,
             prepared.public_key(),
             redeemed.scopes,
             redeemed.credential_expires_at,
-            (subject, *who),
+            guest,
         )?;
         guests::came(&paths.registry, &redeemed.id, &registered.id)?;
         registered
