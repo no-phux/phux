@@ -29,7 +29,7 @@ async fn by_link(dir: &Path, to: LinkTo) -> Tested<ConnectionGrant> {
     Ok(policy.authorize_hello(&peer, Some(&came)).await?)
 }
 
-fn reads_host(request_id: wire::RequestId) -> FromClient {
+fn reads_host(request_id: u32) -> FromClient {
     let read = ask::HostRead {
         request_id,
         caller: None,

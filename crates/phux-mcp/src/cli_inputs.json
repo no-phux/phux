@@ -863,10 +863,22 @@
       "name"
     ],
     "properties": {
-      "after": {},
-      "name": {},
-      "wait": {}
-    }
+      "after": {
+        "description": "Only those after this one: `next` of the last answer.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "wait": {
+        "description": "How long to wait when there is none, at most 1m.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
   },
   "share edit": {
     "positionals": [
@@ -874,12 +886,33 @@
       "path"
     ],
     "properties": {
-      "base": {},
-      "name": {},
-      "new": {},
-      "old": {},
-      "path": {}
-    }
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "new": {
+        "description": "What takes its place.",
+        "type": "string"
+      },
+      "old": {
+        "description": "The text.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "old",
+      "new",
+      "name",
+      "path"
+    ]
   },
   "share grep": {
     "positionals": [
@@ -888,12 +921,31 @@
       "path"
     ],
     "properties": {
-      "context": {},
-      "fixed": {},
-      "name": {},
-      "path": {},
-      "pattern": {}
-    }
+      "context": {
+        "description": "Lines to show before and after each match.",
+        "type": "string"
+      },
+      "fixed": {
+        "description": "It is plain text.",
+        "type": "boolean"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "A folder or a file to search in.",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "A regular expression.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "pattern"
+    ]
   },
   "share ls": {
     "positionals": [
@@ -901,9 +953,18 @@
       "path"
     ],
     "properties": {
-      "name": {},
-      "path": {}
-    }
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "A folder in it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
   },
   "share read": {
     "positionals": [
@@ -911,13 +972,35 @@
       "path"
     ],
     "properties": {
-      "line": {},
-      "max-bytes": {},
-      "max-lines": {},
-      "name": {},
-      "offset": {},
-      "path": {}
-    }
+      "line": {
+        "description": "The first line, from 1.",
+        "type": "string"
+      },
+      "max-bytes": {
+        "description": "The most bytes.",
+        "type": "string"
+      },
+      "max-lines": {
+        "description": "The most lines.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "offset": {
+        "description": "The first byte, from 0.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
   },
   "share rm": {
     "positionals": [
@@ -925,10 +1008,23 @@
       "path"
     ],
     "properties": {
-      "base": {},
-      "name": {},
-      "path": {}
-    }
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
   },
   "share write": {
     "positionals": [
@@ -936,13 +1032,35 @@
       "path"
     ],
     "properties": {
-      "base": {},
-      "from": {},
-      "idempotency-key": {},
-      "if-absent": {},
-      "name": {},
-      "path": {}
-    }
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "from": {
+        "description": "Read this file instead of stdin.",
+        "type": "string"
+      },
+      "idempotency-key": {
+        "description": "Make it safe to repeat: the same key gets the first answer again.",
+        "type": "string"
+      },
+      "if-absent": {
+        "description": "Only if there is no such file yet.",
+        "type": "boolean"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file. Its folder is made when it is not there.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
   },
   "signal": {
     "positionals": [
