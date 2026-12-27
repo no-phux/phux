@@ -97,7 +97,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     s.name.set(if act.name == "rename-pane" { name_of(f, pane) } else { session_of(f, pane) })
     s.name.select_all()
     s.row_at = asked_at(act)
-    out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(pane.clone()), keys: "keys/name" } })
+    out.asks.push(.Open { over: desk.base.Over { area: "make", what: act.name.clone(), on: .Some(pane.clone()), keys: if act.name == "rename-pane" { "keys/name" } else { "place/keys/box/name" } } })
 }
 
 /// The list passes where the row is. A key does not, and the field sits on the pane.
