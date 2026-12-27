@@ -124,7 +124,7 @@ fn schema_contracts() -> Value {
     json!([
         { "invocation": "phux --capabilities --json", "schema_version": 1, "kind": "document" },
         { "invocation": "phux runtime-info --json", "schema_version": 1, "kind": "document" },
-        { "invocation": "phux ls --json", "schema_version": phux_core::session_list::LS_SCHEMA_VERSION, "kind": "document" },
+        { "invocation": "phux ls --json", "schema_version": crate::commands::two::ls::SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux snapshot --json", "schema_version": phux_core::screen::SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux snapshot --rendered --json", "schema_version": phux_core::screen::RENDERED_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux status --json", "schema_version": crate::commands::status::STATUS_SCHEMA_VERSION, "kind": "document" },
