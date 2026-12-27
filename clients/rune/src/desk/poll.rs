@@ -14,8 +14,8 @@ impl Desk {
         self.waits.begin(key, self.clock + wait);
     }
 
-    /// Keep on with what a person said. True when any of it came to
-    /// something, or a notice says that it did not.
+    /// Keep on with what a person said. True while any of it waits, since each
+    /// step can change what is shown, and when it ends or a notice comes.
     fn tend_dictation(&mut self, tx: &mut Tx) -> bool {
         let copied = self.take_copied_words();
         let is_copied = copied.is_some();
@@ -24,10 +24,11 @@ impl Desk {
             self.say(NoticeKind::Info, "Copied");
         }
         let before = self.words_waiting();
-        if self.follow_dictation() {
+        let waits = self.follow_dictation();
+        if waits {
             tx.wake_after(Duration::from_millis(250));
         }
-        is_copied || self.words_waiting() != before
+        is_copied || waits || self.words_waiting() != before
     }
 
     /// How much of what a person said still waits, and the newest notice.
