@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use phux_client_core::blocks::Card;
-use phux_client_core::shown::{Fit, Heard, Of, Picture, Shown};
+use phux_client_core::shown::{Fit, Heard, Letter, Of, Picture, Shown};
 use phux_client_runtime::engine::TerminalTheme;
 use phux_client_runtime::publication::GridFrame;
 use phux_client_runtime::shown::Frames;
@@ -154,6 +154,21 @@ impl Pane {
         if let Some(picture) = self.shown.seen() {
             self.frame = self.frames.draw(picture).ok();
         }
+    }
+
+    /// Choose the words between two letters, or nothing.
+    pub(crate) fn choose(&mut self, words: Option<(Letter, Letter)>) {
+        let Some(picture) = self.shown.seen() else {
+            return;
+        };
+        match words {
+            Some((from, to)) => {
+                let _ = picture.choose(from, to);
+            }
+            None => picture.choose_nothing(),
+        }
+        self.stale = true;
+        self.draw();
     }
 
     /// Give it the colors of a theme. Whether that was possible.

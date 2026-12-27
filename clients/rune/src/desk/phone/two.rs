@@ -10,25 +10,24 @@
 use std::time::Duration;
 
 use phux_client_core::keys::key_events_for_text;
-use phux_client_core::shown::Picture;
+use phux_client_core::shown::{Letter, Picture};
 use phux_client_runtime::Target;
 use phux_client_runtime::control::Status;
 use phux_protocol::input::InputEvent;
-use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::v2 as wire;
 use rune::{Drag, Mods, Phase, Tx};
 
 use super::super::{Desk, NoticeKind};
-use super::coast::{FLING_MIN, FLING_STOP, FRAME, FRICTION, FRICTION_PROGRAM, MAX_STEP};
-use super::swipe::{Across, EDGE, rubber};
-use super::touch::SLOP;
+use super::swipe::{Across, EDGE};
+use super::touch::{HOLD, SLOP};
 use crate::keys::{self, Typed};
-use crate::num;
 use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
+mod choosing;
 mod paste;
+mod scroll;
 
 /// How long the room must keep its size before the server hears of it, in
 /// seconds: a keyboard on its way up is one change, not twenty.
@@ -70,6 +69,8 @@ enum Mode {
     /// It is a tap if it lifts here.
     Pending,
     Scroll,
+    /// It chooses words from this letter on.
+    Choose(Letter),
     /// It moves a picture that is wider than the phone.
     Slide,
     /// It pulls the list of sessions in.
@@ -81,6 +82,9 @@ enum Mode {
 #[derive(Debug)]
 struct Touch {
     mode: Mode,
+    /// When it landed, and where it is, in the room.
+    since: f64,
+    at: [f32; 2],
     /// How much of its way was used.
     used: [f32; 2],
     /// What is left of a line that is a key or a wheel's step to a program.
@@ -177,7 +181,7 @@ impl Desk {
         on.two.set_seen(self.focused && shows);
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
         self.two = Some(on);
-        let coasted = self.coast_two(tx);
+        let coasted = self.coast_two(tx) | self.hold_two(tx);
         self.took_turn(turn) | coasted | left
     }
 
@@ -292,19 +296,24 @@ impl Desk {
         match drag.phase {
             Phase::Down => {
                 tx.blur();
-                self.land_on_two(time);
+                self.land_on_two(at, time);
+                tx.wake_after(Duration::from_secs_f64(HOLD));
             }
             Phase::Move => self.drag_two(at, drag, time, tx),
             Phase::Up => self.lift_from_two(at, drag, time, tx),
         }
     }
 
-    fn land_on_two(&mut self, time: f64) {
+    fn land_on_two(&mut self, at: [f32; 2], time: f64) {
+        self.choose_nothing_in_two();
+        let since = self.clock;
         let Some(on) = &mut self.two else { return };
         // A finger that lands on a coast stops it, which is no tap.
         let caught = on.coast.take().is_some();
         on.touch = Some(Touch {
             mode: if caught { Mode::Scroll } else { Mode::Pending },
+            since,
+            at,
             used: [0.0; 2],
             rest: 0.0,
             past: 0.0,
@@ -318,6 +327,7 @@ impl Desk {
         let Some(touch) = self.two.as_mut().and_then(|on| on.touch.as_mut()) else {
             return;
         };
+        touch.at = at;
         touch.across.sample(drag.dx, time);
         touch.down.sample(drag.dy, time);
         if touch.mode == Mode::Pending && drag.dx.hypot(drag.dy) > SLOP {
@@ -339,6 +349,7 @@ impl Desk {
         }
         match mode {
             Mode::Pending | Mode::Nothing => {}
+            Mode::Choose(from) => self.choose_on(from, at),
             Mode::Scroll => self.scroll_touched_two(at, by[1]),
             Mode::Slide => self.slide_two(by[0]),
             Mode::Pull => {
@@ -362,106 +373,6 @@ impl Desk {
             && let Some(pane) = &mut on.two.pane
         {
             pane.slide(dx, cell, on.room);
-        }
-    }
-
-    /// A finger scrolls. Past the oldest line the picture stretches after
-    /// it, and gives that back first.
-    fn scroll_touched_two(&mut self, at: [f32; 2], dy: f32) {
-        let touch = self.two.as_mut().and_then(|on| on.touch.as_mut());
-        let Some(touch) = touch else { return };
-        let past = (touch.past + dy).max(0.0);
-        if touch.past > 0.0 {
-            let left = dy - (past - touch.past);
-            touch.past = past;
-            self.stretch_two(past);
-            if left != 0.0 {
-                self.scroll_two(at, left);
-            }
-            return;
-        }
-        let over = self.scroll_two(at, dy);
-        if over > 0.0
-            && let Some(touch) = self.two.as_mut().and_then(|on| on.touch.as_mut())
-        {
-            touch.past = over;
-            self.stretch_two(over);
-        }
-    }
-
-    fn stretch_two(&self, past: f32) {
-        let room = self.two.as_ref().map_or(1.0, |on| on.room[1].max(1.0));
-        if let Some(phone) = &self.phone {
-            phone.follow.overscroll.snap([0.0, rubber(past, room)]);
-        }
-    }
-
-    /// Move down by `dy` points: the program's own scrolling where it has
-    /// one, else what was there before. How far it went past the oldest line.
-    fn scroll_two(&mut self, at: [f32; 2], dy: f32) -> f32 {
-        if self.two_scrolls_itself() {
-            self.scroll_in_program(at, dy);
-            return 0.0;
-        }
-        let cell = self.two_cell();
-        let Some(on) = &mut self.two else { return 0.0 };
-        let Some(pane) = &mut on.two.pane else {
-            return 0.0;
-        };
-        let moved = pane.scroll(dy, cell, on.room);
-        pane.draw();
-        if let Some(up) = moved.up {
-            on.two.computer.say(up);
-        }
-        moved.past
-    }
-
-    /// Whether its program has the screen to itself, or takes the pointer.
-    fn two_scrolls_itself(&self) -> bool {
-        let pane = self.two().and_then(|two| two.pane.as_ref());
-        let seen = pane.and_then(|pane| pane.seen());
-        seen.is_some_and(|seen| seen.takes_pointer() || seen.wheel_is_arrows())
-    }
-
-    /// Lines of a drag as what a wheel is to the program: its own events, or
-    /// arrow keys.
-    fn scroll_in_program(&mut self, at: [f32; 2], dy: f32) {
-        let line = self.two_cell()[1];
-        let Some(on) = &mut self.two else { return };
-        let rest = match (&mut on.touch, &mut on.coast) {
-            (Some(touch), _) => &mut touch.rest,
-            (None, Some(coast)) => &mut coast.rest,
-            (None, None) => return,
-        };
-        *rest += dy;
-        let steps = (*rest / line).trunc();
-        *rest -= steps * line;
-        if steps == 0.0 {
-            return;
-        }
-        let seen = on.two.pane.as_ref().and_then(|pane| pane.seen());
-        let up = steps > 0.0;
-        let event = if seen.is_some_and(Picture::takes_pointer) {
-            let button = if up {
-                MouseButton::Four
-            } else {
-                MouseButton::Five
-            };
-            self.pointer_on_two(at, MouseAction::Press, button)
-        } else {
-            let key = if up {
-                PhysicalKey::ArrowUp
-            } else {
-                PhysicalKey::ArrowDown
-            };
-            Some(InputEvent::Key(keys::pressed(key)))
-        };
-        let Some(event) = event else { return };
-        let events = vec![event; usize::from(num::sat_u16(steps.abs()))];
-        let to = self.place_of_two();
-        if let Some(on) = &mut self.two {
-            // Not something the person put in, which would end its coast.
-            on.two.put(What::Scroll, to, &events);
         }
     }
 
@@ -496,6 +407,8 @@ impl Desk {
         let cancelled = drag.cancelled();
         match touch.mode {
             Mode::Pending if !cancelled => self.tap_two(at),
+            Mode::Choose(_) if cancelled => self.choose_nothing_in_two(),
+            Mode::Choose(_) => self.copy_from_two(drag, tx),
             Mode::Scroll => {
                 let speed = if cancelled {
                     0.0
@@ -530,59 +443,5 @@ impl Desk {
         } else if let Some(phone) = &mut self.phone {
             phone.keyboard = true;
         }
-    }
-
-    /// Let a scroll go on by itself, or a stretched picture back.
-    fn throw_two(&mut self, at: [f32; 2], past: f32, speed: f32) {
-        if self.release_stretch(past, speed) || speed.abs() < FLING_MIN {
-            return;
-        }
-        let since = self.clock;
-        if let Some(on) = &mut self.two {
-            on.coast = Some(Coast {
-                at,
-                speed,
-                since,
-                rest: 0.0,
-            });
-        }
-    }
-
-    fn coast_two(&mut self, tx: &mut Tx) -> bool {
-        let clock = self.clock;
-        let Some(coast) = self.two.as_ref().and_then(|on| on.coast) else {
-            return false;
-        };
-        let friction = if self.two_scrolls_itself() {
-            FRICTION_PROGRAM
-        } else {
-            FRICTION
-        };
-        let passed = num::narrow((clock - coast.since).clamp(0.0, MAX_STEP));
-        let past = self.scroll_two(coast.at, coast.speed * passed);
-        if past > 0.0 {
-            self.bounce_at(coast.speed);
-        }
-        let speed = coast.speed * (-friction * passed).exp();
-        let goes_on = speed.abs() >= FLING_STOP && past <= 0.0;
-        if goes_on {
-            tx.wake_after(FRAME);
-        }
-        if let Some(on) = &mut self.two {
-            on.coast = on.coast.filter(|_| goes_on).map(|coast| Coast {
-                speed,
-                since: clock,
-                ..coast
-            });
-        }
-        passed > 0.0
-    }
-
-    /// Whether a finger or its coast moves the picture.
-    pub(super) fn two_moves(&self) -> bool {
-        self.two.as_ref().is_some_and(|on| {
-            let scrolls = |touch: &Touch| touch.mode != Mode::Pending;
-            on.coast.is_some() || on.touch.as_ref().is_some_and(scrolls)
-        })
     }
 }
