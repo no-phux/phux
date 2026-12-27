@@ -21,6 +21,7 @@ mod approvals;
 mod changes;
 mod composer;
 mod find;
+mod form;
 mod given;
 mod swipe;
 mod version;

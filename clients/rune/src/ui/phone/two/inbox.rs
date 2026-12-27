@@ -14,7 +14,7 @@ use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::dismiss::Away;
 use crate::two::inbox::{
-    AskKey, Draft, NO, Waiting, YES, can_answer, is_one_tap, is_sent, waiting,
+    AskKey, Draft, NO, Spot, Waiting, YES, can_answer, form, is_one_tap, is_sent, waiting,
 };
 use crate::ui::controls::Field;
 use crate::ui::state_marks::face;
@@ -187,11 +187,12 @@ fn controls(item: &Waiting, ask: &Ask, key: &AskKey, draft: Option<&Draft>, t: &
             .flat_map(|one| {
                 let title = say(&one.title, t.phone.label.semibold(), t.roles.text.text);
                 let part = one.form.known();
-                let part = part.map(|form| part_controls(&at, &one.id, form, false, t));
+                let part =
+                    part.map(|form| part_controls(&at, &Spot::item(&one.id), form, false, t));
                 std::iter::once(title).chain(part.unwrap_or_default())
             })
             .collect(),
-        form => part_controls(&at, "", form, is_one_tap(form), t),
+        form => part_controls(&at, &Spot::default(), form, is_one_tap(form), t),
     };
     if is_sent(form) {
         out.push(send(&at, t));
@@ -201,7 +202,7 @@ fn controls(item: &Waiting, ask: &Ask, key: &AskKey, draft: Option<&Draft>, t: &
 
 /// The controls of one question. With `at_once` a tap on a choice is the
 /// answer.
-fn part_controls(at: &At<'_>, part: &str, form: &AskForm, at_once: bool, t: &Tokens) -> Vec<El> {
+fn part_controls(at: &At<'_>, spot: &Spot, form: &AskForm, at_once: bool, t: &Tokens) -> Vec<El> {
     let yes_no = [(YES, "Yes"), (NO, "No")].map(|(id, label)| AskOption {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -215,26 +216,58 @@ fn part_controls(at: &At<'_>, part: &str, form: &AskForm, at_once: bool, t: &Tok
             custom,
         } => (&options[..], *many, custom.then_some(false)),
         AskForm::Text { multiline } => (&[][..], false, Some(*multiline)),
-        AskForm::Several { .. } | AskForm::Fields { .. } => return Vec::new(),
+        AskForm::Fields { schema } => return fields(at, spot, schema, t),
+        AskForm::Several { .. } => return Vec::new(),
     };
     options
         .iter()
-        .map(|one| option(at, part, one, many, at_once, t))
-        .chain(field.map(|multiline| write(at, part, multiline, t)))
+        .map(|one| option(at, spot, one, many, at_once, t))
+        .chain(field.map(|multiline| write(at, spot, "Your answer", multiline, t)))
         .collect()
+}
+
+/// The fields of a form, each under what it is called.
+fn fields(at: &At<'_>, spot: &Spot, schema: &str, t: &Tokens) -> Vec<El> {
+    let entries = form::entries(schema).unwrap_or_default().into_iter();
+    entries.map(|entry| field(at, spot, &entry, t)).collect()
+}
+
+fn field(at: &At<'_>, spot: &Spot, entry: &form::Entry, t: &Tokens) -> El {
+    let ink = &t.roles.text;
+    let caption = t.phone.caption;
+    let spot = spot.field(&entry.id);
+    let star = if entry.needed { " *" } else { "" };
+    let title = format!("{}{star}", entry.title);
+    let part = at.draft.and_then(|draft| draft.part(&spot));
+    let wrong = entry.wrong(part);
+    let group = col()
+        .key(format!("{}-{spot}-field", element(at.key)))
+        .w_full()
+        .gap(t.space.s2)
+        .child(say(&title, t.phone.label.semibold(), ink.text))
+        .children((entry.about.as_ref()).map(|about| say(about, caption, ink.dim)));
+    let Some(options) = &entry.options else {
+        let input = write(at, &spot, &entry.title, false, t);
+        return group.child(input).children(wrong.map(|words| {
+            let key = format!("{}-{spot}-wrong", element(at.key));
+            say(words, caption, ink.dim).key(key)
+        }));
+    };
+    let options = options.iter();
+    group.children(options.map(|one| option(at, &spot, one, entry.many, false, t)))
 }
 
 /// One choice: a whole line to tap, its words never cut.
 fn option(
     at: &At<'_>,
-    part: &str,
+    spot: &Spot,
     option: &AskOption,
     many: bool,
     at_once: bool,
     t: &Tokens,
 ) -> El {
     let s = &t.space;
-    let part_of = at.draft.and_then(|draft| draft.part(part));
+    let part_of = at.draft.and_then(|draft| draft.part(spot));
     let on = part_of.is_some_and(|part| part.chosen.contains(&option.id));
     let sending = at.draft.is_some_and(Draft::is_sending);
     let ink = if sending {
@@ -248,7 +281,7 @@ fn option(
         .child(say(&option.label, t.phone.body, ink))
         .children((option.note.as_ref()).map(|note| say(note, t.phone.caption, t.roles.text.dim)));
     let face = row()
-        .key(format!("{}-{part}-{}", element(at.key), option.id))
+        .key(format!("{}-{spot}-{}", element(at.key), option.id))
         .role(match (at_once, many) {
             (true, _) => "button",
             (false, true) => "checkbox",
@@ -269,7 +302,7 @@ fn option(
         return face.disabled(true);
     }
     let (key, ask, block) = (at.key.clone(), at.ask.clone(), at.item.block);
-    let (part, id) = (part.to_owned(), option.id.clone());
+    let (spot, id) = (spot.clone(), option.id.clone());
     crate::ui::phone::touchable(face, t)
         .focusable(true)
         .on_press(move |d: &mut Desk| {
@@ -277,7 +310,7 @@ fn option(
                 return;
             };
             let two = &mut on.two;
-            two.answers.choose(&key, ask.revision, &part, (&id, many));
+            two.answers.choose(&key, ask.revision, &spot, (&id, many));
             if at_once {
                 two.answer(block, &ask);
             }
@@ -289,9 +322,9 @@ fn element(key: &AskKey) -> String {
 }
 
 /// A place to write an answer.
-fn write(at: &At<'_>, part: &str, multiline: bool, t: &Tokens) -> El {
+fn write(at: &At<'_>, spot: &Spot, label: &str, multiline: bool, t: &Tokens) -> El {
     let nothing = rune::TextEdit::new("");
-    let part_of = at.draft.and_then(|draft| draft.part(part));
+    let part_of = at.draft.and_then(|draft| draft.part(spot));
     let edit = part_of.map_or(&nothing, |part| &part.text);
     let frame = Field {
         fill: None,
@@ -299,11 +332,11 @@ fn write(at: &At<'_>, part: &str, multiline: bool, t: &Tokens) -> El {
         enabled: true,
     };
     let font = t.phone.lead;
-    let (key, of) = (at.key.clone(), part.to_owned());
+    let (key, of) = (at.key.clone(), spot.clone());
     let input = text_input(edit, font)
-        .key(format!("{}-{part}-text", element(at.key)))
+        .key(format!("{}-{spot}-text", element(at.key)))
         .grow(1.0)
-        .label("Your answer")
+        .label(label.to_owned())
         .color(t.roles.text.text.paint())
         .placeholder("Your answer", t.roles.text.dim.paint())
         .on_edit(move |d: &mut Desk| d.text_for_two(&key, &of));
@@ -337,12 +370,12 @@ impl Desk {
     /// The text of an answer. It is only asked for while its field is drawn,
     /// which is while there is such a computer.
     #[expect(clippy::expect_used, reason = "the field is drawn only for a computer")]
-    fn text_for_two(&mut self, key: &AskKey, part: &str) -> &mut rune::TextEdit {
+    fn text_for_two(&mut self, key: &AskKey, spot: &Spot) -> &mut rune::TextEdit {
         let on = self
             .phone
             .as_mut()
             .and_then(Phone::two_mut)
             .expect("a computer over protocol 2");
-        on.two.answers.text_mut(key, part)
+        on.two.answers.text_mut(key, spot)
     }
 }
