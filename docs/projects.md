@@ -111,3 +111,11 @@ phux project unlink notes
 
 A link outranks the repository; `--remote me@mini` links on another machine.
 `phux worktree list` maps a repository's worktrees to their checkouts.
+
+## From phux 1.x
+
+Recipes, trust and `[[projects]]` stay as they were. Three things are other:
+
+- `project open --prefer-native` is gone. A pane may be [any block](#writing-a-recipe).
+- `project inspect` is gone: `phux worktree list --json`.
+- `focus` in a recipe is still checked, but the first pane is in front.

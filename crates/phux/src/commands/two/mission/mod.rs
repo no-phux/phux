@@ -8,6 +8,7 @@ mod board;
 mod import;
 mod proof;
 mod record;
+mod start;
 
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::process::ExitCode;
@@ -16,24 +17,19 @@ use std::time::Duration;
 use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::Request;
 use phux_core::SessionLifetime;
-use phux_core::block::PlaceAt;
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::now_unix_ms;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use self::board::Board;
-use self::record::{Finished, Mission, Starting, Task, no_task};
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, open};
-use crate::commands::launch::{self, Ready};
+use self::record::{Finished, Mission, Task, no_task};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::{LaunchArgs, MissionAction, MissionArgs, SpawnSplit};
 use crate::output::quoted;
 
 const NOT_FOUND: ErrorCode = ErrorCode::NotFound;
 const SCHEMA_VERSION: u8 = 2;
-/// A start that has not said which block it made is taken for lost after this.
-const STARTS_WITHIN_MS: u64 = 30_000;
 /// Ages on the board, and blocks of other sessions, are looked at again.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// Many changes at once are one new board.
@@ -82,7 +78,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
                 cwd,
                 extra,
             };
-            start(two, mission, task, launch).await
+            start::start(two, mission, task, launch).await
         }
         MissionAction::Take { task, block } => take(two, mission, task, block.as_deref()).await,
         MissionAction::Say { text, task } => {
@@ -362,118 +358,6 @@ async fn take(mut two: Two, mission: Mission, number: u32, block: Option<&str>) 
     two.change_task(mission.at, number, change).await?;
     let what = format!("done by @{}", block.alias.0);
     two.tell(mission, number, &what).await
-}
-
-/// What the agent is told. The brief is not in it: the agent reads that with
-/// phux, so it is on no command line and no shell sees it.
-fn first_words(number: u32, session: &str) -> String {
-    let session = phux_core::escape_command(&[session.to_owned()]);
-    format!(
-        "You do task {number} of a phux mission. Read it with `phux mission show {number} -s \
-         {session}`. While you work, say in one line how it goes with `phux mission say TEXT`. \
-         When it is finished, run `phux mission done -- CHECK` with the command that proves it."
-    )
-}
-
-async fn start(mut two: Two, mission: Mission, number: u32, mut launch: LaunchArgs) -> Done {
-    let title = found(&mission, number)?.title.clone();
-    let doer = two.board(mission.clone()).await?.who_is_at(number);
-    launch.extra.push(first_words(number, &mission.session));
-    let ready = match launch::prepare(launch) {
-        Ready::Done(code) => return Ok(code),
-        Ready::Native => return Err(super::not_yet("`--acp`", "")),
-        Ready::Terminal(ready) => ready,
-    };
-    let restore = ready.restore().map_err(|why| {
-        let message = format!("could not encode agent session provenance: {why}");
-        Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE)
-    })?;
-    let cwd = Some(ready.cwd().to_path_buf());
-    let opening = open::opening(ready.argv().to_vec(), cwd, ready.env(), restore)?;
-
-    let mine = Starting {
-        operation: wire::OperationId::from_bytes(*Uuid::new_v4().as_bytes()),
-        at: now_unix_ms(),
-    };
-    let lost = found(&mission, number)?.starting;
-    // One that was asked for, and whose answer never came.
-    let before = match lost {
-        Some(lost) => two.done_before(Some(lost.operation)).await?,
-        None => None,
-    };
-    let change = |task: &mut Task| {
-        is_to_do(number, task)?;
-        is_free(number, task, doer.as_deref(), lost)?;
-        task.starting = Some(mine);
-        Ok(())
-    };
-    two.change_task(mission.at, number, change).await?;
-    let applied = if let Some(before) = before.filter(|done| !done.blocks.is_empty()) {
-        before
-    } else {
-        let at = PlaceAt::NewTab {
-            session: same(&mission.at).map_err(LinkError::from)?,
-            index: None,
-            name: Some(title),
-        };
-        let request = Request::open(&opening, at, None);
-        match two.make(Some(mine.operation), &request).await {
-            Ok(applied) => applied,
-            Err(why) => {
-                let why = Refusal::from(why);
-                if !super::refusals::is_unknown(&why) {
-                    let change = |task: &mut Task| {
-                        task.starting = task.starting.filter(|one| *one != mine);
-                        Ok(())
-                    };
-                    two.change_task(mission.at, number, change).await?;
-                }
-                return Err(why);
-            }
-        }
-    };
-    let block = applied.blocks.first().map(|made| made.block);
-    let change = |task: &mut Task| {
-        if task.starting == Some(mine) {
-            task.starting = None;
-            task.block = block;
-        }
-        Ok(())
-    };
-    two.change_task(mission.at, number, change).await?;
-    // Says so when its program did not start.
-    let made = two.made(&applied).await?;
-    let at = made.terminal_id.map_or_default(|id| format!(" in @{id}"));
-    two.tell(mission, number, &format!("started{at}")).await
-}
-
-/// Refuse to start a second one on a task.
-fn is_free(
-    number: u32,
-    task: &Task,
-    doer: Option<&str>,
-    lost: Option<Starting>,
-) -> Result<(), Refusal> {
-    let refused = |message: String, remedy: String| {
-        let code = codes::MISSION_ALREADY_STARTED;
-        Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
-    };
-    if let Some(at) = doer {
-        return refused(
-            format!("{at} does task {number} already"),
-            format!("`phux mission show {number}` says how it goes; `phux kill {at}` ends it"),
-        );
-    }
-    let is_new = |one: Starting| {
-        Some(one) != lost || now_unix_ms().saturating_sub(one.at) < STARTS_WITHIN_MS
-    };
-    if task.starting.is_some_and(is_new) {
-        return refused(
-            format!("task {number} is being started"),
-            "look at `phux mission`, and try again in half a minute".to_owned(),
-        );
-    }
-    Ok(())
 }
 
 async fn finish(

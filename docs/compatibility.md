@@ -31,17 +31,15 @@ phux 1.x, which has them all: [your 1.x sessions are as you left them](./recover
 
 [Missions](./organization.md#missions) and [projects](./projects.md) are made
 anew. `phux mission import` brings the tasks that 1.x kept on this computer, and
-leaves them there too. These did not come along:
+leaves them there too. Projects say [what is other there](./projects.md#from-phux-1x).
+Of missions, these did not come along:
 
 | phux 1.x | phux 2.0 |
 | --- | --- |
-| A background keeper that started the next task by itself, with a limit on agents at once | `phux mission start N`, by a person or an agent |
+| A keeper that started the next task by itself, up to a limit | `phux mission start N`, by a person or an agent |
 | A worktree for each task | `phux worktree new BRANCH`, then `mission start N -c FOLDER` |
 | Stored states, revisions and operation ids of a task | What its block does is read from the block |
 | `.phux/mission.toml`, `mission edit` | The words of a task stay as they were added; `drop` it and add another |
-| `project open --prefer-native` | A pane may be [any block](./projects.md#writing-a-recipe) |
-| `project inspect` | `phux worktree list --json` |
-| `focus` in a recipe | Still checked, but the first pane is in front |
 
 ## A newer client, an older server
 
