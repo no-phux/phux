@@ -21,8 +21,7 @@ Drive a pane from code, show agent activity or report the status of your own pro
   sequence, no socket.
 - [Plugin API](./plugins.md): a `phux-plugin.toml` directory.
 - [Lua](./lua.md): Rex configuration, plugins, and scripts.
-- [Resource kinds](./resource-kinds.md): `phux agent doc serve` publishes a
-  typed document over a pipe.
+- [More than terminals](./resource-kinds.md): the kinds of blocks there are.
 - [Write a creator](./creators.md): show your own conversations and jobs as
   blocks. For phux 2.0, which the `blood` channel has.
 - [Agent integrations](./agents.md#agent-setup).
@@ -208,8 +207,7 @@ but not in its store or a log. A hook whose agent shows a dialog of its own adds
 `--for-program`: people are told, and answer in that pane. phux types nothing
 into a dialog. MCP `phux_ask` has `wait` and `timeout_secs`.
 
-`--surface @7` (MCP `surface`) names a screen to use to answer, a document
-resource such as a mirrored `pixel_surface`; the event and acknowledgement then
+`--surface @7` (MCP `surface`) names a block to use to answer, such as a web page; the event and acknowledgement then
 carry `surface`, and clients offer to open it.
 
 ```sh
@@ -254,22 +252,11 @@ unless marked):
 
 ## Follow events
 
-`phux watch --json @1` prints events until the pane closes (for agents, show
-`agent_state` and `asked`); it never attaches or resizes. When available,
-resume information is the last stderr line:
-
-<!-- contract: watch-cursor -->
-```json
-{"cursor":"2b5af13f10d9a1f69188f055261b9722:12","cursor_void":false}
-```
-
-Pass non-null `cursor` to `--after` to replay held events first.
-`cursor_void: true` (previous server run) or `journal_gap` means missed events:
-re-read `phux agent list`. `phux watch --all --json` streams every pane plus
-server events (`session_created`, `resource_removed`, ...) on one connection
-with the same cursor; `event` names the kind, never `unknown` for one this
-phux knows. A 2.0 server has no cursor and
-[some other events](./resource-kinds.md#on-a-20-server). [`examples/agents/06-client.sh`](../examples/agents/06-client.sh)
+`phux watch --json @1` prints [events](./resource-kinds.md#watch-events) until the
+block closes (for agents, show `needs_you` and `asked`); it never attaches or
+resizes. `phux watch --all --json` has those of every block and session on one
+connection. After a lost connection read `phux agent list` again.
+[`examples/agents/06-client.sh`](../examples/agents/06-client.sh)
 runs the loop against a throwaway server.
 
 ## Who is typing

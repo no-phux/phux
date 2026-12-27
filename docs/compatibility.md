@@ -131,8 +131,7 @@ is opaque metadata, deleted with its session.
 - Servers decode JSON requests strictly; clients skip unknown JSON fields and
   fold unknown enum values to `unknown`.
 - Say in the PR what an older client sees and what an older server does.
-  Probes: server `newer_client*.rs` in
-  [`tests/protocol`](../crates/phux-server/tests/protocol) and codec
+  Probes: the codec's
   [wire contract](../crates/phux-protocol/tests/it/wire_contract)
   (`newer_server.rs`, `tail_extension.rs`).
 
@@ -203,25 +202,6 @@ Verification returns `schema_version: 1`, `dir`, `ok`, `records`, nullable
 log's beginning. Success has `failure: null`; a broken chain exits 1 with
 `ok: false` and the first failure's `file`, one-based `line`, nullable `seq`,
 and `reason`. I/O refusal writes stderr and exits 1.
-
-## Performance results
-
-`phux perf --json` returns `schema_version: 1`, `role`, `pid`,
-`captured_unix_ms`, `uptime_ms`, nullable `process`, `metrics[]`; optional
-`rss_bytes` (current), `stream_diagnostics`, `alloc`.
-
-| Object | Fields |
-| --- | --- |
-| `process` | `cpu_user_us`, `cpu_system_us`, `max_rss_bytes` (peak), `voluntary_ctx_switches`, `involuntary_ctx_switches` |
-| `alloc` | `allocs`, `alloc_bytes`, `frees`, `live_bytes`, `peak_bytes` |
-| `metrics[]` | `name`, `unit` (`micros`/`bytes`/`count`), `kind`, `value`; counters/gauges use unsigned ints; `histogram` has `count`, `sum`, `min`, `max`, `buckets[]` (`idx`, `count`) |
-
-`--watch` samples once before printing; each later line covers an interval
-(minimum 100 ms), with `uptime_ms` elapsed, counters/histograms for the
-interval, and gauges at latest values. `perf alloc` returns booleans `alloc`
-and `installed`. `perf trace` accepts durations >0 through 600 seconds and
-returns `path`, `events`, `dropped`, `duration_ms`, and after copying `out`.
-Both require `PERF_CONTROL`.
 
 ## Diagnostic results
 

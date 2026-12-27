@@ -17,9 +17,8 @@ offline transfer. There is no background listener.
 Generate a dedicated assignment key on the issuer with
 `phux fleet keygen --key dispatcher.key`. Keep it separate from reporting
 keys and away from workers. Transfer its public key through your trusted
-administrative channel. On the origin, obtain the durable authority with
-`phux api list --json` (`authority`) and the destination session key with
-`phux ls --json` (`sessions[].key`). Share the authority and versioned
+administrative channel. On the origin, note its durable authority and the
+destination session's key (`phux ls --json`, `sessions[].key`). Share the authority and versioned
 profile name with the issuer.
 
 Create a private directory outside the checkout for operator-owned files.

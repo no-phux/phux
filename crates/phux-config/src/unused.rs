@@ -38,7 +38,7 @@ const fn does(key: &'static str, does: &'static str, instead: &'static str) -> U
 const KEPT: &str = "`phux spawn --retain` keeps a pane after its program ended";
 const COLOR: &str = "the terminal UI draws no colour for it";
 const HOSTS: &str = "the sidebar asks no command for other computers";
-const JUDGE: &str = "`phux organize` does not run there; `phux mv` moves a pane";
+const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves one";
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[

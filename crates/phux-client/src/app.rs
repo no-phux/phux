@@ -1,4 +1,4 @@
-//! Applications as resources (`docs/resource-kinds.md#applications`).
+//! Applications as resources.
 //!
 //! The argv of the pane that runs `phux agent app run`, and the documents it
 //! opens under that pane: one builder for `phux spawn --app` and the MCP

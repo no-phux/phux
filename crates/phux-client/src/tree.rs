@@ -230,8 +230,7 @@ fn map_refusal(resource: &ResourceId, code: ErrorCode, message: String) -> TreeE
 /// Open a document of `kind` observing `target` under `parent`; the caller
 /// becomes its producer.
 ///
-/// `control` declares what input to it controls
-/// (`docs/resource-kinds.md#authority`); `None` takes input from the owner
+/// `control` declares what input to it controls; `None` takes input from the owner
 /// socket only.
 pub async fn open_kind(
     conn: &mut Connection,

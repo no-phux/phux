@@ -233,7 +233,7 @@ rule_table! {
     C_PUBLISH_RESOURCE_STATE = verbs("`PUBLISH_RESOURCE_STATE`", [Bind, Input], ParentOfNamed);
     // Input to a page, window or display is control of what it shows, so no
     // terminal grant reaches it: only a grant naming the document's control
-    // class, or the document itself (`docs/resource-kinds.md#authority`).
+    // class, or the document itself.
     C_SEND_DOCUMENT_INPUT = verbs("`SEND_DOCUMENT_INPUT`", [Input], ControlledDocument);
     // Listing, starting or stopping a host's mirrors shows its screen: a
     // control selector of the class the target falls in (`window`, or

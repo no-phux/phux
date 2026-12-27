@@ -1,5 +1,5 @@
 //! `MIRROR` and `MIRROR_PROVIDE`: a host's capture targets and its
-//! on-demand mirrors (`docs/resource-kinds.md#standing-mirrors`).
+//! on-demand mirrors.
 
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::wire::frame::{Command, MirrorOp};

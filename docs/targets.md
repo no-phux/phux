@@ -26,16 +26,15 @@ grammar (tabs, tags, agents, keys, linked machines); for example:
 
 A link is an address with a word before it: `phux://pane/` goes before
 `@N` or `HOST/@N`, and `phux://session/` before `work`, `work:1` or
-`work:1.0`. `phux pane link` prints one, and the desktop app opens it. Tabs
+`work:1.0`. The desktop app opens one. Tabs
 count from 0 everywhere; only the older link `phux://tab/NAME/N`, still
 read, counts them from 1.
 
 `HOST/` works for the commands that take a target, and for the MCP tools. `phux cp` and `phux download` take `HOST:/path`. When a command names
 two panes, both must be on one computer: a program goes on where it runs.
-`phux launch`, `phux agent start`, `phux agent fork`, `phux play` and the
-mirrors use the programs, files and screens of the computer you run them on, and
-refuse a pane of a host you added. So do `phux detach`, `phux organize` and
-`phux restore`, which take the name of a session here.
+`phux launch`, `phux agent start`, `phux agent fork` and `phux play` use the
+programs and files of the computer you run them on, and refuse a pane of a host
+you added. So do `phux detach` and `phux restore`, which take the name of a session here.
 
 `HOST/@N` always means the pane on that computer. `HOST/work` can
 also be the name of a session, tab or pane label on this computer, and then it
@@ -76,17 +75,11 @@ or use an explicit pane id.
   session or pane. `phux relaunch` or `phux restore` starts a new run in the
   same pane: same key, new process.
 
-## Panes, pages and displays
+## Panes and pages
 
-`phux ls --json` lists resources and their parents. A pane can also have
-documents attached to it. For example, a browser **page** can publish both
-an accessibility tree for reading controls and a pixel surface for seeing
-the page. `observe@window` lets a client see individual app surfaces.
-A mirrored **display** can expose every visible app on that screen.
-
-Choose the narrowest view that covers the task. Permission to observe a
-terminal does not grant access to a display. See [resource kinds](./resource-kinds.md)
-and [mirror permissions](./security.md#pages-windows-and-displays).
+`phux ls --json` lists every block, a terminal, an agent's conversation and a
+web page alike ([more than terminals](./resource-kinds.md)). A page has a tree
+of its controls and a picture. Read the tree where it covers the task.
 
 ## How long sessions and panes last
 

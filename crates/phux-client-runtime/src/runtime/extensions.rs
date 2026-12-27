@@ -41,7 +41,7 @@ impl Client {
     }
 
     /// Send one `MIRROR` to this server, or the satellite `host` names, and
-    /// wait for its JSON answer (`docs/resource-kinds.md#standing-mirrors`).
+    /// wait for its JSON answer.
     pub async fn mirror(
         &self,
         host: Option<String>,

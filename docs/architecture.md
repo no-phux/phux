@@ -89,7 +89,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
-| `phux-producer` | tree, surface, page, and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
+| `phux-producer` | tree, surface, page, and document producers: AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
@@ -108,10 +108,9 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux` | the `phux` binary: argument parsing and dispatch |
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
-bridges their ids in [`id_bridge.rs`](../crates/phux-server/src/id_bridge.rs):
-core generational keys are not wire ids, and wire ids are never recycled
-within an incarnation. Alias wire types with a `Wire` prefix when both are in
-scope (`ResourceId as WireResourceId`).
+turns the types of one into those of the other in
+[`edge2`](../crates/phux-server/src/edge2/given.rs). A block keeps its key and
+its number for good, and neither is given to another one.
 
 Outside the root workspace: `clients/rune` (own workspace/lock),
 `clients/phux-web` (browser client, libghostty compiled to wasm), and
@@ -126,10 +125,6 @@ These hold because a gate fails when they break.
   `phux-server`, `phux-terminal-api`, and `phux-config` reach no
   `phux-terminal`, libghostty, or PTY crate; `phux-server` reaches no
   `phux-client-core`.
-- Resource-kind correspondence and parent-first upgrade ordering are checked in
-  [`upgrade/kinds/tests.rs`](../crates/phux-server/src/runtime/upgrade/kinds/tests.rs);
-  host-operation and consumer tests cover authority, publication, and
-  lifecycle. Source-directory placement is not an engine-ownership proof.
 - [`substrate_boundary.rs`](../crates/phux-resource/tests/substrate_boundary.rs):
   `phux-resource` names no kind's concepts.
 - [`substrate-harness-names.test.ts`](../tools/src/policy/substrate-harness-names.test.ts)

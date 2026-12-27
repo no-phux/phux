@@ -23,10 +23,7 @@ phux-rune's phone"; Lock view size takes the size back.
 
 ## In the terminal UI
 
-A document, mirrored window, accessibility tree, or agent pane another client
-placed in the arrangement ([resource kinds](./resource-kinds.md)) shows as a
-tile naming its kind and title. Typing there does nothing. Killing such a
-pane only closes the view; `reopen-views` shows a hidden document again.
+Every kind of [block](./resource-kinds.md) is a tile, with its title.
 
 `phux rec` records a pane to a cast, GIF, or APNG; `phux play` plays one in a
 new pane.
