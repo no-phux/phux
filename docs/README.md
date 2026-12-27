@@ -61,7 +61,7 @@ Drive terminals and agents from your own code.
 - [Run a command in a pane](https://docs.phux.sh/pane-command): get its output and exit code
 - [Arrange panes](https://docs.phux.sh/arrange-panes): split, move and swap from a script
 - [Scripting](./scripting.md): type, wait, read, watch
-- [Name a session or pane](./targets.md): `@7`, `api:0`, `%reviewer`
+- [Name a session or pane](./targets.md): `@7`, `api:logs`, `%reviewer`
 - [Durable terminals](./durable-terminals.md): safe to retry from a program
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): give any agent a terminal
 - [MCP tools](./mcp-tools.md): what each tool accepts

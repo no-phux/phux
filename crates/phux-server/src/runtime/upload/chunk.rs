@@ -48,7 +48,29 @@ struct AppendedChunk {
     end: u64,
 }
 
+/// What there is no room for is refused for good, so no part of it is kept.
 pub(super) fn write_chunk(
+    root: &Path,
+    limits: UploadLimits,
+    chunk: &PutFileChunk,
+) -> Result<FileUploadAck, (ErrorCode, String)> {
+    let written = admit_chunk(root, limits, chunk);
+    if matches!(written, Err((ErrorCode::ResourceExhausted, _))) {
+        discard_refused(root, chunk);
+    }
+    written
+}
+
+fn discard_refused(root: &Path, chunk: &PutFileChunk) {
+    let paths = UploadPaths::new(root, chunk.upload_id, &chunk.extension);
+    let meta = read_metadata(&paths.meta).ok().flatten();
+    let is_theirs = meta.is_some_and(|meta| meta.admits(&chunk.principal));
+    if is_theirs && fs::remove_file(&paths.part).is_ok() {
+        let _ = fs::remove_file(&paths.meta);
+    }
+}
+
+fn admit_chunk(
     root: &Path,
     limits: UploadLimits,
     chunk: &PutFileChunk,

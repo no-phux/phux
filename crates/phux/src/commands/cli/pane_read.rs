@@ -23,7 +23,7 @@ use usage::Args;
     example = "phux snapshot @7 --tail 40",
     example = "phux snapshot --to-cursor --tail 5 @7",
     example = "phux snapshot --since-agent --tail 200 @7",
-    example = "phux snapshot --json work:1.0"
+    example = "phux snapshot --json @7"
 )]
 pub(crate) struct SnapshotArgs {
     /// Target selector. Omit for the most-recently-focused session.
@@ -241,7 +241,7 @@ pub(crate) struct WaitArgs {
             See also: `phux wait` blocks on a pane's screen, and `phux on` runs a \
             command for each event.",
     example = "phux watch build",
-    example = "phux watch --json work:1.0",
+    example = "phux watch --json @7",
     example = "phux watch --until asked --timeout 120 reviewer",
     example = "phux watch --all --json | jq -c 'select(.event == \"asked\")'"
 )]

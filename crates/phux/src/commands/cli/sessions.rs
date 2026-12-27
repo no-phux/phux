@@ -133,13 +133,13 @@ pub(crate) struct NewArgs {
 /// Kill a session, tab, pane, or the server
 ///
 /// `TARGET` uses the selector grammar (`phux help targets`):
-/// `name`, `name:N`, `name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`.
+/// `name`, `name:TAB`, `@N`, `%name`, `^key`, `#tag`, `.`.
 /// A selector naming a whole session ends every pane in it and deletes the
 /// session; any other kills the panes it resolves to. `--server` stops
 /// the server process instead (local socket only).
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux kill work:1.0",
+    example = "phux kill work:logs",
     example = "phux kill --yes work",
     example = "phux kill --server",
     after_help = "See also: `phux rm` removes a pane that has already stopped."
@@ -171,15 +171,16 @@ pub(crate) struct KillArgs {
     pub(crate) remote: RemoteOpt,
 }
 
-/// Rename a session or a pane
+/// Rename a session, a tab or a pane
 ///
-/// `TARGET` is a session name, or a pane selector (`@N`, `name:N.M`, a
-/// key `^ab23cd`) whose label to set. An unknown `TARGET`, or a session
-/// `NEW_NAME` already in use, is an error.
+/// `TARGET` is a session name, a tab as `SESSION:NAME`, a pane (`@N`), or the
+/// key of any of them (`^ab23cd`). `phux ls --json SESSION` has the key of a
+/// tab that has no name yet, as `place.tab` of what is in it. An unknown
+/// `TARGET`, or a session `NEW_NAME` already in use, is an error.
 #[derive(Debug, Args)]
 #[usage(example = "phux rename work build", example = "phux rename @7 server")]
 pub(crate) struct RenameArgs {
-    /// Current session name, or a pane selector.
+    /// Session name, tab, pane or key.
     #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
@@ -195,13 +196,13 @@ pub(crate) struct RenameArgs {
 
 /// Lock a tab against closing
 ///
-/// `TAB` is `SESSION:N` (0-based) or `SESSION:NAME`. A locked tab refuses
-/// every close, from any client, until `phux unlock`. Killing the whole
-/// session still ends it.
+/// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it. A locked tab
+/// refuses every close, from any client, until `phux unlock`. Killing the
+/// whole session still ends it.
 #[derive(Debug, Args)]
-#[usage(example = "phux lock work:1", example = "phux lock work:editor")]
+#[usage(example = "phux lock @7", example = "phux lock work:editor")]
 pub(crate) struct LockArgs {
-    /// The tab: `SESSION:N` or `SESSION:NAME`.
+    /// The tab: `SESSION:NAME`, a key, or a pane in it.
     #[usage(value_name = "TAB")]
     pub(crate) target: String,
 
@@ -214,11 +215,12 @@ pub(crate) struct LockArgs {
 
 /// Unlock a tab so it can be closed again
 ///
-/// `TAB` is `SESSION:N` (0-based) or `SESSION:NAME`, as for `phux lock`.
+/// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it, as for `phux
+/// lock`.
 #[derive(Debug, Args)]
-#[usage(example = "phux unlock work:1", example = "phux unlock work:editor")]
+#[usage(example = "phux unlock @7", example = "phux unlock work:editor")]
 pub(crate) struct UnlockArgs {
-    /// The tab: `SESSION:N` or `SESSION:NAME`.
+    /// The tab: `SESSION:NAME`, a key, or a pane in it.
     #[usage(value_name = "TAB")]
     pub(crate) target: String,
 
@@ -231,7 +233,7 @@ pub(crate) struct UnlockArgs {
 
 /// Remove a stopped pane, or delete an empty session
 ///
-/// `TARGET` is a pane selector (`@N`, `name:N.M`, a key `^ab23cd`) whose
+/// `TARGET` is a pane selector (`@N`, `%name`, a key `^ab23cd`) whose
 /// process has ended, or a session name with no panes. A pane that still
 /// runs, or a session that still has panes, is refused: stop it with
 /// `phux kill` first.
@@ -263,7 +265,7 @@ pub(crate) struct RmArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux relaunch @7",
-    example = "phux relaunch --approve-raw ^3f9a2c",
+    example = "phux relaunch --approve-raw ^3fga2c",
     after_help = "See also: `phux restore` relaunches every pane a server restart ended."
 )]
 pub(crate) struct RelaunchArgs {

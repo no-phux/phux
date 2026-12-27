@@ -38,7 +38,7 @@ mod targets;
 mod ways;
 
 use ends::Carried;
-pub(crate) use ends::Ends;
+pub(crate) use ends::{Ends, leave};
 pub(crate) use failed::failed;
 pub(crate) use failed::why_alone;
 pub(crate) use failed::{given_up, last_try};
@@ -156,6 +156,7 @@ fn carry(
                 None
             }
             _ = over => None,
+            () = Carried::left() => None,
             code = ends.come() => Some(code),
         };
         if let Some(code) = stopped {

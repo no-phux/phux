@@ -21,15 +21,12 @@ use phux_terminal_api::{
 };
 use tokio_util::sync::CancellationToken;
 
+use super::super::sizes::UNSEEN;
 use super::again::{self, Ways, folder};
 use super::kept::OneKept;
 use super::last::{Last, Saved};
 use super::run::{Before, Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
-
-/// The size until someone shows it.
-const COLS: u16 = 80;
-const ROWS: u16 = 24;
 
 /// What a person should know of an agent that can't go on.
 const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
@@ -185,7 +182,7 @@ impl Terminals {
         let launch = launch.map_err(|why| failed("options", why))?;
         let size = start.size.map(cells).transpose();
         let size = size.map_err(|why| failed("size", why.why))?;
-        let (cols, rows) = size.unwrap_or((COLS, ROWS));
+        let (cols, rows) = size.unwrap_or(UNSEEN);
         let saved = Saved::of(start.saved.as_ref());
         let kept = self.kept.as_ref();
         let kept = kept.and_then(|kept| kept.of(key.0, &launch));

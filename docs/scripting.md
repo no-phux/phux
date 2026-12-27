@@ -12,7 +12,7 @@ path. Every flag is in the [CLI reference](./reference/cli.md).
 
 ## Targets
 
-A target names a session, tab, or pane: `work`, `work:1.0`, `@7`, `'#build'`
+A target names a session, tab, or pane: `work`, `work:logs`, `@7`, `'#build'`
 ([all forms](./targets.md), `phux help targets`). **Use `@N` in
 scripts.** Names and tags can change under you, and `.` is whatever a person
 is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and

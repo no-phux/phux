@@ -17,7 +17,7 @@ use phux_protocol::v2::server::{EventSent, SessionViewed, ToClient};
 use phux_protocol::v2::{self as wire, Change, SessionKey};
 use tokio::sync::oneshot;
 
-use super::line::internal;
+use super::line::{internal, refused};
 use crate::host::{ApiError, EventSink, HostEvent, Listen};
 use crate::rex::events::Filter;
 
@@ -38,13 +38,18 @@ pub(super) struct Listener {
 
 impl Listener {
     /// It returns once the server is followed, so nothing after it is missed,
-    /// or after [`READY_WAIT`] without a server.
+    /// or after [`READY_WAIT`].
+    ///
+    /// # Errors
+    ///
+    /// No server is there at first. One that goes away later is waited for.
     pub(super) fn start(
         &self,
         socket: &Path,
         listen: &Listen,
         sink: EventSink,
     ) -> Result<(), ApiError> {
+        let is_first = self.cancel.borrow().is_none();
         let (cancel, cancelled) = oneshot::channel();
         let (ready, is_ready) = std::sync::mpsc::channel();
         let follower = Follower {
@@ -60,8 +65,13 @@ impl Listener {
             .spawn(move || follower.run(cancelled))
             .map_err(|why| internal(format!("starting the event thread: {why}")))?;
         self.cancel.replace(Some(cancel));
-        let _ = is_ready.recv_timeout(READY_WAIT);
-        Ok(())
+        match is_ready.recv_timeout(READY_WAIT) {
+            Ok(Err(why)) if is_first => {
+                self.cancel.take();
+                Err(refused(&why))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -72,7 +82,8 @@ struct Follower {
     socket: PathBuf,
     filter: Filter,
     sink: EventSink,
-    ready: Sender<()>,
+    /// Hears once whether the server is followed, or why it can't be.
+    ready: Sender<Result<(), LinkError>>,
     known: Known,
     /// Whether what was there at first is known. Only then is there news.
     has_begun: bool,
@@ -98,7 +109,12 @@ impl Follower {
         loop {
             match self.watch().await {
                 Ok(Unheard) => return,
-                Err(why) => tracing::debug!(%why, "the server is not followed"),
+                Err(why) => {
+                    tracing::debug!(%why, "the server is not followed");
+                    if !self.has_begun {
+                        let _ = self.ready.send(Err(why));
+                    }
+                }
             }
             tokio::time::sleep(RETRY).await;
         }
@@ -154,7 +170,7 @@ impl Follower {
             }
             if !self.has_begun && reading.is_over() {
                 self.has_begun = true;
-                let _ = self.ready.send(());
+                let _ = self.ready.send(Ok(()));
             }
         }
     }

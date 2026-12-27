@@ -13,7 +13,7 @@ use usage::Args;
 #[usage(
     example = "phux launch --list",
     example = "phux launch codex -- --model o3",
-    example = "phux launch --target work:1.0 --split vertical codex"
+    example = "phux launch --target @7 --split vertical codex"
 )]
 pub(crate) struct LaunchArgs {
     /// Integration id to launch (from `phux launch --list`).
@@ -79,7 +79,7 @@ pub(crate) struct LaunchArgs {
 /// key.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux take --ttl 10m work:1.0",
+    example = "phux take --ttl 10m @7",
     example = "phux take --ttl 300 @7",
     after_help = "See also: `phux give` hands control back, and `phux claim` reserves file paths rather than a pane."
 )]
@@ -109,7 +109,7 @@ pub(crate) struct TakeArgs {
 /// the pane. TARGET is a selector.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux give work:1.0",
+    example = "phux give @7",
     example = "phux give --json @7",
     after_help = "See also: `phux take` takes control, and `phux claim` reserves file paths rather than a pane."
 )]
@@ -325,7 +325,7 @@ pub(crate) struct DenyArgs {
             question stays open then. With `--for-program` it is told, and \
             answered only in the pane, where the agent shows its dialog.",
     example = "phux ask --wait --suggest yes --suggest no . \"Deploy?\"",
-    example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
+    example = "phux ask @7 --id deploy --suggest Yes --suggest No \"Deploy?\"",
     example = "phux ask @3 --json \"Need approval\"",
     example = "phux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\""
 )]

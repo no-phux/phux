@@ -42,7 +42,7 @@ pub(in crate::runtime) const DEFAULT_UPLOAD_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1
 pub(in crate::runtime) const DEFAULT_UPLOAD_MAX_FILES: u64 = 10_000;
 /// How long a partial upload may sit untouched before it is swept. A client
 /// resumes within seconds of a reconnect; a day covers a phone left offline
-/// overnight.
+/// overnight. One that was refused, for want of room too, is gone at once.
 pub(in crate::runtime) const PARTIAL_UPLOAD_TTL: Duration = Duration::from_hours(24);
 
 /// The upload directory's quota. `0` disables a limit.

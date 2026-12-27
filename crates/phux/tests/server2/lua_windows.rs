@@ -144,5 +144,5 @@ fn a_script_is_told_what_needs_a_client_and_that_no_server_is_there() {
         &["lua", "do", "--json", "-e", &list],
     );
     let alone = alone.json();
-    assert!(alone.to_string().contains("internal"), "{alone}");
+    assert!(alone.to_string().contains("no_server"), "{alone}");
 }

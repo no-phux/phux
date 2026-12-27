@@ -22,7 +22,7 @@ use super::lost::Lost;
 
 /// How long the client's last frames, its leaving above all, may take to
 /// reach the server once it has ended.
-const LAST_FRAMES: Duration = Duration::from_secs(2);
+pub(super) const LAST_FRAMES: Duration = Duration::from_secs(2);
 
 /// Why no connection to the server can be had any more.
 pub(super) enum Ending {

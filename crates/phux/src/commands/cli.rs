@@ -294,7 +294,7 @@ pub(crate) enum Command {
             final frame until you kill it, so nothing races the last byte; --close ends \
             the pane instead.",
         example = "phux play demo.cast",
-        example = "phux play --speed 2 demo.cast work:1.0",
+        example = "phux play --speed 2 demo.cast @7",
         example = "phux play --loop --idle-limit 0.5 --json demo.cast"
     )]
     #[usage(help_heading = "Recording", display_order = 106)]
