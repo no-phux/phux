@@ -122,6 +122,9 @@ impl Server {
             // the owner would be worse than not at all.
             return Err(not_yet("requests for another caller"));
         }
+        if self.sent_before_it_went(client, &message)? {
+            return Ok(());
+        }
         self.may_send(client, &message)?;
         let deed = Deed::of(&message);
         self.carry_out(client, message, now)?;
@@ -129,6 +132,25 @@ impl Server {
             self.record(client, deed);
         }
         Ok(())
+    }
+
+    /// Whether a message repeats one whose block is gone since, as when what was
+    /// typed ended it. Its sender hears what became of that one.
+    fn sent_before_it_went(&mut self, client: u32, message: &FromClient) -> Result<bool, No> {
+        let block = match message {
+            FromClient::SendInput(ask) => ask.block,
+            FromClient::AskAnswer(ask) => ask.block,
+            _ => return Ok(false),
+        };
+        let key = BlockKey::from_bytes(*block.block.as_bytes());
+        if self.known.block(key).is_some() || !self.is_here(block.host) {
+            return Ok(false);
+        }
+        match message {
+            FromClient::SendInput(ask) => self.typed_before(client, key, ask),
+            FromClient::AskAnswer(ask) => self.answered_before(client, key, ask),
+            _ => Ok(false),
+        }
     }
 
     /// Say why a message was not carried out.

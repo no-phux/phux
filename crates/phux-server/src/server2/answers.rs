@@ -181,6 +181,13 @@ fn as_person(one: &Client) -> Result<(), String> {
     })
 }
 
+/// Which question an answer is for.
+fn asked(block: BlockKey, ask: &AskAnswer) -> Result<Question, No> {
+    let unreadable = || No::new(ErrorCode::InvalidCommand, "malformed", "that is no answer");
+    let asked = same::record(&ask.ask).ok_or_else(unreadable)?;
+    Ok((block, asked, ask.revision))
+}
+
 impl Server {
     /// Someone answers what a block asks. The verdict follows.
     pub(super) fn answer(&mut self, client: u32, ask: &AskAnswer, now: Stamp) -> Result<(), No> {
@@ -188,29 +195,17 @@ impl Server {
             return Ok(());
         };
         let block = self.seen_block(one, ask.block)?.key;
-        let id = OperationId::from_bytes(*ask.operation.as_bytes());
-        let unreadable = || No::new(ErrorCode::InvalidCommand, "malformed", "that is no answer");
-        let asked: AskId = same::record(&ask.ask).ok_or_else(unreadable)?;
-        let question = (block, asked, ask.revision);
-        let waiter = (client, ask.request_id);
-        match self.answers.ask(id, &question, waiter) {
-            // An answer is typed, or as good as that.
-            Known::New => {
-                if let Some(no) = self.held_from(block, client) {
-                    return Err(no);
-                }
-            }
-            Known::Sent => return Ok(()),
-            Known::Judged(verdict) => {
-                self.say_judged(waiter, id, verdict);
-                return Ok(());
-            }
-            Known::Other => {
-                let why = "another answer had this id";
-                return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
-            }
-        }
         let by = (one.caller.clone(), as_person(one));
+        if self.answered_before(client, block, ask)? {
+            return Ok(());
+        }
+        // An answer is typed, or as good as that.
+        if let Some(no) = self.held_from(block, client) {
+            return Err(no);
+        }
+        let id = OperationId::from_bytes(*ask.operation.as_bytes());
+        let question = asked(block, ask)?;
+        let waiter = (client, ask.request_id);
         match self.give(id, &question, ask, by, now) {
             Err(verdict) => self.say_judged(waiter, id, verdict),
             Ok(verdict) => {
@@ -225,6 +220,27 @@ impl Server {
             }
         }
         Ok(())
+    }
+
+    /// Whether this was answered already. Its sender then hears the verdict.
+    pub(super) fn answered_before(
+        &mut self,
+        client: u32,
+        block: BlockKey,
+        ask: &AskAnswer,
+    ) -> Result<bool, No> {
+        let id = OperationId::from_bytes(*ask.operation.as_bytes());
+        let waiter = (client, ask.request_id);
+        match self.answers.ask(id, &asked(block, ask)?, waiter) {
+            Known::New => return Ok(false),
+            Known::Sent => {}
+            Known::Judged(verdict) => self.say_judged(waiter, id, verdict),
+            Known::Other => {
+                let why = "another answer had this id";
+                return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
+            }
+        }
+        Ok(true)
     }
 
     fn run_of(&self, block: BlockKey) -> Option<RunId> {

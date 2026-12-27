@@ -131,12 +131,15 @@ impl Server {
             return Ok(());
         };
         let block = self.seen_block(one, ask.block)?.key;
+        if self.typed_before(client, block, &ask)? {
+            return Ok(());
+        }
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         let by = one.caller.actor.principal.clone();
         let waiter = (client, ask.request_id);
-        if self.sent_before((operation, &by, block), waiter)? {
-            return Ok(());
-        }
         self.is_still(block, ask.run)?;
         let format = self.takes(block, ask.input.format.as_str())?;
         let for_reader = match ask.for_reader {
@@ -182,11 +185,18 @@ impl Server {
     }
 
     /// Whether this was sent already. Its sender then hears what became of it.
-    fn sent_before(
+    pub(super) fn typed_before(
         &mut self,
-        (operation, by, block): (OperationId, &PrincipalId, BlockKey),
-        waiter: Waiter,
+        client: u32,
+        block: BlockKey,
+        ask: &SendInput,
     ) -> Result<bool, No> {
+        let Some(sender) = self.clients.get(&client) else {
+            return Ok(false);
+        };
+        let by = &sender.caller.actor.principal;
+        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        let waiter = (client, ask.request_id);
         let mut all = self.sent.0.iter_mut();
         let Some(one) = all.find(|one| one.operation == operation) else {
             return Ok(false);

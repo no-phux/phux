@@ -134,6 +134,42 @@ fn a_program_gets_it_once() -> Tested {
     Ok(())
 }
 
+/// What ends a program ends its tab too, and the answer can get lost on the
+/// way. Asked again, it is said, also by the next server.
+#[test]
+fn what_ended_a_block_is_known_when_the_block_is_gone() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let script = "stty -icanon; printf '\\033]2;phux-ask[go]:Go on\\033\\\\'; read go";
+    let mut open = |argv: &[&str]| {
+        let tab = OpenTab::of(command(argv));
+        made(&client.done(&Request::open_tab(work, None, &tab)))
+    };
+    let (typed, asks) = (open(&["cat"]), open(&[&claude(&server), "-c", script]));
+    let question = |client: &Client| {
+        let live = client.mirror.view()?.live_of(asks)?;
+        live.asks.first().cloned()
+    };
+    client.until("a question", |client| question(client).is_some());
+    let asked = question(&client).ok_or("no question")?;
+    let ids = [(); 3].map(|()| OperationId::from_bytes(rand_bytes()));
+    let again = |client: &mut Client| {
+        assert!(types(client, typed, ids[0], "\u{4}"));
+        assert!(answers(client, asks, ids[1], &asked));
+    };
+    again(&mut client);
+    client.until("both are gone", |client| {
+        let is_gone = |block| state(client, block).is_none();
+        is_gone(typed) && is_gone(asks)
+    });
+    again(&mut client);
+    assert!(!types(&mut client, typed, ids[2], "x"));
+    upgrade(&server);
+    again(&mut Client::new(&server.socket()));
+    Ok(())
+}
+
 /// A question that somebody asked for a program stays open, and a note is not
 /// said a second time.
 #[test]
