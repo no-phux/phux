@@ -352,14 +352,6 @@ impl Publication {
         self.swap(key, |_| Published::Document(document)).0
     }
 
-    /// Publish `document` as the owner thread does, for a binding's tests
-    /// that project a document without a server.
-    #[cfg(feature = "testing")]
-    #[doc(hidden)]
-    pub fn publish_document_for_testing(&self, document: Arc<DocumentPublication>) -> u64 {
-        self.publish_document(document)
-    }
-
     /// Publish into `key`'s slot, creating it, and return the generation
     /// stamped and what was replaced.
     fn swap(

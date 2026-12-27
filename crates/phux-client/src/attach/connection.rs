@@ -20,7 +20,7 @@ pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::{Command, FrameKind, Scope, SpawnResult};
-#[cfg(any(test, feature = "testkit"))]
+#[cfg(test)]
 use tokio::net::UnixStream;
 
 use super::outcome::AttachError;
@@ -157,7 +157,7 @@ impl Connection {
 
     /// An unnegotiated connection over an already-connected [`UnixStream`]:
     /// the in-process test seam.
-    #[cfg(any(test, feature = "testkit"))]
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn from_stream(stream: UnixStream) -> Self {
         Self {
