@@ -18,6 +18,7 @@ const BUNDLED_UNITS: &[&str] = &[
 fn main() {
     bundle_files();
     bundle_blood_client();
+    bundle_web_page();
 }
 
 /// What the carried client begins with. tools/src/blood/carried.ts looks for it in the built phux.
@@ -67,6 +68,48 @@ fn bundle_blood_client() {
         return;
     }
     println!("cargo::rustc-cfg=blood_client");
+}
+
+/// The files of the page that `phux web` gives out, as `web-app build` (tools/src/blood) writes them.
+const WEB_PAGE: [&str; 6] = [
+    "index.html",
+    "phux.css",
+    "phux.js",
+    "phux.wasm.gz",
+    "PaperMono-Regular.woff2",
+    "PaperMono-OFL.txt",
+];
+
+/// Write `$OUT_DIR/web_page.rs`: the page in the directory `PHUX_WEB_PAGE`, or an empty one.
+fn bundle_web_page() {
+    println!("cargo::rerun-if-env-changed=PHUX_WEB_PAGE");
+    let named = std::env::var_os("PHUX_WEB_PAGE").filter(|path| !path.is_empty());
+    let mut out = String::from("static CARRIED: &[(&str, &[u8])] = &[\n");
+    if let Some(directory) = named.map(PathBuf::from) {
+        for name in WEB_PAGE {
+            let file = directory.join(name);
+            if !file.is_absolute() || !file.is_file() {
+                println!(
+                    "cargo::error=PHUX_WEB_PAGE must be the absolute path of a built page, and {} is no file",
+                    file.display()
+                );
+                return;
+            }
+            println!("cargo::rerun-if-changed={}", file.display());
+            let _ = writeln!(
+                out,
+                "    ({name:?}, include_bytes!({:?})),",
+                file.display().to_string()
+            );
+        }
+    }
+    out.push_str("];\n");
+    let Some(out_dir) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
+        return;
+    };
+    if let Err(err) = std::fs::write(out_dir.join("web_page.rs"), out) {
+        println!("cargo::error=could not write web_page.rs: {err}");
+    }
 }
 
 /// Write `$OUT_DIR/bundled_files.rs`: every shipped file under

@@ -60,6 +60,7 @@ mod upload;
 mod view;
 mod wait;
 mod watch;
+mod web;
 mod wheel;
 pub(crate) mod worktree;
 
@@ -481,6 +482,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
+        Command::Web(args) => web::run(two, args).await,
         Command::Api(_) | Command::Terminal(_) => Err(replaced()),
         other => to_keep(two, other).await,
     }

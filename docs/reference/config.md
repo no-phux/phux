@@ -168,9 +168,9 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `host.color` | the terminal UI draws no colour for it |
 | `remote[].color` | the terminal UI draws no colour for it |
 | `satellites[].color` | the terminal UI draws no colour for it |
-| `projects` | `phux project` does not run there; `phux new --cwd` begins a session in a folder |
+| `projects` | `phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder |
 | `organize` | nothing there sorts panes into sessions; `phux mv` moves one |
-| `share` | `phux share` does not run there |
+| `share` | `phux share` is not in phux 2.0 yet |
 | `voice` | nothing there turns speech into text |
 | `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
 | `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
