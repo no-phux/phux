@@ -59,11 +59,13 @@ test("only the blood channel is built with line2, and none with every feature", 
   // The others test what BUILD builds; the first only looks for the socket.
   const look = "packaging/blood-desktop/install-proof.sh";
   const nix = "nix/package.nix";
-  // Tries Neovim's plugin on a server of 2.0, and hands its phux to nobody.
-  const tried = ".github/workflows/blood-rest.yml";
+  // They try Neovim's plugin and the desktop app's page on a server of 2.0, and hand their phux
+  // to nobody.
+  const tried = [".github/workflows/blood-rest.yml", ".github/workflows/desk-page.yml"];
   const baselines = "packaging/test-release-cpu-baselines.sh";
-  expect(named.toSorted()).toEqual([tried, nix, look, BUILD, baselines]);
-  expect(read(tried)).not.toMatch(/upload-artifact|actions\/cache/);
+  expect(named.toSorted()).toEqual([...tried, nix, look, BUILD, baselines]);
+  for (const path of tried)
+    expect([path, /upload-artifact|actions\/cache/.test(read(path))]).toEqual([path, false]);
   expect(read(look)).not.toContain("line2");
   const [before = "", ofBlood = "", after = ""] = read(BUILD).split(
     /^if \[\[ \$\{PHUX_BUILD_CHANNEL:-stable\} == blood \]\]; then$|^else$/m,
