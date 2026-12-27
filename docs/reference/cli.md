@@ -1752,19 +1752,23 @@ Make a link that lets one person into this chat only
 It works once, for ten minutes. They stay for a year, or until the chat is
 closed. `phux pair ls` lists them and `phux pair revoke` ends it.
 
-Usage: phux chat invite [--json] <CHAT> <PERSON>
+Usage: phux chat invite [FLAGS] <CHAT> <PERSON>
 
 Arguments:
   <CHAT>    The chat: its name or `@N`.
   <PERSON>  Whom you invite. Others read it as `NAME (guest)`.
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --browser           Make a link for a browser: they need no phux, and can
+                          come back in that tab for a day at most.
+      --host <HOST:PORT>  What the browser reaches this server at, if it is not
+                          the address that it listens on.
+      --json              Print JSON instead of text (`phux help json`).
+  -h, --help              Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux chat join`
@@ -5095,6 +5099,15 @@ Flags:
                              (default: look)
       --as <NAME>            What others read of who they are. It is shown as
                              `NAME (guest)`.
+      --browser              Make a link that they open in a browser, with no
+                             phux of their own. It works once, within ten
+                             minutes, and in that one tab they can come back for
+                             a day at most. Into a chat they only write. A link
+                             that types into anything else runs commands as you,
+                             so it asks first, and nothing in a pane can make
+                             one.
+      --yes                  Don't ask whether a link may type as you
+                             (`--browser`).
       --enable               When no remote listener is bound because `[policy]
                              mode` is unset, write `mode = "paired"` and restart
                              the server (panes kept) without asking. A mode that
@@ -5111,6 +5124,8 @@ Examples:
     $ phux pair --reusable --name studio
 
     $ phux pair --only plan --may type --as Ana
+
+    $ phux pair --only plan --as Ana --browser
 
     $ phux pair --only @7 --may start --as nightly
 
