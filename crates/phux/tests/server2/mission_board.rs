@@ -29,7 +29,7 @@ impl Board {
         let made = phux(server, &[&open, args].concat()).json();
         assert_eq!(made["block"]["creator"], "phux.mission", "{made}");
         assert_eq!(made["session"], "work", "{made}");
-        let block: BlockKey = serde_json::from_value(made["block"]["block"]["block"].clone())?;
+        let block: BlockKey = serde_json::from_value(made["block"]["id"].clone())?;
         let at = format!("@{}", made["terminal_id"]);
         Ok(Self { at, block })
     }
