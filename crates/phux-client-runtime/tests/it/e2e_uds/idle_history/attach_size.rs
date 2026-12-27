@@ -8,12 +8,8 @@ use super::*;
 use phux_client_runtime::control::ControlPlane;
 
 mod first;
+use phux_old_server::{WIRE_RECV_TIMEOUT, recv, recv_framed};
 use phux_protocol::wire::frame::AttachSize;
-use phux_server::LaunchCommand;
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, WIRE_RECV_TIMEOUT, join_after_shutdown, recv_typed_before,
-    spawn_server_with_seed_cmd, wait_for_raw_socket,
-};
 
 /// The phone's stage, in cells and cell pixels.
 const PHONE: AttachSize = AttachSize {
@@ -41,17 +37,18 @@ async fn flush(plane: &mut ControlPlane, socket: &mut UnixStream) {
 
 /// A server whose terminal 1 (80x24) holds 1500 lines of scrollback, and a
 /// browsing, Rune-like plane connected to it that lists the terminal.
-async fn connect(dir: &TempDir) -> (phux_server_testkit::ServerHandles, ControlPlane, UnixStream) {
-    let path = dir.path().join("attach-size.sock");
+async fn connect(dir: &TempDir) -> (OldServer, ControlPlane, UnixStream) {
     let ready = dir.path().join("ready");
-    let mut command = LaunchCommand::new("/bin/sh");
-    command.args(["-c", &format!(
+    let script = format!(
         "i=0; while [ $i -lt 1500 ]; do printf 'scrollback-line-%04d the quick brown fox jumps\\r\\n' \"$i\"; \
          i=$((i+1)); done; : > '{}'; while :; do sleep 1; done",
         ready.display()
-    )]);
-    let server = spawn_server_with_seed_cmd(path.clone(), "phone", command);
-    let mut socket = wait_for_raw_socket(&path, SOCKET_CONNECT_DEADLINE).await;
+    );
+    let server = OldServer::setup()
+        .session("phone")
+        .seed(&["/bin/sh", "-c", &script])
+        .start();
+    let mut socket = UnixStream::connect(&server.socket).await.unwrap();
     wait_until("seed scrollback", || ready.exists()).await;
     let mut plane = ControlPlane::new(
         std::time::Instant::now(),
@@ -63,7 +60,6 @@ async fn connect(dir: &TempDir) -> (phux_server_testkit::ServerHandles, ControlP
     );
     plane.connection_opened();
     flush(&mut plane, &mut socket).await;
-    let deadline = tokio::time::Instant::now() + WIRE_RECV_TIMEOUT;
     while plane.status() != Status::Attached
         || !plane.topology().is_some_and(|topology| {
             topology
@@ -72,7 +68,7 @@ async fn connect(dir: &TempDir) -> (phux_server_testkit::ServerHandles, ControlP
                 .any(|p| p.terminal_id == ResourceId::local(1))
         })
     {
-        let (_, frame) = recv_typed_before(&mut socket, deadline).await.unwrap();
+        let frame = recv(&mut socket).await;
         plane.feed(frame).unwrap();
         flush(&mut plane, &mut socket).await;
     }
@@ -84,7 +80,7 @@ async fn connect(dir: &TempDir) -> (phux_server_testkit::ServerHandles, ControlP
 /// is what a server without the capability gets.
 async fn open(carry: bool) -> Open {
     let dir = TempDir::new().unwrap();
-    let ((shutdown, server), mut plane, mut socket) = connect(&dir).await;
+    let (server, mut plane, mut socket) = connect(&dir).await;
     let terminal = ResourceId::local(1);
     if carry {
         plane.set_attach_size(&terminal, PHONE);
@@ -109,7 +105,7 @@ async fn open(carry: bool) -> Open {
         Some((PHONE.cols, PHONE.rows))
     );
     drop((plane, socket));
-    join_after_shutdown(shutdown, server).await;
+    server.stop().await;
     open
 }
 
@@ -126,9 +122,7 @@ async fn measure(plane: &mut ControlPlane, socket: &mut UnixStream) -> Open {
     let mut quiet_until = None;
     loop {
         let until = quiet_until.unwrap_or(deadline);
-        let Ok(framed) =
-            tokio::time::timeout_at(until, phux_server_testkit::recv_framed(socket)).await
-        else {
+        let Ok(framed) = tokio::time::timeout_at(until, recv_framed(socket)).await else {
             assert!(quiet_until.is_some(), "no screen at the phone's size");
             return open;
         };
