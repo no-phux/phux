@@ -34,9 +34,9 @@ impl Beside {
         let cut = Cut {
             body: vec![0; bytes].into(),
             // A view that is behind does not look at it.
-            ..picture(self.last(id).unwrap_or_default())?
+            ..picture(self.last(id).unwrap_or_default(), false)?
         };
-        self.play.host.with(|server, _| server.cut(id, &cut));
+        self.play.host.with(|server, _| server.cut(id, &cut, true));
         Ok(())
     }
 
@@ -47,7 +47,7 @@ impl Beside {
             if let ToCreator::BlockView { request, .. } = message {
                 let cut = Cut {
                     body: vec![0].into(),
-                    ..picture(self.play.seq)?
+                    ..picture(self.play.seq, false)?
                 };
                 self.play.hears(ToCore::Said(FromCreator::BlockCut {
                     request,

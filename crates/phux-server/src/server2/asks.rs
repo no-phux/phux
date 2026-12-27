@@ -355,6 +355,7 @@ impl Server {
             pace: paced.then(Pace::new),
             state,
             turn: 0,
+            size: None,
             missed: false,
             up: up.map(|up| up.0.clone().into()),
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),

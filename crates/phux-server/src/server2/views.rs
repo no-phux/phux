@@ -9,7 +9,7 @@ use phux_core::block::{BlockKey, RunId};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, Output, ViewEnd};
-use phux_resource::creator::{Body, Cut, Item, OpenView, RunAt, Tag, ViewFailed};
+use phux_resource::creator::{Body, Cut, CutWhy, Item, OpenView, RunAt, Size, Tag, ViewFailed};
 
 use super::client::BEHIND_BYTES;
 use super::host::Server;
@@ -57,13 +57,15 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
+    /// Of its last picture.
+    pub(super) size: Option<Size>,
     /// For a client that says when it has shown one.
     pub(super) pace: Option<Pace>,
     /// When it was last sent a picture, by [`Views::turns`].
     pub(super) turn: u64,
     /// Its last picture was drawn and found the line full.
     pub(super) missed: bool,
-    /// What its client sent up, until a picture was drawn for it.
+    /// What its client sent up, until it was sent the picture for that.
     pub(super) up: Option<Body>,
     /// It is over once it has its picture.
     pub(super) ending: Option<EndWhy>,
@@ -192,10 +194,19 @@ impl Server {
             }
             match item {
                 Item::Chunk { seq, body } => self.chunk(id, *seq, body),
-                Item::Cut { cut, .. } => self.cut(id, cut),
+                // It would show nothing new, and leave out what they read back in.
+                Item::Cut { why, cut } if *why == CutWhy::Final && self.has_all(id, cut) => {}
+                Item::Cut { cut, .. } => self.cut(id, cut, false),
                 Item::Record(_) | Item::Snapshot(_) => {}
             }
         }
+    }
+
+    fn has_all(&self, id: ViewId, cut: &Cut) -> bool {
+        let view = self.views.all.get(&id);
+        view.is_some_and(|view| {
+            view.size == cut.size && matches!(view.state, State::Follows(last) if last >= cut.after)
+        })
     }
 
     fn chunk(&mut self, id: ViewId, seq: u64, body: &Body) {
@@ -208,7 +219,7 @@ impl Server {
             State::Waits(held) => {
                 held.keep(seq, body.clone());
                 if let Some(cut) = held.drawn.take_if(|cut| cut.after <= seq) {
-                    self.cut(id, &cut);
+                    self.cut(id, &cut, true);
                 }
             }
             State::Follows(last) if seq <= *last => {}
@@ -231,8 +242,9 @@ impl Server {
         }
     }
 
-    /// Start a view over from a picture.
-    fn cut(&mut self, id: ViewId, cut: &Cut) {
+    /// Start a view over from a picture. One that is `own` was drawn for what
+    /// its client sent up, if it did.
+    fn cut(&mut self, id: ViewId, cut: &Cut, own: bool) {
         let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
         else {
             return;
@@ -274,6 +286,10 @@ impl Server {
         };
         view.cuts += 1;
         view.state = State::Follows(cut.after);
+        view.size = cut.size;
+        if own {
+            view.up = None;
+        }
         let whole = Whole {
             cut: view.cuts,
             after: cut.after,
@@ -288,7 +304,17 @@ impl Server {
         for (seq, body) in chunks {
             self.chunk(id, seq, &body);
         }
-        self.end_if_done(id);
+        if self.is_owed(id) {
+            self.draw(id);
+        } else {
+            self.end_if_done(id);
+        }
+    }
+
+    /// Whether it follows, and its client still waits for a picture of its own.
+    fn is_owed(&self, id: ViewId) -> bool {
+        let view = self.views.all.get(&id);
+        view.is_some_and(|view| view.up.is_some() && matches!(view.state, State::Follows(_)))
     }
 
     /// Begin a view: with the newest there is, or with a picture.
@@ -343,7 +369,7 @@ impl Server {
             return;
         };
         let is_drawn = !matches!(view.state, State::Shows(_));
-        if up.len() > UP_BYTES || view.ending.is_some() || !is_drawn {
+        if up.len() > UP_BYTES || !is_drawn {
             return;
         }
         view.up = Some(up.into());
@@ -363,17 +389,15 @@ impl Server {
         }
         match drawn {
             Some(Ok(cut)) => {
-                if let Some(view) = self.views.all.get_mut(&id) {
-                    view.up = None;
-                    if let State::Waits(held) = &mut view.state
-                        && view.ending.is_none()
-                        && held.is_early(cut.after)
-                    {
-                        held.drawn = Some(cut);
-                        return self.wait_no_longer(id, asked);
-                    }
+                if let Some(view) = self.views.all.get_mut(&id)
+                    && let State::Waits(held) = &mut view.state
+                    && view.ending.is_none()
+                    && held.is_early(cut.after)
+                {
+                    held.drawn = Some(cut);
+                    return self.wait_no_longer(id, asked);
                 }
-                self.cut(id, &cut);
+                self.cut(id, &cut, true);
             }
             Some(Err(why)) => {
                 let over = view.and_then(|view| view.ending);
@@ -403,7 +427,7 @@ impl Server {
                         after = cut.after,
                         "a picture came without all it stands for"
                     );
-                    server.cut(id, &cut);
+                    server.cut(id, &cut, true);
                 }
             });
         });
@@ -436,7 +460,7 @@ impl Server {
             };
             if let Some(cut) = drawn {
                 // Nothing more comes before it.
-                self.cut(id, &cut);
+                self.cut(id, &cut, true);
             }
             if why == EndWhy::RunEnded {
                 self.renew(id);
