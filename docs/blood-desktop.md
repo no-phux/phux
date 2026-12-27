@@ -83,7 +83,7 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 
 In **Find**, choose **Just TUI** to fade into the terminal interface for the current local
 session. Run **Just TUI** again or detach with **Ctrl+A**, then **D**, to return to the
-desktop layout. One window at a time can use this mode.
+desktop layout. The app supports one **Just TUI** attachment at a time.
 
 ## Settings
 
