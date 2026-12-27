@@ -47,9 +47,22 @@ const SQUARE_RADIUS: tok::Radius = tok::Radius {
     full: 0.0,
 };
 
+impl Inputs {
+    pub(super) fn apply_phone_inks(&self, roles: &mut Roles) {
+        if self.form != Form::Phone || self.increased_contrast || self.forced.is_some() {
+            return;
+        }
+        if let Some(theme) =
+            super::colors::palette(self).and_then(|t| phux_design::catalog().find(t.id))
+        {
+            apply_inks(theme, roles);
+        }
+    }
+}
+
 /// The solver already takes the theme's accent. Keep its other inks unless
 /// the catalog supplies an alternative that reads on every phone surface.
-pub(super) fn apply_inks(theme: &CatalogTheme, roles: &mut Roles) {
+fn apply_inks(theme: &CatalogTheme, roles: &mut Roles) {
     use super::Paint;
     let readable = |ink: &Rgb8| {
         [roles.layer.ground, roles.layer.raised, roles.layer.overlay]

@@ -1,12 +1,12 @@
 use phux_design::{Mode, Rgb8, Roles};
 use rune::Color;
 
-use super::{Form, Inputs, phone};
+use super::{Form, Inputs};
 use crate::num;
 use crate::theme::Theme;
 
 /// The theme whose colours read on this surface.
-fn palette(inputs: &Inputs) -> Option<Theme> {
+pub(super) fn palette(inputs: &Inputs) -> Option<Theme> {
     // A program may reverse the terminal ground. Use matching house colours.
     inputs
         .theme
@@ -31,13 +31,7 @@ pub(crate) fn theme_input(t: &Theme) -> phux_design::Theme {
 /// Under increased contrast, the same solved for its higher floors.
 pub(super) fn roles_for(inputs: &Inputs) -> Roles {
     let mut roles = solved(inputs);
-    if inputs.form == Form::Phone
-        && !inputs.increased_contrast
-        && inputs.forced.is_none()
-        && let Some(theme) = palette(inputs).and_then(|t| phux_design::catalog().find(t.id))
-    {
-        phone::apply_inks(theme, &mut roles);
-    }
+    inputs.apply_phone_inks(&mut roles);
     if let Some(accent) = inputs.accent {
         follow_accent(&mut roles, accent);
     }
