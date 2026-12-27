@@ -23,7 +23,7 @@ fn call(server: &Server, method: &str, args: &str) -> Value {
 }
 
 /// How `block:7` is typed elsewhere.
-fn id(at: &str) -> String {
+pub(super) fn id(at: &str) -> String {
     format!("block:{}", at.trim_start_matches('@'))
 }
 
@@ -120,7 +120,7 @@ fn a_script_sees_who_is_connected() {
 }
 
 /// Runs a script whose last line returns what the test looks at.
-fn told(server: &Server, script: &str) -> Value {
+pub(super) fn told(server: &Server, script: &str) -> Value {
     let prelude = "local function call(method, args) return assert(rex.call(method, args)) end\n";
     let script = format!("{prelude}{script}");
     phux(server, &["lua", "do", "--json", "--all", "-e", &script]).json()
