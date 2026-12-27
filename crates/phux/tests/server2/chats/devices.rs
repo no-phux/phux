@@ -5,7 +5,7 @@ use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::OperationId;
 use phux_core::block::{BlockKey, FlavorRef, Opaque};
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
+use phux_protocol::v2::client::{BlockCall, BlockRead, FromClient, Target};
 use phux_protocol::v2::server::{Failed, ToClient};
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use crate::life::made;
 use crate::page::at;
 use crate::page::guest::Host;
 use crate::phone::PHONE;
+use crate::server::until;
 
 /// A device and its chat, in the session that it has.
 struct Chat {
@@ -42,20 +43,7 @@ impl Chat {
 
     fn adds(&mut self, args: &Value) -> Result<ToClient, Failed> {
         let to = at(&self.device, self.block);
-        self.device.ask(|request_id| {
-            let call = BlockCall {
-                request_id,
-                caller: None,
-                to: Box::new(Target::Block(to)),
-                method: ADD.to_owned(),
-                args: wire::Opaque::new(MEMBER, args.to_string().into_bytes()),
-                operation: same(&OperationId::from_bytes(rand_bytes())),
-                confirm: None,
-                within_ms: None,
-                asked_by: None,
-            };
-            call.into()
-        })
+        self.device.ask(|request_id| add(to, request_id, args))
     }
 
     /// Why it can't add that one.
@@ -85,6 +73,21 @@ impl Chat {
         let page: Page = serde_json::from_slice(&read.result.bytes)?;
         Ok(page.members.into_iter().map(|member| member.at).collect())
     }
+}
+
+fn add(to: wire::BlockRef, request_id: u32, args: &Value) -> FromClient {
+    let call = BlockCall {
+        request_id,
+        caller: None,
+        to: Box::new(Target::Block(to)),
+        method: ADD.to_owned(),
+        args: wire::Opaque::new(MEMBER, args.to_string().into_bytes()),
+        operation: same(&OperationId::from_bytes(rand_bytes())),
+        confirm: None,
+        within_ms: None,
+        asked_by: None,
+    };
+    call.into()
 }
 
 /// A pane that nobody types in: its key and its number.
@@ -129,6 +132,35 @@ fn a_device_adds_only_whom_it_may_type_to() -> Tested {
     let mut chat = Chat::of(&host, host.device("phone", &[PHONE]))?;
     let added = chat.adds(&json!({"block": theirs, "at": number}));
     added.map_err(|why| why.message)?;
+    assert_eq!(chat.members()?, [number]);
+    Ok(())
+}
+
+/// The owner says yes to the agent that it is, whatever number came with it.
+#[test]
+fn the_owner_is_asked_about_the_one_that_is_added() -> Tested {
+    let host = Host::new(&["/no/such/browser".to_owned()])?;
+    let (theirs, number) = pane(&host, &["new", "--json", "-s", "other"])?;
+    let (_, own) = pane(&host, &["spawn", "--json", "--session", "work"])?;
+    let all = format!("*@session:{}", host.session);
+    let device = host.device("asks first", &[&all, "inventory,observe,?input@host"]);
+    let mut chat = Chat::of(&host, device)?;
+    let to = at(&chat.device, chat.block);
+    let args = json!({"block": theirs, "at": own});
+    chat.device.send(add(to, 1_000, &args));
+    let asked = until("something waits", || {
+        let listed = host.here.phux(&["approvals", "--json"]).ok()?.json();
+        listed["approvals"].as_array()?.first().cloned()
+    });
+    let says = asked["says"].as_str().ok_or("no words")?;
+    assert!(says.contains(&number), "{asked}");
+    assert!(!says.contains(&own), "{asked}");
+    let subject = format!("resource:{}", theirs.as_str().ok_or("no key")?);
+    let subjects = asked["subjects"].as_array().ok_or("no subjects")?;
+    assert!(subjects.contains(&json!(subject)), "{asked}");
+    assert!(chat.members()?.is_empty());
+    let id = asked["id"].as_str().ok_or("no id")?;
+    host.here.does(&["approve", "--yes", id])?;
     assert_eq!(chat.members()?, [number]);
     Ok(())
 }

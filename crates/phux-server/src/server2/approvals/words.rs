@@ -93,7 +93,7 @@ impl Server {
         )
     }
 
-    fn block_called(&self, key: BlockKey) -> String {
+    pub(super) fn block_called(&self, key: BlockKey) -> String {
         let Some(block) = self.known.block(key) else {
             return "what is gone".to_owned();
         };
