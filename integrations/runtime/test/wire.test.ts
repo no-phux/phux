@@ -8,7 +8,6 @@ import type {
   CellStyle,
   CreateResult,
   CursorState,
-  DocumentEntry,
   InsertPaneResult,
   KnownResource,
   LaunchResult,
@@ -78,8 +77,4 @@ export type Conformance = [
   Holds<Projects<Extract<TreeWaitResult, { outcome: "matched" }>, Wire.TreeWaitDocument>>,
   Holds<Projects<Exclude<TreeWaitResult, { outcome: "matched" }>, Wire.TreeWaitDocument>>,
   Holds<Covers<TreeWaitResult["outcome"], Wire.TreeWaitDocument["outcome"]>>,
-  Holds<Projects<DocumentEntry, Wire.ListedDocument, "producer" | "control">>,
-  Holds<Covers<keyof DocumentEntry, keyof Wire.ListedDocument>>,
-  Holds<Covers<DocumentEntry["producer"], Wire.ListedDocument["producer"]>>,
-  Holds<Covers<DocumentEntry["control"], Wire.ListedDocument["control"]>>,
 ];

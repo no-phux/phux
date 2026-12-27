@@ -10,7 +10,7 @@ use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 use tokio_util::sync::CancellationToken;
 
-use super::{Again, JUDGES_WITHIN, Listen, Programs, Settings, Start};
+use super::{Again, Interpreter, JUDGES_WITHIN, Listen, Programs, Settings, Start};
 use crate::audit::AuditReads;
 use crate::hub::SatelliteSource;
 use crate::plugin_startup::{PluginStartupConfig, config_from};
@@ -34,6 +34,8 @@ pub struct Config {
     pub creators: Vec<Arc<dyn Creator>>,
     /// Those that this program is when it is started for them.
     pub programs: Programs,
+    /// What speaks another protocol for it.
+    pub interpreter: Option<Interpreter>,
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
@@ -75,6 +77,7 @@ impl Config {
             settings: Settings::of(theirs),
             creators: Vec::new(),
             programs: Programs::new(),
+            interpreter: None,
             judges_within: JUDGES_WITHIN,
             linked: SatelliteSource::new(|| {
                 let config = loader::load().map_err(|why| why.to_string())?;

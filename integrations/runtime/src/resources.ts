@@ -13,8 +13,6 @@ import {
 /** Kinds `phux ls --json` names today (crates/phux-core/src/session_list.rs). */
 export const RESOURCE_KINDS = ["terminal", "agent_session", "accessibility_tree", "pixel_surface", "document", "unknown"] as const;
 export type KnownResourceKind = typeof RESOURCE_KINDS[number];
-/** The kinds MCP `phux_documents` lists: trees, surfaces and typed documents. */
-export const DOCUMENT_KINDS = ["accessibility_tree", "pixel_surface", "document"] as const;
 
 /** The creators of 2.0 whose blocks are what 1.x has a kind for. */
 const BLOCK_KINDS: ReadonlyMap<string, KnownResourceKind> = new Map([
@@ -53,16 +51,6 @@ export interface OpaqueResource {
 }
 
 export type ResourceEntry = KnownResource | OpaqueResource;
-
-/** The MCP `phux_documents` entry shape, projected from the inventory. */
-export interface DocumentEntry {
-  readonly id: string;
-  readonly kind: typeof DOCUMENT_KINDS[number];
-  readonly parent: string | null;
-  readonly name: string | null;
-  readonly producer: string | null;
-  readonly control: string | null;
-}
 
 /** `phux agent tree snapshot|follow --json`: the newest document, null before the first publish. */
 export interface TreeDocument {
@@ -177,21 +165,6 @@ function parseBlock(row: RecordValue, numbers: ReadonlyMap<unknown, unknown>, pa
   const lifecycle = row.state === "ended" ? "exited" : string(row.state, `${path}.state`);
   // Its outcome says no times, so it is not an exit as a 1.x server tells one.
   return { id, kind, name, parent, lifecycle, exit: null, key: string(row.id, `${path}.id`) };
-}
-
-export function isDocumentKind(kind: string): kind is DocumentEntry["kind"] {
-  return (DOCUMENT_KINDS as readonly string[]).includes(kind);
-}
-
-export function documentEntries(resources: readonly ResourceEntry[]): DocumentEntry[] {
-  return resources.flatMap((resource) => "opaque" in resource || !isDocumentKind(resource.kind) ? [] : [{
-    id: resource.id,
-    kind: resource.kind,
-    parent: resource.parent,
-    name: resource.name,
-    producer: resource.producer ?? null,
-    control: resource.control ?? null,
-  }]);
 }
 
 export function parseTreeDocument(value: unknown): TreeDocument {

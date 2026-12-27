@@ -53,5 +53,6 @@ browser = ["chromium"]
 
 A page goes to `http` and `https` addresses, or is empty. Local files, `data:`
 and the browser's own pages are refused, also when a page or a redirect asks for
-them. What it can reach on the network is what that computer can: see [who may
+them. A file is [shown](./resource-kinds.md#show-a-file-or-a-page) by its
+content instead. What it can reach on the network is what that computer can: see [who may
 type in one](./authority.md#a-page-reaches-the-network).

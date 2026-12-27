@@ -92,6 +92,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-chat` | [chats](./chat.md) as blocks of a 2.0 server: a creator that is linked in |
 | `phux-share` | shared folders as blocks of a 2.0 server: the files, the trash, the search and what changed |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
+| `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |

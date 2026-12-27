@@ -25,6 +25,14 @@ Lock {
       path: "pkg/html"
     }
     LockedDep {
+      name: "image"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "9489a34d4b39b27c815f5c897ae2ad3ebea4f46c"
+      hash: "blake3:39fd1f0f5a72e817deb0346bf93bab49ee2d2655a25e7bd71da9f10b63cfc6ae"
+      path: "pkg/image"
+    }
+    LockedDep {
       name: "md"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

@@ -197,7 +197,7 @@ fn a_page_opens_on_another_computer() {
         .unwrap();
     let err = String::from_utf8(said.stderr).unwrap();
     // What makes pages was there, and found no browser.
-    assert!(err.contains("did not start: browser"), "{err}");
+    assert!(err.contains("there is no /no/such/browser"), "{err}");
     assert!(server.socket().with_file_name("pages").exists());
 }
 

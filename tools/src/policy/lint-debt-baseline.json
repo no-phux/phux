@@ -173,6 +173,12 @@
     "expect": 831,
     "sleep": 23
   },
+  "phux-tile": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-usage": {
     "allow": 0,
     "unwrap": 79,

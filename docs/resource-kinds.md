@@ -14,10 +14,51 @@ moved, named, closed and watched. The program that makes a kind is its
 | --- | --- | --- |
 | A terminal | `phux.terminal` | `phux spawn -- COMMAND` |
 | An agent's conversation | `phux.agent` | It comes with [the agent](./agents.md) |
-| A web page | `sh.phux.page` | `phux spawn --app chrome --browser URL` |
+| A web page, or HTML | `sh.phux.page` | `phux show localhost:3000`, `phux show report.html` |
+| A text or a picture | `sh.phux.page` | `phux show plan.md` |
 | Yours | The name you choose | [Write a creator](./creators.md) |
 
 `phux ls --json` names the `creator` and `flavor` of each block.
+
+## Show a file or a page
+
+```sh
+phux show plan.md                                  # beside this pane
+phux show localhost:3000
+make-report | phux show - --name report --type md
+phux show --follow notes.md                        # again at each change, until Ctrl-C
+```
+
+Markdown, text, JSON, SVG, PNG, JPEG, GIF, WebP and HTML can be shown, up to
+4 MiB. The same command again shows what is there now in the same tile;
+`--new` opens another. An agent does this to show you a plan or a report, and
+over MCP it is `phux_show`.
+
+`phux show` reads the file and sends what is in it. The server never learns its
+name, so this works for a session on another computer too. Up to 1 MiB is kept
+with the tile and is there after a restart. Of anything larger `phux show` says
+that it is not.
+
+HTML that is shown has no network: only what is in the file is there, and the
+tile says which computers it asked for. `--network` lets it out, to `localhost`
+and to devices near the server as well. An address is a page of the web like any
+other. Both, and SVG, need [a browser](./creator-tiles.md#web-pages) where the
+server runs; texts and other pictures need none.
+
+### terminal-browser
+
+[terminal-browser](https://terminal-browser.com/) draws a web page in the
+terminal that it is started in. Install it yourself, and in a pane it works as
+it does elsewhere, `--split` included:
+
+```sh
+terminal-browser open localhost:3000
+terminal-browser open ./plan.html --split right --size 0.4
+```
+
+It finds phux by `TERMINAL_BROWSER_TERMINAL_SOCKET`, which only you can use, on
+that computer. What it does counts as done by the pane that it runs in. It can't
+move your focus, as each of your devices has its own.
 
 ## Publish your own kind
 
@@ -92,7 +133,7 @@ after them.
 
 | On 1.x | On 2.0 |
 | --- | --- |
-| A document served over a pipe | [A creator](./creators.md) of your own |
+| `agent doc serve`: a document over a pipe | [`phux show`](#show-a-file-or-a-page), or [a creator](./creators.md) of your own |
 | The ready-made tiles of a folder and of notifications | |
 | `phux agent tree mirror`, `phux agent surface mirror`: another program's window or a whole screen | Web pages only |
 | `[[mirrors]]`, and picking a screen in an app | |

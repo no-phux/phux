@@ -91,7 +91,7 @@ pub(super) fn no_command(command: &Command) -> Refusal {
 /// The same for a part of `phux agent`: those that show something other than a
 /// terminal.
 pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
-    let shows = "`phux spawn --help` says how to show a file in a program of your choice";
+    let shows = "`phux show --help` says how to show a file";
     let (name, instead) = match action {
         AgentAction::Doc(_) => ("doc", shows),
         AgentAction::App { .. } => (

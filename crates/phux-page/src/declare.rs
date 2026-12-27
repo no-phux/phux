@@ -1,14 +1,20 @@
 //! What this creator says of itself.
 
-use phux_resource::creator::CONTRACT;
+use phux_resource::creator::{CONTRACT, status_line};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::document::{FORMATS, WRITE};
 
 /// The name it registers under. Names that begin with `phux.` are for what is
 /// built into the server.
 pub const CREATOR: &str = "sh.phux.page";
-/// The one thing it makes.
+/// A page of the web.
 pub const FLAVOR: &str = "page";
+/// A text or a picture that somebody gave.
+pub const DOCUMENT: &str = "document";
+/// What a document shows.
+pub(crate) const CONTENT: &str = "content";
 /// How its options, its methods' arguments and most answers are written.
 pub const FORMAT: &str = "application/json";
 
@@ -24,17 +30,37 @@ pub(crate) const PNG: &str = "image/png";
 #[serde(default)]
 pub struct Options {
     /// Its address.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// It has none: this is what it is called, and [`WRITE`] brings its HTML.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+    /// Whether one without an address may reach the network.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub network: bool,
 }
 
 impl Options {
+    /// What a person should know before a page with these opens.
+    pub(crate) fn note(self) -> Option<String> {
+        match self.shown {
+            Some(name) if self.network => status_line(&format!("with network: {name}")),
+            Some(name) => status_line(&name),
+            None => Some(self.url).filter(|url| !url.is_empty()),
+        }
+    }
+
     /// Read what somebody asked for. Whoever may open a page must not thereby
     /// run a program, so it cannot name one.
     pub(crate) fn read(options: &[u8]) -> Result<Self, String> {
         let broken = |why| format!("its options are not right: {why}");
         let said: Value = serde_json::from_slice(options).map_err(broken)?;
         let names = said.as_object().into_iter().flat_map(|said| said.keys());
-        if let Some(name) = names.into_iter().find(|name| *name != "url") {
+        let known = ["url", "shown", "network"];
+        if let Some(name) = names
+            .into_iter()
+            .find(|name| !known.contains(&name.as_str()))
+        {
             let name = name.escape_default().take(40).collect::<String>();
             return Err(if matches!(&*name, "browser" | "args") {
                 format!(
@@ -96,6 +122,8 @@ fn methods() -> Vec<Method> {
                 &["dx", "dy"],
             ),
         ),
+        // Its argument is the HTML itself.
+        writes(WRITE, json!({})),
         reads("copy"),
         reads("tree"),
         reads("look"),
@@ -125,6 +153,29 @@ fn method(method: &Method) -> Value {
     })
 }
 
+/// It reaches nothing, so it takes no more than any other block.
+fn document() -> Value {
+    json!({
+        "name": DOCUMENT,
+        "title": "Document",
+        "options_schema": object(&json!({"name": {"type": "string"}}), &[]).to_string(),
+        "options_format": FORMAT,
+        "outputs": [{
+            "name": CONTENT, "delivery": "snapshot", "formats": FORMATS,
+            "watch": {"verbs": ["observe"]},
+        }],
+        "methods": [{
+            "name": WRITE, "effect": "write", "need": {"verbs": ["input"]},
+            "repeat": "safe", "timeout_ms": 30_000,
+        }],
+        "facts": {
+            "placeable": true, "needs_binding": false, "can_be_bound_to": false,
+            "can_run_again": true, "controllable": false, "ends_with": "creator",
+            "holds_server": true, "converses": false,
+        },
+    })
+}
+
 /// The declaration, as the server reads it.
 pub(crate) fn declaration() -> Value {
     let output = |name: &str, format: &str| {
@@ -133,7 +184,9 @@ pub(crate) fn declaration() -> Value {
             "watch": need("observe"),
         })
     };
-    let options = json!({"url": {"type": "string"}});
+    let options = json!({
+        "url": {"type": "string"}, "shown": {"type": "string"}, "network": {"type": "boolean"},
+    });
     json!({
         "name": CREATOR,
         "version": env!("CARGO_PKG_VERSION"),
@@ -155,7 +208,7 @@ pub(crate) fn declaration() -> Value {
                 "can_run_again": true, "controllable": true, "ends_with": "creator",
                 "holds_server": true, "converses": false,
             },
-        }],
+        }, document()],
     })
 }
 
@@ -168,7 +221,11 @@ mod tests {
     fn nobody_says_with_a_page_what_is_run() {
         let read = |said: &str| Options::read(said.as_bytes());
         let url = "a.b".to_owned();
-        assert_eq!(read(r#"{"url": "a.b"}"#), Ok(Options { url }));
+        let page = Options {
+            url,
+            ..Options::default()
+        };
+        assert_eq!(read(r#"{"url": "a.b"}"#), Ok(page));
         for said in [
             r#"{"url": "a.b", "browser": "/bin/sh"}"#,
             r#"{"url": "a.b", "browser": ""}"#,
@@ -178,6 +235,16 @@ mod tests {
             assert!(why.contains("`[defaults] browser`"), "{said}: {why}");
         }
         assert!(read(r#"{"program": "sh"}"#).is_err());
+    }
+
+    #[test]
+    fn who_lets_a_page_open_reads_what_it_is() {
+        let note = |said: &str| Options::read(said.as_bytes()).ok()?.note();
+        assert_eq!(note(r#"{"url": "a.b"}"#).as_deref(), Some("a.b"));
+        assert_eq!(note(r#"{"shown": "report"}"#).as_deref(), Some("report"));
+        let open = note(r#"{"shown": "report", "network": true}"#);
+        assert_eq!(open.as_deref(), Some("with network: report"));
+        assert_eq!(note("{}"), None);
     }
 
     #[test]

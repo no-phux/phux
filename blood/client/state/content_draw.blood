@@ -91,8 +91,17 @@ priv fn as_written(text: str, cols: u64, most: u64) -> std.bytes.Bytes {
     out
 }
 
-/// All of it, and never larger than it is. None for what is no PNG, the only kind that a terminal takes.
-priv fn picture(bytes: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<std.bytes.Bytes> {
+/// A PNG as it is, and any other kind as one, since a terminal takes no other. None for what is no picture.
+priv fn as_png(bytes: [u8]) -> Option<Vec<u8>> {
+    if bytes.starts_with(b"\x89PNG") { return .Some(bytes.to_vec()) }
+    let read = try image.decode(bytes, image.Caps { max_pixels: MOST_PIXELS, ..image.Caps.default() })
+    let .Ok(pixels) = move read else { return .None }
+    match try image.png_encode(pixels) { .Ok(png) => .Some(move png), .Err(_) => .None }
+}
+
+/// All of it, and never larger than it is.
+priv fn picture(file: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<std.bytes.Bytes> {
+    let bytes = as_png(file)?
     let (w, h) = vt.kitty_parse_png_dims(bytes)?
     let (w, h) = (w.to_u64(), h.to_u64())
     if w * h > MOST_PIXELS { return .None }

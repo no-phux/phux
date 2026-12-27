@@ -143,7 +143,7 @@ pub const DEFAULT_TERM: &str = "xterm-256color";
 /// and strips it from the child's environment.
 pub const STRICT_CWD_KEY: &str = "PHUX_FD_SHRINK_STRICT_CWD";
 
-/// Where terminal-browser finds the terminal that it runs in. phux has none for it.
+/// Where terminal-browser finds the terminal that it runs in.
 pub const TERMINAL_BROWSER_SOCKET_ENV: &str = "TERMINAL_BROWSER_TERMINAL_SOCKET";
 
 /// A plain interactive `shell`. With `login`, a known shell gets its login

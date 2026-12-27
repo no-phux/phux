@@ -38,6 +38,7 @@ const RENAMES: &[(&str, &str, &str)] = &[
     ("phux_agent_list", "states", "state"),
     ("phux_spawn", "retain_secs", "retain"),
     ("phux_upload", "path", "file"),
+    ("phux_show", "what", "file|address"),
     ("phux_rename", "session", "target"),
     ("phux_insert_pane", "direction", "split"),
     ("phux_move_pane", "direction", "split"),
