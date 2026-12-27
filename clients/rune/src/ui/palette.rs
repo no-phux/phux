@@ -1,8 +1,7 @@
 //! The command palette: a field over ranked rows in sections, on one
 //! column grid; and the context menu, the kit's.
 //!
-//! On a desktop it floats as a glass panel under the window's top. On a
-//! phone it is a page, as the Sessions page is: a search field with
+//! It is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
 use std::ops::Range;
@@ -33,8 +32,7 @@ use rows::details_keys;
 /// rows' titles) at [`Grid::text`].
 #[derive(Clone, Copy)]
 pub(super) struct Grid {
-    /// The list's inset: from the panel on a desktop, from the page's edge
-    /// to a card's rows on a phone.
+    /// The list's inset: from the page's edge to a card's rows.
     pub inset: f32,
     /// A row's own padding before its mark.
     pub pad: f32,
@@ -53,7 +51,7 @@ impl Grid {
         let s = &t.space;
         // The rows' own padding and gaps are the list rhythm's: the grid
         // only adds the marks' column and the list's inset.
-        let m = super::Rhythm::TouchGrouped.metrics(t);
+        let m = super::Rhythm::Grouped.metrics(t);
         Self {
             // A card's rows run to its edges, as an iOS grouped list's
             // cells do: the row pads its mark in.
@@ -79,17 +77,16 @@ impl Grid {
         self.lead() + self.slot + self.gap
     }
 
-    /// The marks' column cell for `mark`: a square centred on the title's
-    /// line on a desktop; on a phone at the column's leading edge, as the
+    /// The marks' column cell for `mark`: at the column's leading edge, as the
     /// Sessions page sets its marks.
     pub(super) fn mark_cell(&self, key: String, mark: El) -> El {
         row().key(key).w(self.slot).items_center().child(mark)
     }
 }
 
-/// A section's heading on the marks' column, never a row the arrows land
-/// on. These are quiet captions, subordinate to the results on either form.
-/// Needs you counts its rows in its tone, with its mark, as Sessions does.
+/// A section's heading on the marks' column, never a row the arrows land on.
+/// These are quiet captions, subordinate to the results. Needs you counts its
+/// rows in its tone, with its mark, as Sessions does.
 fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El {
     let s = &t.space;
     let at = rows.start;
@@ -177,8 +174,7 @@ fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
     card
 }
 
-/// The ranked rows in their sections: flat under headings on a desktop,
-/// a card per section on a phone.
+/// The ranked rows in their sections, a card for each.
 fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El {
     let t = rows.t;
     let g = &rows.grid;
@@ -247,10 +243,10 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
     let query = desk.palette_query.text.trim();
     if hits.is_empty() {
         if desk.connection.paths.is_none() && !query.is_empty() {
-            return results.child(no_results(query, desk.palette_mode, g, t));
+            return results.child(no_results(query, desk.palette_mode, t));
         }
         return match empty_note(desk) {
-            Some(words) => results.child(empty_state(None, words, None, &g.ty, t)),
+            Some(words) => results.child(empty_state(None, words, None, t)),
             None => results,
         };
     }
@@ -305,7 +301,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let mode = desk.palette_mode;
     let g = Grid::new(t);
-    let hits = desk.palette_rows();
+    let hits = desk.palette_hits();
     let hits = &hits[..mode.rendered_rows(hits.len())];
     let headings = desk.palette_headings(hits);
     let bare = matches!(mode, Mode::Themes) || !headings.is_empty();
@@ -330,13 +326,12 @@ const fn try_hint(mode: Mode) -> &'static str {
 
 /// A search that found nothing: what was looked for, quoted, and what the
 /// list holds, so the next try is a better one.
-fn no_results(query: &str, mode: Mode, g: &Grid, t: &Tokens) -> El {
+fn no_results(query: &str, mode: Mode, t: &Tokens) -> El {
     let detail = format!(
         "Nothing matches \u{201c}{query}\u{201d}. {}",
         try_hint(mode)
     );
-    empty_state(Some(&icons::SEARCH), "No results", Some(detail), &g.ty, t)
-        .key("palette-no-results")
+    empty_state(Some(&icons::SEARCH), "No results", Some(detail), t).key("palette-no-results")
 }
 
 #[cfg(test)]

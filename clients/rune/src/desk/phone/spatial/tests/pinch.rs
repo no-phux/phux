@@ -30,7 +30,7 @@ fn pinch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, scale: f32, at: (f32, 
 
 #[test]
 fn a_pinch_scales_the_text_live_and_steps_its_size_once_on_the_lift() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     settle_springs(&mut rt);
     let _ = (resizes(&client), rt.take_haptics());
     let (size, cell) = (rt.state.settings.font_size, rt.state.metrics().cell_h);
@@ -72,7 +72,7 @@ fn a_pinch_scales_the_text_live_and_steps_its_size_once_on_the_lift() {
 
 #[test]
 fn a_cancelled_pinch_springs_back_and_changes_nothing() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     settle_springs(&mut rt);
     let _ = resizes(&client);

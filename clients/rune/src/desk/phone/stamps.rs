@@ -52,7 +52,7 @@ impl Desk {
 
     /// The host's stamp for `drag`'s step, if a native host sent it.
     pub(super) fn touch_stamp(&self, drag: &Drag) -> Option<f64> {
-        let phone = self.phone.as_ref()?;
+        let phone = &self.phone;
         phone.stamps.at(drag.window_point())
     }
 }

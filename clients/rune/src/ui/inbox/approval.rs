@@ -11,8 +11,7 @@ use crate::inbox;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Button, Size};
 
-/// An approval's subject: one truncated line on the desktop; on a phone,
-/// wrapped, so the whole target is readable.
+/// An approval's subject: wrapped, so the whole target is readable.
 fn approval_subject(subject: &str, t: &Tokens) -> El {
     let line = text(subject.to_owned())
         .font(t.ty.mono_caption)

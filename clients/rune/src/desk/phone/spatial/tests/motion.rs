@@ -113,7 +113,7 @@ impl Capture<'_> {
             "release_frame": 4, "after_release_ms":
                 (f64::from(self.frame) - 4.0) * 1000.0 / 60.0,
             "focus": focus(rt).to_string(), "animating": rt.animating,
-            "travel": rt.state.phone.as_ref().unwrap().travel,
+            "travel": rt.state.phone.travel,
             "elements": elements,
         });
         std::fs::write(
@@ -125,7 +125,7 @@ impl Capture<'_> {
 }
 
 fn run(gpu: &rune::render::Gpu, case: Case, appearance: &str) {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let before = stored(&client);
     let colors = if appearance == "light" {
         "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
@@ -145,7 +145,7 @@ fn run(gpu: &rune::render::Gpu, case: Case, appearance: &str) {
         } else {
             "phux"
         });
-        d.phone.as_mut().unwrap().keyboard = case.keyboard;
+        d.phone.keyboard = case.keyboard;
         if case.native {
             d.native = Some(crate::mobile::Platform::test());
         }

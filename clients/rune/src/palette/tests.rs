@@ -80,7 +80,7 @@ fn every_theme_is_a_row_and_its_name_finds_it() {
         .iter()
         .filter(|i| matches!(i.target, Target::Theme(_)))
         .count();
-    assert_eq!(themes, crate::theme::all().count() + 1);
+    assert_eq!(themes, crate::theme::themes().len() + 1);
 }
 
 #[test]

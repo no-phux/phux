@@ -89,11 +89,11 @@ fn returning_after_focusing_another_split_uses_the_last_visited_sibling() {
 
 #[test]
 fn phone_session_return_ignores_a_reparented_conversation() {
-    reparented(true, Desk::phone_session);
+    reparented(Desk::phone_session);
 }
 
-fn reparented(phone: bool, select: fn(&mut Desk, &str)) {
-    let mut rt = Scene::organized_over(4, str::to_owned).window(phone);
+fn reparented(select: fn(&mut Desk, &str)) {
+    let mut rt = Scene::organized_over(4, str::to_owned).window();
     rt.update(|d, _| {
         add_agents(d);
         d.show(&id(41), "phux");

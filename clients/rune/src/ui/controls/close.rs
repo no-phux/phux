@@ -42,18 +42,13 @@ impl CloseAt {
         button.variant(self.variant()).label(name)
     }
 
-    /// The corner each place rounds to, and the touch form's continuous
-    /// curves where a whole target sits on a phone.
+    /// The corner each place rounds to.
     fn sized(self, e: El, t: &Tokens) -> El {
-        let e = match self {
-            Self::Card => e.radius(t.radius.sm),
-            Self::Touch => e.radius(t.radius.full),
+        let radius = match self {
+            Self::Card => t.radius.sm,
+            Self::Touch => t.radius.full,
         };
-        if matches!(self, Self::Touch) || t.touch() {
-            e.continuous_corners()
-        } else {
-            e
-        }
+        e.radius(radius).continuous_corners()
     }
 }
 

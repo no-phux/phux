@@ -10,7 +10,6 @@ use rune::{Color, El, el, row};
 
 use super::{Look, Paint};
 use crate::desk::accessibility::GRID_CAP;
-use crate::ui::tokens::GlassSurface;
 
 /// The page margin: title, search, every card and the dock start here.
 pub(super) const fn margin() -> f32 {
@@ -73,10 +72,7 @@ pub(super) fn block_gap(p: &Look) -> f32 {
 /// that paper is the page itself, so the groups need a separate layer.
 pub(super) fn card_fill(p: &Look) -> Color {
     let layer = &p.roles.layer;
-    if !p.dark()
-        && p.glass(GlassSurface::PhoneBar, p.glass_tint_layer())
-            .is_some()
-    {
+    if !p.dark() && p.glass(p.glass_tint_layer()).is_some() {
         layer.ground.paint()
     } else {
         layer.raised.paint()

@@ -153,17 +153,18 @@ pub(crate) fn event_step(
     step(&spelled)
 }
 
-fn target(name: &str) -> Result<Target, String> {
-    match name {
-        "none" => Ok(Target::Nothing),
-        "exit-mode" => Ok(Target::ExitMode),
+/// What `name` runs; `None` for a command this app lacks, as the computer's
+/// app reads the same file.
+fn target(name: &str) -> Result<Option<Target>, String> {
+    Ok(match name {
+        "none" => Some(Target::Nothing),
+        "exit-mode" => Some(Target::ExitMode),
         name => match name.strip_prefix("enter-mode:") {
-            Some(mode) if !mode.is_empty() => Ok(Target::EnterMode(mode.to_owned())),
-            Some(_) => Err("enter-mode needs a mode: enter-mode:NAME".to_owned()),
-            None => (super::commands::named(name).map(Target::Run))
-                .ok_or_else(|| format!("no command named {name}")),
+            Some("") => return Err("enter-mode needs a mode: enter-mode:NAME".to_owned()),
+            Some(mode) => Some(Target::EnterMode(mode.to_owned())),
+            None => super::commands::named(name).map(Target::Run),
         },
-    }
+    })
 }
 
 impl Sequences {
@@ -179,7 +180,7 @@ impl Sequences {
                 continue;
             };
             match target(name) {
-                Ok(target) => binds.push((steps, target)),
+                Ok(target) => binds.extend(target.map(|target| (steps, target))),
                 Err(why) => problems.push(format!("{spelled}: {why}")),
             }
         }
@@ -197,7 +198,7 @@ impl Sequences {
             let mut bound = Vec::new();
             for (spelled, name) in table {
                 match (step(spelled), target(name)) {
-                    (Some(key), Ok(target)) => bound.push((key, target)),
+                    (Some(key), Ok(target)) => bound.extend(target.map(|target| (key, target))),
                     (None, _) => problems.push(format!("modes.{mode}.{spelled}: invalid key")),
                     (_, Err(why)) => problems.push(format!("modes.{mode}.{spelled}: {why}")),
                 }

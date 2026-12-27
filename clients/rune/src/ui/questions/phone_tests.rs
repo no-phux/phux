@@ -76,7 +76,7 @@ fn fixture(size: (f32, f32), kind: &str) -> (Arc<Client>, Runtime<Desk>) {
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
         tx.instant();
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.native = Some(crate::mobile::Platform::test());
         d.connection.topology = client.with_control(|c| c.topology().cloned());
         let terminal = d.connection.shown.as_ref().unwrap().resource.clone();

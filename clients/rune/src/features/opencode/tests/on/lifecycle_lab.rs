@@ -55,7 +55,6 @@ fn lab_off_clears_connection_scoped_compose_state_preserves_draft_and_works_on_n
         list_agent(&replica.client, &replica.terminal, "opencode");
         let mut desk = replica.window();
         if native {
-            desk = desk.with_phone(true);
             desk.settings_open = false;
             desk.native = Some(crate::mobile::Platform::test());
         }
@@ -133,7 +132,7 @@ fn disconnected_retire_clears_stale_layout_and_phone_tree_and_respects_unrelated
     settle(&mut rt);
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
     assert!(rt.state.connection.layout.is_some());
-    assert!(rt.state.phone.as_ref().unwrap().tree.is_some());
+    assert!(rt.state.phone.tree.is_some());
 
     // Set an unrelated wanted pane and disconnect (client == None), then turn lab OFF.
     let unrelated = ResourceId::local(2);
@@ -149,7 +148,7 @@ fn disconnected_retire_clears_stale_layout_and_phone_tree_and_respects_unrelated
         "stale layout containing retired OpenCode pane must be pruned when disconnected"
     );
     assert!(
-        rt.state.phone.as_ref().unwrap().tree.is_none(),
+        rt.state.phone.tree.is_none(),
         "stale phone.tree containing retired OpenCode pane must be pruned when disconnected"
     );
     assert_eq!(

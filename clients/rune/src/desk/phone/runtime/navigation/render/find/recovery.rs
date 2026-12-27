@@ -5,13 +5,10 @@ use crate::ui::element;
 
 #[test]
 fn phone_find_recovery_reuses_the_navigation_slot_without_shrinking_the_query() {
-    for (size, phone, native) in SIZES {
-        if !phone {
-            continue;
-        }
+    for (size, native) in SIZES {
         for large in [false, true] {
             for light in [false, true] {
-                let (client, mut rt) = scene(size, phone, native, large, light);
+                let (client, mut rt) = scene(size, native, large, light);
                 query(&mut rt, "permission denied");
                 let field = element(&rt, "find-query").rect;
                 let pane = element(&rt, "phone-spatial-stage").rect;
@@ -44,11 +41,11 @@ fn phone_find_recovery_reuses_the_navigation_slot_without_shrinking_the_query() 
 #[test]
 fn phone_find_recovery_keyboard_and_accessibility_return_to_replacement_typing() {
     for keyboard in [false, true] {
-        let (client, mut rt) = scene((320, 340), true, true, true, false);
+        let (client, mut rt) = scene((320, 340), true, true, false);
         query(&mut rt, "permission denied on staging");
         let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
         let layout = format!("{:?}", rt.state.connection.layout);
-        let preference = rt.state.phone.as_ref().unwrap().keyboard;
+        let preference = rt.state.phone.keyboard;
         if keyboard {
             rt.key(crate::keys::plain(Key::Tab));
             settle_for_snapshot(&mut rt);
@@ -62,7 +59,7 @@ fn phone_find_recovery_keyboard_and_accessibility_return_to_replacement_typing()
         rt.key(crate::keys::plain(Key::Text("permission denied".into())));
         settle_for_snapshot(&mut rt);
         assert_eq!(rt.state.connection.find.as_ref().unwrap().index, Some(1));
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, preference);
+        assert_eq!(rt.state.phone.keyboard, preference);
         assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
         assert_eq!(format!("{:?}", rt.state.connection.layout), layout);
         no_terminal_input(&client);
@@ -71,7 +68,7 @@ fn phone_find_recovery_keyboard_and_accessibility_return_to_replacement_typing()
 
 #[test]
 fn phone_find_recovery_cancellation_and_covering_modal_leave_the_query() {
-    let (client, mut rt) = scene((393, 480), true, true, false, false);
+    let (client, mut rt) = scene((393, 480), true, false, false);
     let value = "permission denied on staging";
     query(&mut rt, value);
     let (x, y) = rt.find("phone-find-clear").unwrap();
@@ -91,7 +88,7 @@ fn phone_find_recovery_cancellation_and_covering_modal_leave_the_query() {
 #[test]
 fn phone_find_recovery_cancels_composition_and_rejects_a_stale_native_edit() {
     use crate::desk::native_input::{Action, Bridge, Operation};
-    let (client, mut rt) = scene((320, 340), true, true, true, false);
+    let (client, mut rt) = scene((320, 340), true, true, false);
     query(&mut rt, "permission denied on staging");
     let mut bridge = Bridge::default();
     let before = bridge.snapshot(&rt);
@@ -132,7 +129,7 @@ fn phone_find_recovery_cancels_composition_and_rejects_a_stale_native_edit() {
 #[test]
 fn phone_find_no_matches_can_still_refresh_new_output_with_return() {
     for key in [Key::Enter, Key::Up, Key::Down] {
-        let (client, mut rt) = scene((393, 480), true, true, false, false);
+        let (client, mut rt) = scene((393, 480), true, false, false);
         query(&mut rt, "later output");
         client
             .feed(phux_wire_fixtures::output(
@@ -154,7 +151,7 @@ fn phone_find_no_matches_can_still_refresh_new_output_with_return() {
 #[test]
 fn phone_find_recovery_cannot_edit_while_a_confirmation_owns_input() {
     for held in [false, true] {
-        let (client, mut rt) = scene((393, 480), true, true, false, false);
+        let (client, mut rt) = scene((393, 480), true, false, false);
         let value = "permission denied on staging";
         query(&mut rt, value);
         let (x, y) = rt.find("phone-find-clear").unwrap();
@@ -179,7 +176,7 @@ fn phone_find_recovery_cannot_edit_while_a_confirmation_owns_input() {
 #[test]
 fn phone_find_recovery_focused_control_traps_input_and_can_reopen_a_blurred_query() {
     use crate::desk::native_input::Bridge;
-    let (client, mut rt) = scene((320, 340), true, true, true, false);
+    let (client, mut rt) = scene((320, 340), true, true, false);
     let value = "permission denied on staging";
     query(&mut rt, value);
     rt.key(crate::keys::plain(Key::Tab));

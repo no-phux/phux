@@ -26,12 +26,12 @@ impl Mode {
     }
 }
 
-fn window(size: (f32, f32), phone: bool, dark: bool, mode: Mode) -> Runtime<Desk> {
+fn window(size: (f32, f32), dark: bool, mode: Mode) -> Runtime<Desk> {
     let scale = match mode {
         Mode::LargestText => f32::from(LARGEST) / 100.0,
         _ => 1.0,
     };
-    let mut desk = crate::test_support::settings_window().with_phone(phone);
+    let mut desk = crate::test_support::settings_window();
     desk.settings.theme = None;
     // The nearest iOS size.
     if scale > 1.0 {
@@ -62,7 +62,7 @@ fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (u32, u32), name:
 #[test]
 fn settings_mode_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, name) in [(true, (393, 852), "phone"), (true, (320, 568), "small")] {
+    for (size, name) in [((393, 852), "phone"), ((320, 568), "small")] {
         for dark in [false, true] {
             for mode in Mode::ALL {
                 let tag = format!(
@@ -72,13 +72,13 @@ fn settings_mode_visual_review_frames() {
                 );
                 // One snapshot per runtime: a fresh renderer misses the
                 // glyphs an earlier one uploaded.
-                let mut rt = window((size.0 as f32, size.1 as f32), phone, dark, mode);
+                let mut rt = window((size.0 as f32, size.1 as f32), dark, mode);
                 rt.update(|d, tx| {
                     tx.instant();
                     d.settings_category(Category::Terminal);
                 });
                 snap(gpu, &mut rt, size, &format!("{tag}-terminal"));
-                let mut rt = window((size.0 as f32, size.1 as f32), phone, dark, mode);
+                let mut rt = window((size.0 as f32, size.1 as f32), dark, mode);
                 snap(gpu, &mut rt, size, &tag);
                 // Every target still fits the window at the largest text.
                 for key in ["settings-close", "settings-query"] {

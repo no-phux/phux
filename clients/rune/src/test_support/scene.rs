@@ -42,9 +42,8 @@ impl Scene {
 
     /// Let the embedded client report its own graph before the scene replaces it.
     /// The caller decides how many frames to settle after arrival.
-    pub(crate) fn window(self, phone: bool) -> rune::Runtime<Desk> {
-        let size = if phone { super::PHONE } else { super::GALLERY };
-        let mut rt = super::app(self.desk.with_phone(phone), size, super::SCALE);
+    pub(crate) fn window(self) -> rune::Runtime<Desk> {
+        let mut rt = super::app(self.desk, super::PHONE, super::SCALE);
         rt.frame(0.0);
         rt.update(Self::arrive(self.topology, self.agents));
         rt

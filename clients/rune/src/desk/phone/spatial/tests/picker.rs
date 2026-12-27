@@ -12,7 +12,7 @@ fn prepare(
     dark: bool,
     large: bool,
 ) -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
     rt.set_system_reduced_motion(true);
     rt.set_srgb_blend(true);
@@ -33,7 +33,7 @@ fn prepare(
     settle_springs(&mut rt);
     // Exercise the picker with an open drawn keyboard as well as on iOS.
     open_picker(&mut rt);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = !native);
+    rt.update(|d, _| d.phone.keyboard = !native);
     settle_springs(&mut rt);
     assert!(
         rt.elements().iter().any(|element| {
@@ -110,7 +110,7 @@ fn phone_pane_picker_visual_review_frames() {
                     &format!("{name}-bottom"),
                 );
                 assert_eq!(focus(&rt), id(1));
-                assert!(rt.state.phone.as_ref().unwrap().picker);
+                assert!(rt.state.phone.picker);
                 no_input(&client);
             }
         }
@@ -233,18 +233,18 @@ fn picker_final_touch_actions_preserve_keyboard_layout_and_terminal_input() {
     for action in ["phone-picker-close", "phone-picker-actions"] {
         let (client, mut rt) = prepare((320, 340), 2, true, true, true);
         let before = stored(&client);
-        let keyboard = rt.state.phone.as_ref().unwrap().keyboard;
+        let keyboard = rt.state.phone.keyboard;
         reveal(&mut rt, action);
         whole_control(&rt, action);
         tap(&mut rt, action, 1.0);
         settle_springs(&mut rt);
-        assert!(!rt.state.phone.as_ref().unwrap().picker);
+        assert!(!rt.state.phone.picker);
         assert_eq!(
             rt.state.phone_page(),
             (action == "phone-picker-actions")
                 .then_some(crate::desk::phone::navigation::Page::Actions)
         );
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         assert_eq!(focus(&rt), id(1));
         assert_eq!(stored(&client), before);
         no_input(&client);
@@ -337,7 +337,7 @@ fn picker_keyboard_traversal_reveals_every_whole_row_and_activates_done() {
     }
     rt.key(crate::keys::plain(rune::Key::Enter));
     settle_springs(&mut rt);
-    assert!(!rt.state.phone.as_ref().unwrap().picker);
+    assert!(!rt.state.phone.picker);
     assert_eq!(stored(&client), before);
     assert_eq!(focus(&rt), id(1));
     no_input(&client);
@@ -347,7 +347,7 @@ fn picker_keyboard_traversal_reveals_every_whole_row_and_activates_done() {
 /// beside its id: never its raw id twice over.
 #[test]
 fn a_pane_with_no_details_yet_is_called_a_pane_not_its_id_twice() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     settle_springs(&mut rt);
     open_picker(&mut rt);
     rt.update(|d, _| {

@@ -45,7 +45,7 @@ const AGENT: u32 = 41;
 const NATIVE: &str = "ses_launched_in_app";
 
 fn desktop(replica: Replica, lab: Option<bool>) -> (Replica, Runtime<Desk>) {
-    window(replica, lab, SIZE, false)
+    window(replica, lab, SIZE)
 }
 
 /// A desktop with one terminal at `cwd` and no agents yet.
@@ -57,19 +57,12 @@ fn settled_desktop(cwd: &str) -> (Replica, Runtime<Desk>) {
 }
 
 fn phone(replica: Replica, lab: Option<bool>) -> (Replica, Runtime<Desk>) {
-    window(replica, lab, PHONE, true)
+    window(replica, lab, PHONE)
 }
 
-fn window(
-    replica: Replica,
-    lab: Option<bool>,
-    size: (f32, f32),
-    with_phone: bool,
-) -> (Replica, Runtime<Desk>) {
+fn window(replica: Replica, lab: Option<bool>, size: (f32, f32)) -> (Replica, Runtime<Desk>) {
     let mut desk = replica.window();
-    if with_phone {
-        desk = desk.with_phone(true);
-    }
+
     replica.show(&mut desk);
     if let Some(on) = lab {
         desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), on);
@@ -290,7 +283,7 @@ fn the_phone_new_button_is_a_touch_target_and_opens_the_launch() {
     settle(&mut rt);
 
     assert_eq!(rt.state.shown_resource(), Some(&ResourceId::local(AGENT)));
-    assert!(rt.state.phone.is_some());
+
     assert!(!text_input(&drain(&rt)), "a phone launch types nowhere");
 }
 

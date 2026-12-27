@@ -154,7 +154,7 @@ fn another_server_incarnation_shows_no_old_screen() {
 /// its stream lands.
 fn replaced_then_reopened(server: u8) -> (rune::Runtime<Desk>, Arc<phux_client_runtime::Client>) {
     let client = Arc::new(Runtime::embedded(options()));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);
@@ -198,7 +198,7 @@ fn replaced_then_reopened(server: u8) -> (rune::Runtime<Desk>, Arc<phux_client_r
 #[test]
 fn coming_back_after_a_minute_keeps_the_pane_on_screen_through_the_redial() {
     let client = Arc::new(Runtime::embedded(options()));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);

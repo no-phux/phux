@@ -124,7 +124,7 @@ impl Desk {
             return;
         };
         self.close_find();
-        self.unzoom_tab_of(&target);
+
         self.connection
             .pending_splits
             .insert(request, (session, Some((target, dir))));
@@ -470,9 +470,6 @@ impl Desk {
                     .ok()
                     .map(|operation| (operation, Some((held.session, doc))));
             }
-        }
-        if written.is_some() {
-            self.unzoom_tab_of(target);
         }
         written
     }

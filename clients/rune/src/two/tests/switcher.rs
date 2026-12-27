@@ -11,7 +11,7 @@ impl Phone {
     fn card(&self) -> (String, String, Picture) {
         let desk = &self.rt.state;
         let (session, ..) = desk.previewed().unwrap();
-        let page = desk.phone.as_ref().unwrap().switcher.as_ref().unwrap();
+        let page = desk.phone.switcher.as_ref().unwrap();
         (session.name, page.caption.clone(), desk.switcher_picture())
     }
 

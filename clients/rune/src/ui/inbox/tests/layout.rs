@@ -7,7 +7,7 @@ use super::{Scene, fixture, prepare, settle_layout};
 /// prompt is never under the card.
 #[test]
 fn a_phone_question_stands_above_the_terminal_not_over_it() {
-    let (_client, mut rt) = fixture((393, 852), true, 2.0);
+    let (_client, mut rt) = fixture((393, 852), 2.0);
     settle_layout(&mut rt);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     let host = format!("{}{terminal}", crate::ui::questions::PANE_HOST);

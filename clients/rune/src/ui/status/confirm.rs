@@ -108,19 +108,15 @@ pub(super) const fn destructive(pending: &Pending) -> bool {
     )
 }
 
-/// The action waiting on Return or Escape. On a desktop it is a sheet that
-/// drops from the stage's top edge over a scrim, as a Mac window's sheet
-/// does: the terminals under it step back instead of showing through
-/// beside its words, and asking never resizes them. A phone keeps the
-/// floating bar its thumb reaches.
+/// The action waiting on Return or Escape. It is the floating bar that
+/// a thumb reaches.
 pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     question_bar(desk, p)
 }
 
 /// The question's words and its two buttons. Cancel is outlined and the
 /// verb the view's one primary action, or the danger button when it ends
-/// something; declining is a link's primary action. A keyboard sees each
-/// button's key as a keycap beside its word; a phone has none to show.
+/// something; declining is a link's primary action.
 fn parts<'a>(
     desk: &Desk,
     pending: &'a Pending,
@@ -197,5 +193,5 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .child(message)
         .child(cancel)
         .child(ok);
-    Some(Surface::bar(t, true).dress(surface, t))
+    Some(Surface::bar(t).dress(surface, t))
 }

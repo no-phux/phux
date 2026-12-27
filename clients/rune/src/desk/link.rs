@@ -233,7 +233,6 @@ impl Desk {
         for link in std::mem::take(&mut self.machines.pending) {
             self.open_system_link(&link);
         }
-        crate::theme::watch(waker.clone());
         self.watch(waker);
         self.dial();
         if self.launch.can_ensure() && self.machines.current.is_some() {

@@ -65,13 +65,13 @@ fn checklist_feedback_and_exact_commands_fit_without_smaller_type() {
     for case in cases() {
         let mut rt = fixture(case);
         keyboard_focus(&mut rt, "check-refresh");
-        complete(&rt, "check-refresh", case, "Refresh");
+        complete(&rt, "check-refresh", "Refresh");
         readable(&rt, "What works here");
         readable(&rt, "Restore after restart");
         readable(&rt, "The server is not supervised.");
         readable(&rt, FIX);
         readable(&rt, &format!("Runs on {}.", crate::machines::LOCAL));
-        if case.phone() && case.large {
+        if case.large {
             let heading = words(&rt, "What works here");
             let refresh = crate::ui::element(&rt, "check-refresh");
             assert!(heading.rect[1] + heading.rect[3] <= refresh.rect[1] + 0.5);
@@ -88,7 +88,7 @@ fn checklist_feedback_and_exact_commands_fit_without_smaller_type() {
 #[test]
 fn checklist_long_tokens_wrap_and_copy_remains_verbatim() {
     const LONG: &str = "phux agent setup a-long-future-tool-identifier-without-spaces";
-    for case in cases().filter(|case| case.phone()) {
+    for case in cases() {
         let mut rt = fixture(case);
         rt.update(|d, _| {
             let shown = d.machines.checklist.as_mut().unwrap();
@@ -101,7 +101,7 @@ fn checklist_long_tokens_wrap_and_copy_remains_verbatim() {
         keyboard_focus(&mut rt, COPY);
         assert!(rt.accessibility_action(COPY, rune::a11y::Action::Click, None));
         settle_animations(&mut rt);
-        complete(&rt, COPY, case, "Copied");
+        complete(&rt, COPY, "Copied");
         assert_eq!(board.text().as_deref().map(String::as_str), Some(LONG));
         assert!(rt.state.machines.open, "Copy cannot invoke Run");
     }

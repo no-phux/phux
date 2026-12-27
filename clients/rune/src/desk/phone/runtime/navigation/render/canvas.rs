@@ -36,7 +36,7 @@ fn phone_session_canvas_visual_review_frames() {
             let query = "workspace_build_integration_review_authentication_long_query";
             rt.key(crate::keys::plain(Key::Text(query.into())));
             settle_for_snapshot(&mut rt);
-            assert_eq!(rt.state.phone.as_ref().unwrap().query.text, query);
+            assert_eq!(rt.state.phone.query.text, query);
             capture(
                 &mut renderer,
                 &mut rt,
@@ -71,7 +71,7 @@ fn phone_session_canvas_visual_review_frames() {
                     .with_resources(vec![]),
             );
             rt.update(|d, _| {
-                d.phone.as_mut().unwrap().query.replace_text("");
+                d.phone.query.replace_text("");
                 d.open_phone_sessions();
             });
             settle_for_snapshot(&mut rt);

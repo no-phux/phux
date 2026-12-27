@@ -117,10 +117,10 @@ fn pill(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
     // glass over the history it brings you back from.
     // Either way it keeps the button's own corners.
     let pill = if unread == 0 {
-        Surface::bar(t, true).own_corners()
+        Surface::bar(t).own_corners()
     } else {
         Surface::new(Tier::Floating).edge(Edging::Shadow)
     }
     .dress(pill, t);
-    pill.min_h(t.touch_min()).min_w(t.touch_min())
+    pill.min_h(t.space.touch_min).min_w(t.space.touch_min)
 }

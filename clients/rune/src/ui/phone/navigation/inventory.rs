@@ -34,9 +34,7 @@ pub(super) fn terms(query: &str) -> Vec<String> {
 
 /// The Sessions page's list: what needs you, then the outline.
 pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
-    let Some(phone) = desk.phone.as_ref() else {
-        return rune::el();
-    };
+    let phone = &desk.phone;
     let query = terms(&phone.query.text);
     let searching = !query.is_empty();
     let all = resource::told_apart(desk, desk.addressable());

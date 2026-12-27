@@ -46,95 +46,89 @@ fn wheel(rt: &mut Runtime<Desk>, viewport: &str, delta: f32) {
 
 #[test]
 fn overflowing_settings_fade_only_the_hidden_edges_in_both_forms() {
-    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        rt.update(|d, tx| {
-            tx.instant();
-            // Real search results spanning multiple categories, not filler rows.
-            d.settings_ui.query = rune::TextEdit::new("a");
-        });
-        settle_frames(&mut rt, 2, 1.0);
-        let content = rt.state.settings_scroller();
-        assert_edges(&rt, content, 0.0, -24.0);
-        wheel(&mut rt, content, -60.0);
-        assert_edges(&rt, content, 16.0, -24.0);
-        wheel(&mut rt, content, -100_000.0);
-        assert_edges(&rt, content, 16.0, 0.0);
-        wheel(&mut rt, content, 100_000.0);
-        assert_edges(&rt, content, 0.0, -24.0);
-    }
+    let mut rt = runtime((393.0, 852.0));
+    rt.update(|d, tx| {
+        tx.instant();
+        // Real search results spanning multiple categories, not filler rows.
+        d.settings_ui.query = rune::TextEdit::new("a");
+    });
+    settle_frames(&mut rt, 2, 1.0);
+    let content = rt.state.settings_scroller();
+    assert_edges(&rt, content, 0.0, -24.0);
+    wheel(&mut rt, content, -60.0);
+    assert_edges(&rt, content, 16.0, -24.0);
+    wheel(&mut rt, content, -100_000.0);
+    assert_edges(&rt, content, 16.0, 0.0);
+    wheel(&mut rt, content, 100_000.0);
+    assert_edges(&rt, content, 0.0, -24.0);
 }
 
 #[test]
 fn short_settings_and_phone_categories_have_no_fade() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        rt.update(|d, tx| {
-            tx.instant();
-            d.settings_category(Category::Developer);
-        });
-        settle_frames(&mut rt, 2, 1.0);
-        // A phone's level has its own scroller.
-        let scroller = rt.state.settings_scroller();
-        assert_edges(&rt, scroller, 0.0, 0.0);
-        assert!(
-            fades(&rt, scroller)
-                .iter()
-                .all(|f| f[1] == 0.0 && f[3] == 0.0)
-        );
-    }
+    let mut rt = runtime((393.0, 852.0));
+    rt.update(|d, tx| {
+        tx.instant();
+        d.settings_category(Category::Developer);
+    });
+    settle_frames(&mut rt, 2, 1.0);
+    // A phone's level has its own scroller.
+    let scroller = rt.state.settings_scroller();
+    assert_edges(&rt, scroller, 0.0, 0.0);
+    assert!(
+        fades(&rt, scroller)
+            .iter()
+            .all(|f| f[1] == 0.0 && f[3] == 0.0)
+    );
 }
 
 #[test]
 fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
     let targets = ["copy-diagnostics", "set-confirm-close", "settings-theme"];
-    for (phone, size) in [(false, (520.0, 360.0)), (true, (320.0, 568.0))] {
-        let mut rt = runtime(size, phone);
-        rt.update(|d, tx| {
-            tx.instant();
-            d.settings_ui.query = rune::TextEdit::new("a");
-        });
-        settle_frames(&mut rt, 2, 1.0);
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        let mut visited = std::collections::HashSet::new();
-        // Every row matching "a" is a stop or more, every shortcut row too:
-        // Tab on until each target has had focus.
-        for _ in 0..400 {
-            if targets.iter().all(|key| visited.contains(*key)) {
-                break;
-            }
-            rt.key(crate::keys::plain(rune::Key::Tab));
-            settle_frames(&mut rt, 2, 1.0);
-            let focused = rt
-                .elements()
-                .into_iter()
-                .find(|e| e.focused)
-                .expect("Tab focus");
-            let Some(key) = focused.key.filter(|key| targets.contains(&key.as_str())) else {
-                continue;
-            };
-            visited.insert(key.clone());
-            let [_, y, _, h] = rect(&rt, &key);
-            let [_, top, _, height] = rect(&rt, rt.state.settings_scroller());
-            assert!(
-                y >= top && y + h <= top + height + 0.5,
-                "{key} phone={phone} fully visible: y={y} h={h}, viewport={top}+{height}"
-            );
-            // At an end, the matching mask is hard. Else the control's
-            // whole row, not just its text, stops outside the fade.
-            for fade in fades(&rt, rt.state.settings_scroller()) {
-                assert!(fade[1] == 0.0 || y >= top + 16.0 - 0.5, "{key} clear above");
-                assert!(
-                    fade[3] == 0.0 || y + h <= top + height - 24.0 + 0.5,
-                    "{key} clear below"
-                );
-            }
+    let mut rt = runtime((320.0, 568.0));
+    rt.update(|d, tx| {
+        tx.instant();
+        d.settings_ui.query = rune::TextEdit::new("a");
+    });
+    settle_frames(&mut rt, 2, 1.0);
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    let mut visited = std::collections::HashSet::new();
+    // Every row matching "a" is a stop or more, every shortcut row too:
+    // Tab on until each target has had focus.
+    for _ in 0..400 {
+        if targets.iter().all(|key| visited.contains(*key)) {
+            break;
         }
+        rt.key(crate::keys::plain(rune::Key::Tab));
+        settle_frames(&mut rt, 2, 1.0);
+        let focused = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .expect("Tab focus");
+        let Some(key) = focused.key.filter(|key| targets.contains(&key.as_str())) else {
+            continue;
+        };
+        visited.insert(key.clone());
+        let [_, y, _, h] = rect(&rt, &key);
+        let [_, top, _, height] = rect(&rt, rt.state.settings_scroller());
         assert!(
-            targets.iter().all(|key| visited.contains(*key)),
-            "phone={phone}: {visited:?}"
+            y >= top && y + h <= top + height + 0.5,
+            "{key} fully visible: y={y} h={h}, viewport={top}+{height}"
         );
+        // At an end, the matching mask is hard. Else the control's
+        // whole row, not just its text, stops outside the fade.
+        for fade in fades(&rt, rt.state.settings_scroller()) {
+            assert!(fade[1] == 0.0 || y >= top + 16.0 - 0.5, "{key} clear above");
+            assert!(
+                fade[3] == 0.0 || y + h <= top + height - 24.0 + 0.5,
+                "{key} clear below"
+            );
+        }
     }
+    assert!(
+        targets.iter().all(|key| visited.contains(*key)),
+        "{visited:?}"
+    );
 }
 
 /// Where the content stands: scrolled (a top fade) or not, and whether more
@@ -149,40 +143,35 @@ fn edges(rt: &Runtime<Desk>) -> (bool, bool) {
 
 #[test]
 fn a_changed_search_starts_at_its_first_result_in_both_forms() {
-    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        rt.frame(0.0);
-        rt.key(crate::keys::plain(rune::Key::Text("a".into())));
-        settle_frames(&mut rt, 2, 1.0);
-        let scroll_down = |rt: &mut Runtime<Desk>| {
-            let content = rt.state.settings_scroller();
-            wheel(rt, content, -60.0);
-            assert!(edges(rt).0, "scrolled into the results");
-        };
-        scroll_down(&mut rt);
-        // A caret move keeps the place.
-        rt.key(crate::keys::plain(rune::Key::Left));
-        rt.frame(0.0);
-        assert!(edges(&rt).0, "a caret move keeps the offset");
-        rt.key(crate::keys::plain(rune::Key::End));
-        rt.key(crate::keys::plain(rune::Key::Text("t".into())));
-        rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "at");
-        assert_eq!(
-            edges(&rt),
-            (false, true),
-            "typed: first result, first frame"
-        );
-        scroll_down(&mut rt);
-        // Escape clears on a phone; on the desktop it closes Settings.
-        if phone {
-            rt.key(crate::keys::plain(rune::Key::Escape));
-        } else {
-            rt.update(Desk::clear_settings_search);
-        }
-        rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "");
-        assert!(!edges(&rt).0, "cleared: back at the top, first frame");
-    }
+    let mut rt = runtime((393.0, 852.0));
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    rt.frame(0.0);
+    rt.key(crate::keys::plain(rune::Key::Text("a".into())));
+    settle_frames(&mut rt, 2, 1.0);
+    let scroll_down = |rt: &mut Runtime<Desk>| {
+        let content = rt.state.settings_scroller();
+        wheel(rt, content, -60.0);
+        assert!(edges(rt).0, "scrolled into the results");
+    };
+    scroll_down(&mut rt);
+    // A caret move keeps the place.
+    rt.key(crate::keys::plain(rune::Key::Left));
+    rt.frame(0.0);
+    assert!(edges(&rt).0, "a caret move keeps the offset");
+    rt.key(crate::keys::plain(rune::Key::End));
+    rt.key(crate::keys::plain(rune::Key::Text("t".into())));
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings_ui.query.text, "at");
+    assert_eq!(
+        edges(&rt),
+        (false, true),
+        "typed: first result, first frame"
+    );
+    scroll_down(&mut rt);
+    // Escape clears.
+    rt.key(crate::keys::plain(rune::Key::Escape));
+
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings_ui.query.text, "");
+    assert!(!edges(&rt).0, "cleared: back at the top, first frame");
 }

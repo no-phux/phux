@@ -98,9 +98,7 @@ impl Desk {
     /// change: only a new settled edge, or the keyboard starting or ending
     /// its way down, runs the view; each frame between moves the lag.
     pub fn phone_keyboard(&self, target: f32, presented: f32) -> bool {
-        self.phone
-            .as_ref()
-            .is_some_and(|phone| phone.ride.follow(target, presented))
+        self.phone.ride.follow(target, presented)
     }
 }
 
@@ -109,23 +107,23 @@ mod tests {
     use crate::desk::Desk;
 
     fn phone() -> Desk {
-        crate::test_support::window().with_phone(true)
+        crate::test_support::window()
     }
 
     #[test]
     fn only_a_new_edge_or_a_turn_downwards_changes_the_layout() {
         let desk = phone();
         assert!(desk.phone_keyboard(336.0, 0.0), "a new edge");
-        let ride = &desk.phone.as_ref().unwrap().ride;
+        let ride = &desk.phone.ride;
         assert!((ride.inset() - 336.0).abs() < f32::EPSILON);
         assert!(ride.lag().get()[1] > 335.0 && !ride.lowering());
         assert!(!desk.phone_keyboard(336.0, 200.0), "on its way up");
         assert!(!desk.phone_keyboard(336.2, 336.0), "the same edge");
         assert!(desk.phone_keyboard(0.0, 336.0), "on its way down");
-        assert!(desk.phone.as_ref().unwrap().ride.lowering());
+        assert!(desk.phone.ride.lowering());
         assert!(!desk.phone_keyboard(0.0, 100.0));
         assert!(desk.phone_keyboard(0.0, 0.0), "down");
-        let ride = &desk.phone.as_ref().unwrap().ride;
+        let ride = &desk.phone.ride;
         assert!(!ride.lowering() && ride.lag().get()[1].abs() < f32::EPSILON);
     }
 
@@ -134,7 +132,7 @@ mod tests {
         let desk = phone();
         assert!(desk.phone_keyboard(380.0, 380.0));
         assert!(desk.phone_keyboard(336.0, 380.0), "a new edge");
-        let ride = &desk.phone.as_ref().unwrap().ride;
+        let ride = &desk.phone.ride;
         assert!(!ride.lowering(), "it stays up");
         assert!((ride.lag().get()[1] + 44.0).abs() < 0.01, "rides down");
         assert!(!desk.phone_keyboard(336.0, 350.0), "on its way");

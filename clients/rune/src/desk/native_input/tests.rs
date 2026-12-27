@@ -8,7 +8,7 @@ mod question_owners;
 mod retirement;
 
 fn native(d: &mut Desk) {
-    d.phone = Some(super::super::phone::Phone::default());
+    d.phone.keyboard = true;
     d.native = Some(crate::mobile::Platform::test());
 }
 
@@ -92,11 +92,11 @@ fn system_keyboard_consumes_the_drawn_accessory_latches_once() {
             bridge.reconcile(&mut rt);
             bridge.snapshot(&rt);
         }
-        assert!(rt.state.phone.as_ref().unwrap().latched(latch));
+        assert!(rt.state.phone.latched(latch));
         let _ = client.take_outbound();
         let snapshot = bridge.snapshot(&rt);
         assert!(submit(&mut bridge, &mut rt, &snapshot, action).unwrap());
-        assert!(!rt.state.phone.as_ref().unwrap().latched(latch));
+        assert!(!rt.state.phone.latched(latch));
         let sent: Vec<_> = client
             .take_outbound()
             .iter()
@@ -136,7 +136,7 @@ fn native_accessory_escape_cancels_rename_without_typing_behind_it() {
     );
     assert!(!rt.state.connection.tabs.rename_field.focused);
     assert!(
-        rt.state.phone.as_ref().unwrap().keyboard,
+        rt.state.phone.keyboard,
         "a sheet's Done leaves the terminal's keyboard choice alone"
     );
     no_terminal_input(&client);
@@ -374,7 +374,7 @@ fn field(
         match key {
             "palette-query" => d.toggle_palette(),
             "phone-session-query" => {
-                d.phone = Some(super::super::phone::Phone::default());
+                d.phone.keyboard = true;
                 d.open_phone_sessions();
             }
             "find-query" => d.open_find(),
@@ -571,7 +571,7 @@ fn changed_text_or_revision_and_invalid_selection_are_atomic_rejections() {
 #[test]
 fn a_native_shell_uses_the_full_available_stage_without_drawn_keys() {
     let (client, mut rt) = crate::test_support::input_fixture();
-    rt.state.phone = Some(super::super::phone::Phone::default());
+    rt.state.phone.keyboard = true;
     rt.state.native = Some(crate::mobile::Platform::test());
     rt.set_viewport((393.0, 600.0), 2.0);
     for _ in 0..120 {

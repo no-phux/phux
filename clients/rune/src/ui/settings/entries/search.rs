@@ -9,7 +9,7 @@ impl Entry {
         scratch: &mut String,
     ) -> bool {
         let (title, detail, shown, value, aliases) = match self {
-            Self::Fixed(spec, _) => (
+            Self::Fixed(spec) => (
                 spec.title,
                 (spec.detail)(desk),
                 spec.shown_detail(desk),
