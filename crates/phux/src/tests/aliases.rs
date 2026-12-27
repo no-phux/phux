@@ -107,7 +107,6 @@ fn no_unregistered_hidden_cli_surface() {
         "phux process",
         "phux project",
         "phux resource execution",
-        "phux share",
         "phux terminal",
         "phux update --close-agent-sessions",
         "phux upgrade --close-agent-sessions",

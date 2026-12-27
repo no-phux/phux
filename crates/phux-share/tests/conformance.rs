@@ -1,5 +1,7 @@
 //! The checks every creator has to pass, and what a repeated call does.
 
+#![allow(clippy::unwrap_used, reason = "test assertions")]
+
 use std::sync::Arc;
 
 use phux_core::block::{CreatorName, Opaque};
