@@ -11,7 +11,6 @@ use phux_core::block::BlockKey;
 use phux_dial::tls::{CertTrust, client_config};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hello, Target};
-use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{TELL, TELL_FORMAT, Tell, WhenBusy};
 use serde_json::Value;
@@ -241,14 +240,11 @@ fn a_link_that_runs_commands_is_asked_about() -> Tested {
     let view = two.open_view(block, Some((80, 24)));
     two.type_in(view, "echo from-$((40+2))\r");
     two.shows(view, "from-42");
-    // The same as below, from who may.
-    let told = says(&mut two, block, "");
-    assert!(!told.is_err_and(|no| no.code == ErrorCode::PermissionDenied));
     let block = only_block(&mut one);
     let view = one.open_view(block, None);
     one.shows(view, "from-42");
-    let no = says(&mut one, block, "echo no").err().ok_or("it typed")?;
-    assert_eq!(no.code, ErrorCode::PermissionDenied, "{no:?}");
+    one.type_in(view, "echo no-way\r");
+    one.until("a refusal", |client| !client.refused.is_empty());
 
     // Whoever is in a pane has the owner's socket, and can't say yes for them.
     let line = format!(
@@ -262,5 +258,7 @@ fn a_link_that_runs_commands_is_asked_about() -> Tested {
         let seen: String = seen.split_whitespace().collect();
         seen.contains("onlyapersonmaysayso").then_some(())
     });
+    let seen = host.here.phux(&["snapshot", "@1"])?.out;
+    assert!(!seen.contains("no-way"), "{seen}");
     Ok(())
 }
