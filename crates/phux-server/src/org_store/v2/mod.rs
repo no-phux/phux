@@ -79,10 +79,10 @@ use write::Db;
 /// How long a receipt is kept. Memory must forget what the store forgets:
 /// [`Model::prune_receipts`] with this, [`RECEIPT_CAP`] and
 /// [`phux_core::block::YOUNG_MS`].
-pub const RECEIPT_HORIZON_MS: u64 = super::RECEIPT_HORIZON_MS;
+pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// The most receipts kept, but for those that are young.
-pub const RECEIPT_CAP: usize = super::RECEIPT_CAP;
+pub const RECEIPT_CAP: usize = 10_000;
 
 /// An open 2.0 store. It holds the store's lock until it drops.
 #[derive(Debug)]

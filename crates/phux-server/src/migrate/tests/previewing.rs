@@ -95,11 +95,10 @@ fn plain() -> Checked<Org> {
 }
 
 /// A server that has `org` and wrote it into the file beside its store only.
-fn serve(home: &Home, org: &Org) -> Checked<(SqliteOrgStore, SocketLock)> {
+fn serve(home: &Home, org: &Org) -> Checked<(OneStore, SocketLock)> {
     let lock = SocketLock::acquire(&home.places.store)?;
-    let mut store = SqliteOrgStore::open(&home.places.store)?;
-    store.import(org)?;
-    store.commit(&phux_core::Transition::default(), 40, Stamp(1))?;
+    let mut store = OneStore::open(&home.places.store)?;
+    store.import(org, 40)?;
     assert!(fs::metadata(wal(home))?.len() > 0);
     Ok((store, lock))
 }
@@ -137,7 +136,7 @@ fn a_running_server_is_looked_at_and_not_touched() -> Checked {
     // What is only in the file beside the store was seen too.
     assert_eq!(seen.report.after.blocks, 2);
     // It goes on as if nothing had been there.
-    store.commit(&phux_core::Transition::default(), 41, Stamp(2))?;
+    store.goes_on(41)?;
     Ok(())
 }
 
@@ -220,10 +219,8 @@ fn a_server_that_starts_meanwhile_starts() -> Checked {
         &mut || {
             server.get_or_insert_with(|| {
                 let lock = SocketLock::acquire(&home.places.store).ok();
-                let mut store = SqliteOrgStore::open(&home.places.store).ok();
-                let wrote = store
-                    .as_mut()
-                    .map(|store| store.commit(&phux_core::Transition::default(), 41, Stamp(2)));
+                let mut store = OneStore::open(&home.places.store).ok();
+                let wrote = store.as_mut().map(|store| store.goes_on(41));
                 (wrote.is_some_and(|wrote| wrote.is_ok()), store, lock)
             });
         },
