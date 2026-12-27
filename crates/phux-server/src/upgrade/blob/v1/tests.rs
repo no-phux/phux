@@ -152,10 +152,8 @@ fn no_carried_field_is_written_with_another_crates_names() -> Checked {
                 .is_some_and(|derives| derives.contains("Serialize"))
         })
         .filter_map(|item| item.lines().nth(1))
-        .filter_map(|line| {
-            line.strip_prefix("pub struct ")
-                .or_else(|| line.strip_prefix("pub enum "))
-        })
+        .filter_map(|line| line.split_once("struct ").or_else(|| line.split_once("enum ")))
+        .map(|(_, rest)| rest)
         .filter_map(|rest| rest.split([' ', '<', '(']).next())
         .collect();
     let plain = [
