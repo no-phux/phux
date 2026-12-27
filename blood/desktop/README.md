@@ -90,9 +90,9 @@ Rules:
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
-- What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
-  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` draws one in
-  a tile or in the panel, with a `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
+- What programs publish (a page, a picture, a document) is in `Facts.shares`, and is sent only while a window shows it.
+  `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` draws one in a tile, with a
+  `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
   What a person does there goes through `pages.touch`. A format that nobody here knows is a tile with its name.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.

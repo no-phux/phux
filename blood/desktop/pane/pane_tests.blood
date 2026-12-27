@@ -389,3 +389,15 @@ test "rows that the person scrolled up to are not drawn again for each new one b
     p.replica.screen.scroll(.Bottom)
     assert panes.look_at(on(), mut p, true, 1.0, BAR_NS + 1)
 }
+
+priv fn press(ch: u32) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key: .Char { ch }, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0), mods: ui.Mods { ctrl: true, shift: true }, time_ns: 0 }
+}
+
+test "the key of the panel that is gone types nothing, and is a person's to bind" {
+    let f = facts(tile_of())
+    assert key(f, press('p')) is .Take && key(f, press('P')) is .Take
+    assert key(f, press('q')) is .Send(.Key { .. })
+    f.keys.push((desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }), "find"))
+    assert key(f, press('p')) is .Pass
+}

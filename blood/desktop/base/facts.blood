@@ -422,7 +422,7 @@ pub fn Facts.today(f: Facts, on: PaneRef) -> PaneRef {
     on.clone()
 }
 
-/// The areas that are shown beside the panes. Every command goes on working while one has the keyboard.
-pub fn is_beside(area: str) -> bool { area == "changes" || area == "pages" }
+/// The area that is shown beside the panes. Every command goes on working while it has the keyboard.
+pub fn is_beside(area: str) -> bool { area == "changes" }
 
 pub fn Facts.beside_has_keys(f: Facts) -> bool { if f.over.is_empty() { false } else { is_beside(f.over[f.over.len() - 1].area) } }

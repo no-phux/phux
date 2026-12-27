@@ -1,27 +1,5 @@
 namespace desk.pages
 
-pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let look = v.style(ui.Style { bg: .Some(f.look.side), blocks_input: true })
-    let uses = if s.share(f) is .Some(x) { x.picture && may_use(x) } else { false }
-    v.col("keys", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: look }) { mut v =>
-        if s.share(f) is .Some(x) { shared(s, f, at, x, mut v) } else { nothing(f, mut v) }
-        v.spacer("rest", .Fill, .Fill)
-        foot(s, f, at.w, mut v)
-    }
-    v.describe(0, "Pages and documents")
-    v.on_input { move e => match e.kind {
-        .Key { key, .. } => {
-            let chord = desk.base.Chord.of(key, e.mods)
-            let m = if uses { page_key(key, e.mods, f.mac) } else { document_key(s, f, key, e.mods) }
-            if m is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
-        },
-        .Text { text } => if uses { .Send(.Use { input: .Type { text } }) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
-        .KeyUp { .. } | .Composing { .. } => .Take,
-        .Down { .. } => .Send(.Take),
-        _ => .Pass,
-    } }
-}
-
 /// This area has nothing over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let _ = s
@@ -30,44 +8,13 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = v
 }
 
-priv fn nothing(f: desk.base.Facts, mut v: ui.View<Msg>) {
-    v.row("head", row_box(HEAD, mut v)) { mut v =>
-        desk.base.one_line("name", "Pages and documents", .Fill, face(f, f.look.text), mut v)
-        button(f, "close", "Close", "Close this panel", .Close, mut v)
-    }
-    said(f, "none", "No program publishes a page or a document now. An agent can show its browser with phux agent page mirror, and a document with phux agent doc open.", f.look.quiet, mut v)
-}
-
-priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mut v: ui.View<Msg>) {
-    v.row("head", row_box(HEAD, mut v)) { mut v =>
-        desk.base.one_line("name", if x.name.is_empty() { if x.picture { "Page" } else { "Document" } } else { x.name }, .Fill, face(f, f.look.text), mut v)
-        if !x.picture {
-            if s.reader() is .Some(r) {
-                if r.is_markdown() { button(f, "source", if r.shows is .Drawn { "Source" } else { "Drawn" }, if r.shows is .Drawn { "Show it as it is written" } else { "Show it as a document" }, .Read(.Source), mut v) }
-                button(f, "find", "Find", "Find in this document", .Read(.Find), mut v)
-                button(f, "copy", "Copy", if r.marked is .Some(_) { "Copy what is marked" } else { "Copy this document" }, .Read(.Copy), mut v)
-            }
-        }
-        button(f, "close", "Close", "Close this panel", .Close, mut v)
-    }
-    v.row("state", row_box(HEAD, mut v)) { mut v =>
-        let (words, ink) = how(f, x)
-        desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
-    }
-    let .Some(p) = s.page() else { return }
-    if p.reader.sought is .Some(q) {
-        v.scope("find", |move m: desk.base.Finding| -> Msg { .Read(.Finding(move m)) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, q.text, q.exact, p.reader.found(), .On, at.w, mut v))
-    }
-    body(p, f, x, mut v)
-}
-
 /// The whole of a pane that is no terminal.
 pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
     v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
         body(p, f, x, mut v)
         if !has_words(x) { return }
         v.spacer("rest", .Fill, .Fill)
-        v.row("state", row_box(FOOT, mut v)) { mut v =>
+        v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
             let (words, ink) = how(f, x)
             desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
         }
@@ -78,11 +25,6 @@ pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut 
 priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
     if x.gone && x.version == 0 { said(f, "gone", "The program that showed this has ended, and nothing of it was kept.", f.look.quiet, mut v); return }
     if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, mut v) }
-}
-
-priv fn State.reader(s: State) -> Option<view desk.paper.Reader> {
-    let p = s.page()?
-    .Some(p.reader)
 }
 
 /// Whose it is just now.
@@ -123,60 +65,8 @@ priv fn document(p: Page, f: desk.base.Facts, mut v: ui.View<Msg>) {
     v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, p.room, mut v))
 }
 
-/// What a key does to a page. Those of the app stay the app's, and Escape closes the panel.
-priv fn page_key(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> Option<Msg> {
-    if mods.cmd || mods.ctrl {
-        if mods.opt || mac && mods.ctrl { return .None }
-        let .Char { ch } = key else { return .None }
-        return .Some(match ch { 'c' | 'C' => .Use { input: .Copy }, 'v' | 'V' => .Paste, 'a' | 'A' => .Use { input: .SelectAll }, _ => return .None })
-    }
-    if mods.opt { return .None }
-    let of: bphux.state.PageKey = match key {
-        .Enter => .Enter, .Tab => .Tab, .Backspace => .Backspace, .Up => .Up, .Down => .Down, .Left => .Left, .Right => .Right,
-        .Escape => return .Some(.Close),
-        .PageDown => return .Some(.Use { input: .Scroll { right: 0, down: PAGE } }),
-        .PageUp => return .Some(.Use { input: .Scroll { right: 0, down: -PAGE } }),
-        _ => return .None,
-    }
-    .Some(.Use { input: .Key { key: of } })
-}
-
-priv const PAGE: i64 = 600
-
-/// Escape puts the bar away first, and then the panel.
-priv fn document_key(s: State, f: desk.base.Facts, key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
-    if desk.paper.key(f, key, mods) is .Some(m) { return .Some(.Read(move m)) }
-    if key != .Escape || mods.cmd || mods.ctrl || mods.opt { return .None }
-    .Some(if s.reader() is .Some(r) { if r.sought is .Some(_) { .Read(.Finding(.End)) } else { .Close } } else { .Close })
-}
-
-priv fn foot(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
-    let own = f.keys_of("pages")
-    let text = if !has_keys(f) { "${own} brings the keyboard here" } else if s.reader() is .Some(r) { r.said.clone() } else { "" }
-    let keys = s.keys(f)
-    keys.push((desk.base.sign(f, .Escape), "close"))
-    v.row("foot", row_box(FOOT, mut v)) { mut v => if text.is_empty() { desk.base.keys_row(f, keys, wide - 2.0 * EDGE, mut v) } else { desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) } }
-}
-
-/// What the keys do now, the most useful first.
-priv fn State.keys(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
-    let .Some(x) = s.share(f) else { return [] }
-    if f.over.any({ o => o.area == "pages" && o.keys == FIELD }) { return [(desk.base.sign(f, .Enter), "next"), ("↑↓", "match")] }
-    if x.picture { return if may_use(x) { [("", "Click or type to use it")] } else { [] } }
-    let out: Vec<(str, str)> = [("Space", "page"), ("/", "find"), ("c", "copy")]
-    if s.reader() is .Some(r) { if r.is_markdown() { out.push(("m", "source")) } }
-    out
-}
-
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
-
-priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
 priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
     v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
-}
-
-priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
-    desk.base.small_button(f, key, label, .Bare, mut v, move msg)
-    v.describe(0, says)
 }
