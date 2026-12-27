@@ -61,13 +61,16 @@ priv fn lean(mut w: ui.Window) -> bool needs { ui.WindowHost } {
     false
 }
 
-/// Measures what the documents need. True when there was something.
+/// So many letters are measured at a time that no frame waits for a page of Chinese.
+priv const AT_ONCE: u64 = 400
+
+/// Measures what the documents need. True when there was something, and then there may be more.
 priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) -> bool needs { ui.WindowHost } {
     let all = a.unknown_letters()
     if all.is_empty() { return false }
     let leans = a.panes.faces.leans
     let _ = r.with_window(win) { mut w =>
-        for ch in all {
+        for ch in all[..std.num.min(all.len(), AT_ONCE)] {
             let text = ""
             std.text.push_scalar(mut text, ch)
             a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])

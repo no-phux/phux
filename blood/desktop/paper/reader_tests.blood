@@ -38,7 +38,7 @@ test "what is marked is copied with the breaks of the document and not those of 
     // A mouse that only moves marks nothing.
     let _ = does(mut r, drag(0, 0))
     let text = does(mut r, .Copy)
-    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("first\n") && text.ends_with("second")
+    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("\n• first\n") && text.ends_with("second")
     // The same is marked in a narrower room.
     r.fit(facts(), ui.Size { w: 216.0, h: 100.0 })
     std.test.assert_eq("narrow", does(mut r, .Copy), text)
@@ -88,4 +88,10 @@ test "the other way of showing it stays at the same line" {
     let line = r.paper.rows[r.top].line
     let _ = does(mut r, .Source)
     assert r.paper.rows[r.top].line >= line && r.paper.rows[r.top].line <= line + 1
+}
+
+test "a table is copied with a tab for each column, and a list with its marks" {
+    let r = reader("| a | b | c |\n| --- | --- | --- |\n| one | | three |\n| | two | |\n\n10. ten\n- [x] done\n", true)
+    let text = r.paper.words_in(Span { from: 0, to: r.paper.text.len() })
+    std.test.assert_msg(text == "a\tb\tc\none\t\tthree\n\ttwo\n\n10. ten\n\n☑ done", text)
 }

@@ -35,7 +35,7 @@ priv struct Table { aligns: Vec<md.Align> = [] }
 
 /// A piece of a row. `at` and `wide` are points.
 @derive(Copy)
-pub struct Part { pub at: f32, pub from: u64, pub to: u64, pub wide: f32, pub ink: Ink, pub link: u64 = 0 }
+pub struct Part { pub at: f32, pub from: u64, pub to: u64, pub wide: f32, pub ink: Ink, pub link: u64 = 0, pub column: u64 = 0 }
 
 /// `y` is where it begins below the top of the document, and `high` is all of it. Its letters are in the middle of
 /// `text`, which begins `pad` below its top and `left` of the room's edge.
