@@ -47,7 +47,7 @@ priv fn config_leads(opens: str, start: Start, there: [str]) -> (Vec<u8>, Option
 
 test "the server's config says where to go, and it is made when it is not there" {
     let begins: Start = .Begins {}
-    assert config_leads("scratch", begins.clone(), ["scratch", "work"])?.1 == .Some(1)
+    assert config_leads("scratch", begins, ["scratch", "work"])?.1 == .Some(1)
     assert config_leads("scratch", begins, ["work"])? == ([APPLY], .None)
     // An app that was opened, or came back, makes nothing.
     assert config_leads("scratch", .Joins, ["work"])?.1 == .Some(1)
