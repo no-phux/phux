@@ -62,6 +62,14 @@ test("a change of one test runs that test", () => {
   expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
 });
 
+test("a change of the pool's own jobs runs all of the pool", () => {
+  const pool = ".github/workflows/blood-pool.yml";
+  for (const paths of [[pool], [pool, "crates/phux/tests/far_links.rs"]]) {
+    expect(chosen(paths)).toBe("pool pool_x86 client e2e engine");
+    expect(lanes(paths, false)).toMatchObject({ unit_mode: "workspace", unit_targets: "" });
+  }
+});
+
 test("the client's jobs get their programs without the whole workspace", () => {
   const one = lanes(["blood/client/src/app.blood"], false);
   expect(one.unit_mode).toBe("narrow");

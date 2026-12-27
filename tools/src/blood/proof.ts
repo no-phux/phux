@@ -72,10 +72,11 @@ function has(proof: Proof, name: Name, needed: Lanes): boolean {
 /** What is left of NEEDED when what the proofs show is taken away. */
 export function without(needed: Lanes, proofs: readonly Proof[]): Lanes {
   const done = NAMES.filter((name) => proofs.some((proof) => has(proof, name, needed)));
-  return {
+  const left: Lanes = {
     ...needed,
     ...Object.fromEntries(done.map((name) => [name, name === "rest" ? "" : false])),
   };
+  return { ...left, e2e: left.e2e && (left.pool || left.pool_x86) };
 }
 
 /** Of the runs on the files of SHA. Without an answer there are none. */

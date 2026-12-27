@@ -57,7 +57,7 @@ test("a job that was skipped, or tried less, is run again", () => {
   // Two runs together.
   expect(
     left(proof({ tests: green }), proof({ "tests-x86": green, rune: green, counts: green })),
-  ).toBe("client desktop windows browser e2e engine");
+  ).toBe("client desktop windows browser engine");
 });
 
 test("the same few tests count for the same few", () => {
@@ -65,6 +65,15 @@ test("the same few tests count for the same few", () => {
   const same = proof({ tests: green }, needed.unit_mode, needed.unit_targets);
   expect(without(needed, [same]).pool).toBe(false);
   expect(without(needed, [proof({ tests: green }, "narrow", "phux:other")]).pool).toBe(true);
+});
+
+test("a run that says it tried the whole has tried all of phux's programs", () => {
+  // The client is judged by this test, so the archive is the whole one.
+  const one = lanes(["crates/phux/tests/terminal_e2e/far_links_e2e.rs"], false);
+  expect(one).toMatchObject({ unit_mode: "workspace", unit_targets: "", e2e: true });
+  // Nothing is left to start an engine for.
+  const all = proof({ tests: green }, one.unit_mode, one.unit_targets);
+  expect(without({ ...one, client: false }, [all])).toMatchObject({ pool: false, e2e: false });
 });
 
 test("tests without phux's programs, or a part of the rest, do not stand for all of it", () => {

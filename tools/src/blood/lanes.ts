@@ -78,6 +78,8 @@ export interface Lanes {
 }
 
 const REST = ".github/workflows/blood-rest.yml";
+/** The jobs of phux's own tests. */
+const POOL = ".github/workflows/blood-pool.yml";
 /** The browser job itself. ENGINE has the workflow that calls it. */
 const BROWSER = ".github/workflows/blood-browser.yml";
 
@@ -87,8 +89,9 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const { needed, unitMode, unitTargets, e2eNeeded, uniffiNeeded } = new Classifier().classify(
     paths ?? [],
   );
-  const isNarrow = !all && unitMode === "narrow";
-  const pool = all || (needed.has("phux") && unitMode !== "skip");
+  const isPool = all || paths.includes(POOL);
+  const isNarrow = !isPool && unitMode === "narrow";
+  const pool = isPool || (needed.has("phux") && unitMode !== "skip");
   const own = paths?.some((path) => matchesAny(path, CLIENT)) === true;
   // A test's own change says nothing about the client, unless the client is judged by it.
   const client =
@@ -108,15 +111,13 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   })
     .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
     .join(" ");
-  const archive: Pick<Lanes, "unit_mode" | "unit_targets"> = pool
-    ? {
-        unit_mode: isNarrow && !client && !desktop ? unitMode : "workspace",
-        unit_targets: unitTargets,
-      }
-    : { unit_mode: "narrow", unit_targets: CLIENT_TARGETS };
+  // `just e2e` goes by the targets whatever the mode, and a proof of the whole has to have tried it.
+  const whole = { unit_mode: "workspace", unit_targets: "" } as const;
+  const few = { unit_mode: "narrow", unit_targets: pool ? unitTargets : CLIENT_TARGETS } as const;
+  const archive = !pool || (isNarrow && !client && !desktop) ? few : whole;
   return {
     pool,
-    pool_x86: all || (pool && paths.some((path) => matchesAny(path, CALLS))),
+    pool_x86: isPool || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
     desktop,
     windows,
@@ -124,7 +125,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     rune,
     rest,
     counts: paths === undefined,
-    e2e: all || (pool && e2eNeeded),
+    e2e: isPool || (pool && e2eNeeded),
     engine: pool || client || desktop || windows || browser || rune || rest !== "" || released,
     ...archive,
   };
