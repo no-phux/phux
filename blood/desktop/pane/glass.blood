@@ -92,6 +92,7 @@ pub fn Panes.preview(mut p: Panes, on: desk.base.PaneRef, rows: u64, cols: u64, 
     g.view.term.resize(rows, cols)
     g.view.term.palette = p.palette.clone()
     g.view.term.feed(bytes)
+    preview_colors(mut g.view.term.palette)
     g.view.set_metrics(p.cell_on(scale), p.size)
     g.view.snap_dirty = true
     g.view.flush_snapshot()

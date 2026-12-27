@@ -104,11 +104,14 @@ test "hover reads a never visited tab in colour and refreshes without changing v
         let first = read_request(mut a)
         let _ = a.tend_previews()
         assert a.lines[0].core.out.len() == 0
-        let reply = preview_answer(first, MARKS)
+        let reply = preview_answer(first, "\x1b]4;2;rgb:b5/bd/68\x1b\\\x1b]4;5;rgb:21/43/65\x1b\\${MARKS}")
         assert std.os.send(theirs, reply.view_of())? == reply.len()
         assert a.lines[0].server.read(mut a.lines[0].core)
         assert a.settle()
         assert a.panes.of(on) is .None && a.panes.previews.len() == 1
+        let palette: view vt.Palette = a.panes.previews[0].view.snap_palette
+        assert palette.get(.Palette(2)) == a.panes.palette.get(.Palette(2))
+        assert palette.get(.Palette(5)) == desk.base.rgb_of(0x214365)
         assert a.windows[0].facts.focus == focus && a.windows[0].facts.frames[0].tiles == tiles
         let scene = ui.Scene.open<Msg>(128, 1000.0, 600.0)
         scene.prefer(.Instant)
