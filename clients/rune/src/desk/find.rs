@@ -68,6 +68,13 @@ impl Desk {
         })
     }
 
+    #[cfg_attr(
+        not(feature = "line2"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "with 2.0 it asks what a block shows"
+        )
+    )]
     pub(crate) fn is_finding(&self) -> bool {
         #[cfg(feature = "line2")]
         if self.shows_two() {

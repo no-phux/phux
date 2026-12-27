@@ -146,7 +146,7 @@ fn who_types_or_closes_the_page_meanwhile_stays_in_their_program() {
         assert_eq!(super::typed(&phone.scene.asked()).len(), 1);
     });
     goes_on(Phone::on_sessions(), |phone| {
-        phone.does(Desk::close_phone_navigation)
+        phone.does(Desk::close_phone_navigation);
     });
 }
 

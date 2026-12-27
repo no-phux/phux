@@ -215,9 +215,14 @@ impl Two {
         !self.owed.is_empty() || !self.files.is_empty()
     }
 
+    /// How to name it where another one is on the screen.
+    pub(super) fn on_it(&self) -> String {
+        format!(" on {}", self.name)
+    }
+
     /// What became of the things given here, while another is on the screen.
     pub(crate) fn poll_left(&mut self) -> Turn {
-        let place = format!(" on {}", self.name);
+        let place = self.on_it();
         let mut turn = Turn::default();
         for news in self.computer.news() {
             match news {

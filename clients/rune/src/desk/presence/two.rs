@@ -15,7 +15,7 @@ impl Desk {
     fn write_live_to_two(&mut self) {
         let host = self.machines.current.clone();
         let host = host.unwrap_or_else(|| "phux".to_owned());
-        let Some(came) = self.two().map(Two::came) else {
+        let Some(came) = self.paired_two().map(Two::came) else {
             return;
         };
         let Some(live) = self.native.as_ref().and_then(|n| n.live.as_ref()) else {
@@ -35,11 +35,11 @@ impl Desk {
 
     /// The presence, when it may have moved since the host last took it.
     pub(super) fn take_presence_of_two(&mut self) -> Option<Presence> {
-        if !self.two().is_some_and(Two::is_here) {
+        if !self.paired_two().is_some_and(Two::is_here) {
             return None;
         }
         self.write_live_to_two();
-        let two = self.two()?;
+        let two = self.paired_two()?;
         let inputs = Inputs {
             marks: two.read(),
             listed: 0,

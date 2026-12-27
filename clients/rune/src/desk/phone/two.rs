@@ -33,6 +33,7 @@ mod choosing;
 mod composer;
 mod files;
 mod find;
+mod linked;
 mod paste;
 mod scroll;
 mod slot;
@@ -134,6 +135,17 @@ impl OnPhone {
         }
     }
 
+    /// See that the next turn comes for what goes by the clock.
+    fn wakes(&mut self, tx: &mut Tx) {
+        if let Some(left) = self.two.listen_again() {
+            tx.wake_after(left);
+        }
+        if self.two.sends_files() {
+            // They end by it when the computer stays away.
+            tx.wake_after(Duration::from_secs(1));
+        }
+    }
+
     /// The size to tell the server, once the room keeps it. How long until
     /// then, else.
     fn settle_size(&mut self, now: wire::Size, clock: f64) -> Option<f64> {
@@ -182,7 +194,8 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left = self.poll_left(tx) | self.tick_held(tx) | self.tick_inbox(tx);
+        let left =
+            self.poll_left(tx) | self.poll_behind(tx) | self.tick_held(tx) | self.tick_inbox(tx);
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;
@@ -197,13 +210,7 @@ impl Desk {
         }
         on.two.set_seen(self.focused && shows);
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
-        if let Some(left) = on.two.listen_again() {
-            tx.wake_after(left);
-        }
-        if on.two.sends_files() {
-            // They end by the clock when it stays away.
-            tx.wake_after(Duration::from_secs(1));
-        }
+        on.wakes(tx);
         self.put_two(on);
         self.keep_find_on_two(tx);
         let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);

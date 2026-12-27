@@ -25,12 +25,14 @@ mod files;
 pub(crate) mod find;
 pub(crate) mod given;
 pub(crate) mod inbox;
+mod linked;
 pub(crate) mod pane;
 
 use approvals::Approvals;
 use changes::{Closed, Going};
 use given::What;
 use inbox::Answers;
+use linked::Linked;
 use pane::Pane;
 
 /// One computer over protocol 2, and what this phone shows of it.
@@ -50,6 +52,9 @@ pub(crate) struct Two {
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
     pub(crate) approvals: Approvals,
+    pub(crate) linked: Linked,
+    /// One that this one leads to is on the screen.
+    rests: bool,
     /// What was given and is not known to be done.
     owed: BTreeMap<wire::OperationId, What>,
     /// Files on their way, and the request with a piece of the first.
@@ -100,6 +105,8 @@ impl Two {
             pane: None,
             answers: Answers::default(),
             approvals: Approvals::default(),
+            linked: Linked::default(),
+            rests: false,
             owed: BTreeMap::new(),
             files: VecDeque::new(),
             piece: None,
@@ -116,11 +123,19 @@ impl Two {
     /// which size.
     pub(crate) fn poll(&mut self, size: Option<&wire::Size>) -> Turn {
         let mut turn = Turn::default();
+        let place = if self.rests {
+            self.on_it()
+        } else {
+            String::new()
+        };
         for news in self.computer.news() {
             turn.changed = true;
-            self.hear(news, &mut turn);
+            self.hear(news, &place, &mut turn);
         }
-        self.give_up_files("", &mut turn.refused);
+        self.give_up_files(&place, &mut turn.refused);
+        if let Some(closed) = &mut turn.closed {
+            closed.name.push_str(&place);
+        }
         turn.changed |= !turn.refused.is_empty();
         if turn.changed {
             self.settle(&mut turn);
@@ -131,7 +146,8 @@ impl Two {
         turn
     }
 
-    fn hear(&mut self, news: News, turn: &mut Turn) {
+    /// `place`: how to name this computer, where another one is on the screen.
+    fn hear(&mut self, news: News, place: &str, turn: &mut Turn) {
         match news {
             News::Here => {
                 if let State::Here(welcome) = self.computer.state() {
@@ -147,9 +163,9 @@ impl Two {
             News::Records => self.read += 1,
             News::Became { operation, how } => {
                 self.follow(operation, &how, turn);
-                self.became(operation, how, "", turn);
+                self.became(operation, how, place, turn);
             }
-            News::Said(message) => self.said_to_us(&message, turn),
+            News::Said(message) => self.said_to_us(&message, place, turn),
         }
     }
 
@@ -161,7 +177,7 @@ impl Two {
         }
     }
 
-    fn said_to_us(&mut self, message: &ToClient, turn: &mut Turn) {
+    fn said_to_us(&mut self, message: &ToClient, place: &str, turn: &mut Turn) {
         let taken = self.pane.as_mut().is_some_and(|pane| pane.hear(message));
         if taken && matches!(message, ToClient::ViewOpened(_)) {
             self.claim_again();
@@ -169,7 +185,10 @@ impl Two {
         if taken {
             return;
         }
-        if self.hear_approvals(message) || self.hear_file(message, "", &mut turn.refused) {
+        if self.hear_approvals(message) || self.hear_linked(message) {
+            return;
+        }
+        if self.hear_file(message, place, &mut turn.refused) {
             return;
         }
         match message {
@@ -378,6 +397,19 @@ impl Two {
         if std::mem::replace(&mut self.seen, seen) != seen {
             self.tell_showing();
         }
+    }
+
+    /// Another computer, which this one leads to, comes on the screen.
+    pub(crate) fn rest(&mut self) {
+        self.rests = true;
+        self.close_pane();
+        self.set_seen(false);
+    }
+
+    /// Back on the screen, as it was left.
+    pub(crate) fn wake(&mut self) -> Turn {
+        self.rests = false;
+        self.settled()
     }
 
     /// Have the block drawn at this phone's size for everybody, or give that

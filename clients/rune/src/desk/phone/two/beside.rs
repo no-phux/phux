@@ -53,14 +53,19 @@ impl Two {
         sessions.unwrap_or_default()
     }
 
-    /// The session that a person calls that, once the list is here.
-    pub(crate) fn session_named(&self, name: &str) -> Option<Option<SessionKey>> {
+    /// Whether it said which sessions it has.
+    pub(crate) fn has_list(&self) -> bool {
+        self.computer.records(|records| records.host().is_some())
+    }
+
+    /// The session that a person calls that.
+    pub(crate) fn session_named(&self, name: &str) -> Option<SessionKey> {
         self.computer.records(|records| {
             let host = records.host()?;
             let lines = host.sessions().into_iter();
             let mut here = lines.filter(|line| is_here(host, line));
             let found = here.find(|line| line.session.name == name);
-            Some(found.map(|line| line.session.key))
+            Some(found?.session.key)
         })
     }
 

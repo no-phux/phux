@@ -23,6 +23,7 @@ mod composer;
 mod find;
 mod form;
 mod given;
+mod linked;
 mod swipe;
 mod version;
 

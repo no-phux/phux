@@ -136,12 +136,16 @@ impl Desk {
     /// last in that session.
     #[cfg(feature = "line2")]
     fn dictation_step_on_two(&mut self, mut dictation: Dictation) -> Option<Dictation> {
+        if !dictation.shown {
+            // Its session is one of the computer that this phone is paired with.
+            self.back_to_paired();
+        }
         let two = self.two()?;
         let here = two.session();
-        let Some(found) = two.session_named(&dictation.session) else {
+        if !two.has_list() {
             return Some(dictation);
-        };
-        let Some(session) = found else {
+        }
+        let Some(session) = two.session_named(&dictation.session) else {
             return self.no_session_for(&dictation);
         };
         if !dictation.shown {

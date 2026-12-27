@@ -2,6 +2,7 @@
 //! is on.
 
 mod between;
+mod leads;
 mod record;
 
 use std::error::Error;
@@ -20,6 +21,7 @@ use phux_client_runtime::Target;
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
 use phux_protocol::v2::client::{Act, ViewOpen};
+use phux_protocol::v2::host::JSON;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::TYPED;
 use phux_protocol::v2::{self as wire, OperationId, Reply};
@@ -42,6 +44,8 @@ struct Paired {
     web: SocketAddr,
     /// The lines of its entry in the phone's config, but for the address.
     trust: String,
+    /// Of its certificate.
+    pin: String,
     device: String,
     server: Child,
 }
@@ -52,6 +56,7 @@ fn serves(here: &Computer, at: &Path, quic: SocketAddr, web: SocketAddr) -> io::
         .args(["--quic", &quic.to_string(), "--listen", &web.to_string()])
         .env("PHUX_WS_SECURE", "1")
         .env("PHUX_SOCKET", at)
+        .env("PHUX_SSH", here.home.path().join("ssh"))
         .spawn()
 }
 
@@ -64,6 +69,27 @@ impl Computer {
             (read == all).then_some(())
         });
     }
+}
+
+/// Pair a device, as `phux pair` does it for a person. Its name there, and the
+/// lines of its config.
+fn lets_in(here: &Computer, name: &str, scope: &str, pin: &str) -> (String, String) {
+    let home = here.home.path();
+    let enrolled = paired::enroll(home, name, &[scope], |args, stdin| {
+        let is_key = args.contains(&"add-key");
+        let human: &[&str] = if is_key {
+            &["--principal", "human"]
+        } else {
+            &[]
+        };
+        paired::output_with_stdin(here.command(&[args, human].concat()), stdin)
+    });
+    let trust = format!(
+        "token-file = \"{}\"\ncert-fingerprint = \"{pin}\"\n{}",
+        home.join("token").display(),
+        enrolled.remote_lines()
+    );
+    (enrolled.credential_id, trust)
 }
 
 impl Paired {
@@ -89,31 +115,17 @@ impl Paired {
             let said = pair.env("PHUX_SOCKET", &at).output().ok()?;
             serde_json::from_slice(&said.stdout).ok()
         });
-        // As `phux pair` does it for a person.
-        let enrolled = paired::enroll(home, "phone", &[&scope(&here)?], |args, stdin| {
-            let is_key = args.contains(&"add-key");
-            let human: &[&str] = if is_key {
-                &["--principal", "human"]
-            } else {
-                &[]
-            };
-            paired::output_with_stdin(here.command(&[args, human].concat()), stdin)
-        });
         let text = |key: &str| pair[key].as_str().ok_or("not said");
-        let token = home.join("token");
-        std::fs::write(&token, text("token")?)?;
-        let trust = format!(
-            "token-file = \"{}\"\ncert-fingerprint = \"{}\"\n{}",
-            token.display(),
-            text("cert_fingerprint")?,
-            enrolled.remote_lines()
-        );
+        std::fs::write(home.join("token"), text("token")?)?;
+        let pin = text("cert_fingerprint")?.to_owned();
+        let (device, trust) = lets_in(&here, "phone", &scope(&here)?, &pin);
         Ok(Self {
             here,
             quic,
             web,
             trust,
-            device: enrolled.credential_id,
+            pin,
+            device,
             server,
         })
     }
@@ -172,6 +184,23 @@ impl Phone {
             let at = phone.news.iter().position(|news| is(news).is_some())?;
             is(&phone.news.remove(at))
         })
+    }
+
+    /// What the host answers to a read.
+    fn reads<T: serde::de::DeserializeOwned>(&mut self, method: &str) -> serde_json::Result<T> {
+        let ask = wire::Opaque::new(JSON, "{}");
+        let asked = self.computer.read(wire::Target::Host, method, ask);
+        let bytes = self.hears(method, |news| match news {
+            News::Said(said) => match &**said {
+                ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {
+                    Some(answer.result.bytes.to_vec())
+                }
+                ToClient::Failed(why) => panic!("{why:?}"),
+                _ => None,
+            },
+            _ => None,
+        });
+        serde_json::from_slice(&bytes)
     }
 
     fn is(&mut self, what: &str, is: impl Fn(&State) -> bool) -> State {

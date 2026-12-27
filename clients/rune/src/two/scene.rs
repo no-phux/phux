@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use phux_client::blocks::{Became, Computer, StandIn, State, Welcome};
+use phux_client::blocks::{Became, Computer, StandIn, State, Welcome, same};
 use phux_client_core::blocks::{
     Activity, AnswerBy, Ask, AskForm, AskOption, BlockRead, HostRead, Live, Read, SessionLine,
     Status,
@@ -266,8 +266,8 @@ impl Scene {
         self.stand_in.became(operation, how);
     }
 
-    pub(crate) fn tell(&self) {
-        let sessions = self.model.sessions().map(|session| {
+    fn lines(&self) -> Vec<SessionLine> {
+        let lines = self.model.sessions().map(|session| {
             let blocks = self.blocks(session.key);
             SessionLine {
                 host: HOST,
@@ -278,13 +278,17 @@ impl Scene {
                 shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
             }
         });
+        lines.collect()
+    }
+
+    pub(crate) fn tell(&self) {
         self.stand_in.host(HostRead {
             host: HOST,
             server: InstanceId::from_bytes([1; 16]),
             name: "studio".to_owned(),
             intake: self.model.intake(),
             live: self.clock,
-            sessions: sessions.collect(),
+            sessions: self.lines(),
             hosts: Vec::new(),
             clients: Vec::new(),
         });
@@ -421,12 +425,53 @@ impl Scene {
 
     /// What waits for the owner's yes, as the answer to the request.
     pub(crate) fn holds(&self, request_id: u32, seen: u64, approvals: Vec<Approval>) {
-        let answer = ApprovalsAnswer { seen, approvals };
+        self.answers(request_id, &ApprovalsAnswer { seen, approvals });
+    }
+
+    fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
         self.stand_in.says(BlockResult {
             request_id,
             operation: None,
-            result: wire::Opaque::new(JSON, serde_json::to_vec(&answer).unwrap()),
+            result: wire::Opaque::new(JSON, serde_json::to_vec(answer).unwrap()),
         });
+    }
+
+    /// What it has linked: one that has what this one has, and one away.
+    pub(crate) fn has_linked(&self, request_id: u32) {
+        let line = |line: SessionLine| {
+            wire::Kept::from(wire::SessionLine {
+                host: same(&line.host).unwrap(),
+                session: same(&line.session).unwrap(),
+                blocks: line.blocks,
+                needs_you: line.needs_you,
+                unseen: line.unseen,
+                shown_at: None,
+            })
+        };
+        let view = wire::HostView {
+            host: wire::HostKey::from_bytes([0xbb; 16]),
+            server: wire::InstanceId::from_bytes([2; 16]),
+            name: "mini".to_owned(),
+            intake: same(&self.model.intake()).unwrap(),
+            live: 1,
+            sessions: self.lines().into_iter().map(line).collect(),
+            hosts: Vec::new(),
+            clients: Vec::new(),
+            owed: Vec::new(),
+            stops: Vec::new(),
+            extra: wire::Extra::new(),
+        };
+        let mini = wire::host::Computer {
+            name: "mini".to_owned(),
+            view: Some(view),
+            why: None,
+        };
+        let away = wire::host::Computer {
+            name: "rack".to_owned(),
+            view: None,
+            why: Some("it did not answer within 3 s".to_owned()),
+        };
+        self.answers(request_id, &[mini, away]);
     }
 
     pub(crate) fn refuses(&self, request_id: u32, message: &str) {

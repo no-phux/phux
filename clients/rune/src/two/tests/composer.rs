@@ -15,7 +15,7 @@ fn composing() -> Phone {
         desk.native = Some(crate::mobile::Platform::test());
         desk.phone.as_mut().unwrap().keyboard = true;
     });
-    phone.rt.update(|desk, tx| desk.toggle_composer(tx));
+    phone.rt.update(Desk::toggle_composer);
     phone.turn();
     let _ = phone.scene.asked();
     phone
@@ -142,7 +142,7 @@ fn a_picture_that_is_pasted_goes_to_the_block_of_the_draft() {
     phone.scene.shows(BUILD, None);
     phone.turn();
     assert!(phone.rt.state.active_composer().is_some());
-    phone.rt.update(|desk, tx| desk.ask_paste_for_two(tx));
+    phone.rt.update(Desk::ask_paste_for_two);
     let newest = phone.rt.state.newest_pick().unwrap();
     assert_eq!(phone.rt.state.place_picked_for(newest), Some(shell));
 }

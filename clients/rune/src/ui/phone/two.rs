@@ -81,14 +81,14 @@ fn standing(desk: &Desk, p: &Look) -> Option<El> {
         });
     // What was on it stays readable above the refusal.
     if let (Some(pane), Link::Refused(why)) = (&on.two.pane, on.two.computer.state()) {
-        let below = refused(&on.two.name, &why, p).w_full().py(p.space.s4);
+        let below = refused(desk, &on.two.name, &why, p).w_full().py(p.space.s4);
         let both = col().w_full().grow(1.0).min_h(0.0);
         return Some(both.child(shown(desk, on, pane, room, p)).child(below));
     }
     Some(match (&on.two.pane, on.two.session()) {
         (Some(pane), _) => shown(desk, on, pane, room, p),
         (None, Some(_)) => sideways(room.child(waits(empty(&on.two), None, p))),
-        (None, None) => room.child(no_session(&on.two, p)),
+        (None, None) => room.child(no_session(desk, &on.two, p)),
     })
 }
 
@@ -103,25 +103,28 @@ fn empty(two: &Two) -> String {
 
 /// Before there is a session: how far the computer is, in its own words
 /// where it has any.
-fn no_session(two: &Two, p: &Look) -> El {
+fn no_session(desk: &Desk, two: &Two, p: &Look) -> El {
     let name = &two.name;
     match two.computer.state() {
         Link::Looking { why } => waits(format!("{} {name}…", two.looking()), why, p),
-        Link::Refused(why) => middle(refused(name, &why, p)),
+        Link::Refused(why) => middle(refused(desk, name, &why, p)),
         Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
     }
 }
 
 /// A computer that takes this phone no more, and what helps.
-fn refused(name: &str, why: &str, p: &Look) -> El {
+fn refused(desk: &Desk, name: &str, why: &str, p: &Look) -> El {
     let title = format!("{name} refused");
     let words = crate::ui::empty_state(None, title, Some(why.to_owned()), &p.phone, p);
-    let pair = button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
-        .on_press(Desk::toggle_machines);
+    // A linked one is let in by the computer that leads to it.
+    let pair = (!desk.shows_linked()).then(|| {
+        button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
+            .on_press(Desk::toggle_machines)
+    });
     let again = button("phone-two-look", "Try again", ButtonVariant::Outline, p)
         .on_press(|d: &mut Desk| look_again(d));
     let both = col().items_center().gap(p.space.s3);
-    both.child(words.role("status")).child(pair).child(again)
+    both.child(words.role("status")).children(pair).child(again)
 }
 
 fn look_again(desk: &Desk) {

@@ -326,14 +326,14 @@ impl Pane {
         else {
             return;
         };
-        let line = i64::from(row);
-        if !(first..first + rows).contains(&line) {
-            let by = line - rows / 2 - first;
+        let wanted = i64::from(row);
+        if !(first..first + rows).contains(&wanted) {
+            let by = wanted - rows / 2 - first;
             self.shown.scroll(isize::try_from(by).unwrap_or(0));
             self.rise = 0.0;
             self.stale = true;
         }
-        let row = line - self.seen().map_or(first, Picture::first);
+        let row = wanted - self.seen().map_or(first, Picture::first);
         let row = f32::from(u16::try_from(row).unwrap_or(0));
         let place = [f32::from(column), row];
         // Only a picture larger than the room has places beside it.

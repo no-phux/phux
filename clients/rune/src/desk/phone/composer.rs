@@ -40,6 +40,13 @@ impl Owner {
     }
 
     /// The server of 1.x, and its terminal.
+    #[cfg_attr(
+        not(feature = "line2"),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "with 2.0 a draft may be for a block"
+        )
+    )]
     const fn on_server(&self) -> Option<(&Vec<u8>, &ResourceId)> {
         match self {
             Self::Terminal {
