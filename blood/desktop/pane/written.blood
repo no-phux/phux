@@ -1,0 +1,24 @@
+namespace desk.pane
+
+/// Whether that tile shows something there. Of what is no terminal nobody here knows where it is empty.
+pub fn Panes.writes_in(p: Panes, t: desk.base.Tile, at: ui.Rect) -> bool {
+    if at.x >= t.at.right() || t.at.x >= at.right() || at.y >= t.at.bottom() || t.at.y >= at.bottom() { return false }
+    let .Some(g) = p.of(t.pane) else { return true }
+    if !(t.kind is .Terminal) || t.cols == 0 || t.rows == 0 { return true }
+    let (w, h) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    let (left, right) = (std.num.max((at.x - t.at.x) / w, 0.0).to_u64() + t.left, ((at.right() - t.at.x) / w).ceil().to_u64() + t.left)
+    let (first, end) = (std.num.max((at.y - t.at.y) / h, 0.0).to_u64() + t.top, ((at.bottom() - t.at.y) / h).ceil().to_u64() + t.top)
+    if g.view.snap.cursor is .Visible { row, col, .. } && row >= first && row < end && col >= left && col < right { return true }
+    for row in first..std.num.min(end, g.view.snap.rows.len()) {
+        let line: view vt.RowSnapshot = g.view.snap.rows[row]
+        if line.bg_spans.any({ s => s.start_col < right && s.end_col > left }) { return true }
+        if line.runs.any({ r => r.start_col < right && r.end_col > left && inked(r, left) }) { return true }
+    }
+    false
+}
+
+/// Its letters reach that column. The spaces after them do not count.
+priv fn inked(r: vt.CellRun, left: u64) -> bool {
+    let text = r.text.trim_end()
+    !text.is_empty() && (r.pinned || r.start_col + text.len() > left)
+}

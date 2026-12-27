@@ -1,0 +1,53 @@
+/// Whether a message would lie over what a pane shows. It then goes to the foot of the list, or into the row of a
+/// name where there is no list, and stays there until the last one is put away: it does not run from every new line.
+namespace desk.app
+
+/// The least that a message takes in the row of a name.
+priv const LEAST_SAID: f32 = 116.0
+/// The buttons at the end of that row.
+priv const TOOLS: f32 = 130.0
+
+/// How large all is that is said now, within that room. None when nothing is.
+pub fn Window.said_size(w: Window, room: ui.Size) -> Option<ui.Size> {
+    let f: view desk.base.Facts = w.facts
+    let undo = desk.make.says_undo(w.areas.make, f)
+    let out = ui.Size { w: 0.0, h: 0.0 }
+    if undo is .Some(text) { out = desk.make.undo_size(f, text, room.w) }
+    if next_note(f) is .Some(i) {
+        let x: view desk.base.Frame = f.frames[i]
+        let one = desk.base.toast_size(note_text(f, x), note_actions(x), ui.Size { w: room.w, h: NOTE_H })
+        out = ui.Size { w: std.num.max(out.w, one.w), h: one.h + if undo is .Some(_) { out.h + desk.base.CARD_GAP } else { 0.0 } }
+    }
+    if out.h == 0.0 { .None } else { .Some(out) }
+}
+
+/// Looks again after what programs printed. True when it goes to its other place.
+pub fn App.tend_said(mut a: App, w: u64) -> bool {
+    let room = below_right(a.windows[w])
+    let was = a.windows[w].aside
+    a.windows[w].aside = if a.windows[w].said_size(ui.Size { w: room.w, h: room.h }) is .Some(all) { was || a.written_at(w, ui.Rect.new(room.right() - all.w, room.bottom() - all.h, all.w, all.h)) } else { false }
+    was != a.windows[w].aside
+}
+
+priv fn App.written_at(a: App, w: u64, at: ui.Rect) -> bool {
+    for x in a.windows[w].drawn().frames {
+        for t in x.tiles { if a.panes.writes_in(t, at) { return true } }
+        for t in x.still { if a.panes.writes_in(t, at) { return true } }
+    }
+    false
+}
+
+/// The room of a message that lay over something.
+priv fn beside_text(w: Window) -> ui.Rect {
+    let f: view desk.base.Facts = w.facts
+    if f.spot(.Said) is .Some(at) { return at }
+    let best = ui.Rect.zero()
+    for x in w.drawn().frames { for t in x.tiles {
+        if t.head.h < HEAD || t.head.w <= best.w { continue }
+        best = t.head
+        let name = 22.0 + std.num.min(t.name.len().to_f32() * desk.base.LETTER, t.head.w * 0.7) + desk.base.PAD
+        let free = t.head.w - name - TOOLS - desk.pane.lasting_take(f, t)
+        if free >= LEAST_SAID { return ui.Rect.new(t.head.x + name, t.head.y, free, HEAD) }
+    } }
+    ui.Rect.new(best.x, best.y, best.w, HEAD)
+}

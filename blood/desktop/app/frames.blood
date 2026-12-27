@@ -42,6 +42,8 @@ pub struct Window {
     pub areas: Areas = Areas {},
     /// What is to be said over it, as of the last change.
     pub cards: Vec<desk.base.Card> = [],
+    /// A message would have lain over what a pane shows.
+    aside: bool = false,
     /// The pictures that this window has, of pages and files.
     pub hung: Vec<Hung> = [],
     /// The panes that had the keyboard, each once, the last one last.

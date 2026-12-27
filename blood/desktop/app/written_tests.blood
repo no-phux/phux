@@ -1,0 +1,42 @@
+namespace desk.app
+
+priv fn said_at(a: App) -> ui.Rect { if a.windows[0].aside { beside_text(a.windows[0]) } else { below_right(a.windows[0]) } }
+
+test "a message lies over no text, and goes back only once it is put away" {
+    let s = met()?
+    for _ in 0..4u64 { let _ = s.app.settle() }
+    s.app.windows[0].facts.window.w = 1000.0
+    s.app.lines[0].say("Something to read")
+    for _ in 0..4u64 { let _ = s.app.settle() }
+    assert !s.app.windows[0].aside
+    let t = s.app.windows[0].facts.frames[0].tiles[1].clone()
+    s.app.lines[0].core.client.panes[1].replica.screen.resize(t.rows, t.cols)
+    let row = std.text.join(["x" for _ in 0..t.cols], "")
+    s.prints(1, std.text.join([row.clone() for _ in 0..t.rows], "\r\n"))?
+    let _ = s.app.catch_up(false)
+    assert s.app.windows[0].aside
+    for list in [true, false] {
+        s.app.windows[0].list = list
+        for _ in 0..4u64 { let _ = s.app.settle() }
+        let at = said_at(s.app)
+        assert at.h >= HEAD
+        for x in s.app.windows[0].facts.frames { for t in x.tiles { assert !hides(at, t.at) } }
+    }
+    // The rows are empty again, and it does not run back and forth.
+    s.prints(1, "\x1b[2J\x1b[H")?
+    let _ = s.app.catch_up(false)
+    assert s.app.windows[0].aside
+    s.app.command("put-away")
+    let _ = s.app.settle()
+    assert !s.app.windows[0].aside
+}
+
+test "what is no terminal is never lain over" {
+    let s = met()?
+    for _ in 0..4u64 { let _ = s.app.settle() }
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let low = ui.Rect.new(t.at.x, t.at.bottom() - 20.0, 20.0, 20.0)
+    assert !s.app.panes.writes_in(t, low)
+    t.kind = .Unknown
+    assert s.app.panes.writes_in(t, low)
+}

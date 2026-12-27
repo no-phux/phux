@@ -14,12 +14,23 @@ pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
     if s.said is .None || undo.starts_with("Moved") { .None } else { .Some(undo) }
 }
 
-pub fn draw(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
-    let .Some(undo) = says_undo(s, f) else { return }
+/// What it says in that width, its button, and how wide that is.
+priv fn undo_words(f: desk.base.Facts, undo: str, wide: f32) -> (str, str, f32) {
     let label = if wide < 240.0 { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
-    let text = if wide < 160.0 { if undo.starts_with("Closed ") { "Closed" } else { "Hidden" } } else { undo }
-    let room = ui.Size { w: wide, h: desk.base.TOAST_H }
-    desk.base.toast(f, "closed", text, desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.PAD, room, mut v) { mut v =>
+    let text = if wide < 160.0 { if undo.starts_with("Closed ") { "Closed" } else { "Hidden" } } else { undo.clone() }
+    let button = desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.PAD
+    (move text, move label, button)
+}
+
+pub fn undo_size(f: desk.base.Facts, undo: str, wide: f32) -> ui.Size {
+    let (text, _, button) = undo_words(f, undo, wide)
+    desk.base.toast_size(text, button, ui.Size { w: wide, h: desk.base.TOAST_H })
+}
+
+pub fn draw(s: State, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
+    let .Some(undo) = says_undo(s, f) else { return }
+    let (text, label, button) = undo_words(f, undo, room.w)
+    desk.base.toast(f, "closed", text, button, ui.Size { w: room.w, h: std.num.min(room.h, desk.base.TOAST_H) }, mut v) { mut v =>
         desk.base.toast_action(f, "undo", label, mut v, .Undo)
     }
 }
