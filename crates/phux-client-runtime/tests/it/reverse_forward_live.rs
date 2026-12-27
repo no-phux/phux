@@ -7,8 +7,8 @@
 use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward;
 use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards, ReverseSpec};
+use phux_old_server::{OldServer, run_local};
 use phux_protocol::forward::ForwardSpec;
-use phux_server_testkit::{SpawnedServer, run_local};
 
 use super::forward_support::{connected, events_until_stopped, free_port, free_ports, wait_for};
 
@@ -35,7 +35,7 @@ fn reverse(listen_port: u16) -> ReverseSpec {
 #[test]
 fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
+        let server = OldServer::start();
         let owner = connected(&server.socket, "phux-forward").await;
         let [lost_port, kept_port] = free_ports();
         let mut reverses =
@@ -46,7 +46,7 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
         // The server restarts and numbers listeners from the start again.
         let tmp = server.stop_for_restart().await;
         wait_for(&owner, Status::Connecting).await;
-        let server = SpawnedServer::builder().session("main").start_in(tmp);
+        let server = OldServer::setup().start_in(tmp);
         wait_for(&owner, Status::Attached).await;
 
         // Another client takes the ids this one held before.
@@ -91,7 +91,7 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
 #[test]
 fn a_relisten_the_connection_loses_is_retried_not_dropped() {
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
+        let server = OldServer::start();
         let owner = connected(&server.socket, "phux-forward").await;
         let port = free_port();
         let mut reverses = ReverseForwards::new(owner.clone(), vec![reverse(port)]);
@@ -104,7 +104,7 @@ fn a_relisten_the_connection_loses_is_retried_not_dropped() {
         assert!(reverses.listening().is_empty());
         assert!(!reverses.is_done(), "nothing was refused");
 
-        let server = SpawnedServer::builder().session("main").start_in(tmp);
+        let server = OldServer::setup().start_in(tmp);
         wait_for(&owner, Status::Attached).await;
         assert_eq!(reverses.relisten().await, []);
         let held = reverses.listening();
@@ -122,7 +122,7 @@ fn a_relisten_the_connection_loses_is_retried_not_dropped() {
 #[test]
 fn a_stop_from_before_a_reconnect_keeps_the_listener_closed() {
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
+        let server = OldServer::start();
         let owner = connected(&server.socket, "phux-forward").await;
         let other = connected(&server.socket, "other").await;
         let mut reverses = ReverseForwards::new(owner.clone(), vec![reverse(free_port())]);
@@ -134,7 +134,7 @@ fn a_stop_from_before_a_reconnect_keeps_the_listener_closed() {
         other.close();
         let tmp = server.stop_for_restart().await;
         wait_for(&owner, Status::Connecting).await;
-        let server = SpawnedServer::builder().session("main").start_in(tmp);
+        let server = OldServer::setup().start_in(tmp);
         wait_for(&owner, Status::Attached).await;
         queued.extend(owner.take_events());
 

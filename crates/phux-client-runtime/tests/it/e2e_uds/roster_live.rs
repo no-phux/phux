@@ -15,7 +15,7 @@ async fn declaration(client: &Client, terminal: &ResourceId, value: Option<&[u8]
 #[test]
 fn browsing_discovers_agent_metadata_recovers_on_reconnect_and_hears_retraction() {
     run_local(async {
-        let live = SpawnedServer::builder().session("main").start();
+        let live = OldServer::start();
         let writer = attached(&live, options()).await;
         let terminal = writer.topology().unwrap().panes[0].terminal_id.clone();
         declaration(&writer, &terminal, None).await;
@@ -65,7 +65,7 @@ async fn asked_level(client: &Client, terminal: &ResourceId, level: bool) {
 #[test]
 fn a_question_missed_before_connecting_is_recovered_from_the_asked_flag() {
     run_local(async {
-        let live = SpawnedServer::builder().session("main").start();
+        let live = OldServer::start();
         let writer = attached(&live, options()).await;
         let terminal = writer.topology().unwrap().panes[0].terminal_id.clone();
         asked_level(&writer, &terminal, false).await;
@@ -111,14 +111,10 @@ fn a_question_asked_before_connecting_arrives_with_its_text_and_takes_an_answer(
 const STAGING: &str = "Deploy the branch to staging?";
 const PRODUCTION: &str = "Deploy the branch to production?";
 
-fn asking_server(got: &std::path::Path) -> SpawnedServer {
-    let mut command = phux_server_testkit::sh(&format!(
-        "read x; printf %s \"$x\" > \"$1\"; {}",
-        phux_server_testkit::hangup_proof_script()
-    ));
-    command.arg("sh");
-    command.arg(got);
-    SpawnedServer::seeded("main", command)
+fn asking_server(got: &std::path::Path) -> OldServer {
+    let script = r#"read x; printf %s "$x" > "$1"; exec cat"#;
+    let command = ["/bin/sh", "-c", script, "sh", got.to_str().unwrap()];
+    OldServer::setup().seed(&command).start()
 }
 
 async fn asked_before_connecting(got: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -211,8 +207,8 @@ async fn replaced_while_disconnected(
     interrupt_answer: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let live = asking_server(got);
-    let relay = live.tmp.path().join("relay.sock");
-    drop(wait_for_socket(&live.socket, DEADLINE).await);
+    let relay = live.dir().join("relay.sock");
+    drop(phux_old_server::connect(&live.socket).await);
     let frozen_below = freezable_relay(live.socket.clone(), &relay);
     let writer = attached(&live, options()).await;
     let terminal = (writer.topology().ok_or("no topology")?.panes.first())

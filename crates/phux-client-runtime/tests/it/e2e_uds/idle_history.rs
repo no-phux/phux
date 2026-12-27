@@ -7,13 +7,13 @@ use phux_protocol::ids::{BootstrapId, SessionId, StreamId, WindowId};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 async fn bootstrap(socket: &mut UnixStream, terminal: &ResourceId) {
-    recv_until(socket, |_, frame| {
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::Hello { .. }).then_some(())
     })
     .await;
     let hello = phux_wire_fixtures::HelloOk::new([1; 16], ServerCapabilities::new());
     send_frame(socket, &hello.build()).await;
-    let attach_id = recv_until(socket, |_, frame| match frame {
+    let attach_id = recv_until(socket, |frame| match frame {
         FrameKind::Attach { attach_id, .. } => Some(attach_id),
         _ => None,
     })
@@ -38,7 +38,7 @@ async fn bootstrap(socket: &mut UnixStream, terminal: &ResourceId) {
     }
     send_frame(socket, &FrameKind::AttachReady { attach_id }).await;
     // This subscription is emitted at attach release, after the bootstrap ACK.
-    recv_until(socket, |_, frame| {
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::SubscribeEvents { .. }).then_some(())
     })
     .await;
@@ -74,7 +74,7 @@ async fn clear_prefetch(socket: &mut UnixStream, terminal: &ResourceId) {
     )
     .await;
     send_frame(socket, &FrameKind::Ping { nonce: 42 }).await;
-    recv_until(socket, |_, frame| {
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::Pong { nonce: 42 }).then_some(())
     })
     .await;
@@ -225,7 +225,7 @@ fn view_scroll_and_pin_wake_an_idle_connected_driver_for_history() {
             }
             let received = tokio::time::timeout(
                 Duration::from_secs(2),
-                recv_until(&mut socket, |_, frame| match frame {
+                recv_until(&mut socket, |frame| match frame {
                     FrameKind::HistoryRequest {
                         terminal_id,
                         cursor,

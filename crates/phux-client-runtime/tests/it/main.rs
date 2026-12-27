@@ -10,6 +10,8 @@
     reason = "integration tests"
 )]
 
+#[path = "../support/device.rs"]
+mod device;
 #[path = "../support/embedded.rs"]
 mod embedded;
 
