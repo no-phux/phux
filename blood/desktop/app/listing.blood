@@ -25,7 +25,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         if l.core.client.connection is .Attached {
             if !out[at].up { out[at].line = l.id }
             out[at].up = true; out[at].stands = .Here; out[at].why = .None
-        } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = if l.server.stands is .Empty { .None } else { l.why() } }
+        } else if !out[at].up && !(l.server.stands is .Trying) && !a.is_starting(l) { out[at].stands = l.server.stands; out[at].why = if l.server.stands is .Empty { .None } else { l.why() } }
         if out[at].home is .None { out[at].home = desk.base.if_any(l.core.client.home) }
         if l.id == out[at].line { out[at].folder = l.core.browsed.clone(); out[at].agents = l.core.installed.clone() }
         let intake = l.intake()

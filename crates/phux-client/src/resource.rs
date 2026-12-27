@@ -2,7 +2,7 @@
 //!
 //! The one place the client decides which entries are panes (Terminal-kind)
 //! and which are `AgentSession` children bound to one, and the one join from
-//! a resource to the session it belongs to ([`session_of`]).
+//! a resource to the session it belongs to.
 
 use phux_protocol::ids::{ResourceId, ResourceKind, SessionId};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};

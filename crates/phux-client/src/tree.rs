@@ -293,7 +293,7 @@ fn validate_target(kind: Kind, target: &str) -> Result<(), TreeError> {
     Ok(())
 }
 
-/// [`publish`], keeping every input intent the server relayed while it
+/// Publish a document, keeping every input intent the server relayed while it
 /// waited for the reply; a producer that takes input publishes this way.
 pub async fn publish_collecting(
     conn: &mut Connection,

@@ -144,3 +144,13 @@ test "a copy takes what is there when the older lines never come, and says so" {
     std.test.assert_eq("what there is", copied(a), "c\nd\ne\nf")
     assert a.lines[0].note() == "4 lines copied, older ones were still coming" && a.late_wake() is .None
 }
+
+test "a pane too wide for its room follows the cursor, and shows the start of its lines once it ended" {
+    let a = reading("")
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.replica.screen = vt.Terminal.new(4, 300) } }
+    prints(mut a, "\u{1b}[1;290H")
+    assert a.windows[0].facts.frames[0].tiles[0].left > 0
+    for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.ended = .Some(bphux.state.Ended { status: .Some(0) }) } }
+    let _ = a.settle()
+    std.test.assert_eq("left out", a.windows[0].facts.frames[0].tiles[0].left, 0)
+}

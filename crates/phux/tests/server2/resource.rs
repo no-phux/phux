@@ -142,7 +142,9 @@ fn a_block_can_be_waited_on() {
     let execution = phux(&server, &["resource", "execution", "--request-json", "{}"]);
     assert_ne!(execution.code, Some(0), "{execution:?}");
     assert!(
-        execution.err.contains("does not take these requests"),
+        execution
+            .err
+            .contains("`phux resource execution` is not in phux 2.0 yet"),
         "execution is refused, not ignored: {execution:?}"
     );
     let after = phux(

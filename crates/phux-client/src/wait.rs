@@ -1,14 +1,12 @@
 //! Poll-floor wait primitive (ADR-0022 §4).
 //!
-//! Polls the side-effect-free [`get_screen`] read until a condition holds:
+//! Reads the screen, which changes nothing, until a condition holds:
 //! no shell integration or new wire frames, safe on a pane another client
 //! uses. Conditions run client-side: new ones are code, not a wire enum.
 //!
-//! Every condition matches [`match_lines`] (rows as *written*, soft wraps
+//! Every condition matches `match_lines` (rows as *written*, soft wraps
 //! joined), never `ScreenState::lines`: a needle straddling a wrap is absent
 //! from painted rows, and matching those would hang to the timeout.
-//!
-//! [`get_screen`]: crate::snapshot::get_screen
 
 use std::str::FromStr;
 use std::time::Duration;
@@ -253,7 +251,7 @@ fn condition_met(
     }
 }
 
-/// Why [`poll_until`] returned.
+/// Why a wait returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitOutcome {
     /// The [`Condition`] was satisfied.
