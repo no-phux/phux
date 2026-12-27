@@ -7,7 +7,7 @@ Round the running distance on each axis to sixteenths of a point. A
 finger moving less than half a wire unit per frame can now scroll.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 0b444aa9787a09c5178967680dbcb15b08eae7b3..d0b55f9872f41ef3262dfbbcb89cbd95afae60fb 100644
+index a04b9cfcdf7b313135400c8de760c6276274c188..2df8d955e8c888b1b9ebbb093d3ac15643056750 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -196,6 +196,7 @@ typedef struct LinuxShell {
@@ -19,10 +19,10 @@ index 0b444aa9787a09c5178967680dbcb15b08eae7b3..d0b55f9872f41ef3262dfbbcb89cbd95
      bool                  axis_moved, axis_stopped, axis_fingers;
  
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index cca158557caf15cb06013d2c91ed0b36681cbcb0..d90f519ffc0197e068c9b92b06d792e6f5dfff4a 100644
+index 25827a344af5b592d1c1eb267541307013c21822..34672293bb3500137be8f7be6f171be43945ea4d 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -737,6 +737,20 @@ static uint32_t axis_wheel_mods(LinuxShell *s) {
+@@ -739,6 +739,20 @@ static uint32_t axis_wheel_mods(LinuxShell *s) {
      s->axis_fingers = s->axis_moved;
      return UI_WHEEL_PRECISE | (phase << UI_WHEEL_PHASE_SHIFT);
  }
@@ -43,7 +43,7 @@ index cca158557caf15cb06013d2c91ed0b36681cbcb0..d90f519ffc0197e068c9b92b06d792e6
  // Both axes of a frame are one event, so a diagonal scroll stays one movement. Fingers move content by
  // the distance they move; a wheel notch is 24 points.
  static void ptr_frame(void *d, struct wl_pointer *p) {
-@@ -744,9 +758,12 @@ static void ptr_frame(void *d, struct wl_pointer *p) {
+@@ -746,9 +760,12 @@ static void ptr_frame(void *d, struct wl_pointer *p) {
      LinuxShell *s = d;
      if (s->axis_moved || (s->axis_stopped && s->axis_fingers)) {
          uint32_t wheel = axis_wheel_mods(s);
@@ -58,7 +58,7 @@ index cca158557caf15cb06013d2c91ed0b36681cbcb0..d90f519ffc0197e068c9b92b06d792e6
      s->axis_x = s->axis_y = 0.0;
      s->axis_source = WL_POINTER_AXIS_SOURCE_WHEEL;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index a6e9481d0d858200acf2ee4674340b11f8d1f816..930e14cebd29c605a2341bac1bfaea31ca033e3c 100644
+index f869fc9492db5866c63cc19893482cf19f7bbb83..748434915c45a7b8478371ab31daeb6a925ff96e 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2999,6 +2999,27 @@ static void check_scrolls(LinuxShell *s) {

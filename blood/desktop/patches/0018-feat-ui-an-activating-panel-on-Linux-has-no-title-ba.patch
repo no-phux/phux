@@ -6,10 +6,10 @@ Subject: [PATCH] feat(ui): an activating panel on Linux has no title bar and
 
 
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 47f409ec464e801224d764acd9a74625793be5ff..cca158557caf15cb06013d2c91ed0b36681cbcb0 100644
+index 80dca5246a1e9f1205444b228b4bd99fcbaed328..25827a344af5b592d1c1eb267541307013c21822 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -1359,7 +1359,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+@@ -1361,7 +1361,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
      if (reg->manager) {
          reg->request = has_staged_layer ? staged_layer : (LayerRequest){
              .layer = s->is_overlay ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP,
@@ -21,7 +21,7 @@ index 47f409ec464e801224d764acd9a74625793be5ff..cca158557caf15cb06013d2c91ed0b36
          };
          uint32_t index = reg->request.output;
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 05f019485cb56b81b7cbe77cec6a09e1026fc7b2..b562b0811219241002464bac88a3ebfc1797e86c 100644
+index 7f848378a1273b74ab94eabecce2e05e69b50f65..cabd8a05bc1745b6912e4e12b6b2dfa9b0ca5a26 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
 @@ -1371,6 +1371,11 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
