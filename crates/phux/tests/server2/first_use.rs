@@ -3,62 +3,51 @@
 
 use std::error::Error;
 
-use portable_pty::CommandBuilder;
-
-use crate::desk::{Desk, cells};
+use crate::common::PtyAttach;
 use crate::line::Computer;
 use crate::person::configure;
-use crate::server::until;
+use crate::server::SOON;
 
 type Tested = Result<(), Box<dyn Error>>;
 
 /// `phux` alone, at a terminal there.
-fn alone(here: &Computer) -> Desk {
-    let typed = here.command(&[]);
-    let mut command = CommandBuilder::new(typed.get_program());
-    command.env_clear();
-    for (name, value) in typed.get_envs() {
-        if let Some(value) = value {
-            command.env(name, value);
-        }
-    }
-    command.env("TERM", "xterm-256color");
-    command.cwd(here.home.path());
-    Desk::of(command, cells(100, 24))
+fn alone(here: &Computer) -> PtyAttach {
+    here.at_a_terminal("--socket", &[here.socket().to_str().unwrap()])
 }
 
-fn leaves(desk: &mut Desk) {
-    desk.types(b"\x01d");
-    let status = until("it ends", || desk.child.try_wait().unwrap());
-    assert!(status.success(), "{status:?}");
-    assert!(desk.is_cooked());
+fn leaves(person: &mut PtyAttach) {
+    person.send(b"\x01d");
+    assert!(person.wait_exit(SOON).success());
+    assert!(person.terminal_is_cooked());
 }
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn the_first_command_starts_it_and_the_next_comes_back() -> Tested {
     let here = Computer::new()?;
-    let mut desk = alone(&here);
-    desk.types(b"echo \"<$((40+2))>\"\r");
-    desk.shows("<42>");
-    leaves(&mut desk);
-    let mut desk = alone(&here);
-    desk.shows("<42>");
-    leaves(&mut desk);
+    let mut person = alone(&here);
+    person.send(b"echo \"<$((40+2))>\"\r");
+    person.await_painted(&["<42>"], SOON);
+    leaves(&mut person);
+    let mut person = alone(&here);
+    person.await_painted(&["<42>"], SOON);
+    leaves(&mut person);
     assert_eq!(here.blocks()?.len(), 1);
     Ok(())
 }
 
 /// It is ignored alone, and takes no other key with it.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_key_that_is_none_leaves_the_others() -> Tested {
     let here = Computer::new()?;
     let keys = "[defaults]\nshell = \"/bin/sh\"\n\
                 [keybindings.prefix-table]\n\"q-\" = \"kill-pane\"\nd = \"detach\"\n";
     configure(here.home.path(), keys)?;
-    let mut desk = alone(&here);
-    desk.types(b"echo \"<$((40+2))>\"\r");
-    desk.shows("<42>");
-    leaves(&mut desk);
+    let mut person = alone(&here);
+    person.send(b"echo \"<$((40+2))>\"\r");
+    person.await_painted(&["<42>"], SOON);
+    leaves(&mut person);
     Ok(())
 }
 

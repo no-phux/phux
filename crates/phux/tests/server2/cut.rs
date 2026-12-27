@@ -3,16 +3,16 @@
 
 use std::error::Error;
 use std::process::Command;
+use std::time::Duration;
 
-use portable_pty::CommandBuilder;
 use rustix::process::{Pid, Signal, kill_process};
 
-use crate::box_there::Any;
-use crate::desk::{Desk, cells};
+use crate::box_there::{Any, adds_up};
+use crate::common::PtyAttach;
 use crate::devices::dials;
 use crate::line::Computer;
 use crate::phone::Paired;
-use crate::server::{runs, until};
+use crate::server::{SOON, runs, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -24,37 +24,30 @@ const CHANGED: &str = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n\
     Host key verification failed.\n";
 
-/// Run it at a terminal.
-fn sits(command: &Command) -> Desk {
-    let mut same = CommandBuilder::new(command.get_program());
-    same.env_clear();
-    for (name, value) in command.get_envs() {
-        same.env(name, value.unwrap_or_default());
-    }
-    same.env("TERM", "xterm-256color");
-    same.cwd(command.get_current_dir().unwrap());
-    same.args(command.get_args());
-    Desk::of(same, cells(100, 24))
+fn was_written(person: &PtyAttach, text: &str) -> bool {
+    String::from_utf8_lossy(&person.transcript()).contains(text)
 }
 
 /// Right after it took the terminal, and once all is drawn.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_signal_gives_the_terminal_back() {
     let here = Any::start(2);
     here.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
     for signal in [Signal::TERM, Signal::HUP, Signal::INT] {
         for is_drawn in [false, false, true] {
-            let mut desk = here.at_a_terminal(&["attach", "work"]);
+            let mut person = here.at_a_terminal("attach", &["work"]);
             if is_drawn {
-                desk.runs("clear; echo $((40+2))", "42");
+                person.send(b"echo is-$((40+2))\r");
+                person.await_painted(&["is-42"], SOON);
             } else {
-                until("it begins", || desk.was_written(ENTERS).then_some(()));
+                until("it begins", || was_written(&person, ENTERS).then_some(()));
             }
-            desk.signals(signal);
-            until("it ends", || desk.child.try_wait().unwrap());
-            assert!(desk.is_cooked(), "{signal:?}");
+            person.signal(signal.as_raw());
+            person.wait_exit(SOON);
+            assert!(person.terminal_is_cooked(), "{signal:?}");
             until("all is given back", || {
-                desk.was_written(LEAVES).then_some(())
+                was_written(&person, LEAVES).then_some(())
             });
         }
     }
@@ -101,24 +94,25 @@ fn cuts(near: &Any) -> Tested {
     Ok(())
 }
 
+/// It is the same shell. Only what differs from the last screen is painted, so no digit may be where
+/// it was before.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_link_that_breaks_is_made_again() -> Tested {
     let (near, _far) = over_ssh()?;
-    let mut desk = near.at_a_terminal(&["attach", "box/work"]);
-    desk.runs("kept=$((6*7000)); clear; echo a$kept", "a42000");
-    for n in 1..4 {
-        cuts(&near)?;
-        // What is typed before it is back may be lost, and says so.
-        until("the same shell", || {
-            desk.types(format!("clear; echo b$((kept+{n}))\r").as_bytes());
-            let shown = format!("b{}", 42_000 + n);
-            desk.screen()
-                .iter()
-                .any(|line| line.trim_end() == shown)
-                .then_some(())
-        });
-    }
-    desk.detaches();
+    let mut person = near.at_a_terminal("attach", &["box/work"]);
+    person.send(b"kept=$((30+7)); clear; echo $((kept*3003))\r");
+    person.await_painted(&["111111"], SOON);
+    cuts(&near)?;
+    // Lost with the link, which is said once there is another.
+    person.send(b"exit\r");
+    person.await_painted(&["Keys typed as the link dropped"], SOON);
+    // The end of a command is not to run without its start, so typing goes on
+    // after a pause (`PAUSE_NS` in blood/client/input/input.blood).
+    std::thread::sleep(Duration::from_secs(1));
+    person.send(b"clear; echo $((kept*6006))\r");
+    person.await_painted(&["222222"], SOON);
+    adds_up(&mut person, "50+5", "55");
     Ok(())
 }
 
@@ -126,11 +120,10 @@ fn a_link_that_breaks_is_made_again() -> Tested {
 fn a_computer_with_another_key_is_not_shown() -> Tested {
     let (near, _far) = over_ssh()?;
     std::fs::write(near.home().join("refusal"), CHANGED)?;
-    let mut desk = near.at_a_terminal(&["attach", "box/work"]);
-    desk.shows("IDENTIFICATION HAS CHANGED");
-    let status = until("it ends", || desk.child.try_wait().unwrap());
-    assert!(!status.success(), "{status:?}");
-    assert!(desk.is_cooked() && !desk.was_written(ENTERS));
+    let mut person = near.at_a_terminal("attach", &["box/work"]);
+    person.await_painted(&["IDENTIFICATION HAS CHANGED"], SOON);
+    assert!(!person.wait_exit(SOON).success());
+    assert!(person.terminal_is_cooked() && !was_written(&person, ENTERS));
     Ok(())
 }
 
@@ -146,9 +139,14 @@ fn who_is_not_let_in_hears_why_at_a_terminal() -> Tested {
     let wrong = "ab".repeat(32);
     let token = here.home.path().join("wrong");
     std::fs::write(&token, &wrong)?;
-    for (name, key, value) in [
-        ("badtoken", "token-file", token.to_str().ok_or("no text")?),
-        ("badserver", "cert-fingerprint", &wrong),
+    for (name, key, value, why) in [
+        (
+            "badtoken",
+            "token-file",
+            token.to_str().ok_or("no text")?,
+            "pairing token refused",
+        ),
+        ("badserver", "cert-fingerprint", &wrong, "certificate"),
     ] {
         let lines = paired.trust.lines().map(|line| {
             if line.starts_with(key) {
@@ -158,10 +156,10 @@ fn who_is_not_let_in_hears_why_at_a_terminal() -> Tested {
             }
         });
         dials(&config, name, &endpoint, &lines.collect::<String>())?;
-        let mut desk = sits(&here.command(&["attach", &format!("{name}/work")]));
-        let status = until("it ends", || desk.child.try_wait().unwrap());
-        assert!(!status.success(), "{name}");
-        assert!(!desk.was_written("$ "), "{name}");
+        let mut person = here.at_a_terminal("attach", &[&format!("{name}/work")]);
+        person.await_painted(&[why], SOON);
+        assert!(!person.wait_exit(SOON).success(), "{name}");
+        assert!(!was_written(&person, ENTERS), "{name}");
     }
 
     paired.here.stops()?;

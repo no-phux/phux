@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::cli::Said;
 use crate::client::Client;
+use crate::common::PtyAttach;
 use crate::life::{made, session, shell, state};
 use crate::server::{built, in_this_thread, plain, until};
 
@@ -56,6 +57,17 @@ impl Computer {
             code: output.status.code(),
             out: String::from_utf8(output.stdout)?,
             err: String::from_utf8(output.stderr)?,
+        })
+    }
+
+    /// Its person does this at a terminal.
+    pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        PtyAttach::start_client(verb, args, (100, 24), |_, command| {
+            for (name, value) in self.command(&[]).get_envs() {
+                command.env(name, value.unwrap_or_default());
+            }
+            command.env("XDG_CONFIG_HOME", self.home.path().join(".config"));
+            command.cwd(self.home.path());
         })
     }
 
