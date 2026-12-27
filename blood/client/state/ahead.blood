@@ -80,8 +80,3 @@ pub fn Core.take_missed(mut c: Core) -> bool { std.mem.take(mut c.no_landing) }
 
 /// How much waits for a pane that will not come on this connection.
 pub fn Core.left_behind(c: Core) -> u64 { (match c.ahead { .Some(w) => w.typed.len(), .None => 0 }) + (match c.after { .Some(w) => w.typed.len(), .None => 0 }) }
-
-/// After the person asked for a pane of a 1.x session.
-pub fn Core.await_pane(mut c: Core) { if c.on_its_way() { c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS }) } }
-
-pub fn Core.on_its_way(c: Core) -> bool { c.waiting.any({ w => w.why is .Create { .. } | .Spawn { .. } | .Open { .. } }) }

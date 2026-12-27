@@ -152,8 +152,6 @@ pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) ne
     lay_sections(mut core)
     let out = std.mem.take(mut core.tty)
     if core.placed || core.client.connection is .Lost { .. } {
-        if core.redraw { l.screen.reset() }
-        core.redraw = false
         core.area = l.screen.area(core.client)
         let tiling = l.screen.tiling(core.client)
         if !tiling.too_small() {

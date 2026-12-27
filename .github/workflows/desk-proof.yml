@@ -145,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
-          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk
       - name: Quit with three windows, and start again
         if: ${{ !cancelled() && matrix.part == 'scripts' }}
         env:
@@ -227,7 +227,7 @@ jobs:
         if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: |
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
-          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk
       # It may be out before the phux of its own commit.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}

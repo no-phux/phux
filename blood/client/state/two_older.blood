@@ -52,3 +52,18 @@ pub fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
     }
     c.client.copy = .Some(move k)
 }
+
+/// `added` rows came in front of the oldest one of the pane `i`. What counts from there moves with them.
+pub fn Core.moved_down(mut c: Core, i: u64, added: u64) {
+    let id = c.client.panes[i].id.clone()
+    if std.mem.take(mut c.client.copy) is .Some(k) {
+        if k.pane == id && k.cursor.row == 0 && k.anchor is .None {
+            // Whoever went to the oldest line means the oldest of all.
+            c.scroll_pane(i, .Top)
+        } else if k.pane == id {
+            k.cursor.row += added
+            if k.anchor is .Some(a) { k.anchor = .Some(Pos { row: a.row + added, col: a.col }) }
+        }
+        c.client.copy = .Some(move k)
+    }
+}

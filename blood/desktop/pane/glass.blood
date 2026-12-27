@@ -10,6 +10,7 @@ pub struct Seen { pub gen: bphux.Generation, priv seq: u64, pub scroll: u64, pub
 pub struct Glass {
     pub pane: desk.base.PaneRef,
     pub view: ui.terminal.PaneState,
+    pub private: bool = false,
     /// The window that keeps its images.
     pub win: Option<u32> = .None,
     pub seen: Option<Seen> = .None,
@@ -32,9 +33,8 @@ pub struct Glass {
     priv clicked: Option<(u64, u64)> = .None,
     /// The row at the top when a search began, counted like `left`.
     priv searched: Option<u64> = .None,
-    /// What the person looks at, and what of it is still to be found in a terminal that was sent anew.
+    /// What the person looks at, to be found again in a terminal that is sent anew.
     pub held: Option<Hold> = .None,
-    pub lost: Option<Hold> = .None,
     /// How many came since.
     pub below: u64 = 0,
     /// Where the cursor is that copies with the keyboard.
@@ -48,6 +48,8 @@ pub fn Glass.selected(g: Glass) -> bool { g.view.selection is .Some(_) }
 
 pub struct Panes {
     pub all: Vec<Glass>,
+    /// Offscreen pictures never become an input target or a pane's next real snapshot.
+    pub previews: Vec<Glass> = [],
     /// Those out of sight whose images a window still has.
     pub gone: Vec<Glass> = [],
     /// The cells of each scale that a window has: two screens can differ.
@@ -76,6 +78,27 @@ pub fn Panes.new() -> Panes {
 pub fn Panes.of(p: Panes, pane: desk.base.PaneRef) -> Option<view Glass> {
     let i = p.all.find_index({ g => g.pane == pane }) ?? { return .None }
     p.all.get_view(i)
+}
+
+pub fn Panes.miniature(p: Panes, pane: desk.base.PaneRef, visible: bool) -> Option<view Glass> {
+    if visible { return p.of(pane) }
+    let i = p.previews.find_index({ g => g.pane == pane })?
+    p.previews.get_view(i)
+}
+
+pub fn Panes.preview(mut p: Panes, on: desk.base.PaneRef, rows: u64, cols: u64, bytes: [u8], scale: f32) {
+    let g = p.fresh(on)
+    g.view.term.resize(rows, cols)
+    g.view.term.palette = p.palette.clone()
+    g.view.term.feed(bytes)
+    preview_colors(mut g.view.term.palette)
+    g.view.set_metrics(p.cell_on(scale), p.size)
+    g.view.snap_dirty = true
+    g.view.flush_snapshot()
+    // Keep only the snapshot. Nothing the terminal requests goes back to the server or window.
+    g.view.term = vt.Terminal.new(1, 1)
+    p.previews.retain { x => x.pane != on }
+    p.previews.push(move g)
 }
 
 /// Lets go of all but these.
@@ -235,16 +258,24 @@ priv fn paint(mut to: vt.Palette, from: vt.Palette) -> bool {
     true
 }
 
+/// A resized pane keeps its last whole screen in the tile alone while waiting for the next.
+priv fn Panes.for_tile(mut p: Panes, on: desk.base.PaneRef, pane: bphux.state.Pane) -> Option<u64> {
+    if pane.replica.gen.bootstrap == 0 {
+        for g in mut p.all { if g.pane == on { g.private = true } }
+        return .None
+    }
+    if p.all.find_index({ g => g.pane == on }) is .Some(i) { return .Some(i) }
+    let g = p.fresh(on)
+    p.all.push(move g)
+    .Some(p.all.len() - 1)
+}
+
 /// Copies what changed in a pane that is in view. True when it has to be drawn again.
 pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pane, focused: bool, scale: f32, now_ns: u64) -> bool {
-    // A pane that was resized keeps its last whole screen until the server has sent another.
-    if pane.replica.gen.bootstrap == 0 { return false }
-    let i = p.all.find_index({ g => g.pane == on }) ?? {
-        let g = p.fresh(on)
-        p.all.push(move g)
-        p.all.len() - 1
-    }
-    let changed = p.all[i].view.focused != focused
+    let i = p.for_tile(on, pane) ?? { return false }
+    let private = pane.password || pane.is_content
+    let changed = p.all[i].view.focused != focused || p.all[i].private != private
+    p.all[i].private = private
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
     p.all[i].put_back(mut pane)
@@ -310,7 +341,6 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let out: Vec<ui.terminal.PaneAction> = []
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
-    p.all[i].lost = .None
     let from = p.all[i].from(touch, pane.replica.screen)
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),

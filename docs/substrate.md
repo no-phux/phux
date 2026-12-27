@@ -97,8 +97,8 @@ Committed changes record an [`Actor`](../crates/phux-core/src/actor.rs),
 including `on_behalf_of` when a delegated principal exercises another
 principal's grant. Delegation only narrows. The current local agent grant
 carries Inventory, Observe, Input, and Bind on its own session (12 hours
-default, 24 max) in an [in-memory ledger](../crates/phux-server/src/delegation.rs),
-not the workload registry ([agent safety](./agent-reference.md#safety)).
+default, 24 max) in memory, not in the
+workload registry ([agent safety](./agent-reference.md#safety)).
 
 Minting or withdrawing a delegated credential requires Terminate on the owner
 socket; scoped grants cannot mint and there is no Mint capability. A scoped

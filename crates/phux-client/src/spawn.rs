@@ -4,9 +4,7 @@ use std::path::Path;
 
 use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
 use phux_protocol::wire::UnreadableResult;
-use phux_protocol::wire::frame::{
-    ErrorCode, FrameKind, RESOURCE_PARENT_KEY, Scope, SpawnError, SpawnResult,
-};
+use phux_protocol::wire::frame::{ErrorCode, FrameKind, SpawnError, SpawnResult};
 use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::attach::AttachError;
@@ -14,7 +12,6 @@ use crate::attach::connection::Connection;
 use crate::state::Degradation;
 
 mod placed;
-pub use placed::{PlacedSpawn, PlacedSpawnError};
 
 /// Send a `SPAWN_RESOURCE` frame over `conn` and return the matching
 /// `RESOURCE_SPAWNED` result with any interleaved notices.
@@ -73,42 +70,6 @@ pub(crate) fn same_socket(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-/// Local pane `id` as a spawn's `owner_terminal`, or `None` when it is gone.
-///
-/// The new pane joins the owner's session and starts in its directory. A
-/// program can outlive its pane, and a spawn naming a gone one is refused.
-///
-/// # Errors
-///
-/// Transport failures, or the server's refusal of `GET_STATE`.
-pub async fn owner_pane(socket_path: &Path, id: u32) -> Result<Option<ResourceId>, AttachError> {
-    let view = crate::state::get_state(socket_path).await?;
-    // A partial view is fine: the pane named is local.
-    let snapshot = view.into_snapshot_ignoring_degradation();
-    let owner = ResourceId::local(id);
-    Ok((snapshot.resources.iter())
-        .any(|info| info.id == owner)
-        .then_some(owner))
-}
-
-/// Record local pane `parent` as the `phux.parent/v1` of the pane `child`
-/// just spawned, and confirm it with a read-back: `SET_METADATA` has no
-/// reply. `Ok(false)` when the server refused or kept another value.
-pub async fn record_parent(
-    socket_path: &Path,
-    child: &ResourceId,
-    parent: u32,
-) -> Result<bool, AttachError> {
-    let scope = Scope::Resource(child.clone());
-    let value = parent.to_string().into_bytes();
-    let mut conn = Connection::connect(socket_path).await?;
-    let (answer, _) = conn
-        .set_metadata_confirmed(1, scope, RESOURCE_PARENT_KEY, value.clone())
-        .await?
-        .into_parts();
-    Ok(answer.is_ok_and(|held| held == Some(value)))
-}
-
 /// Why a string is not an idempotency key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("an idempotency key is 32 hex digits (16 bytes), not all zero")]
@@ -147,62 +108,16 @@ pub struct SpawnedDocument<'a> {
     pub replayed: bool,
 }
 
-/// The [`SpawnedDocument`] for `terminal_id`. One builder for the CLI and
-/// the MCP `phux_spawn` tool.
-#[must_use]
-pub fn spawned_document(terminal_id: &ResourceId, replayed: bool) -> serde_json::Value {
-    let (terminal_id, satellite) = match terminal_id {
-        ResourceId::Local { id } => (*id, None),
-        ResourceId::Satellite { host, id } => (*id, Some(host.as_str())),
-    };
-    serde_json::json!(SpawnedDocument {
-        schema_version: crate::agent::document::V1,
-        terminal_id,
-        satellite,
-        replayed,
-    })
-}
-
 /// What a spawn whose outcome is unknown reports: never "refused" or
 /// "failed", since a retry could duplicate the pane.
 pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn outcome unknown: the server answered, but this \
      build could not read whether it created the pane; it may exist, so check `phux ls` \
      before retrying";
 
-/// Whether `err` leaves the spawn's outcome unknown rather than refused.
-#[must_use]
-pub const fn spawn_outcome_unknown(err: &SpawnError) -> bool {
-    matches!(err, SpawnError::Unknown(_))
-}
-
-/// The actionable sentence for a typed `SpawnError`, shared by `phux spawn`,
-/// `phux launch`, and the MCP `phux_spawn` tool.
-#[must_use]
-pub fn spawn_error_message(err: &SpawnError) -> String {
-    match err {
-        SpawnError::GroupNotFound => "spawn failed: server rejected the default group".to_owned(),
-        SpawnError::SpawnFailed(reason) => format!("spawn failed: {reason}"),
-        SpawnError::UnsupportedSatelliteRoute => "spawn failed: no route to that satellite \
-             (is the server running with --hub, and the name in \
-             `phux host ls --role satellite`?)"
-            .to_owned(),
-        SpawnError::SatelliteUnreachable(reason) => {
-            format!("spawn failed: satellite unreachable: {reason}")
-        }
-        SpawnError::Unknown(_) => SPAWN_OUTCOME_UNKNOWN.to_owned(),
-        // `SpawnError` is `#[non_exhaustive]`: a code with no arm here is a
-        // vocabulary this client does not have, i.e. version skew.
-        _ => format!(
-            "spawn failed: {}",
-            crate::explain::unexpected_reply("SPAWN_RESOURCE")
-        ),
-    }
-}
-
 /// The session a Terminal belongs to, read out of a `GET_STATE` snapshot
 /// ([`crate::resource::session_of`]).
 #[must_use]
-pub fn ownership_for_terminal(
+pub(crate) fn ownership_for_terminal(
     snapshot: &SessionSnapshot,
     terminal: &ResourceId,
 ) -> Option<SessionId> {
@@ -229,25 +144,6 @@ mod tests {
     use super::*;
     use crate::testkit::agent_spawn_frame;
     use phux_protocol::wire::frame::ErrorCode;
-
-    /// A spawn answered with an unreadable reply leaves its outcome unknown:
-    /// never folded into a refusal, and the message points at `phux ls`.
-    #[tokio::test]
-    async fn an_unreadable_spawn_answer_is_an_unknown_outcome() {
-        let spec = crate::testkit::ScriptSpec::new()
-            .refuse_spawn(ErrorCode::UNREADABLE_REPLY, "reply carried an unknown tag");
-        let temp = tempfile::TempDir::new().expect("tempdir");
-        let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
-        let (result, _degradation) = spawn_on(&socket, &agent_spawn_frame())
-            .await
-            .expect("transport");
-        let SpawnResult::Err(error) = &result else {
-            panic!("got {result:?}");
-        };
-        assert!(spawn_outcome_unknown(error), "got {result:?}");
-        assert!(spawn_error_message(error).contains("phux ls"));
-        server.await.expect("scripted server");
-    }
 
     /// A spawn refused by a correlated `ERROR` (a satellite) or by its own
     /// `SpawnFailed` reply (a scoped denial) ends with the refusal instead

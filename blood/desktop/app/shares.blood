@@ -24,30 +24,25 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
         let line = a.lines[n].id
         if !a.lines[n].is_up() {
             // It is gone, or new and knows of nothing yet.
-            for x in a.windows[w].facts.shares { if x.on.line.n == f.line && !out.any({ y => y.on == x.on }) { out.push(desk.base.Share { away: true, drives: false, ..x.clone() }) } }
+            for x in a.windows[w].facts.shares { if x.on.line.n == f.line && !out.any({ y => y.on == x.on }) { out.push(desk.base.Share { away: true, ..x.clone() }) } }
             continue
         }
         for m in a.lines[n].core.contents {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
-            let parent: Option<desk.base.PaneRef> = if m.parent is .Some(p) { .Some(desk.base.PaneRef { line, pane: p.clone() }) } else { .None }
-            out.push(desk.base.Share { on, parent, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), drives: a.lines[n].core.drives(m.id), version: m.version })
+            out.push(desk.base.Share { on, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
         }
     }
     out
 }
 
-/// Has the servers send what a window shows, and nothing else. True when a document came.
+/// Tells the windows what there is to show. True when a document came.
 pub fn App.tend_shares(mut a: App) -> bool {
     for w in 0..a.windows.len() {
         a.windows[w].facts.shares = a.shares(w)
         a.windows[w].look_at_shares()
     }
-    let shown: Vec<desk.base.PaneRef> = []
-    for w in a.windows { shown.append_move(w.areas.pages.in_view()) }
     for l in mut a.lines {
-        let line = l.id
-        l.core.show_beside([on.pane.clone() for on in shown if on.line == line])
         if std.mem.take(mut l.core.content_copy) is .Some(text) { a.effects.push(.Copy { text }) }
     }
     let any = false

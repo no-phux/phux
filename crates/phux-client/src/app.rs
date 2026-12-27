@@ -1,20 +1,15 @@
-//! Applications as resources (`docs/resource-kinds.md#applications`).
+//! Applications as resources.
 //!
 //! The argv of the pane that runs `phux agent app run`, and the documents it
 //! opens under that pane: one builder for `phux spawn --app` and the MCP
 //! `phux_app_open` tool.
 
-use std::path::Path;
-use std::time::Duration;
-
-use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::ControlClass;
 use phux_protocol::wire::info::ResourceInfo;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::document::V1;
-use crate::attach::AttachError;
 use crate::selector::format_terminal_id;
 
 /// What one application helper launches.
@@ -62,40 +57,6 @@ pub struct AppCloseRequest {
     pub confirm: bool,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-}
-
-/// How many documents a helper opens: a tree and a surface.
-pub const APP_DOCUMENTS: usize = 2;
-
-/// The argv of a pane that runs `spec` with the `phux` binary `program`.
-#[must_use]
-pub fn helper_argv(program: &str, spec: AppSpec<'_>) -> Vec<String> {
-    let mut argv = vec![
-        program.to_owned(),
-        "agent".into(),
-        "app".into(),
-        "run".into(),
-        spec.name.to_owned(),
-    ];
-    if let Some(url) = spec.browser {
-        argv.push(format!("--browser={url}"));
-    }
-    if spec.headless {
-        argv.push("--headless".into());
-    }
-    argv
-}
-
-/// The argv of a pane that runs `command` (the pane's shell when empty)
-/// with a private display, through the `phux` binary `program`
-/// (`phux agent display run`).
-#[must_use]
-pub fn display_argv(program: &str, command: &[String]) -> Vec<String> {
-    [program, "agent", "display", "run", "--"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(command.iter().cloned())
-        .collect()
 }
 
 /// Why a pane cannot run `spec` usefully, with the remedy.
@@ -194,52 +155,9 @@ pub const fn is_document(info: &ResourceInfo) -> bool {
     info.kind.is_document()
 }
 
-/// The documents under `pane`, once `want` of them exist or `timeout`
-/// passes. `None` when the pane is gone: its helper exited.
-///
-/// # Errors
-///
-/// A transport error from `GET_STATE`.
-pub async fn documents_under(
-    socket: &Path,
-    pane: &ResourceId,
-    want: usize,
-    timeout: Duration,
-) -> Result<Option<Vec<ListedDocument>>, AttachError> {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        let view = crate::state::get_state(socket).await?;
-        let resources = &view.snapshot().resources;
-        if !resources.iter().any(|info| info.id == *pane) {
-            return Ok(None);
-        }
-        let documents: Vec<ListedDocument> = resources
-            .iter()
-            .filter(|info| is_document(info) && info.parent.as_ref() == Some(pane))
-            .map(ListedDocument::from)
-            .collect();
-        if documents.len() >= want || tokio::time::Instant::now() >= deadline {
-            return Ok(Some(documents));
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_display_pane_wraps_the_command() {
-        assert_eq!(
-            display_argv("/bin/phux", &["claude".into(), "-p".into()]),
-            ["/bin/phux", "agent", "display", "run", "--", "claude", "-p"]
-        );
-        assert_eq!(
-            display_argv("phux", &[]),
-            ["phux", "agent", "display", "run", "--"]
-        );
-    }
 
     #[test]
     fn only_a_macos_app_is_refused_a_pane() {
@@ -263,41 +181,4 @@ mod tests {
         assert_eq!(pane_refusal(&browser), None);
     }
 
-    #[test]
-    fn the_helper_argv_names_the_app_and_its_flags() {
-        let app = AppSpec {
-            name: "gedit",
-            browser: None,
-            headless: false,
-        };
-        assert_eq!(
-            helper_argv("phux", app),
-            ["phux", "agent", "app", "run", "gedit"]
-        );
-        let off_screen = AppSpec {
-            headless: true,
-            ..app
-        };
-        assert_eq!(
-            helper_argv("phux", off_screen),
-            ["phux", "agent", "app", "run", "gedit", "--headless"]
-        );
-        let browser = AppSpec {
-            name: "chrome",
-            browser: Some("data:text/html,<b>x</b>"),
-            headless: true,
-        };
-        assert_eq!(
-            helper_argv("/bin/phux", browser),
-            [
-                "/bin/phux",
-                "agent",
-                "app",
-                "run",
-                "chrome",
-                "--browser=data:text/html,<b>x</b>",
-                "--headless"
-            ]
-        );
-    }
 }

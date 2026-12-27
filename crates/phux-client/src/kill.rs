@@ -19,7 +19,7 @@ use crate::state::Degradation;
 mod selection;
 mod session;
 
-pub use selection::{KillError, KillIdentity, Plan, Selected, resolve, selected};
+pub use selection::{Plan, Selected, resolve, selected};
 pub use session::kill_session;
 
 /// The `phux kill --json` document, which MCP `phux_kill` also returns with
@@ -109,7 +109,7 @@ pub async fn shutdown(
 
 /// What a `KILL_RESOURCE` / `KILL_RESOURCES` request answered.
 #[derive(Debug, Clone, PartialEq)]
-pub enum KillOutcome {
+pub(crate) enum KillOutcome {
     /// The server accepted close intent; this does not observe process exit.
     Killed,
     /// The server refused.
@@ -126,7 +126,7 @@ impl KillOutcome {
     /// A federated result retains each host's exact result rather than
     /// reducing a mixed outcome to one refusal.
     #[must_use]
-    pub fn from_result(result: CommandResult) -> Self {
+    pub(crate) fn from_result(result: CommandResult) -> Self {
         match result {
             CommandResult::Ok => Self::Killed,
             CommandResult::Error { message, .. } => Self::Refused(message),
@@ -157,7 +157,7 @@ fn merged_kill_result(document: &str) -> Option<(serde_json::Value, bool)> {
 /// Request a batch kill (for example a whole-session target). The server
 /// closes each host's subset separately. Interleaved notices supply the
 /// [`Degradation`]. A keyed request reports per-id outcomes.
-pub async fn kill_resources(
+pub(crate) async fn kill_resources(
     conn: &mut Connection,
     request_id: u32,
     ids: Vec<ResourceId>,
@@ -177,7 +177,7 @@ pub async fn kill_resources(
 ///
 /// A repeat with the same key and ids answers the first result and kills
 /// nothing, and the reply names an outcome per id (`docs/protocol.md`).
-pub async fn kill_resources_keyed(
+pub(crate) async fn kill_resources_keyed(
     conn: &mut Connection,
     request_id: u32,
     ids: Vec<ResourceId>,
@@ -205,7 +205,7 @@ async fn request_kill(
 
 /// Kill exactly one Terminal, with any interleaved notices as the
 /// [`Degradation`].
-pub async fn kill_resource(
+pub(crate) async fn kill_resource(
     conn: &mut Connection,
     request_id: u32,
     terminal_id: ResourceId,
@@ -225,7 +225,7 @@ pub async fn kill_resource(
 ///
 /// A repeat with the same key and target answers the first result and kills
 /// nothing (`docs/protocol.md#receipts-retries-and-backpressure`).
-pub async fn kill_resource_keyed(
+pub(crate) async fn kill_resource_keyed(
     conn: &mut Connection,
     request_id: u32,
     terminal_id: ResourceId,

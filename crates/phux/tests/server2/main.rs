@@ -63,6 +63,7 @@ mod life;
 mod line;
 mod looks;
 mod lua;
+mod lua_windows;
 mod mcp;
 mod migrate;
 mod moving;

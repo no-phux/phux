@@ -52,10 +52,7 @@ pub struct Connection {
 
 /// Product token a headless `phux` verb sends (`send-keys`, `paste`, `run`,
 /// and the other one-shot commands).
-pub const CLI_CLIENT_PRODUCT: &str = "phux-cli";
-
-/// Product token a connection opened by the MCP adapter sends.
-pub const MCP_CLIENT_PRODUCT: &str = "phux-mcp";
+pub(crate) const CLI_CLIENT_PRODUCT: &str = "phux-cli";
 
 // One process is one product. Headless verbs use the default below. The MCP
 // adapter installs [`MCP_CLIENT_PRODUCT`] before it serves, because
@@ -68,20 +65,8 @@ static INSTALLED_CLIENT_NAME: Mutex<Option<String>> = Mutex::new(None);
 /// version, which tracks the phux release. Split on the last `/` to separate
 /// them; that is the same parse `phux-client/<version>` used.
 #[must_use]
-pub fn product_client_name(product: &str) -> String {
+pub(crate) fn product_client_name(product: &str) -> String {
     format!("{product}/{}", env!("CARGO_PKG_VERSION"))
-}
-
-/// Use `name` as `HELLO.client_name` for later [`Connection::connect`] and
-/// [`Connection::connect_dial`] calls in this process. `None` restores
-/// [`CLI_CLIENT_PRODUCT`].
-///
-/// A name passed to [`Connection::connect_with_hello`] is left alone, so the
-/// interactive attach and the recorder keep the names they send.
-pub fn install_client_name(name: Option<String>) {
-    *INSTALLED_CLIENT_NAME
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = name;
 }
 
 /// The `HELLO.client_name` [`Connection::connect`] and [`Connection::connect_dial`] send.
@@ -99,7 +84,7 @@ pub(crate) fn default_client_name() -> String {
 /// asked in its own words. Nowhere else: another way may ask the person to sign
 /// in once more.
 pub async fn is_old(dial: &Dial, name: &str, within: Duration) -> bool {
-    if !matches!(dial, Dial::Quic(_) | Dial::Iroh(_)) {
+    if !matches!(dial.transport_name(), "quic" | "iroh") {
         return false;
     }
     let asks = Box::pin(Session::connect(dial, name.to_owned(), control_caps()));
@@ -118,23 +103,9 @@ impl Connection {
         Self::connect_dial(&Dial::uds(socket)).await
     }
 
-    /// Open the UDS and negotiate with the supplied client profile.
-    pub async fn connect_with_hello(
-        socket: &Path,
-        client_name: String,
-        client_caps: ClientCapabilities,
-    ) -> Result<Self, AttachError> {
-        Self::connect_dial_with_hello(&Dial::uds(socket), client_name, client_caps).await
-    }
-
-    /// Dial a remote QUIC listener and negotiate the control-plane profile.
-    pub async fn connect_quic(dial: &QuicDial) -> Result<Self, AttachError> {
-        Self::connect_dial(&Dial::Quic(dial.clone())).await
-    }
-
     /// [`Self::connect_quic`] with a short incomplete-Terminal-frame deadline.
     #[cfg(feature = "testkit")]
-    pub async fn connect_quic_with_terminal_frame_deadline_for_test(
+    pub(crate) async fn connect_quic_with_terminal_frame_deadline_for_test(
         dial: &QuicDial,
         terminal_frame_deadline: std::time::Duration,
     ) -> Result<Self, AttachError> {
@@ -151,7 +122,7 @@ impl Connection {
 
     /// Connect over `dial` and negotiate with the supplied client profile.
     /// A development build refuses the production Unix socket.
-    pub async fn connect_dial_with_hello(
+    pub(crate) async fn connect_dial_with_hello(
         dial: &Dial,
         client_name: String,
         client_caps: ClientCapabilities,
@@ -188,7 +159,7 @@ impl Connection {
     /// An unbounded connection stays unbounded. A shorter installed bound,
     /// such as the CLI's `PHUX_TIMEOUT`, is extended so a share change feed
     /// can wait out its own deadline.
-    pub fn cover_reply_deadline(&mut self, at_least: Duration) {
+    pub(crate) fn cover_reply_deadline(&mut self, at_least: Duration) {
         if self
             .reply_deadline
             .is_some_and(|current| current < at_least)
@@ -410,7 +381,7 @@ impl Connection {
 
     /// Send `SET_METADATA`, which has no reply, then read the key back at
     /// `request_id + 1`: the caller compares the stored bytes to its own.
-    pub async fn set_metadata_confirmed(
+    pub(crate) async fn set_metadata_confirmed(
         &mut self,
         request_id: u32,
         scope: Scope,
@@ -483,25 +454,4 @@ impl Connection {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, product_client_name};
-
-    #[test]
-    fn product_client_names_are_name_version_and_distinct() {
-        let version = env!("CARGO_PKG_VERSION");
-        let names = [
-            product_client_name(CLI_CLIENT_PRODUCT),
-            product_client_name(MCP_CLIENT_PRODUCT),
-        ];
-        let mut products = std::collections::HashSet::new();
-        for name in &names {
-            let Some((product, ver)) = name.rsplit_once('/') else {
-                panic!("name/version: {name}");
-            };
-            assert_eq!(ver, version, "{name}");
-            assert!(!product.is_empty(), "{name}");
-            assert!(!product.contains('/'), "{name}");
-            assert!(products.insert(product.to_owned()), "duplicate {product}");
-        }
-    }
-}
+mod tests {}

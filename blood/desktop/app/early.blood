@@ -64,7 +64,7 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let l: view desk.line.Line = a.lines[n]
     if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
     if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
-    // A server that was started anew has the session before it has started a program in it.
+    // The session shows no pane yet.
     if l.core.typed_into().is_empty() { return .Some(meant(l)) }
     // What came before goes first.
     let last: Option<Meant> = .None

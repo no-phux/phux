@@ -225,73 +225,6 @@ pub fn transport_refusal(
     }
 }
 
-/// The refusal for a target in a session waiting for `phux restore`.
-///
-/// A server restart ended its panes and nothing has started them again
-/// ([`crate::org::OrgInventory::awaiting_restore`]). Still `no_such_target`,
-/// so scripts that match the code keep working.
-#[must_use]
-pub fn awaiting_restore(target: &str, session: &str) -> Refusal {
-    let restore = format!("phux restore {}", session_arg(session));
-    Refusal::new(
-        codes::NO_SUCH_TARGET,
-        format!(
-            "no such target: {target}: session {session} is waiting for restore \
-             (a server restart ended its panes)"
-        ),
-        format!("run `{restore}` to start its panes again, then retry"),
-    )
-}
-
-/// The refusal for a target in a session none of whose panes runs.
-///
-/// The session is still listed ([`crate::org::OrgInventory::stopped_session`]),
-/// so "no such target" would contradict `phux ls`. Still `no_such_target`,
-/// so scripts that match the code keep working. `pane` is a pane
-/// `phux relaunch` can start again, when the session kept one.
-#[must_use]
-pub fn no_running_pane(session: &str, pane: Option<&crate::org::StoppedPane>) -> Refusal {
-    let arg = session_arg(session);
-    let (why, remedy) = pane.map_or_else(
-        || {
-            (
-                "its program exited",
-                format!(
-                    "remove it with `phux rm {arg}`, then start a new one with `phux new -s {arg}`"
-                ),
-            )
-        },
-        |pane| {
-            (
-                if pane.failed {
-                    "its program failed to start"
-                } else {
-                    "its program exited"
-                },
-                format!(
-                    "start it again with `phux relaunch {}`, or close the session with \
-                     `phux kill {arg} --yes`",
-                    pane.key
-                ),
-            )
-        },
-    );
-    Refusal::new(
-        codes::NO_SUCH_TARGET,
-        format!("session {session} has no running pane ({why})"),
-        remedy,
-    )
-}
-
-/// A session name as one shell word: quoted only when it has whitespace.
-fn session_arg(session: &str) -> String {
-    if session.contains(char::is_whitespace) {
-        format!("'{session}'")
-    } else {
-        session.to_owned()
-    }
-}
-
 /// The refusal for a selector that matched nothing; `target` is `None` for
 /// the focused-pane default.
 ///
@@ -300,7 +233,10 @@ fn session_arg(session: &str) -> String {
 /// the pane may be on a satellite this server could not reach: it is
 /// `partial_view`, and its remedy names each unreachable satellite.
 #[must_use]
-pub fn target_miss(target: Option<&str>, degradation: &crate::state::Degradation) -> Refusal {
+pub(crate) fn target_miss(
+    target: Option<&str>,
+    degradation: &crate::state::Degradation,
+) -> Refusal {
     if degradation.is_complete() {
         let message = target.map_or_else(
             || "no such target".to_owned(),
@@ -335,7 +271,11 @@ pub fn target_miss(target: Option<&str>, degradation: &crate::state::Degradation
 /// names the path and the OS reason, never the client's internal "attach
 /// loop" wording.
 #[must_use]
-pub fn unreachable_socket_message(verb: &str, io_err: &std::io::Error, socket: &Path) -> String {
+pub(crate) fn unreachable_socket_message(
+    verb: &str,
+    io_err: &std::io::Error,
+    socket: &Path,
+) -> String {
     if let Some(too_long) = phux_config::socket::path_too_long(socket) {
         return format!("{verb}: {too_long}");
     }

@@ -50,7 +50,7 @@ pub fn object(_: &mut SchemaGenerator) -> Schema {
 
 /// An optional nested value: `object` or `null`.
 #[must_use]
-pub fn object_or_null(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn object_or_null(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": ["object", "null"] })
 }
 

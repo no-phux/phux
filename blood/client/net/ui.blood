@@ -48,8 +48,6 @@ pub linear struct Ui {
     priv settings: Settings,
     priv notifier: Notifier = Notifier.new(0),
     priv told: u64 = 0,
-    /// This attach is for replays only, and the person has not been told why.
-    priv tell_plain: bool = false,
     priv tell_again: bool = false,
     priv card: str = "",
     /// The session that `keep_place` wrote down last.
@@ -57,10 +55,6 @@ pub linear struct Ui {
     /// The machine the server is on, for one that is not this machine's.
     priv far: Far = Far {},
     priv typing: Typing = Typing {},
-    /// What the keyboard was for on a 1.x server that went away, until its session is here again.
-    priv meant: Option<Vec<bphux.state.Meant>> = .None,
-    /// Something typed since then went nowhere.
-    priv missed: bool = false,
     /// When to ask next whether a newer phux is out. None until the session is there.
     priv newer_at: Option<u64> = .None,
     /// The person was looking at the terminal the last time round.
@@ -152,7 +146,6 @@ pub fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) need
 /// What the config says of the client itself, for each new `core`.
 pub fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.host_colors(ui.look.colors())
-    if ui.input.serve_two(core.two is .Some(_)) { ui.look.keys(ui.input) }
     core.client.home = var("HOME")
     core.client.away = ui.far.name.clone()
     core.client.transport = ui.far.transport.clone()
@@ -192,20 +185,6 @@ priv fn scrolled(c: bphux.state.Client) -> bool {
     if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
 }
 
-priv const PLAIN: str = "this server's panes are in a form this client cannot read; colors programs set may differ"
-
-/// Whether other programs run by now where the keyboard was.
-priv fn Ui.mind_run(mut ui: Ui, mut core: bphux.state.Core) {
-    let .Some(had) = ui.meant else { return }
-    // Until the next connection has the session, `core` is what the last one knew.
-    if !core.placed || core.client.connection is .Lost { .. } { return }
-    let same = core.still_meant(had)
-    if same is .None && core.now_ns <= ui.since_ns + PATIENCE_NS { return }
-    ui.meant = .None
-    let lost = std.mem.take(mut ui.missed)
-    if same != .Some(true) { core.other_program = .Some(lost) }
-}
-
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
 /// ahead of the plugins, which may be about them.
@@ -216,7 +195,6 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     // After the welcome, since the bar shows the newest only.
     if core.placed && ui.tell_again { ui.tell_again = false; core.say(.Warning, AGAIN); ui.dirty = true }
     ui.keep_place(core)
-    if core.placed && ui.tell_plain { ui.tell_plain = false; core.say(.Warning, PLAIN); ui.dirty = true }
     if core.placed { if std.mem.take(mut ui.start) is .Some(s) {
         core.act(match s { .Pane { pane } => .FocusPane { pane: pane.clone() }, .Tab { index } => .SelectTab { index } })
         ui.dirty = true
@@ -230,7 +208,6 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
         ui.dirty = true
     } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
-    ui.mind_run(mut core)
     if core.placed && !ui.typing.said.is_empty() {
         // The end of a command is not to run without its start.
         let _ = core.drop_typed()
@@ -241,11 +218,10 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     if std.mem.take(mut core.other_program) is .Some(lost) {
         if ui.input.leave_out(lost, now) { core.say(.Warning, bphux.state.LEFT_OUT); ui.dirty = true }
     }
-    while ((core.placed && ui.meant is .None && ui.renew is .No && ui.lua.reads(now) is .None) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
+    while ((core.placed && ui.renew is .No && ui.lua.reads(now) is .None) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
         let changes = acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || scrolled(core.client)
-        if ui.meant is .Some(_) && acts.any({ a => a is .SendKey { .. } | .Paste { .. } }) { ui.missed = true }
         for a in acts { core.act(a) }
         if changes { ui.dirty = true; ui.pace.changed() }
         if core.reload { break }

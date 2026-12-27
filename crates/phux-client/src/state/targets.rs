@@ -25,7 +25,7 @@ use crate::selector::{self, AgentResolveError, Arrangements, ResolveContext, Sel
 ///
 /// [`AgentResolveError`] if an agent name or pane label fails to resolve
 /// uniquely, or a tab's layout cannot be read.
-pub async fn resolve_targets(
+pub(crate) async fn resolve_targets(
     socket: &Path,
     selector: &Selector,
     snapshot: &SessionSnapshot,

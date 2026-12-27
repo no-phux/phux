@@ -1,7 +1,6 @@
 # A program in a pane copies to the clipboard here and pastes from it, also from another computer. Nobody has
 # to say yes to a copy, and to a paste each time.
 # needs host-pipe
-# only 2.0: who asked hears of a no there too
 focus
 size 1100 700
 wait $

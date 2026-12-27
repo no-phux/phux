@@ -90,19 +90,13 @@ becomes a `VIEWER` with no viewport; the server refuses input, leases,
 resize, other sessions, forwards and files. Expiry and `phux pair revoke`
 end open views. Its holder sees all the session shows.
 
-## Pages, windows, and displays
+## Web pages
 
-Even `*@global` on terminals excludes mirror input and observation of
-app windows and displays. Grant the [specific class](./authority.md):
-
-- **Input:** `input@page`, `input@window` or `input@display`. Unclassified
-  mirrors accept input only on the local socket.
-- **Viewing:** `observe@window` or `observe@display`. Pairing and `phux host add`
-  include both for personal devices. Automation needs explicit grants.
-
-Append `:HOST` for a satellite or use `@resource:KEY` for one document.
-Through a hub, both connections need the grant. A refused attach shows
-the missing permission and the command to add it.
+A grant on a session, a computer or everything includes no web pages. Name them:
+`observe@page` to watch, `input@page` to type and click, `create@page` to open one.
+Append `:HOST` for those on another computer, or name one block with
+`@resource:KEY`. A refusal says which permission is missing.
+[More on pages](./authority.md).
 
 ## Held actions
 
@@ -113,7 +107,7 @@ until someone approves or denies them:
 | --- | --- |
 | `?signal@SEL` | Killing panes, signals, and forced detaches |
 | `?terminate@SEL` | Ending or removing a session, even undoably; ending a pane by `RESOURCE_TERMINATE` |
-| `?input@page`, `?input@window`, `?input@display` (optionally `:HOST`) | Input to mirrors of that class |
+| `?input@page`, `?input@page:HOST` | Typing, clicking, pasting and copying in web pages |
 
 ```text
 key sends ?verb ──► server holds ──► phux approvals (or Inbox / push)
@@ -241,49 +235,12 @@ their store.
   read, and goes only into the pane's history: never to a program, agent
   detection, or `phux wait` on the screen.
 
-## 1Password credentials
+## Secrets
 
-Supply 1Password secrets to a program only when you approve each request.
-phux stores references, never a vault password, token, or copy of a value.
-On the device with the 1Password desktop app and CLI (enable **Settings →
-Developer → Integrate with 1Password CLI**):
+phux hands no secrets to programs. Use the command of your password manager in
+the pane, such as `op run`.
 
-```sh
-phux credentials serve --name laptop --account my.1password.com
-phux credentials serve --name laptop --remote build-box   # broker on another server
-```
-
-Where the program should run:
-
-```sh
-phux credentials run --provider laptop \
-  --env OPENAI_API_KEY=op://Development/OpenAI/credential \
-  --purpose 'Coding agent for the API project' -- codex
-```
-
-`run` always executes locally; `--remote` picks the broker. The request waits
-for approval with `phux approve ID` on a terminal, after you check the exact
-references, provider, and requester. The purpose is the requester's claim,
-not verified identity. Approval covers one request. The provider then runs
-`op read`, 1Password handles its own unlock, and the values enter the
-program's environment, never its arguments.
-
-- Every request needs approval, even on the owner socket. `approve --yes`
-  and MCP cannot approve credentials; they can deny. A client approves only
-  if it declares it shows the exact request (HELLO field 13,
-  `CREDENTIAL_APPROVALS`).
-- Requesting, providing, and deciding need `bind` and `input` on global, so
-  a delegated agent key cannot.
-- The broker server sees the values in memory. Do not broker through a server
-  you do not trust.
-- The program can leak its environment and keeps the values until it exits.
-- A request expires within 120 s or the approval TTL, unlock included; any
-  failure releases nothing.
-- One request names at most 16 fields, each at most 64 KiB of UTF-8 with no
-  NUL, 128 KiB in all. The wire exchange is specified in
-  [`credentials.rs`](../crates/phux-protocol/src/credentials.rs).
-
-For SSH keys use [1Password's agent](./ssh.md#keys-in-an-agent), not this.
+For SSH keys use [an agent](./ssh.md#keys-in-an-agent).
 
 ## Share grants
 

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 pub(crate) mod args;
 pub(crate) mod dirs;
 pub(crate) mod events;
+pub(crate) mod ids;
 pub(crate) mod launch;
 pub(crate) mod terminal;
 

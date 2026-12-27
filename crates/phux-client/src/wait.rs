@@ -10,27 +10,21 @@
 //!
 //! [`get_screen`]: crate::snapshot::get_screen
 
-use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
 
 use phux_core::screen::{ROW_WINDOW_ALL, ScreenState, SemanticContent, row_window};
-use phux_protocol::ids::ResourceId;
 use regex::Regex;
 use tokio::time::Instant;
 
-use crate::attach::AttachError;
 use crate::deadline::Deadline;
-use crate::snapshot::ScreenPollConnection;
 
 #[cfg(test)]
 mod deadline_tests;
 mod document;
 mod screens;
-mod wake;
 
 pub use document::WaitDocument;
-use screens::Polled;
 pub use screens::Screens;
 
 /// Default gap between polls; a text wait also wakes on pane output.
@@ -56,7 +50,7 @@ impl MatchRegex {
 
     /// Whether one logical `line` matches (`^`/`$` anchor to the line).
     #[must_use]
-    pub fn is_match(&self, line: &str) -> bool {
+    pub(crate) fn is_match(&self, line: &str) -> bool {
         self.0.is_match(line)
     }
 }
@@ -94,7 +88,7 @@ impl MatchScope {
 
     /// Whether the read must ask for per-cell semantic marks.
     #[must_use]
-    pub const fn wants_cells(&self) -> bool {
+    pub(crate) const fn wants_cells(&self) -> bool {
         self.output_only
     }
 }
@@ -182,7 +176,7 @@ fn input_marked_lines(screen: &ScreenState) -> Vec<bool> {
 /// window logical lines, then filter input, so `--tail N` means the pane's
 /// last N lines.
 #[must_use]
-pub fn match_lines(screen: &ScreenState, scope: &MatchScope) -> Vec<String> {
+pub(crate) fn match_lines(screen: &ScreenState, scope: &MatchScope) -> Vec<String> {
     let mut rows = screen.unwrapped_rows();
     let trimmed = if scope.tail.is_some() {
         // Blank rows below the cursor are padding; counting them would make
@@ -281,54 +275,9 @@ pub struct WaitResult {
     pub polls: u32,
 }
 
-/// Poll `terminal_id` until `condition` holds or `timeout` elapses (`None`
-/// waits forever), with the default [`MatchScope`]. A timeout is
-/// [`WaitOutcome::TimedOut`], not an error.
-///
-/// # Errors
-///
-/// Propagates [`AttachError`] from the screen read.
-pub async fn poll_until(
-    socket: &Path,
-    terminal_id: ResourceId,
-    condition: &Condition,
-    timeout: Option<Duration>,
-    interval: Duration,
-) -> Result<WaitResult, AttachError> {
-    poll_until_scoped_with_deadline(
-        socket,
-        terminal_id,
-        condition,
-        Deadline::new(timeout),
-        interval,
-        &MatchScope::default(),
-    )
-    .await
-}
-
 /// However short a wait's budget, its first screen read gets at least this
 /// long from the budget's start, so a zero timeout means "check once, now".
 pub const FIRST_READ_FLOOR: Duration = Duration::from_secs(2);
-
-/// [`poll_until`] with an explicit scope and a budget that also bounds
-/// connection setup; the first read is bounded by the budget raised to
-/// [`FIRST_READ_FLOOR`]. One connection is reused across polls.
-pub async fn poll_until_scoped_with_deadline(
-    socket: &Path,
-    terminal_id: ResourceId,
-    condition: &Condition,
-    deadline: Deadline,
-    interval: Duration,
-    scope: &MatchScope,
-) -> Result<WaitResult, AttachError> {
-    let screens = Polled {
-        connection: ScreenPollConnection::new(socket),
-        wake: matches!(condition, Condition::Contains(_) | Condition::Matches(_))
-            .then(|| wake::OutputWake::spawn(socket, terminal_id.clone(), scope)),
-        terminal_id,
-    };
-    poll(condition, deadline, interval, scope, screens).await
-}
 
 /// The loop itself.
 ///

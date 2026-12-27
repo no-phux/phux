@@ -58,8 +58,7 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     fi
     bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"
 
-# Drives the Blood client step by step against today's server, then against the 2.0
-# server, beside a second one like it.
+# Drives the Blood client step by step, on its own and next to the server's own client.
 [group('test')]
 [doc('Check the Blood terminal client step by step, and on a server of protocol 2.0.')]
 blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
@@ -71,6 +70,5 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
         --bin phux --bin phux2-server
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
-    bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux --two
     bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
       target/debug/phux2-server

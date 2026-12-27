@@ -12,7 +12,7 @@ use crate::attach::connection::Connection;
 
 /// `SUBSCRIBE_EVENTS.after_seq` asking for journal semantics with no replay
 ///: a server never assigns it.
-pub const NO_REPLAY: u64 = u64::MAX;
+pub(crate) const NO_REPLAY: u64 = u64::MAX;
 
 /// A position in one server incarnation's event journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +86,7 @@ fn decode_hex(text: &str) -> Option<Vec<u8>> {
 /// What a subscription asks the journal for, given the caller's cursor and
 /// the connection it will subscribe on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ResumePlan {
+pub(crate) struct ResumePlan {
     /// The `SUBSCRIBE_EVENTS.after_seq` to send: the cursor's `seq` to
     /// replay after it, or [`NO_REPLAY`] for journal semantics with no replay.
     pub after_seq: Option<u64>,
@@ -128,7 +128,7 @@ fn cursor_after(conn: &Connection, last_seq: Option<u64>) -> Option<Cursor> {
 /// future so a run cut short still reports its position. A later
 /// [`Self::bind`] (a reconnect) resumes from there.
 #[derive(Debug, Clone, Default)]
-pub struct ResumeState {
+pub(crate) struct ResumeState {
     /// The caller's cursor, echoed back if the observer never connects.
     after: Option<Cursor>,
     incarnation: Incarnation,
@@ -151,7 +151,7 @@ enum Incarnation {
 impl ResumeState {
     /// Start from the caller's cursor, if any.
     #[must_use]
-    pub const fn new(after: Option<Cursor>) -> Self {
+    pub(crate) const fn new(after: Option<Cursor>) -> Self {
         Self {
             after,
             incarnation: Incarnation::Unbound,
@@ -163,7 +163,7 @@ impl ResumeState {
     /// Plan the subscription on `conn` and return its `after_seq`. The
     /// first bind resumes from the caller's cursor; a later one (a
     /// reconnect) from the position reached since.
-    pub fn bind(&mut self, conn: &Connection) -> Option<u64> {
+    pub(crate) fn bind(&mut self, conn: &Connection) -> Option<u64> {
         let first = matches!(self.incarnation, Incarnation::Unbound);
         let from = if first {
             self.after.clone()
@@ -189,13 +189,13 @@ impl ResumeState {
 
     /// Record that everything through journal sequence `seq` is accounted
     /// for: delivered, reported missing, or covered by a level read.
-    pub fn note(&mut self, seq: u64) {
+    pub(crate) fn note(&mut self, seq: u64) {
         self.last_seq = Some(self.last_seq.map_or(seq, |seen| seen.max(seq)));
     }
 
     /// The cursor that resumes this observer.
     #[must_use]
-    pub fn cursor(&self) -> Option<Cursor> {
+    pub(crate) fn cursor(&self) -> Option<Cursor> {
         match &self.incarnation {
             Incarnation::Unbound => self.after.clone(),
             Incarnation::NoJournal => None,
@@ -208,7 +208,7 @@ impl ResumeState {
     /// Whether the caller's cursor belonged to another server incarnation,
     /// so the observer started live.
     #[must_use]
-    pub const fn cursor_void(&self) -> bool {
+    pub(crate) const fn cursor_void(&self) -> bool {
         self.void
     }
 }

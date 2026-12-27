@@ -24,12 +24,9 @@ use phux_protocol::kinds;
 use phux_protocol::wire::frame::typed_document::is_textual;
 use serde_json::{Value, json};
 
-use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::deadline::Deadline;
 use crate::selector::format_terminal_id;
-use crate::tree::{self, Document, FollowEnd, Kind, TreeError, image_size};
-use crate::wait::{Condition, MatchRegex};
+use crate::tree::{self, Document, Kind, TreeError, image_size};
 
 pub use crate::selector::Resolved;
 
@@ -125,7 +122,7 @@ impl Verb {
     /// it. `rec` attaches the output stream, which every kind has; it
     /// records a screen, so it needs the kind that has one.
     #[must_use]
-    pub const fn terminal_method(self) -> &'static str {
+    pub(crate) const fn terminal_method(self) -> &'static str {
         match self {
             Self::Snapshot | Self::Wait | Self::Rec => "GET_SCREEN",
             Self::SendKeys | Self::Paste | Self::Run => "ROUTE_INPUT",
@@ -228,18 +225,6 @@ impl WrongKind {
     }
 }
 
-/// An option that applies to a Terminal only, given for another kind.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{option}` applies to a terminal only, and {} is {}", format_terminal_id(resource), kind_label(*kind))]
-pub struct TerminalOnly {
-    /// The resource named.
-    pub resource: ResourceId,
-    /// Its kind.
-    pub kind: ResourceKind,
-    /// The option, as the caller spells it (`--tail`, `cells`).
-    pub option: &'static str,
-}
-
 /// How `verb` reaches `resolved`, read from the kind catalog.
 ///
 /// # Errors
@@ -273,7 +258,7 @@ pub fn route(verb: Verb, resolved: &Resolved) -> Result<Route, WrongKind> {
 /// # Errors
 ///
 /// [`WrongKind`] for any other kind, a document included.
-pub fn require_terminal(verb: Verb, resolved: &Resolved) -> Result<(), WrongKind> {
+pub(crate) fn require_terminal(verb: Verb, resolved: &Resolved) -> Result<(), WrongKind> {
     match route(verb, resolved)? {
         Route::Terminal => Ok(()),
         Route::Document(_) => Err(wrong_kind(verb, resolved)),
@@ -289,33 +274,6 @@ fn wrong_kind(verb: Verb, resolved: &Resolved) -> WrongKind {
     }
 }
 
-/// The first of `options` that is set, refused for a resource that is not
-/// read as a screen. `options` pairs each option's spelling with whether
-/// the caller gave it.
-///
-/// # Errors
-///
-/// [`TerminalOnly`] naming that option.
-pub fn terminal_only(
-    resolved: &Resolved,
-    route: Route,
-    options: &[(&'static str, bool)],
-) -> Result<(), TerminalOnly> {
-    if route == Route::Terminal {
-        return Ok(());
-    }
-    options
-        .iter()
-        .find(|(_, given)| *given)
-        .map_or(Ok(()), |(option, _)| {
-            Err(TerminalOnly {
-                resource: resolved.id.clone(),
-                kind: resolved.kind,
-                option,
-            })
-        })
-}
-
 /// The document kind `kind` names, if it is one.
 const fn document_kind(kind: ResourceKind) -> Option<Kind> {
     match kind {
@@ -328,7 +286,7 @@ const fn document_kind(kind: ResourceKind) -> Option<Kind> {
 
 /// How a message names `kind`, with its article: `an accessibility tree`.
 #[must_use]
-pub fn kind_label(kind: ResourceKind) -> String {
+pub(crate) fn kind_label(kind: ResourceKind) -> String {
     match kind {
         ResourceKind::Terminal => "a terminal".to_owned(),
         ResourceKind::Process => "a process".to_owned(),
@@ -361,7 +319,7 @@ pub fn text_of(kind: Kind, document: &Document) -> Option<Cow<'_, str>> {
 /// visible Control Pictures sign (ESC is `␛`, a lone CR `␍`, DEL `␡`), and a
 /// C1 control (U+0080 to U+009F) becomes U+FFFD.
 #[must_use]
-pub fn terminal_safe(text: &str) -> Cow<'_, str> {
+pub(crate) fn terminal_safe(text: &str) -> Cow<'_, str> {
     let unsafe_char = |c: char| c.is_control() && c != '\n' && c != '\t';
     if !text.contains(unsafe_char) {
         return Cow::Borrowed(text);
@@ -417,147 +375,6 @@ pub fn document_json(document: &Document) -> Value {
         "height": size.map(|s| s.2),
         "text": text_of(Kind::Document, document),
     })
-}
-
-/// What a document wait matches: a wait's text condition.
-#[derive(Debug, Clone, Copy)]
-pub enum TextMatch<'a> {
-    /// The text contains this substring, as `phux agent tree follow --until`.
-    Contains(&'a str),
-    /// Some line of the text matches this pattern.
-    Regex(&'a MatchRegex),
-}
-
-impl<'a> TextMatch<'a> {
-    /// The text condition `condition` names; `None` for an idle wait, which
-    /// reads a screen.
-    #[must_use]
-    pub const fn of(condition: &'a Condition) -> Option<Self> {
-        match condition {
-            Condition::Contains(needle) => Some(Self::Contains(needle.as_str())),
-            Condition::Matches(pattern) => Some(Self::Regex(pattern)),
-            Condition::Idle(_) => None,
-        }
-    }
-
-    /// Whether `text` meets it.
-    #[must_use]
-    pub fn is_match(&self, text: &str) -> bool {
-        match self {
-            Self::Contains(needle) => text.contains(needle),
-            Self::Regex(pattern) => text.lines().any(|line| pattern.is_match(line)),
-        }
-    }
-}
-
-/// How a document wait ended. `reads` counts the documents examined.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DocumentWait {
-    /// A document matched.
-    Matched {
-        /// The document that matched.
-        document: Document,
-        /// Documents examined.
-        reads: u64,
-    },
-    /// The resource closed first.
-    Closed {
-        /// Documents examined.
-        reads: u64,
-    },
-    /// The deadline passed first.
-    TimedOut {
-        /// Documents examined.
-        reads: u64,
-    },
-}
-
-/// Why a document wait could not run.
-#[derive(Debug, thiserror::Error)]
-pub enum WaitError {
-    /// The document is not text, so no text condition can hold.
-    #[error(
-        "{} is a {content_type} document, not text; a wait matches text",
-        format_terminal_id(resource)
-    )]
-    NotText {
-        /// The document.
-        resource: ResourceId,
-        /// Its content type.
-        content_type: String,
-    },
-    /// The read failed.
-    #[error(transparent)]
-    Tree(#[from] TreeError),
-}
-
-/// Follow `resource`, a document of `kind`, until a document's text meets
-/// `matcher`, it closes, or `deadline` passes.
-///
-/// As a screen wait floors only its first read, the first document gets at
-/// least [`FIRST_READ_FLOOR`](crate::wait::FIRST_READ_FLOOR) to arrive, so
-/// a zero budget still checks it once; every later one is bounded by
-/// `deadline` itself.
-///
-/// # Errors
-///
-/// [`WaitError::NotText`] for a binary document, or the read's failure; a
-/// dropped connection is [`AttachError::Disconnected`].
-pub async fn wait_document(
-    socket: &Path,
-    resource: &ResourceId,
-    kind: Kind,
-    matcher: TextMatch<'_>,
-    deadline: Deadline,
-) -> Result<DocumentWait, WaitError> {
-    let mut reads = 0;
-    let mut outcome: Option<Result<Document, WaitError>> = None;
-    let first_seen = tokio::sync::Notify::new();
-    let first_read = deadline.floored(crate::wait::FIRST_READ_FLOOR);
-    let followed = {
-        let follow = first_read.run(async {
-            let mut conn = Connection::connect(socket).await?;
-            tree::follow(&mut conn, resource, |document| {
-                reads += 1;
-                if reads == 1 {
-                    first_seen.notify_one();
-                }
-                let verdict = match text_of(kind, &document) {
-                    None => Some(Err(WaitError::NotText {
-                        resource: resource.clone(),
-                        content_type: document.content_type.clone().unwrap_or_default(),
-                    })),
-                    Some(text) if matcher.is_match(&text) => Some(Ok(())),
-                    Some(_) => None,
-                };
-                outcome = verdict.map(|verdict| verdict.map(|()| document));
-                outcome.is_none()
-            })
-            .await
-        });
-        // Past the first document, the unfloored budget ends the wait.
-        let budget = async {
-            first_seen.notified().await;
-            deadline.run(std::future::pending::<()>()).await
-        };
-        tokio::select! {
-            biased;
-            followed = follow => followed,
-            None = budget => None,
-        }
-    };
-    match (followed, outcome) {
-        (_, Some(Ok(document))) => Ok(DocumentWait::Matched { document, reads }),
-        (_, Some(Err(err))) => Err(err),
-        (None, None) => Ok(DocumentWait::TimedOut { reads }),
-        (Some(Err(err)), None) => Err(err.into()),
-        (Some(Ok(FollowEnd::Disconnected)), None) => {
-            Err(TreeError::Protocol(AttachError::Disconnected).into())
-        }
-        (Some(Ok(FollowEnd::Closed | FollowEnd::Stopped)), None) => {
-            Ok(DocumentWait::Closed { reads })
-        }
-    }
 }
 
 #[cfg(test)]

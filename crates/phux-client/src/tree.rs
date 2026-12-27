@@ -25,9 +25,7 @@ mod input;
 mod reader;
 pub mod replies;
 pub mod requests;
-pub use input::{
-    DocumentInput, DocumentKey, Intent, activity, answer_copy, copy_clipboard, intent, send_input,
-};
+pub use input::{DocumentInput, DocumentKey, Intent, activity, answer_copy, intent, send_input};
 
 /// Which document kind a call is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,7 +182,7 @@ fn unsupported(kind: Option<Kind>) -> String {
 /// # Errors
 ///
 /// [`TreeError::Unsupported`] when it does not.
-pub fn require_kind(conn: &Connection, kind: Kind) -> Result<(), TreeError> {
+pub(crate) fn require_kind(conn: &Connection, kind: Kind) -> Result<(), TreeError> {
     if conn.server_features_ext().contains(kind.feature()) {
         Ok(())
     } else {
@@ -198,7 +196,7 @@ pub fn require_kind(conn: &Connection, kind: Kind) -> Result<(), TreeError> {
 /// # Errors
 ///
 /// [`TreeError::Unsupported`] when it serves none.
-pub fn require_support(conn: &Connection) -> Result<(), TreeError> {
+pub(crate) fn require_support(conn: &Connection) -> Result<(), TreeError> {
     if [Kind::Tree, Kind::Surface, Kind::Document]
         .iter()
         .any(|kind| require_kind(conn, *kind).is_ok())
@@ -230,8 +228,7 @@ fn map_refusal(resource: &ResourceId, code: ErrorCode, message: String) -> TreeE
 /// Open a document of `kind` observing `target` under `parent`; the caller
 /// becomes its producer.
 ///
-/// `control` declares what input to it controls
-/// (`docs/resource-kinds.md#authority`); `None` takes input from the owner
+/// `control` declares what input to it controls; `None` takes input from the owner
 /// socket only.
 pub async fn open_kind(
     conn: &mut Connection,

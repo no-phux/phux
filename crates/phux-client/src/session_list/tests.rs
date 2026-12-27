@@ -1,5 +1,3 @@
-use phux_protocol::ids::SatelliteHost;
-use phux_protocol::wire::info::{ResourceInfo, WindowInfo};
 use phux_protocol::{ResourceId, SessionId, WindowId};
 
 use super::*;
@@ -10,80 +8,6 @@ fn session(name: &str, windows: u16, clients: u16) -> SessionInfo {
     SessionInfo::new(SessionId::new(1), name)
         .with_window_count(windows)
         .with_attached_client_count(clients)
-}
-
-/// With organization records the tabs are the arrangement's groups, read
-/// once per arranged session by key, with one inventory for the whole
-/// listing; a session without an arrangement costs no read.
-#[tokio::test]
-async fn listing_counts_windows_from_each_arrangement_with_one_inventory() {
-    use phux_protocol::wire::frame::{
-        ArrangementDoc as WireDoc, ArrangementGroup, ArrangementNode, Command, EntryRef,
-        EntryTarget, FrameKind,
-    };
-
-    use crate::testkit::{OrgFixture, ScriptSpec, serve_one};
-
-    let mut fixture = OrgFixture::new();
-    let tabbed = fixture.session("tabbed", SessionLifetime::Persistent);
-    let (a, b) = (fixture.shell(tabbed), fixture.shell(tabbed));
-    let group = |n: u8, key| ArrangementGroup {
-        locked: false,
-        id: [n; 16],
-        name: None,
-        tree: ArrangementNode::Leaf(EntryRef::new([n; 16], EntryTarget::Member(key))),
-    };
-    fixture.arrangement(
-        tabbed,
-        WireDoc {
-            groups: vec![group(1, a), group(2, b)],
-        },
-    );
-    let headless = fixture.session("headless", SessionLifetime::Persistent);
-    fixture.shell(headless);
-    for (full, expected_metadata) in [(false, 0), (true, 6)] {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let spec = ScriptSpec::new().organization(fixture.clone());
-        let (socket, server) = serve_one(dir.path(), spec);
-        let mut conn = Connection::connect(&socket).await.expect("connect");
-
-        let view = if full {
-            listing_view(&mut conn).await
-        } else {
-            window_view(&mut conn).await
-        }
-        .expect("listing");
-        drop(conn);
-        let seen = server.await.expect("scripted server task");
-        let mut counts: Vec<(&str, u16)> = view
-            .snapshot()
-            .sessions
-            .iter()
-            .map(|s| (s.name.as_str(), s.window_count))
-            .collect();
-        counts.sort_unstable();
-        assert_eq!(counts, [("headless", 1), ("tabbed", 2)]);
-        let (mut inventories, mut arrangements, mut metadata) = (0, 0, 0);
-        for frame in &seen {
-            match frame {
-                FrameKind::Command {
-                    command: Command::GetOrganization { .. },
-                    ..
-                } => inventories += 1,
-                FrameKind::Command {
-                    command: Command::ArrangementGet { .. },
-                    ..
-                } => arrangements += 1,
-                FrameKind::GetMetadata { .. } => metadata += 1,
-                _ => {}
-            }
-        }
-        assert_eq!(
-            (inventories, arrangements, metadata),
-            (1, 1, expected_metadata),
-            "{seen:?}"
-        );
-    }
 }
 
 fn empty_snapshot() -> SessionSnapshot {
@@ -264,64 +188,6 @@ fn json_hosts_group_by_host_and_leave_sessions_alone() {
         vec!["work"],
         "satellite sessions never join the local session list"
     );
-}
-
-/// A server that reports resource sessions synthesizes its window
-/// count; the listing reads the count from the session's Terminals
-/// instead. An older server's count is kept.
-#[test]
-fn window_counts_come_from_the_session_facet() {
-    let (busy, idle) = (SessionId::new(1), SessionId::new(2));
-    let facet = SessionSnapshot::new(busy, WindowId::new(1), ResourceId::local(1))
-        .with_sessions(vec![
-            SessionInfo::new(busy, "busy").with_window_count(7),
-            SessionInfo::new(idle, "idle").with_window_count(7),
-        ])
-        .with_resources(vec![
-            ResourceInfo::new(ResourceId::local(1), WindowId::new(99), 80, 24)
-                .with_session(Some(busy)),
-        ]);
-    let mut counted = facet.clone();
-    count_session_windows(&mut counted);
-    let counts: Vec<u16> = counted.sessions.iter().map(|s| s.window_count).collect();
-    assert_eq!(counts, [1, 0]);
-
-    let mut legacy = facet;
-    legacy.resources[0].session = None;
-    count_session_windows(&mut legacy);
-    let counts: Vec<u16> = legacy.sessions.iter().map(|s| s.window_count).collect();
-    assert_eq!(counts, [7, 7]);
-}
-
-#[test]
-fn indexed_window_counts_match_local_terminals_in_mixed_snapshots() {
-    let window = WindowId::new(5);
-    let mut snapshot = empty_snapshot()
-        .with_sessions(
-            (1..=16)
-                .map(|id| SessionInfo::new(SessionId::new(id), "s"))
-                .collect(),
-        )
-        .with_windows(vec![WindowInfo::new(window, SessionId::new(2), "legacy")])
-        .with_resources(vec![
-            ResourceInfo::new(ResourceId::local(1), window, 80, 24)
-                .with_session(Some(SessionId::new(16))),
-            ResourceInfo::new(ResourceId::local(2), window, 80, 24),
-            ResourceInfo::new(
-                ResourceId::satellite(SatelliteHost::new("edge"), 3),
-                window,
-                80,
-                24,
-            )
-            .with_session(Some(SessionId::new(3))),
-        ]);
-    count_session_windows(&mut snapshot);
-    for session in &snapshot.sessions {
-        let present = resource::terminals_in(&snapshot, session.id)
-            .next()
-            .is_some();
-        assert_eq!(session.window_count, u16::from(present));
-    }
 }
 
 /// The recency counter rides the row when the server reports it and is

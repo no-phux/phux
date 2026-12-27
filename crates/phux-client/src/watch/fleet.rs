@@ -46,10 +46,6 @@ impl FleetSubscription {
         self.terminals.remove(terminal);
     }
 
-    pub(crate) fn take_pending(&mut self) -> VecDeque<FrameKind> {
-        std::mem::take(&mut self.pending)
-    }
-
     /// The next watch item, or `None` when the server closes the stream.
     ///
     /// Dropping this before it is ready loses nothing silently. When that cut
@@ -139,17 +135,6 @@ const fn lifecycle_change(frame: &FrameKind) -> Option<(&ResourceId, bool)> {
     }
 }
 
-/// Establish a race-free fleet-wide agent-state subscription on one ordered
-/// connection: `SUBSCRIBE_EVENTS(Server)`, then `GET_STATE`, then one
-/// `SUBSCRIBE_METADATA` per local Terminal.
-///
-/// # Errors
-///
-/// Returns [`AttachError`] on connect, enumeration, or subscription failure.
-pub async fn subscribe_fleet(socket: &Path) -> Result<FleetSubscription, AttachError> {
-    subscribe_fleet_after(socket, None).await
-}
-
 /// [`subscribe_fleet`] starting at journal sequence `after_seq`.
 ///
 /// `None` follows live events. A cursor the server has already evicted is
@@ -171,7 +156,7 @@ pub async fn subscribe_fleet_after(
 /// # Errors
 ///
 /// Returns [`AttachError`] if sending the subscription or reading state fails.
-pub async fn subscribe_server_on(
+pub(crate) async fn subscribe_server_on(
     conn: &mut Connection,
     after_seq: Option<u64>,
 ) -> Result<(StateView, Vec<FrameKind>), AttachError> {
@@ -218,25 +203,4 @@ pub(super) async fn subscribe_fleet_on(
         last_seen: HashMap::new(),
         subscribing: false,
     })
-}
-
-/// Stream a fleet subscription, extending it as local Terminals spawn and
-/// pruning closed ones. A clean EOF is `Ok(())`.
-pub(super) async fn stream_fleet_items<F>(
-    subscription: &mut FleetSubscription,
-    mut sink: F,
-) -> Result<(), AttachError>
-where
-    F: FnMut(WatchItem) -> bool,
-{
-    loop {
-        match subscription.recv_item().await? {
-            Some(item) => {
-                if !sink(item) {
-                    return Ok(());
-                }
-            }
-            None => return Ok(()),
-        }
-    }
 }

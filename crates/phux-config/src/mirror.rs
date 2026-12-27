@@ -1,5 +1,5 @@
 //! Standing mirrors (`[[mirrors]]`): displays and windows the server keeps
-//! mirrored (`docs/resource-kinds.md#standing-mirrors`).
+//! mirrored.
 
 use serde::{Deserialize, Serialize};
 

@@ -92,20 +92,12 @@ priv fn picture(bytes: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<s
 /// Does what a key or a paste does in a pane that is no terminal. False for a terminal.
 pub fn Core.use_content(mut c: Core, pane: PaneId, a: Action) -> bool {
     let .Some(i) = c.pane_at(pane) else { return false }
-    if !c.client.panes[i].is_content { return false }
-    // On 2.0 a key is one, whatever it is for.
-    if c.two is .Some(_) && c.client.panes[i].takes { return false }
-    let takes = match c.content_at(pane) { .Some(k) => c.contents[k].takes && !c.contents[k].gone, .None => false }
-    match a {
-        .Paste { text } => if takes { c.drive(pane, .Paste { text: std.text.from_utf8_lossy(text) }) } else { c.takes_nothing(i) },
-        .SendKey { key } => {
-            if key.press is .Release { return true }
-            if takes { if page_input(key) is .Some(input) { c.drive(pane, input) }; return true }
-            if turned(key, c.client.panes[i].rows) is .Some(to) { c.scroll_pane(i, to) } else { c.takes_nothing(i) }
-        },
-        _ => {},
+    // Its program has keys and pastes as they are.
+    if !c.client.panes[i].is_content || c.client.panes[i].takes { return false }
+    if a is .Paste { .. } { c.takes_nothing(i) }
+    if a is .SendKey { key } && !(key.press is .Release) {
+        if turned(key, c.client.panes[i].rows) is .Some(to) { c.scroll_pane(i, to) } else { c.takes_nothing(i) }
     }
-    if c.content_at(pane) is .Some(k) { let why = c.contents[k].refused.clone(); if takes && !why.is_empty() { c.say(.Warning, why) } }
     true
 }
 
@@ -113,16 +105,6 @@ pub fn Core.only_watches(mut c: Core) { c.say(.Warning, "You only watch here, so
 
 pub fn Core.takes_nothing(mut c: Core, i: u64) {
     c.say(.Warning, "This pane only shows something, so nothing is typed there")
-}
-
-priv fn page_input(k: Key) -> Option<PageInput> {
-    let key: Option<PageKey> = match k.code {
-        bphux.input.K_ENTER => .Some(.Enter), bphux.input.K_TAB => .Some(.Tab), bphux.input.K_BACKSPACE => .Some(.Backspace), bphux.input.K_ESCAPE => .Some(.Escape),
-        bphux.input.K_UP => .Some(.Up), bphux.input.K_DOWN => .Some(.Down), bphux.input.K_LEFT => .Some(.Left), bphux.input.K_RIGHT => .Some(.Right),
-        _ => .None,
-    }
-    if key is .Some(x) { return .Some(.Key { key: x }) }
-    if k.text.is_empty() || (k.mods & bphux.input.CHORD_MODS & ~bphux.input.SHIFT) != 0 { .None } else { .Some(.Type { text: k.text.clone() }) }
 }
 
 /// Where a key takes a text, `rows` high.
@@ -177,12 +159,4 @@ pub fn Core.newest(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) -> b
     if !c.client.panes[i].is_content { return false }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].piece(kind, body) }
     true
-}
-
-/// The panes that the tab in view shows, and the box over it.
-pub fn Core.on_screen(c: Core) -> Vec<PaneId> {
-    let out: Vec<PaneId> = []
-    if c.client.tab() is .Some(t) { if t.zoomed { out.push(t.focus.clone()) } else { for s in t.root.slots() { out.push(s.pane().to_owned()) } } }
-    if c.client.popup is .Some(p) { out.push(p.pane.clone()) }
-    out
 }

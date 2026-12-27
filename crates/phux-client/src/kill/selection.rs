@@ -153,7 +153,7 @@ pub enum KillError {
 impl KillError {
     /// Lossless error projection shared by CLI and MCP.
     #[must_use]
-    pub fn outcome_document(&self) -> Option<serde_json::Value> {
+    pub(crate) fn outcome_document(&self) -> Option<serde_json::Value> {
         use crate::recovery::EffectCertainty;
         let (code, target, recovery, results) = match self {
             Self::NotSent {

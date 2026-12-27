@@ -117,7 +117,7 @@ impl OrgFixture {
     /// The next `n` revision-checked commands are refused `CONFLICT`, as if
     /// another writer committed first; the record's revision moves.
     #[must_use]
-    pub const fn inject_conflicts(mut self, n: u32) -> Self {
+    pub(crate) const fn inject_conflicts(mut self, n: u32) -> Self {
         self.conflicts = n;
         self
     }
@@ -127,22 +127,6 @@ impl OrgFixture {
     #[must_use]
     pub fn refuse_next(mut self, command: &'static str, refusal: Refusal) -> Self {
         self.refusals.push_back((command, refusal));
-        self
-    }
-
-    /// `RESOURCE_TERMINATE` is accepted but the activation never ends: a
-    /// process that ignores the signal.
-    #[must_use]
-    pub const fn terminate_holds(mut self) -> Self {
-        self.terminate_holds = true;
-        self
-    }
-
-    /// A seed launch fails as the server records it before answering the
-    /// create: the activation `Failed`, carrying `diagnostic`.
-    #[must_use]
-    pub const fn launches_fail(mut self, diagnostic: phux_protocol::api::LaunchDiagnostic) -> Self {
-        self.failing_launch = Some(diagnostic);
         self
     }
 
@@ -177,16 +161,6 @@ impl OrgFixture {
                 .with_lifetime(lifetime)
                 .with_live(Some(live)),
         );
-        key
-    }
-
-    /// Add the designated Intake session (legacy fixture method name).
-    pub fn inbox_session(&mut self, name: &str) -> SessionKey {
-        let key = self.session(name, SessionLifetime::Persistent);
-        self.inbox = Some(key);
-        if let Some(record) = self.session_mut(&key) {
-            record.awaiting_organization = true;
-        }
         key
     }
 
@@ -262,7 +236,7 @@ impl OrgFixture {
 
     /// The live handle of a session.
     #[must_use]
-    pub fn live_session(&self, session: &SessionKey) -> Option<SessionId> {
+    pub(crate) fn live_session(&self, session: &SessionKey) -> Option<SessionId> {
         self.session_ref(session).and_then(|s| s.live)
     }
 
@@ -301,19 +275,19 @@ impl OrgFixture {
 
     /// A resource's record.
     #[must_use]
-    pub fn resource_ref(&self, key: &ResourceKey) -> Option<&ResourceRecord> {
+    pub(crate) fn resource_ref(&self, key: &ResourceKey) -> Option<&ResourceRecord> {
         self.resources.iter().find(|r| r.key == *key)
     }
 
     /// A session's record.
     #[must_use]
-    pub fn session_ref(&self, key: &SessionKey) -> Option<&SessionRecord> {
+    pub(crate) fn session_ref(&self, key: &SessionKey) -> Option<&SessionRecord> {
         self.sessions.iter().find(|s| s.key == *key)
     }
 
     /// An arrangement.
     #[must_use]
-    pub fn arrangement_ref(&self, key: &ArrangementKey) -> Option<&ArrangementValue> {
+    pub(crate) fn arrangement_ref(&self, key: &ArrangementKey) -> Option<&ArrangementValue> {
         self.arrangements.iter().find(|a| a.key == *key)
     }
 

@@ -38,7 +38,7 @@ impl WatchEvent {
 /// names are the protocol catalog's (`docs/reference/kinds.md`); a tag this
 /// build predates is `unknown`.
 #[must_use]
-pub const fn event_name(event: &AgentEvent) -> &'static str {
+pub(crate) const fn event_name(event: &AgentEvent) -> &'static str {
     match event {
         AgentEvent::CommandStarted => "command_started",
         AgentEvent::CommandFinished { .. } => "command_finished",
@@ -87,47 +87,6 @@ const fn org_event_name(event: &AgentEvent) -> &'static str {
         _ => "unknown",
     }
 }
-
-/// Every name [`event_name`] returns, sorted. `phux watch --until` and
-/// `phux on` accept these.
-pub const EVENT_NAMES: &[&str] = &[
-    "activation_changed",
-    "agent_request",
-    "approval_decided",
-    "approval_requested",
-    "arrangement_changed",
-    "asked",
-    "bell",
-    "command_finished",
-    "command_started",
-    "cwd_changed",
-    "dirty",
-    "document_input",
-    "forward_accepted",
-    "forward_stopped",
-    "idle",
-    "input_activity",
-    "intake_changed",
-    "journal_gap",
-    "lease_changed",
-    "membership_changed",
-    "native_agent_result",
-    "open_url",
-    "pane_closed",
-    "pane_spawned",
-    "resource_created",
-    "resource_removed",
-    "resource_renamed",
-    "session_created",
-    "session_deleted",
-    "session_lifetime_changed",
-    "session_project_set",
-    "session_renamed",
-    "source_gap",
-    "terminal_control",
-    "title_changed",
-    "unknown",
-];
 
 /// One watch event as the JSON object `phux watch --json` and MCP print:
 /// `event`, `terminal`, the payload fields, then the journal stamp.

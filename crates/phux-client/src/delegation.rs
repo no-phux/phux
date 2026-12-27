@@ -72,24 +72,6 @@ pub async fn delegate_agent(
     }
 }
 
-/// Withdraw delegated credential `credential_id`: its socket closes and its
-/// live connections are revoked. Succeeds when it is already gone.
-pub async fn revoke_delegation(
-    conn: &mut Connection,
-    request_id: u32,
-    operation: OperationId,
-    credential_id: &str,
-) -> Result<(), DelegationError> {
-    let command = Command::RevokeDelegation {
-        operation,
-        credential_id: credential_id.to_owned(),
-    };
-    match send(conn, request_id, operation, command).await? {
-        CommandResult::Ok => Ok(()),
-        other => Err(unexpected(other)),
-    }
-}
-
 async fn send(
     conn: &mut Connection,
     request_id: u32,

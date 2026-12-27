@@ -30,9 +30,6 @@ pub fn Screen.new(layers: Vec<str>, outer: Outer) -> Screen {
 /// Takes a changed config, or a terminal that has said more about its colors.
 pub fn Screen.restyle(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = Look.read(layers, outer) }
 
-/// Forgets what the terminal shows, so that the next draw clears it and draws everything.
-pub fn Screen.reset(mut s: Screen) { s.fresh = true }
-
 pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
     let w = strip_width(c.cols, s.look, c.sidebar_open(), c.sidebar_from > 0)
     share_out(c.cols, c.rows, s.look.edge, w, s.look.side)

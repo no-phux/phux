@@ -1,16 +1,24 @@
-# only 1.x: phux agent doc is of a 1.x server, see tile-two
-# needs agent doc
-# A document is a pane like any other: beside a terminal, with the same find, copy, zoom, close and undo.
+# needs creator run
+# Both are panes like any other: in the list until they have a place, in a split, zoomed, closed and brought back.
 focus
 size 1100 700
 wait $
-type clear; mkfifo "$HOME/feed"; phux agent doc serve --type text/markdown --name plan < "$HOME/feed" | tee "$HOME/said"
-key enter
-sh until [ -p "$HOME/feed" ]; do sleep 0.1; done; (printf '%s\n' '{"text":"# The plan\n\n- [ ] first step\n\nSee [the site](https://far.example/x)."}'; while [ ! -e "$HOME/go" ]; do sleep 0.1; done; printf '%s\n' '{"text":"# The plan\n\n- [x] all done"}'; while [ ! -e "$HOME/stop" ]; do sleep 0.1; done) > "$HOME/feed" &
-wait Document
-sh id() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$HOME/said" | head -1; }; phux insert-pane "$(id parent)" "$(id resource)" --split vertical
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 & echo $! > "$HOME/creator"
+wait Plan hidden
+click Plan hidden
+gone Plan hidden
 wait first step
-shot tile.png
+# No session has the name that this one was made for, so the person puts it into the one in view.
+wait not in a session yet
+click Drawing
+gone not in a session yet
+wait Drawing, a picture
+wait Plan hidden
+sh phux insert-pane @2 @3 --split vertical && phux insert-pane @3 @4 --split horizontal
+gone hidden
+wait first step
+wait Drawing, a picture
+shot tiles.png
 click first step
 run find-in-pane
 wait Match capitals
@@ -23,21 +31,26 @@ run copy
 run paste
 wait only shows something
 run fill-window
-gone schema_version
-shot tile-zoomed.png
+gone Drawing, a picture
 run fill-window
-wait schema_version
+wait Drawing, a picture
 sh touch "$HOME/go"
 wait all done
 key m
 wait [x] all done
 key m
 gone [x] all done
-# Nothing runs in it, so it closes without a question, and stands where it was when brought back.
 run close-pane
-wait Closed plan
+wait Closed Plan
 gone all done
 run undo
 wait all done
-shot tile-back.png
-sh touch "$HOME/stop"
+click Drawing, a picture
+run close-pane
+wait Closed Drawing
+run undo
+wait Drawing, a picture
+gone Not all that was typed
+shot tiles-back.png
+sh kill $(cat "$HOME/creator"); echo let go
+wait let go

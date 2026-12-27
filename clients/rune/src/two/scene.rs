@@ -226,7 +226,6 @@ impl Scene {
             server: InstanceId::from_bytes([1; 16]),
             creators: &creators.into(),
             filled: &filled,
-            line1: false,
             may: &|_, _| true,
         };
         let operation = OperationId::from_bytes(u128::from(self.clock).to_be_bytes());

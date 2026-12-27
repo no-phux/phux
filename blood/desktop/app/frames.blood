@@ -98,16 +98,12 @@ pub fn Window.top(w: Window) -> Option<desk.base.Over> {
     if w.facts.over.is_empty() { .None } else { .Some(w.facts.over[w.facts.over.len() - 1].clone()) }
 }
 
-/// The keyboard goes from the changes or a page back to the panes. The panel stays where it is.
+/// The keyboard goes from the changes back to the panes. The panel stays where it is.
 pub fn Window.to_panes(mut w: Window) { w.facts.over.retain { o => !desk.base.is_beside(o.area) } }
 
-/// Before a command. The changes and the pages are in the same place, so one gives way to the other.
+/// Before a command.
 pub fn Window.clear_dock(mut w: Window, name: str) {
-    if name == "ask-link" { return }
-    let changes = name == "changes" || name == "view-file"
-    if changes && w.areas.pages.open { w.areas.pages.open = false; w.to_panes() }
-    if name == "pages" && w.areas.changes.open { w.areas.changes.open = false; w.to_panes() }
-    if !changes && name != "pages" { w.to_panes() }
+    if name != "ask-link" && name != "changes" && name != "view-file" { w.to_panes() }
 }
 
 pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) { w.areas.update(w.facts, move msg, mut out) }
@@ -259,7 +255,6 @@ pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<
     let line: u32 = if free is .Some(n) { a.lines[n].id.n } else { a.dial(computer, .Name { name: session.clone() }) }
     if free is .Some(n) {
         if place is .Some(to) { a.lines[n].go(to) }
-        a.lines[n].core.size_again()
     } else if place is .Some(to) { a.goals.push((line, to.clone())) }
     a.put_frame(w, line, put)
 }
@@ -284,7 +279,7 @@ priv fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place
     if put is .Here && a.keep_behind(w, n, .Go { place: to.clone() }) { return }
     if !(put is .Here) && to.pane is .Some(p) && a.lines[n].core.focused() is .Some(by) && by != p {
         a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.clone(), side: if put is .Below { .Down } else { .Right } })
-        if a.lines[n].core.two is .Some(_) { return }
+        return
     }
     a.lines[n].go(to)
 }

@@ -1,5 +1,5 @@
 //! `phux agent app run NAME`: launch an application and mirror it from the
-//! pane this runs in, until it quits (`docs/resource-kinds.md#applications`).
+//! pane this runs in, until it quits.
 //! The helper itself is [`phux_producer::application`].
 
 /// `phux agent app run`: an application as resources.

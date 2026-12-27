@@ -1,4 +1,4 @@
-//! Standing mirrors on macOS (`docs/resource-kinds.md#standing-mirrors`).
+//! Standing mirrors on macOS.
 //!
 //! A macOS server's children cannot hold Screen Recording access, so the
 //! server only keeps each `[[mirrors]]` session and Rune keeps `phux agent

@@ -1,4 +1,4 @@
-//! The application tools (`docs/resource-kinds.md#applications`):
+//! The application tools:
 //! `phux_app_open` spawns a pane running `phux agent app run`, as
 //! `phux spawn --app` does, and returns the pane with the documents its
 //! helper opened; `phux_app_close` kills that pane, which quits the app.

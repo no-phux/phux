@@ -46,7 +46,14 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
         Err(why) => return Some(refusal(&socket, pid, why).emit(crate::json_output_requested())),
     };
     let mut program = Process::new(kept.path());
-    program.arg0("phux").env("PHUX_SOCKET", &socket);
+    program.arg0("phux");
+    if !is_in_a_pane_of(&socket) {
+        // Its panes have the same numbers.
+        for name in PANE {
+            program.env_remove(name);
+        }
+    }
+    program.env("PHUX_SOCKET", &socket);
     if let Some(Command::Server(ServerArgs {
         action: Some(ServerAction::Stop { yes, json }),
         ..
@@ -121,6 +128,22 @@ const OURS: [&str; 15] = [
     "pair",
     "relay",
 ];
+
+/// What tells a program in which pane it runs.
+const PANE: [&str; 4] = [
+    "PHUX_TERMINAL_ID",
+    "PHUX_PANE",
+    "PHUX_SESSION",
+    "PHUX_WINDOW",
+];
+
+/// Whether the pane that this may run in is one of the server on `socket`.
+fn is_in_a_pane_of(socket: &Path) -> bool {
+    let file = |path: &Path| std::fs::metadata(path).map(|file| (file.dev(), file.ino()));
+    let of = std::env::var_os("PHUX_SOCKET").map(PathBuf::from);
+    let of = of.and_then(|of| file(&of).ok());
+    of.is_some() && of == file(socket).ok()
+}
 
 /// Why nothing is handed over.
 enum No {

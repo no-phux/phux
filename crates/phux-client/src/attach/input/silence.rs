@@ -1,21 +1,10 @@
 //! How long nothing must arrive before the start of a sequence is a key.
-use std::time::Duration;
 
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 
 use super::key::{alt_key, make_named_key};
 use super::{State, StdinParser};
-
-/// A terminal on this machine writes a sequence at once, and whoever uses a
-/// modal editor pays this for every Escape.
-const HERE: Duration = Duration::from_millis(10);
-/// A link can deliver a sequence in two parts. Neovim waits as long.
-const OVER_A_LINK: Duration = Duration::from_millis(50);
-/// Where no key of the terminal's own waits for it: after `ESC O`, `ESC [` and
-/// the like, which only an Alt chord can be, and after any ESC of a terminal
-/// that disambiguates. A script or a key map may still send it a plain Escape.
-const RARELY: Duration = Duration::from_millis(100);
 
 /// What is known of the outer terminal that decides the wait.
 #[derive(Debug, Default)]
@@ -36,16 +25,6 @@ impl Silence {
         }
     }
 
-    pub(super) const fn set_link(&mut self, link: bool) {
-        self.link = link;
-    }
-
-    /// The answer to `CSI ? u` is for this client. Without it, one may be for
-    /// a program that has the terminal to itself and changes the flags later.
-    pub(super) const fn set_asked(&mut self) {
-        self.asked = true;
-    }
-
     /// Reads the parameters of `CSI ? flags u`, the answer about the kitty
     /// keyboard. Answers whether it was one.
     pub(super) fn hear(&mut self, params: &[u8]) -> bool {
@@ -57,16 +36,6 @@ impl Silence {
                 .last()
                 .is_some_and(|b| b.is_ascii_digit() && b & 1 == 1);
         true
-    }
-
-    /// The wait when `opener` came last.
-    pub(super) const fn after(&self, opener: u8) -> Duration {
-        match opener {
-            0x1B if self.named => RARELY,
-            0x1B if self.link => OVER_A_LINK,
-            0x1B => HERE,
-            _ => RARELY,
-        }
     }
 }
 
@@ -83,15 +52,6 @@ impl StdinParser {
         }
     }
 
-    /// How long to wait before a [`flush`](Self::flush), when what was typed
-    /// last is a key or the start of a sequence and only silence tells which.
-    /// Other partial sequences never flush, so arming the idle timer for them
-    /// would only wake the loop for nothing.
-    #[must_use]
-    pub fn flush_after(&self) -> Option<Duration> {
-        Some(self.silence.after(self.opened_by()?))
-    }
-
     /// Once stdin has gone idle, emit a pending lone ESC as the Escape key and
     /// a pending `ESC O` as Alt+Shift+O; `ESC P` and the like the same.
     /// Every other in-progress sequence is kept for the next read.
@@ -102,7 +62,7 @@ impl StdinParser {
     }
 
     /// [`flush`](Self::flush), appending into a caller-owned buffer.
-    pub fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
+    pub(crate) fn flush_into(&mut self, out: &mut Vec<InputEvent>) {
         let Some(opener) = self.opened_by() else {
             return;
         };

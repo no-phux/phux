@@ -26,10 +26,6 @@ describe("catalog", () => {
     expect(ex["blood/catalog.blood"]).toContain(
       '"cyber-terminal" => (.Some(0x26FF82), .Some(0x78FFAB), .Some(0x83BCAB))',
     );
-    expect(ex["swift/PhuxThemes.swift"]).toContain('case "angular": return Finish(');
-    expect(ex["swift/PhuxThemes.swift"]).toContain("good: 0x78FFAB, quiet: 0x83BCAB");
-    expect(ex["kotlin/PhuxThemes.kt"]).toContain('"angular" -> Finish(');
-    expect(ex["kotlin/PhuxThemes.kt"]).toContain("good = 0x78FFAB, quiet = 0x83BCAB");
   });
   test("finishes accept only geometry and reserve classic for platform defaults", () => {
     const finish = { control: 1, panel: 2, pill: 3, icon: 4, depth: 0.5 };

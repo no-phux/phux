@@ -108,15 +108,9 @@ returns `schema_version`, `authority`, `resource`, `context` and
 
 | `questions[].type` | Fields |
 | --- | --- |
-| `provider` | `reference`, `question`, `response_supported`, `response_reserved`. Preserve the entire `reference` for the [human response](./acp.md#answering-a-permission-question). |
+| `provider` | `reference`, `question`, `response_supported`, `response_reserved`. |
 | `pty_evidence` | `source`, `id`, `question`, `suggestions[]`. Suggestions are display text. |
 
-`agent respond-question` and `agent question-receipt` return
-`schema_version`, `operation_id` (a nonzero unsigned 64-bit decimal
-string without leading zeros), `disposition`, nullable `awaiting_dispatch`
-and nullable `detail`. A `queued`, `admitted` or `completed` receipt exits
-0, `refused` exits 1 and `unknown` exits 3. For an uncertain response,
-look up the original reference and ID with `question-receipt`.
 
 ## Agent setup and usage
 
@@ -137,20 +131,13 @@ These `phux agent` commands return `schema_version: 1` with `--json`.
 
 | Command | Additional fields |
 | --- | --- |
-| `tree open`, `surface open` | `resource`, `parent`, `app` (the value of `--app` or `--window`), nullable `control`. |
-| `doc open` | `resource`, `parent`, `content_type`, nullable `name`. |
-| `tree publish`, `surface publish`, `doc publish` | `seq`, `ts_ms`. |
 | `tree snapshot`, `tree follow` | `seq`, `document` (null before the first publication). |
-| `doc snapshot`, `doc follow`, `surface snapshot`, `surface follow` with `--out FILE` | `seq`, `bytes`, `format`, `width`, `height`, `content_type`, `out`. |
+| `surface snapshot` with `--out FILE` | `seq`, `bytes`, `format`, `width`, `height`, `content_type`, `out`. |
 | `tree click` | `node`, `role`, `name`, `path`. For `semantic`, `surface` and `pixel` are null. For `pixel`, they identify the surface and `[x, y]`. |
-| `surface targets` | `targets[]` (`kind`, `target`, `label`). |
 | `page navigate`, `click`, `drag`, `key`, `paste`, `scroll`, `type` | `sent` (resource selector). |
 | `page copy` | `text`. |
 
-`follow` prints one record per delivered update. For a surface or typed
-document, `--out FILE` keeps raw bytes off stdout; a zero-byte update leaves
-the file untouched. Check stderr for write failures: `follow` continues
-after a failed write.
+`follow` prints one record per update.
 
 ## Configuration inputs and provenance
 

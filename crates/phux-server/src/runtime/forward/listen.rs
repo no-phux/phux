@@ -103,7 +103,7 @@ pub(crate) async fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bo
 
 /// How long the macOS probe of a held port may take.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-const PROBE_DEADLINE: Duration = Duration::from_millis(250);
+const PROBE_DEADLINE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Pending connections a listener's backlog holds.
 const BACKLOG: u32 = 1024;
@@ -129,7 +129,7 @@ async fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
     // Loopback refuses at once; the deadline only bounds a stall. Awaited,
     // so the connection's other commands go on meanwhile.
     phux_config::machine_policy::MachinePolicy::read().address(false, Some(addr.ip()))?;
-    let probe = TcpStream::connect(addr);
+    let probe = tokio::net::TcpStream::connect(addr);
     let served = matches!(tokio::time::timeout(PROBE_DEADLINE, probe).await, Ok(Ok(_)));
     if served {
         return Err(std::io::ErrorKind::AddrInUse.into());

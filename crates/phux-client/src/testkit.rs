@@ -47,9 +47,7 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
-pub use spec::{
-    agent_spawn_frame, baseline_features, bearer_whoami, federated_snapshot, two_pane_state,
-};
+pub(crate) use spec::{agent_spawn_frame, federated_snapshot, two_pane_state};
 
 use reply::reference_reply;
 
@@ -336,7 +334,7 @@ pub fn serve_one(
 ///
 /// If the tempdir, bind, or connect fails.
 #[cfg(test)]
-pub async fn connect_one(
+pub(crate) async fn connect_one(
     spec: ScriptSpec,
 ) -> (
     tempfile::TempDir,
@@ -359,7 +357,7 @@ pub async fn connect_one(
 /// # Panics
 ///
 /// If an accept fails.
-pub async fn serve_every(
+pub(crate) async fn serve_every(
     listener: UnixListener,
     make_spec: impl Fn() -> ScriptSpec + Send + 'static,
 ) {
@@ -383,39 +381,6 @@ pub fn spawn_serve_every(
     let socket = dir.join("phux.sock");
     let listener = UnixListener::bind(&socket).expect("bind scripted server");
     (socket, tokio::spawn(serve_every(listener, make_spec)))
-}
-
-/// Bind `phux.sock` in `dir` and [`hold_silent`] every connection on it.
-/// Returns the socket path and the peer task (abort it when done).
-///
-/// # Panics
-///
-/// If the bind fails.
-#[must_use]
-pub fn spawn_hold_silent(
-    dir: &std::path::Path,
-) -> (std::path::PathBuf, tokio::task::JoinHandle<()>) {
-    let socket = dir.join("phux.sock");
-    let listener = UnixListener::bind(&socket).expect("bind stalled peer");
-    (socket, tokio::spawn(hold_silent(listener)))
-}
-
-/// Accept every connection and never read from or write to it: a peer that
-/// is listening but never answers `HELLO`.
-///
-/// The stalled peer a client deadline must survive: silence, not EOF.
-///
-/// # Panics
-///
-/// If an accept fails.
-pub async fn hold_silent(listener: UnixListener) {
-    loop {
-        let (stream, _) = listener.accept().await.expect("accept stalled client");
-        tokio::spawn(async move {
-            let _held_open = stream;
-            std::future::pending::<()>().await;
-        });
-    }
 }
 
 /// Length-prefixed frame I/O over the server half of a `UnixStream`.

@@ -163,20 +163,6 @@ fn a_refusal_names_the_verb_the_resource_and_its_kind_and_what_to_do() {
     assert!(unknown.remedy().contains("update phux"));
 }
 
-#[test]
-fn terminal_options_are_refused_only_off_the_terminal_route() {
-    let tree = at(ResourceKind::AccessibilityTree);
-    let options = [("--cells", false), ("--tail", true), ("--unwrap", true)];
-    let refusal = terminal_only(&tree, Route::Document(Kind::Tree), &options).unwrap_err();
-    assert_eq!(refusal.option, "--tail", "the first one given");
-    assert_eq!(
-        refusal.to_string(),
-        "`--tail` applies to a terminal only, and @5 is an accessibility tree"
-    );
-    assert!(terminal_only(&at(ResourceKind::Terminal), Route::Terminal, &options).is_ok());
-    assert!(terminal_only(&tree, Route::Document(Kind::Tree), &[("--tail", false)]).is_ok());
-}
-
 fn doc(content_type: Option<&str>, bytes: &[u8]) -> Document {
     Document {
         seq: 3,
@@ -213,18 +199,6 @@ fn a_document_reads_back_with_its_text_or_without_one() {
     let binary = document_json(&doc(Some("application/octet-stream"), b"\0\x01"));
     assert!(binary["text"].is_null());
     assert!(binary["format"].is_null());
-}
-
-#[test]
-fn a_text_match_is_a_substring_of_the_whole_text_or_a_regex_on_one_line() {
-    let contains = Condition::Contains("\"b\":".to_owned());
-    let matcher = TextMatch::of(&contains).unwrap();
-    assert!(matcher.is_match("{\"a\":1,\n\"b\":2}"));
-    let pattern = Condition::Matches("^## Done$".parse().unwrap());
-    let matcher = TextMatch::of(&pattern).unwrap();
-    assert!(matcher.is_match("# Plan\n## Done\nrest"));
-    assert!(!matcher.is_match("# Plan ## Done"));
-    assert!(TextMatch::of(&Condition::Idle(std::time::Duration::from_millis(5))).is_none());
 }
 
 #[test]

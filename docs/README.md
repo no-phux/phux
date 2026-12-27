@@ -118,8 +118,6 @@ Put phux inside something of your own.
 - [Compatibility](./compatibility.md): old and new versions together
 - [Resource kinds](./resource-kinds.md): more than terminals
 - [Embed a terminal](./embedding.md): phux in your own app
-- [Private displays](./private-displays.md): graphical apps out of sight
-- [macOS leases](./macos-leases.md): a throwaway Mac to test on
 
 ## Work on phux
 
@@ -130,7 +128,7 @@ How phux is made, for people who want to help.
 - [Decisions](./decisions.md): what we chose, and why
 - [Sessions and execution](./organization.md): what the server records
 - [Storage](./organization-store.md): how it's kept safe
-- [Pages, windows and displays](./authority.md): who may see and touch what
+- [Authority over pages](./authority.md): who may see and touch them
 - [libghostty](./libghostty.md): the terminal engine
 - [Design language](./design-language.md): colour, type and status
 - [CLI style](./cli-style.md): how phux talks

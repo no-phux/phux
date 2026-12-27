@@ -1,0 +1,31 @@
+# Requires the terminal client bundled with the Blood release CLI.
+focus
+size 1000 700
+wait $
+run find
+type just tui
+wait Just TUI
+key enter
+wait Phux TUI
+gone Pane header
+shot tui.png
+type echo from-tui
+key enter
+size 820 540
+sleep 300
+shot resized.png
+mac key cmd-k
+linux key ctrl-shift-k
+wait Commands
+type just tui
+key enter
+gone Phux TUI
+wait Pane header
+wait from-tui
+run just-tui
+wait Phux TUI
+sleep 350
+key ctrl-a
+type d
+gone Phux TUI
+wait Pane header

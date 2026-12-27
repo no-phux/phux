@@ -63,14 +63,6 @@ pub const CLI_ONLY: &[(&str, &str)] = &[
     ),
     ("mcp", "launches this adapter itself"),
     (
-        "agent respond-question",
-        "structured responses require a human principal",
-    ),
-    (
-        "agent question-receipt",
-        "operator recovery for the structured response workflow",
-    ),
-    (
         "on",
         "foreground shell subscription invokes an explicit local program; MCP does not run event handlers",
     ),

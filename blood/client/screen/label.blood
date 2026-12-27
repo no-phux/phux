@@ -238,7 +238,6 @@ pub fn standing(p: bphux.state.Pane) -> str {
     if !host.is_empty() { out.push(" ${host}") }
     if p.frozen { out.push(" frozen") }
     if p.holder is .Some(own) { out.push(if own { " wheel" } else { " wheel:other" }) }
-    if p.history_lost { out.push(" no-scrollback") }
     if !out.is_empty() { out.push(" ") }
     out
 }

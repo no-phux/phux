@@ -1,8 +1,6 @@
 //! Native projections of exact create/ensure and keyed post-commit attachment.
 use phux_protocol::ids::{OperationId, SessionKey};
-use phux_protocol::wire::frame::{
-    AttachTarget, Command, Committed, LaunchSpec, OrgFilter, SessionLifetime,
-};
+use phux_protocol::wire::frame::{Command, Committed, LaunchSpec, OrgFilter, SessionLifetime};
 
 use super::{OrgError, OrgInventory, commit, fetch};
 use crate::attach::connection::Connection;
@@ -62,29 +60,12 @@ pub async fn ensure_session(
     .await
 }
 
-/// Resolve only the receipt's exact durable key to its current attach handle.
-/// A removed/unavailable key never falls back to a possibly reused name.
-///
-/// # Errors
-/// Missing receipt identity is unknown; unavailable live selection is `NotFound`.
-pub async fn attach_target_for_receipt(
-    conn: &mut Connection,
-    receipt: &Committed,
-) -> Result<AttachTarget, OrgError> {
-    let (key, inventory) = session_inventory_for_receipt(conn, receipt).await?;
-    inventory
-        .session(&key)
-        .and_then(|session| session.live)
-        .map(AttachTarget::ById)
-        .ok_or_else(|| OrgError::NotFound(key.to_string()))
-}
-
 /// Read the exact session cut named by a receipt, retaining its authority fence.
 /// Both attach and seed presentation use this without a second existence policy.
 ///
 /// # Errors
 /// Missing receipt identity is unknown; a changed authority is unavailable.
-pub async fn session_inventory_for_receipt(
+pub(crate) async fn session_inventory_for_receipt(
     conn: &mut Connection,
     receipt: &Committed,
 ) -> Result<(SessionKey, OrgInventory), OrgError> {

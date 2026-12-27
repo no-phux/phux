@@ -40,7 +40,7 @@ pub fn Core.show_page(mut c: Core, to: bphux.two.Asked) {
     let .Some((url, host, back)) = found else { c.say(.Warning, "It no longer asks that"); return }
     let note = if back is .Some(w) { w.note(c.client.away) } else { "" }
     let who = c.who_asks(pane)
-    c.client.overlay = .Some(.Link { link: LinkAsk { pane, id: 0, url, host, who, back, note, quiet_ns: c.now_ns, to: .Some(to.clone()) } })
+    c.client.overlay = .Some(.Link { link: LinkAsk { pane, url, host, who, back, note, quiet_ns: c.now_ns, to: to.clone() } })
 }
 
 pub fn Core.agree_two(mut c: Core, to: bphux.two.Asked, move opening: Opening) {
@@ -65,7 +65,8 @@ pub fn Core.keep_answers(mut c: Core, mut old: Core) {
 
 /// Closes the question once nobody asks it, and forgets a yes that did not count.
 pub fn Core.settle_pages(mut c: Core) {
-    if c.client.overlay is .Some(.Link { link }) && link.to is .Some(to) {
+    if c.client.overlay is .Some(.Link { link }) {
+        let to = link.to
         let asks = if c.link_of(to.block) is .Some(l) { l.asked(to) is .Some(_) } else { false }
         if !asks { c.client.overlay = .None }
     }

@@ -16,7 +16,7 @@ use crate::auth::AuthenticatedCredential;
 /// When a scope does not parse.
 #[must_use]
 #[allow(clippy::expect_used, reason = "a test's literal scopes must parse")]
-pub fn parse_scopes(scopes: &[&str]) -> TerminalScopeSet {
+pub(crate) fn parse_scopes(scopes: &[&str]) -> TerminalScopeSet {
     TerminalScopeSet::parse_all(scopes).expect("test scopes parse")
 }
 
@@ -25,7 +25,7 @@ pub fn parse_scopes(scopes: &[&str]) -> TerminalScopeSet {
 /// # Errors
 ///
 /// [`PolicyError::Internal`] when `set` cannot back a grant.
-pub fn scoped_grant(
+pub(crate) fn scoped_grant(
     set: &TerminalScopeSet,
     credential: Option<&AuthenticatedCredential>,
 ) -> Result<ConnectionGrant, PolicyError> {

@@ -76,34 +76,6 @@ async fn get_state_hands_back_the_degradation_with_the_snapshot() {
 }
 
 #[tokio::test]
-async fn probe_hello_returns_the_negotiated_version_triple() {
-    let (_dir, mut conn, server) = crate::testkit::connect_one(ScriptSpec::new()).await;
-    let triple = super::probe_hello(&mut conn).await.unwrap();
-    assert_eq!(
-        triple,
-        (
-            phux_protocol::PROTOCOL_VERSION.major,
-            phux_protocol::PROTOCOL_VERSION.minor,
-            phux_protocol::PROTOCOL_VERSION.patch,
-        )
-    );
-    drop(conn);
-    let seen = server.await.unwrap();
-    assert!(
-        matches!(seen.first(), Some(FrameKind::Hello { .. })),
-        "the probe's first frame must be HELLO; got {:?}",
-        seen.first()
-    );
-    assert_eq!(
-        seen.iter()
-            .filter(|frame| matches!(frame, FrameKind::Hello { .. }))
-            .count(),
-        1,
-        "probing an already-negotiated connection must not emit a second HELLO",
-    );
-}
-
-#[tokio::test]
 async fn the_agent_index_is_complete_only_when_every_pane_answered() {
     // Two panes, one record: a definite absence keeps the index complete.
     let dir = tempfile::tempdir().unwrap();

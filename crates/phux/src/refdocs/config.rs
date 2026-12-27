@@ -222,7 +222,7 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "organize",
         header: "[organize]",
-        summary: "Who judges where panes belong for `phux organize`: \
+        summary: "Who judges where panes belong, on a 1.x server: \
                   repository matching, or `TypeSafe`'s Jev with `jev = true`.",
     },
     Section {

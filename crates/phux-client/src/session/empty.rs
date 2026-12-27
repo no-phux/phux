@@ -19,20 +19,6 @@ pub enum CreateEmptyOutcome {
     Refused(Refusal),
 }
 
-/// Create an empty, persistent session named `name`.
-///
-/// # Errors
-///
-/// Transport/decode failures, or an organization request that failed
-/// outright.
-pub async fn create_empty_session(
-    conn: &mut Connection,
-    name: &str,
-    notices: &mut Vec<String>,
-) -> Result<CreateEmptyOutcome, CreateSessionError> {
-    create_empty_session_with_attrs(conn, name, &[], notices).await
-}
-
 /// Create an empty persistent session with attributes in its organization
 /// record, atomically with `SESSION_CREATE`.
 ///

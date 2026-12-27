@@ -3,324 +3,107 @@ group: build
 order: 6
 ---
 
-# Resource kinds beyond terminals
+# More than terminals
 
-Publish trees, frames and typed documents.
+What phux holds is a **block**. A terminal is one kind of block, and phux treats
+all kinds alike: any block can be a tile, share a tab with others, be stacked,
+moved, named, closed and watched. The program that makes a kind is its
+**creator**.
 
-[Methods and grants](./reference/kinds.md)
+| Block | Creator | How to open one |
+| --- | --- | --- |
+| A terminal | `phux.terminal` | `phux spawn -- COMMAND` |
+| An agent's conversation | `phux.agent` | It comes with [the agent](./agents.md) |
+| A web page | `sh.phux.page` | `phux spawn --app chrome --browser URL` |
+| Yours | The name you choose | [Write a creator](./creators.md) |
+
+`phux ls --json` names the `creator` and `flavor` of each block.
+
+## Publish your own kind
+
+A creator is any program that writes and reads JSON lines:
+
+```sh
+phux creator run -- ./your-program
+```
+
+It says what its blocks show, what can be done with them, and which right each
+of that takes. [Write a creator](./creators.md) has a whole example, and
+[a tile that takes keys](./creator-tiles.md) is about pictures and input. What a
+block shows reaches a viewer in one of three ways:
+
+| `delivery` | For | When a viewer is slow |
+| --- | --- | --- |
+| `stream` | A picture and every change after it, such as a terminal | It gets a new picture |
+| `log` | Records in order, such as a conversation | It is told which are missing |
+| `snapshot` | The newest value, such as a page's picture | It misses the steps between |
+
+## Read and use a page
+
+```sh
+phux agent tree snapshot @7                    # its controls and text
+phux agent surface snapshot @7 --out page.png  # its picture
+phux agent tree click @7 --name "Sign in"
+phux agent page navigate @7 https://example.com
+```
+
+`phux agent page` also has `click`, `type`, `key`, `scroll`, `drag`, `paste`
+and `copy`. MCP has the same as `phux_tree_*`, `phux_surface_snapshot`,
+`phux_click_element` and `phux_document_*` ([parity](./reference/parity.md)). They
+work on any block whose creator declares the same methods. Prefer the tree: it
+says what a control is, and a picture only where.
+
+Who may watch a block and who may type in it is in [authority](./authority.md).
 
 ## Headless processes
 
 A phux 2.0 server does not run these yet.
 
-## Document resources
-
-Besides `Terminal` and `AgentSession`, the host carries three whole-document
-kinds: `AccessibilityTree` (JSON tree), `PixelSurface` (window/display/page
-frames, PNG or JPEG), and `Document` (one content type fixed at open,
-[typed documents](#typed-documents)). Each is a pane child, survives restore
-and reconnect, and is named for what it observes (`--app Safari`, `display`, a
-page title) or by `--name`. Clients draw by type: images as images, JSON
-pretty-printed, Markdown through the [Markdown
-viewer](./desktop-settings.md#markdown-viewer), other text as source (HTML not
-rendered). A client attaches only kinds its `HELLO` lists, so a document-only
-client needs no Terminal codec.
-
-```text
-producer publish (≤4 MiB) ─▶ server slot (newest wins) ─▶ RESOURCE_OUTPUT
-      ▲                                                     │
-      └── input intent (if controlled) ◀── viewer intent ◀── client
-```
-
-Streams are read-only; typing/paste/resize go to the producer as typed intents
-([producers](#producers)). Closing a placement leaves the producer and other
-viewers running. Prefer meaning over pixels (app integration, then tree, then
-pixels). MCP tools: `phux_documents`, `phux_tree_snapshot`/`phux_tree_wait`,
-`phux_surface_snapshot`, `phux_document_*` ([parity](./reference/parity.md)).
-CLI equivalents: `phux agent tree|surface|doc snapshot|follow` and `phux agent
-page navigate|click|type|key|scroll|drag|paste|copy`. Pair `--json` with
-`--out FILE` on `snapshot`/`follow`; otherwise bytes and metadata share stdout.
-Check `bytes` first: a zero-byte update leaves previous file contents.
-
-## Typed documents
-
-Content type is ASCII `type/subtype` with optional `;` parameters, ≤255 bytes,
-fixed for the resource life. A publish is ≤4 MiB and must match its family:
-`image/png` a PNG, `application/json` parseable, `text/*` and `+xml`/`+json`
-UTF-8; other types are opaque bytes. `DocumentTypedV1` bootstrap is one length
-byte, the content type, then the newest document.
-
-## Publish your own kind
-
-Open a typed `Document` under a pane and publish whole documents from any
-language. `phux agent doc serve` is the pipe contract: it opens under `--pane`
-or its own pane and prints JSON lines:
-
-- `{"event":"opened","resource":"@12","parent":"@3",...}` first;
-- `{"event":"input","intent":...}` per viewer intent: `navigate` (`url`),
-  `click` (`x`,`y`), `type` (`text`), `key` (`key`), `scroll` (`dx`,`dy`),
-  `paste` (`text`,`chord`), `activate` (`node`), `drag` (`from`,`to`).
-
-A typed document declares no control class, so only the owner socket sends it
-input. Each stdin line `{"text":...}` or `{"base64":...}` replaces it; refused
-publishes report on stderr. Across `phux upgrade` it redials and republishes
-the same resource; end of stdin ends it, leaving `producer: "gone"`.
-
-```python
-import json, subprocess, time
-p = subprocess.Popen(["phux", "agent", "doc", "serve", "--type", "text/markdown",
-                      "--name", "clock"], stdin=subprocess.PIPE, text=True)
-while True:
-    p.stdin.write(json.dumps({"text": "# " + time.strftime("%T")}) + "\n")
-    p.stdin.flush()
-    time.sleep(1)
-```
-
-Rust programs can link `phux-client`'s `tree` module. Built-in producers:
-`phux agent doc folder PATH` (directory listing `navigate` walks, never above
-PATH) and `phux agent doc notifications` (host's recent desktop notifications,
-Linux only).
-
-## Standing producers
-
-Each `[[producers]]` in `config.toml` requires `name` and `command` (argv; a
-first word `phux` uses the server binary). `[[producers-append]]` takes
-`command`; `command-append` is invalid. Each runs in a session named
-`producer-<name>`. The server closes only the pane it started there. If you
-already have a session of that name it is left alone, and the producer waits
-until you rename it.
-
-Producers restart with backoff (1 s doubling to 60 s), survive `phux upgrade`,
-and follow `phux config reload`, which names each one it could not start. An entry you changed also takes effect at the
-next restart or upgrade. Reload after removing one, before you upgrade: the new
-server looks only for the panes of entries it has.
-
-```toml
-[[producers]]
-name = "downloads"
-command = ["phux", "agent", "doc", "folder", "/home/me/Downloads"]
-```
-
-## Applications
-
-`phux spawn --app NAME` (MCP `phux_app_open`) opens a pane running `phux agent
-app run NAME`, launching and mirroring the app with tied lifetimes:
-
-- `--browser [URL]`: Chromium-family browser with fresh temporary profile and
-  debugging port; first page mirrored (control `page`).
-- macOS: `open -n -a NAME` starts a new instance; its first window (control
-  `window`) and tree are mirrored.
-- Linux: NAME is a command or `.desktop` id run in foreground; tree read by
-  pid, and on Hyprland the surface is the pid's window.
-- Linux `--headless`: app runs in its own headless sway (Xwayland included),
-  never on your screen; that 1280x800 display is the surface (control
-  `display`), with capture/input/clipboard on that display. sway must be
-  installed and ends with the app. For any GUI app a pane starts, see [Private
-  displays](./private-displays.md).
-
-App quit closes pane and documents. Killing the pane quits only the app the
-helper launched (browser profile removed). A pane holds no macOS capture grant,
-so on macOS `phux spawn --app` refuses a non-browser app here: run `phux agent
-app run NAME --pane @N` from a terminal holding Screen Recording and
-Accessibility, or `--satellite` a [macOS lease](./macos-leases.md), whose
-server holds them.
-
-## Agents clicking elements
-
-`phux agent tree click TREE --node ID` or `--name TEXT [--role ROLE]` (MCP
-`phux_click_element`) acts on an element. Tree mirrors give nodes an `id`
-(child-index path like `0.3.1`, or DevTools `nodeId`) and `frame` in screen
-points. It sends an `Activate` intent; the producer presses the node (`AXPress`,
-AT-SPI `DoAction(0)`, DevTools click). If refused or with `--pixel`, the node
-centre is clicked on the surface beside the tree. App trees take input of
-class `window`, so `input@window` applies.
-
-## Standing mirrors
-
-Each `[[mirrors]]` requires `target` for `phux agent surface mirror`:
-`display`, `display:OUTPUT`, `App`, or `App:title`. Each runs in a `mirror-*`
-session, on the same terms as a [producer's](#standing-producers); names use
-lowercase ASCII letters/digits, collapse runs to `-`, drop trailing hyphens (`display:HDMI-A-1` → `mirror-display-hdmi-a-1`).
-
-`phux config reload` updates mirrors; exited mirrors restart with backoff. On
-macOS keep the desktop app open: it runs `phux agent surface standing` with
-Screen Recording. One provider per server reuses its connection, waits 2 s
-between checks, retries a dropped connection once; a failed check keeps the
-last mirror list. Mirror command settings:
-
-| Key | Type | Default and limits |
-| --- | --- | --- |
-| `format` | String | `"png"` or `"jpeg"`; default `"png"` |
-| `quality` | Integer | JPEG only, 1–100, default 70 |
-| `max-width` | Integer | 1–4294967295 px; omitted uncapped |
-| `interval-ms` | Integer | Nonnegative; idle default 1000 ms, floor 100 ms |
-
-```toml
-[[mirrors]]
-target = "display"
-format = "jpeg"
-quality = 70
-max-width = 1280
-interval-ms = 1000
-```
-
-## Picking a screen or window
-
-The desktop and phone apps use `MIRROR`: `Targets` → `{targets}` (same as
-`phux agent surface targets`); `Start` → `{session, surface}` reusing
-`mirror-<target>` (null `surface` after 20 s without live surface); `Stop` →
-`{session}` or error 214 if absent (configured mirror 212: remove the
-`[[mirrors]]` entry and reload). Listing/window ops need `observe@window`,
-display ops `observe@display` (append `:HOST` for satellites). On macOS,
-`Targets`/`Start` need the app open on that host or return `UNAVAILABLE` (215).
-
-## Mirror formats and platforms
-
-Frames are PNG/JPEG by signature. Page mirrors default JPEG; window/display
-mirrors default PNG; `--format`, `--quality`, `--max-width` are in
-[cli](./reference/cli.md#phux-agent-surface-mirror). A frame over 4 MiB
-switches a PNG mirror to JPEG; a still-too-large JPEG is refused. Window/
-display mirrors capture every `--interval`, faster for 2 s after input; a page
-sends a frame per repaint.
-
-On Linux no grant is needed: `phux agent tree mirror APP` reads AT-SPI over
-D-Bus; `phux agent surface mirror` captures with `grim` on wlroots (Hyprland,
-Sway; window targets need Hyprland), input via virtual-pointer/virtual-keyboard
-falling back to `wtype`/`wlrctl`/`ydotool`. On macOS window mirror needs Screen
-Recording and input Accessibility, held by the app that started it ([macOS
-permissions](./install-options.md#macos-permissions)). Input bursts notify who is in
-control and log the sender credential, never the text.
-
-## Supervision
-
-A document's producer is the connection that opened it. `phux ls --json`,
-`phux resource show --json`, and `phux_documents` report `producer:
-"connected"` or `"gone"` once disconnected; the document keeps its last frame.
-A publish to a gone document re-binds the publisher as producer.
-
-`phux upgrade` carries every document whose parent pane crosses as `producer:
-"gone"`. A running mirror or `doc serve` redials for up to a minute and
-republishes, re-binding the same resource. A stopped capture (display asleep,
-session locked) keeps its last frame and retries. A server restart ends
-producers: a mirror run as a pane has a recorded command, so `phux restore`
-relaunches it into fresh documents; old records are listed as refused and
-`phux rm ^KEY` forgets one. `--parent-pid PID` on a mirror exits within a
-second of `PID` ending.
-
 ## Watch events
 
-[`phux watch --json`](./reference/cli.md#phux-watch) prints one object per
-line; dispatch on `event`. Pane events can include `terminal` (`@N`). Stamped
-events add `seq`, `ts_ms`, and optionally `actor` (`client`, `credential_id`,
-`client_name`). No schema version.
+[`phux watch --json`](./reference/cli.md#phux-watch) prints one object per line.
+Dispatch on `event`. `terminal` names the block, as `@N`, of whichever kind it
+is.
 
 | `event` | Additional fields |
 | --- | --- |
-| `bell`, `command_started`, `dirty`, `idle`, `document_input` | None |
-| `command_finished` | `exit_code` or null |
-| `pane_spawned` | `kind`, `parent` (`@N` or null) |
+| `pane_spawned` | None |
 | `pane_closed` | `exit_status` or null |
-| `title_changed`, `cwd_changed`, `input_activity` | `title`, `cwd`, `origin` respectively |
-| `asked` | `id`, `question`, `suggestions[]`, nullable `elapsed_seconds`, `surface?` (`@N`) |
-| `terminal_control` | `lifecycle`, `action`, nullable `exit_status`, `input_holder`, `actor_client` |
-| `approval_requested`, `approval_decided` | `id`; decision adds `outcome` |
-| `agent_request`, `open_url` | `id`; latter adds `url` |
-| `native_agent_result` | `agent_session`, `operation_id`, `disposition`, `detail` |
-| `lease_changed` | `resource`, `epoch`, `holder` (actor or null) |
-| `journal_gap` | `first_missing`, `last_missing` (inclusive) |
-| `source_gap` | `dropped` |
-| `unknown` | `tag` |
-
-Record changes share the stream:
-
-| `event` | Additional fields |
-| --- | --- |
-| `agent_state` | `state` (null on removal), `name`/`kind` when known, `from` if previously observed; current record adds `attention`, optionally `session` |
-| `controller_changed` | `terminal`, [controller](./building.md#who-is-typing) or null |
-| `ports_changed` | `terminal`, `ports` (null or array of `port`, `address`, `family`, `pid`) |
-
-Server-wide events require `--all`; on one pane or with an unknown name exits 2:
-
-| `event` | Additional fields |
-| --- | --- |
-| `session_created` | `session`, `name`, `lifetime`, `revision` |
-| `session_renamed`, `session_deleted` | `session`, `name`, `revision` |
-| `session_project_set` | `session`, nullable `project`, `revision` |
-| `session_lifetime_changed` | `session`, `lifetime`, `revision` |
-| `intake_changed` | `session`, `awaiting_organization`, `revision` |
-| `membership_changed` | `resource`, `from`, `to`, `from_revision`, `to_revision` |
-| `resource_created`, `resource_removed` | `resource`, `session`, `kind` |
-| `resource_renamed` | `resource`, nullable `name`, `revision` |
-| `activation_changed` | `resource`, `activation`, `state`, `outcome` (null, `{exited: code}`, `{signaled: signal}`, `"unobserved"`, `"unknown"`) |
-| `arrangement_changed` | `arrangement`, `owner_kind`, `owner`, nullable `revision` |
-| `forward_accepted`, `forward_stopped` | `listener`; acceptance adds `forward` |
-
-The frozen 1.0 gate names are `agent_state`, `asked`, `bell`,
-`command_finished`, `command_started`, `dirty`, `idle`, `pane_closed`,
-`pane_spawned`, `title_changed`, and `unknown`. `--until unknown` matches every
-event outside that set (names added after 1.0). Check actual `event` on stdout.
-Read the optional [resume cursor](./building.md#follow-events) on stderr.
-
-### On a 2.0 server
-
-`bell`, `command_started`, `command_finished`, `pane_spawned`, `pane_closed`,
-`title_changed`, `cwd_changed` and `asked` are the same. `exited` and `killed`
-say how the program ended, also while its pane stays. `idle`, `working`,
-`needs_you` and `done` are what an agent does, and replace `agent_state`; for a
-screen that holds still use `phux wait --idle`. `notify` has the `title` and
-`body` of a program's notification. An event that any other creator declares
-comes under its own name with its own JSON fields.
+| `exited`, `killed` | `exit_code` or null. How the program ended, also while its pane stays |
+| `title_changed`, `cwd_changed` | `title`, `cwd` |
+| `idle`, `working`, `needs_you`, `done` | None. What an agent does |
+| `asked` | `id`, `question`, `suggestions[]` |
+| `bell`, `command_started` | None |
+| `command_finished` | `exit_code` or null |
+| `notify` | `title`, `body` of a program's notification |
+| Any other | An event that a creator declares, under its own name with its own JSON fields |
 
 With `--all` come `session_created`, `session_renamed` and `session_deleted`,
-each with `session` and `name`. There is no
-`dirty`, no `seq` and no cursor. After a gap `watch` reads again and prints the
-difference.
+each with `session` and `name`.
 
-## Authority
+There is no cursor and no `seq`. After a gap `watch` reads again and prints the
+difference. For a screen that holds still use `phux wait --idle`.
 
-A new kind starts denied. A scoped grant opens a kind only once its spawn
-contract opts in (`scoped_child`), then with `CREATE` on the parent Group and
-`BIND` on the parent. Window and display grants are separate from terminal
-grants and each other (a display shows every app). Who may watch/control which
-class is in [authority](./authority.md). A person driving a tree or surface
-holds its input lease, which pauses everyone else's input to that pane's
-documents ([handing off](./authority.md#handing-off)).
+## What 1.x showed and 2.0 does not
 
-## The seam
+A 2.0 server refuses these. Nothing takes the place of those without a word
+after them.
 
-A kind's engine owns semantics/codecs. phux owns negotiation, stream and
-bootstrap identity, ordering/fences, bounds, routing, and tombstones. A kind
-supplies capture/bootstrap capabilities and frame-validity facts via
-`ResourceApp`, plus one `KindSpec` row: gate, methods, events, metadata keys,
-stream contract (codec tags, [delivery mode](#delivery-modes), geometry,
-cursor resume), and spawn contract (parent, `provider`, `native_id`, refused
-fields, `scoped_child`). Host command/spawn/upgrade owners interpret authority
-and evidence; engines receive exact inputs and retain engine-thread ownership.
-Decoder, authorization classifier, hub relay, session attach, and client
-kernel consume catalog contracts. Wire `terminal_id` fields carry any kind's
-resource id.
+| On 1.x | On 2.0 |
+| --- | --- |
+| A document served over a pipe | [A creator](./creators.md) of your own |
+| The ready-made tiles of a folder and of notifications | |
+| `phux agent tree mirror`, `phux agent surface mirror`: another program's window or a whole screen | Web pages only |
+| `[[mirrors]]`, and picking a screen in an app | |
+| `[[producers]]` | `phux creator run` in a pane. It connects again by itself, but nothing starts it |
+| `phux spawn --app NAME` without `--browser` | `phux spawn -- NAME`; its window opens on your screen |
+| `phux spawn --display`, `--headless`: windows on a screen of their own | |
+| `phux spawn --satellite HOST` | `phux spawn --target HOST/@N` opens one beside a block there |
 
-## Delivery modes
+## Where it is in the code
 
-| Mode | Kinds | Catch-up |
-| --- | --- | --- |
-| Log | `AgentSession` records | cursor resume or explicit gap |
-| Raw stream | Terminal PTY bytes | gap fences generation and rebootstraps |
-| Replicated state | Terminal StateSync | deltas against viewer's acknowledged reference |
-| Whole document | `AccessibilityTree`, `PixelSurface`, `Document` | newest document; lapped viewer recut |
-
-Replicated state never skips bytes: each viewer gets deltas against what it
-acknowledged (`phux_resource::replication::ConsumerSync`). Whole-document
-streams take no `FRAME_ACK`; a slow viewer skips intermediate documents. A
-client with no recut within 30 s after a hub fence reattaches and reports the
-document lost after three empty reattaches.
-
-## Producers
-
-A projection's parent supervises its producer. Only a Terminal can parent
-(`ResourceKind::requires_parent`, `can_parent`), so every producer runs in a
-pane and inherits supervision, logs, and upgrade survival. Encoding happens in
-the producer; the server is a fenced relay with no pixel work.
-`SEND_DOCUMENT_INPUT` queues on the producer's connection as an unjournaled
-`document_input` event; once gone, intents are refused, never held. On macOS
-capture grants belong to the app that starts the producer, not the server.
+The server knows no kind. It keeps what is true of every block: its place, its
+name, its runs, who may do what, and in which order it happened. A creator says
+the rest in its declaration, terminals included. The contract is
+[`phux-resource`](../crates/phux-resource/src/creator/mod.rs), and
+`phux-creator-kit` checks any creator against it.

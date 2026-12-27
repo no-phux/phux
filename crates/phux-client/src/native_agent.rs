@@ -10,8 +10,8 @@ mod operations;
 pub mod questions;
 mod transport;
 
-pub use operations::{fetch_launch_recipes, spawn, submit_command};
-pub use transport::ClientError;
+pub use operations::spawn;
+pub(crate) use transport::ClientError;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

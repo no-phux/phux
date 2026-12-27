@@ -110,7 +110,7 @@ test "what is read goes to the program that asked, and to none that is not in fr
     at = c.next_number()
     assert clip_replied(mut c) == "{\"id\":6,\"refused\":\"unavailable\"}"
     c.reads_here = true
-    assert c.focus_two(PaneId.local(2))
+    assert c.focus_pane(PaneId.local(2))
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(8, "")))?
     assert clip_replied(mut c) == "{\"id\":8,\"refused\":\"unavailable\"}"
 }
@@ -142,7 +142,7 @@ test "a tile of another computer is told of there, and its program copies too" {
     assert bphux.field(there[shown].1, 4) is .None && bphux.field(there[shown].1, 6) is .None && bphux.field(there[shown].1, 5) is .None
     assert (bphux.field(there[shown].1, 8) ?? b"") == GUEST.bytes().view_of()
     let next = there.find_index({ f => f.0 == bphux.two.BLOCK_READ }) ?? { assert false; return }
-    assert c.focus_two(PaneId { host: "box", id: 3 })
+    assert c.focus_pane(PaneId { host: "box", id: 3 })
     c.settle()
     let again = sent_there(mut c)
     assert again.any({ f => f.0 == bphux.two.SHOWING && (bphux.field(f.1, 6) ?? b"") == GUEST.bytes().view_of() })

@@ -10,17 +10,8 @@ pub struct Hold {
     pub picked: Option<Picked> = .None,
     /// How many rows that is above the cursor. The blank ones below the cursor come and go with the height.
     priv above: u64 = 0,
-    /// Where the view was put in the terminal `gen`, and how many rows that had had by then.
-    priv put: u64 = 0,
-    priv rows: u64 = 0,
     /// What was read there, until it is found.
     priv read: Option<bphux.state.LookingBack> = .None,
-}
-
-/// Whether the person has scrolled since the view was put back. New rows below carry it along.
-pub fn Hold.scrolled(h: Hold, t: vt.Terminal) -> bool {
-    let now = t.viewport_offset()
-    now < h.put || now - h.put > ever(t).saturating_sub(h.rows)
 }
 
 pub struct Picked { priv sel: vt.Selection, pub text: str }
@@ -56,38 +47,27 @@ priv fn pick(t: vt.Terminal, sel: vt.Selection) -> Option<Picked> {
 /// Counted like the rows of a selection.
 priv fn cursor_row(t: vt.Terminal) -> u64 { t.primary.pages.total_rows.saturating_sub(t.rows()) + t.cursor().row }
 
-/// Puts back what was held, in a terminal that came in place of another. Its older rows may still be on
-/// their way: until then nothing is let go.
+/// Puts back what was held, in a terminal that came in place of another.
 pub fn Glass.put_back(mut g: Glass, mut pane: bphux.state.Pane) {
     if !(pane.replica.phase is .Live) { return }
-    let gen = pane.replica.gen
     let before = std.mem.take(mut pane.scroll_before)
     let read = std.mem.take(mut pane.read_before)
     let to_end = pane.goal is .Newest
     if to_end { pane.goal = .Nowhere }
-    let fresh = if g.held is .Some(h) { h.gen != gen && g.lost is .None } else { false }
-    if fresh { g.lost = std.mem.take(mut g.held) }
-    let .Some(l) = std.mem.take(mut g.lost) else { return }
-    // They may have gone on since the last picture. A view that was still to be put back had not all of its rows.
-    if before is .Some(n) && l.gen != gen && (fresh || n < l.put) { l.back = n; l.read = move read }
+    let same = if g.held is .Some(h) { h.gen == pane.replica.gen } else { true }
+    if same { return }
+    let .Some(l) = std.mem.take(mut g.held) else { return }
+    // They may have gone on since the last picture.
+    if before is .Some(n) { l.back = n; l.read = move read }
     if to_end { l.back = 0; l.read = .None }
-    // Pages of older lines may have come in front already.
-    if l.gen != gen && pane.goal is .Oldest { l.back = ALL_THE_WAY; l.read = .None }
+    if pane.goal is .Oldest { l.back = ALL_THE_WAY; l.read = .None }
     if pane.replica.screen.is_alt_screen() { return }
-    if l.gen == gen && l.scrolled(pane.replica.screen) { return }
     pane.replica.screen.scroll(.Bottom)
-    if l.read is .Some(r) { if below(pane.replica, r) is .Some(n) { l.back = n; l.read = .None } }
+    if l.read is .Some(r) { if below(pane.replica, r) is .Some(n) { l.back = n } }
     if l.back > 0 { pane.replica.screen.scroll(.Delta(l.back.to_i64())) }
     pane.scroll = pane.replica.screen.viewport_offset()
     g.left = if pane.scroll > 0 { .Some(ever(pane.replica.screen).saturating_sub(g.below)) } else { .None }
-    if l.picked is .Some(p) {
-        if again(pane.replica.screen, p, l.above) is .Some(s) { pane.replica.screen.set_selection(s); l.picked = .None }
-    }
-    let more = pane.replica.older is .Some(_)
-    l.gen = gen
-    l.put = pane.scroll
-    l.rows = ever(pane.replica.screen)
-    if more && (pane.scroll < l.back || l.picked is .Some(_)) { g.lost = .Some(move l) }
+    if l.picked is .Some(p) { if again(pane.replica.screen, p, l.above) is .Some(s) { pane.replica.screen.set_selection(s) } }
 }
 
 /// How many rows are below what was read. Those may wrap in other places than they did.

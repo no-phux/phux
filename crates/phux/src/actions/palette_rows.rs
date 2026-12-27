@@ -94,7 +94,7 @@ pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
     "Confirm deletion of an empty session; never ends its panes",
     "`id`, `name` (optional pinned session; defaults to current)" },
     row! { "organize", Session, "Organize everything", [],
-    "Put every pane in the session it belongs in (`phux organize`); moves membership only" },
+    "Put every pane in the session it belongs in; moves membership only" },
     row! { "organize-session", Session, "Organize this session", [],
     "Move this session's panes to the sessions they belong in; other sessions stay" },
     row! { "organize-undo", Session, "Undo organize", [],

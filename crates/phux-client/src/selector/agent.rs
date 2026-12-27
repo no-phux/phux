@@ -54,7 +54,7 @@ impl AgentIndex {
 /// What `%name` resolves to: the one Terminal carrying the name, and its
 /// live `AgentSession` child when it has exactly one (ADR-0103).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentTarget {
+pub(crate) struct AgentTarget {
     /// The Terminal whose `phux.agent/v1` record carries the name.
     pub terminal: ResourceId,
     /// Its unique live `AgentSession` child, when the server serves one.
@@ -240,7 +240,7 @@ fn render_candidates(candidates: &[ResourceId]) -> String {
 /// `state: unknown` (ADR-0075 point 5). No `kind` with `state: unknown` is an
 /// identity-only declaration, not a withdrawal.
 #[must_use]
-pub fn is_withdrawn_agent_record(record: &AgentRecord) -> bool {
+pub(crate) fn is_withdrawn_agent_record(record: &AgentRecord) -> bool {
     record.kind.is_some() && record.state == AgentMetaState::Unknown
 }
 
@@ -256,7 +256,7 @@ pub fn is_withdrawn_agent_record(record: &AgentRecord) -> bool {
 ///
 /// [`AgentResolveError`] — see its variants; [`AgentResolveError::exit_code`]
 /// maps each to its process status.
-pub fn resolve_agent(
+pub(crate) fn resolve_agent(
     name: &str,
     snapshot: &SessionSnapshot,
     index: &AgentIndex,
@@ -308,7 +308,7 @@ pub fn resolve_agent(
 /// # Errors
 ///
 /// Every [`resolve_agent`] error, plus [`AgentResolveError::Withdrawn`].
-pub fn resolve_agent_for_input(
+pub(crate) fn resolve_agent_for_input(
     name: &str,
     snapshot: &SessionSnapshot,
     index: &AgentIndex,
@@ -334,7 +334,7 @@ pub fn resolve_agent_for_input(
 /// ([`AgentResolveError::code`], or `invalid_agent_name` for a name outside
 /// the `%` grammar). `None` when `terminal` has no record.
 #[must_use]
-pub fn agent_address(
+pub(crate) fn agent_address(
     terminal: &ResourceId,
     snapshot: &SessionSnapshot,
     index: &AgentIndex,

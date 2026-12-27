@@ -51,15 +51,15 @@ pub(crate) fn resolve_label(
 }
 
 /// A map from `ResourceId` to its L3 tags (`phux.tags/v1`).
-pub type TagIndex = std::collections::HashMap<ResourceId, Vec<String>>;
+pub(crate) type TagIndex = std::collections::HashMap<ResourceId, Vec<String>>;
 
 /// Session arrangements in handle space, by live session id.
-pub type Arrangements = HashMap<SessionId, ArrangementDoc>;
+pub(crate) type Arrangements = HashMap<SessionId, ArrangementDoc>;
 
 /// What a selector may need beyond the snapshot: tags for `#tag`,
 /// arrangements for group forms, organization records for `^key`.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ResolveContext<'a> {
+pub(crate) struct ResolveContext<'a> {
     /// Tags for `#tag`.
     pub tags: Option<&'a TagIndex>,
     /// Arrangements for `name:N` and `name:N.M`.
@@ -75,7 +75,7 @@ pub struct ResolveContext<'a> {
 /// [`pick_target_pane`], which must never narrow `%name` to an arbitrary pane
 /// (ADR-0075 point 3). Branch to [`resolve_agent`] first.
 #[must_use]
-pub fn resolve_with_tags(
+pub(crate) fn resolve_with_tags(
     selector: &Selector,
     snapshot: &SessionSnapshot,
     tags: &TagIndex,
@@ -96,7 +96,7 @@ pub fn resolve_with_tags(
 /// `^key` against its organization records. A form whose input is missing
 /// falls back (group forms to legacy windows) or misses (`#tag`, `^key`).
 #[must_use]
-pub fn resolve_in(
+pub(crate) fn resolve_in(
     selector: &Selector,
     snapshot: &SessionSnapshot,
     context: &ResolveContext<'_>,
@@ -159,7 +159,7 @@ fn resolve_key(
 /// `phux kill` can tear it down in one round trip; `None` for every
 /// narrower form.
 #[must_use]
-pub fn whole_session_name(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
+pub(crate) fn whole_session_name(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
     let session_id = match selector {
         Selector::Current => snapshot.focused_session,
         Selector::Session(name) => session_id_by_name(snapshot, name)?,
@@ -207,7 +207,7 @@ impl Resolved {
     /// assumed before kinds were dispatched, so the server's own answer
     /// stands.
     #[must_use]
-    pub fn in_snapshot(snapshot: &SessionSnapshot, id: ResourceId) -> Self {
+    pub(crate) fn in_snapshot(snapshot: &SessionSnapshot, id: ResourceId) -> Self {
         let info = crate::resource::find(snapshot, &id);
         Self {
             kind: info.map_or(ResourceKind::Terminal, |info| info.kind),
@@ -220,7 +220,7 @@ impl Resolved {
 /// Choose one pane from a selector's `candidates`: the `focused` one if
 /// present, else the first; `None` on a miss.
 #[must_use]
-pub fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Option<ResourceId> {
+pub(crate) fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Option<ResourceId> {
     candidates
         .iter()
         .find(|id| *id == focused)
@@ -236,7 +236,7 @@ pub fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Opti
 /// would otherwise act on the first match while the help says a tag
 /// addresses every pane that has it.
 #[must_use]
-pub fn ambiguous_tag(
+pub(crate) fn ambiguous_tag(
     selector: &Selector,
     candidates: &[ResourceId],
     snapshot: &SessionSnapshot,

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, RESOURCE_AGENT_KEY, Scope};
+use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
 use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::agent_meta::{AgentRecord, parse_agent_record};
@@ -33,53 +33,6 @@ pub async fn get_record(
         answer.map(|value| value.as_deref().and_then(parse_agent_record)),
         degradation,
     ))
-}
-
-/// Write `record` to `pane`, then confirm with a trailing `GET_METADATA`.
-///
-/// A `record` without a `kind` keeps the pane's current one, read first
-/// with `request_id + 2`, so renaming a detected agent does not make it
-/// kindless. The read-back consumes `request_id + 1`. `SET_METADATA` has no
-/// reply, so the ordered read-back proves the write applied before the
-/// process exits.
-pub async fn set_record(
-    conn: &mut Connection,
-    request_id: u32,
-    pane: &ResourceId,
-    record: &AgentRecord,
-) -> Result<(Answer<Option<AgentRecord>>, Degradation), AttachError> {
-    let mut record = record.clone();
-    let prefetch = if record.kind.is_none() {
-        let (current, degradation) = get_record(conn, pane, request_id.wrapping_add(2)).await?;
-        record.kind = current.ok().flatten().and_then(|current| current.kind);
-        degradation
-    } else {
-        Degradation::default()
-    };
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Resource(pane.clone()),
-        key: RESOURCE_AGENT_KEY.to_owned(),
-        value: record.encode(),
-    })
-    .await?;
-    let (answer, degradation) = get_record(conn, pane, request_id.wrapping_add(1)).await?;
-    Ok((answer, prefetch.and(degradation)))
-}
-
-/// Delete `pane`'s record, confirmed like [`set_record`].
-pub async fn clear_record(
-    conn: &mut Connection,
-    request_id: u32,
-    pane: &ResourceId,
-) -> Result<(Answer<Option<AgentRecord>>, Degradation), AttachError> {
-    conn.send(&FrameKind::DeleteMetadata {
-        request_id,
-        scope: Scope::Resource(pane.clone()),
-        key: RESOURCE_AGENT_KEY.to_owned(),
-    })
-    .await?;
-    get_record(conn, pane, request_id.wrapping_add(1)).await
 }
 
 /// Fetch every pane's decoded `phux.agent/v1` record over one connection.
@@ -111,7 +64,7 @@ pub async fn fetch_index(
 
 /// [`fetch_index`] for `panes` on an open connection, numbering its
 /// requests from `first_request_id` so they stay clear of the caller's.
-pub async fn fetch_index_on<'a>(
+pub(crate) async fn fetch_index_on<'a>(
     conn: &mut Connection,
     panes: impl IntoIterator<Item = &'a ResourceId>,
     first_request_id: u32,
@@ -157,119 +110,4 @@ pub async fn get_records(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::{ScriptSpec, serve_one};
-
-    #[tokio::test]
-    async fn set_then_clear_round_trip_and_surface_interleaved_degradation() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let pane = ResourceId::local(9);
-        let record = AgentRecord {
-            name: "codex".to_owned(),
-            ..AgentRecord::default()
-        };
-        let spec = ScriptSpec::new().degradation_notice("satellite edge is unreachable: timed out");
-        let (socket, server) = serve_one(dir.path(), spec);
-
-        let mut conn = Connection::connect(&socket).await.expect("connect");
-        let (answer, degradation) = set_record(&mut conn, 1, &pane, &record)
-            .await
-            .expect("scripted server answers");
-        assert_eq!(answer, Ok(Some(record.clone())));
-        assert!(!degradation.is_complete());
-        assert_eq!(
-            degradation.notices(),
-            ["satellite edge is unreachable: timed out"]
-        );
-        drop(conn);
-        let seen = server.await.expect("scripted server task");
-
-        assert!(
-            seen.iter().any(|frame| matches!(
-                frame,
-                FrameKind::SetMetadata { request_id: 1, scope: Scope::Resource(scoped), key, .. }
-                    if *scoped == pane && key == RESOURCE_AGENT_KEY
-            )),
-            "expected the SET at request_id 1; sent {seen:?}"
-        );
-        assert!(
-            seen.iter().any(|frame| matches!(
-                frame,
-                FrameKind::GetMetadata { request_id: 2, scope: Scope::Resource(scoped), key }
-                    if *scoped == pane && key == RESOURCE_AGENT_KEY
-            )),
-            "expected the confirming GET at request_id 2; sent {seen:?}"
-        );
-    }
-
-    /// Renaming without a kind keeps the pane's kind; an explicit kind wins.
-    #[tokio::test]
-    async fn set_without_a_kind_keeps_the_panes_kind() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let pane = ResourceId::local(3);
-        let detected = AgentRecord {
-            name: "opencode".to_owned(),
-            kind: Some("opencode".to_owned()),
-            ..AgentRecord::default()
-        };
-        let spec = ScriptSpec::new().stored_metadata(
-            Scope::Resource(pane.clone()),
-            RESOURCE_AGENT_KEY,
-            detected.encode(),
-        );
-        let (socket, _server) = serve_one(dir.path(), spec);
-        let mut conn = Connection::connect(&socket).await.expect("connect");
-        let renamed = AgentRecord {
-            name: "reviewer".to_owned(),
-            ..AgentRecord::default()
-        };
-        let (answer, _) = set_record(&mut conn, 1, &pane, &renamed)
-            .await
-            .expect("scripted server answers");
-        let confirmed = answer.expect("read back").expect("a record");
-        assert_eq!(confirmed.name, "reviewer");
-        assert_eq!(confirmed.kind.as_deref(), Some("opencode"));
-
-        let rekinded = AgentRecord {
-            kind: Some("codex".to_owned()),
-            ..renamed
-        };
-        let (answer, _) = set_record(&mut conn, 10, &pane, &rekinded)
-            .await
-            .expect("scripted server answers");
-        assert_eq!(
-            answer
-                .expect("read back")
-                .expect("a record")
-                .kind
-                .as_deref(),
-            Some("codex")
-        );
-    }
-
-    #[tokio::test]
-    async fn clear_confirms_the_record_is_gone() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let pane = ResourceId::local(4);
-        let (socket, server) = serve_one(dir.path(), ScriptSpec::new());
-
-        let mut conn = Connection::connect(&socket).await.expect("connect");
-        let (answer, degradation) = clear_record(&mut conn, 5, &pane)
-            .await
-            .expect("scripted server answers");
-        drop(conn);
-        let seen = server.await.expect("scripted server task");
-
-        assert!(degradation.is_complete());
-        assert_eq!(answer, Ok(None));
-        assert!(
-            seen.iter().any(|frame| matches!(
-                frame,
-                FrameKind::DeleteMetadata { request_id: 5, scope: Scope::Resource(scoped), key }
-                    if *scoped == pane && key == RESOURCE_AGENT_KEY
-            )),
-            "expected the DELETE at request_id 5; sent {seen:?}"
-        );
-    }
-}
+mod tests {}
