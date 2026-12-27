@@ -20,7 +20,7 @@ for _name in ${!PHUX_@}; do
     unset "$_name"
 done
 EXAMPLE_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/phux-example.XXXXXX")"
-export PHUX_SOCKET="$EXAMPLE_TMPDIR/phux.sock"
+export PHUX_SOCKET="$EXAMPLE_TMPDIR/phux2.sock"
 PHUX_SESSION=demo
 export HOME="$EXAMPLE_TMPDIR/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"

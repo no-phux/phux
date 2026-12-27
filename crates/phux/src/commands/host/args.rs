@@ -115,6 +115,7 @@ pub(crate) struct AddOpts {
 
 /// `phux host <action>` — CRUD over both machine registries through one
 /// namespace.
+#[expect(clippy::large_enum_variant, reason = "read once from the command line")]
 #[derive(Debug, Subcommands)]
 pub(crate) enum HostAction {
     /// Add a machine so `phux attach NAME` reaches it
@@ -331,24 +332,9 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`,
-        /// and the hub enrolls a share credential, never a linked machine's.
-        #[usage(long)]
+        /// Refused: shares are not in phux 2.0 yet.
+        #[usage(long, hide)]
         share_only: bool,
-
-        /// `ro` or `rw` for `--share-only`. Default `rw`.
-        #[usage(long, value_name = "ro|rw")]
-        access: Option<String>,
-
-        /// Lifetime of a `--share-only` grant, at most 12h. A bare number is
-        /// seconds. Default 1h. Named machines pass `--no-expiry` instead.
-        #[usage(long, value_name = "DURATION")]
-        ttl: Option<crate::commands::share::ShareTtl>,
-
-        /// A named `--share-only` machine lasts until revoked. Refused for
-        /// any other ticket.
-        #[usage(long)]
-        no_expiry: bool,
 
         #[usage(flatten)]
         json: JsonOpt,
@@ -370,9 +356,8 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
-        /// For the share channel only: record `link = "share-only"` and do
-        /// not dial the hub, so the hub reaches no pane here.
-        #[usage(long)]
+        /// Refused: shares are not in phux 2.0 yet.
+        #[usage(long, hide)]
         share_only: bool,
 
         #[usage(flatten)]

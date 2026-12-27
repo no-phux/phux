@@ -4,8 +4,9 @@ use std::path::Path;
 use std::pin::Pin;
 
 use phux_client::attach::connection;
+use phux_client::blocks::Runs;
 use phux_client_runtime::dial::DIAL_TIMEOUT;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 
 use super::{asked_at, target};
 
@@ -13,7 +14,7 @@ use super::{asked_at, target};
 /// For when it hung up, which over QUIC is all that is heard of its refusal.
 /// Not asked by who has a 1.x server here, whose verbs do for that one.
 pub(crate) async fn is_old(socket: &Path) -> bool {
-    let there = asked_at(socket).filter(|_| is_line_two(&default_socket_path()));
+    let there = asked_at(socket).filter(|_| !Runs::at(&default_socket_path()).is_other());
     let Some(Ok(there)) = there.map(|computer| target(&computer)) else {
         return false;
     };

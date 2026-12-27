@@ -10,10 +10,7 @@
 mod identity;
 pub(crate) mod reserved;
 
-pub(crate) use identity::{
-    caller, caller_address, default_target_on, own_pane_on, own_terminal_id, own_terminal_id_on,
-    surely_own_pane_on,
-};
+pub(crate) use identity::{caller, caller_address, own_pane_on, own_terminal_id_on};
 
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.
@@ -91,11 +88,11 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: phux_client::conversation::CONTEXT_ENV,
+        name: "PHUX_CHAT_RECORD",
         lines: &[
-            "Private record selected by `phux chat run` (absolute path).",
-            "Scopes mail only, never path claims or terminal authority.",
-            "A bad record fails closed; no fallback to another store.",
+            "Private record of a chat, set by `phux chat run` of phux 1.x",
+            "(absolute path). Chats are not in phux 2.0 yet: `phux mail`",
+            "refuses while it is set, so that nothing is sent elsewhere.",
         ],
     },
     EnvVarSpec {
@@ -415,20 +412,6 @@ mod tests {
         }
         for line in section.lines() {
             assert!(line.len() <= 80, "wider than 80 columns: {line:?}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod terminal_id_tests {
-    use phux_client::spawn::parse_terminal_id;
-
-    #[test]
-    fn terminal_id_reads_bare_and_at_prefixed_ids_only() {
-        assert_eq!(parse_terminal_id("5"), Some(5));
-        assert_eq!(parse_terminal_id("@5"), Some(5));
-        for invalid in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
-            assert_eq!(parse_terminal_id(invalid), None, "{invalid:?}");
         }
     }
 }

@@ -21,7 +21,7 @@ use crate::auth::{ConnectionIdentity, ListenerToken};
 use crate::runtime::workload_auth::WorkloadAuth;
 use crate::transport::quic::{QuicAdmission, QuicBindError, QuicListener};
 use crate::transport::tls::cert_fingerprint;
-use crate::transport::{AcceptErrorDisposition, FrameOrigin, FrameReader, Incoming};
+use crate::transport::{AcceptErrorDisposition, FrameReader, Incoming};
 
 /// The linger of who asks for none.
 ///
@@ -273,10 +273,6 @@ impl<L: Incoming> Incoming for Tracked<L> {
         self.inner.accept_errors_are_fatal()
     }
 
-    fn supports_quic_streams(&self) -> bool {
-        self.inner.supports_quic_streams()
-    }
-
     fn transport_type(&self) -> phux_protocol::policy::TransportType {
         self.inner.transport_type()
     }
@@ -305,20 +301,6 @@ struct TrackedReader<R> {
 impl<R: FrameReader> FrameReader for TrackedReader<R> {
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         self.inner.read_frame_capped(max_len).await
-    }
-
-    fn frame_origin(&self) -> FrameOrigin {
-        self.inner.frame_origin()
-    }
-
-    fn frame_waiting(&self) -> bool {
-        self.inner.frame_waiting()
-    }
-
-    fn take_stream_events(
-        &mut self,
-    ) -> Option<tokio::sync::mpsc::Receiver<crate::transport::quic::QuicStreamEvent>> {
-        self.inner.take_stream_events()
     }
 }
 

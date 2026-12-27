@@ -63,9 +63,9 @@ priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
                 // A script that asks waits for a person too, and is listed by its question.
                 let asks = p.ask is .Some(_)
                 if p.agent.is_empty() && !asks { continue }
-                let state: State = if (asks || p.urgent) && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
+                let state: State = if asks && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
                 let asked = if p.ask is .Some(q) { q.text.clone() } else { "" }
-                let name = if !p.agent.is_empty() { agent_label(p.program_title, p.agent, p.cwd) } else if asked.is_empty() { work_name(p, "") } else { asked }
+                let name = if !p.agent.is_empty() { agent_in(p) } else if asked.is_empty() { work_name(p, "") } else { asked }
                 if state != .Unknown && !d.staffed.contains(c.session.id) { d.staffed.push(c.session.id) }
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }

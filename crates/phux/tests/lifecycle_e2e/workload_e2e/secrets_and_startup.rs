@@ -44,7 +44,6 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
         "phux=trace,phux_server=trace,phux_dial=trace,phux_protocol=trace,phux_client=trace,info";
     let server = server_command(
         dir.path(),
-        TWO,
         &[
             "--quic",
             listeners::LOOPBACK_ANY_PORT,
@@ -60,8 +59,8 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
     .stderr(stderr)
     .spawn()
     .expect("spawn phux server");
-    let server = Server::from_child(server, dir.path().join(TWO));
-    register_loopback_remote(dir.path(), TWO);
+    let server = Server::from_child(server, dir.path().join(SOCKET));
+    register_loopback_remote(dir.path(), SOCKET);
 
     let identity = [
         ("PHUX_WORKLOAD_CERT", cert.as_path()),
@@ -104,7 +103,7 @@ fn a_removed_webtransport_flag_is_ignored() {
     prepare_dirs(dir.path());
     paired(dir.path());
     init_authority(dir.path());
-    let _server = start_two(
+    let _server = start_server(
         dir.path(),
         &[
             "--webtransport",
@@ -114,7 +113,7 @@ fn a_removed_webtransport_flag_is_ignored() {
         ],
         &[],
     );
-    let socket = dir.path().join(TWO);
+    let socket = dir.path().join(SOCKET);
     listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic);
     let report = listeners::listener_report(&socket);
     assert!(
@@ -157,7 +156,7 @@ fn the_retired_workload_mtls_variable_refuses_to_start() {
 /// `phux server ARGS` with `env` must fail to start, and its stderr must
 /// name every needle (the setting and its remedy or replacement).
 fn assert_start_refused(dir: &Path, args: &[&str], env: &[(&str, &str)], needles: &[&str]) {
-    let out = server_command(dir, TWO, args, env)
+    let out = server_command(dir, args, env)
         .output()
         .expect("run phux server");
     let stderr = text(&out.stderr);

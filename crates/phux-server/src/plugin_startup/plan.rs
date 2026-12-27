@@ -34,7 +34,7 @@ impl StartupSpec {
     /// Identity used for cap-skip logging: plugin, startup id, and normalized manifest.
     /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
-    pub fn key(&self) -> StartupKey {
+    pub(crate) fn key(&self) -> StartupKey {
         StartupKey {
             plugin_id: self.plugin_id.clone(),
             startup_id: self.startup_id.clone(),
@@ -45,7 +45,7 @@ impl StartupSpec {
 
 /// Identity used to deduplicate cap-skip logs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StartupKey {
+pub(crate) struct StartupKey {
     /// Manifest `id`.
     pub plugin_id: String,
     /// `[[startup]]` id.

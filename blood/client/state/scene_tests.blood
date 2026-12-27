@@ -1,0 +1,158 @@
+/// The session that the tests look at: a tab with three panes, 1 | (2 / 3), and one with pane 4.
+namespace bphux.state
+
+priv const SECOND: bphux.two.Key = bphux.two.Key { hi: 1, lo: 90 }
+
+priv fn block(n: u64) -> bphux.two.Key { bphux.two.Key { hi: 1, lo: 2 + n } }
+
+priv fn at(n: u32) -> PaneId { PaneId.local(n) }
+
+priv fn split_json(axis: str, first: str, second: str) -> str { "{\"split\":{\"axis\":\"${axis}\",\"share\":5000,\"first\":${first},\"second\":${second}}}" }
+
+/// The session with those blocks, each tab as its layout.
+priv fn scene_json(view: u64, tabs: [(bphux.two.Key, str)], blocks: [u64]) -> str {
+    let keys = std.text.join(["\"${t.0.text()}\"" for t in tabs], ",")
+    let all = std.text.join([tab_json(t.0, t.1) for t in tabs], ",")
+    let rows = std.text.join([block_json(block(n), n) for n in blocks], ",")
+    "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":${view},\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[${keys}]},\"tabs\":[${all}],\"blocks\":[${rows}],\"closes\":[],\"left\":[]}"
+}
+
+priv fn stacked(a: u64, b: u64) -> str { split_json("column", leaf_json(block(a)), leaf_json(block(b))) }
+
+/// Two columns; the right one is split in two.
+priv fn both_tabs() -> Vec<(bphux.two.Key, str)> { [(T, split_json("row", leaf_json(block(1)), stacked(2, 3))), (SECOND, leaf_json(block(4)))] }
+
+/// The server's session is another now.
+priv fn becomes(mut c: Core, view: u64, tabs: [(bphux.two.Key, str)], blocks: [u64]) {
+    told(mut c, bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(scene_json(view, tabs, blocks)))]))
+}
+
+/// The server has taken pane 2 away.
+priv fn second_goes(mut c: Core) {
+    becomes(mut c, 5, [(T, split_json("row", leaf_json(block(1)), leaf_json(block(3)))), (SECOND, leaf_json(block(4)))], [1, 3, 4])
+    c.settle()
+}
+
+priv fn told(mut c: Core, kind: u8, body: [u8]) { c.apply(kind, body) ?? { assert false } }
+
+/// A client that shows it. No pane has been drawn yet.
+priv fn a_core() -> Core {
+    let c = met() ?? { assert false; return Core.new(80, 24, []) }
+    c.resize_window(80, 24)
+    becomes(mut c, 4, both_tabs(), [1, 2, 3, 4])
+    c.out.clear()
+    c
+}
+
+/// The server opens the view of each of these panes, which are shown side by side: that of pane 1 is stream 101.
+priv fn opens_views(mut c: Core, panes: [u32]) {
+    c.fit([Spot { pane: at(n), rect: Rect { w: 40, h: 11 } } for n in panes])
+    let input = std.bytes.Bytes.new()
+    input.push_u16_be(16)
+    input.push_str("terminal.event/1")
+    input.push_u16_be(16)
+    input.push_str("terminal.bytes/1")
+    for f in gone_out(mut c) {
+        if f.0 != bphux.two.VIEW_OPEN { continue }
+        let of = bphux.two.Key.of((bphux.field(f.1, 4) ?? { continue })[16..32]) ?? { continue }
+        let stream = 100 + of.lo - block(0).lo
+        told(mut c, bphux.two.VIEW_OPENED, frame([(1, (bphux.field(f.1, 1) ?? b"").to_vec()), (2, num(stream, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, input.view_of().to_vec())]))
+    }
+}
+
+/// The same client, with the views of its first tab open.
+priv fn a_typed_core() -> Core {
+    let c = a_core()
+    opens_views(mut c, [1, 2, 3])
+    let _ = gone_out(mut c)
+    c
+}
+
+/// The server's session `name` has these tabs now, each with its panes side by side.
+pub fn Core.has_tabs(mut c: Core, name: str, tabs: [Vec<u64>]) { c.has_panes(name, tabs, []) }
+
+/// The same, and these panes run without being shown.
+pub fn Core.has_panes(mut c: Core, name: str, tabs: [Vec<u64>], hidden: [u64]) {
+    let shown: Vec<(bphux.two.Key, str)> = []
+    let blocks: Vec<u64> = hidden.to_vec()
+    for i in 0..tabs.len() {
+        let row = ""
+        for n in tabs[i] { row = if row.is_empty() { leaf_json(block(n)) } else { split_json("row", row, leaf_json(block(n))) }; blocks.push(n) }
+        shown.push((bphux.two.Key { hi: 1, lo: 90 + i }, row))
+    }
+    let view = if c.two is .Some(l) { if l.mirror.view is .Some(v) { v.view + 1 } else { 1 } } else { 1 }
+    let all = scene_json(view, shown, blocks).replace("\"work\"", "\"${name}\"")
+    for n in hidden { let row = block_json(block(n), n); all = all.replace(row, row.replace("\"home\":", "\"detached\":{\"why\":\"hidden\"},\"home\":")) }
+    told(mut c, bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))
+    c.out.clear()
+}
+
+/// A server answers, whose session `name` has these panes side by side. All of them are on screen.
+pub fn Core.serves(mut c: Core, name: str, panes: [u32]) {
+    if c.two is .None { greeted(mut c) ?? { assert false } }
+    c.has_tabs(name, [[n.to_u64() for n in panes]])
+    opens_views(mut c, panes)
+    let _ = gone_out(mut c)
+}
+
+/// The program in each pane of this session is a new one now.
+pub fn Core.runs_anew(mut c: Core) {
+    let l = std.mem.take(mut c.two) ?? { return }
+    let v = std.mem.take(mut l.mirror.view) ?? { return }
+    for r in mut v.blocks { r.block.run = .Some(bphux.two.Run { id: 2, state: "running" }) }
+    l.mirror.view = .Some(move v)
+    c.two = .Some(move l)
+}
+
+/// A pane of another session asks this.
+pub fn Core.asked_elsewhere(mut c: Core, id: PaneId, move ask: Question) {
+    c.elsewhere.panes.push(OtherPane { id: id.clone(), session: [2], ask: .Some(move ask) })
+}
+
+/// What left for the panes that are on screen: these keys, and pastes of their texts, as `PANE:TEXT`.
+pub fn Core.typed_out(mut c: Core, keys: [Key]) -> str {
+    let out = ""
+    for f in gone_out(mut c) {
+        if f.0 != bphux.two.INPUT { continue }
+        let pane = bphux.uint(f.1, 2) - 100
+        for k in keys {
+            let text = k.text
+            let key: bphux.Typed = .Key { key: k.clone() }
+            if bphux.field(f.1, 7) == .Some(key.bytes(.None).view_of()) { out.push("${pane}:${text} ") }
+            let paste: bphux.Typed = .Paste { text: std.bytes.of_str(text), trusted: true }
+            if bphux.field(f.1, 7) == .Some(paste.bytes(.None).view_of()) { out.push("${pane}:paste-${text} ") }
+        }
+    }
+    out
+}
+
+/// A client that shows a session "one" with these tabs. There is another, "two".
+pub fn with_tabs(cols: u64, rows: u64, tabs: [Vec<u64>]) -> Core {
+    let c = met() ?? { assert false; return Core.new(cols, rows, []) }
+    c.resize_window(cols, rows)
+    c.area = Rect { w: cols, h: rows }
+    c.has_tabs("one", tabs)
+    c.lists_sessions(["one", "two"])
+    c
+}
+
+/// The server has these sessions, one of them that in view.
+pub fn Core.lists_sessions(mut c: Core, names: [str]) {
+    let l = std.mem.take(mut c.two) ?? { return }
+    let here = c.client.session.name.clone()
+    l.sessions.lines = [bphux.two.Line { key: if names[i] == here { S } else { bphux.two.Key { hi: 1, lo: if i == 0 { 200 } else { 1 + i } } }, name: names[i].clone() } for i in 0..names.len()]
+    c.two = .Some(move l)
+    c.show_two()
+}
+
+/// The server says what happened in pane `n` since somebody looked, or that somebody has.
+pub fn Core.unseen_is(mut c: Core, n: u32, mark: Option<UnseenMark>) {
+    let l = std.mem.take(mut c.two) ?? { return }
+    let live = match l.mirror.view { .Some(v) => v.live + 1, .None => 1 }
+    c.two = .Some(move l)
+    let what = match mark { .Some(.Bell) => ",\"unseen\":{\"what\":\"bell\",\"since\":5}", .Some(.Finished) => ",\"unseen\":{\"what\":\"finished\",\"since\":5}", .Some(.Output) => ",\"unseen\":{\"what\":\"output\",\"since\":5}", .None => "" }
+    said_two(mut c, live, "{\"unseen\":{\"block\":\"${block(n.to_u64()).text()}\"${what}}}") ?? { assert false }
+}
+
+/// The panes of the tab in view, left to right and top to bottom.
+priv fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }

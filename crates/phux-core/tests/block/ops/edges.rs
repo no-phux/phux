@@ -292,7 +292,6 @@ fn the_server_must_describe_every_new_block() {
             server: SERVER,
             creators: &creators,
             filled,
-            line1: false,
             may: &|_, _| true,
         };
         let mut keys = SequentialKeys::new(*b"blockkey");
@@ -319,6 +318,33 @@ fn a_tab_with_nothing_staying_is_not_locked() {
     assert_eq!(host.refused(lock(true)), Refusal::NothingToLock(tab));
     let undo = Op::Undo { original: unlocked };
     assert_eq!(host.refused(undo), Refusal::NothingToLock(tab));
+}
+
+#[test]
+fn a_lock_counts_a_block_that_is_stopping_as_gone() {
+    let mut host = Host::new();
+    let session = host.work();
+    let a = host.block(new_tab(session));
+    let (tab, run) = (host.tab(a), host.run(a));
+    let force = false;
+    host.ok(Op::StopRun {
+        block: a,
+        run,
+        force,
+    });
+    let locked = true;
+    assert_eq!(
+        host.refused(Op::TabLock { tab, locked }),
+        Refusal::NothingToLock(tab)
+    );
+    // Beside one that stays there is something to lock, and that one stays.
+    let b = host.block(beside(a, phux_core::block::Side::Right));
+    host.ok(Op::TabLock { tab, locked });
+    let at = detached(session);
+    assert_eq!(
+        host.refused(Op::Place { block: b, at }),
+        Refusal::TabLocked(tab)
+    );
 }
 
 #[test]

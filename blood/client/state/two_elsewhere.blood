@@ -1,5 +1,4 @@
-/// What is in the sessions of a 2.0 server that this client does not show. The same as `elsewhere` has of
-/// 1.x, of which the server tells all of it together.
+/// What is in the sessions of the server that this client does not show.
 namespace bphux.state
 
 /// Makes tabs, panes and agents of them. Those who count and list them are told by `count_elsewhere`.
@@ -38,10 +37,10 @@ pub fn Core.keep_shown(mut c: Core, mut old: Core) {
 }
 
 /// After the sessions are listed: which of them wait for the person, and which finished.
-pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on && c.two is .Some(_) { c.count_peers() } }
+pub fn Core.count_elsewhere(mut c: Core) { if c.elsewhere.on { c.count_peers() } }
 
 priv fn other_session(v: bphux.two.View) -> OtherSession {
-    let s = OtherSession { id: id_of_two(v.session.key), layout: [], known: true }
+    let s = OtherSession { id: id_of_two(v.session.key), known: true }
     for key in v.session.tabs {
         let .Some(t) = v.tab(key) else { continue }
         let .Some(drawn) = v.drawn(key) else { continue }

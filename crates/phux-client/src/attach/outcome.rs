@@ -63,32 +63,6 @@ pub enum AttachError {
     /// refusal without reading the message text.
     #[error("server refused the request: {0}")]
     IncompatibleProtocol(String),
-
-    /// `GET_SCREEN` asked for a rendered capture and the `Ok` reply carried
-    /// none: an older server ignores the `format` byte, or the server's own
-    /// render failed (see `snapshot::get_screen_scrollback_format`).
-    #[error("{0}")]
-    FormatUnsupported(String),
-
-    /// A create/ensure may have committed; redial must not replace its operation.
-    #[error("session operation outcome is unknown ({operation:?}); reconcile before retrying")]
-    OperationOutcomeUnknown {
-        /// The operation whose outcome is unknown, when one was minted.
-        operation: Option<phux_protocol::ids::OperationId>,
-    },
-
-    /// A session operation committed, but its exact key could not be selected.
-    #[error(
-        "session operation committed ({operation:?}, {session}); selection unavailable: {message}"
-    )]
-    CommittedSelectionUnavailable {
-        /// The committed operation.
-        operation: phux_protocol::ids::OperationId,
-        /// The session it committed.
-        session: phux_protocol::ids::SessionKey,
-        /// Why selecting it failed.
-        message: String,
-    },
 }
 
 impl From<io::Error> for AttachError {
@@ -121,17 +95,6 @@ pub const fn is_incompatible_protocol(err: &AttachError) -> bool {
 }
 
 impl AttachError {
-    /// A command's `ERROR` reply: [`Self::WrongResourceKind`] for
-    /// `WRONG_RESOURCE_KIND`, else [`Self::Refused`].
-    #[must_use]
-    pub fn refusal(code: phux_protocol::wire::frame::ErrorCode, message: String) -> Self {
-        if code == phux_protocol::wire::frame::ErrorCode::WrongResourceKind {
-            Self::WrongResourceKind(message)
-        } else {
-            Self::Refused(message)
-        }
-    }
-
     /// Whether the connection was lost (or never made) rather than refused,
     /// so redialing may succeed: a server upgrade closes every connection.
     #[must_use]
@@ -158,7 +121,7 @@ impl AttachError {
     /// Whether the installed deadline expired before the server answered
     /// (`connection::install_deadline`): the handshake or one request.
     #[must_use]
-    pub fn is_timeout(&self) -> bool {
+    pub(crate) fn is_timeout(&self) -> bool {
         matches!(self, Self::Io(io) if io.kind() == std::io::ErrorKind::TimedOut)
     }
 
@@ -181,16 +144,6 @@ impl AttachError {
             _ => false,
         }
     }
-}
-
-/// Human phrase for a `RESOURCE_CLOSED` exit status, shared by every surface
-/// that reports a pane exit.
-#[must_use]
-pub fn describe_exit(exit_status: Option<i32>) -> String {
-    exit_status.map_or_else(
-        || "killed (signal or unknown)".to_owned(),
-        |code| format!("exited {code}"),
-    )
 }
 
 #[cfg(test)]

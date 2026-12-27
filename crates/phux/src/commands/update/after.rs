@@ -7,8 +7,6 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use phux_config::socket::{default_socket_path, is_line_two};
-
 use crate::commands::doctor::too_old::too_old;
 
 /// No update waits longer for a sentence.
@@ -49,22 +47,14 @@ pub(super) fn say() -> ExitCode {
     if let Some(said) = words() {
         outln!("{said}");
     }
-    if is_line_two(&default_socket_path()) {
-        for one in too_old() {
-            outln!("{}", one.line());
-        }
+    for one in too_old() {
+        outln!("{}", one.line());
     }
     ExitCode::SUCCESS
 }
 
-#[cfg(feature = "line2")]
 fn words() -> Option<String> {
     crate::commands::two::after_update()
-}
-
-#[cfg(not(feature = "line2"))]
-const fn words() -> Option<String> {
-    None
 }
 
 #[cfg(test)]

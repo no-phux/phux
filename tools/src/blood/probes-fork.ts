@@ -50,10 +50,12 @@ export const FORK: Record<string, Probe> = {
       await answered(c, () => c.type("\x1bOP"));
       await has(c, 1);
       install(c);
-      c.server.env["PHUX_FAKE_SESSION_ID"] = "thread-42";
       const made = await c.server.json("launch", "forking", "--target", shell, "--json");
       const agent = `@${String(made["terminal_id"])}`;
-      await c.sees("args --resume thread-42");
+      await c.sees("args");
+      // What its hook would say.
+      const says = ["--provider", "forking", "--native-id", "thread-42"];
+      await c.server.run("agent", "session", "open", ...says, agent);
       await answered(c, async () => c.leader("o"));
       await answered(c, () => c.type("\x1bOP"));
       await has(c, 3);

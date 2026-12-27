@@ -22,7 +22,6 @@ use crate::spawn::{TERMINAL_ID_ENV, parse_terminal_id, same_socket};
 mod caller;
 mod check;
 mod tmux;
-#[cfg(feature = "line2")]
 mod two;
 
 pub use caller::{Caller, Refused};
@@ -98,15 +97,6 @@ impl OwnPane {
         match self {
             Self::Confirmed(id) => Some(*id),
             Self::Doubted(doubt) if doubt.hook || !doubt.disproved() => doubt.id,
-            Self::None | Self::Doubted(_) => None,
-        }
-    }
-
-    /// The pane, when confirmed.
-    #[must_use]
-    pub const fn id(&self) -> Option<u32> {
-        match self {
-            Self::Confirmed(id) => Some(*id),
             Self::None | Self::Doubted(_) => None,
         }
     }

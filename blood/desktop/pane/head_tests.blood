@@ -121,7 +121,7 @@ priv fn drawn(h: Header, mut scene: ui.Scene<Msg>, mut shell: ui.Window) {
 priv fn buttons_in(scene: ui.Scene<Msg>, t: desk.base.Tile) -> Vec<(str, f32)> {
     let label = strip_id(t).child("label")
     let at: Vec<(str, f32)> = []
-    for name in ["shares", "answer", "again", "shut", "below"] { if scene.rect_of(label.child(name)) is .Some(r) { at.push((name.clone(), r.x + r.w / 2.0)) } }
+    for name in ["answer", "again", "shut", "below"] { if scene.rect_of(label.child(name)) is .Some(r) { at.push((name.clone(), r.x + r.w / 2.0)) } }
     at
 }
 

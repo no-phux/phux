@@ -1,4 +1,4 @@
-//! Read-only share links (`docs/remote.md#sharing-a-session-read-only`).
+//! Read-only share links.
 //!
 //! A share link is a pairing-store credential: a SHA-256 verifier in the
 //! owner-only `remote-tokens` file, compared in constant time, listed by
@@ -18,7 +18,7 @@ use phux_protocol::scope::{ScopeGrant, Selector, TerminalScopeSet};
 use super::{AuthError, AuthenticatedCredential, MintedCredential, mint_credential};
 
 /// The principal every share link is minted with.
-pub const SHARE_LINK_PRINCIPAL: &str = "share-link";
+pub(crate) const SHARE_LINK_PRINCIPAL: &str = "share-link";
 
 /// What a share link may do on its session: list it and read it. Never
 /// `bind`, `input`, `create`, `signal` or anything on another selector.

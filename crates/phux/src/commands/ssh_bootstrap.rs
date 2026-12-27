@@ -16,11 +16,10 @@
 
 use std::process::{Command, ExitCode, Stdio};
 
-use phux_config::socket::default_socket_path;
 use phux_protocol::Version;
 
 use super::attach;
-use super::bootstrap::{protocol_version, spoken};
+use super::bootstrap::protocol_version;
 use super::enroll::{authority, login, ssh_hostname, ssh_program};
 use super::rec::RecordSpec;
 use crate::exit_codes::{EXIT_FAILURE, ssh_exit};
@@ -140,7 +139,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         }
     };
     info!("attaching over QUIC to {target}; ssh is out of the path");
-    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec).code
+    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec)
 }
 
 /// While this attach rides ssh, bootstrap a listener without a prompt and
@@ -290,7 +289,7 @@ fn bootstrap(args: &SshAttach<'_>) -> Result<Report, Failure> {
 
     let report =
         parse_report(&String::from_utf8_lossy(&output.stdout)).map_err(Failure::Fallback)?;
-    let ours = spoken(&default_socket_path());
+    let ours = phux_protocol::v2::VERSION;
     check_protocol(ours, report.protocol_version.as_deref(), &args.destination)
         .map_err(Failure::Fallback)?;
     Ok(report)

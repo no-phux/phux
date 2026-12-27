@@ -32,10 +32,12 @@ pub(crate) struct Wanted<'a> {
     pub(crate) open: bool,
 }
 
-/// Make or find that session. `None` when `socket` is none of a 2.0 server.
-pub(crate) fn bind(socket: &Path, want: Wanted<'_>) -> Option<ExitCode> {
-    let (runtime, two) = there(socket.to_owned(), true)?;
-    Some(done(runtime, two, |two| bound(two, want)))
+/// Make or find that session.
+pub(crate) fn bind(socket: &Path, want: Wanted<'_>) -> ExitCode {
+    match there(socket.to_owned(), true) {
+        Ok((runtime, two)) => done(runtime, two, |two| bound(two, want)),
+        Err(code) => code,
+    }
 }
 
 async fn bound(mut two: Two, want: Wanted<'_>) -> Done {
@@ -109,9 +111,9 @@ fn kept(mut why: Refusal, want: &Wanted<'_>, path: &Path) -> Refusal {
 }
 
 /// The sessions there, with what they recorded of where they were made.
-/// `None` when this is no 2.0 server.
-pub(crate) fn sessions(socket: &Path) -> Option<Result<Vec<SessionInfo>, Refusal>> {
-    let (runtime, two) = there(socket.to_owned(), false)?;
+/// `None` when no server says.
+pub(crate) fn sessions(socket: &Path) -> Option<Vec<SessionInfo>> {
+    let (runtime, two) = there(socket.to_owned(), false).ok()?;
     let read = async |mut two: Two| {
         let host = two.host().await?;
         let here = host.sessions.iter().filter(|line| line.host == host.host);
@@ -125,7 +127,7 @@ pub(crate) fn sessions(socket: &Path) -> Option<Result<Vec<SessionInfo>, Refusal
             .collect::<Result<Vec<_>, LinkError>>()
             .map_err(Refusal::from)
     };
-    Some(two.and_then(|two| runtime.block_on(read(two))))
+    two.and_then(|two| runtime.block_on(read(two))).ok()
 }
 
 fn recorded(attrs: &Attrs) -> Vec<(String, String)> {
@@ -136,9 +138,10 @@ fn recorded(attrs: &Attrs) -> Vec<(String, String)> {
     directory.into_iter().chain(repository).collect()
 }
 
-/// End the session called `name`. `None` when this is no 2.0 server.
-pub(crate) fn close(name: &str, socket: &Path) -> Option<Result<(), String>> {
-    let (runtime, two) = there(socket.to_owned(), false)?;
+/// End the session called `name`.
+pub(crate) fn close(name: &str, socket: &Path) -> Result<(), String> {
+    let (runtime, two) =
+        there(socket.to_owned(), false).map_err(|_| "no async runtime".to_owned())?;
     let close = async |mut two: Two| {
         let line = two.known_session(name).await?;
         let key = same(&line.session.key).map_err(LinkError::from)?;
@@ -147,5 +150,5 @@ pub(crate) fn close(name: &str, socket: &Path) -> Option<Result<(), String>> {
         Ok::<_, Refusal>(())
     };
     let closed = two.and_then(|two| runtime.block_on(close(two)));
-    Some(closed.map_err(|why| why.err.message))
+    closed.map_err(|why| why.err.message)
 }

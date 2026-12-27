@@ -17,12 +17,11 @@ const JUDGES = [
   "app-tests",
   "desktop",
   "windows",
-  "browser",
   "rune",
   "rest",
 ];
 /** Those that go on after phux and its app are out. What is red there opens the issue. */
-const AFTER = ["browser", "rune", "rest", "desktop"];
+const AFTER = ["rune", "rest", "desktop"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -59,9 +58,6 @@ test("every caller of the phone build may find an earlier run's compiler", () =>
 });
 
 test("Android links libghostty by name, never an engine meant for the host", () => {
-  const script = read("packaging/build-mobile-ffi-android.sh");
-  expect(script).toContain("unset GHOSTTY_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR");
-  expect(script).toContain('echo "engine=libghostty"');
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
 
@@ -117,7 +113,7 @@ test("the blood channel is built beside the tests and published after those that
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // The issue names those that come later.
   const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
-  for (const name of ["browser", "rune", "rest", "scripts"]) expect(about).toContain(name);
+  for (const name of ["rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",

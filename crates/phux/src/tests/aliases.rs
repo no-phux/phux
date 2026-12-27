@@ -2,21 +2,6 @@
 
 use super::*;
 
-#[test]
-fn decision_entry_points_follow_the_cartridge_feature() {
-    for line in [
-        "phux decision",
-        "phux decision list --json",
-        "phux decision rpc",
-    ] {
-        assert_eq!(
-            parse(line).is_ok(),
-            cfg!(feature = "decision-inbox"),
-            "{line}"
-        );
-    }
-}
-
 /// Parse `line` to its resolved [`Command`], panicking on any failure.
 fn parsed(line: &str) -> Command {
     parse(line)
@@ -92,6 +77,9 @@ fn completions_still_carry_socket() {
 fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
+    /// What only phux 1.x does: each parses, so that it can say so. That each
+    /// does is in `server2::verbs`.
+    const REFUSED: &str = include_str!("refused.txt");
     /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[
         // The refdocs generator: machine-only since it
@@ -104,6 +92,8 @@ fn no_unregistered_hidden_cli_surface() {
         // Far end of `phux attach --ssh`: machine-invoked
         // over ssh, same reasoning as stdio-bridge.
         "phux bootstrap",
+        // Keeps the store of mail and claims while somebody uses it.
+        "phux keeper",
         // `phux mcp` runs one for a target on a computer that was added.
         "phux target-pipe",
         // A plugin's `[[lua.scripts]]` event script: the server starts it
@@ -135,8 +125,6 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent hook-transcript",
         // Its recap writer: the finished turn's `phux.recap/v1` record.
         "phux agent hook-recap",
-        // Server-bootstrapped durable ACP guardian, never a human verb.
-        "phux agent host",
         // The Blood client runs it to sign with this machine's ssh-agent for
         // the panes of another one.
         "phux agent-pipe",
@@ -147,10 +135,12 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent stats",
         // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
-        // Until 2.0 is released.
-        #[cfg(feature = "line2")]
+        // A 1.x server had agent sessions to close. Taken, and does nothing.
+        "phux update --close-agent-sessions",
+        "phux upgrade --close-agent-sessions",
+        // For who comes from 1.x, whose last build names it.
         "phux preview-upgrade",
-        #[cfg(feature = "line2")]
+        // A creator's own words, for programs.
         "phux creator",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",
@@ -180,9 +170,9 @@ fn no_unregistered_hidden_cli_surface() {
 
     let mut tree_rows = BTreeSet::new();
     walk(Cli::spec().root, "phux", &mut tree_rows);
-    for internal in INTERNAL {
+    for internal in INTERNAL.iter().copied().chain(REFUSED.lines()) {
         assert!(
-            tree_rows.remove(*internal),
+            tree_rows.remove(internal),
             "{internal} is allowlisted as internal but no longer hidden \
                  in the tree; prune the allowlist"
         );

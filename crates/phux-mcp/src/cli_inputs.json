@@ -428,12 +428,6 @@
     },
     "required": []
   },
-  "api list": {
-    "positionals": [],
-    "properties": {
-      "quiet": {}
-    }
-  },
   "approvals": {
     "positionals": [],
     "properties": {}
@@ -752,18 +746,6 @@
     },
     "required": []
   },
-  "organize": {
-    "positionals": [
-      "session"
-    ],
-    "properties": {
-      "dry-run": {},
-      "min-confidence": {},
-      "offline": {},
-      "session": {},
-      "undo": {}
-    }
-  },
   "paste": {
     "positionals": [
       "target",
@@ -777,46 +759,6 @@
       "untrusted": {},
       "when-quiet": {}
     }
-  },
-  "perf": {
-    "positionals": [],
-    "properties": {
-      "reset": {
-        "description": "Zero the server's metrics after each snapshot.",
-        "type": "boolean"
-      },
-      "watch": {
-        "description": "Poll this often and print each interval as a delta. A bare number is seconds.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
-  "perf trace": {
-    "positionals": [],
-    "properties": {
-      "out": {
-        "description": "Copy the trace here as well.",
-        "type": "string"
-      },
-      "seconds": {
-        "description": "How long to record. A bare number is seconds.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
-  "project inspect": {
-    "positionals": [
-      "path"
-    ],
-    "properties": {
-      "path": {
-        "description": "Path inside the repository or worktree to inspect.",
-        "type": "string"
-      }
-    },
-    "required": []
   },
   "relaunch": {
     "positionals": [
@@ -836,13 +778,6 @@
       "new-name": {},
       "remote": {},
       "target": {}
-    }
-  },
-  "resource execution": {
-    "positionals": [],
-    "properties": {
-      "remote": {},
-      "request-json": {}
     }
   },
   "resource methods": {
@@ -921,89 +856,6 @@
       "target": {},
       "timeout": {},
       "when-quiet": {}
-    }
-  },
-  "share changes": {
-    "positionals": [
-      "name"
-    ],
-    "properties": {
-      "after": {},
-      "limit": {},
-      "name": {},
-      "wait": {}
-    }
-  },
-  "share edit": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "name": {},
-      "new": {},
-      "old": {},
-      "path": {}
-    }
-  },
-  "share grep": {
-    "positionals": [
-      "name",
-      "pattern"
-    ],
-    "properties": {
-      "all": {},
-      "context": {},
-      "fixed": {},
-      "max-matches": {},
-      "name": {},
-      "pattern": {},
-      "prefix": {}
-    }
-  },
-  "share ls": {
-    "positionals": [
-      "name"
-    ],
-    "properties": {
-      "name": {},
-      "prefix": {}
-    }
-  },
-  "share read": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "name": {},
-      "path": {}
-    }
-  },
-  "share rm": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "name": {},
-      "path": {}
-    }
-  },
-  "share write": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "from": {},
-      "idempotency-key": {},
-      "if-absent": {},
-      "name": {},
-      "path": {}
     }
   },
   "signal": {
@@ -1108,20 +960,6 @@
     "properties": {
       "tags": {},
       "target": {}
-    }
-  },
-  "terminal create": {
-    "positionals": [],
-    "properties": {
-      "request-json": {}
-    }
-  },
-  "terminal operation": {
-    "positionals": [],
-    "properties": {
-      "idempotency-key": {},
-      "remote": {},
-      "session": {}
     }
   },
   "upload": {

@@ -40,10 +40,8 @@ jobs:
       lint: ${{ steps.plan.outputs.lint }}
       tests: ${{ steps.plan.outputs.tests }}
       e2e: ${{ steps.plan.outputs.e2e }}
-      ffi: ${{ steps.plan.outputs.ffi }}
       icount: ${{ steps.plan.outputs.icount }}
       integrations: ${{ steps.plan.outputs.integrations }}
-      web: ${{ steps.plan.outputs.web }}
       native: ${{ steps.plan.outputs.native }}
       rune: ${{ steps.plan.outputs.rune }}
       release_qualify: ${{ steps.plan.outputs.release_qualify }}
@@ -247,25 +245,6 @@ jobs:
           PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
         run: nix develop .#test-archive -c just e2e
 
-  # phux-client-ffi with the mobile artifact's features shares no artifacts
-  # with the unit pool.
-  ffi:
-    name: rust ffi
-    needs: plan
-    if: needs.plan.outputs.ffi == 'true'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: uniffi
-          build-cache: deps
-      - run: nix develop -c just binding-uniffi-test
-
   # x86_64 callgrind counts: the checked-in baseline is an x86_64 number.
   icount:
     name: rust icount
@@ -323,45 +302,6 @@ jobs:
       # Only just from the pinned nixpkgs; Node, npm and Bun stay the ones above.
       - run: jdix x --no-build .#just -- just agent-integrations-check
 
-  # `just web-check` still runs both. The cache action saves only from main.
-  web-vt:
-    name: web (vt)
-    needs: plan
-    if: needs.plan.outputs.web == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-vt
-          workspaces: clients/phux-web
-      - name: just web-vt-check
-        run: nix develop -c just web-vt-check
-
-  web-client:
-    name: web (client + browser)
-    needs: plan
-    if: needs.plan.outputs.web == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-client
-          workspaces: |
-            clients/phux-web
-            . -> target/web-native
-      - name: just web-client-check
-        run: nix develop .#browser -c just web-client-check
-
   # A clean contributor machine: rustup, the pinned Zig, no Nix, no cache.
   native:
     name: native setup
@@ -411,7 +351,7 @@ jobs:
     # Fresh drafts leave ci absent. This cannot revoke older same-SHA checks:
     # automated arming must first pass pr-ready-ci (docs/ci.md).
     name: ${{ github.event.pull_request.draft && 'ci (draft)' || 'ci' }}
-    needs: [plan, guards, lint, test-build, tests, e2e, ffi, icount, integrations, web-vt, web-client, native, rune]
+    needs: [plan, guards, lint, test-build, tests, e2e, icount, integrations, native, rune]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -454,7 +394,7 @@ jobs:
   # otherwise keep the newest older restore source for each known prefix.
   prune-build-cache:
     name: prune superseded build caches
-    needs: [lint, test-build, ffi, icount]
+    needs: [lint, test-build, icount]
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

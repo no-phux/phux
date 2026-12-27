@@ -1,8 +1,7 @@
 //! The producers behind `phux agent tree|surface|page|doc|app`: processes
 //! that mirror an application, a window, a display or a browser page into
 //! the `AccessibilityTree`, `PixelSurface` and `Document` resources of a
-//! pane, and carry out the input intents viewers send back
-//! (`docs/resource-kinds.md#producers`).
+//! pane, and carry out the input intents viewers send back.
 //!
 //! - accessibility trees: macOS Accessibility (`mirror`), Linux AT-SPI
 //!   (`mirror_atspi`);
@@ -12,6 +11,8 @@
 //! - typed documents over a pipe, a folder or desktop notifications
 //!   (`doc_producer`);
 //! - an application launched and mirrored as one (`app`).
+//!
+//! Nothing starts it today: it speaks to a 1.x server only.
 //!
 //! The `phux` binary owns the verbs (argument parsing, output and wiring)
 //! and installs the [`Cli`] this crate reports through.

@@ -17,23 +17,8 @@ const OWNER_ONLY: &str = "umask 077;";
 /// already runs.
 const SERVICE_ALREADY_RUNNING: &str = "phux service already running";
 
-/// Make sure a server is running on `ssh_host` and, under
-/// [`ServicePolicy::Install`], that it keeps running. Confirms `phux` first so a
-/// lost install is reported as that.
-pub(crate) fn ensure_remote_server(
-    ssh_host: &str,
-    remote_phux: &str,
-    quic_port: u16,
-    policy: ServicePolicy,
-) -> Result<Supervision, EnrollFailure> {
-    remote_phux_version(ssh_host, remote_phux)?;
-    ensure_remote_server_after_version(ssh_host, remote_phux, quic_port, policy)
-        .map_err(EnrollFailure::Pair)
-}
-
 /// Start the server on `ssh_host` the way it is set up there, which changes
 /// nothing of that.
-#[cfg(feature = "line2")]
 pub(crate) fn start_remote_server(ssh_host: &str, remote_phux: &str) -> Result<(), EnrollFailure> {
     remote_phux_version(ssh_host, remote_phux)?;
     let started = ssh_run(ssh_host, &[OWNER_ONLY, remote_phux, "service", "start"])
@@ -44,7 +29,7 @@ pub(crate) fn start_remote_server(ssh_host: &str, remote_phux: &str) -> Result<(
     Err(EnrollFailure::NotListening(started.failure_detail()))
 }
 
-/// [`ensure_remote_server`] once `phux` is known to be there. Under
+/// Make sure a server runs on `ssh_host`, where `phux` is known to be. Under
 /// [`ServicePolicy::Install`], `phux service install --quic` covers every state:
 /// no unit (written and started), a stopped unit (reloaded), or a live server
 /// holding the socket (refused, then answered with `--adopt`). Anything else

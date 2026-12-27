@@ -2,8 +2,8 @@
 
 ## The phux server
 
-Not on a 2.0 server: pages, documents and keeping the computer awake. There a pane learns of another branch once its own
-program settles, not when a pane beside it changes the branch. A session that is not back yet is made anew by its name.
+Not on a 2.0 server: keeping the computer awake. A pane learns of another branch once its own program settles, not when a
+pane beside it changes the branch. A session that is not back yet is made anew by its name.
 
 As phux wants it: a saved command is started again only by the person (`docs/recovery.md`); text from before a restart needs
 `[restore] scrollback`.
@@ -17,6 +17,7 @@ As phux wants it: a saved command is started again only by the person (`docs/rec
 - **Files** are read as text up to 1 MB, pictures up to 8 MB. A path that begins with `~` cannot be read.
 - **Pages** take no right click, no pointer that only moves, no input method, and have no address field. A reader hears
   their name only.
+- **A hidden tile** of any kind is looked at only by giving it a place, which everybody in the session sees.
 - **Several keys one after the other** are written in `desktop.toml` by hand.
 - **The quick terminal** has no key of its own on Wayland: the desktop runs `phux-blood --quick`. There it is in the middle
   and stays until it is asked for again, and on GNOME it is an ordinary window. The app has to run.

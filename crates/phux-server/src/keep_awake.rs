@@ -13,19 +13,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use phux_config::KeepAwake;
-use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
 use serde::Serialize;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::state::SharedState;
-
 /// How often the ticker re-decides.
 const TICK: Duration = Duration::from_secs(15);
-
-/// Global metadata key of the keep-awake state ([`KeepAwake::STATUS_KEY`]).
-pub const STATUS_KEY: &str = KeepAwake::STATUS_KEY;
 
 /// Wakes the ticker when a client writes [`KeepAwake::MODE_KEY`].
 static NUDGE: Notify = Notify::const_new();
@@ -33,15 +27,6 @@ static NUDGE: Notify = Notify::const_new();
 /// Re-decide now rather than at the next tick.
 pub(crate) fn nudge() {
     NUDGE.notify_one();
-}
-
-/// The mode in force: a client's override at [`KeepAwake::MODE_KEY`], else
-/// the configured one.
-#[must_use]
-pub fn mode(configured: KeepAwake, stored: Option<&[u8]>) -> KeepAwake {
-    stored
-        .and_then(|bytes| serde_json::from_slice(bytes).ok())
-        .unwrap_or(configured)
 }
 
 /// The running inhibitor. Process-wide so [`release`] can stop it from the
@@ -54,7 +39,7 @@ fn inhibitor() -> MutexGuard<'static, Option<Child>> {
 
 /// Whether the inhibitor should be held with `working` agents at work.
 #[must_use]
-pub const fn wanted(mode: KeepAwake, working: usize) -> bool {
+pub(crate) const fn wanted(mode: KeepAwake, working: usize) -> bool {
     match mode {
         KeepAwake::Off => false,
         KeepAwake::WhileAgentsWork => working > 0,
@@ -154,33 +139,6 @@ pub(crate) struct Held {
     mode: KeepAwake,
 }
 
-impl Wants for SharedState {
-    fn wants(&self) -> (KeepAwake, usize) {
-        self.with(|s| {
-            let stored = s.metadata().get(&Scope::Global, KeepAwake::MODE_KEY);
-            let working = s
-                .metadata()
-                .resource_values(RESOURCE_AGENT_KEY)
-                .filter(|value| {
-                    phux_agent_session::state::stored_state(Some(value)).as_deref()
-                        == Some("working")
-                })
-                .count();
-            (mode(s.config().keep_awake, stored.as_deref()), working)
-        })
-    }
-
-    fn tell(&self, state: Option<Held>) {
-        let record = state.and_then(|held| serde_json::to_vec(&held).ok());
-        self.with_mut(|s| {
-            drop(match record {
-                Some(record) => s.metadata_set(&Scope::Global, STATUS_KEY, record),
-                None => s.metadata_delete(&Scope::Global, STATUS_KEY),
-            });
-        });
-    }
-}
-
 /// Start the ticker on the current `LocalSet`; on a platform with no
 /// inhibitor only clear a state an upgrade carried.
 pub(crate) fn spawn(server: impl Wants + 'static, root_token: &CancellationToken) {
@@ -233,16 +191,5 @@ mod tests {
             assert!(wanted(KeepAwake::Always, working));
             assert_eq!(wanted(KeepAwake::WhileAgentsWork, working), working > 0);
         }
-    }
-
-    #[test]
-    fn a_stored_mode_overrides_the_configured_one() {
-        assert_eq!(mode(KeepAwake::Off, None), KeepAwake::Off);
-        assert_eq!(mode(KeepAwake::Off, Some(b"\"always\"")), KeepAwake::Always);
-        assert_eq!(mode(KeepAwake::Always, Some(b"\"off\"")), KeepAwake::Off);
-        assert_eq!(
-            mode(KeepAwake::WhileAgentsWork, Some(b"junk")),
-            KeepAwake::WhileAgentsWork
-        );
     }
 }

@@ -12,8 +12,7 @@ use super::{
     GridDamage, GridProjector,
 };
 
-/// `Cell`'s size and every field offset are the mobile bridge's 36-byte cell
-/// contract; a change here breaks the phone apps' decoder.
+/// A cell is 36 bytes: a screen of them is copied for every frame.
 #[test]
 fn cell_layout_is_pinned() {
     assert_eq!(size_of::<Cell>(), 36);

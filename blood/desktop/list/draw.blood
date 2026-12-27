@@ -201,7 +201,6 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         if attached && r.names && r.pane is .Some(pane) {
             v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
         } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
-        if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         if r.pane is .Some(_) { terminal(f.look, r.count, mut v) }
         let pop = attached && f.focus is .Some(_) && v.hover_within(v.scope_id())
         let close = pop && r.names
@@ -250,7 +249,7 @@ priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     let left = if r.folded is .Some(_) { ARROW } else if r.depth == 2 && r.pane is .None { inset(r.depth) + ICON + GAP } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
-        radius: f.look.finish.pill, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
+        radius: f.look.finish.pill, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }
@@ -271,6 +270,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Lost | .Ended | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Ended | .Working => f.look.quiet,
     }
 }

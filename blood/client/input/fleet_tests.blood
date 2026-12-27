@@ -6,7 +6,7 @@ priv fn fleet_rig() -> Rig {
     r.core.client.panes[0].agent_state = "working"
     r.core.client.panes[0].cwd = "/src/castle"
     r.core.client.panes[2].agent = "bard"
-    r.core.client.panes[2].urgent = true
+    r.core.client.panes[2].ask = .Some(bphux.state.Question { id: "q", text: "Go on?" })
     r.core.client.sessions.push(bphux.state.SessionRow { id: 3, name: "three", tabs: 1 })
     r.core.client.far_agents.push(bphux.state.FarAgent { pane: pid(20), session: "two", session_id: 2, name: "druid", state: "blocked" })
     r
@@ -15,7 +15,7 @@ priv fn fleet_rig() -> Rig {
 test "agent-fleet lists this session's panes, then the others' agents" {
     let r = fleet_rig()
     r.send("\x01A")
-    std.test.assert_eq(r.menu(), r.menu(), "Agents: ◔ 0.0 wizard, · 0.1 no agent, ● 1.0 bard, Switch to three, ● druid · two,")
+    std.test.assert_eq(r.menu(), r.menu(), "Agents: ◔ 0.0 wizard, · 0.1 n2, ● 1.0 Go on?, ● druid · two, Switch to three,")
     let .Some(.Menu { rows, chosen, .. }) = r.core.client.overlay else { assert false; return }
     std.test.assert_eq("detail", rows[0].detail, "working · castle")
     // The one that waits is under the cursor, so Enter alone goes there.

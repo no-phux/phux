@@ -8,112 +8,11 @@
 //! 3. The whole batch is one acknowledged `APPLY_INPUT` operation: `OK` is
 //!    a kernel-queue receipt and `INPUT_DELIVERY_UNKNOWN` is terminal.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::agent::document::{AgentSendKeysDocument, SentAgent, V1};
 use phux_client::agent_meta::AgentRecord;
-use phux_client::agent_prompt::{PromptOutcome, deliver_acknowledged, validate_batch};
-use phux_client::read::Verb;
-use phux_config::socket::default_socket_path;
-use phux_protocol::ids::InputOperationId;
-
-use crate::commands::json_err::codes;
-use crate::commands::{json_err, parse_selector, resolve_target_for_input};
-
-use super::prompt::{FailureVerb, refusal_code, report_failure};
-
-/// `phux agent send-keys TARGET KEYS... [--expect-agent NAME]
-/// [--expect-kind KIND] [--json]`.
-pub(super) fn run_agent_send_keys(
-    target: &str,
-    keys: &[String],
-    flags: &super::action_flags::SendKeysFlags,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let json = flags.json;
-    if keys.is_empty() {
-        return json_err::Refusal::new(
-            codes::INVALID_KEY_SPEC,
-            "no keys to send",
-            "pass at least one key spec, e.g. `phux agent send-keys @7 \"yes\" Enter`",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
-    }
-    // Contract 1: validate the whole batch before opening a connection.
-    if let Err(err) = phux_client::send_keys::check_keys(keys) {
-        return crate::commands::send_keys::key_spec_refusal(&err).emit(json);
-    }
-    let events = phux_client::send_keys::events_for(keys);
-    // A literal run not followed by Enter is one event per character, so the
-    // event cap is reachable; refuse rather than split the batch.
-    if let Err(refusal) = validate_batch(&events) {
-        return json_err::Refusal::new(
-            refusal_code(&refusal),
-            format!("{refusal}; nothing was sent"),
-            "send fewer keys per invocation. phux will not split one batch across two \
-                 operations: a half-delivered key sequence is the failure all-or-nothing \
-                 exists to prevent",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
-    }
-
-    let selector = match parse_selector(Some(target), json) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let Some(operation_id) = InputOperationId::new(uuid::Uuid::new_v4().into_bytes()) else {
-        return json_err::Refusal::new(
-            json_err::codes::INTERNAL_ERROR,
-            "could not generate an input operation id",
-            "report this: a v4 UUID is all-zero with probability 2^-128",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(json);
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());
-    let key_count = keys.len();
-
-    super::block_on(async move {
-        let pane =
-            match resolve_target_for_input(&socket_path, &selector, Verb::AgentSendKeys).await {
-                Ok(id) => id,
-                Err(refusal) => return refusal.emit(json),
-            };
-        let label = crate::commands::attach::far::address(&pane);
-        let verify = |record: &AgentRecord| {
-            identity_mismatch(record, expect_agent.as_deref(), expect_kind.as_deref())
-        };
-        // Contracts 2 and 3, shared with `agent prompt`.
-        let outcome = deliver_acknowledged(
-            &socket_path,
-            &pane,
-            operation_id,
-            events,
-            &verify,
-            // No completion gate: that is `agent prompt --wait`'s question.
-            None,
-            None,
-        )
-        .await;
-
-        match outcome {
-            Ok(outcome) => report_delivered(json, &label, &outcome, key_count),
-            Err(err) => {
-                // A busy lane keeps this verb's published `transport` code.
-                let verb = FailureVerb {
-                    name: "agent send-keys",
-                    busy_code: json_err::codes::TRANSPORT,
-                    recovery_operation: None,
-                };
-                report_failure(&verb, json, &label, &socket_path, &err)
-            }
-        }
-    })
-}
+use phux_client::agent_prompt::PromptOutcome;
 
 /// Report a delivered batch: silence without `--json`, one document with it.
 pub(crate) fn report_delivered(

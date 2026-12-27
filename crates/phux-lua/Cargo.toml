@@ -13,16 +13,12 @@ authors.workspace = true
 workspace = true
 
 [features]
-decision-inbox = []
-# `PhuxHost`, which maps Rex's server methods onto a phux server through the
+# `BlocksHost`, which maps Rex's server methods onto a phux server through the
 # phux client library. A host that brings its own `Host` (Rune, the server)
 # turns it off and gets the runtime core alone: the Lua state, the `rex`
 # table, its phase rules, capabilities and budgets.
 default = ["phux"]
 phux = ["dep:base64", "dep:phux-client", "dep:phux-client-core", "dep:phux-config", "dep:phux-core", "dep:phux-protocol", "dep:tokio"]
-# `BlocksHost`, for a 2.0 server. Nothing that is shipped may turn it on
-# (tools/src/policy/line2.test.ts).
-line2 = ["phux", "phux-client/line2", "phux-protocol/line2"]
 
 [dependencies]
 # Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,
@@ -31,7 +27,7 @@ mlua = { version = "0.12", features = ["lua51", "vendored"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-# `PhuxHost`: Rex's server methods over the phux client library.
+# `BlocksHost`: Rex's server methods over the phux client library.
 base64 = { workspace = true, optional = true }
 phux-client = { workspace = true, optional = true }
 phux-client-core = { workspace = true, optional = true }
@@ -47,5 +43,3 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 
 [dev-dependencies]
 tempfile.workspace = true
-# An in-process server for `PhuxHost`'s integration test.
-phux-server-testkit.workspace = true

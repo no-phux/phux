@@ -95,11 +95,10 @@ async fn malformed_arguments_are_rejected_before_execution() {
     }
 }
 
-/// The in-process tools refuse a malformed call before dialing: with the
-/// socket at a dead path, the error names the argument, not `no_server`.
+/// A malformed call never reaches the verb: the error names the argument.
 #[tokio::test]
-async fn in_process_tools_reject_malformed_arguments_before_dialing() {
-    for (name, mut args, expected) in [
+async fn the_plain_verbs_reject_malformed_arguments_by_name() {
+    for (name, args, expected) in [
         // Closed vocabularies.
         (
             "phux_agent_set",
@@ -128,15 +127,10 @@ async fn in_process_tools_reject_malformed_arguments_before_dialing() {
             "extra",
         ),
     ] {
-        args["socket"] = json!("/nonexistent/phux-mcp-agent-tools.sock");
         let err = crate::tools::call_registered(name, &args)
             .await
             .expect_err(&format!("{name} accepted {args}"));
-        assert!(
-            err.0.contains(expected) && !err.0.contains("no_server"),
-            "{name} {args}: {}",
-            err.0,
-        );
+        assert!(err.0.contains(expected), "{name} {args}: {}", err.0);
     }
 }
 

@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune, rest, counts.
+        description: On another branch, run no more than these - pool, client, desktop, windows, rune, rest, counts.
         type: string
         default: ""
       tip:
@@ -58,7 +58,6 @@ jobs:
       client: ${{ steps.lanes.outputs.client }}
       desktop: ${{ steps.lanes.outputs.desktop }}
       windows: ${{ steps.lanes.outputs.windows }}
-      browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       counts: ${{ steps.lanes.outputs.counts }}
       e2e: ${{ steps.lanes.outputs.e2e }}
@@ -256,7 +255,6 @@ jobs:
     uses: ./.github/workflows/blood-rest.yml
     with:
       parts: ${{ needs.plan.outputs.rest }}
-    secrets: *cachix
 
   client:
     needs: [plan, engine]
@@ -313,13 +311,6 @@ jobs:
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
-  # Real Chrome against a real server, both on this engine.
-  browser:
-    needs: [plan, engine]
-    if: needs.plan.outputs.browser == 'true'
-    uses: ./.github/workflows/blood-browser.yml
-    secrets: *cachix
-
   # It takes longest, so it builds its own engine and starts with the others.
   rune:
     needs: plan
@@ -336,7 +327,7 @@ jobs:
           phase: test
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
@@ -383,7 +374,7 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    # browser, rune and rest go on after it, and open an issue when they are red.
+    # rune and rest go on after it, and open an issue when they are red.
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
@@ -484,7 +475,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
@@ -499,7 +490,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-desk, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
@@ -509,4 +500,4 @@ jobs:
       title: The blood channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
-      about: What browser, rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.
+      about: What rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.

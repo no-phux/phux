@@ -18,11 +18,8 @@ use std::time::{Duration, Instant};
 
 use super::bridge::{Bridge, Ending};
 use super::far::{self, WAY_ENV};
-use phux_client::attach::connection;
 use phux_client::attach::{AttachError, Dial};
-use phux_client_runtime::dial::DIAL_TIMEOUT;
 use phux_client_runtime::session::Session;
-use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::net::UnixStream;
@@ -180,22 +177,10 @@ impl From<AttachError> for NotOver {
     }
 }
 
-/// Refuses a server or a named session that is not there, in better words than
-/// the client has.
-async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachError> {
-    let _reached = UnixStream::connect(socket).await.map_err(AttachError::Io)?;
-    if let AttachTarget::ByName(name) = target
-        && let Ok(view) = phux_client::state::get_state(socket).await
-        && super::local::session_is_missing(view.snapshot(), name)
-    {
-        return Err(AttachError::Refused(format!("no session named {name}")));
-    }
+/// Refuses a server that is not there, in better words than the client has.
+async fn is_there(socket: &Path) -> Result<(), AttachError> {
+    UnixStream::connect(socket).await.map(drop)?;
     Ok(())
-}
-
-/// Whether to greet with 2.0 there.
-async fn speaks_two(dial: &Dial) -> bool {
-    is_line_two(&default_socket_path()) && !connection::is_old(dial, "phux", DIAL_TIMEOUT).await
 }
 
 async fn attached(
@@ -209,7 +194,7 @@ async fn attached(
     if let Dial::Uds(socket) = dial
         && !far::is_way(socket)
     {
-        is_there(socket, target).await?;
+        is_there(socket).await?;
     }
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
@@ -217,14 +202,13 @@ async fn attached(
     let first = if matches!(dial, Dial::Uds(_)) {
         None
     } else {
-        let (first, is_two) = tokio::join!(Session::dial(dial), speaks_two(dial));
-        Some((first.map_err(AttachError::from)?, is_two))
+        Some(Session::dial(dial).await.map_err(AttachError::from)?)
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.
     let signals = Signals::watch().map_err(AttachError::Io)?;
     let bridge = match first {
-        Some((first, is_two)) => Some(Bridge::open(dial, first, is_two).map_err(AttachError::Io)?),
+        Some(first) => Some(Bridge::open(dial, first).map_err(AttachError::Io)?),
         None => None,
     };
     let (socket, host) = match (&bridge, dial) {
@@ -490,7 +474,7 @@ fn fail(client: &Client, reason: &str) -> ! {
     error!("the terminal UI failed: {reason}");
     match client {
         Client::Named(_) => hint!(
-            "the session is still on the server; unset {CLIENT_ENV} to attach with phux's own client"
+            "the session is still on the server; unset {CLIENT_ENV} to attach with the one of this phux"
         ),
         Client::Own(_) => hint!("the session is still on the server; attach again"),
     }

@@ -9,13 +9,13 @@ use crate::commands::SpawnSplit;
 
 /// Open a terminal that runs `argv`, beside `target`, else beside the block this
 /// was typed in, else in a new tab. Gives its number, `@N`, or how the command
-/// ends without one. `None` when `socket` is not one of a 2.0 server.
+/// ends without one.
 pub(crate) fn opens(
     socket: &Path,
     argv: Vec<String>,
     target: Option<&str>,
     (split, ratio): (SpawnSplit, f32),
-) -> Option<Result<u32, ExitCode>> {
+) -> Result<u32, ExitCode> {
     let (runtime, two) = there(socket.to_owned(), false)?;
     let made = two.and_then(|mut two| {
         runtime.block_on(async {
@@ -33,20 +33,21 @@ pub(crate) fn opens(
         })
     });
     let number = |made: super::open::Made| made.terminal_id.and_then(|id| id.try_into().ok());
-    Some(match made {
+    match made {
         Ok(made) => number(made).ok_or(ExitCode::FAILURE),
         Err(why) => Err(why.emit(crate::json_output_requested())),
-    })
+    }
 }
 
 /// Give the block this runs in that many columns and rows, and say how many it
-/// has then. `None` when `socket` is not one of a 2.0 server.
-pub(crate) fn sizes(socket: &Path, size: (u16, u16)) -> Option<Result<(u32, u32), Refusal>> {
+/// has then.
+pub(crate) fn sizes(socket: &Path, size: (u16, u16)) -> Result<(u32, u32), ExitCode> {
     let (runtime, two) = there(socket.to_owned(), false)?;
     let sized = async |mut two: Two| {
         let nowhere = || Refusal::new(codes::CLI_ERROR, "this runs in no block", "", EXIT_FAILURE);
         let own = two.own_block().await?.ok_or_else(nowhere)?;
         Ok(two.sized(&own, size).await?)
     };
-    Some(two.and_then(|two| runtime.block_on(sized(two))))
+    let sized = two.and_then(|two| runtime.block_on(sized(two)));
+    sized.map_err(|why| why.emit(crate::json_output_requested()))
 }

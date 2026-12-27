@@ -4,8 +4,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::server_target::ServerTarget;
-use crate::commands::{attach::configured_session_name_template, partial};
+use crate::commands::attach::configured_session_name_template;
 
 /// How many generated names an omitted-name `phux new` tries before falling
 /// back to a numeric suffix.
@@ -50,40 +49,6 @@ pub(crate) fn check_name(name: &str) -> Result<(), crate::commands::json_err::Re
             2,
         )
     })
-}
-
-/// The server's names, used only to choose a convenient generated name.
-/// The host's exact create remains authoritative, including concurrent collisions.
-pub(crate) fn existing_session_names(
-    rt: &tokio::runtime::Runtime,
-    target: &ServerTarget,
-) -> Vec<String> {
-    if target.socket_path().is_some_and(|path| !path.exists()) {
-        return Vec::new();
-    }
-    rt.block_on(target.get_state()).map_or_else(
-        |_| Vec::new(),
-        // Session names are hub-local, so an unreachable satellite cannot hide a
-        // duplicate: warn, don't refuse.
-        |view| {
-            partial::warn_partial_view("new", view.degradation());
-            view.snapshot()
-                .sessions
-                .iter()
-                .map(|session| session.name.clone())
-                .collect()
-        },
-    )
-}
-
-/// Preserve an explicit name without any existence probe. An omitted name is
-/// generated from the configured template; a concurrent collision still refuses.
-pub(super) fn resolve_session_name(
-    rt: &tokio::runtime::Runtime,
-    target: &ServerTarget,
-    requested: Option<String>,
-) -> String {
-    requested.unwrap_or_else(|| new_session_name(&existing_session_names(rt, target)))
 }
 
 /// A name from the configured template that none of these sessions has.

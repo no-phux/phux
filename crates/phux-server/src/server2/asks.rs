@@ -243,6 +243,7 @@ impl Server {
         let view = self.moment().host(&self.name, &one.viewer());
         let mut view = view.map_err(|why| broken(&why))?;
         self.say_shown(one, &mut view);
+        view.opens = self.always(one);
         one.out.say(HostViewed {
             request_id: ask.request_id,
             view: Box::new(view),
@@ -262,7 +263,7 @@ impl Server {
         // A key that is gone is not found, whatever name comes with it.
         let key = *ask.session.as_bytes();
         let key = match &ask.name {
-            Some(name) if key == [0; 16] => moment.meant(name, &viewer, &self.shown_to(one)),
+            Some(name) if key == [0; 16] => self.meant(one, name),
             _ => Some(SessionKey::from_bytes(key)),
         };
         let key = key.ok_or_else(|| not_found("that session"))?;

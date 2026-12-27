@@ -13,9 +13,6 @@ pub enum Start {
     Looks,
 }
 
-/// The first session of a 1.x server that does not choose a name for it.
-pub const FIRST: str = "main"
-
 /// Goes out with the hello, whose answer it does not need: that saves a far server's line a round trip.
 pub fn Link.begin(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     if l.everywhere && l.start is .Joins | .Begins { .. } { l.enter(mut out); return }
@@ -41,10 +38,16 @@ pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     }
 }
 
-/// The list is here. No name means the session this person was shown last, else one that somebody shows, else the
-/// first with anything in it. The one for what is in no session yet is the last choice.
+/// The list is here. No name means the session that the server's config names, which may have to be made, or else the
+/// one this person was shown last, one that somebody shows, or the first with anything in it. The one for what is in no
+/// session yet is the last choice.
 pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
-    let found = if l.name.is_empty() { l.sessions.liveliest() } else { l.sessions.named(l.name) }
+    let may_begin = l.start is .Begins { .. } && !l.watches
+    let found = if !l.name.is_empty() { l.sessions.named(l.name) } else if l.sessions.opens.is_empty() { l.sessions.liveliest() } else {
+        let own = l.sessions.own_named(l.host, l.sessions.opens)
+        // Who begins nothing goes where there is something.
+        if own is .None && !may_begin { l.sessions.liveliest() } else { own }
+    }
     if found is .Some(session) { l.watch(mut out, session); return .Nothing }
     if !l.name.is_empty() { return .NoSession { why: "there is no session ${l.name}" } }
     let .Begins { cwd } = l.start else { return .NoSession { why: "nothing is open there" } }

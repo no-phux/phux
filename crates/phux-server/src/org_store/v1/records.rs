@@ -36,6 +36,7 @@ pub(crate) enum SessionLifetime {
 
 impl SessionLifetime {
     /// The `sessions.lifetime` column.
+    #[cfg(test)]
     pub(crate) const fn column(self) -> &'static str {
         match self {
             Self::Persistent => "persistent",
@@ -105,6 +106,7 @@ pub(crate) enum ResourceKind {
 impl ResourceKind {
     /// The `resources.kind` column. It spells names with `-`, the record
     /// with `_`.
+    #[cfg(test)]
     pub(crate) const fn column(self) -> &'static str {
         match self {
             Self::Terminal => "terminal",
@@ -179,6 +181,7 @@ pub(crate) enum ExecState {
 
 impl ExecState {
     /// The `resources.exec_state` column.
+    #[cfg(test)]
     pub(crate) const fn column(self) -> &'static str {
         match self {
             Self::Starting => "starting",

@@ -6,32 +6,23 @@ nav: JSON results
 
 # JSON results
 
-Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
+Read JSON from agents, mail, claims, plugins and Lua.
 
-For sessions, panes and durable terminals, see [CLI results](./cli-results.md).
-For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
+For sessions and panes, see [CLI results](./cli-results.md).
+For layout, repositories, recordings and setup, see [Workspace results](./workspace-results.md).
 For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
 and these exceptions before decoding stdout:
 
-- `phux share create --json` currently prints a TOML configuration
-  snippet on success, including the share name and directory.
 - When `phux agent wait --json` times out (124), stdout reports
   `satisfied: false` and `edge: null`; stderr reports `timed_out`.
 - When some sessions fail, `phux archive import --json` still prints
   its summary on stdout and exits 1. `failed[]` names each session and
   its reason; stderr repeats them one per line. See
   [Workspace results](./workspace-results.md#resources-and-layout).
-- `phux share changes --json NAME` returns an unversioned object on
-  stdout. For `op: "changes"`, pass `cursor` to `--after` even if
-  `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
-  share again and resume from `oldest`. For `op: "error"` (exit 1),
-  read the top-level `code` and optional `detail`, `current_rev` and
-  `current_sha`.
 
-`service install`, `config init`, `theme set` and `project trust` print one
-success document:
+`service install`, `config init` and `theme set` print one success document:
 
 ```json
 {"schema_version":1,"command":"config init","ok":true,"lines":["wrote /home/me/.config/phux/config.toml"]}
@@ -75,7 +66,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |
 | `agent emit` | `resource`, `type`, `seq?`, `ts_ms?` (Unix ms). |
 | `notify` | `terminal`, `note`. |
-| `notify-mode`, `seen` | `terminals[]`; `notify-mode` also returns `mode`. |
+| `seen` | `terminals[]`. |
 | `agent log` without `--follow` | `resource`, `records[]`; `parent?`, `provider?`, `native_id?`. |
 | [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness?`. `--no-wait` sets `readiness?` to null and omits `state` and `shell_check`. |
 | [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal?`, `baseline?`, `state?`, `edge?` (`from`, `to`, `via`), `agent?`, `observations`, `detection?`. |
@@ -108,15 +99,9 @@ returns `schema_version`, `authority`, `resource`, `context` and
 
 | `questions[].type` | Fields |
 | --- | --- |
-| `provider` | `reference`, `question`, `response_supported`, `response_reserved`. Preserve the entire `reference` for the [human response](./acp.md#answering-a-permission-question). |
+| `provider` | `reference`, `question`, `response_supported`, `response_reserved`. |
 | `pty_evidence` | `source`, `id`, `question`, `suggestions[]`. Suggestions are display text. |
 
-`agent respond-question` and `agent question-receipt` return
-`schema_version`, `operation_id` (a nonzero unsigned 64-bit decimal
-string without leading zeros), `disposition`, nullable `awaiting_dispatch`
-and nullable `detail`. A `queued`, `admitted` or `completed` receipt exits
-0, `refused` exits 1 and `unknown` exits 3. For an uncertain response,
-look up the original reference and ID with `question-receipt`.
 
 ## Agent setup and usage
 
@@ -137,20 +122,13 @@ These `phux agent` commands return `schema_version: 1` with `--json`.
 
 | Command | Additional fields |
 | --- | --- |
-| `tree open`, `surface open` | `resource`, `parent`, `app` (the value of `--app` or `--window`), nullable `control`. |
-| `doc open` | `resource`, `parent`, `content_type`, nullable `name`. |
-| `tree publish`, `surface publish`, `doc publish` | `seq`, `ts_ms`. |
 | `tree snapshot`, `tree follow` | `seq`, `document` (null before the first publication). |
-| `doc snapshot`, `doc follow`, `surface snapshot`, `surface follow` with `--out FILE` | `seq`, `bytes`, `format`, `width`, `height`, `content_type`, `out`. |
+| `surface snapshot` with `--out FILE` | `seq`, `bytes`, `format`, `width`, `height`, `content_type`, `out`. |
 | `tree click` | `node`, `role`, `name`, `path`. For `semantic`, `surface` and `pixel` are null. For `pixel`, they identify the surface and `[x, y]`. |
-| `surface targets` | `targets[]` (`kind`, `target`, `label`). |
 | `page navigate`, `click`, `drag`, `key`, `paste`, `scroll`, `type` | `sent` (resource selector). |
 | `page copy` | `text`. |
 
-`follow` prints one record per delivered update. For a surface or typed
-document, `--out FILE` keeps raw bytes off stdout; a zero-byte update leaves
-the file untouched. Check stderr for write failures: `follow` continues
-after a failed write.
+`follow` prints one record per update.
 
 ## Configuration inputs and provenance
 
@@ -185,11 +163,9 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | `lua keymap` | Array in lookup order, each entry with `key`, `phux`, `action`, `args`, `source`. |
 | `lua do` | The result value itself. A null result leaves stdout empty. |
 
-## Claims, chat and missions
+## Claims
 
-These `--json` documents carry `schema_version: 1` and a `schema` string.
-
-### Claims (`phux.coord/v1`)
+These `--json` documents carry `schema_version: 1` and `schema: "phux.coord/v1"`.
 
 | Command | Fields |
 | --- | --- |
@@ -200,65 +176,3 @@ These `--json` documents carry `schema_version: 1` and a `schema` string.
 
 Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
 (Unix seconds). Keep the original `fence` for renewal.
-
-### Chat (`phux.chat/v1`)
-
-| Command | Fields |
-| --- | --- |
-| `chat send` | `state: "stored_on_hub"`, `mail`, `operation_id`, `replayed`. |
-| `chat read` | `mail[]`, `consumes_delivery: false`. |
-| `chat ack` | `mail`. |
-| `chat status` | `record`, `conversation_id`, `mailbox_reachable`, `local_address`, `peer_address`, `peer_confirmed_welcome`, `agent_delivery`, `authority`. |
-| `chat invite`, `chat join` | Both include `state`, `conversation`, `record`, `local_address`, `peer_address`. See below for the remaining fields. |
-
-`welcome_stored` (invite) adds `invite`, `expires_at`, `ticket_id`,
-`welcome_id`, `invite_ms`, `authority` and `peer_joined`. Keep the invite
-private. `welcome_received` (join) adds `welcome`, `join_ms`, `confirmation`
-and `agent_delivery`. Hub storage alone cannot confirm agent delivery.
-
-### Missions (`phux.mission/v1`)
-
-All replies include `verb`. `mission list` returns `tasks[]`; `mission show`
-returns `task`. Each task contains `id`, `alias`, `repo`, `title`,
-`description`, `state`, `revision`, `archived`, `created_at`, `updated_at`.
-
-`mission add`, `mission edit`, `mission archive`, `mission restore` and
-`mission start` return `task`, `operation_id` and `idempotent_replay`.
-`mission start` also returns:
-
-- `disposition` (`started` or `queued`) and nullable `queue_position`.
-- `run` (`id`, `ordinal`, `agent_kind`, `model`, `state`).
-- Nullable `binding` (`session`, `session_key`, nullable `terminal_id`,
-  optional `execution`, `worktree_path`, `branch`, `tab_title`).
-
-## Shares
-
-Local store answers have an `op` field and no version envelope. On exit 1,
-check stdout for `error` or `cursor_expired` as described above.
-
-| Command with `--json` | `op` | Fields |
-| --- | --- | --- |
-| `share ls` | `ls` | `prefix`, `entries[]` (`name`, `directory`, `size`, `rev`), `baselined`. |
-| `share grep` | `grep` | `matches[]` (`path`, `line`, `text`), `truncated`. |
-| `share read` | `read` | `rev`, `sha256`, `size`, `offset: 0`, `data` (byte array). |
-| `share write` | `write` | `rev`, `sha256`, `size`, `seq`, `staged`. |
-| `share edit` | `edited` | `path`, `rev`, `sha256`, `size`, `seq`. |
-| `share mv` | `moved` | `from`, `to`, `rev`, `sha256`, `seq`. |
-| `share rm` | `removed` | `path`, `seq`. |
-| `share restore` | `restored` | `path`, `seq`, `rev`. |
-| `share changes` | `changes` | `cursor`, `changes[]` (`seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`, `ts` in Unix milliseconds). |
-
-`share pull` and `share push` have no successful copy receipt here: the
-client refuses a success reply with no file body.
-
-`share confirm` returns `schema_version: 1`, `approval` and `decision`.
-Grant management uses the same version and identifies the result by
-`operation`. Keep grant and ticket output out of logs.
-
-| Command | `operation` | Fields |
-| --- | --- | --- |
-| `share grant` | `share-grant` | `credential_id`, `share`, `expires_at`, `registry_generation`, `certificate_written`, optional `certificate_chain`. |
-| `share grant` | `share-ticket` | `ticket_id`, `secret`, `share`, `credential_seconds`, `ticket_expires_at`. |
-| `share grants` | `share-grants` | `registry_generation`, `grants[]` (`credential_id`, `status`, `share`, `expires_at`, `revoked_at`). |
-| `share revoke` | `share-revoke` | `credential_id`, `revoked_at`, `newly_revoked`, `registry_generation`. |
-| `share revoke` | `share-revoke-ticket` | `ticket_id`, `revoked`. |

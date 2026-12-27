@@ -37,28 +37,3 @@ pub fn runs_of(c: bphux.state.Core, p: view bphux.state.Pane) -> Option<str> {
     if runs.is_empty() { return .None }
     .Some(if p.agent.is_empty() { program(p.script, runs) } else { runs })
 }
-
-/// What a saved command would run, by the same rule.
-pub fn command_name(argv: [str]) -> str {
-    if argv.is_empty() { return "shell" }
-    let leader = file_name(argv[0])
-    let i: u64 = 1
-    while i < argv.len {
-        let word = argv[i]
-        i += 1
-        if !word.starts_with("-") { return if reads_scripts(leader) { file_name(word) } else { leader } }
-        // The code itself says what it does.
-        if reads_scripts(leader) && word.ends_with("c") && i < argv.len { return ui.tokens.fit(bphux.screen.plain_line(argv[i]), LONGEST, .Right) }
-    }
-    leader
-}
-
-priv fn reads_scripts(leader: str) -> bool {
-    for name in ["sh", "bash", "zsh", "fish", "dash", "ksh", "node", "bun", "deno", "python", "python3", "ruby", "perl"] { if name == leader { return true } }
-    false
-}
-
-priv fn file_name(path: str) -> str {
-    let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
-    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
-}

@@ -109,20 +109,6 @@ when a working agent finishes (cancelled if you look first). `mode` is
 `set -g allow-passthrough on`. A `warn` or `error`
 [note](./scripting.md#notes) for an unseen pane notifies the same way.
 
-### Muting a pane
-
-```sh
-phux notify-mode @4 off              # this pane
-phux notify-mode work unread-only    # every pane in session "work" now
-phux notify-mode @4 on
-```
-
-`unread-only` keeps state, badges, and counts but raises no toast, sound, or
-system notification; `off` also drops the pane from counts such as the
-Dock's. The server stores the mode in `phux.notify/v1` metadata, honoured by
-every client and preserved across `phux upgrade`. A session, tab, or tag
-target sets its current panes; later panes start `on`.
-
 ## Debugging
 
 `phux config check` reports unknown widget kinds or options (with a

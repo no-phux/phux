@@ -10,11 +10,8 @@ priv fn typing_app() -> App {
 }
 
 pub fn attached(mut a: App, n: u64, ids: [u32]) {
-    a.lines[n].core.placed = true
-    a.lines[n].core.client.connection = .Attached
     with_panes(mut a, n, ids)
     a.lines[n].core.out.clear()
-    let _ = a.settle()
 }
 
 test "a link to a session that was just made waits for the server's word of it, and one to no session is refused soon" {
@@ -51,25 +48,7 @@ priv fn tap(mut a: App, text: str) {
 }
 
 /// The keys and pastes that left for the server of this line, as `PANE:TEXT`, and no longer wait there.
-pub fn left(mut a: App, n: u64) -> str {
-    let out = ""
-    let at: u64 = 0
-    let frames = a.lines[n].core.out.view_of().to_vec()
-    a.lines[n].core.out.clear()
-    while (bphux.frame_len(frames, at) ?? .None) is .Some(len) {
-        let frame: Vec<u8> = frames[at..at + 4 + len].to_vec()
-        for id in [1u32, 2, 3] { for text in ["a", "b", "c", "d", "word"] {
-            let key = std.bytes.Bytes.new()
-            bphux.send_key(mut key, pane_no(id), desk.base.text_key(text))
-            if key.view_of() == frame { out.push("${id}:${text} ") }
-            let paste = std.bytes.Bytes.new()
-            bphux.send_paste(mut paste, pane_no(id), std.bytes.of_str(text), true)
-            if paste.view_of() == frame { out.push("${id}:paste-${text} ") }
-        } }
-        at += 4 + len
-    }
-    out
-}
+pub fn left(mut a: App, n: u64) -> str { a.lines[n].core.typed_out([desk.base.text_key(text) for text in ["a", "b", "c", "d", "word"]]) }
 
 test "keys go to the pane that is on screen, and from the change on to the new one" {
     let a = typing_app()
@@ -97,8 +76,6 @@ test "what waited is sent in order as soon as the pane is there" {
     // The person goes on elsewhere meanwhile, and types there.
     a.show(0, place_of(a, "last"), .Here)
     tap(mut a, "d")
-    a.lines[1].core.placed = true
-    a.lines[1].core.client.connection = .Attached
     with_panes(mut a, 1, [3])
     std.test.assert_eq("new", left(mut a, 1), "3:a 3:b 3:c ")
     std.test.assert_eq("old", left(mut a, 0), "1:d ")
@@ -125,8 +102,6 @@ priv fn typed_away(mut a: App) {
 
 test "keys for a pane that is away wait for that pane and its program" {
     let a = typing_app()
-    let key: Vec<u8> = [1]
-    a.lines[0].core.members = [bphux.state.Member { key, session: [9], live: .Some(pane_no(1)), instance: [7], activation: 1 }]
     typed_away(mut a)
     assert a.early.len() == 1 && left(mut a, 0) == ""
     // It comes back with another pane in front.
@@ -137,7 +112,7 @@ test "keys for a pane that is away wait for that pane and its program" {
     a.lines[0].core.client.tabs[0].focus = pane_no(1)
     typed_away(mut a)
     // Another shell has its place: what was typed for the old one could run anything there.
-    a.lines[0].core.members[0].activation = 2
+    a.lines[0].core.runs_anew()
     a.lines[0].core.client.connection = .Attached
     let _ = a.settle()
     assert left(mut a, 0) == "" && a.lines[0].note() == bphux.state.LEFT_OUT
@@ -147,10 +122,9 @@ test "keys for a pane that is away wait for that pane and its program" {
     std.test.assert_eq("only what follows Ctrl-U", left(mut a, 0), "1:c ")
 }
 
-test "keys for a session that is back before its panes are kept, or said to be left out" {
+test "keys for a session that shows no pane yet are kept, or said to be left out" {
     let a = typing_app()
     a.lines[0].last = a.lines[0].keyed()
-    // The server was started anew. It has the session, and has not started the programs in it yet.
     let (tabs, panes) = (std.mem.take(mut a.lines[0].core.client.tabs), std.mem.take(mut a.lines[0].core.client.panes))
     tap(mut a, "a")
     let _ = a.settle()
@@ -272,10 +246,8 @@ test "two programs that call their questions the same are two questions, and nei
 test "a question of another session is told here too" {
     let a = typing_app()
     let there = bphux.state.PaneId.local(9)
-    a.lines[0].core.members.push(bphux.state.Member { key: [9], session: [2], live: .Some(there.clone()) })
-    a.lines[0].core.look_everywhere()
-    a.lines[0].core.watch_elsewhere([], [])
-    a.lines[0].core.asked_elsewhere(there, .Some(bphux.state.Question { id: "q", text: "Ship it?" }))
+    let ask = bphux.state.Question { id: "q", text: "Ship it?" }
+    a.lines[0].core.asked_elsewhere(there, ask)
     a.lines[0].core.client.far_agents = [bphux.state.FarAgent { pane: there.clone(), session: "there", session_id: 2, name: "", state: "", asks: true }]
     assert a.waiting().len() == 1 && a.waiting()[0].text == .Some("Ship it?")
 }

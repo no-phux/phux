@@ -18,25 +18,24 @@ pub(crate) fn catalog() -> Value {
     tools
 }
 
-/// The catalog this process serves. A `PHUX_SHARE_KEY` process serves the
-/// share tools and the adapter ledger, never the owner tool list.
+/// The catalog this process serves.
 pub(crate) fn served_catalog() -> Value {
-    crate::line_two::without_outputs(crate::share_tools::served_tools(catalog()))
+    crate::verb::without_outputs(catalog())
 }
 
 /// The core pane tools, first in the catalog.
 const CORE_SPECS: &[ToolSpec] = &[
-    ToolSpec::in_process("phux_ls", ls_schema, |args| Box::pin(phux_ls(args))),
-    ToolSpec::in_process("phux_snapshot", snapshot_schema, |args| Box::pin(phux_snapshot(args))),
-    ToolSpec::in_process("phux_send_keys", send_keys_schema, |args| Box::pin(phux_send_keys(args))),
-    ToolSpec::in_process("phux_upload", upload_schema, |args| Box::pin(phux_upload(args))),
-    ToolSpec::in_process("phux_paste", paste_schema, |args| Box::pin(phux_paste(args))),
-    ToolSpec::in_process("phux_run", run_schema, |args| Box::pin(phux_run(args))),
-    ToolSpec::in_process("phux_wait", wait_schema, |args| Box::pin(phux_wait(args))),
-    ToolSpec::in_process("phux_new", new_schema, |args| Box::pin(phux_new(args))),
-    ToolSpec::in_process("phux_kill", kill_schema, |args| Box::pin(phux_kill(args))),
-    ToolSpec::in_process("phux_detach", detach_schema, |args| Box::pin(phux_detach(args))),
-    ToolSpec::in_process("phux_watch", watch_schema, |args| Box::pin(phux_watch(args))),
+    ToolSpec::verb("phux_ls", ls_schema),
+    ToolSpec::verb("phux_snapshot", snapshot_schema),
+    ToolSpec::verb("phux_send_keys", send_keys_schema),
+    ToolSpec::verb("phux_upload", upload_schema),
+    ToolSpec::verb("phux_paste", paste_schema),
+    ToolSpec::cli("phux_run", run_schema, |args, phux| Box::pin(phux_run(args, phux))),
+    ToolSpec::verb("phux_wait", wait_schema),
+    ToolSpec::cli("phux_new", new_schema, |args, phux| Box::pin(phux_new(args, phux))),
+    ToolSpec::verb("phux_kill", kill_schema),
+    ToolSpec::verb("phux_detach", detach_schema),
+    ToolSpec::verb("phux_watch", watch_schema),
 ];
 
 fn ls_schema() -> Value {

@@ -147,13 +147,12 @@ priv fn lay_sections(mut core: bphux.state.Core) {
     core.lay_sections(names)
 }
 
-/// Draws what changed, and tells the server the sizes the drawing came to.
-pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
-    lay_sections(mut core)
+/// Draws what changed, and tells the server the sizes the drawing came to. Unless `whole`, only programs printed.
+pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core, whole: bool) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
+    if whole { lay_sections(mut core) }
     let out = std.mem.take(mut core.tty)
-    if core.placed || core.client.connection is .Lost { .. } {
-        if core.redraw { l.screen.reset() }
-        core.redraw = false
+    let shows = core.placed || core.client.connection is .Lost { .. }
+    if shows && (whole || !l.screen.draw_rows(core.client, mut out)) {
         core.area = l.screen.area(core.client)
         let tiling = l.screen.tiling(core.client)
         if !tiling.too_small() {

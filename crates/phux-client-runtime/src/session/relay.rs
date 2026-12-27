@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::{Session, SessionError};
 use crate::connection::io::{Io, LinkError};
-#[cfg(all(unix, feature = "line2"))]
+#[cfg(unix)]
 use crate::connection::linked;
 
 /// Batches read from the server and not yet taken by the client. Beyond
@@ -89,7 +89,7 @@ impl Session {
                         let mut frames = said?.ok_or(SessionError::Disconnected)?;
                         // Empty ones are a WebSocket's proof of life.
                         frames.retain(|frame| !frame.is_empty());
-                        #[cfg(all(unix, feature = "line2"))]
+                        #[cfg(unix)]
                         if !*seen && let Some(why) = frames.first().and_then(linked::unreached) {
                             return Err(SessionError::Unreachable(why));
                         }

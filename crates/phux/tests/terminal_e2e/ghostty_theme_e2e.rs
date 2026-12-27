@@ -87,7 +87,7 @@ fn an_installed_ghostty_theme_paints_the_chrome() {
         command.env_remove("NO_COLOR");
         command.env("COLORTERM", "truecolor");
     });
-    client.await_painted(&["+ session", "$ "], WAIT);
+    client.await_painted(&["+ session", "$"], WAIT);
     let deadline = Instant::now() + WAIT;
     loop {
         let painted = String::from_utf8_lossy(&client.transcript()).into_owned();

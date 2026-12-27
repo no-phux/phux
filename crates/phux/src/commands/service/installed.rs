@@ -1,12 +1,9 @@
 //! What the installed unit already says: its pinned socket, its TLS pair,
 //! and whether it starts a hub.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{
-    HubEnsure, Manager, ServicePlan, ensure_hub_in_unit, ensure_hub_in_wrapper, live_unit,
-    profile_suffix, unit_supervises,
-};
+use super::{Manager, ServicePlan, live_unit, profile_suffix};
 
 /// The `PHUX_SOCKET` a unit pins, if any. Read from the unit because the
 /// question is whether the server *this unit* supervises is alive.
@@ -42,24 +39,4 @@ pub(super) fn inherit_unit_tls(mut plan: ServicePlan, manager: Manager, body: &s
         plan.key = Some(key);
     }
     plan
-}
-
-/// Whether the installed unit supervising `socket_path` starts its server
-/// with `--hub`; `None` when there is no such unit or it cannot be read.
-pub(crate) fn unit_starts_hub(socket_path: &Path) -> Option<bool> {
-    let manager = Manager::host()?;
-    let unit_path = manager.unit_path(profile_suffix().as_deref()).ok()?;
-    let body = std::fs::read_to_string(unit_path).ok()?;
-    if !unit_supervises(manager, &body, socket_path) {
-        return None;
-    }
-    let ensured = match ensure_hub_in_unit(manager, &body) {
-        HubEnsure::Wrapper(path) => ensure_hub_in_wrapper(&std::fs::read_to_string(path).ok()?),
-        ensured => ensured,
-    };
-    match ensured {
-        HubEnsure::Current => Some(true),
-        HubEnsure::Patched(_) => Some(false),
-        HubEnsure::Wrapper(_) | HubEnsure::Unrecognized(_) => None,
-    }
 }

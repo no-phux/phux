@@ -1,6 +1,7 @@
 //! Parse-failure reporting: the misplaced-flag hint and the key-material
 //! guard and redaction.
 
+use std::ffi::OsStr;
 use std::process::ExitCode;
 
 use crate::help::{bare_required_flags, help_style, render_help_page};
@@ -21,6 +22,32 @@ fn misplaced_scoped_flag(err: &usage::Error<'_, '_>) -> Option<String> {
     let flag = String::from_utf8_lossy(token).into_owned();
     let long = flag.strip_prefix("--")?;
     flag_exists_on_any_verb(Cli::command(), long).then_some(flag)
+}
+
+/// `argv` for a command that only says that it is no more, as `phux perf --json`:
+/// after `--` it is told the same with whatever flags it had.
+pub(crate) fn with_what_is_refused<'a>(
+    argv: &[&'a OsStr],
+    err: &usage::Error<'_, '_>,
+) -> Option<Vec<&'a OsStr>> {
+    if !matches!(err, usage::Error::UnknownFlag { .. }) {
+        return None;
+    }
+    let mut cmd = Cli::command();
+    let mut after = 0;
+    for (at, word) in argv.iter().enumerate().skip(1) {
+        if let Some(&sub) = cmd.subcommands.iter().find(|sub| *word == sub.name) {
+            (cmd, after) = (sub, at + 1);
+        }
+    }
+    let [words] = cmd.args else { return None };
+    let takes_all = words.double_dash == usage::DoubleDash::Automatic && !words.required;
+    if !takes_all || !cmd.flags.is_empty() {
+        return None;
+    }
+    let mut argv = argv.to_vec();
+    argv.insert(after, OsStr::new("--"));
+    Some(argv)
 }
 
 /// The teaching hint for a refused per-verb flag, keyed on where it was

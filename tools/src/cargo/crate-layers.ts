@@ -38,13 +38,12 @@ const LAYERS = [
       "phux-client-runtime",
       "phux-old-server",
       "phux-server",
-      "phux-server-testkit",
       "phux-terminal",
     ],
   },
   {
     name: "adapters",
-    crates: ["phux-agent-host", "phux-client-ffi", "phux-lua", "phux-mcp", "phux-producer"],
+    crates: ["phux-lua", "phux-mcp", "phux-producer"],
   },
   { name: "composition", crates: ["phux"] },
 ];

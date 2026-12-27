@@ -63,18 +63,6 @@ pub const CLI_ONLY: &[(&str, &str)] = &[
     ),
     ("mcp", "launches this adapter itself"),
     (
-        "agent respond-question",
-        "structured responses require a human principal",
-    ),
-    (
-        "agent question-receipt",
-        "operator recovery for the structured response workflow",
-    ),
-    (
-        "terminal run",
-        "shell-facing composition returns the child's exit status; MCP uses `phux_terminal_create` and `phux_execution_result`",
-    ),
-    (
         "on",
         "foreground shell subscription invokes an explicit local program; MCP does not run event handlers",
     ),

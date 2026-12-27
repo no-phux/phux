@@ -1,7 +1,6 @@
 //! The 2.0 store: one host's [`Model`] in one SQLite file, `v2.sqlite3`.
 //!
-//! Only the unfinished 2.0 server (`server2`) uses it. It is compiled only with
-//! the `line2` feature, it refuses every place where a 1.x phux keeps its
+//! Only the server (`server2`) uses it. It refuses every place where a 1.x phux keeps its
 //! state, and it knows its own files by a mark in their first bytes, so it can
 //! never open a 1.x store. Opening never converts one either.
 //!
@@ -80,10 +79,10 @@ use write::Db;
 /// How long a receipt is kept. Memory must forget what the store forgets:
 /// [`Model::prune_receipts`] with this, [`RECEIPT_CAP`] and
 /// [`phux_core::block::YOUNG_MS`].
-pub const RECEIPT_HORIZON_MS: u64 = super::RECEIPT_HORIZON_MS;
+pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// The most receipts kept, but for those that are young.
-pub const RECEIPT_CAP: usize = super::RECEIPT_CAP;
+pub const RECEIPT_CAP: usize = 10_000;
 
 /// An open 2.0 store. It holds the store's lock until it drops.
 #[derive(Debug)]

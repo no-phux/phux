@@ -10,11 +10,9 @@ fn integration(agent: &'static str, installed: Option<bool>, install: &'static s
     }
 }
 
-fn server(listeners: Vec<RemoteListenerSlot>, devices: Vec<&str>) -> ServerInputs {
+fn server(listeners: Vec<RemoteListenerSlot>) -> ServerInputs {
     ServerInputs {
         listeners: Some(RemoteListenersReport::new().with_listeners(listeners)),
-        push_devices: Some(devices.into_iter().map(str::to_owned).collect()),
-        file_download: true,
     }
 }
 
@@ -39,7 +37,7 @@ fn inputs(server: Option<ServerInputs>, supervision: Supervision) -> Inputs {
         )),
         reachable: None,
         server,
-        is_two: false,
+        is_up: false,
         supervision,
     }
 }
@@ -48,7 +46,7 @@ fn inputs(server: Option<ServerInputs>, supervision: Supervision) -> Inputs {
 #[test]
 fn a_2_0_server_that_answers_is_not_called_missing() {
     let inputs = Inputs {
-        is_two: true,
+        is_up: true,
         ..inputs(None, Supervision::Unsupervised)
     };
     for item in items(&inputs) {
@@ -68,7 +66,7 @@ fn the_checklist_document_is_the_versioned_contract() {
         ListenerDisabledReason::BindFailed,
     );
     let doc = to_json(&items(&inputs(
-        Some(server(vec![quic], vec!["phone-1"])),
+        Some(server(vec![quic])),
         Supervision::Unsupervised,
     )));
     assert_eq!(
@@ -87,11 +85,11 @@ fn the_checklist_document_is_the_versioned_contract() {
                 {
                     "id": "notifications",
                     "title": "Asks and notifications",
-                    "status": "ok",
-                    "reason": "1 phone gets notifications from this host",
+                    "status": "unknown",
+                    "reason": "a 2.0 server notifies no phones yet",
                     "fix_command": null,
                     "fix_action": null,
-                    "push_devices": ["phone-1"],
+                    "push_devices": [],
                 },
                 {
                     "id": "remote_reach",
@@ -145,16 +143,9 @@ fn no_server_makes_server_items_unknown_with_a_start_command() {
 }
 
 #[test]
-fn no_push_device_offers_the_enable_notifications_action() {
-    let item = notifications(Some(&server(Vec::new(), Vec::new())), false);
-    assert_eq!(item.verdict, Verdict::Off);
-    assert_eq!(item.fix_action, Some("enable_notifications"));
-}
-
-#[test]
 fn bound_listeners_and_supervision_read_as_working() {
     let wss = RemoteListenerSlot::bound(RemoteListenerTransport::Wss, "100.64.0.1:8787");
-    let reach = remote_reach(Some(&server(vec![wss], Vec::new())), None);
+    let reach = remote_reach(Some(&server(vec![wss])), None);
     assert_eq!(reach.verdict, Verdict::Ok);
     assert_eq!(reach.reason, "listening on wss 100.64.0.1:8787");
     let systemd = restore(
@@ -176,7 +167,7 @@ fn bound_listeners_and_supervision_read_as_working() {
 /// `phux pair` itself names when it refuses for that reason.
 #[test]
 fn no_listener_points_at_pairing() {
-    let item = remote_reach(Some(&server(Vec::new(), Vec::new())), None);
+    let item = remote_reach(Some(&server(Vec::new())), None);
     assert_eq!(item.verdict, Verdict::Off);
     assert_eq!(item.fix_command.as_deref(), Some("phux pair --enable"));
 }
@@ -188,7 +179,7 @@ fn a_policy_that_refuses_pairing_drops_the_pair_fix() -> std::io::Result<()> {
     let policy = crate::commands::policy::policy_from(
         "allow-remote = false\nmanaged-by = \"Example IT\"\n",
     )?;
-    let mut items = vec![remote_reach(Some(&server(Vec::new(), Vec::new())), None)];
+    let mut items = vec![remote_reach(Some(&server(Vec::new())), None)];
     respect_policy(&mut items, &policy);
     assert_eq!(items[0].verdict, Verdict::Off);
     assert_eq!(items[0].fix_command, None);
@@ -200,7 +191,7 @@ fn a_policy_that_refuses_pairing_drops_the_pair_fix() -> std::io::Result<()> {
         "{}",
         items[0].reason
     );
-    let mut allowed = vec![remote_reach(Some(&server(Vec::new(), Vec::new())), None)];
+    let mut allowed = vec![remote_reach(Some(&server(Vec::new())), None)];
     respect_policy(&mut allowed, &crate::commands::policy::policy_from("")?);
     assert_eq!(
         allowed[0].fix_command.as_deref(),
@@ -229,7 +220,7 @@ fn a_retried_bind_is_waiting_not_off() {
         "100.64.0.1:8788",
         "Cannot assign requested address (os error 99)",
     );
-    let item = remote_reach(Some(&server(vec![quic], Vec::new())), None);
+    let item = remote_reach(Some(&server(vec![quic])), None);
     assert_eq!(item.verdict, Verdict::Waiting);
     assert_eq!(
         item.reason,
@@ -244,7 +235,7 @@ fn a_retried_bind_is_waiting_not_off() {
 fn a_listener_waiting_for_its_address_is_waiting_not_ok() {
     let quic = RemoteListenerSlot::bound(RemoteListenerTransport::Quic, "100.64.0.1:8788");
     let wss = RemoteListenerSlot::waiting_for_address(RemoteListenerTransport::Wss);
-    let item = remote_reach(Some(&server(vec![quic, wss], Vec::new())), None);
+    let item = remote_reach(Some(&server(vec![quic, wss])), None);
     assert_eq!(item.verdict, Verdict::Waiting);
     assert_eq!(
         item.reason,
@@ -291,14 +282,4 @@ fn the_rendered_checklist_marks_off_as_neutral_with_fixes_under_it() {
         colored.contains("\x1b[32m✓\x1b[0m  File transfer"),
         "{colored}"
     );
-}
-
-#[test]
-fn a_2_0_server_is_not_blamed_for_notifications_that_do_not_exist_yet() {
-    let facts = ServerInputs {
-        push_devices: None,
-        ..server(Vec::new(), Vec::new())
-    };
-    let item = notifications(Some(&facts), true);
-    assert_eq!(item.reason, "a 2.0 server notifies no phones yet");
 }

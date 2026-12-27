@@ -1,5 +1,5 @@
 //! What a [`Command::Mirror`](super::Command::Mirror) asks of a host's
-//! screen mirrors (`docs/resource-kinds.md#standing-mirrors`).
+//! screen mirrors.
 
 /// The longest `target` a [`MirrorOp`] carries, in bytes.
 pub const MAX_MIRROR_TARGET: usize = 1024;

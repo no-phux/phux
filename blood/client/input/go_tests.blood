@@ -74,12 +74,10 @@ test "a line in another session is reached through its session, once its pane ha
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
     assert r.input.wake() is .Some(_)
     // The session is there and its pane is still empty.
-    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
-    r.core.client.panes[2].id = pid(9)
-    r.core.client.tabs = [bphux.state.Tab { id: [3], root: leaf(2), focus: pid(2) }, bphux.state.Tab { id: [4], root: leaf(9), focus: pid(9) }]
+    r.goes_to("two", [[2], [9]])
     r.wait(100)
     assert r.core.client.focus() == .Some(pid(9)) && r.core.client.copy is .None
-    r.print(3, "boom\r\n")
+    r.print(2, "boom\r\n")
     r.wait(100)
     assert r.core.client.copy is .Some(k) && k.pane == pid(9) && k.search == "boom"
     assert r.input.wake() is .None
@@ -112,8 +110,7 @@ test "navigate-back and navigate-forward walk the panes visited" {
     r.send(F2)
     std.test.assert_eq("said ${r.said()}", r.said(), "nowhere further forward")
     // Pane 2 ended: back from pane 3 skips it.
-    r.core.client.tabs[0].root = leaf(1)
-    r.core.client.tabs[0].focus = pid(1)
+    r.goes_to("one", [[1], [3]])
     r.send(F1)
     assert r.core.client.focus() == .Some(pid(1))
 }

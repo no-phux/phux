@@ -28,13 +28,13 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-pub use catalog::{HookCatalog, PluginEventHook};
+pub use catalog::HookCatalog;
 /// Hook point names (defined in [`phux_config::vocab`]).
-pub use phux_config::vocab::{
+pub(crate) use phux_config::vocab::{
     AFTER_NEW_PANE, AGENT_STATE_CHANGED, CLIENT_ATTACHED, CLIENT_DETACHED, FOCUS_CHANGED,
     PANE_EXIT, WORKTREE_CREATED,
 };
-pub use spec::{HookEventSpec, hook_event_specs};
+pub use spec::hook_event_specs;
 
 /// Upper bound on concurrently-running hook child processes.
 pub(crate) const MAX_CONCURRENT_HOOKS: usize = 8;
@@ -146,44 +146,6 @@ impl HookEvent {
         }
         context.push(("to".to_owned(), to.to_owned()));
         Self::new(AGENT_STATE_CHANGED, context)
-    }
-
-    /// [`AGENT_STATE_CHANGED`] for a pane's `phux.agent/v1` record going from
-    /// `before` to `after` (stored bytes; `None` for absent), written by a
-    /// path other than the detector drain: an explicit `SET_METADATA` /
-    /// `DELETE_METADATA` (`phux agent set` / `clear`) or the OSC 7501
-    /// program-status projection. `None` unless the effective state changed.
-    ///
-    /// A value that is not a record (absent, deleted, or not a JSON object)
-    /// reads as `unknown`; nothing fires when neither side is a record.
-    #[must_use]
-    pub(crate) fn agent_record_transition(
-        terminal_id: &phux_protocol::ids::ResourceId,
-        before: Option<&[u8]>,
-        after: Option<&[u8]>,
-    ) -> Option<Self> {
-        use phux_agent_session::agent_record::AgentRecordJson;
-        let before = before.and_then(AgentRecordJson::decode);
-        let after = after.and_then(AgentRecordJson::decode);
-        if before.is_none() && after.is_none() {
-            return None;
-        }
-        let from = before
-            .as_ref()
-            .map(|record| record.state.as_str())
-            .filter(|state| !state.is_empty());
-        let to = after
-            .as_ref()
-            .map(|record| record.state.as_str())
-            .filter(|state| !state.is_empty())
-            .unwrap_or(AGENT_STATE_UNKNOWN);
-        if from == Some(to) {
-            return None;
-        }
-        let (kind, name) = after.as_ref().map_or(("", ""), |record| {
-            (record.kind.as_deref().unwrap_or(""), record.name.as_str())
-        });
-        Some(Self::agent_state_changed(terminal_id, kind, name, from, to))
     }
 }
 

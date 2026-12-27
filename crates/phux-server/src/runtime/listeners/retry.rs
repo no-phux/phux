@@ -12,29 +12,15 @@ use tokio_util::sync::CancellationToken;
 
 const FIRST_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(30);
-/// A port someone else holds is retried only this long: a process on its way
-/// out frees it quickly; one that is staying never will.
-const IN_USE_WINDOW: Duration = Duration::from_secs(60);
 /// A port that was held while a 1.x server ran is its own until it was free for
 /// this long. Its service tries five times to start it, 30 s apart.
 const STAYS_FREE: Duration = Duration::from_mins(3);
 /// How often that is looked at. A restart is not missed by this.
 const LOOKS: Duration = Duration::from_secs(5);
 
-/// How long a server waits for a port that is held.
-pub(crate) enum Waits {
-    /// [`IN_USE_WINDOW`].
-    Briefly,
-    /// Without an end, and behind the server of phux 1.x, if that lives.
-    Behind(Box<dyn Fn() -> bool>),
-}
-
-impl Waits {
-    /// Whether a 1.x server lives that comes first.
-    pub(super) fn is_behind(&self) -> bool {
-        matches!(self, Self::Behind(lives) if lives())
-    }
-}
+/// Whether a server of phux 1.x lives that comes first. A port that is held is
+/// waited for without an end.
+pub(crate) type IsBehind = Box<dyn Fn() -> bool>;
 
 /// Whether a bind error may clear without operator action.
 pub(super) fn is_transient(err: &io::Error) -> bool {
@@ -66,27 +52,25 @@ pub(super) const fn backoff() -> crate::hub::link::Backoff {
 pub(super) enum Retried {
     /// The address binds now.
     Bindable,
-    /// The error turned permanent, or the port stayed in use too long.
+    /// The error turned permanent.
     GaveUp(io::Error),
     /// The server is shutting down.
     Cancelled,
 }
 
 /// Probe with capped exponential backoff until the address binds, the error
-/// stops being transient (or the port stays in use for longer than `waits`),
-/// or `token` fires. `on_change` runs once per change of error kind, never
+/// stops being transient, or `token` fires. `on_change` runs once per change of error kind, never
 /// per attempt, so a box waiting hours for its address logs one line.
 pub(super) async fn retry_until_bindable(
     first: ErrorKind,
-    waits: Waits,
+    comes_first: IsBehind,
     mut probe: impl FnMut() -> io::Result<()>,
     mut on_change: impl FnMut(&io::Error),
     token: &CancellationToken,
 ) -> Retried {
     let mut last = first;
-    let mut in_use_since = (first == ErrorKind::AddrInUse).then(Instant::now);
     let mut backoff = backoff();
-    let mut is_behind = waits.is_behind();
+    let mut is_behind = comes_first();
     let mut was_held = first == ErrorKind::AddrInUse;
     let mut free_since = None;
     loop {
@@ -96,7 +80,7 @@ pub(super) async fn retry_until_bindable(
             () = tokio::time::sleep(delay) => {}
         }
         // It is away for a moment while it is restarted.
-        is_behind |= waits.is_behind();
+        is_behind |= comes_first();
         let err = match probe() {
             Ok(()) if !(is_behind && was_held) => return Retried::Bindable,
             Ok(()) => {
@@ -112,14 +96,6 @@ pub(super) async fn retry_until_bindable(
         if !is_transient(&err) {
             return Retried::GaveUp(err);
         }
-        if err.kind() == ErrorKind::AddrInUse {
-            let since = in_use_since.get_or_insert_with(Instant::now);
-            if matches!(waits, Waits::Briefly) && since.elapsed() >= IN_USE_WINDOW {
-                return Retried::GaveUp(err);
-            }
-        } else {
-            in_use_since = None;
-        }
         if err.kind() != last {
             last = err.kind();
             on_change(&err);
@@ -130,29 +106,32 @@ pub(super) async fn retry_until_bindable(
 /// Wait until no 1.x server lives that comes first, and none came back for
 /// [`STAYS_FREE`]. Whether it is so; if not, the server stops. For a way that
 /// has no port of its own: both servers would be found under one name.
-#[cfg_attr(
-    not(any(test, feature = "line2")),
-    expect(dead_code, reason = "only a 2.0 server waits this way")
-)]
-pub(super) async fn until_alone(waits: impl Fn() -> Waits, token: &CancellationToken) -> bool {
-    let old = waits();
-    if !old.is_behind() {
+pub(super) async fn until_alone(
+    comes_first: impl Fn() -> IsBehind,
+    token: &CancellationToken,
+) -> bool {
+    let old = comes_first();
+    if !old() {
         return true;
     }
     let probe = || {
-        if old.is_behind() {
+        if old() {
             Err(ErrorKind::AddrInUse.into())
         } else {
             Ok(())
         }
     };
-    let ended = retry_until_bindable(ErrorKind::AddrInUse, waits(), probe, |_| {}, token);
+    let ended = retry_until_bindable(ErrorKind::AddrInUse, comes_first(), probe, |_| {}, token);
     matches!(ended.await, Retried::Bindable)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nobody() -> IsBehind {
+        Box::new(|| false)
+    }
 
     fn err(kind: ErrorKind) -> io::Error {
         io::Error::from(kind)
@@ -164,7 +143,7 @@ mod tests {
         let mut changes = Vec::new();
         let outcome = retry_until_bindable(
             ErrorKind::AddrNotAvailable,
-            Waits::Briefly,
+            nobody(),
             || {
                 attempts += 1;
                 match attempts {
@@ -190,7 +169,7 @@ mod tests {
         let mut attempts = 0_u32;
         let outcome = retry_until_bindable(
             ErrorKind::AddrNotAvailable,
-            Waits::Briefly,
+            nobody(),
             || {
                 attempts += 1;
                 if attempts < 200 {
@@ -209,20 +188,11 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_port_held_past_the_window_or_a_permanent_error_gives_up() {
+    async fn a_permanent_error_gives_up() {
         let token = CancellationToken::new();
-        let held = retry_until_bindable(
-            ErrorKind::AddrInUse,
-            Waits::Briefly,
-            || Err(err(ErrorKind::AddrInUse)),
-            |_| {},
-            &token,
-        )
-        .await;
-        assert!(matches!(held, Retried::GaveUp(ref e) if e.kind() == ErrorKind::AddrInUse));
         let denied = retry_until_bindable(
             ErrorKind::AddrNotAvailable,
-            Waits::Briefly,
+            nobody(),
             || Err(err(ErrorKind::PermissionDenied)),
             |_| {},
             &token,
@@ -243,7 +213,7 @@ mod tests {
         };
         let outcome = retry_until_bindable(
             ErrorKind::AddrInUse,
-            Waits::Behind(Box::new(is_there)),
+            Box::new(is_there),
             || {
                 if is_there() {
                     Err(err(ErrorKind::AddrInUse))
@@ -265,7 +235,7 @@ mod tests {
         let start = Instant::now();
         let outcome = retry_until_bindable(
             ErrorKind::AddrInUse,
-            Waits::Behind(Box::new(|| false)),
+            nobody(),
             || {
                 if start.elapsed() < Duration::from_hours(1) {
                     Err(err(ErrorKind::AddrInUse))
@@ -285,10 +255,10 @@ mod tests {
     async fn a_way_without_a_port_waits_until_1x_is_gone() {
         let start = Instant::now();
         let token = CancellationToken::new();
-        let lives =
-            |until: u64| move || Waits::Behind(Box::new(move || start.elapsed().as_secs() < until));
+        let lives = |until: u64| {
+            move || -> IsBehind { Box::new(move || start.elapsed().as_secs() < until) }
+        };
         assert!(until_alone(lives(0), &token).await);
-        assert!(until_alone(|| Waits::Briefly, &token).await);
         assert_eq!(start.elapsed(), Duration::ZERO);
         assert!(until_alone(lives(1000), &token).await);
         let waited = start.elapsed().as_secs();
@@ -303,7 +273,7 @@ mod tests {
         token.cancel();
         let outcome = retry_until_bindable(
             ErrorKind::AddrNotAvailable,
-            Waits::Briefly,
+            nobody(),
             || panic!("no probe after shutdown"),
             |_| {},
             &token,

@@ -60,20 +60,14 @@ test "a key held down opens the list and does not go on to approve" {
     assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
 }
 
-test "an approval says what and who, and a credential is not approved here" {
+test "an approval says what and who" {
     let f = open_facts()
     let s = State {}
-    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requester\":{\"client\":7,\"client_name\":\"bot\"}},{\"id\":\"cc\",\"method\":\"CREDENTIAL_REQUEST\"}]"), mut desk.base.Out {})
+    heard(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"close\",\"says\":\"Close pane @4\",\"requester\":{\"client\":7,\"client_name\":\"bot\"}}]"), mut desk.base.Out {})
     let all = cards(s, f)
     assert all[0].text == "Close pane @4"
     read_it(mut s, f)
     assert all[0].who == "Asked by client 7, which calls itself 'bot'"
-    let out = desk.base.Out {}
-    update(mut s, f, .Decide { id: "cc", yes: true, shown: ["aa", "cc"] }, mut out)
-    assert !out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
-    assert fault(s).contains("terminal client")
-    update(mut s, f, .Decide { id: "cc", yes: false, shown: ["aa", "cc"] }, mut out)
-    assert out.asks.any({ a => a is .Exec { what, .. } && what == "decide" })
 }
 
 test "a list that cannot be read keeps what is held, and an approval is told once" {

@@ -38,11 +38,6 @@ pub(crate) async fn installed(shell: &str, login: bool) -> Option<Vec<String>> {
     names
 }
 
-/// Whether nobody is asking a shell now.
-pub(crate) fn is_idle() -> bool {
-    FOUND.try_lock().is_ok()
-}
-
 /// Those of `names` that `shell` would run; `None` when it cannot be asked.
 async fn ask(shell: &str, login: bool, names: &[String]) -> Option<Vec<String>> {
     let mut command = tokio::process::Command::new(shell);

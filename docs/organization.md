@@ -133,38 +133,12 @@ checks process identity and preserves uncertainty as **Lost**, never
 implicitly relaunching a possibly live process. Executor persistence retries
 record evidence, not execution.
 
-## Work and missions
+## The work store
 
-Organization records own execution, not scheduling. The
-[work store](../crates/phux-work/src/lib.rs) has one keeper writer per store on
-its host; missions use its client and never open SQLite. Operation ids
-deduplicate mutations and expected revisions refuse stale edits. Mail and path
-claims are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
-
-[`phux mission start`](./reference/cli.md#phux-mission-start) creates a
-worktree, brief, session and worker under an agent cap, pinning the queued
-owner before any worker effect. The keeper binds each run to the exact
-execution in the placed-create receipt (authority, resource key, activation,
-instance); a pane id is only a hint. It rereads that state on startup, wake
-and after a journal gap.
-
-| Observed fact | Task state |
-| --- | --- |
-| keeper launches a queued task; agent `working` | `working` |
-| agent `blocked` | `needs_you` |
-| agent `done`, or exit 0 after `done` | `done_unchecked` |
-| non-zero exit, exit without `done`, confirmed launch failure | `failed` |
-| execution missing, superseded, lost, or a pane-only binding | `needs_you` (`binding_uncertain`) |
-| unresolved `credential_lost` | `needs_you` |
-
-`done` is written only by merge cleanup. `needs_you` keeps the agent slot;
-`done_unchecked` and `failed` free it and start the oldest queued task. On exit
-the keeper rereads the agent record after a short grace, so a simultaneous
-`done` is not recorded as `failed`. Failed setup leaves the worktree; a retry
-reads the retained worker receipt and does not relaunch without it.
-
-The projection is pure in [`mission/state.rs`](../crates/phux-work/src/mission/state.rs)
-and applied by [`mission_project.rs`](../crates/phux/src/commands/mission_project.rs).
+Organization records own execution, not scheduling. Mail and path claims are in
+the [work store](../crates/phux-work/src/lib.rs), which has one keeper writer on
+its host. Operation ids deduplicate mutations and expected revisions refuse
+stale edits. Both are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
 
 ## Mail and path claim receipts
 
@@ -218,8 +192,7 @@ execution; it never resurrects the old PTY.
   TARGET --approve-raw` prints the complete archived and concrete execution
   recipes, then asks interactively (no `--yes` bypass). The desktop app's
   **Review Archived Raw Execution…** command opens the complete scrollable
-  recipe and a separate approval button. The local FFI `RawRelaunchReview`
-  exposes the same prepare/document/explicit exact-document approval lifetime.
+  recipe and a separate approval button.
 - Preparation is inert. The server retains one exact proposal on its original
   non-delegated Unix-owner connection, binding operation, resource, revision,
   current host incarnation, argv, cwd, environment, structured native spec and
@@ -241,10 +214,7 @@ execution; it never resurrects the old PTY.
   cold relaunches. Provider permission requests still require their own
   explicit interactive answers; recipe approval does not answer them.
 
-Enforced by the host's
-[`launch_admission`](../crates/phux-server/src/runtime/organization/launch_admission.rs)
-and native relaunch transaction, not by an archive trust flag. Fresh
-explicitly requested shell/argv launches remain separate authorized
+The host enforces this, not an archive trust flag. Fresh explicitly requested shell/argv launches remain separate authorized
 operations.
 
 ## Durable inspection

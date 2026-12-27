@@ -5,6 +5,11 @@ use std::process::ExitCode;
 use crate::commands::{self, Command};
 use crate::{Cli, json_output_requested};
 
+/// One names a local socket and the other a network dial, and preferring either
+/// would run the verb against a server that the person did not mean.
+const SOCKET_REMOTE_CONFLICT: &str =
+    "--socket dials a local UDS and cannot combine with --remote; drop one";
+
 /// The teaching error for a root `--rec` in front of a verb. Post-parse
 /// because the root global `--socket` rules out
 /// `args_conflicts_with_subcommands`.
@@ -119,16 +124,11 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
     // — before the interactive TTY preflight below. Otherwise a typo in a
     // script would surface as "interactive use requires a terminal", which
     // names the wrong problem entirely.
-    // `api` reports target errors itself so it can retain the request identity.
-    if !matches!(&cli.command, Some(Command::Api(_))) {
-        if let Some(message) = malformed_remote_target(cli) {
-            return Some(emit_usage_error(message));
-        }
-        if socket_and_remote_collide(cli) {
-            return Some(emit_usage_error(
-                commands::server_target::SOCKET_REMOTE_CONFLICT.to_owned(),
-            ));
-        }
+    if let Some(message) = malformed_remote_target(cli) {
+        return Some(emit_usage_error(message));
+    }
+    if socket_and_remote_collide(cli) {
+        return Some(emit_usage_error(SOCKET_REMOTE_CONFLICT.to_owned()));
     }
     if cli.socket.is_some()
         && let Some(verb) = cli.command.as_ref().and_then(commands::socketless_verb)

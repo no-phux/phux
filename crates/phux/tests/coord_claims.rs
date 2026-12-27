@@ -41,7 +41,7 @@ impl CliStore {
             .tempdir_in("/tmp")
             .unwrap();
         let keeper = command(root.path(), "@749")
-            .args(["mission", "keeper", "--idle-exit", "60"])
+            .args(["keeper", "--idle-exit", "60"])
             .stdout(Stdio::null())
             .spawn()
             .unwrap();

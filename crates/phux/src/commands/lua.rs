@@ -423,11 +423,7 @@ fn print_log(level: Level, message: &str) {
 
 /// The host of the server on `socket`, which is connected on first use.
 fn server(socket: &Path) -> Result<Rc<dyn Host>, ApiError> {
-    #[cfg(feature = "line2")]
-    if phux_config::socket::is_line_two(socket) {
-        return Ok(Rc::new(phux_lua::BlocksHost::deferred(socket)?));
-    }
-    Ok(Rc::new(phux_lua::PhuxHost::deferred(socket)?))
+    Ok(Rc::new(phux_lua::BlocksHost::deferred(socket)?))
 }
 
 /// The id of the session that holds a block.

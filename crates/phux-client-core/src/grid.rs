@@ -4,13 +4,8 @@
 //! flattens the viewport into a [`GridBuffer`]: one plain-old-data [`Cell`]
 //! per viewport cell in row-major order, the UTF-8 arena their text and
 //! hyperlink URIs address, and one [`CellMetadata`] record per cell carrying
-//! the color provenance the resolved RGB fields lose. The mobile bridge copies
-//! it as byte vectors and defines no second cell.
-//!
-//! [`Cell`] is `#[repr(C)]` and its 36-byte layout is what the mobile bridge
-//! serializes (`phux-client-ffi`'s `projection::grid::encode_cells`). The
-//! layout test in `grid/tests.rs` pins its size and every field offset;
-//! changing either breaks the phone apps' decoder.
+//! the color provenance the resolved RGB fields lose. No client
+//! defines a second cell.
 
 use std::fmt;
 

@@ -69,20 +69,7 @@ pub fn Core.float(mut c: Core, f: bphux.lua.Float) {
     let argv = f.argv.clone()
     if argv.is_empty() { argv = ["/bin/sh", "-c", "exec \"$$SHELL\""] }
     let title = clean(if f.label.is_empty() { std.text.join(argv, " ") } else { f.label }, 256)
-    let what = bphux.Launch { argv, cwd: f.cwd.clone(), env: f.env.clone() }
-    if c.two is .Some(_) { c.launch_box_two(what, title, true); return }
-    let host = ""
-    if c.client.focus() is .Some(id) {
-        host = id.host.clone()
-        if what.cwd.is_empty() { if c.client.pane(id) is .Some(p) { what.cwd = p.cwd.clone() } }
-    }
-    c.open_box(what, title, true, host)
-}
-
-/// A box that was asked for is there, or `why` it is not.
-pub fn Core.box_opened(mut c: Core, request: u32, pane: Option<PaneId>, why: str) {
-    c.boxed = .Some((pane.clone(), why.clone()))
-    c.talk_opened(request, pane, why)
+    c.launch_box_two(bphux.Launch { argv, cwd: f.cwd.clone(), env: f.env.clone() }, title, true)
 }
 
 /// What a wish of Lua's comes to in this session.

@@ -1,6 +1,6 @@
 //! The `Panes` verbs that place, move, and label panes.
 
-use crate::commands::{JsonOpt, SpawnSplit, resize};
+use crate::commands::{JsonOpt, Refused, SpawnSplit, resize};
 use usage::{Args, Subcommands};
 
 /// Create a pane without attaching
@@ -231,137 +231,6 @@ pub(crate) struct ResizeArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Create and place panes from JSON; read creation receipts
-///
-/// Always returns versioned JSON. Creation commits the pane's session,
-/// placement, and launch together; a receipt is not process or task
-/// completion.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux terminal run --session work -- cargo test",
-    example = "phux terminal run --session work --timeout 60 -- make check"
-)]
-pub(crate) struct TerminalArgs {
-    #[usage(subcommand)]
-    pub(crate) action: TerminalAction,
-}
-
-/// Discover and call this server's public operations
-///
-/// Results are JSON, except `list`, which prints a table unless `--json`.
-/// Select a registered server with `--remote`, or use the local socket. This
-/// does not start a server or enroll a new host. Discovery can display
-/// operations this CLI does not yet know how to call.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux api list",
-    example = "phux api list --json",
-    example = "phux api describe terminal.create",
-    example = "phux api --remote mini list"
-)]
-pub(crate) struct ApiArgs {
-    /// Registered phux host to connect to instead of the local server.
-    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-    pub(crate) remote: Option<String>,
-    #[usage(subcommand)]
-    pub(crate) action: ApiAction,
-}
-
-#[derive(Debug, Subcommands)]
-pub(crate) enum ApiAction {
-    /// List the connected server's public operations
-    ///
-    /// Prints each operation's name and a one-line summary. `phux api
-    /// describe NAME` prints one operation's full contract; `--json` prints
-    /// every contract.
-    List {
-        /// Print only operation names, one per line.
-        #[usage(short = 'q', long, conflicts("--json"))]
-        quiet: bool,
-        #[usage(flatten)]
-        json: JsonOpt,
-    },
-    /// Read the full input, output, authorization, and recovery contract for one operation
-    Describe {
-        /// Public operation name.
-        #[usage(value_name = "OPERATION")]
-        operation: String,
-    },
-    /// Call a typed public operation without resolving names or changing focus
-    Call {
-        /// Public operation name.
-        #[usage(value_name = "OPERATION")]
-        operation: String,
-        /// UTF-8 JSON input, up to 1 MiB. Use `-` to read from standard input.
-        #[usage(long = "request-json", value_name = "JSON")]
-        request_json: String,
-    },
-}
-
-/// `phux terminal <action>` — the complete-intention terminal workflow.
-#[derive(Debug, Subcommands)]
-pub(crate) enum TerminalAction {
-    /// Start argv directly in a new pane and wait for that exact execution
-    Run(TerminalRunArgs),
-    /// Recover a retained creation receipt without executing or retrying anything
-    ///
-    /// A missing receipt means unknown, not that the original request was refused.
-    Operation {
-        /// Original full durable destination session key.
-        #[usage(long, value_name = "KEY")]
-        session: String,
-        /// Same key supplied to terminal create.
-        #[usage(long = "idempotency-key", value_name = "HEX32")]
-        idempotency_key: String,
-        /// Read the receipt on a registered remote owner.
-        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-        remote: Option<String>,
-    },
-    /// Create, place, and start a pane from one strict JSON intention
-    ///
-    /// Use `api describe terminal.create` for the complete nested request schema.
-    /// Argv runs in a new process, never by typing into an existing shell.
-    /// The pane and its finished execution remain until it is removed.
-    Create {
-        /// JSON intention containing `idempotency_key`, session and optional argv/cwd/env/name/placement.
-        #[usage(long = "request-json", value_name = "JSON")]
-        request_json: String,
-    },
-}
-
-/// Start argv directly in a new pane and wait for that exact execution
-///
-/// No shell input and no focus selection. Waits by default. Prints a JSON result, then returns the child's exit status
-/// (128 plus signal if signaled). The JSON result distinguishes a child exit
-/// from a phux timeout, failed launch, or unknown outcome.
-#[derive(Debug, Args)]
-pub(crate) struct TerminalRunArgs {
-    /// Full durable session key (with optional ^), or an exact session name.
-    #[usage(long, value_name = "KEY_OR_NAME")]
-    pub(crate) session: String,
-
-    /// Use a registered remote owner instead of the local socket.
-    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-    pub(crate) remote: Option<String>,
-
-    /// Absolute directory on the owner. Defaults to the session's recorded directory.
-    #[usage(long, short = 'c', value_name = "DIR")]
-    pub(crate) cwd: Option<String>,
-
-    /// Bound the wait after the creation receipt, from 1s to 1h. A bare
-    /// number is seconds.
-    #[usage(long, value_name = "DURATION", default = "10m")]
-    pub(crate) timeout: crate::commands::duration::SecondToHour,
-
-    /// Caller-generated operation key, or one generated and returned by phux.
-    #[usage(long, value_name = "HEX32")]
-    pub(crate) idempotency_key: Option<String>,
-
-    /// Program and literal arguments. Use `--` before the program.
-    #[usage(value_name = "ARGV", trailing_var_arg = true)]
-    pub(crate) argv: Vec<String>,
-}
-
 /// Inspect a resource or wait for its process to exit
 ///
 /// `show` reads one resource's record. `wait` blocks until its process
@@ -406,15 +275,9 @@ pub(crate) enum ResourceAction {
         #[usage(long, value_name = "KEY")]
         session: String,
     },
-    /// Read or wait for one exact durable execution; outputs JSON
-    Execution {
-        /// Exact execution identity and optional `timeout_secs` as a JSON object.
-        #[usage(long, value_name = "JSON")]
-        request_json: String,
-        /// Read from a registered remote host instead of the local socket.
-        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-        remote: Option<String>,
-    },
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Execution(Refused),
 
     /// Show one resource: kind, lifecycle, exit, process, tags, agent
     ///
@@ -515,3 +378,6 @@ pub(crate) enum TagAction {
         json: JsonOpt,
     },
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,7 @@
 //! Frontend-neutral client session and pane-interior substrate.
 //!
 //! This crate owns synchronous terminal-session state and the reusable client
-//! policies that must compile unchanged for native and wasm frontends:
+//! policies that every frontend shares:
 //!
 //! - [`engine`] and [`session`] — the generic terminal adapter and synchronous
 //!   session kernel.
@@ -24,7 +24,7 @@
 //! - [`blocks`] — one session of the 2.0 block model, what this client alone
 //!   chose about it, and what both make a screen.
 //! - [`pane_label`] — what a list calls a pane, shared by every client.
-//! - `shown` (features `native-engine` and `line2`) — a view of one block over
+//! - `shown` (feature `native-engine`) — a view of one block over
 //!   protocol 2, in the engine that a client draws from.
 //! - [`sized_by`] — the one `phux.sized-by/v1` record reader.
 //! - [`document_view`] — what a document publication draws as, by its
@@ -48,7 +48,7 @@ pub mod blocks;
 pub mod document_input;
 pub mod document_view;
 pub mod engine;
-#[cfg(all(feature = "native-engine", not(target_arch = "wasm32")))]
+#[cfg(feature = "native-engine")]
 pub mod grid;
 pub mod handshake;
 pub mod history;
@@ -68,10 +68,6 @@ pub mod predict;
 pub mod recap;
 pub mod rename;
 pub mod session;
-#[cfg(all(
-    feature = "native-engine",
-    feature = "line2",
-    not(target_arch = "wasm32")
-))]
+#[cfg(feature = "native-engine")]
 pub mod shown;
 pub mod sized_by;

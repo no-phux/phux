@@ -34,34 +34,6 @@ pub enum CredentialKind {
     },
 }
 
-/// A workload credential id (`sha256:` and 64 lowercase hexadecimal digits).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct CredentialId(String);
-
-impl CredentialId {
-    pub(crate) const fn new(id: String) -> Self {
-        Self(id)
-    }
-
-    /// The id as text.
-    #[must_use]
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for CredentialId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl AsRef<str> for CredentialId {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
 /// A workload credential: one public key and exactly one [`CredentialKind`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkloadCredential {

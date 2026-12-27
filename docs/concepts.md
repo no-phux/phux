@@ -77,7 +77,7 @@ your own. Nothing goes through a company in the middle, and there is no account.
 
 - <a id="targets"></a>[How to name a session, tab or pane in a command](./targets.md)
 - <a id="names-ids-and-keys"></a>[Names, ids and keys](./targets.md#names-ids-and-keys)
-- <a id="resources"></a>[Panes, pages and displays](./targets.md#panes-pages-and-displays)
+- <a id="resources"></a>[Panes and pages](./targets.md#panes-and-pages)
 - <a id="which-pane-is-yours"></a>[How phux knows which pane a command runs in](./which-pane.md)
 - <a id="before-a-reboot"></a>[Before a reboot](./recovery.md#before-a-reboot)
 - <a id="after-a-restart"></a>[What starts again after a restart](./recovery.md#what-starts-again)

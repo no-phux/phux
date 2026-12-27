@@ -12,9 +12,6 @@ use crate::commands::upload::{print_receipt, source_error};
 
 pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
     let deadline = Instant::now() + args.timeout.get();
-    if let Some(message) = source_error(&args.file, args.extension.as_deref()) {
-        return Err(not_begun(message, EXIT_USAGE));
-    }
     let target = two.block(&args.target).await?;
     let extension = args.extension;
     let extension = extension.unwrap_or_else(|| infer_extension(&args.file));
@@ -42,6 +39,12 @@ pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
         message,
     };
     Ok(print_receipt(&receipt, two.json))
+}
+
+/// Whether an upload can start with that file and extension.
+pub(super) fn check(args: &UploadArgs) -> Result<(), Refusal> {
+    source_error(&args.file, args.extension.as_deref())
+        .map_or(Ok(()), |message| Err(not_begun(message, EXIT_USAGE)))
 }
 
 fn not_begun(message: &str, status: u8) -> Refusal {

@@ -15,7 +15,6 @@ fn the_key_is_created_owner_only_once_and_keeps_the_endpoint_id() {
         again.public(),
         "the endpoint id survives restarts"
     );
-    assert_eq!(endpoint_id(&path).expect("id"), first.public());
 }
 
 /// Adversarial: a key other accounts can read hands them the endpoint id's

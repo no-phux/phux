@@ -33,24 +33,17 @@ mod diagnostic_tools;
 mod document_tools;
 mod far;
 mod git_tool;
-#[cfg(test)]
-mod goldens;
 mod jsonrpc;
-mod line_two;
 #[cfg(test)]
 mod operation_tests;
 mod operations;
 mod org_tools;
-mod pane_tools;
-mod perf_tools;
 mod plugin_tools;
 mod resource_tools;
-mod share_tools;
 mod stdio;
-mod successor;
-mod terminal_tools;
 pub mod tool_table;
 mod tools;
+mod verb;
 #[cfg(test)]
 mod vocabulary_tests;
 pub mod words;
@@ -132,7 +125,7 @@ fn write_stdout(bytes: &[u8]) -> std::process::ExitCode {
 }
 
 fn write_schema() -> std::process::ExitCode {
-    match serde_json::to_vec_pretty(&tools::served_catalog()) {
+    match serde_json::to_vec_pretty(&tools::catalog()) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             write_stdout(&rendered)
@@ -149,8 +142,14 @@ fn write_schema() -> std::process::ExitCode {
 
 /// Run `phux mcp` with `args`, which are all that follows the verb.
 pub fn run(args: &[std::ffi::OsString]) -> std::process::ExitCode {
-    if let Err(message) = share_tools::validate_share_key() {
-        diagnostic("error", format_args!("{message}"));
+    // It was to serve the tools of a share, and never those of the owner.
+    if std::env::var_os("PHUX_SHARE_KEY").is_some() {
+        diagnostic(
+            "error",
+            format_args!(
+                "PHUX_SHARE_KEY is set, and `phux share` is not in phux 2.0 yet; refusing to start"
+            ),
+        );
         return std::process::ExitCode::from(2);
     }
     match parse_mode(args) {

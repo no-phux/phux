@@ -1,5 +1,5 @@
-use std::io::{BufRead, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
@@ -45,12 +45,14 @@ fn skill_is_the_compiled_source_and_help_discovers_it() {
     assert!(String::from_utf8_lossy(&help.stdout).contains("--schema"));
 }
 
+/// `--schema` says what every tool answers; the live list leaves that out for
+/// those that ask the server.
 #[test]
-fn schema_is_exactly_the_live_tools_list_catalog() {
+fn schema_is_the_live_list_with_every_answer() {
     let schema = run(&["--schema"]);
     assert!(schema.status.success());
     assert!(schema.stderr.is_empty());
-    let schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let mut schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
 
     let mut child = mcp()
         .stdin(Stdio::piped())
@@ -68,7 +70,16 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
     assert!(served.status.success());
     assert!(served.stderr.is_empty());
     let response: Value = serde_json::from_slice(&served.stdout).unwrap();
-    assert_eq!(schema, response["result"]["tools"]);
+    let listed = response["result"]["tools"].as_array().unwrap();
+    for (tool, listed) in schema.as_array_mut().unwrap().iter_mut().zip(listed) {
+        let answer = tool.as_object_mut().unwrap().remove("outputSchema");
+        assert!(answer.is_some(), "{tool}");
+        if let Some(said) = listed.get("outputSchema") {
+            assert_eq!(answer.as_ref(), Some(said));
+            tool["outputSchema"] = said.clone();
+        }
+    }
+    assert_eq!(schema.as_array(), Some(listed));
 }
 
 /// The served catalog against a checked-in golden: tool order, schemas, and
@@ -79,12 +90,12 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 /// is not part of the contract. Array order, including the tool order, is
 /// still compared.
 ///
-/// It is that of a 1.x server, which names what each tool answers: the types of
-/// the integrations are made from it. For 2.0 those are left out.
+/// It names what each tool answers, for the types of the integrations are made
+/// from it. `tools/list` leaves that out.
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = mcp()
-        .env("PHUX_SOCKET", "/nowhere/phux.sock")
+        .env("PHUX_SOCKET", "/nowhere/phux2.sock")
         .args(["--schema"])
         .output()
         .expect("schema");
@@ -99,7 +110,7 @@ fn schema_matches_the_catalog_golden() {
     assert!(
         served == golden,
         "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
-         `PHUX_SOCKET=/nowhere/phux.sock cargo run -p phux -- mcp --schema | jq -c '.[]' > \
+         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
@@ -121,205 +132,26 @@ fn standalone_modes_reject_ambiguity_and_unknown_arguments() {
     );
 }
 
+/// It was to serve the tools of one share, and never those of the owner.
 #[test]
-fn a_share_key_serves_share_tools_and_refuses_the_owner_catalog() {
-    let schema = mcp()
-        .env("PHUX_SHARE_KEY", "sandbox-share-key")
-        .args(["--schema"])
-        .output()
-        .expect("schema");
-    assert!(
-        schema.status.success(),
-        "{}",
-        String::from_utf8_lossy(&schema.stderr)
-    );
-    let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
-    let names: Vec<&str> = served
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect();
-    for tool in [
-        "phux_share_ls",
-        "phux_share_read",
-        "phux_share_write",
-        "phux_share_edit",
-        "phux_share_grep",
-        "phux_share_changes",
-        "phux_share_rm",
-        "phux_operation_status",
-    ] {
-        assert!(names.contains(&tool), "{tool} missing from {names:?}");
+fn a_share_key_starts_nothing() {
+    for key in ["sandbox-share-key", "", " \t\n"] {
+        for args in [&["--schema"][..], &[]] {
+            let output = mcp()
+                .env("PHUX_SHARE_KEY", key)
+                .args(args)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2), "{key:?} {args:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains("refusing to start"), "{stderr}");
+            assert!(output.stdout.is_empty(), "{key:?} {args:?}");
+        }
     }
-    assert!(!names.contains(&"phux_kill"));
-    assert!(!names.contains(&"phux_send_keys"));
-
-    let mut child = mcp()
-        .env("PHUX_SHARE_KEY", "sandbox-share-key")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn share-key MCP");
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    // `tools/call` is answered by a background task. Closing stdin first
-    // aborts that task, so read the reply while the pipe is still open.
-    stdin
-        .write_all(
-            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"phux_kill\",\"arguments\":{\"target\":\"@1\",\"confirm\":true}}}\n",
-        )
-        .unwrap();
-    stdin.flush().unwrap();
-    let mut response_line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut response_line)
-        .unwrap();
-    let mut stderr_pipe = child.stderr.take().unwrap();
-    let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
-        text
-    });
-    drop(stdin);
-    let status = child.wait().unwrap();
-    let stderr = stderr_thread.join().unwrap();
-    assert!(status.success(), "{stderr}");
-    let response: Value = serde_json::from_str(response_line.trim()).unwrap();
-    let body = &response["result"];
-    assert_eq!(body["isError"], true);
-    assert_eq!(body["structuredContent"]["error"]["code"], "share_key_only");
-    assert!(
-        body["structuredContent"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("owner MCP socket")
-    );
-}
-
-fn assert_share_key_refused(output: &std::process::Output) {
-    assert!(!output.status.success(), "process started");
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("PHUX_SHARE_KEY") && stderr.contains("refusing to start"),
-        "{stderr}"
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(!stdout.contains("phux_kill"), "{stdout}");
-    assert!(!stdout.contains("phux_send_keys"), "{stdout}");
-}
-
-#[test]
-fn an_empty_or_blank_share_key_refuses_to_start() {
-    for key in ["", "   ", "\t\n"] {
-        let schema = mcp()
-            .env("PHUX_SHARE_KEY", key)
-            .args(["--schema"])
-            .output()
-            .unwrap();
-        assert_share_key_refused(&schema);
-        let serve = mcp()
-            .env("PHUX_SHARE_KEY", key)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .unwrap();
-        assert_share_key_refused(&serve);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_non_utf8_share_key_refuses_to_start() {
-    use std::os::unix::ffi::OsStringExt;
-    let output = mcp()
-        .env(
-            "PHUX_SHARE_KEY",
-            std::ffi::OsString::from_vec(vec![0xff, 0xfe]),
-        )
-        .args(["--schema"])
-        .output()
-        .unwrap();
-    assert_share_key_refused(&output);
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("not UTF-8"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn a_share_key_cannot_read_the_owner_change_feed() {
-    let (status, stdout, stderr) = mcp_rpc_at(
-        // Shares are of a 1.x server.
-        &[("PHUX_SOCKET", "/nowhere/phux.sock")],
-        "sandbox-share-key",
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_changes","arguments":{"name":"notes"}}}"#,
-    );
-    assert!(status.success(), "{stderr}");
-    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(response["result"]["isError"], true);
-    let error = &response["result"]["structuredContent"]["error"];
-    assert_eq!(error["code"], "not_yet_available");
-    assert_eq!(error["waiting_on"], "S07");
-}
-
-#[test]
-fn a_share_key_rejects_a_caller_supplied_socket() {
-    let (status, stdout, stderr) = mcp_rpc(
-        "sandbox-share-key",
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
-    );
-    assert!(status.success(), "{stderr}");
-    assert_eq!(status.code(), Some(0), "{stderr}");
-    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(response["result"]["isError"], true);
-    let error = &response["result"]["structuredContent"]["error"];
-    assert_eq!(error["code"], "tool_error");
-    assert_eq!(
-        error["message"],
-        "a share key cannot set `socket`; share calls use this process's owner socket"
-    );
-    assert!(!stdout.contains("phux_kill"));
 }
 
 /// One JSON-RPC line, with stdin held open until the reply is read.
-fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
-    mcp_rpc_at(&[], share_key, line)
-}
-
-fn mcp_rpc_at(env: &[(&str, &str)], share_key: &str, line: &str) -> (ExitStatus, String, String) {
-    let mut child = mcp()
-        .envs(env.iter().copied())
-        .env("PHUX_SHARE_KEY", share_key)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn MCP");
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr_pipe = child.stderr.take().unwrap();
-    let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
-        text
-    });
-    stdin.write_all(line.as_bytes()).unwrap();
-    stdin.write_all(b"\n").unwrap();
-    stdin.flush().unwrap();
-    let mut response_line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut response_line)
-        .unwrap();
-    drop(stdin);
-    let status = child.wait().unwrap();
-    (status, response_line, stderr_thread.join().unwrap())
-}
-
 #[test]
 fn out_of_band_diagnostics_use_plain_labels_even_when_color_is_forced() {
     let output = mcp()

@@ -11,9 +11,6 @@
 //! freely: only [`convert`] has to follow it. The definitions name no other
 //! crate, and [`Row`] keeps any other type out of a JSON column. A type keeps
 //! its old Rust name because serde puts it in the error a bad row gives.
-//!
-//! The upgrade blob carries the same records
-//! ([`crate::upgrade::blob`]), through [`as_row`].
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -27,7 +24,7 @@ mod launch;
 mod receipts;
 mod records;
 
-pub(crate) use key::{Key, read_text};
+pub(crate) use key::Key;
 pub(crate) use launch::{
     AgentLaunch, DocumentLaunch, LaunchSpec, ProcessLaunch, ProgramResume, ResumeToken,
     SurfaceLaunch, TerminalLaunch, TreeLaunch,
@@ -42,6 +39,20 @@ pub(crate) use records::{
     PrincipalId, ProcIdentity, Provenance, Resource, ResourceKind, Session, SessionLifetime,
     SessionProject, SplitDir,
 };
+
+/// What `PRAGMA user_version` says in every 1.x store there is.
+pub(crate) const SCHEMA_VERSION: i64 = 1;
+
+/// Decode a row's JSON with `serde_json`'s recursion limit off: each split
+/// costs two levels, and 1.x stored windows of any depth. The file is this
+/// user's own, never a peer's.
+pub(crate) fn decode_row<R: Row>(text: &str) -> Result<R, serde_json::Error> {
+    let mut de = serde_json::Deserializer::from_str(text);
+    de.disable_recursion_limit();
+    let row = R::deserialize(&mut de)?;
+    de.end()?;
+    Ok(row)
+}
 
 /// A value of the running program, and the one shape 1.x stores it in.
 pub(crate) trait Stored: Sized {
@@ -61,34 +72,6 @@ impl Row for Session {}
 impl Row for Resource {}
 impl Row for Arrangement {}
 impl Row for Receipt {}
-
-/// `#[serde(with = "as_row")]`: a field of another crate's type, stored as its
-/// [`Stored::Row`].
-///
-/// Not for an optional field without `#[serde(default)]`: with its own reader
-/// serde refuses one that is absent, and adding `default` also accepts a
-/// shorter array for the whole struct. Convert that struct instead.
-pub(crate) mod as_row {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    use super::Stored;
-
-    pub(crate) fn serialize<T, S>(value: &T, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        T: Stored<Row: Serialize>,
-        S: Serializer,
-    {
-        value.to_row().serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
-    where
-        T: Stored<Row: Deserialize<'de>>,
-        D: Deserializer<'de>,
-    {
-        T::Row::deserialize(deserializer).map(T::from_row)
-    }
-}
 
 /// Values stored as themselves.
 macro_rules! stored_plain {

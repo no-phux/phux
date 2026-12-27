@@ -81,7 +81,6 @@ The details live in [Agent commands and states](./agent-reference.md):
 - <a id="driving-an-agent-in-a-pane"></a>[Prompt, answer and wait for an agent from a script](./agent-reference.md#driving-an-agent-in-a-pane)
 - <a id="mail-and-path-claims"></a>[Mail and path claims](./agent-reference.md#mail-and-path-claims)
 - <a id="mail-across-a-hub"></a>[Mail between machines](./agent-reference.md#mail-across-a-hub)
-- <a id="hand-off-through-a-share"></a>[Hand off files through a share](./agent-reference.md#hand-off-through-a-share)
 - <a id="launch-from-any-terminal"></a>[Make plain `claude` or `codex` start inside phux](./agent-reference.md#launch-from-any-terminal)
 - <a id="skill-setup"></a>[Teach your agents phux with a skill](./agent-reference.md#skill-setup)
 - <a id="agents-without-an-integration"></a>[Report state from any program](./agent-reference.md#agents-without-an-integration)

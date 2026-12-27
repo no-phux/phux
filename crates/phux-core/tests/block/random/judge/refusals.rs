@@ -162,15 +162,8 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             Record::Block(key) => !view.blocks[key].needs.is_empty(),
             _ => false,
         },
-        Refusal::ChangedSince(_) => match case.op {
-            Op::SessionArrange { session, seen, .. } => {
-                let now = view.sessions[session].tabs.iter();
-                let now = now.map(|key| (*key, view.tabs[key].revision));
-                !now.eq(seen.iter().copied())
-            }
-            // Whichever record it names, something is not as it was left.
-            _ => case.undone.is_some_and(|undone| *undone.after != *view),
-        },
+        // Whichever record it names, something is not as it was left.
+        Refusal::ChangedSince(_) => case.undone.is_some_and(|undone| *undone.after != *view),
         Refusal::TooEarly(until) => case.now < *until,
         Refusal::Reused | Refusal::Unwritable { .. } | Refusal::NameReserved(_) => false,
         // Nothing to undo, a layout that can't take it, a contradiction: the

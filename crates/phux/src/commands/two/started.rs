@@ -21,13 +21,15 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 /// How long `phux server --ensure` waits for a greeting.
 const ENSURED_WITHIN: Duration = Duration::from_millis(500);
 
+const FIX_IT: &str = "fix that cause (`error.auto_start_error` with --json), then try again";
+
 type Met<T> = Result<Result<T, LinkError>, Elapsed>;
 
 pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Link, Refusal> {
     let ensure = || {
         ensure_server_unseeded(socket, json).map_err(|why| {
             let message = format!("no server at {}: {why}", socket.display());
-            let mut refusal = Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE);
+            let mut refusal = Refusal::new(codes::NO_SERVER, message, FIX_IT, EXIT_FAILURE);
             refusal.err.auto_start_error = Some(why.to_string());
             refusal
         })

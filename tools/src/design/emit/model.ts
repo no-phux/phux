@@ -1,7 +1,7 @@
 /**
- * The typed code model behind the Rust, Swift and Kotlin token exports. One walk over the
+ * The typed code model behind the Rust token export. One walk over the
  * resolved tokens infers a struct per object shape (named by path, deduplicated by signature),
- * so the three emitters only print syntax. Platform-valued objects ({desktop, ios, android, web})
+ * so the emitter only prints syntax. Platform-valued objects ({desktop, ios, android, web})
  * collapse to the emitting platform's value, falling back to desktop.
  */
 import type { Roles } from "../derive.ts";
@@ -317,10 +317,6 @@ function nestDotted(o: Record<string, string>): Record<string, Record<string, st
   return out;
 }
 
-export function modelFor(R: Resolved, S: Sources, sha: string, platform: Platform): Model {
-  return build(tokenRoots(R, S, sha).map((r) => ({ ...r, value: forPlatform(r.value, platform) })));
-}
-
 /**
  * The type roles and spacing at the iOS values, beside a desktop export's own: a client that
  * draws both forms (Rune's phone form) reads them here, never copied by hand.
@@ -342,10 +338,6 @@ export function iosRoots(R: Resolved): { key: string; value: unknown; doc: strin
 }
 
 export const snake = (k: string) => k;
-export function lowerCamel(k: string): string {
-  const parts = k.split("_").filter(Boolean);
-  return parts.map((p, i) => (i === 0 ? p : p[0]!.toUpperCase() + p.slice(1))).join("");
-}
 
 /** Number literal that always reads as floating point. */
 export function float(n: number): string {
@@ -355,5 +347,4 @@ export function float(n: number): string {
   return s.includes(".") ? s : `${s}.0`;
 }
 export const rgbaHex = (c: string) => `0x${c.slice(1)}${c.length === 7 ? "FF" : ""}`;
-export const argbHex = (c: string) => `0x${c.length === 9 ? c.slice(7) : "FF"}${c.slice(1, 7)}`;
 export const quote = (s: string) => JSON.stringify(s);

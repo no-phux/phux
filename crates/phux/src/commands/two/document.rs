@@ -7,18 +7,22 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::blocks::{COPY, LOOK, TREE};
+use phux_client::blocks::{COPY, LOOK, LinkError, TREE};
 use phux_client::tree::element::{ClickError, Clicked, elements, find};
 use phux_client::tree::replies::{DocumentSentDocument, ElementClickedDocument};
 use phux_client::tree::{Document, DocumentInput, Kind};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::{ResourceId, v2 as wire};
 
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, not_yet};
+use super::{
+    Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, no_tree_command, only_in_one,
+};
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::tree::{
     AppAction, PageAction, SurfaceAction, TreeAction, print_document,
 };
 use crate::commands::duration::DurationArg;
+use crate::commands::json_err::CliError;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
 /// How often a tree that is waited for is read.
@@ -84,9 +88,9 @@ async fn page(two: Two, action: PageAction) -> Done {
             (target, DocumentInput::Paste { text, chord: true })
         }
         PageAction::Copy { target, .. } => return copy(two, &target).await,
-        PageAction::Mirror { .. } => {
+        PageAction::Mirror(_) => {
             let instead = "`phux spawn --app chrome --browser URL` opens a page";
-            return Err(not_yet("`phux agent page mirror`", instead));
+            return Err(only_in_one("`phux agent page mirror`", instead));
         }
     };
     acts(two, &target, &input).await
@@ -156,8 +160,19 @@ async fn tree(mut two: Two, action: TreeAction) -> Done {
             outln!("clicked [{}] {} {name}", clicked.node, clicked.role);
             Ok(ExitCode::SUCCESS)
         }
-        _ => Err(not_yet("this command", "")),
+        other => Err(no_tree_command(&other)),
     }
+}
+
+fn is_gone(why: &LinkError) -> bool {
+    matches!(why, LinkError::Refused(failed) if failed.code == ErrorCode::NotFound)
+}
+
+/// Whoever waited reads `closed` as an answer, as it is one.
+fn closed() -> Refusal {
+    let why = "the tree closed before a document matched";
+    let error = CliError::new(codes::NO_SUCH_TARGET, why, "").with_cause_code("closed");
+    Refusal::from_error(error, EXIT_FAILURE)
 }
 
 /// Its tree as soon as `text` is in it. A tree is made only for who asks.
@@ -170,7 +185,8 @@ async fn has(
     let block = two.block(target).await?.block;
     let looks = async {
         loop {
-            let tree = two.link.read_named(block, TREE).await?;
+            let tree = two.link.read_named(block, TREE).await;
+            let tree = tree.map_err(|why| if is_gone(&why) { closed() } else { why.into() })?;
             if String::from_utf8_lossy(&tree.bytes).contains(text) {
                 return Ok::<_, Refusal>(document(&tree));
             }

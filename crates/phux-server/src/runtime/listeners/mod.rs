@@ -3,7 +3,7 @@
 use crate::runtime::ServerEnv;
 use crate::runtime::config::ServerError;
 use crate::runtime::listeners::remote::{build_quic_listener_for, build_ws_listener};
-pub(crate) use crate::runtime::listeners::retry::Waits;
+pub(crate) use crate::runtime::listeners::retry::IsBehind;
 use crate::transport::quic::QuicListener;
 use crate::transport::{Incoming, WsListener};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
@@ -15,12 +15,10 @@ use tracing::{debug, info, warn};
 
 mod addr_events;
 mod discover;
-pub(super) mod one;
 pub(crate) mod one_attach;
 pub(super) mod remote;
 mod retry;
 mod stand_in;
-#[cfg(feature = "line2")]
 pub(crate) mod two;
 
 /// The server that whoever comes in on these listeners is for.
@@ -33,8 +31,8 @@ pub(crate) trait Home: Clone {
     fn record(&self, slot: RemoteListenerSlot);
     /// Add to a new QUIC listener what this server has.
     fn adopt(&self, listener: QuicListener) -> QuicListener;
-    /// How long it waits for a port that is held.
-    fn waits(&self) -> Waits;
+    /// Whether another server lives that comes first at a port.
+    fn comes_first(&self) -> IsBehind;
     /// Fires when the server stops.
     fn stops(&self) -> &CancellationToken;
     /// Serve whoever comes in on it until the server stops.
@@ -76,17 +74,6 @@ impl ConfiguredListeners {
             ws: free(self.ws_addr, DEFAULT_WS_PORT),
             quic: free(self.quic_addr, DEFAULT_QUIC_PORT),
         }
-    }
-
-    /// The always-on UDS loop plus the additive remote ones.
-    pub(in crate::runtime) fn accept_loops<'a>(
-        &'a self,
-        uds: &'a crate::transport::UdsListener,
-        home: &'a impl Home,
-    ) -> Vec<AcceptLoopFuture<'a>> {
-        let mut accepts: Vec<AcceptLoopFuture<'a>> = vec![Box::pin(home.accept(uds))];
-        accepts.extend(self.remote.accept_loops(home));
-        accepts
     }
 }
 
@@ -139,7 +126,7 @@ impl RemoteListeners {
         }
         for &(transport, addr, first) in &self.waiting {
             let is_held = first == std::io::ErrorKind::AddrInUse;
-            let stands_in = is_held && home.waits().is_behind();
+            let stands_in = is_held && home.comes_first()();
             let serves = serve_when_bindable(transport, addr, first, stands_in, home);
             accepts.push(Box::pin(serves));
         }
@@ -201,7 +188,7 @@ async fn serve_when_bindable(
 ) -> Result<(), ServerError> {
     let bindable = retry::retry_until_bindable(
         first,
-        home.waits(),
+        home.comes_first(),
         || retry::probe_bind(transport, addr),
         |err| {
             warn!(%transport, addr = %addr, error = %err, "remote listener still not bindable; retrying");

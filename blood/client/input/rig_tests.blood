@@ -2,41 +2,54 @@
 /// typed goes in as bytes, and what the client is then is what a test looks at.
 namespace bphux.input
 
-pub struct Rig { core: bphux.state.Core, screen: bphux.screen.Screen, input: Input, now: u64 = 1000000000, did: Vec<bphux.state.Action> = [] }
+pub struct Rig { core: bphux.state.Core, screen: bphux.screen.Screen, input: Input, now: u64 = 1000000000, did: Vec<bphux.state.Action> = [], asked: Vec<(bphux.state.PaneId, bphux.state.Question)> = [] }
 
 priv fn pid(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
+
+/// Panes 1 and 2 side by side in 81 columns, the first focused, and pane 3 in a tab of its own.
+pub fn Rig.new(config: str) -> Rig {
+    Rig.in_tabs(config, [[1, 2], [3]])
+}
+
+pub fn Rig.in_tabs(config: str, tabs: [Vec<u64>]) -> Rig {
+    let r = Rig { core: bphux.state.with_tabs(81, 25, tabs), screen: bphux.screen.Screen.new([], bphux.screen.Outer {}), input: Input.new([config.clone()]) }
+    r.pictures_come()
+    r
+}
+
+/// No server says what programs ask, so the client forgets it whenever the server says something.
+pub fn Rig.still_asks(mut r: Rig) {
+    for q in r.asked { if r.core.pane_at(q.0) is .Some(i) { r.core.client.panes[i].ask = .Some(q.1.clone()) } }
+}
+
+/// The client is in this session now.
+pub fn Rig.goes_to(mut r: Rig, name: str, tabs: [Vec<u64>]) {
+    r.core.has_tabs(name, tabs)
+    r.pictures_come()
+}
+
+priv fn Rig.pictures_come(mut r: Rig) {
+    let placed = r.screen.placed(r.core.client)
+    for p in mut r.core.client.panes {
+        let new = bphux.Replica.new(40, 24)
+        new.gen.bootstrap = 1
+        new.phase = .Live
+        for t in placed { if t.pane == p.id { new.screen.resize(t.rect.h, t.rect.w) } }
+        p.replica = move new
+    }
+}
 
 priv fn leaf(n: u8) -> bphux.state.Node {
     .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [n], pane: pid(n.to_u32()) }] } }
 }
 
-/// Panes 1 and 2 side by side in 81 columns, the first focused, and pane 3 in a tab of its own.
-pub fn Rig.new(config: str) -> Rig {
-    let core = bphux.state.Core.new(81, 25, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    let root = bphux.state.Node.Split { dir: .Horizontal, ratio: 0.5, first: leaf(1), second: leaf(2) }
-    core.client.tabs.push(bphux.state.Tab { id: [1], root, focus: pid(1) })
-    core.client.tabs.push(bphux.state.Tab { id: [2], root: leaf(3), focus: pid(3) })
-    core.client.session = bphux.state.SessionRow { id: 1, name: "one" }
-    core.client.sessions = [bphux.state.SessionRow { id: 1, name: "one" }, bphux.state.SessionRow { id: 2, name: "two" }]
-    let screen = bphux.screen.Screen.new([], bphux.screen.Outer {})
-    for n in [1u32, 2, 3] {
-        let r = bphux.Replica.new(40, 24)
-        r.gen.bootstrap = 1
-        r.phase = .Live
-        core.client.panes.push(bphux.state.Pane { id: pid(n), replica: r })
-    }
-    for t in screen.placed(core.client) {
-        for i in 0..3u64 { if core.client.panes[i].id == t.pane { core.client.panes[i].replica.screen.resize(t.rect.h, t.rect.w) } }
-    }
-    Rig { core, screen, input: Input.new([config.clone()]) }
-}
-
-/// There is no server here, so no layout for a change to be made to.
+/// What changes the layout is only noted.
 pub fn Rig.settle(mut r: Rig) {
     while r.input.next(r.core.client, r.screen, r.now) is .Some(acts) {
         for a in acts {
             if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. } || a is .HidePane { .. } || a is .ShowHidden
-                || a is .ListFolder { .. } || a is .FindPaths { .. } || a is .PasteTo { .. } || a is .NewTabIn { .. }) { r.core.act(a) }
+                || a is .ListFolder { .. } || a is .FindPaths { .. } || a is .PasteTo { .. } || a is .NewTabIn { .. }) { r.core.act(a); r.still_asks() }
+            if a is .Answer { pane, .. } { r.asked.retain { q => q.0 != pane } }
             r.did.push(a.clone())
         }
     }

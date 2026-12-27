@@ -217,7 +217,7 @@ and the server advertises the features it supports.
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
 | Desktop | **Settings → About & Updates** | App updates are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
-| Android | Play Store | Play Store. The mobile FFI zip on GitHub is a developer library. |
+| Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
 
 [Agent integrations](./agents.md) also have their own versions. A change on
@@ -268,9 +268,9 @@ An older phux refuses a newer store with `org store schema version N is newer th
 
 1. `phux archive export -o sessions.json`
 2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
+3. Back up `work/` in the [state directory](./reference/files.md#state) and `phux.two/` beside it.
 
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+Never move `phux.two/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
 
 ## Version errors
 

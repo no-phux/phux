@@ -45,51 +45,15 @@ pub(crate) fn target_candidates(socket: &Path, budget: Duration) -> Vec<Candidat
     else {
         return Vec::new();
     };
-    #[cfg(feature = "line2")]
-    if phux_config::socket::is_line_two(socket) {
-        let read = super::two::ls::targets(socket);
-        let read = rt.block_on(async { tokio::time::timeout(budget, read).await });
-        let Ok(Ok(found)) = read else {
-            return Vec::new();
-        };
-        let found = found.into_iter();
-        return found
-            .map(|(value, about)| Candidate::described(value, about))
-            .collect();
-    }
-    let read = async {
-        let mut conn = phux_client::attach::connection::Connection::connect(socket).await?;
-        phux_client::state::get_state_on(&mut conn).await
-    };
+    let read = super::two::ls::targets(socket);
     // The timer needs the runtime, so the deadline is armed inside it.
-    match rt.block_on(async { tokio::time::timeout(budget, read).await }) {
-        Ok(Ok(view)) => snapshot_candidates(view.snapshot()),
-        _ => Vec::new(),
-    }
-}
-
-/// Session names (sorted), then every live pane's selector.
-fn snapshot_candidates(
-    snapshot: &phux_protocol::wire::info::SessionSnapshot,
-) -> Vec<Candidate<'static>> {
-    let mut sessions: Vec<&str> = snapshot.sessions.iter().map(|s| s.name.as_str()).collect();
-    sessions.sort_unstable();
-    sessions.dedup();
-    let mut out: Vec<Candidate<'static>> = sessions
-        .into_iter()
-        .map(|name| Candidate::described(name, "session"))
-        .collect();
-    for pane in phux_client::resource::terminals(snapshot) {
-        let selector = phux_client::selector::format_terminal_id(&pane.id);
-        let about = pane
-            .title
-            .as_deref()
-            .or(pane.program_title.as_deref())
-            .filter(|title| !title.is_empty())
-            .map_or_else(|| "pane".to_owned(), |title| format!("pane: {title}"));
-        out.push(Candidate::described(selector, about));
-    }
-    out
+    let Ok(Ok(found)) = rt.block_on(async { tokio::time::timeout(budget, read).await }) else {
+        return Vec::new();
+    };
+    let found = found.into_iter();
+    found
+        .map(|(value, about)| Candidate::described(value, about))
+        .collect()
 }
 
 /// The `--socket` the line already names, in either spelling.
@@ -118,17 +82,6 @@ pub(crate) fn hosts<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candida
         .collect()
 }
 
-/// `[[projects]]` names from the config, described by their checkout. A
-/// directory is the other spelling; the shell's file completion is not
-/// offered beside these.
-pub(crate) fn projects<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
-    phux_config::loader::load()
-        .map_or_else(|_| Vec::new(), |config| config.projects)
-        .into_iter()
-        .map(|entry| Candidate::described(entry.name, entry.path.display().to_string()))
-        .collect()
-}
-
 /// Theme names from the installed and plugin-provided catalog.
 pub(crate) fn themes<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
     super::theme::catalog_names()
@@ -139,7 +92,7 @@ pub(crate) fn themes<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candid
 
 #[cfg(test)]
 mod tests {
-    use super::{snapshot_candidates, socket_from, target_candidates};
+    use super::{socket_from, target_candidates};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -172,26 +125,5 @@ mod tests {
         drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
         assert!(target_candidates(&socket, Duration::from_millis(300)).is_empty());
         assert!(started.elapsed() < Duration::from_millis(400));
-    }
-
-    #[test]
-    fn sessions_come_first_then_panes_with_their_titles() {
-        use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
-        use phux_protocol::{ResourceId, SessionId, WindowId};
-
-        let mut pane = ResourceInfo::new(ResourceId::local(7), WindowId::new(1), 80, 24);
-        pane.title = Some("vim".to_owned());
-        let snapshot =
-            SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(7))
-                .with_resources(vec![pane])
-                .with_sessions(vec![
-                    SessionInfo::new(SessionId::new(2), "work"),
-                    SessionInfo::new(SessionId::new(1), "build"),
-                ]);
-        let values: Vec<String> = snapshot_candidates(&snapshot)
-            .into_iter()
-            .map(|candidate| candidate.value)
-            .collect();
-        assert_eq!(values, ["build", "work", "@7"]);
     }
 }

@@ -10,7 +10,7 @@ use bytes::BytesMut;
 use phux_config::{ConnectorConfigEntry, PolicyCfg, PolicyMode};
 use phux_dial::iroh::{self, Discovery, IrohDial};
 use phux_dial::quic::{DialedStream, InnerTls, QuicDial, dial_stream};
-use phux_dial::relay::{cert_fingerprint, config_in};
+use phux_dial::relay::{RelayRuntime, cert_fingerprint, config_in};
 use phux_dial::{CertTrust, DialError, TlsClientIdentity};
 use phux_protocol::enroll::Request;
 use phux_protocol::v2 as wire;
@@ -18,8 +18,6 @@ use phux_protocol::v2::client::{FromClient, Hello};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::framing::split_frame;
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport};
-use phux_server_testkit::contains;
-use phux_server_testkit::relay::RelayHarness;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::task::JoinHandle;
 
@@ -35,6 +33,10 @@ const ROUTE: &str = "a-route";
 /// What the device calls itself, which nobody on the way may read.
 const NAME: &str = "a-device-that-the-relay-does-not-know";
 const AGAIN: Duration = Duration::from_millis(20);
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|window| window == needle)
+}
 
 /// Let the site be reached in one more way. Gives the pin of its authority.
 fn opens(
@@ -212,13 +214,18 @@ async fn a_relay_learns_nothing_of_whom_it_connects() -> Tested {
         std::fs::write(folder.join("relay-tokens"), routes)?;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let anywhere = ([127, 0, 0, 1], 0).into();
-        let relay = RelayHarness::start_tapped(config_in(anywhere, &folder), seen.clone());
+        let relay = RelayRuntime::new(config_in(anywhere, &folder))
+            .with_observed_consumer_bytes(seen.clone())
+            .bind()?;
+        let addr = relay.local_addr();
+        // It serves until the test ends, and its runtime with it.
+        let _relay = tokio::spawn(relay.serve(std::future::pending()));
         let pin = cert_fingerprint(&folder.join("relay-cert.pem"))?;
         let token = folder.join("token");
         std::fs::write(&token, hex::encode(mine))?;
         std::fs::set_permissions(&token, Permissions::from_mode(0o600))?;
         let connector = || ConnectorConfigEntry {
-            relay: relay.addr.to_string(),
+            relay: addr.to_string(),
             token_file: Some(token.clone()),
             cert_fingerprint: Some(pin.clone()),
         };
@@ -232,7 +239,7 @@ async fn a_relay_learns_nothing_of_whom_it_connects() -> Tested {
             server_name: ROUTE.to_owned(),
         };
         let way = |inner| QuicDial {
-            addr: relay.addr,
+            addr,
             alternates: Vec::new(),
             server_name: ROUTE.to_owned(),
             token: Some(TOKEN.to_vec()),
@@ -246,7 +253,7 @@ async fn a_relay_learns_nothing_of_whom_it_connects() -> Tested {
 
         let (key, request) = asks(&site.paths)?;
         let enrolls = phux_dial::enroll::EnrollDial {
-            addr: relay.addr,
+            addr,
             alternates: Vec::new(),
             server_name: ROUTE.to_owned(),
             trust: CertTrust::Pinned(pin.clone()),

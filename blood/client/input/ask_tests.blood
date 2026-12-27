@@ -2,7 +2,8 @@
 namespace bphux.input
 
 pub fn Rig.asks(mut r: Rig, n: u64, text: str, move answers: Vec<str>) {
-    r.core.client.panes[n - 1].ask = .Some(bphux.state.Question { id: "q${n}", text: text.clone(), answers })
+    r.asked.push((pid(n.to_u32()), bphux.state.Question { id: "q${n}", text: text.clone(), answers }))
+    r.still_asks()
 }
 
 /// The first answer given, `-` for a question put away.

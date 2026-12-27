@@ -26,11 +26,9 @@ pub(super) async fn run(mut two: Two, name: &str, flags: &StartFlags, args: &[St
     let request = StartRequest {
         name,
         kind: &flags.kind,
-        target: &flags.target,
         integration: flags.integration.as_deref(),
         timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
         no_wait: flags.no_wait,
-        force: flags.force,
         json: two.json,
         args,
     };

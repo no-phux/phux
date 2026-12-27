@@ -20,7 +20,7 @@ mod write;
 
 pub(crate) use self::error::SecureFileError;
 pub(crate) use self::read::{probe, read_stable};
-pub use self::write::CommitOutcome;
+pub(crate) use self::write::CommitOutcome;
 pub(crate) use self::write::{HeldLock, atomic_replace, open_owner_dir, with_lock};
 #[cfg(test)]
 pub(crate) use self::write::{WriteFault, fault};

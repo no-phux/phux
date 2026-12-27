@@ -23,16 +23,8 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
     let runtime = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime to wait for the server: {err}"))?;
     let before = ask(&runtime, socket).ok().and_then(|answer| answer.server);
-    let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false).and_then(|mut env| {
-        // Same consent as `phux upgrade` with no `--close-agent-sessions`:
-        // a current server re-binds without a second question. Only a
-        // server old enough to refuse while agent sessions exist asks again.
-        crate::commands::upgrade::drive(
-            &mut env,
-            crate::commands::upgrade::Consent::detect(false),
-            Some(socket),
-        )
-    });
+    let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false)
+        .and_then(|mut env| crate::commands::upgrade::request_with_retry(&mut env));
     match outcome {
         Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => {
             wait_for_rebind(&runtime, socket, before.as_deref())

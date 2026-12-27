@@ -44,19 +44,13 @@ priv fn read_hosts(text: str) -> Option<Vec<Host>> {
     .Some(out)
 }
 
-/// The computers to show. A linked one is only passed on to by a 2.0 server; one of 1.x has its panes among its own.
-pub fn App.listed(a: App) -> Vec<Host> {
-    let passes = a.lines.any { l => l.computer.is_empty() && l.core.is_two() }
-    [h.clone() for h in a.hosts if passes || !h.linked]
-}
-
 /// Connects to the computers that nothing is connected to. The connection shows whichever session was used
 /// last there, and since no window has it in view it changes no size.
 pub fn App.reach_hosts(mut a: App) {
     let new: Vec<str> = []
     // This one is in no registry. The windows may all show far sessions.
     if a.unreached("") { new.push("") }
-    for h in a.listed() { if !h.paused && a.unreached(h.name) { new.push(h.name.clone()) } }
+    for h in a.hosts { if !h.paused && a.unreached(h.name) { new.push(h.name.clone()) } }
     for name in new { let _ = a.dial(name, .Last) }
 }
 
@@ -93,4 +87,4 @@ priv fn App.dial_as(mut a: App, computer: str, move target: bphux.Target, starts
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
-pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "", pub asked: Option<(bphux.state.PaneId, u64)> = .None }
+pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "" }

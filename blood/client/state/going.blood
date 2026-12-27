@@ -18,7 +18,6 @@ pub fn Core.lets_stay(mut c: Core, request: u32) {
     let stay: Vec<PaneId> = []
     for p in mut c.client.panes { if p.going.contains(request) { p.going.retain { r => r != request }; stay.push(p.id.clone()) } }
     if stay.is_empty() { return }
-    c.closed.retain { p => !stay.contains(p) }
     c.pass_on()
 }
 

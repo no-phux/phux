@@ -98,17 +98,6 @@ thinks what it thinks, name its pane:
 phux agent explain @7
 ```
 
-<a id="lag"></a>
-
-**Typing feels slow.** This shows where the time goes, once a second:
-
-```sh
-phux perf --watch 1
-```
-
-`phux perf trace --seconds 5` records it in detail, to open in
-[Perfetto](https://ui.perfetto.dev).
-
 ## Reporting a bug
 
 Press <kbd>Ctrl+A</kbd> then <kbd>B</kbd>. phux saves a report with its logs and
@@ -128,5 +117,5 @@ did, what you expected and what happened. Or ask on
 ## Looking for something?
 
 - [Server logs](./reference/cli.md#phux-logs)
-- <a id="shares"></a>[Errors from shared files](./share.md#errors)
+- [Commands that phux 2.0 does not have yet](./compatibility.md#not-in-phux-20-yet)
 - <a id="downgrading"></a>[Go back to an older phux](./install-options.md#downgrading)

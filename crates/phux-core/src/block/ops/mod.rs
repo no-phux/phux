@@ -26,7 +26,6 @@ use crate::actor::{Actor, PrincipalId, Verb};
 use crate::keys::{CreatorGeneration, FreshKeys, InstanceId, OperationId};
 
 mod answer;
-mod arrange;
 mod blocks;
 mod close;
 mod commit;
@@ -168,10 +167,6 @@ pub struct Given<'a> {
     /// for running it again. [`Verb::Observe`] is asked of a creator's id that
     /// already names a block. Reports about runs are not asked about.
     pub may: &'a dyn Fn(Verb, &Record) -> bool,
-    /// The caller speaks 1.x, through the server's adapter. It may send
-    /// [`Op::SessionArrange`] and [`Op::SessionAwait`], use names 2.0 keeps for itself, and hear the
-    /// first answer to another principal's request, all as in 1.x.
-    pub line1: bool,
 }
 
 impl std::fmt::Debug for Given<'_> {
@@ -180,7 +175,6 @@ impl std::fmt::Debug for Given<'_> {
             .field("server", &self.server)
             .field("creators", &self.creators)
             .field("filled", &self.filled)
-            .field("line1", &self.line1)
             .finish_non_exhaustive()
     }
 }
@@ -214,7 +208,7 @@ pub fn apply(
         }
     }
     if let Some(receipt) = model.receipt(command.operation) {
-        return replay(receipt, command, given, caller);
+        return replay(receipt, command, caller);
     }
     if given.filled.len() != new_blocks(&command.op) {
         return Err(Refusal::Invalid("the server described another request"));
@@ -227,15 +221,8 @@ pub fn apply(
     work.finish(&command.op)
 }
 
-fn replay(
-    receipt: &Receipt,
-    command: &Command,
-    given: &Given<'_>,
-    caller: &Caller,
-) -> Result<Applied, Refusal> {
-    // 1.x answers anyone, except for a session that was only looked up.
-    let anyone = given.line1 && !matches!(command.op, Op::SessionEnsure { .. });
-    if receipt.op != command.op || !(is_theirs(receipt, caller) || anyone) {
+fn replay(receipt: &Receipt, command: &Command, caller: &Caller) -> Result<Applied, Refusal> {
+    if receipt.op != command.op || !is_theirs(receipt, caller) {
         return Err(Refusal::Reused);
     }
     Ok(first_answer(receipt))

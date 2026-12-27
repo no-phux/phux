@@ -104,7 +104,7 @@ impl From<DialFailure> for SessionError {
     fn from(failure: DialFailure) -> Self {
         match failure {
             DialFailure::Uds { error, .. } | DialFailure::Ssh(error) => Self::Io(error),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             DialFailure::Linked(why) => Self::Unreachable(why),
             #[cfg(windows)]
             DialFailure::Wsl(error) => Self::Io(error),

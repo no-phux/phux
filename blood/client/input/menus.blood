@@ -55,7 +55,7 @@ priv fn pane_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map:
 /// A row runs as its key would, on what is there when it is chosen.
 priv fn chrome_menu(title: str, map: Keymap, names: Vec<(str, str, str)>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
-    for r in names { if map.offers(r.1) { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) } }
+    for r in names { rows.push(bphux.state.Choice { label: r.0.clone(), detail: map.keys_for(r.1, r.2), action: .Bound { name: r.1.clone(), args: r.2.clone() } }) }
     menu(title, move rows, 0)
 }
 
@@ -76,7 +76,7 @@ priv fn tab_actions(c: bphux.state.Client, index: u64, map: Keymap) -> bphux.sta
 /// What a right press on the bar or the sidebar offers beside a tab or a session.
 priv fn chrome_actions(c: bphux.state.Client, map: Keymap) -> bphux.state.Action {
     chrome_menu(if c.session.name.is_empty() { "session" } else { c.session.name }, map, [
-        ("New tab", "new-tab", ""), ("Sessions", "session-picker", ""), ("Rename…", "rename-session", ""), ("Organize", "organize", ""),
+        ("New tab", "new-tab", ""), ("Sessions", "session-picker", ""), ("Rename…", "rename-session", ""),
         ("Kill session…", "kill-session", ""), ("Delete empty session…", "delete-empty-session", ""), ("Agents", "agent-fleet", ""),
         ("Commands", "command-palette", ""), ("Sidebar", "toggle-sidebar", ""), ("Detach", "detach", ""),
     ])
@@ -106,13 +106,6 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for s in bphux.state.picker_order(c, true) {
         rows.push(bphux.state.Choice { label: s.name.clone(), detail: if s.id == c.session.id { "here" } else { tab_count(s.tabs) }, action: .SwitchSession { name: s.name.clone() } })
-    }
-    for m in c.machines {
-        if m.away { continue }
-        let names: Vec<str> = []
-        for s in m.sessions { names.push(s.name.clone()) }
-        names.sort()
-        for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
     }
     for host in c.linked { rows.push(bphux.state.Choice { label: host.clone(), detail: if host == "local" { "this computer" } else { "another computer" }, action: .SwitchHost { host: host.clone(), name: "" } }) }
     menu("Go to session", move rows, 0)

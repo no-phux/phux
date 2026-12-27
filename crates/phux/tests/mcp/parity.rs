@@ -57,9 +57,6 @@ fn cli_verbs() -> BTreeSet<String> {
 /// `CLI_ONLY` row saying why not. Add a verb here when you add one agents
 /// should reach.
 const AGENT_FACING: &[&str] = &[
-    "terminal create",
-    "terminal operation",
-    "api list",
     "agent answer",
     "agent prompt",
     "agent send-keys",
@@ -79,7 +76,6 @@ const AGENT_FACING: &[&str] = &[
     "ls",
     "mcp",
     "new",
-    "organize",
     "play",
     "rec mark",
     "relaunch",
@@ -105,11 +101,6 @@ const AGENT_FACING: &[&str] = &[
     "claim renew",
     "claim release",
     "claim list",
-    "share ls",
-    "share read",
-    "share grep",
-    "share write",
-    "share rm",
 ];
 
 /// Agent verbs indexed in the public guide, independent of the tool table.
@@ -264,30 +255,6 @@ fn tool_annotations_equal_the_kind_table() {
         }
         if let tool_table::Touches::Wire(methods) = row.touches {
             for method in methods {
-                if *method == tool_table::PERF_READ {
-                    // `GET_PERF`'s reset row needs `BIND`; the plain read
-                    // is asked of its own row.
-                    let read = phux_protocol::wire::frame::Command::GetPerf { reset: false };
-                    assert!(
-                        !phux_protocol::kinds::command_rule(&read)
-                            .verb_set()
-                            .mutates(),
-                        "{name} is read-only but a plain GET_PERF mutates"
-                    );
-                    continue;
-                }
-                if *method == tool_table::SHARE_READ {
-                    // `SHARE` is one command and its grant is `INPUT`, so the
-                    // method mutates. Read and list payloads do not change
-                    // share bytes. A read-only share tool names this constant,
-                    // never `SHARE`. Naming `SHARE` still fails the check below.
-                    assert!(
-                        phux_protocol::kinds::method_named("SHARE")
-                            .is_some_and(phux_protocol::kinds::MethodSpec::mutating),
-                        "{name}: SHARE_READ is only the read payload of a mutating command"
-                    );
-                    continue;
-                }
                 if *method == tool_table::CURRENT_QUESTIONS {
                     // The native carrier also handles mutations. Its two
                     // current-question rows must independently remain reads.

@@ -83,31 +83,11 @@ impl Recovery {
             next_action,
         }
     }
-
-    /// Attach an actual observed authority/incarnation. Empty observations stay absent.
-    #[must_use]
-    pub fn with_scope_id(mut self, id: Option<&str>) -> Self {
-        self.scope.id = id.filter(|id| !id.is_empty()).map(str::to_owned);
-        self
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn organization_unknown_failure_retains_its_typed_identity() {
-        let operation = phux_protocol::ids::OperationId::new([7; 16]).unwrap();
-        let recovery = crate::org::OrgError::OutcomeUnknown {
-            operation: Some(operation),
-        }
-        .recovery();
-        assert_eq!(recovery.operation_id, Some(operation.to_hex()));
-        assert_eq!(recovery.scope.kind, ScopeKind::OrganizationAuthority);
-        assert_eq!(recovery.effect_certainty, EffectCertainty::Unknown);
-        assert!(recovery.scope.id.is_none());
-    }
 
     #[test]
     fn prompt_unknown_and_proven_non_delivery_remain_distinct() {
@@ -128,37 +108,5 @@ mod tests {
         .recovery();
         assert_eq!(not_written.effect_certainty, EffectCertainty::NotApplied);
         assert_eq!(not_written.next_action, NextAction::RetryNewOperation);
-    }
-
-    #[test]
-    fn unknown_identity_is_not_invented() {
-        let recovery = Recovery::new(
-            ScopeKind::OrganizationAuthority,
-            None,
-            EffectCertainty::Unknown,
-            NextAction::Reconcile,
-        )
-        .with_scope_id(Some(""));
-        let value = serde_json::to_value(&recovery).unwrap();
-        assert_eq!(value["scope"]["kind"], "organization_authority");
-        assert!(value.get("operation_id").is_none());
-        assert!(value["scope"].get("id").is_none());
-        assert_eq!(serde_json::from_value::<Recovery>(value).unwrap(), recovery);
-    }
-
-    #[test]
-    fn input_recovery_preserves_scope_and_uncertainty() {
-        let recovery = Recovery::new(
-            ScopeKind::InputServerIncarnation,
-            Some("input-id".into()),
-            EffectCertainty::Unknown,
-            NextAction::Reconcile,
-        )
-        .with_scope_id(Some("observed-incarnation"));
-        let value = serde_json::to_value(&recovery).unwrap();
-        assert_eq!(value["scope"]["id"], "observed-incarnation");
-        assert_eq!(value["operation_id"], "input-id");
-        assert_eq!(value["effect_certainty"], "unknown");
-        assert_eq!(value["next_action"], "reconcile");
     }
 }

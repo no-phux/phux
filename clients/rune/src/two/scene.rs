@@ -248,7 +248,6 @@ impl Scene {
             server: InstanceId::from_bytes([1; 16]),
             creators: &creators.into(),
             filled: &filled,
-            line1: false,
             may: &|_, _| true,
         };
         let operation = OperationId::from_bytes(u128::from(self.clock).to_be_bytes());
@@ -484,6 +483,7 @@ impl Scene {
             server: wire::InstanceId::from_bytes([2; 16]),
             name: "mini".to_owned(),
             intake: same(&self.model.intake()).unwrap(),
+            opens: None,
             live: 1,
             sessions: self.lines().into_iter().map(line).collect(),
             hosts: Vec::new(),

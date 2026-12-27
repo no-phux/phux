@@ -41,7 +41,7 @@ pub enum Transport {
         remote_phux: String,
     },
     /// A computer that a 2.0 server has linked.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     Linked {
         /// Where that server is.
         through: Box<Target>,
@@ -68,7 +68,7 @@ impl Transport {
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
             Self::Ws(_) => "ws",
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Iroh(_) => "iroh",
@@ -134,7 +134,7 @@ impl Target {
 
     /// A computer that the 2.0 server at this target has linked. That server
     /// holds the pin and the token.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     #[must_use]
     pub fn behind(self, computer: String) -> Self {
         let mut target = Self::uds("");
@@ -246,7 +246,7 @@ impl Target {
                 no_server: NoServer::Say,
                 askpass: self.ssh_askpass.clone(),
             }),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Transport::Linked { through, computer } => Ok(Dial::Linked {
                 through: Box::new(Box::pin(through.plan_dial()).await?),
                 computer: computer.clone(),
@@ -277,7 +277,7 @@ impl Target {
     pub(crate) fn resolved(&self) -> Option<Resolved> {
         match &self.transport {
             Transport::Uds(_) | Transport::Wsl { .. } | Transport::Ssh { .. } => None,
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Transport::Linked { .. } => None,
             Transport::Ws(url) => Some(self.remote(url.clone(), Lane::Ws(url.clone()))),
             Transport::Quic(authority) => {
@@ -407,14 +407,14 @@ enum ConnectionEnd {
 mod driver;
 mod establish;
 pub(crate) mod io;
-#[cfg(all(unix, feature = "line2"))]
+#[cfg(unix)]
 pub(crate) mod linked;
 mod ssh;
 pub(crate) mod trace;
-#[cfg(all(unix, feature = "line2"))]
+#[cfg(unix)]
 mod way;
 pub use trace::phase;
-#[cfg(all(unix, feature = "line2"))]
+#[cfg(unix)]
 pub use way::{Way, WayError};
 
 /// Shared identity and clock for payload-free consumer and enrollment evidence.

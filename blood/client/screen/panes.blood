@@ -212,9 +212,8 @@ priv fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64)
     let name = pane_name(p)
     let place = if slot.1 > 1 { "${slot.0}/${slot.1}" } else { "" }
     let host: view str = p.id.host
-    // Who typed here just now, or that keys typed here go to the tab's other panes too.
-    let typist = typist_name(p.typed_by)
-    let mark = if !typist.is_empty() { "[${typist}]" } else if sync { "[sync]" } else { "" }
+    // Keys typed here go to the tab's other panes too.
+    let mark = if sync { "[sync]" } else { "" }
     if name.is_empty() && place.is_empty() && host.is_empty() && mark.is_empty() { return }
     let room = r.w - TITLE_CHROME
     room -= std.num.min(room, taken)
@@ -249,7 +248,7 @@ priv fn draw_title(mut f: Frame, t: Theme, p: bphux.state.Pane, slot: (u64, u64)
         x = f.write(x, y, end, " ", pad)
     }
     if !mark.is_empty() {
-        x = f.write(x, y, end, mark, t.over(if p.typed_faded && !typist.is_empty() { t.fg(DIM) } else { t.bold(CHORD) }))
+        x = f.write(x, y, end, mark, t.over(t.bold(CHORD)))
         x = f.write(x, y, end, " ", pad)
     }
     if !name.is_empty() {
@@ -305,19 +304,5 @@ priv fn draw_tab(mut f: Frame, last: Frame, t: Theme, c: bphux.state.Client, til
         let ruled = a.rail == .Some(r.y - 1)
         for rule in tiling.rules { if rule.y == r.y - 1 { ruled = true } }
         if ruled { draw_title(mut f, t, p, slot_place(tab, tile.pane), r, focused, c.sync_panes) }
-    }
-}
-
-/// Who typed, in a person's words. The server passes on what each program calls itself, as in "bphux/0.191.0". A client of an older phux is "phux-tui".
-priv fn typist_name(by: str) -> str {
-    let parts = by.trim().split("/")
-    let name = if parts.len() == 0 { "" } else { parts[0] }
-    match name {
-        "bphux" | "phux-tui" => "another terminal",
-        "phux-cli" => "a command",
-        "phux-mcp" => "an agent",
-        "phux-rune" => "Rune",
-        "phux-web" => "a browser",
-        _ => name.clone(),
     }
 }

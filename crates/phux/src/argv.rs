@@ -14,6 +14,11 @@ pub(crate) fn argv() -> &'static [OsString] {
     ARGV.get_or_init(|| given(std::env::args_os().collect(), std::io::stdin().lock()))
 }
 
+/// Whether the words came on standard input.
+pub(crate) fn is_on_stdin() -> bool {
+    std::env::args_os().skip(1).eq([ON_STDIN])
+}
+
 /// Without a word to read, [`ON_STDIN`] stays, which is no command: `phux`
 /// alone would open a session.
 fn given(argv: Vec<OsString>, from: impl BufRead) -> Vec<OsString> {

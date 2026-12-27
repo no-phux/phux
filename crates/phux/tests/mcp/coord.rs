@@ -80,7 +80,7 @@ fn mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_r
     );
     let actual = phux_work::Endpoint {
         store: expected.store.clone(),
-        socket: root.path().join("actual.sock"),
+        socket: root.path().join("phux2.sock"),
     };
     let serving = actual.clone();
     let keeper =

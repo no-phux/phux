@@ -139,15 +139,6 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: test
-      # This lane decides the module's bytes; the pinned ones only show that it builds and works.
-      - name: Browser engine
-        if: steps.roll.outputs.waiting != 'true'
-        timeout-minutes: 10
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: |
-          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-          nix develop -c just web-vt-check
       - name: phux's tests
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 40
@@ -167,7 +158,6 @@ jobs:
           path: |
             .config/blood-toolchain.json
             blood/*/package.*
-            clients/phux-web/vendor/ghostty-vt.wasm
       # The run is green all the same, so this is where a person sees it.
       - name: Say that it failed
         if: failure()

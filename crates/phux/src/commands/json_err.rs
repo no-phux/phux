@@ -1,7 +1,7 @@
 //! The stable JSON error contract shared by every `--json` verb (ADR-0065
 //! §4): a failure is one JSON line on stderr, stdout stays empty, and exit
 //! codes are unchanged (`0` success, `1` miss / no server, `2` refusal / usage,
-//! `3` partial view, `4` server timed out / unreachable, `124`/`125` timeouts):
+//! `4` server timed out / unreachable, `124`/`125` timeouts):
 //!
 //! ```json
 //! {"schema_version":1,"error":{"code":"no_server","message":"..."},"remedy":"...","exit_code":1}
@@ -27,7 +27,6 @@ use phux_client::attach::AttachError;
 pub(crate) use phux_client::contract::error_document;
 pub(crate) use phux_client::contract::{
     ERROR_SCHEMA_VERSION, codes, error_line, socket_denied_remedy, transport_refusal,
-    unreachable_socket_message,
 };
 
 /// One CLI failure: the shared [`phux_client::contract::Refusal`], under the
@@ -96,38 +95,6 @@ impl Refusal {
                 .chain(crate::commands::attach::far::by_number().map(str::to_owned))
                 .collect(),
         )
-    }
-
-    /// The refusal for losing a server this verb already reached while it was
-    /// `doing` something: it was running, so "no server running" would be
-    /// wrong. `None` for a timeout or a refusal, which keep their own words.
-    pub(crate) fn server_stopped(err: &AttachError, doing: &str) -> Option<Self> {
-        use std::io::ErrorKind;
-        let lost = err.is_no_server()
-            || matches!(err, AttachError::Disconnected)
-            || matches!(err, AttachError::Io(io) if matches!(
-                io.kind(),
-                ErrorKind::UnexpectedEof
-                    | ErrorKind::BrokenPipe
-                    | ErrorKind::ConnectionReset
-                    | ErrorKind::ConnectionAborted
-            ));
-        lost.then(|| {
-            if let Some(computer) = crate::commands::attach::far::asked() {
-                return Self::new(
-                    codes::SERVER_DISCONNECTED,
-                    format!("the way to the computer '{computer}' was lost while {doing}"),
-                    format!("`phux host ls` shows whether '{computer}' is there"),
-                    crate::exit_codes::EXIT_FAILURE,
-                );
-            }
-            Self::new(
-                codes::SERVER_DISCONNECTED,
-                format!("the phux server stopped while {doing}"),
-                "start it again with `phux server --ensure`; `phux ls` then shows what is left",
-                crate::exit_codes::EXIT_FAILURE,
-            )
-        })
     }
 
     /// Report on the verb's own channels and return the exit code.
@@ -222,7 +189,7 @@ mod tests {
 
     use phux_client::attach::AttachError;
 
-    use super::{Refusal, codes, error_document, no_server_error};
+    use super::{codes, error_document, no_server_error};
 
     /// A failed auto-start for the same socket rides along on the connect
     /// error as the additive `error.auto_start_error`; another socket's does
@@ -255,33 +222,5 @@ mod tests {
 
         let gone = no_server_error(&AttachError::Disconnected, socket, "new");
         assert!(gone.auto_start_error.is_none());
-    }
-
-    /// Losing a server the verb already reached says it stopped, with exit
-    /// 1, never "no server running"; a timeout keeps its own words.
-    #[test]
-    fn a_lost_server_reads_as_stopped() {
-        use std::io::{Error, ErrorKind};
-        for lost in [
-            AttachError::Io(Error::from(ErrorKind::NotFound)),
-            AttachError::Io(Error::from(ErrorKind::ConnectionRefused)),
-            AttachError::Io(Error::from(ErrorKind::UnexpectedEof)),
-            AttachError::Io(Error::from(ErrorKind::ConnectionReset)),
-            AttachError::Disconnected,
-        ] {
-            let refusal = Refusal::server_stopped(&lost, "waiting on build")
-                .unwrap_or_else(|| panic!("{lost:?} is a lost server"));
-            assert_eq!(refusal.err.code, codes::SERVER_DISCONNECTED);
-            assert_eq!(
-                refusal.err.message,
-                "the phux server stopped while waiting on build"
-            );
-            assert!(refusal.err.remedy.contains("phux server --ensure"));
-            assert_eq!(refusal.exit, crate::exit_codes::EXIT_FAILURE);
-        }
-        let slow = AttachError::Io(Error::from(ErrorKind::TimedOut));
-        assert!(Refusal::server_stopped(&slow, "waiting on build").is_none());
-        let refused = AttachError::Refused("no".to_owned());
-        assert!(Refusal::server_stopped(&refused, "waiting on build").is_none());
     }
 }

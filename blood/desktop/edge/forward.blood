@@ -34,18 +34,10 @@ pub fn Edge.port_ended(mut e: Edge, mut a: desk.app.App, d: bphux.net.Done) -> b
 priv fn Edge.open_link(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach) needs { std.sys.Process } {
     let opened = true
     if e.dry { e.said.push("link: ${to.url}\n") } else { opened = bphux.net.open_link(to.url) }
-    if !opened { refuse(mut a, to, "this computer has no program for links"); return }
-    tell(mut a, to, true)
+    if !opened { refuse(mut a, to, "this computer has no program for links") }
 }
 
 priv fn refuse(mut a: desk.app.App, to: desk.app.Reach, why: str) {
     let what = if to.port is .Some(port) { "Port ${port} of ${to.computer} could not be brought here: ${why}." } else { "The link was not opened: ${why}." }
     for l in mut a.lines { if l.id.n == to.line { l.say(what) } }
-    tell(mut a, to, false)
-}
-
-/// The program that asked is told how it went.
-priv fn tell(mut a: desk.app.App, to: desk.app.Reach, opened: bool) {
-    let .Some((pane, id)) = to.asked else { return }
-    for l in mut a.lines { if l.id.n == to.line { l.core.answer_link(pane, id, opened) } }
 }
