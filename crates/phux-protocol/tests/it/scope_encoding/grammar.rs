@@ -140,7 +140,6 @@ fn held_signal_grammar_parses_merges_and_never_reaches_the_image() {
     );
 
     let effective = EffectiveScopeSet::unattenuated(&set(&["input,?signal@global"])).unwrap();
-    assert!(effective.holds_any());
     assert!(
         effective.admits(Verb::Signal, |_| true),
         "a held verb reaches"
@@ -206,11 +205,8 @@ fn held_terminate_and_document_input_grammar() {
 /// `TERMINATE` and `CREATE` implying `ORGANIZE` (R07).
 #[test]
 fn schema_v2_verbs_and_the_v1_implication() {
-    use phux_protocol::scope::{SCOPE_SCHEMA_VERSION, ScopeSchema};
+    use phux_protocol::scope::ScopeSchema;
 
-    assert_eq!(SCOPE_SCHEMA_VERSION, 2);
-    assert_eq!(ScopeSchema::from_version(1), Some(ScopeSchema::V1));
-    assert_eq!(ScopeSchema::from_version(3), None);
     assert_eq!(Verb::Organize.bit(), 0x40);
     assert_eq!(Verb::Terminate.bit(), 0x80);
     assert_eq!(Verbs::KNOWN_BITS, 0xFF);

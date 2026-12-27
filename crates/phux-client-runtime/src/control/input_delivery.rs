@@ -117,7 +117,6 @@ impl ControlPlane {
         [
             self.next_input_deadline(),
             self.next_upload_deadline(),
-            self.next_org_deadline(),
             self.typed_deadline(),
             #[cfg(feature = "engine")]
             self.engine

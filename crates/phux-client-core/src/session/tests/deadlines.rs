@@ -26,7 +26,7 @@ fn bootstrap_staging_lifetime_is_checked_before_adapter_input_and_at_protocol_re
 }
 
 #[test]
-fn silent_bootstrap_staging_expires_on_driver_tick() {
+fn silent_bootstrap_staging_expires() {
     let mut rig = Rig::new(ReadyMode::ProtocolFirst);
     let first = gen_of(1, 1, 1);
     let second = gen_of(2, 1, 1);
@@ -38,14 +38,13 @@ fn silent_bootstrap_staging_expires_on_driver_tick() {
         .expect("begin second staging generation");
 
     assert_eq!(
-        rig.k
-            .expire_bootstrap_staging(MAX_BOOTSTRAP_STAGING_IDLE_MS, &mut rig.fx),
+        rig.k.sweep_at(MAX_BOOTSTRAP_STAGING_IDLE_MS, &mut rig.fx),
         0,
         "the exact lifetime remains valid"
     );
     assert_eq!(
         rig.k
-            .expire_bootstrap_staging(MAX_BOOTSTRAP_STAGING_IDLE_MS + 1, &mut rig.fx),
+            .sweep_at(MAX_BOOTSTRAP_STAGING_IDLE_MS + 1, &mut rig.fx),
         2
     );
     assert!(rig.k.staging(&first.id).is_none());
@@ -71,14 +70,14 @@ fn staggered_staging_expires_once_at_each_generations_own_deadline() {
         .update_at(101, second.begin(9), &mut rig.fx)
         .expect("begin second staging generation");
     let deadline = 100 + MAX_BOOTSTRAP_STAGING_IDLE_MS;
-    assert_eq!(rig.k.expire_bootstrap_staging(deadline, &mut rig.fx), 0);
-    assert_eq!(rig.k.expire_bootstrap_staging(deadline + 1, &mut rig.fx), 1);
+    assert_eq!(rig.k.sweep_at(deadline, &mut rig.fx), 0);
+    assert_eq!(rig.k.sweep_at(deadline + 1, &mut rig.fx), 1);
     assert!(rig.k.staging(&first.id).is_none());
     assert!(rig.k.staging(&second.id).is_some());
     assert_eq!(rig.tomb(&first), codec_failure(7));
-    assert_eq!(rig.k.expire_bootstrap_staging(deadline + 2, &mut rig.fx), 1);
+    assert_eq!(rig.k.sweep_at(deadline + 2, &mut rig.fx), 1);
     assert!(rig.k.staging(&second.id).is_none());
     assert_eq!(rig.tomb(&second), codec_failure(9));
-    assert_eq!(rig.k.expire_bootstrap_staging(deadline + 3, &mut rig.fx), 0);
+    assert_eq!(rig.k.sweep_at(deadline + 3, &mut rig.fx), 0);
     assert!(rig.fx.is_empty(), "no duplicate expiry effects");
 }

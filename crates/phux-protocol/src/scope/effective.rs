@@ -122,12 +122,6 @@ impl EffectiveScopeSet {
         })
     }
 
-    /// Whether any clause holds a verb for approval.
-    #[must_use]
-    pub fn holds_any(&self) -> bool {
-        self.clauses.iter().any(|clause| !clause.held.is_empty())
-    }
-
     /// The same clauses with every held verb removed: what the grant admits
     /// without a decision. A clause left with no verb is dropped.
     #[must_use]

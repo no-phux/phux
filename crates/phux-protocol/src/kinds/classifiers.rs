@@ -36,7 +36,6 @@ pub fn frame_rule(frame: &FrameKind) -> &'static Rule {
         | FrameKind::InputTerminalReply { .. }
         | FrameKind::ClipboardReply { .. } => &F_INPUT,
         FrameKind::ViewportResize { .. } => &F_VIEWPORT_RESIZE,
-        FrameKind::ViewportColors { .. } => &F_VIEWPORT_COLORS,
         FrameKind::SpawnResource {
             satellite,
             owner_terminal,
@@ -48,7 +47,6 @@ pub fn frame_rule(frame: &FrameKind) -> &'static Rule {
             resource.as_deref(),
         ),
         FrameKind::ResizeTerminal { .. } => &F_RESIZE_TERMINAL,
-        FrameKind::MoveResource { .. } => &F_MOVE_RESOURCE,
         FrameKind::SubscribeEvents {
             terminal: Some(_), ..
         } => &F_SUBSCRIBE_EVENTS_ONE,
@@ -84,7 +82,6 @@ pub fn frame_rule(frame: &FrameKind) -> &'static Rule {
         | FrameKind::DirectoryListing { .. }
         | FrameKind::PathResults { .. }
         | FrameKind::ResourceSpawned { .. }
-        | FrameKind::ResourceMoved { .. }
         | FrameKind::ResourceClosed { .. }
         | FrameKind::CommandResult { .. }
         | FrameKind::Event { .. } => &F_UNCLASSIFIED,
@@ -118,7 +115,6 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::AttachResource { .. } => &C_ATTACH_RESOURCE,
         Command::DetachResource { .. } => &C_DETACH_RESOURCE,
         Command::KillResource { .. } => &C_KILL_RESOURCE,
-        Command::KillResourceIf { .. } => &C_KILL_RESOURCE_IF,
         Command::GetScreen { .. } => &C_GET_SCREEN,
         Command::Search { .. } => &C_SEARCH,
         Command::RouteInput { .. } | Command::ApplyInput { .. } => &C_INPUT,
@@ -132,13 +128,11 @@ pub fn command_rule(command: &Command) -> &'static Rule {
             scope: StateScope::Server,
         } => &C_GET_STATE,
         Command::GetTerminalState { .. } => &C_GET_TERMINAL_STATE,
-        Command::SubscribeResourceEvents { .. } => &C_SUBSCRIBE_RESOURCE_EVENTS,
         Command::Upgrade => &C_UPGRADE,
         Command::AcquireInput { .. } | Command::ReleaseInput { .. } => &C_INPUT_LEASE,
         Command::SignalTerminal { .. } => &C_SIGNAL_TERMINAL,
-        Command::ReportAsked { .. } | Command::ReportAgentState { .. } => &C_AGENT_REPORT,
+        Command::ReportAsked { .. } => &C_AGENT_REPORT,
         Command::PutFile { .. } => &C_PUT_FILE,
-        Command::GetFile { .. } => &C_GET_FILE,
         Command::Share { .. } => &C_SHARE,
         Command::Checkout { .. } => &C_CHECKOUT,
         Command::AgentSessionEndpoint { .. } => &C_AGENT_SESSION_ENDPOINT,
@@ -146,39 +140,20 @@ pub fn command_rule(command: &Command) -> &'static Rule {
             op: crate::forward::ForwardOp::List,
         } => &C_FORWARD_LIST,
         Command::Forward { .. } => &C_FORWARD,
-        Command::DetachClients { session: Some(_) } => &C_DETACH_CLIENTS_SESSION,
-        Command::DetachClients { session: None } => &C_DETACH_CLIENTS_ALL,
-        Command::Shutdown => &C_SHUTDOWN,
-        Command::OpenListener { .. } => &C_OPEN_LISTENER,
-        Command::GetPerf { reset: false } => &C_GET_PERF,
-        Command::GetPerf { reset: true } => &C_GET_PERF_RESET,
-        Command::PerfControl { .. } => &C_PERF_CONTROL,
-        Command::AppendResourceOutput { .. } => &C_APPEND_RESOURCE_OUTPUT,
         Command::PublishResourceState { .. } => &C_PUBLISH_RESOURCE_STATE,
         Command::SendDocumentInput { .. } => &C_SEND_DOCUMENT_INPUT,
         Command::Mirror { .. } => &C_MIRROR,
-        Command::MirrorProvide { .. } => &C_MIRROR_PROVIDE,
         Command::OpenUrl { .. } => &C_OPEN_URL,
         Command::Clipboard { .. } => &C_CLIPBOARD,
-        Command::Transcribe { .. } => &C_TRANSCRIBE,
         Command::GetOrganization { .. } => &C_GET_ORGANIZATION,
-        Command::DescribeApi => &C_API_DESCRIBE,
-        Command::PrivacyStatus => &C_PRIVACY_STATUS,
         Command::Credentials { .. } => &C_CREDENTIALS,
         Command::HostChecklist => &C_HOST_CHECKLIST,
-        Command::GetCreation { .. } => &C_GET_CREATION,
         Command::SessionCreate { .. } | Command::SessionEnsure { .. } => &C_SESSION_CREATE,
-        Command::SessionSetLifetime { lifetime: SessionLifetime::Ephemeral, .. } => {
-            &C_SESSION_SET_EPHEMERAL
-        }
-        Command::SessionRename { .. }
-        | Command::SessionSetProject { .. }
-        | Command::SessionSetLifetime { .. }
-        | Command::InboxResolve { .. } => &C_SESSION_ORGANIZE,
+        Command::SessionRename { .. } => &C_SESSION_ORGANIZE,
         Command::SessionDelete { .. } | Command::SessionKill { .. } => &C_SESSION_DELETE,
         Command::ResourceCreate { placement: Some(_), .. } => &C_RESOURCE_CREATE_PLACED,
         Command::ResourceCreate { .. } => &C_RESOURCE_CREATE,
-        Command::ResourceMove { .. } | Command::ResourceMoveMany { .. } => &C_RESOURCE_MOVE,
+        Command::ResourceMove { .. } => &C_RESOURCE_MOVE,
         Command::ResourceRename { .. } => &C_RESOURCE_RENAME,
         Command::ResourceTerminate { .. } => &C_RESOURCE_TERMINATE,
         Command::ResourceRemove { .. } => &C_RESOURCE_REMOVE,
@@ -189,7 +164,6 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::ArrangementReplace { .. } | Command::ArrangementLock { .. } => {
             &C_ARRANGEMENT_REPLACE
         }
-        Command::DelegateAgent { .. } | Command::RevokeDelegation { .. } => &C_DELEGATION,
     }
 }
 

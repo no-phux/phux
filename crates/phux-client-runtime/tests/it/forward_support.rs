@@ -28,7 +28,7 @@ pub(super) fn browsing(name: &str) -> ClientOptions {
         },
         connect: ConnectOptions {
             // A local socket comes back in well under a second.
-            ladder: Ladder::AGENT_VERB,
+            ladder: Ladder::LOCAL_UPGRADE,
             ..ConnectOptions::default()
         },
     }
@@ -112,12 +112,9 @@ pub(super) async fn events_until_stopped(client: &Client) -> Vec<Event> {
     tokio::time::timeout(WAIT, async {
         loop {
             held.extend(client.take_events());
-            let stopped = held.iter().any(|event| {
-                matches!(
-                    forward::listener_event(event),
-                    Some(forward::ListenerEvent::Stopped { .. })
-                )
-            });
+            let stopped = held
+                .iter()
+                .any(|event| forward::stopped_listener(event).is_some());
             if stopped {
                 return;
             }

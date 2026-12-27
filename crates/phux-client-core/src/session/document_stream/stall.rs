@@ -60,11 +60,6 @@ impl DocumentStream {
         });
     }
 
-    /// Whether neither a cut nor a published document is live.
-    pub(super) const fn is_idle(&self) -> bool {
-        self.staging.is_none() && self.published.is_none()
-    }
-
     /// The first millisecond the cut in flight or the awaited recut is
     /// overdue.
     pub(in crate::session) fn deadline_ms(&self) -> Option<u64> {

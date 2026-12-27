@@ -3,7 +3,7 @@
 use super::forward::{ready, sent_request_id};
 use super::*;
 
-use phux_client_runtime::control::forward::{ForwardError, ListenerEvent, listener_event};
+use phux_client_runtime::control::forward::{ForwardError, stopped_listener};
 use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
 use phux_protocol::forward::{
     ForwardDirection, ForwardListener, ForwardOp, ForwardSpec, MAX_FORWARD_ADDR_BYTES,
@@ -57,23 +57,16 @@ fn sent_op(plane: &mut ControlPlane) -> (u32, ForwardOp) {
 }
 
 #[test]
-fn listen_announce_list_and_stop_resolve_their_calls() {
+fn announce_list_and_stop_resolve_their_calls() {
     let mut plane = plane(true);
     assert!(plane.forward_registry_supported());
-
-    let listen = plane.forward_listen(spec()).unwrap();
-    let (request_id, op) = sent_op(&mut plane);
-    assert_eq!(op, ForwardOp::Listen { spec: spec() });
-    let value = CommandValue::ForwardListener(Box::new(listener(4)));
-    answer(&mut plane, request_id, CommandResult::OkWith(value));
-    assert_eq!(ready(listen).unwrap(), listener(4));
 
     let announce = plane.forward_announce(spec()).unwrap();
     let (request_id, op) = sent_op(&mut plane);
     assert_eq!(op, ForwardOp::Announce { spec: spec() });
     let value = CommandValue::ForwardListener(Box::new(listener(5)));
     answer(&mut plane, request_id, CommandResult::OkWith(value));
-    assert_eq!(ready(announce).unwrap().id, 5);
+    assert_eq!(ready(announce).unwrap(), listener(5));
 
     let list = plane.forward_list().unwrap();
     let (request_id, op) = sent_op(&mut plane);
@@ -107,10 +100,6 @@ fn a_server_without_the_registry_bit_is_sent_none_of_its_calls() {
     let mut older = plane(false);
     assert!(older.forward_supported() && !older.forward_registry_supported());
     assert_eq!(
-        older.forward_listen(spec()).unwrap_err(),
-        ForwardError::Unsupported
-    );
-    assert_eq!(
         older.forward_announce(spec()).unwrap_err(),
         ForwardError::Unsupported
     );
@@ -127,14 +116,14 @@ fn a_server_without_the_registry_bit_is_sent_none_of_its_calls() {
         ..spec()
     };
     assert_eq!(
-        plane.forward_listen(over).unwrap_err(),
+        plane.forward_announce(over).unwrap_err(),
         ForwardError::Invalid
     );
     assert!(plane.take_outbound().is_empty());
 }
 
 #[test]
-fn listener_events_surface_to_the_owner() {
+fn a_stopped_listener_surfaces_to_its_owner() {
     let mut plane = plane(true);
     let _ = plane.take_events();
     for event in [
@@ -155,16 +144,7 @@ fn listener_events_surface_to_the_owner() {
     let read: Vec<_> = plane
         .take_events()
         .iter()
-        .filter_map(listener_event)
+        .filter_map(stopped_listener)
         .collect();
-    assert_eq!(
-        read,
-        [
-            ListenerEvent::Accepted {
-                listener: 4,
-                forward: 9
-            },
-            ListenerEvent::Stopped { listener: 4 },
-        ]
-    );
+    assert_eq!(read, [4]);
 }

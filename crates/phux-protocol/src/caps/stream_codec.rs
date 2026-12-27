@@ -264,14 +264,4 @@ impl BootstrapStreamProfile {
 }
 
 impl BootstrapProfile {
-    /// The stream profile a Terminal stream repeats under this connection
-    /// profile.
-    #[must_use]
-    pub const fn terminal_stream(self) -> BootstrapStreamProfile {
-        match self {
-            Self::NativeState { codec, .. } => BootstrapStreamProfile::NativeState { codec },
-            Self::SynthesizedVtRaw => BootstrapStreamProfile::SynthesizedVtRaw,
-            Self::SynthesizedVtStateSync => BootstrapStreamProfile::SynthesizedVtStateSync,
-        }
-    }
 }

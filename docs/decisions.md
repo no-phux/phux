@@ -53,7 +53,7 @@ When changing a decision, update its tests and documentation.
   specification. `phux-core` and `phux-protocol` stay independent; the server
   bridges them.
 - File transfer rides the command envelope, never PTY input. `PUT_FILE` writes
-  only into a server-chosen sandbox; `GET_FILE` is `INPUT` on the server
+  only into a server-chosen sandbox; a file read is `INPUT` on the server
   because an input holder can already read the file
   ([files](./protocol-files.md)).
 - Checkout methods are typed requests keyed by a Terminal and resolved from

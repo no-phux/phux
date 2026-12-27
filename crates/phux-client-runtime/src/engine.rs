@@ -273,12 +273,6 @@ impl EngineHandle {
         self.request(|reply| Command::Query(Query::PredictionUnderline(underline, reply)))
     }
 
-    /// Clear local predictive presentation and republish authority.
-    #[cfg(feature = "engine")]
-    pub fn clear_predictions(&self, terminal_id: &ResourceId) -> Result<bool, EngineError> {
-        self.request(|reply| Command::Query(Query::ClearPredictions(terminal_id.clone(), reply)))?
-    }
-
     #[cfg(feature = "engine")]
     pub(crate) fn set_cell_pixels(
         &self,

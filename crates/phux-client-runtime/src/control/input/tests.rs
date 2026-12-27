@@ -12,13 +12,10 @@ type Send = fn(&mut ControlPlane, &ResourceId, &str) -> u64;
 
 /// Each local apply batch, by its overhead, built by the senders' own
 /// builders. Every local terminal id encodes in the same 5 bytes.
-fn apply_batches() -> [(&'static str, usize, Batch); 4] {
+fn apply_batches() -> [(&'static str, usize, Batch); 3] {
     [
         ("apply_line", APPLY_LINE_OVERHEAD, |text| {
             paste_then_key(text, PasteTrust::Trusted, PhysicalKey::Enter)
-        }),
-        ("apply_tab_completion", APPLY_LINE_OVERHEAD, |text| {
-            paste_then_key(text, PasteTrust::Untrusted, PhysicalKey::Tab)
         }),
         ("apply_paste", APPLY_PASTE_OVERHEAD, |text| {
             paste(text, PasteTrust::Untrusted)
@@ -133,13 +130,8 @@ fn one_byte_over_the_command_cap_is_refused_client_side() {
     let pane = ResourceId::local(7);
     let line = "x".repeat(MAX_APPLY_INPUT_COMMAND_BODY - APPLY_LINE_OVERHEAD + 1);
     let pasted = "x".repeat(MAX_APPLY_INPUT_COMMAND_BODY - APPLY_PASTE_OVERHEAD + 1);
-    let sends: [(&str, Send, &str); 3] = [
+    let sends: [(&str, Send, &str); 2] = [
         ("apply_line", ControlPlane::apply_line, &line),
-        (
-            "apply_tab_completion",
-            ControlPlane::apply_tab_completion,
-            &line,
-        ),
         ("apply_paste", ControlPlane::apply_paste, &pasted),
     ];
     for (name, send, text) in sends {

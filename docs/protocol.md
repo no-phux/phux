@@ -244,8 +244,7 @@ terminal-stream work.
 A Terminal takes `INPUT_KEY` (libghostty key vocabulary), `INPUT_MOUSE`,
 `INPUT_FOCUS`, `INPUT_PASTE`, and `VIEWPORT_RESIZE`; the server encodes them
 for the PTY from terminal modes and clients never generate escape sequences.
-`VIEWPORT_COLORS` sends outer terminal colors after a theme switch. A document
-takes `SEND_DOCUMENT_INPUT` ([below](#commands-events-resources)).
+A document takes `SEND_DOCUMENT_INPUT` ([below](#commands-events-resources)).
 
 #### Terminal queries
 

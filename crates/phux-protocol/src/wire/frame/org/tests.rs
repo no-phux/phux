@@ -141,14 +141,6 @@ fn a_launch_carries_its_start_size_and_omits_none() {
         "the size trails the fields an older host reads"
     );
     assert_eq!(sized.validate_terminal(), Ok(()));
-    assert!(
-        LaunchSpec::new(vec!["/bin/true".into()])
-            .with_cwd(Some("/".into()))
-            .with_size(Some((80, 24)))
-            .validate_process()
-            .is_err(),
-        "only a Terminal has a grid"
-    );
 }
 
 #[test]
@@ -195,10 +187,6 @@ fn unknown_refusal_tags_and_verbs_preserve_the_exact_body() {
             }
         );
         assert_eq!(refusal.as_str(), "unknown");
-        assert_eq!(
-            crate::api::ErrorCode::from_refusal(&refusal),
-            crate::api::ErrorCode::Unknown
-        );
         let mut encoded = BytesMut::new();
         encode_refusal(&refusal, &mut Encoder::new(&mut encoded));
         assert_eq!(encoded.as_ref(), bytes.as_slice());
@@ -257,6 +245,5 @@ fn wire_refusal_names_and_public_projection_remain_stable() {
         ),
     ] {
         assert_eq!(refusal.as_str(), name);
-        assert_eq!(crate::api::ErrorCode::from_refusal(&refusal).as_str(), name);
     }
 }

@@ -2,9 +2,7 @@
 
 use super::reader::{Reader, push_count, push_selector};
 use super::selector::Selector;
-use super::verbs::{
-    all_verbs, checked_verbs, merged_held, parse_schema_verbs, upgraded, write_verbs,
-};
+use super::verbs::{checked_verbs, merged_held, parse_schema_verbs, upgraded, write_verbs};
 use super::{MAX_GRANTS, ScopeError, ScopeGrammarError, ScopeSchema};
 use crate::kinds::{Verb, Verbs};
 use std::fmt;
@@ -136,14 +134,6 @@ impl TerminalScopeSet {
             );
         }
         Self::from_grants(grants).map_err(|_| (scopes.len(), None))
-    }
-
-    /// The single grant of every verb on [`Selector::Global`].
-    #[must_use]
-    pub fn all_global() -> Self {
-        Self {
-            grants: vec![ScopeGrant::new(all_verbs(), Selector::Global)],
-        }
     }
 
     /// The grants, in canonical order.

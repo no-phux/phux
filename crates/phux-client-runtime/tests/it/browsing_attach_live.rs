@@ -76,7 +76,7 @@ fn rune_like_options() -> ClientOptions {
             ..ControlOptions::default()
         },
         connect: ConnectOptions {
-            ladder: Ladder::AGENT_VERB,
+            ladder: Ladder::LOCAL_UPGRADE,
             ..ConnectOptions::default()
         },
     }

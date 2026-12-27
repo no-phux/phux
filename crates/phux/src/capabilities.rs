@@ -318,21 +318,17 @@ mod tests {
         assert_eq!(get_screen["mutating"], false);
         assert_eq!(get_screen["carrier"], json!({ "command": 7 }));
 
-        let shutdown = named(&catalog["server_methods"], "SHUTDOWN");
-        assert_eq!(shutdown["verbs"], json!(["SIGNAL"]));
-        assert_eq!(shutdown["mutating"], true);
-        assert_eq!(shutdown["owner_uds_only"], true);
-        assert_eq!(shutdown["gate"]["feature"], "shutdown");
-        assert_eq!(shutdown["gate"]["mask"], 0x100);
-        assert_eq!(
-            shutdown["feature_gate"],
-            json!({ "word": "features", "feature": "shutdown", "mask": 0x100 })
-        );
+        let share = named(&catalog["server_methods"], "SHARE");
+        assert_eq!(share["verbs"], json!(["INPUT"]));
+        assert_eq!(share["mutating"], true);
+        assert_eq!(share["owner_uds_only"], true);
+        let listing = named(&catalog["server_methods"], "LIST_DIRECTORY");
+        assert_eq!(listing["mutating"], false);
+        assert_eq!(listing["gate"]["feature"], "list_directory");
+        assert_eq!(listing["feature_gate"]["word"], "features");
+        assert_eq!(listing["feature_gate"]["feature"], "list_directory");
         assert!(kinds[0]["feature_gate"].is_null());
         assert_eq!(kinds[1]["feature_gate"]["word"], "features");
-
-        let append = named(&kinds[1]["methods"], "APPEND_RESOURCE_OUTPUT");
-        assert_eq!(append["verbs"], json!(["BIND", "INPUT"]));
 
         let spawn = named(&catalog["substrate"]["methods"], "SPAWN_RESOURCE");
         assert!(spawn["rules"].as_array().unwrap().len() > 1);

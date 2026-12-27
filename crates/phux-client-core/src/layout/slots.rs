@@ -8,8 +8,7 @@
 
 use phux_protocol::ResourceId;
 
-use super::mutation::{MutationError, swap_leaves};
-use super::{ArrangementDoc, SplitDir, split_at};
+use super::{ArrangementDoc, LayoutNode};
 
 /// One slot's tabs, in strip order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,37 +137,24 @@ impl ArrangementDoc {
         true
     }
 
-    /// Move the stored default of `pane`'s slot `delta` places, wrapping,
-    /// and show it: what a fresh attach and older clients show next.
-    pub fn step_default(&mut self, pane: &ResourceId, delta: isize) -> Option<ResourceId> {
-        let index = self.slot_index(pane)?;
-        let slot = &mut self.slots[index];
-        slot.default = wrap(slot.default, delta, slot.strip.len());
-        let next = slot.strip[slot.default].clone();
-        self.show_tab(&next);
-        Some(next)
-    }
-
     /// Make `pane` the last tab of the slot showing `to`, taking it from
     /// wherever it was (its own leaf, or another slot).
     ///
-    /// # Errors
-    ///
-    /// Refuses the same pane twice, an unarranged `to`, or a move that would
-    /// empty the arrangement.
-    pub fn add_tab(&mut self, pane: &ResourceId, to: &ResourceId) -> Result<(), MutationError> {
+    /// `None`, with nothing changed, for the same pane twice, an unarranged
+    /// `to`, or a move that would empty the arrangement.
+    pub fn add_tab(&mut self, pane: &ResourceId, to: &ResourceId) -> Option<()> {
         if pane == to
             || self
                 .slot_of(to)
                 .is_some_and(|slot| slot.strip.contains(pane))
         {
-            return Err(MutationError::SamePane);
+            return None;
         }
         let shown = self.shown_leaf(to).clone();
-        self.group_of(&shown)
-            .ok_or_else(|| MutationError::ForeignTarget(to.clone()))?;
-        if self.group_of(pane).is_some() {
-            self.close_pane(pane).map_err(|_| MutationError::LastPane)?;
+        if self.group_of(&shown).is_none()
+            || self.group_of(pane).is_some() && self.close_pane(pane).is_err()
+        {
+            return None;
         }
         match self.slot_index(&shown) {
             Some(index) => self.slots[index].strip.push(pane.clone()),
@@ -178,33 +164,7 @@ impl ArrangementDoc {
                 shown: 0,
             }),
         }
-        Ok(())
-    }
-
-    /// Give `pane`, a tab, a leaf of its own split beside its slot.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a pane that is not a tab.
-    pub fn take_tab(
-        &mut self,
-        pane: &ResourceId,
-        dir: SplitDir,
-        ratio: f32,
-    ) -> Result<(), MutationError> {
-        phux_core::arrangement::validate_ratio::<ResourceId>(ratio)
-            .map_err(super::LayoutError::from)?;
-        let foreign = || MutationError::ForeignTarget(pane.clone());
-        let group = self.group_of(pane).ok_or_else(foreign)?;
-        if self.groups[group].state.tree.is_none() {
-            return Err(foreign());
-        }
-        let beside = self.drop_tab(pane).ok_or_else(foreign)?;
-        let state = &mut self.groups[group].state;
-        let tree = state.tree.as_ref().ok_or_else(foreign)?;
-        state.tree = Some(split_at(tree, &beside, pane, dir, ratio)?);
-        state.focus = Some(pane.clone());
-        Ok(())
+        Some(())
     }
 
     /// Drop `pane` from its slot, if it is a tab: the slot shows its next
@@ -237,28 +197,34 @@ impl ArrangementDoc {
     }
 }
 
-/// `at` moved `delta` places around `len`.
-fn wrap(at: usize, delta: isize, len: usize) -> usize {
-    let len = isize::try_from(len.max(1)).unwrap_or(isize::MAX);
-    let at = isize::try_from(at).unwrap_or(0);
-    usize::try_from((at + delta).rem_euclid(len)).unwrap_or(0)
+/// `node` with its leaves `first` and `second` exchanged.
+pub(super) fn swap_leaves(
+    node: &LayoutNode,
+    first: &ResourceId,
+    second: &ResourceId,
+) -> LayoutNode {
+    node.map(&mut |pane| {
+        if pane == first {
+            second.clone()
+        } else if pane == second {
+            first.clone()
+        } else {
+            pane.clone()
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use phux_protocol::ResourceId;
-    use phux_protocol::ids::ResourceKey;
     use phux_protocol::wire::frame::{
         ArrangementDoc as WireDoc, ArrangementGroup as WireGroup, ArrangementNode as WireNode,
         EntryRef, EntryTarget, SplitDirection,
     };
 
+    use crate::layout::test_edits::{handles, key};
     use crate::layout::wire::{HandleMap, from_protocol, to_protocol};
-    use crate::layout::{ArrangementDoc, SplitDir, leaves};
-
-    fn key(n: u8) -> ResourceKey {
-        ResourceKey::new([n; 16]).unwrap()
-    }
+    use crate::layout::{ArrangementDoc, leaves};
 
     fn entry(n: u8) -> EntryRef {
         EntryRef::new([0xe0 | n; 16], EntryTarget::Member(key(n)))
@@ -288,7 +254,7 @@ mod tests {
     }
 
     fn map() -> HandleMap {
-        HandleMap::from_pairs((1..=5).map(|n| (key(n), Some(id(u32::from(n))))))
+        handles(5)
     }
 
     fn read() -> (ArrangementDoc, crate::layout::wire::EntryBinding) {
@@ -315,7 +281,7 @@ mod tests {
         assert_eq!(shown(&doc), [id(1), id(4)]);
         assert!(doc.show_tab(&id(2)));
         assert_eq!(to_protocol(&doc, &map(), &binding).unwrap(), stored());
-        assert_eq!(doc.step_default(&id(2), 1), Some(id(4)));
+        doc.slots[0].default = 2;
         let written = to_protocol(&doc, &map(), &binding).unwrap();
         assert!(matches!(
             &written.groups[0].tree,
@@ -338,14 +304,11 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_becomes_a_tab_and_comes_back_out_beside_its_slot() {
+    fn a_pane_becomes_a_tab_of_a_slot() {
         let (mut doc, _) = read();
         doc.add_tab(&id(1), &id(3)).unwrap();
         assert_eq!(shown(&doc), [id(3)]);
         assert_eq!(doc.slots[0].strip, [id(2), id(3), id(4), id(1)]);
-        doc.take_tab(&id(2), SplitDir::Horizontal, 0.5).unwrap();
-        assert_eq!(shown(&doc), [id(3), id(2)]);
-        assert_eq!(doc.slots[0].strip, [id(3), id(4), id(1)]);
         assert_eq!(doc.group_of(&id(1)), Some(0), "a hidden tab is arranged");
     }
 }

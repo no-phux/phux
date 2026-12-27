@@ -13,7 +13,6 @@ mod common;
 
 mod agent_endpoint_snapshots;
 mod decode_fuzz;
-mod file_transfer_snapshots;
 mod forward_snapshots;
 mod frame_wire_snapshots;
 mod hot_path_alloc;

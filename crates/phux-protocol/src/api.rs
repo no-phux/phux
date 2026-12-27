@@ -11,7 +11,7 @@ mod schemas;
 pub use errors::{ErrorCode, ErrorDocument, OperationError, OperationOutcome};
 pub use execution::{
     ExecutionRef, ExecutionResult, ExecutionResultRequest, ExecutionResultStatus,
-    MAX_EXECUTION_WAIT_SECS, execution_result_request_schema, execution_result_schema,
+    MAX_EXECUTION_WAIT_SECS,
 };
 pub use operations::PublicOperation;
 pub use schemas::semantic_validation;
@@ -63,25 +63,6 @@ pub struct TerminalOperation {
     /// Original full durable destination session key.
     #[schemars(schema_with = "schemas::durable_key")]
     pub session: String,
-}
-impl TerminalOperation {
-    /// Validate identities and build a read-only command.
-    ///
-    /// # Errors
-    /// Invalid retry or session identity.
-    pub fn command(&self) -> Result<crate::wire::frame::Command, String> {
-        let operation = parse_hex16(&self.idempotency_key)
-            .and_then(crate::ids::OperationId::new)
-            .ok_or("invalid idempotency_key")?;
-        let session = crate::ids::SessionKey::parse(&self.session).ok_or("invalid session key")?;
-        Ok(crate::wire::frame::Command::GetCreation { operation, session })
-    }
-}
-
-/// Complete input shape for read-only creation receipt lookup.
-#[must_use]
-pub fn terminal_operation_schema() -> serde_json::Value {
-    schemars::schema_for!(TerminalOperation).to_value()
 }
 
 /// Where the new resource is presented. Never changes local focus.
@@ -246,15 +227,6 @@ pub enum LaunchStage {
     Engine,
 }
 
-impl LaunchStage {
-    /// Whether this diagnostic proves the requested executable did not start.
-    /// A handshake or engine failure does not prove absence of child effects.
-    #[must_use]
-    pub const fn before_requested_exec(self) -> bool {
-        matches!(self, Self::Pty | Self::Spawn | Self::Cwd | Self::Exec)
-    }
-}
-
 /// Execution lifecycle; loss is not completion.
 ///
 /// Unknown values deserialize as [`Self::Unknown`]. Adding a variant does
@@ -398,40 +370,10 @@ impl TerminalPlacement {
     }
 }
 
-/// Input schema derived from every nested request type.
-#[must_use]
-pub fn terminal_create_schema() -> serde_json::Value {
-    schemars::schema_for!(TerminalCreate).to_value()
-}
-
-/// Exact durable key shape, shared with workflow identities and resource inspection.
-#[must_use]
-pub fn resource_key_schema() -> serde_json::Value {
-    schemas::durable_key(&mut schemars::SchemaGenerator::default()).to_value()
-}
-
-/// Structured error vocabulary from the actual emitted DTO.
-#[must_use]
-pub fn error_schema() -> serde_json::Value {
-    schemars::schema_for!(ErrorDocument).to_value()
-}
-
-/// Recovery outcome meanings from the actual error DTO.
-#[must_use]
-pub fn outcome_schema() -> serde_json::Value {
-    schemars::schema_for!(OperationOutcome).to_value()
-}
-
 /// Durable inspection document schema; live-handle inspection remains v1.
 #[must_use]
 pub fn resource_observed_schema() -> serde_json::Value {
     schemars::schema_for!(ResourceObserved).to_value()
-}
-
-/// Output schema derived from every nested receipt type.
-#[must_use]
-pub fn terminal_created_schema() -> serde_json::Value {
-    schemars::schema_for!(TerminalCreated).to_value()
 }
 
 #[cfg(test)]

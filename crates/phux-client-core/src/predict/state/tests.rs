@@ -7,7 +7,7 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 #[test]
 fn disabled_config_skips_all_predictions() {
     let mut s = PredictionState::new(PredictiveConfig::disabled(), 80, 24);
-    let r = s.predict_key(&key_text("a"));
+    let r = s.predict_key_at(&key_text("a"), 0);
     assert_eq!(r, PredictionOutcome::Disabled);
     assert_eq!(s.pending_len(), 0);
 }
@@ -17,17 +17,26 @@ fn suspended_predict_key_is_a_no_op_until_set_cursor_rearms() {
     // Split-ghost guard: a keystroke before the new pane's cursor is
     // known must not echo at (0, 0).
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
-    assert_eq!(s.predict_key(&key_text("a")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("a"), 0),
+        PredictionOutcome::Predicted
+    );
     s.suspend();
     assert_eq!(s.pending_len(), 0, "suspend clears the queue");
-    assert!(s.is_suspended());
-    assert_eq!(s.predict_key(&key_text("a")), PredictionOutcome::Skipped);
+    assert!(s.suspended);
+    assert_eq!(
+        s.predict_key_at(&key_text("a"), 0),
+        PredictionOutcome::Skipped
+    );
     assert_eq!(s.pending_len(), 0, "suspended: nothing queued, no ghost");
 
     // An authoritative cursor sync re-arms prediction.
     s.set_cursor(3, 5);
-    assert!(!s.is_suspended());
-    assert_eq!(s.predict_key(&key_text("a")), PredictionOutcome::Predicted);
+    assert!(!s.suspended);
+    assert_eq!(
+        s.predict_key_at(&key_text("a"), 0),
+        PredictionOutcome::Predicted
+    );
     let p = s.pending().next().expect("one prediction");
     assert_eq!(
         (p.row, p.col),
@@ -40,11 +49,14 @@ fn suspended_predict_key_is_a_no_op_until_set_cursor_rearms() {
 fn enter_after_insert_predicts_newline_and_advances_row() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     for ch in ["h", "i"] {
-        assert_eq!(s.predict_key(&key_text(ch)), PredictionOutcome::Predicted);
+        assert_eq!(
+            s.predict_key_at(&key_text(ch), 0),
+            PredictionOutcome::Predicted
+        );
     }
     assert_eq!(s.cursor(), (0, 2));
     let enter = key_named(PhysicalKey::Enter, ModSet::empty());
-    assert_eq!(s.predict_key(&enter), PredictionOutcome::Predicted);
+    assert_eq!(s.predict_key_at(&enter, 0), PredictionOutcome::Predicted);
     assert_eq!(s.cursor(), (1, 0));
     assert_eq!(s.pending_len(), 3);
     let last = s.pending().last().expect("three predictions");
@@ -78,7 +90,11 @@ fn assert_skipped(
     let mut s = PredictionState::new(PredictiveConfig::enabled(), cols, 24);
     s.set_cursor(start.0, start.1);
     for ev in prior {
-        assert_eq!(s.predict_key(ev), PredictionOutcome::Predicted, "{name}");
+        assert_eq!(
+            s.predict_key_at(ev, 0),
+            PredictionOutcome::Predicted,
+            "{name}"
+        );
     }
     let (pending, cursor) = (s.pending_len(), s.cursor());
     let outcome = s.predict_key_with_grid(key, |_, _| glyph);
@@ -128,7 +144,11 @@ fn single_grapheme_inserts_carry_their_cell_width() {
     ] {
         let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
         let ev = with(key_text(text), |e| e.mods = ModSet::SHIFT);
-        assert_eq!(s.predict_key(&ev), PredictionOutcome::Predicted, "{text}");
+        assert_eq!(
+            s.predict_key_at(&ev, 0),
+            PredictionOutcome::Predicted,
+            "{text}"
+        );
         let p = s.pending().next().expect("one prediction");
         assert_eq!((p.text.as_str(), p.width), (text, width));
         assert_eq!(s.cursor(), (0, u16::from(width)), "{text}");
@@ -142,13 +162,13 @@ fn backspace_stops_at_prompt_boundary() {
     // erase the prompt cell at col 2 — it must be refused.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 3);
-    s.predict_key(&key_text("x"));
+    s.predict_key_at(&key_text("x"), 0);
     assert_eq!(s.cursor(), (0, 4));
     let bs = key_named(PhysicalKey::Backspace, ModSet::empty());
-    assert_eq!(s.predict_key(&bs), PredictionOutcome::Predicted);
+    assert_eq!(s.predict_key_at(&bs, 0), PredictionOutcome::Predicted);
     assert_eq!(s.cursor(), (0, 3));
     // Now at the boundary: cursor_col (3) <= bcol (3) → refuse.
-    assert_eq!(s.predict_key(&bs), PredictionOutcome::Skipped);
+    assert_eq!(s.predict_key_at(&bs, 0), PredictionOutcome::Skipped);
     assert_eq!(s.cursor(), (0, 3));
 }
 
@@ -161,7 +181,7 @@ fn backspace_without_known_boundary_keeps_eol_fallback() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 6);
     let bs = key_named(PhysicalKey::Backspace, ModSet::empty());
-    assert_eq!(s.predict_key(&bs), PredictionOutcome::Predicted);
+    assert_eq!(s.predict_key_at(&bs, 0), PredictionOutcome::Predicted);
     assert_eq!(s.cursor(), (0, 5));
 }
 
@@ -171,11 +191,14 @@ fn ctrl_u_erases_typed_run_down_to_boundary() {
     // typed cells and parks the cursor on the boundary.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 4);
-    s.predict_key(&key_text("h"));
-    s.predict_key(&key_text("i"));
+    s.predict_key_at(&key_text("h"), 0);
+    s.predict_key_at(&key_text("i"), 0);
     assert_eq!(s.cursor(), (0, 6));
     let before = s.pending_len();
-    assert_eq!(s.predict_key(&key_ctrl_u()), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_ctrl_u(), 0),
+        PredictionOutcome::Predicted
+    );
     assert_eq!(s.cursor(), (0, 4));
     // Two erase predictions appended (cols 5 then 4), blanking the
     // typed run, never the prompt.
@@ -198,10 +221,13 @@ fn prompt_boundary_survives_same_row_reconcile_resync() {
     // still knows where the prompt ends.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 3);
-    s.predict_key(&key_text("a"));
+    s.predict_key_at(&key_text("a"), 0);
     // Same-row resync (e.g. drain after server echo at col 4).
     s.set_cursor(0, 4);
-    assert_eq!(s.predict_key(&key_ctrl_u()), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_ctrl_u(), 0),
+        PredictionOutcome::Predicted
+    );
     assert_eq!(s.cursor(), (0, 3));
 }
 
@@ -212,7 +238,7 @@ fn prompt_boundary_is_forgotten_on_context_changes() {
         ("row change", |s| s.set_cursor(2, 0)),
         ("enter", |s| {
             let enter = key_named(PhysicalKey::Enter, ModSet::empty());
-            assert_eq!(s.predict_key(&enter), PredictionOutcome::Predicted);
+            assert_eq!(s.predict_key_at(&enter, 0), PredictionOutcome::Predicted);
         }),
         ("resize", |s| s.set_viewport(100, 30)),
         ("clear", PredictionState::clear),
@@ -220,12 +246,12 @@ fn prompt_boundary_is_forgotten_on_context_changes() {
     for (name, change) in changes {
         let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
         s.set_cursor(0, 2);
-        s.predict_key(&key_text("a"));
+        s.predict_key_at(&key_text("a"), 0);
         change(&mut s);
         // Back on the old row past the old anchor: a remembered
         // boundary would let Ctrl-U predict.
         s.set_cursor(0, 6);
-        let outcome = s.predict_key(&key_ctrl_u());
+        let outcome = s.predict_key_at(&key_ctrl_u(), 0);
         assert_eq!(outcome, PredictionOutcome::Skipped, "{name}");
     }
 }
@@ -233,8 +259,8 @@ fn prompt_boundary_is_forgotten_on_context_changes() {
 #[test]
 fn set_viewport_clears_predictions() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
-    s.predict_key(&key_text("a"));
-    s.predict_key(&key_text("b"));
+    s.predict_key_at(&key_text("a"), 0);
+    s.predict_key_at(&key_text("b"), 0);
     assert_eq!(s.pending_len(), 2);
     s.set_viewport(100, 30);
     assert_eq!(s.pending_len(), 0);

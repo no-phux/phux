@@ -61,13 +61,12 @@ pub use caps::{
     select_bootstrap_profile,
 };
 pub use ids::{
-    ApprovalId, BootstrapId, ClientId, FileUploadId, FrameId, GroupId, IdempotencyKey,
-    InputOperationId, ResourceId, ResourceKind, SatelliteHost, ServerInstance, SessionId, StreamId,
-    WindowId,
+    ApprovalId, BootstrapId, ClientId, FileUploadId, GroupId, IdempotencyKey, InputOperationId,
+    ResourceId, ResourceKind, SatelliteHost, ServerInstance, SessionId, StreamId, WindowId,
 };
 pub use wire::frame::{
-    CloseReason, MAX_APPEND_BYTES, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS,
-    MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
+    CloseReason, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS, MAX_FILE_UPLOAD_CHUNK,
+    MAX_FILE_UPLOAD_SIZE, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
     MAX_INPUT_TERMINAL_REPLY_BYTES, MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES,
     SpawnResource, UPLOAD_CHUNK_RETRY_TEXT,
 };

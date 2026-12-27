@@ -121,7 +121,7 @@ fn coalesced_cursor_motions_and_enter_confirm_without_contradiction() {
         PredictionOutcome::Predicted
     );
     assert_eq!(
-        s.predict_key(&key_named(PhysicalKey::Enter, ModSet::empty())),
+        s.predict_key_at(&key_named(PhysicalKey::Enter, ModSet::empty()), 0),
         PredictionOutcome::Predicted
     );
     let summary = reconcile_terminal_output_per_cell(&mut s, 1, 0, row_reader(&[]));
@@ -138,7 +138,10 @@ fn coalesced_cursor_motions_and_enter_confirm_without_contradiction() {
         ),
         PredictionOutcome::Predicted
     );
-    assert_eq!(s.predict_key(&key_text("x")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("x"), 0),
+        PredictionOutcome::Predicted
+    );
     let summary = reconcile_terminal_output_per_cell(&mut s, 0, 0, row_reader(&[]));
     assert_eq!(summary.contradicted, 2);
     assert_eq!(s.pending_len(), 0);
@@ -149,10 +152,13 @@ fn coalesced_backspace_then_replacement_char_confirms_without_contradiction() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 2);
     assert_eq!(
-        s.predict_key(&key_named(PhysicalKey::Backspace, ModSet::empty())),
+        s.predict_key_at(&key_named(PhysicalKey::Backspace, ModSet::empty()), 0),
         PredictionOutcome::Predicted
     );
-    assert_eq!(s.predict_key(&key_text("a")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("a"), 0),
+        PredictionOutcome::Predicted
+    );
     let summary = reconcile_terminal_output_per_cell(&mut s, 0, 2, row_reader(&[((0, 1), "a")]));
     assert_eq!(summary, TWO_CONFIRMED);
     assert_eq!(s.cursor(), (0, 2));
@@ -162,15 +168,15 @@ fn coalesced_backspace_then_replacement_char_confirms_without_contradiction() {
     alt.set_alt_screen(true);
     alt.set_cursor(0, 2);
     assert_eq!(
-        alt.predict_key(&key_text("a")),
+        alt.predict_key_at(&key_text("a"), 0),
         PredictionOutcome::Predicted
     );
     assert_eq!(
-        alt.predict_key(&key_named(PhysicalKey::Backspace, ModSet::empty())),
+        alt.predict_key_at(&key_named(PhysicalKey::Backspace, ModSet::empty()), 0),
         PredictionOutcome::Predicted
     );
     assert_eq!(
-        alt.predict_key(&key_text(" ")),
+        alt.predict_key_at(&key_text(" "), 0),
         PredictionOutcome::Predicted
     );
     let summary = reconcile_terminal_output_per_cell(&mut alt, 0, 2, row_reader(&[((0, 2), " ")]));
@@ -184,10 +190,13 @@ fn backspace_over_wide_glyph_steps_back_two_columns() {
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 2);
     // Unconfirmed pending wide glyph
-    assert_eq!(s.predict_key(&key_text("中")), PredictionOutcome::Predicted);
+    assert_eq!(
+        s.predict_key_at(&key_text("中"), 0),
+        PredictionOutcome::Predicted
+    );
     assert_eq!(s.cursor(), (0, 4));
     assert_eq!(
-        s.predict_key(&key_named(PhysicalKey::Backspace, ModSet::empty())),
+        s.predict_key_at(&key_named(PhysicalKey::Backspace, ModSet::empty()), 0),
         PredictionOutcome::Predicted
     );
     assert_eq!(s.cursor(), (0, 2));

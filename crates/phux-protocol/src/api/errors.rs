@@ -31,28 +31,7 @@ codes! {
     StoreFailure => "store_failure", AuthorityMismatch => "authority_mismatch",
     TimedOut => "timed_out", Unknown => "unknown",
 }
-impl ErrorCode {
-    /// Project a wire refusal outward into the public workflow vocabulary.
-    #[must_use]
-    pub const fn from_refusal(refusal: &crate::wire::frame::Refusal) -> Self {
-        use crate::wire::frame::Refusal as R;
-        match refusal {
-            R::Unauthorized { .. } => Self::Unauthorized,
-            R::NotFound => Self::NotFound,
-            R::Conflict { .. } => Self::Conflict,
-            R::Stale { .. } => Self::Stale,
-            R::NotEmpty { .. } => Self::NotEmpty,
-            R::Unsupported { .. } => Self::Unsupported,
-            R::InvalidArgument { .. } => Self::InvalidArgument,
-            R::NameTaken => Self::NameTaken,
-            R::ExecutionUncertain => Self::ExecutionUncertain,
-            R::LeaseHeld { .. } => Self::LeaseHeld,
-            R::DuplicateOperation => Self::DuplicateOperation,
-            R::StoreFailure { .. } => Self::StoreFailure,
-            R::Unknown { .. } => Self::Unknown,
-        }
-    }
-}
+impl ErrorCode {}
 
 /// Meaning of failure of a public workflow invocation, not process completion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

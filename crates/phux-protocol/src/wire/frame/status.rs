@@ -72,17 +72,16 @@ pub enum ErrorCode {
     /// The verb does not apply to the subject's resource kind (a Terminal
     /// verb on an `AgentSession`, or an append to a Terminal).
     WrongResourceKind = 208,
-    /// `APPEND_RESOURCE_OUTPUT` from a client that is not the producer.
+    /// An append from a client that is not the producer.
     NotProducer = 209,
-    /// `APPEND_RESOURCE_OUTPUT` bytes are not complete, valid codec records;
+    /// An append's bytes are not complete, valid codec records;
     /// nothing was appended.
     RecordInvalid = 210,
     /// The append's retained ring or rate budget is exhausted; retry after
     /// backoff.
     Overflow = 211,
     /// A conditional command's precondition did not hold: a
-    /// `KILL_RESOURCE_IF` killed nothing, a quiet-gated `APPLY_INPUT` wrote
-    /// nothing.
+    /// quiet-gated `APPLY_INPUT` wrote nothing.
     PreconditionFailed = 212,
     /// A hub refused a keyed retry because the owning satellite restarted,
     /// so a replay could run twice (`docs/protocol.md`).

@@ -28,13 +28,6 @@ impl Ladder {
         ceiling: Duration::from_secs(8),
     };
 
-    /// The agent-verb lane (a caller blocking on a cheap local reconnect):
-    /// 50 ms doubling to 1 s.
-    pub const AGENT_VERB: Self = Self {
-        floor: Duration::from_millis(50),
-        ceiling: Duration::from_secs(1),
-    };
-
     /// The local-upgrade lane (the ADR-0032 re-exec blink on a still-bound
     /// Unix socket): a flat 100 ms poll.
     pub const LOCAL_UPGRADE: Self = Self::flat(Duration::from_millis(100));
@@ -254,7 +247,6 @@ mod tests {
     #[test]
     fn a_local_socket_on_the_default_ladder_polls_like_an_upgrade() {
         assert_eq!(ladder_for(true, Ladder::INTERACTIVE), Ladder::LOCAL_UPGRADE);
-        assert_eq!(ladder_for(true, Ladder::AGENT_VERB), Ladder::AGENT_VERB);
         assert_eq!(
             ladder_for(true, Ladder::LOCAL_UPGRADE),
             Ladder::LOCAL_UPGRADE

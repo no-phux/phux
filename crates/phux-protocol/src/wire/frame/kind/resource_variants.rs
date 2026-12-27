@@ -188,30 +188,7 @@ macro_rules! resource_frames {
         result: SpawnResult,
     },
 
-    /// `MOVE_RESOURCE` — re-parent a live Terminal into the window owning
-    /// `owner_terminal` (`docs/protocol.md#commands-events-resources`).
-    ///
-    /// The id and all process state are unchanged; layout stays client L3.
-    /// Local-only: satellite ids are refused with
-    /// [`MoveError::UnsupportedSatelliteRoute`](super::MoveError::UnsupportedSatelliteRoute).
-    /// Senders MUST first see the `MOVE_RESOURCE` feature bit. Needs `ORGANIZE`
-    /// on the Terminal and both sessions, as `RESOURCE_MOVE` does.
-    MoveResource {
-        /// Correlates this request with the eventual `ResourceMoved`.
-        request_id: u32,
-        /// The Terminal to re-parent.
-        terminal: ResourceId,
-        /// Existing Terminal whose owning window becomes the destination.
-        owner_terminal: ResourceId,
-    },
 
-    /// `RESOURCE_MOVED` — reply to `MOVE_RESOURCE`.
-    ResourceMoved {
-        /// Correlates this reply with a prior `MoveResource.request_id`.
-        request_id: u32,
-        /// Either the moved Terminal, or a structured error.
-        result: MoveResult,
-    },
 
     /// `RESOURCE_CLOSED` — a resource ended (`docs/protocol.md#commands-events-resources`).
     ResourceClosed {

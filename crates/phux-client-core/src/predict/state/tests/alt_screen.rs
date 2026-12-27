@@ -54,8 +54,8 @@ fn turning_tentative_drops_the_pending_queue() {
     // The lock must drop in-flight predictions — they are exactly the
     // ghosts the server is contradicting.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
-    s.predict_key(&key_text("h"));
-    s.predict_key(&key_text("i"));
+    s.predict_key_at(&key_text("h"), 0);
+    s.predict_key_at(&key_text("i"), 0);
     assert_eq!(s.pending_len(), 2);
     for _ in 0..BACKOFF_THRESHOLD {
         s.note_reconcile(contradicting_pass());
@@ -77,7 +77,7 @@ fn tentative_survives_set_cursor() {
     assert!(s.is_tentative());
     s.set_cursor(2, 4);
     assert!(s.is_tentative(), "tentative survives a cursor sync");
-    s.predict_key(&key_text("a"));
+    s.predict_key_at(&key_text("a"), 0);
     assert!(!s.should_display(0), "still hidden after the sync");
 }
 
@@ -125,14 +125,14 @@ fn a_main_screen_line_shows_nothing_until_the_program_echoes() {
     // `sudo` turns echo off after Enter: a password must never be drawn.
     let mut s = PredictionState::new(PredictiveConfig::enabled(), 80, 24);
     s.set_cursor(0, 2);
-    s.predict_key(&key_text("l"));
+    s.predict_key_at(&key_text("l"), 0);
     assert!(!s.should_display(0), "no echo seen yet");
     s.confirm_echo();
     assert!(
         s.should_display(0),
         "the shell echoes: later keys draw at once"
     );
-    s.predict_key(&key_named(PhysicalKey::Enter, ModSet::empty()));
+    s.predict_key_at(&key_named(PhysicalKey::Enter, ModSet::empty()), 0);
     assert!(
         !s.echo_confirmed(),
         "the next line may be a password prompt"
@@ -151,7 +151,7 @@ fn alt_screen_enter_suspends_instead_of_predicting() {
     let enter = key_named(PhysicalKey::Enter, ModSet::empty());
     assert_eq!(s.predict_key_at(&enter, 150), PredictionOutcome::Skipped);
     assert_eq!(s.pending_len(), 0, "the burst dropped with the Enter");
-    assert!(s.is_suspended(), "suspended until the next cursor sync");
+    assert!(s.suspended, "suspended until the next cursor sync");
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn alt_screen_mode_changing_kills_the_latch_even_while_suspended() {
     s.confirm_echo();
     let enter = key_named(PhysicalKey::Enter, ModSet::empty());
     s.predict_key_at(&enter, 150); // suspended, latch alive
-    assert!(s.is_suspended());
+    assert!(s.suspended);
     assert!(s.echo_confirmed());
     s.predict_key_at(&key_esc(), 200);
     assert!(!s.echo_confirmed(), "Esc kills the latch mid-suspend");
@@ -239,7 +239,7 @@ fn primary_screen_esc_does_not_suspend() {
         PredictionOutcome::Skipped
     );
     assert_eq!(s.pending_len(), 1, "burst survives Esc on the primary");
-    assert!(!s.is_suspended());
+    assert!(!s.suspended);
 }
 
 #[test]

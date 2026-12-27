@@ -149,16 +149,6 @@ SpawnResource = TYPE_SPAWN_RESOURCE 0x22, "SPAWN_RESOURCE", "spawn_terminal",
 /// `SPAWN_RESOURCE` reply carrying a [`SpawnResult`].
 ResourceSpawned = TYPE_RESOURCE_SPAWNED 0xA2, "RESOURCE_SPAWNED", "terminal_spawned",
     decode_terminal_spawned;
-/// Discriminant for `MOVE_RESOURCE` (client to server, `docs/protocol.md`,
-/// ADR-0056): re-parent a live Terminal into the window owning
-/// `owner_terminal`, leaving its process and state untouched. Gated on
-/// `MOVE_RESOURCE`; answered by [`TYPE_RESOURCE_MOVED`].
-MoveResource = TYPE_MOVE_RESOURCE 0x2A, "MOVE_RESOURCE", "move_terminal",
-    decode_move_terminal;
-/// Discriminant for `RESOURCE_MOVED` (server to client): the
-/// `MOVE_RESOURCE` reply carrying a [`MoveResult`].
-ResourceMoved = TYPE_RESOURCE_MOVED 0xA8, "RESOURCE_MOVED", "terminal_moved",
-    decode_terminal_moved;
 /// Discriminant for `RESOURCE_CLOSED` (server to client, `docs/protocol.md`):
 /// a resource ended.
 ResourceClosed = TYPE_RESOURCE_CLOSED 0xA1, "RESOURCE_CLOSED", "terminal_closed",
@@ -181,10 +171,6 @@ Event = TYPE_EVENT 0xB3, "EVENT", "event", decode_event;
 /// `docs/program-sequences.md#clipboard-osc-52`).
 ClipboardReply = TYPE_CLIPBOARD_REPLY 0x18, "CLIPBOARD_REPLY", "clipboard_reply",
     decode_clipboard_reply;
-/// Discriminant for `VIEWPORT_COLORS` (client to server, `docs/protocol.md`):
-/// the outer terminal's default colours changed mid-attach.
-ViewportColors = TYPE_VIEWPORT_COLORS 0x2B, "VIEWPORT_COLORS", "viewport_colors",
-    decode_viewport_colors;
         }
     };
 }

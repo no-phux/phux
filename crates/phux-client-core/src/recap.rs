@@ -41,25 +41,6 @@ impl Recap {
 }
 
 impl DiffStat {
-    /// Sum `git diff --numstat` output. A binary file (`-\t-\tpath`) counts
-    /// as changed with no lines.
-    #[must_use]
-    pub fn from_numstat(numstat: &str) -> Self {
-        let mut stat = Self::default();
-        for line in numstat.lines() {
-            let mut fields = line.splitn(3, '\t');
-            let (Some(added), Some(deleted), Some(_)) =
-                (fields.next(), fields.next(), fields.next())
-            else {
-                continue;
-            };
-            stat.files += 1;
-            stat.added += added.parse::<u64>().unwrap_or(0);
-            stat.deleted += deleted.parse::<u64>().unwrap_or(0);
-        }
-        stat
-    }
-
     /// `1 file changed +1 −1`; `None` when nothing changed.
     #[must_use]
     pub fn words(&self) -> Option<String> {
@@ -78,23 +59,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numstat_sums_files_and_lines_and_counts_binaries() {
-        let stat = DiffStat::from_numstat("1\t1\tsrc/money.ts\n10\t0\tnew.rs\n-\t-\tlogo.png\n");
-        assert_eq!(
-            stat,
+    fn a_diff_reads_as_files_and_lines() {
+        let words = |files, added, deleted| {
             DiffStat {
-                files: 3,
-                added: 11,
-                deleted: 1
+                files,
+                added,
+                deleted,
             }
-        );
+            .words()
+        };
         assert_eq!(
-            stat.words().as_deref(),
+            words(3, 11, 1).as_deref(),
             Some("3 files changed +11 \u{2212}1")
         );
-        let one = DiffStat::from_numstat("1\t1\tsrc/money.ts\n");
-        assert_eq!(one.words().as_deref(), Some("1 file changed +1 \u{2212}1"));
-        assert_eq!(DiffStat::from_numstat("").words(), None);
+        assert_eq!(
+            words(1, 1, 1).as_deref(),
+            Some("1 file changed +1 \u{2212}1")
+        );
+        assert_eq!(words(0, 0, 0), None);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Resource kinds: the additive spawn, close, and append shapes.
 
 use super::{
-    AgentEvent, CloseReason, Command, DecodeError, FrameKind, MAX_APPEND_BYTES,
-    MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES, ResourceId, ResourceKind,
-    SpawnResource, assert_round_trip, framed_tlv, local_id_bytes, tlv_field,
+    AgentEvent, CloseReason, DecodeError, FrameKind, MAX_RESOURCE_NATIVE_ID_BYTES,
+    MAX_RESOURCE_PROVIDER_BYTES, ResourceId, ResourceKind, SpawnResource, framed_tlv,
+    local_id_bytes, tlv_field,
 };
 use crate::common::Spawn;
 
@@ -287,39 +287,5 @@ fn terminal_closed_reason_is_additive_and_forgiving() {
         if want == CloseReason::Unknown {
             assert_eq!(crate::common::encode(&decoded), closed(None), "{what}");
         }
-    }
-}
-
-#[test]
-fn command_append_resource_output_round_trips_and_is_bounded() {
-    assert_round_trip(&FrameKind::Command {
-        request_id: 5,
-        command: Command::AppendResourceOutput {
-            terminal_id: ResourceId::local(0x2B),
-            bytes: b"{\"type\":\"stop\",\"data\":{}}\n".to_vec(),
-        },
-    });
-    assert_round_trip(&FrameKind::Command {
-        request_id: 6,
-        command: Command::AppendResourceOutput {
-            terminal_id: ResourceId::satellite("devbox", 0x2B),
-            bytes: vec![b'x'; MAX_APPEND_BYTES],
-        },
-    });
-    // Hand-rolled: tag 0x1a, local id, u32-prefixed bytes. Empty and
-    // over-limit payloads are refused.
-    for len in [0usize, MAX_APPEND_BYTES + 1] {
-        let mut command = vec![0x1au8];
-        command.extend_from_slice(&local_id_bytes(0x2B));
-        command.extend_from_slice(&u32::try_from(len).unwrap().to_be_bytes());
-        command.extend(std::iter::repeat_n(b'x', len));
-        let mut fields = Vec::new();
-        tlv_field(&mut fields, 1, &5u32.to_be_bytes());
-        tlv_field(&mut fields, 2, &command);
-        assert_eq!(
-            FrameKind::decode(&framed_tlv(0x31, &fields)).unwrap_err(),
-            DecodeError::AppendResourceOutputLimitExceeded,
-            "{len}-byte append must be refused"
-        );
     }
 }

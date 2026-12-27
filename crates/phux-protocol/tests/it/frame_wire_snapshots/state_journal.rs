@@ -7,9 +7,8 @@ use phux_protocol::ids::{
     StreamId, WindowId,
 };
 use phux_protocol::wire::frame::{
-    ActorRef, AgentEvent, CloseReason, Command, CommandResult, CommandValue, ControlAction,
-    ErrorCode, EventStamp, FrameKind, ResourceLifecycle, Scope, SpawnError, SpawnResource,
-    SpawnResult,
+    ActorRef, AgentEvent, CloseReason, CommandResult, CommandValue, ControlAction, ErrorCode,
+    EventStamp, FrameKind, ResourceLifecycle, Scope, SpawnError, SpawnResource, SpawnResult,
 };
 use phux_protocol::wire::info::{
     AgentFacet, ExitFacet, HostInventory, HostSessionInfo, ResourceInfo, SessionInfo,
@@ -19,18 +18,6 @@ use phux_protocol::wire::info::{
 #[allow(clippy::too_many_lines)]
 pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     vec![
-        // APPEND_RESOURCE_OUTPUT (tag 0x1a): the producer verb, one complete
-        // AgentEventsJsonlV1 record.
-        (
-            "snap_command_append_resource_output",
-            FrameKind::Command {
-                request_id: 0x0000_0010,
-                command: Command::AppendResourceOutput {
-                    terminal_id: ResourceId::local(0x0000_002B),
-                    bytes: b"{\"type\":\"prompt\",\"data\":{\"len\":12}}\n".to_vec(),
-                },
-            },
-        ),
         // COMMAND_RESULT error codes minted for producer-fed resources.
         (
             "snap_command_result_error_wrong_resource_kind",

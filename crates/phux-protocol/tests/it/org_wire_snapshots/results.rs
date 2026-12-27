@@ -7,8 +7,8 @@ use phux_protocol::ids::{ActivationId, AuthorityId, ResourceId, ServerInstance, 
 use phux_protocol::kinds::Verb;
 use phux_protocol::wire::frame::{
     ActivationInfo, ArrangementOwner, ArrangementValue, CommandResult, CommandValue, Committed,
-    Delegation, ExecState, FrameKind, OrganizationPage, Outcome, RecordRevision, Refusal,
-    ResourceRecord, SessionRecord,
+    ExecState, FrameKind, OrganizationPage, Outcome, RecordRevision, Refusal, ResourceRecord,
+    SessionRecord,
 };
 
 #[allow(clippy::too_many_lines, reason = "one fixture per organization result")]
@@ -125,17 +125,6 @@ pub(super) fn result_fixtures() -> Vec<(&'static str, FrameKind)> {
                     ArrangementOwner::Session(session()),
                     rev(1),
                     document(),
-                ),
-            )))),
-        ),
-        (
-            "snap_org_result_delegation",
-            result(CommandResult::OkWith(CommandValue::Delegation(Box::new(
-                Delegation::new(
-                    "delegated:0f0f".to_owned(),
-                    session(),
-                    "/run/phux/agent-0f0f.sock".to_owned(),
-                    1_700_000_000_000,
                 ),
             )))),
         ),

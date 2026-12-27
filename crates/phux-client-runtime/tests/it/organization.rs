@@ -19,6 +19,7 @@ use crate::embedded::{answer, commands, negotiate, opened, reopen, server_hello}
 
 mod close;
 mod empty_spawn;
+mod reads;
 mod workflows;
 
 /// The fixture server, advertising `ORGANIZATION` (and the session verbs
@@ -362,11 +363,6 @@ fn without_organization_nothing_is_read_and_submissions_are_not_sent() {
         [(op, OrgOutcome::NotSent { .. })] if *op == operation
     ));
     assert_eq!(plane.kill_session(skey(1)), Err(SubmitError::Unsupported));
-    assert!(!plane.session_project_supported());
-    assert_eq!(
-        plane.set_session_project(skey(1), Some("phux")),
-        Err(SubmitError::Unsupported)
-    );
 }
 
 #[test]
@@ -395,26 +391,8 @@ fn kill_session_is_one_server_command_resolved_like_any_other() {
 }
 
 #[test]
-fn set_session_project_sends_one_command_and_the_event_updates_the_record() {
+fn a_project_set_elsewhere_updates_the_record() {
     let mut plane = seeded();
-    assert!(plane.session_project_supported());
-    let operation = plane
-        .set_session_project(skey(1), Some("phux"))
-        .expect("SESSION_PROJECT advertised");
-    let sent = commands(&mut plane);
-    let [
-        (
-            id,
-            Command::SessionSetProject {
-                session, project, ..
-            },
-        ),
-    ] = sent.as_slice()
-    else {
-        panic!("expected one SESSION_SET_PROJECT, got {sent:?}");
-    };
-    assert_eq!((*session, project.as_deref()), (skey(1), Some("phux")));
-    answer(&mut plane, *id, committed(operation, 3));
     let seq = plane.organization().journal_seq() + 1;
     event(
         &mut plane,
@@ -434,13 +412,6 @@ fn set_session_project_sends_one_command_and_the_event_updates_the_record() {
         "{:?}",
         record.attrs
     );
-
-    plane.set_session_project(skey(1), None).expect("clear");
-    let sent = commands(&mut plane);
-    assert!(matches!(
-        sent.as_slice(),
-        [(_, Command::SessionSetProject { project: None, .. })]
-    ));
 }
 
 #[test]

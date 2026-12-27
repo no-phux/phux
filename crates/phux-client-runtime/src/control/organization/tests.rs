@@ -334,7 +334,7 @@ fn incomplete_events_ask_for_a_session_refetch() {
 }
 
 #[test]
-fn membership_moves_and_the_inbox_projection() {
+fn a_move_changes_the_members_of_both_sessions() {
     let mut replica = OrganizationReplica::new();
     replica.begin_seed(OrgFilter::All);
     let first = OrganizationPage::new(authority(), Revision::new(1), 1)
@@ -348,12 +348,7 @@ fn membership_moves_and_the_inbox_projection() {
         ])
         .with_resources(vec![running(1, skey(2))]);
     replica.apply_page(first);
-    let view = replica.intake_view();
-    assert_eq!(
-        view.sessions.iter().map(|s| s.key).collect::<Vec<_>>(),
-        vec![skey(9), skey(2)]
-    );
-    assert_eq!(view.resources.len(), 1);
+    assert_eq!(replica.members(&skey(2)).count(), 1);
     replica.apply_event(
         Some(2),
         &AgentEvent::MembershipChanged {
@@ -372,9 +367,8 @@ fn membership_moves_and_the_inbox_projection() {
             revision: Revision::new(3),
         },
     );
-    let view = replica.intake_view();
-    assert_eq!(view.sessions.len(), 1);
-    assert!(view.resources.is_empty());
+    assert!(!replica.session(&skey(2)).unwrap().awaiting_organization);
+    assert_eq!(replica.members(&skey(2)).count(), 0);
     assert_eq!(replica.members(&skey(1)).count(), 1);
     assert_eq!(replica.session(&skey(1)).unwrap().members, 1);
 }

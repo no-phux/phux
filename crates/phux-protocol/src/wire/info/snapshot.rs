@@ -206,33 +206,11 @@ impl SessionSnapshot {
             .map_or(&[], |trail| trail.hosts.as_ref())
     }
 
-    /// The satellite session that lists `terminal` as a member, so a client
-    /// shows the pane under it rather than as its own row (#2051). `None`
-    /// for a local id, or when the hub predates member lists.
-    #[must_use]
-    pub fn host_session_of(&self, terminal: &ResourceId) -> Option<&HostSessionInfo> {
-        let host = terminal.host()?;
-        self.hosts()
-            .iter()
-            .filter(|row| &row.host == host)
-            .flat_map(|row| &row.sessions)
-            .find(|session| session.members.contains(terminal))
-    }
-
     /// Builder setter for the hosts inventory.
     #[must_use]
     pub fn with_hosts(mut self, hosts: Vec<HostInventory>) -> Self {
         self.set_hosts(hosts);
         self
-    }
-
-    /// Filter satellite rows in order without cloning their session and member lists.
-    pub fn retain_hosts(&mut self, keep: impl FnMut(&HostInventory) -> bool) {
-        self.edit_trail(|trail| {
-            let mut hosts = std::mem::take(&mut trail.hosts).into_vec();
-            hosts.retain(keep);
-            trail.hosts = hosts.into_boxed_slice();
-        });
     }
 
     /// Remote listener bind report, when the serving peer filled it.
@@ -250,14 +228,6 @@ impl SessionSnapshot {
         listeners: crate::wire::listeners::RemoteListenersReport,
     ) -> Self {
         self.set_listeners(Some(listeners));
-        self
-    }
-
-    /// The same snapshot with no listener report: what a server returns to a
-    /// caller not entitled to server-global data.
-    #[must_use]
-    pub fn without_listeners(mut self) -> Self {
-        self.set_listeners(None);
         self
     }
 

@@ -32,11 +32,10 @@ use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{
     AgentEvent, AttachTarget, CloseReason, Command, CommandResult, CommandValue, ControlAction,
     DetachReason, DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError,
-    DirectoryListingResult, ErrorCode, FileChunk, FileUploadAck, InputMode, ListenerTransport,
-    MAX_APPEND_BYTES, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS, MAX_FILE_UPLOAD_CHUNK,
-    MAX_FILE_UPLOAD_SIZE, MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES, MoveError,
-    MoveResult, PerfOp, ReportedAgentState, ResourceLifecycle, Scope, SpawnError, SpawnResource,
-    SpawnResult, StateScope, TerminalSignal, ViewportInfo,
+    DirectoryListingResult, ErrorCode, FileUploadAck, InputMode, MAX_APPLY_INPUT_COMMAND_BODY,
+    MAX_APPLY_INPUT_EVENTS, MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE,
+    MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES, ResourceLifecycle, Scope,
+    SpawnError, SpawnResource, SpawnResult, StateScope, TerminalSignal, ViewportInfo,
 };
 use phux_protocol::wire::info::{
     AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo,
@@ -71,7 +70,7 @@ use frame_strategies::{
 };
 use layout_and_l3::{
     arb_close_reason, arb_directory_listing_result, arb_env_pair, arb_layer_set,
-    arb_metadata_value, arb_move_result, arb_scope, arb_spawn_result,
+    arb_metadata_value, arb_scope, arb_spawn_result,
 };
 use strategies::{arb_frame_kind, arb_resource_info, arb_resource_kind};
 

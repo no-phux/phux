@@ -61,7 +61,6 @@ use lifecycle::drain_engine_effects;
 use staging_rules::StagingClock;
 use terminal_lane::TerminalState;
 
-pub use document_stream::DocumentLane;
 pub use effects::{
     DocumentPublication, EffectBuffer, KernelDamageKind, KernelEffect, KernelSend, KernelStatus,
 };
@@ -224,19 +223,15 @@ pub struct SessionKernel<E: EngineAdapter> {
     history_config: HistoryCacheConfig,
     /// Per-terminal echo arming for `crate::perf::ECHO_RTT`.
     perf_echo: crate::perf::EchoProbe,
-    /// Caller-supplied monotonic time, selected by [`Self::update_at`].
-    injected_now_ms: Option<u64>,
     /// Earliest a lane's staging or awaited recut can be overdue; updates
     /// read the clock only while one is pending and scan lanes only once due.
     next_deadline_ms: Option<u64>,
-    /// The host calls the deadline tick, so updates leave deadlines to it.
-    host_ticks: bool,
     /// One clock read serves a whole update.
     clock_frozen: bool,
     frozen_now_ms: std::cell::Cell<Option<u64>>,
     /// Consecutive frames dropped off the current generations, per resource.
     benign_drops: HashMap<ResourceId, u32>,
-    /// Native default clock. [`Self::inject_now`] replaces it.
+    /// Where the kernel's clock starts.
     monotonic_origin: Instant,
 }
 impl<E: EngineAdapter> std::fmt::Debug for SessionKernel<E> {
@@ -292,9 +287,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
             engine_effects: EngineEffectBuffer::new(),
             history_config,
             perf_echo: crate::perf::EchoProbe::default(),
-            injected_now_ms: None,
             next_deadline_ms: None,
-            host_ticks: false,
             clock_frozen: false,
             frozen_now_ms: std::cell::Cell::new(None),
             benign_drops: HashMap::new(),
@@ -302,31 +295,8 @@ impl<E: EngineAdapter> SessionKernel<E> {
         }
     }
 
-    /// Apply one input at a caller-supplied monotonic millisecond timestamp.
-    ///
-    /// This is the portable clock seam for browser and deterministic hosts.
-    /// Once selected, callers must keep supplying timestamps; values that move
-    /// backward are clamped to the last observed value. Native hosts may keep
-    /// using [`Self::update`], which uses a process-local monotonic clock.
-    pub fn update_at(
-        &mut self,
-        now_ms: u64,
-        input: KernelInput<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.inject_now(now_ms);
-        self.update(input, effects)
-    }
-
-    fn inject_now(&mut self, now_ms: u64) {
-        self.injected_now_ms = Some(
-            self.injected_now_ms
-                .map_or(now_ms, |previous| previous.max(now_ms)),
-        );
-    }
-
     fn monotonic_now_ms(&self) -> u64 {
-        if let Some(now_ms) = self.injected_now_ms.or_else(|| self.frozen_now_ms.get()) {
+        if let Some(now_ms) = self.frozen_now_ms.get() {
             return now_ms;
         }
         let now_ms = u64::try_from(self.monotonic_origin.elapsed().as_millis()).unwrap_or(u64::MAX);

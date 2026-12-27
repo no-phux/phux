@@ -2,15 +2,13 @@
 
 use super::{
     ActivationId, ActorRef, ArrangementDoc, ArrangementKey, ArrangementOwner, DecodeError, Decoder,
-    Encoder, ExecState, ExitPolicy, LaunchMode, LaunchSpec, LeaseEpoch, LiveTarget,
-    MAX_CREDENTIAL_ID_BYTES, MAX_ORG_ATTRS, MAX_ORG_BATCH, MAX_ORG_CURSOR_BYTES,
-    MAX_ORG_NAME_BYTES, MAX_SOCKET_PATH_BYTES, MoveItem, OperationId, OrgFilter, Outcome,
+    Encoder, ExecState, ExitPolicy, LaunchMode, LaunchSpec, LeaseEpoch, LiveTarget, MAX_ORG_ATTRS,
+    MAX_ORG_BATCH, MAX_ORG_CURSOR_BYTES, MAX_ORG_NAME_BYTES, OperationId, OrgFilter, Outcome,
     RecordRevision, ResourceId, ResourceKey, ResourceKind, Revision, ServerInstance, SessionId,
     SessionKey, SessionLifetime, WorkspaceKey, bounded_str, decode_actor_ref,
-    decode_arrangement_doc, decode_filter, decode_launch, decode_live_target, decode_move_item,
-    decode_outcome, decode_pair, decode_pin, decode_terminal_id, encode_actor_ref, enum_byte,
-    field, key_bytes, push_bounded, read_key, read_operation, req, u8_value, u32_value, u64_value,
-    write_key,
+    decode_arrangement_doc, decode_filter, decode_launch, decode_live_target, decode_outcome,
+    decode_pair, decode_pin, decode_terminal_id, encode_actor_ref, enum_byte, field, key_bytes,
+    push_bounded, read_key, read_operation, req, u8_value, u32_value, u64_value, write_key,
 };
 
 fn decode_diagnostic(value: &[u8]) -> Result<crate::api::LaunchDiagnostic, DecodeError> {
@@ -47,7 +45,6 @@ pub(super) struct Fields {
     pub(super) page_size: Option<u32>,
     pub(super) cursor: Option<Vec<u8>>,
     pub(super) undo: Option<OperationId>,
-    pub(super) move_items: Vec<MoveItem>,
     pub(super) pins: Vec<RecordRevision>,
     pub(super) revision: Option<Revision>,
     pub(super) live_session: Option<SessionId>,
@@ -64,11 +61,7 @@ pub(super) struct Fields {
     pub(super) instance: Option<ServerInstance>,
     pub(super) members: Option<u32>,
     pub(super) workspace: Option<WorkspaceKey>,
-    pub(super) ttl_secs: Option<u32>,
     pub(super) retain_secs: Option<u32>,
-    pub(super) credential: Option<String>,
-    pub(super) socket_path: Option<String>,
-    pub(super) expires_at: Option<u64>,
     pub(super) launch_mode: Option<u8>,
     pub(super) project: Option<String>,
     pub(super) placement: Option<Box<super::CreatePlacement>>,
@@ -141,9 +134,6 @@ impl Fields {
                 out.cursor = Some(value.to_vec());
             }
             field::org::UNDO => out.undo = Some(read_operation(value)?),
-            field::org::MOVE_ITEM => {
-                push_bounded(&mut out.move_items, decode_move_item(value)?, MAX_ORG_BATCH)?;
-            }
             field::org::PIN => push_bounded(&mut out.pins, decode_pin(value)?, MAX_ORG_BATCH)?,
             field::org::REVISION => out.revision = Some(Revision::new(u64_value(value)?)),
             field::org::LIVE_SESSION => out.live_session = Some(SessionId::new(u32_value(value)?)),
@@ -169,15 +159,7 @@ impl Fields {
             field::org::INSTANCE => out.instance = Some(ServerInstance::new(key_bytes(value)?)),
             field::org::MEMBERS => out.members = Some(u32_value(value)?),
             field::org::WORKSPACE => out.workspace = Some(read_key(value, WorkspaceKey::new)?),
-            field::org::TTL_SECS => out.ttl_secs = Some(u32_value(value)?),
             field::org::RETAIN_SECS => out.retain_secs = Some(u32_value(value)?),
-            field::org::CREDENTIAL => {
-                out.credential = Some(bounded_str(value, MAX_CREDENTIAL_ID_BYTES)?);
-            }
-            field::org::SOCKET_PATH => {
-                out.socket_path = Some(bounded_str(value, MAX_SOCKET_PATH_BYTES)?);
-            }
-            field::org::EXPIRES_AT => out.expires_at = Some(u64_value(value)?),
         });
         Ok(out)
     }
@@ -256,12 +238,12 @@ pub(super) fn write_name(enc: &mut Encoder<'_>, name: &str) {
     enc.write_field(field::org::NAME, name.as_bytes());
 }
 
+pub(super) fn write_actor(enc: &mut Encoder<'_>, field_id: u32, actor: &ActorRef) {
+    enc.write_field_with(field_id, |e| encode_actor_ref(actor, e));
+}
+
 pub(super) fn write_project(enc: &mut Encoder<'_>, project: Option<&str>) {
     if let Some(project) = project {
         enc.write_field(field::org::PROJECT, project.as_bytes());
     }
-}
-
-pub(super) fn write_actor(enc: &mut Encoder<'_>, field_id: u32, actor: &ActorRef) {
-    enc.write_field_with(field_id, |e| encode_actor_ref(actor, e));
 }

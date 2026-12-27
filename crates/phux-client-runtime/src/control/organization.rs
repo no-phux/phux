@@ -71,27 +71,6 @@ pub enum ReplicaAction {
     RefetchArrangement(ArrangementKey),
 }
 
-/// The Intake as this owner sees it: the designated Intake session and every
-/// session awaiting organization, with their members.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct IntakeView {
-    /// The designated Intake session. Legacy public field name for compatibility.
-    pub inbox: Option<SessionKey>,
-    /// Sessions in Intake: the designated one first, then those awaiting
-    /// organization, in record order.
-    pub sessions: Vec<SessionRecord>,
-    /// Their members, in record order.
-    pub resources: Vec<ResourceRecord>,
-}
-
-impl IntakeView {
-    /// The designated Intake session, when the caller observes it.
-    #[must_use]
-    pub const fn intake(&self) -> Option<SessionKey> {
-        self.inbox
-    }
-}
-
 #[derive(Debug, Clone)]
 struct Seed {
     filter: OrgFilter,
@@ -228,32 +207,6 @@ impl OrganizationReplica {
         let value = self.arrangements.get(&key)?;
         let (document, binding) = from_protocol(&value.document, &self.handles);
         Some((key, value.revision, document, binding))
-    }
-
-    /// The owner-local Intake: designated session and imported groups with members.
-    #[must_use]
-    pub fn intake_view(&self) -> IntakeView {
-        let mut sessions: Vec<SessionRecord> = Vec::new();
-        if let Some(intake) = self.intake.and_then(|key| self.session(&key)) {
-            sessions.push(intake.clone());
-        }
-        sessions.extend(
-            self.sessions
-                .iter()
-                .filter(|s| s.awaiting_organization && Some(s.key) != self.intake)
-                .cloned(),
-        );
-        let keys: HashSet<SessionKey> = sessions.iter().map(|s| s.key).collect();
-        IntakeView {
-            inbox: self.intake,
-            resources: self
-                .resources
-                .iter()
-                .filter(|r| keys.contains(&r.session))
-                .cloned()
-                .collect(),
-            sessions,
-        }
     }
 
     /// Fill session live handles from a `GET_STATE` or `ATTACHED` snapshot,

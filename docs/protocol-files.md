@@ -19,7 +19,7 @@ upload. Only whole-file digest verification, sync, and rename publish it; a
 mismatch discards the partial. Partial uploads expire; completed files are
 never TTL-deleted.
 
-`GET_FILE` reads any regular file the server's user can read, by absolute
+A file read takes any regular file the server's user can read, by absolute
 path, from the server or a named satellite `host`, in chunks of at most 8 MiB.
 It is `INPUT` on the server. Each chunk is stateless and returns current size;
 the last also returns a whole-file SHA-256. Resume from your own offset; never
