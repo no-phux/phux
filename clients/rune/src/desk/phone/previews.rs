@@ -172,7 +172,7 @@ impl Desk {
     /// switcher and a swipe show while the live grid is on its way.
     pub(crate) fn cached_session_preview(&self, session: &SessionDescriptor) -> Option<&Preview> {
         let key = PreviewKey::of(self.connection.namespace(), session);
-        self.phone.as_ref()?.previews.get(&key)
+        self.phone.previews.get(&key)
     }
 
     pub(super) fn preview_key(&self, session: &SessionDescriptor) -> PreviewKey {
@@ -180,9 +180,7 @@ impl Desk {
     }
 
     pub(super) fn keep_preview(&mut self, key: PreviewKey, frame: Arc<GridFrame>) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.previews.put(key, Preview::new(frame));
-        }
+        self.phone.previews.put(key, Preview::new(frame));
     }
 
     /// The shown terminal's live frame, when it has one.
@@ -212,9 +210,6 @@ impl Desk {
     /// `old` leaves the screen for `target`: when that leaves its session,
     /// the session's last frame is kept, to show while it is away.
     pub(in crate::desk) fn remember_leaving(&mut self, old: &Shown, target: &ResourceId) {
-        if self.phone.is_none() {
-            return;
-        }
         let Some(topology) = self.connection.topology.as_ref() else {
             return;
         };

@@ -72,7 +72,7 @@ shortcuts! {
     SplitRight,
     SplitDown,
     SplitOnHost,
-    ZoomPane,
+
     CloseTerminal,
     CloseTab,
     /// Every tab of the session but the active one.

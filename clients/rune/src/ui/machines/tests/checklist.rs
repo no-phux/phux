@@ -26,10 +26,6 @@ struct Case {
 }
 
 impl Case {
-    fn phone(self) -> bool {
-        !self.form.starts_with("desktop")
-    }
-
     fn stem(self, stage: &str) -> String {
         format!(
             "machine-checklist-{}-{}-{}-{stage}-{}x",
@@ -62,10 +58,7 @@ fn fixture(case: Case) -> Runtime<Desk> {
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
         d.settings.theme = crate::theme::find(if case.dark { "phux-dark" } else { "phux-light" });
-        if case.phone() {
-            d.phone = Some(crate::desk::phone::Phone::default());
-            d.phone.as_mut().unwrap().keyboard = case.scale == 2;
-        }
+        d.phone.keyboard = case.scale == 2;
         if case.scale == 2 {
             // Reduced logical room at 2x, not proof of UIKit or hardware input.
             d.native = Some(crate::mobile::Platform::test());
@@ -98,13 +91,11 @@ fn fixture(case: Case) -> Runtime<Desk> {
     rt
 }
 
-fn complete(rt: &Runtime<Desk>, key: &str, case: Case, words: &str) {
+fn complete(rt: &Runtime<Desk>, key: &str, words: &str) {
     let e = crate::ui::element(rt, key);
     assert!(e.focusable && !e.inert, "{e:?}");
-    if case.phone() {
-        assert!(e.rect[2] >= 44.0 && e.rect[3] >= 44.0, "{e:?}");
-        inside(e.rect, crate::ui::element(rt, "machines-body").visible);
-    }
+    assert!(e.rect[2] >= 44.0 && e.rect[3] >= 44.0, "{e:?}");
+    inside(e.rect, crate::ui::element(rt, "machines-body").visible);
     inside(e.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
     inside(e.rect, e.visible);
     hit_bounds(rt, key);
@@ -193,14 +184,14 @@ fn touch_reveal(rt: &mut Runtime<Desk>) {
     }
 }
 
-fn keyboard_copy(rt: &mut Runtime<Desk>, case: Case, board: &rune::clipboard::MemoryClipboard) {
+fn keyboard_copy(rt: &mut Runtime<Desk>, board: &rune::clipboard::MemoryClipboard) {
     // Real Tab traversal between sibling actions, then Space on Copy.
     keyboard_focus(rt, COPY);
     focused(rt, COPY);
     rt.key(crate::keys::plain(rune::Key::Tab));
     settle_animations(rt);
     focused(rt, RUN);
-    complete(rt, RUN, case, "Run in a new pane");
+    complete(rt, RUN, "Run in a new pane");
     rt.key(rune::KeyEvent {
         key: rune::Key::Tab,
         mods: rune::Mods {
@@ -215,7 +206,7 @@ fn keyboard_copy(rt: &mut Runtime<Desk>, case: Case, board: &rune::clipboard::Me
     settle_animations(rt);
     rt.key(crate::keys::plain(rune::Key::Text(" ".into())));
     settle_animations(rt);
-    complete(rt, COPY, case, "Copied");
+    complete(rt, COPY, "Copied");
     assert_eq!(board.text().as_deref().map(String::as_str), Some(FIX));
     assert_eq!(
         rt.state
@@ -241,21 +232,11 @@ fn checklist_targets_labels_touch_and_keyboard_preserve_the_session() {
         let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
         let current = rt.state.machines.current.clone();
         let hosts = rt.state.machines.hosts.clone();
-        let keyboard = rt.state.phone.as_ref().map(|p| p.keyboard);
+        let keyboard = rt.state.phone.keyboard;
         let _ = client.take_outbound();
 
-        if case.phone() {
-            touch_reveal(&mut rt);
-        } else {
-            keyboard_focus(&mut rt, COPY);
-        }
-        complete(&rt, COPY, case, "Copy");
-        if !case.phone() && !case.large {
-            assert!(crate::ui::element(&rt, COPY).rect[3] < 44.0);
-            let copy = crate::ui::element(&rt, COPY).rect;
-            let run = crate::ui::element(&rt, RUN).rect;
-            assert!((copy[1] + copy[3] / 2.0 - run[1] - run[3] / 2.0).abs() < 0.5);
-        }
+        touch_reveal(&mut rt);
+        complete(&rt, COPY, "Copy");
 
         press_center(&mut rt, rune::TouchPhase::Cancelled, 30.0);
         assert!(
@@ -283,9 +264,9 @@ fn checklist_targets_labels_touch_and_keyboard_preserve_the_session() {
             Some("restore")
         );
         assert_eq!(board.text().as_deref().map(String::as_str), Some(FIX));
-        complete(&rt, COPY, case, "Copied");
+        complete(&rt, COPY, "Copied");
 
-        keyboard_copy(&mut rt, case, &board);
+        keyboard_copy(&mut rt, &board);
 
         assert!(
             rt.state.machines.open,
@@ -300,7 +281,7 @@ fn checklist_targets_labels_touch_and_keyboard_preserve_the_session() {
             rt.state.connection.client.as_ref().unwrap(),
             &client
         ));
-        assert_eq!(rt.state.phone.as_ref().map(|p| p.keyboard), keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         for frame in crate::test_support::sent(&client) {
             use phux_protocol::wire::frame::FrameKind;
             assert!(

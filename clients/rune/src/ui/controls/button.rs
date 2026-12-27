@@ -169,11 +169,7 @@ impl Button {
         };
         let built = kit.build(&t.kit).key(self.key).min_h(self.size.least(t));
         let built = t.button_finish(built, self.variant, self.disabled);
-        let built = if t.touch() {
-            built.continuous_corners()
-        } else {
-            built
-        };
+        let built = built.continuous_corners();
         let built = if self.capsule {
             built.radius(t.radius.full)
         } else {

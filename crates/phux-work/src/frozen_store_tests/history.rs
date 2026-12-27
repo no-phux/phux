@@ -1,4 +1,4 @@
-//! The fixed histories the frozen work stores hold, and how one is written.
+//! The fixed history the frozen mail stores hold, and how it is written.
 //!
 //! After each step every new clock time becomes that step's [`tick`], so a
 //! row shows which step wrote each of its times.
@@ -7,61 +7,24 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use phux_frozen::sqlite::dump;
-use phux_protocol::api::ExecutionRef;
-use phux_protocol::ids::AuthorityId;
 use rusqlite::Connection;
 
 use super::Outcome;
 use crate::coord::{AckMail, ReadMail, ReleaseClaim, RenewClaim, SendMail, TakeClaim, WaitMail};
-use crate::start::{StartBinding, StartRequest};
-use crate::{
-    AddObjective, Alias, EditObjective, ObjectiveState, OperationId, RaiseSignal, RevisionEdit,
-    SignalKind, StateEdit, Store,
-};
+use crate::{OperationId, Store};
 
-/// One store's tables are frozen as two histories, so each file stays
-/// readable.
+/// What happened to a store, step by step.
 pub(super) struct History {
     pub(super) format: &'static str,
     pub(super) steps: &'static [Step],
-    /// Rows to drop at the end: repeats that prove nothing more.
-    trim: &'static str,
     /// Paths this history leaves empty.
     pub(super) unwritten: &'static [&'static str],
 }
 
 type Step = fn(&mut Store) -> Outcome;
 
-/// Tasks in every state, with a finished, a running and a queued run.
-/// Every step after the first may be retried on a stored history.
-pub(super) const TASKS: History = History {
-    format: "work-store-tasks",
-    steps: &[
-        |store| (1..=7).try_for_each(|number| add(store, number)),
-        |store| begin(store, 1, true, 11),
-        |store| record(store, 1, ObjectiveState::Done, 2, 12),
-        |store| begin(store, 2, true, 13),
-        |store| begin(store, 3, false, 14),
-        lose_credential,
-        |store| record(store, 5, ObjectiveState::DoneUnchecked, 1, 16),
-        |store| record(store, 6, ObjectiveState::Failed, 1, 17),
-        archive_and_describe,
-    ],
-    trim: "DELETE FROM operation WHERE kind = 'add' AND objective_id IN
-               (SELECT id FROM objective WHERE alias_number > 2);
-           DELETE FROM event WHERE kind = 'objective_created' AND seq > 2;",
-    // The other history's tables, and two columns nothing has ever written.
-    unwritten: &[
-        "binding.server_id",
-        "claim",
-        "claim_fence",
-        "mail",
-        "mail_delivery",
-        "mail_injected",
-        "mail_lease",
-        "signal.resolved_at",
-    ],
-};
+/// Tasks as phux 1.x kept them, in every state.
+pub(super) const TASKS: &str = "work-store-tasks";
 
 /// Mail unread, read, acknowledged, taken, and reserved for a harness;
 /// claims live and expired, shared and exclusive, renewed and released.
@@ -83,8 +46,7 @@ pub(super) const MAIL: History = History {
         |store| claim(store, "alex", &["/home/u/released"], true),
         renew_and_release,
     ],
-    trim: "",
-    // The other history's tables and columns, and the two times a message
+    // The tables and columns of 1.x tasks, and the two times a message
     // just sent cannot have; the `mail` format freezes those filled.
     unwritten: &[
         "alias_counter",
@@ -102,7 +64,6 @@ pub(super) const MAIL: History = History {
     ],
 };
 
-pub(super) const AUTHORITY: &str = "aebagbafaydqqcikbmga2dqpca";
 /// Past, and far enough ahead that a read in this century finds it live.
 const EXPIRED: i64 = 1_700_000_000;
 const LIVE: i64 = 4_102_444_800;
@@ -118,111 +79,6 @@ pub(super) fn tick(step: usize) -> String {
 
 fn op(n: u8) -> Outcome<OperationId> {
     Ok(OperationId::parse(&format!("{OPERATION}{n:02x}"))?)
-}
-
-pub(super) fn alias(number: u64) -> Alias {
-    Alias {
-        repo: "phux".to_owned(),
-        number,
-    }
-}
-
-fn add(store: &mut Store, number: u8) -> Outcome {
-    store.add(AddObjective {
-        repo: "phux".to_owned(),
-        title: format!("It's task {number}"),
-        description: String::new(),
-        operation_id: op(number)?,
-        actor: "phux-tui".to_owned(),
-    })?;
-    Ok(())
-}
-
-pub(super) fn start(number: u64, launched: bool, operation: u8) -> Outcome<StartRequest> {
-    let worktree_path = format!("/home/u/proj-{number}");
-    let branch = format!("mission/{number}-task");
-    let resource = if number == 1 { "b" } else { "c" };
-    let launch = launched.then(|| StartBinding {
-        session_key: AUTHORITY.to_owned(),
-        session: format!("{number}-task"),
-        terminal_id: Some("7".to_owned()),
-        execution: Some(ExecutionRef {
-            authority: AUTHORITY.to_owned(),
-            resource: format!("aebagbafaydqqcikbmga2dq{resource}ca"),
-            activation: 1,
-            instance: "ab".repeat(16),
-        }),
-        worktree_path: worktree_path.clone(),
-        branch: branch.clone(),
-        tab_title: format!("#{number} Task"),
-    });
-    Ok(StartRequest {
-        alias: alias(number),
-        agent_kind: "omp".to_owned(),
-        model: "model-1".to_owned(),
-        max_agents: 1,
-        expected_revision: 1,
-        operation_id: op(operation)?,
-        actor: "phux-tui".to_owned(),
-        worktree_path,
-        branch,
-        repo_root: "/home/u/proj".to_owned(),
-        authority: AuthorityId::parse(AUTHORITY),
-        launch,
-    })
-}
-
-fn begin(store: &mut Store, number: u64, launched: bool, operation: u8) -> Outcome {
-    store.commit_start(start(number, launched, operation)?)?;
-    Ok(())
-}
-
-fn record(
-    store: &mut Store,
-    number: u64,
-    state: ObjectiveState,
-    revision: u64,
-    operation: u8,
-) -> Outcome {
-    store.record_state(StateEdit {
-        alias: alias(number),
-        state,
-        expected_revision: revision,
-        operation_id: op(operation)?,
-        actor: "keeper".to_owned(),
-        event_kind: None,
-    })?;
-    Ok(())
-}
-
-fn lose_credential(store: &mut Store) -> Outcome {
-    store.raise_signal(RaiseSignal {
-        alias: alias(4),
-        kind: SignalKind::CredentialLost,
-        body: "the grant is gone".to_owned(),
-        expected_revision: 1,
-        operation_id: op(15)?,
-        actor: "keeper".to_owned(),
-    })?;
-    Ok(())
-}
-
-fn archive_and_describe(store: &mut Store) -> Outcome {
-    store.archive(RevisionEdit {
-        alias: alias(6),
-        expected_revision: 2,
-        operation_id: op(18)?,
-        actor: "phux-tui".to_owned(),
-    })?;
-    store.edit(EditObjective {
-        alias: alias(7),
-        title: None,
-        description: Some("Two\nlines".to_owned()),
-        expected_revision: 1,
-        operation_id: op(19)?,
-        actor: "phux-tui".to_owned(),
-    })?;
-    Ok(())
 }
 
 /// The messages [`MAIL`] sends, in order.
@@ -323,7 +179,6 @@ pub(super) fn written(history: &History) -> Outcome<String> {
         step(&mut store)?;
         age(&store.conn, &tick(index))?;
     }
-    store.conn.execute_batch(history.trim)?;
     store.conn.execute_batch(&format!(
         "UPDATE mail_lease SET expires_at = {LIVE};
          UPDATE claim SET expires_at = iif(path = '/home/u/expired', {EXPIRED}, {LIVE});"

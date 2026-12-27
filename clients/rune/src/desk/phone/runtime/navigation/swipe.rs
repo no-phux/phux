@@ -10,7 +10,7 @@ use rune::TouchPhase::{Ended, Moved, Started};
 
 fn scene() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = detailed();
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    rt.update(|d, _| d.phone.keyboard = false);
     // Let the canvas spring to the laid-out stage before a finger lands.
     run_frames(&mut rt, 90);
     let _ = client.take_outbound();
@@ -43,7 +43,7 @@ fn drag(rt: &mut Runtime<Desk>, (x, y): (f32, f32), steps: &[f32], rest: f64) ->
 }
 
 fn swipe(rt: &Runtime<Desk>) -> &crate::desk::phone::swipe::Swipe {
-    &rt.state.phone.as_ref().unwrap().swipe
+    &rt.state.phone.swipe
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn a_failed_page_landing_rebuilds_the_idle_stage_from_the_poll_alone() {
     rt.update(|d, tx| {
         d.clock = since;
         let key = d.page_key();
-        let phone = d.phone.as_mut().unwrap();
+        let phone = &mut d.phone;
         phone.swipe.arrival = Some(-1.0);
         phone.swipe.leaving = Some((key, since));
         // Paged away, its own live offset parked it off the stage.
@@ -333,7 +333,7 @@ fn a_failed_page_landing_rebuilds_the_idle_stage_from_the_poll_alone() {
 #[test]
 fn return_is_pinned_beside_the_keyboard_and_sends_enter() {
     let (client, mut rt) = scene();
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_ticks(&mut rt);
     let enter = crate::ui::element(&rt, "phone-key-Enter");
     let strip = crate::ui::element(&rt, "phone-strip");

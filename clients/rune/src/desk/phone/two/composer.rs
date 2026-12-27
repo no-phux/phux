@@ -22,7 +22,7 @@ impl Desk {
         text: &str,
     ) -> Option<u64> {
         let place = self.place_of_two().filter(|place| place.block() == block);
-        let composer = &mut self.phone.as_mut()?.composer;
+        let composer = &mut self.phone.composer;
         composer.sent += 1;
         let number = composer.sent;
         let enter = InputEvent::Key(keys::pressed(PhysicalKey::Enter));

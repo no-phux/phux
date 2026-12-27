@@ -208,7 +208,9 @@ fn capture_runtime(edited: bool) -> rune::Runtime<Desk> {
 
 fn capture_view(desk: &Desk, cx: &mut rune::Cx<Desk>) -> rune::El {
     use crate::ui::tokens::Paint;
-    let t = crate::ui::tokens::Tokens::for_window(desk, cx);
+    desk.follow_appearance(cx.system_dark());
+    crate::ui::tokens::phone::observe(cx);
+    let t = crate::ui::phone::page_tokens(desk);
     let words = if desk.machines.open {
         "Fresh masks after edit"
     } else {

@@ -126,7 +126,7 @@ mod tests {
 
     /// The probe: one row's height folded, ten open.
     fn view(d: &Desk, _: &mut rune::Cx<Desk>) -> El {
-        let row = crate::ui::tokens_for(true, None).list.row_h;
+        let row = crate::ui::tokens_for(true, None).space.row_h_touch;
         let rows = if d.galaxy.open { 10.0 } else { 1.0 };
         col().child(col().key("probe").w_full().h(row * rows))
     }
@@ -158,7 +158,7 @@ mod tests {
         });
         rt.frame(TICK);
         rt.frame(TICK * 4.0);
-        let row = crate::ui::tokens_for(true, None).list.row_h;
+        let row = crate::ui::tokens_for(true, None).space.row_h_touch;
         rt.presented("probe").expect("probe").0[3] / row
     }
 

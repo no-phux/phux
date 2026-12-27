@@ -146,14 +146,10 @@ fn isolated_preferences_rejects_a_missing_test() {
     });
 }
 
-/// A window with the System theme picked, so a test never paints the
-/// host's Omarchy theme (a never-chosen theme follows Omarchy's).
+/// A window with nothing chosen.
 pub(crate) fn window() -> Desk {
-    let mut prefs = rune::prefs::Prefs::memory();
-    prefs
-        .set("theme", &String::new())
-        .expect("memory prefs take a theme");
-    Desk::with_preferences(&Resolved::offline("test window"), None, prefs).with_phone(true)
+    let prefs = rune::prefs::Prefs::memory();
+    Desk::with_preferences(&Resolved::offline("test window"), None, prefs)
 }
 
 pub(crate) fn settings_window() -> Desk {

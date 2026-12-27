@@ -26,7 +26,7 @@ pub(super) fn welcome() -> rune::Runtime<crate::Desk> {
     let store = Store::at(None, Credentials::memory());
     native.handset = Some(Box::new(shell::Shell::new(store)));
     desk.native = Some(native);
-    crate::test_support::app(desk.with_phone(true), (393.0, 852.0), 2.0)
+    crate::test_support::app(desk, (393.0, 852.0), 2.0)
 }
 
 #[test]

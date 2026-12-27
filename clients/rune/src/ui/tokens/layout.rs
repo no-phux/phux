@@ -12,8 +12,7 @@ pub(crate) struct Overlay {
     pub(crate) palette_top: f32,
     /// The inbox drawer.
     pub(crate) drawer_w: f32,
-    /// A centred message's widest line, as an empty state says it.
-    pub(crate) words_w: f32,
+
     /// Every member of the notification stack: a toast, a question, an
     /// update.
     pub(crate) toast_w: f32,
@@ -29,7 +28,7 @@ pub(crate) struct Overlay {
 pub(crate) const OVERLAY: Overlay = Overlay {
     palette_top: 96.0,
     drawer_w: 400.0,
-    words_w: 340.0,
+
     toast_w: 420.0,
     link_h: 160.0,
     menu_row_chrome: 2.0 * SPACE.s0_5 + SPACE.s3 + 6.0,
@@ -58,7 +57,7 @@ impl SheetWidth {
     }
 }
 
-/// Where every desktop sheet sits and how tall it grows.
+/// Where every sheet on a scrim sits and how tall it grows.
 pub(crate) struct Sheet {
     /// The room above a sheet when the window has it: the palette's drop,
     /// so every modal starts on one line.
@@ -106,12 +105,10 @@ pub(crate) const SETTINGS: Settings = Settings {
 
 /// Widths a Settings link row's value keeps.
 pub(crate) struct SettingsLink {
-    pub(crate) value_max: f32,
     pub(crate) phone_value_max: f32,
 }
 
 pub(crate) const SETTINGS_LINK: SettingsLink = SettingsLink {
-    value_max: 120.0,
     phone_value_max: 140.0,
 };
 

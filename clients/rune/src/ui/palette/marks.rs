@@ -72,7 +72,7 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
             &icons::CLIPBOARD
         }
         S::Find | S::FindNext | S::FindPrevious | S::FindSelection | S::Palette => &icons::SEARCH,
-        S::SwitchSession | S::DisplayPanes | S::ZoomPane | S::BreakPaneToTab => &icons::WINDOW,
+        S::SwitchSession | S::DisplayPanes | S::BreakPaneToTab => &icons::WINDOW,
         S::SplitRight => &icons::SPLIT_RIGHT,
         S::SplitDown => &icons::SPLIT_DOWN,
         S::ZoomIn | S::ZoomOut | S::ZoomReset => &icons::TEXT_SIZE,

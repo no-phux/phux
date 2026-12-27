@@ -439,7 +439,7 @@ fn run_cli() -> ExitCode {
     dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
-#[cfg(test)]
+/// The command that a line of words asks for.
 pub(crate) fn parse_cli<I, S>(args: I) -> Result<Cli, String>
 where
     I: IntoIterator<Item = S>,

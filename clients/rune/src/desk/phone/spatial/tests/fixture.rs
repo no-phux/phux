@@ -197,13 +197,13 @@ fn boot(client: &Client, server: Server) -> u32 {
     request
 }
 
-pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn fixture() -> (Arc<Client>, Runtime<Desk>) {
     let server = Server {
         arranged: true,
         metadata: false,
         organized: true,
     };
-    fixture_with(phone, server, NARROW).0
+    fixture_with(server, NARROW).0
 }
 
 /// A phone on a server that says who sized each pane.
@@ -213,7 +213,7 @@ pub(super) fn fixture_with_sizers() -> (Arc<Client>, Runtime<Desk>) {
         metadata: true,
         organized: true,
     };
-    fixture_with(true, server, NARROW).0
+    fixture_with(server, NARROW).0
 }
 
 /// Server 1's organized hello, serving metadata too.
@@ -230,17 +230,13 @@ fn hello_with_metadata() -> FrameKind {
         .build()
 }
 
-fn fixture_with(
-    phone: bool,
-    server: Server,
-    window: (f32, f32),
-) -> ((Arc<Client>, Runtime<Desk>), u32) {
+fn fixture_with(server: Server, window: (f32, f32)) -> ((Arc<Client>, Runtime<Desk>), u32) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".into())),
         ..ControlOptions::default()
     }));
     let request = boot(&client, server);
-    let mut desk = crate::test_support::window().with_phone(phone);
+    let mut desk = crate::test_support::window();
     assert_eq!(
         desk.settings.font_size,
         crate::grid::DEFAULT_FONT_SIZE,
@@ -251,9 +247,7 @@ fn fixture_with(
     desk.connection.client = Some(Arc::clone(&client));
     // Keyboard down: navigation is what these tests drive, and typing
     // tucks the tabs and the Move/Panes toolbar away.
-    if let Some(phone) = desk.phone.as_mut() {
-        phone.keyboard = false;
-    }
+    desk.phone.keyboard = false;
     let mut rt = crate::test_support::app(desk, window, 2.0);
     rt.on_key = Some(Desk::key);
     poll(&mut rt);
@@ -277,7 +271,7 @@ pub(super) use crate::ui::element as geometry;
 
 /// Lower the keyboard so the tab strip shows: typing tucks it away.
 pub(super) fn show_tabs(rt: &mut Runtime<Desk>) {
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    rt.update(|d, _| d.phone.keyboard = false);
     settle_springs(rt);
 }
 

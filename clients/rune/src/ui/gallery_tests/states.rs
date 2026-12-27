@@ -155,7 +155,9 @@ thread_local! {
 }
 
 fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    let tokens = Tokens::for_window(desk, cx);
+    desk.follow_appearance(cx.system_dark());
+    crate::ui::tokens::phone::observe(cx);
+    let tokens = crate::ui::phone::page_tokens(desk);
     let t = &*tokens;
     cx.foreground(t.roles.text.text.paint());
     let ring = t.space.focus_ring;

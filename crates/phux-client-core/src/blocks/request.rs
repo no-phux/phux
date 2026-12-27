@@ -375,6 +375,12 @@ impl Request {
         Self::plain(Op::SessionMove { session, before })
     }
 
+    /// Change whether a session survives empty.
+    #[must_use]
+    pub const fn set_lifetime(session: SessionKey, lifetime: SessionLifetime) -> Self {
+        Self::plain(Op::SessionSetLifetime { session, lifetime })
+    }
+
     /// Close a block, a tab with everything in it, or a session. The server
     /// says what that takes along, and it can be undone for `undo_for_ms`.
     #[must_use]

@@ -23,9 +23,7 @@ fn wanted(desk: &Desk) -> bool {
     if !launchable(desk) {
         return false;
     }
-    let Some(phone) = desk.phone.as_ref() else {
-        return true;
-    };
+    let phone = &desk.phone;
     let query = phone.query.text.trim();
     if query.is_empty() {
         return true;
@@ -39,9 +37,7 @@ fn wanted(desk: &Desk) -> bool {
 }
 
 fn paired(desk: &Desk) -> bool {
-    desk.phone
-        .as_ref()
-        .is_none_or(|phone| phone.query.text.trim().is_empty())
+    desk.phone.query.text.trim().is_empty()
 }
 
 pub(crate) fn starter(desk: &Desk) -> Option<Starter> {

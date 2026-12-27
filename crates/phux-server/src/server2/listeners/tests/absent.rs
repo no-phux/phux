@@ -79,7 +79,7 @@ async fn a_device_of_the_owners_tailnet_hears_them_while_it_is_let_in() -> Teste
     local(async {
         let site = Site::new().await?;
         let host = &site.place.host;
-        let records = host.with(|server, _| server.records.clone());
+        let records = host.with(|server, _| server.registry.around().records.clone());
         let policy = ScopedPolicy::paired(records.ok_or("no records")?).with_tailnet_owner(true);
         let owner = crate::auth::tailnet_owner_test_credential("me@example.com");
         let peer = PeerIdentity {

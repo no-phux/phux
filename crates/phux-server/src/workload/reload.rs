@@ -168,6 +168,16 @@ impl ReloadingWorkloadRegistry {
         }
     }
 
+    /// Whether there is no registry file, which there is not before the first
+    /// credential.
+    pub(crate) fn is_missing(&self) -> bool {
+        let observed = self.observe();
+        matches!(
+            observed,
+            RegistryObservation::Broken(BrokenRegistry(Observed::Missing))
+        )
+    }
+
     /// The active credential for a verified TLS leaf, with registry stamps.
     #[must_use]
     pub(crate) fn lookup_certificate(

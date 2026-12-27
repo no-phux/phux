@@ -136,10 +136,7 @@ fn theme_palette_returns_to_settings_on_accept_and_cancel() {
         Some("")
     );
     assert_eq!(Settings::load(&runtime.state.prefs).theme, None);
-    assert_eq!(
-        Settings::load(&Prefs::memory()).theme,
-        crate::theme::omarchy()
-    );
+    assert_eq!(Settings::load(&Prefs::memory()).theme, None);
 }
 
 /// Option as Meta was a switch: a saved `true` is Both, `false` Off.

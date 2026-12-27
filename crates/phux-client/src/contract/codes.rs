@@ -264,7 +264,7 @@ pub const CLAIM_NOT_FOUND: &str = "claim_not_found";
 /// timed-out `run` delivered.
 pub const TIMED_OUT: &str = "timed_out";
 
-// What the store of mail and claims refuses with.
+// What `phux mission`, mail and claims refuse with.
 mod mission;
 pub use mission::*;
 

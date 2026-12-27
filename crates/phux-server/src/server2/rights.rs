@@ -234,6 +234,24 @@ fn names(selector: &Selector, class: ControlClass, on: On<'_>) -> bool {
     }
 }
 
+/// Whether this gives `create` on that very block and not on where it is.
+fn starts(clause: &EffectiveClause, block: BlockKey) -> bool {
+    let names_it =
+        matches!(&clause.ceiling, Selector::Resource(key) if key.as_bytes() == block.as_bytes());
+    names_it && clause.verbs.contains(Verb::Create)
+}
+
+/// Whether somebody got this grant to start that very block.
+pub(super) fn is_key_to(grant: &ConnectionGrant, block: BlockKey) -> bool {
+    match &grant.authority {
+        Authority::Owner => false,
+        Authority::Scoped { effective, .. } => effective
+            .clauses()
+            .iter()
+            .any(|clause| starts(clause, block)),
+    }
+}
+
 /// Whether this is the grant of a device the owner paired for themselves.
 fn is_owners(grant: &ConnectionGrant, clauses: &[EffectiveClause]) -> bool {
     let is_whole = |clause: &EffectiveClause| {
@@ -330,6 +348,12 @@ impl Rights {
         self.scope.is_owners
     }
 
+    /// Whether the owner let it start that very block.
+    pub(super) fn is_key_to(&self, block: BlockKey) -> bool {
+        let mut clauses = self.scope.clauses.iter().flatten();
+        clauses.any(|clause| starts(clause, block))
+    }
+
     /// Whether this is a device from when a pairing gave less.
     pub(super) fn is_an_old_device(&self) -> bool {
         let clauses = self.scope.clauses.as_deref();
@@ -343,6 +367,21 @@ impl Rights {
     /// Refuse who lacks what a creator says something takes.
     pub(super) fn check(&self, need: &Need, on: On<'_>, what: &str) -> Result<(), No> {
         self.scope.on(on, need.class).check(need.verbs, what)
+    }
+
+    /// Whether an answer may be given there. Who has only that one block may type
+    /// into it, and is not who a question in it is for.
+    pub(super) fn check_answer(&self, need: &Need, on: On<'_>, what: &str) -> Result<(), No> {
+        let names_more = |clause: &EffectiveClause| {
+            let named = [&clause.requested, &clause.ceiling];
+            !named.iter().any(|one| matches!(one, Selector::Resource(_)))
+        };
+        let mut scope = (*self.scope).clone();
+        let clauses = [&mut scope.clauses, &mut scope.within];
+        for clauses in clauses.into_iter().flatten() {
+            clauses.retain(names_more);
+        }
+        scope.on(on, need.class).check(need.verbs, what)
     }
 
     /// Whether it may open what takes this, in any session.
@@ -470,8 +509,11 @@ impl Server {
             return one.rights.check(&Need::of(&[verb]), On::Host, what);
         };
         let block = self.seen_block(one, block)?;
-        let need = self.takes_in(block.key, verb);
-        one.rights.check(&need, On::Block(block), what)
+        let (need, on) = (self.takes_in(block.key, verb), On::Block(block));
+        if matches!(message, FromClient::AskAnswer(_)) {
+            return one.rights.check_answer(&need, on, what);
+        }
+        one.rights.check(&need, on, what)
     }
 }
 

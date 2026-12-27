@@ -114,11 +114,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
     );
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|d, _| {
-        d.phone
-            .as_mut()
-            .unwrap()
-            .query
-            .replace_text("long name ".repeat(20));
+        d.phone.query.replace_text("long name ".repeat(20));
     });
     settle_ticks(&mut rt);
     let create = element(&rt, "phone-session-new");

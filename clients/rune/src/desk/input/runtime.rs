@@ -5,13 +5,13 @@ use rune::{Key, KeyEvent, Mods};
 mod scroll_keys;
 
 #[test]
-fn plain_f10_and_phone_shift_f10_stay_out_of_the_desktop_menu() {
+fn f10_and_shift_f10_open_no_menu() {
     let (_, mut rt) = crate::test_support::input_fixture();
     rt.frame(0.0);
     rt.frame(1.0);
     rt.key(crate::keys::plain(Key::Function(10)));
     assert!(rt.state.pointer.menu.is_none());
-    rt.state.phone.get_or_insert_default();
+
     rt.key(KeyEvent {
         key: Key::Function(10),
         mods: Mods::SHIFT,
@@ -129,7 +129,7 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
 )]
 fn native_field_ink_follows_live_themes_in_both_forms() {
     let (_, mut rt) = crate::test_support::input_fixture();
-    rt.state.phone = Some(crate::desk::phone::Phone::default());
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     for theme in ["catppuccin-mocha", "catppuccin-latte"] {
         let theme = crate::theme::find(theme).expect("theme");
@@ -200,7 +200,7 @@ fn native_field_ink_follows_live_themes_in_both_forms() {
 #[test]
 fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
     let (client, mut rt) = crate::test_support::input_fixture();
-    rt.state.phone = Some(crate::desk::phone::Phone::default());
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     let board = rune::clipboard::memory();
     board.set_text("clipboard sentinel");

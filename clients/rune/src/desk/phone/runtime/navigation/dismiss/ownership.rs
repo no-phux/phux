@@ -335,7 +335,7 @@ fn a_retired_pending_touch_cannot_fire_its_hold_timer_on_a_new_visit() {
             rt.frame(1.0 / 60.0);
         }
         assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-        assert!(rt.state.phone.as_ref().unwrap().menu.is_none());
+        assert!(rt.state.phone.menu.is_none());
         assert!(!rt.touching());
         no_terminal_input(&client);
     }

@@ -224,6 +224,58 @@ pub fn rename_at(
     os_result(rc).map_err(|error| Error::io(path, error))
 }
 
+/// The same, but never onto a name that is taken.
+///
+/// # Errors
+///
+/// [`Error::Exists`] when `to` is taken, and [`Error::Io`] otherwise.
+pub fn rename_new_at(
+    from_dir: BorrowedFd<'_>,
+    from: &str,
+    to_dir: BorrowedFd<'_>,
+    to: &str,
+    path: &str,
+) -> Result<(), Error> {
+    let (from, to) = (c_name(from, path)?, c_name(to, path)?);
+    if rename_exclusive(from_dir, &from, to_dir, &to) == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        return Err(Error::exists(path));
+    }
+    Err(Error::io(path, error))
+}
+
+/// The directory `name` in `dir`, made for its owner alone when it is missing.
+///
+/// # Errors
+///
+/// [`Error::Symlink`] when it is a link, and [`Error::Io`] otherwise.
+pub fn private_dir(dir: BorrowedFd<'_>, name: &str) -> Result<OwnedFd, Error> {
+    let c_name = c_name(name, name)?;
+    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
+    let rc = unsafe { libc::mkdirat(dir.as_raw_fd(), c_name.as_ptr(), 0o700) };
+    if let Err(error) = os_result(rc)
+        && error.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(Error::io(name, error));
+    }
+    super::open_child(dir, name, DIR_FLAGS)
+}
+
+/// Remove the empty directory `name` from `dir`.
+///
+/// # Errors
+///
+/// [`Error::Io`] when it is not one, or not empty.
+pub fn remove_dir(dir: BorrowedFd<'_>, name: &str) -> Result<(), Error> {
+    let c_name = c_name(name, name)?;
+    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
+    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), libc::AT_REMOVEDIR) };
+    os_result(rc).map_err(|error| Error::io(name, error))
+}
+
 /// Remove the name `name` from `dir`. A symlink is removed, not followed.
 ///
 /// # Errors
@@ -342,7 +394,7 @@ pub(super) fn publish(
     let from = c_name(temp, path)?;
     let to = c_name(dest, path)?;
     let rc = if if_absent {
-        rename_exclusive(parent, &from, &to)
+        rename_exclusive(parent.as_fd(), &from, parent.as_fd(), &to)
     } else {
         rename_within(parent, &from, &to)
     };
@@ -372,37 +424,29 @@ fn rename_within(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_int 
 
 /// Linux: `renameat2(RENAME_NOREPLACE)`. macOS: `renameatx_np(RENAME_EXCL)`.
 /// Elsewhere the caller's lock is the only exclusion.
-fn rename_exclusive(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_int {
+fn rename_exclusive(
+    from_dir: BorrowedFd<'_>,
+    from: &CString,
+    to_dir: BorrowedFd<'_>,
+    to: &CString,
+) -> libc::c_int {
+    let (from_dir, to_dir) = (from_dir.as_raw_fd(), to_dir.as_raw_fd());
+    let (from, to) = (from.as_ptr(), to.as_ptr());
+    // SAFETY: both names are NUL-terminated and both descriptors are open
+    // directories. None of these follows a final symlink.
     #[cfg(target_os = "linux")]
-    {
-        // SAFETY: names are NUL-terminated and `parent` is an open directory.
-        unsafe {
-            libc::renameat2(
-                parent.as_raw_fd(),
-                from.as_ptr(),
-                parent.as_raw_fd(),
-                to.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        }
+    unsafe {
+        libc::renameat2(from_dir, from, to_dir, to, libc::RENAME_NOREPLACE)
     }
+    // SAFETY: as above.
     #[cfg(target_os = "macos")]
-    {
-        // SAFETY: names are NUL-terminated and `parent` is an open directory.
-        unsafe {
-            libc::renameatx_np(
-                parent.as_raw_fd(),
-                from.as_ptr(),
-                parent.as_raw_fd(),
-                to.as_ptr(),
-                libc::RENAME_EXCL,
-            )
-        }
+    unsafe {
+        libc::renameatx_np(from_dir, from, to_dir, to, libc::RENAME_EXCL)
     }
+    // SAFETY: as above. No exclusive rename on this Unix.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        // No exclusive rename on this Unix. The share lock is the guarantee.
-        rename_within(parent, from, to)
+    unsafe {
+        libc::renameat(from_dir, from, to_dir, to)
     }
 }
 

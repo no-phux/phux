@@ -11,31 +11,31 @@ fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
         (Page::Actions, Page::Actions),
         (Page::Switcher, Page::Sessions),
     ] {
-        let mut desk = crate::test_support::window().with_phone(true);
-        let phone = desk.phone.as_mut().unwrap();
+        let mut desk = crate::test_support::window();
+        let phone = &mut desk.phone;
         phone.page = Some(page);
         phone.query = rune::TextEdit::new("build");
         desk.renew();
-        let phone = desk.phone.as_ref().unwrap();
+        let phone = &desk.phone;
         assert_eq!(phone.page, Some(expected));
         assert_eq!(phone.query.text, "build");
         desk.replace_connection(Replacement::Machine);
-        let phone = desk.phone.as_ref().unwrap();
+        let phone = &desk.phone;
         assert_eq!(phone.page, None);
         assert!(phone.query.text.is_empty());
     }
 }
 
 #[test]
-fn reconnect_keeps_settings_navigation_search_return_context_and_phone_form() {
-    let mut desk = crate::test_support::window().with_phone(true);
+fn reconnect_keeps_settings_navigation_search_and_return_context() {
+    let mut desk = crate::test_support::window();
     desk.settings_open = true;
     desk.settings_category(crate::desk::SettingsCategory::Developer);
     desk.settings_ui.query = rune::TextEdit::new("logs");
     desk.settings_ui.query.focused = true;
     desk.settings_ui.return_from_themes = true;
     desk.renew();
-    assert!(desk.phone.is_some());
+
     assert!(desk.settings_open);
     assert_eq!(
         desk.settings_ui.category,
@@ -53,10 +53,9 @@ fn replacing_a_machine_keeps_phone_preferences_not_old_panes_or_latches() {
         &Resolved::embedded(None),
         None,
         rune::prefs::Prefs::memory(),
-    )
-    .with_phone(true);
+    );
     desk.machines.current = Some("previous".into());
-    let phone = desk.phone.as_mut().unwrap();
+    let phone = &mut desk.phone;
     phone.keyboard = false;
     phone.symbols = true;
     phone.ctrl = true;
@@ -66,10 +65,7 @@ fn replacing_a_machine_keeps_phone_preferences_not_old_panes_or_latches() {
     ));
     desk.switch_machine(None);
     assert!(desk.machines.current.is_none());
-    let phone = desk
-        .phone
-        .as_ref()
-        .expect("machine replacement stays a phone");
+    let phone = &desk.phone;
     assert!(!phone.keyboard);
     assert!(phone.symbols);
     assert!(!phone.ctrl);

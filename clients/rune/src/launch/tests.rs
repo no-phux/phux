@@ -19,7 +19,6 @@ fn parses_every_flag() {
     assert_eq!(options.socket, Some(PathBuf::from("/tmp/s")));
     assert_eq!(options.session.as_deref(), Some("work"));
     assert_eq!(options.phux, Some(PathBuf::from("/bin/phux")));
-    assert!(options.phone);
 }
 
 #[test]

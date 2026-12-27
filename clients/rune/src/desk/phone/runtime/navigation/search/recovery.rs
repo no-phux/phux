@@ -32,7 +32,7 @@ fn readable_label(rt: &Runtime<Desk>) {
 }
 
 fn recovered(client: &Client, rt: &Runtime<Desk>) {
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert!(phone.query.text.is_empty() && phone.query.focused);
     assert!(element(rt, "phone-session-query").focused);
     assert!(rt.find(RECOVERY).is_none());
@@ -69,12 +69,12 @@ fn empty_search_recovery_is_readable_reachable_and_keeps_the_selected_terminal()
             readable_label(&rt);
             tap(&mut rt, RECOVERY, 0.3);
             recovered(&client, &rt);
-            assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+            assert!(!rt.state.phone.keyboard);
             assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
             assert_eq!(client.selected_session(), session);
             rt.key(crate::keys::plain(Key::Text("review".into())));
             settle_ticks(&mut rt);
-            assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+            assert_eq!(rt.state.phone.query.text, "review");
             assert!(rt.find("phone-session-pane-@2").is_some());
             assert!(rt.find(RECOVERY).is_none());
             no_terminal_input(&client);
@@ -113,17 +113,11 @@ fn empty_search_recovery_cancellation_and_covering_modal_leave_the_filter_untouc
     settle_ticks(&mut rt);
     rt.touch(1, TouchPhase::Cancelled, x, y, 0.4);
     settle_ticks(&mut rt);
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().query.text,
-        "nothing matches"
-    );
+    assert_eq!(rt.state.phone.query.text, "nothing matches");
     rt.update(|d, _| d.inbox.open = true);
     settle_ticks(&mut rt);
     assert!(!rt.accessibility_action(RECOVERY, rune::a11y::Action::Click, None));
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().query.text,
-        "nothing matches"
-    );
+    assert_eq!(rt.state.phone.query.text, "nothing matches");
     no_terminal_input(&client);
 }
 
@@ -144,7 +138,7 @@ fn empty_search_recovery_reopens_a_blurred_filter_without_opening_a_session() {
     tap(&mut rt, RECOVERY, 0.3);
     recovered(&client, &rt);
     assert!(rt.state.phone_keyboard_visible());
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     assert!(rt.state.connection.pending_session.is_none());
 }
 

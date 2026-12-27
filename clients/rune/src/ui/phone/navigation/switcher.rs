@@ -91,7 +91,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
 /// The previewed session's page: its card and caption, keyed by session
 /// and carried together by the slide.
 fn card(desk: &Desk, session: &Previewed, p: &Look) -> El {
-    let Some(page) = desk.phone.as_ref().and_then(|p| p.switcher.as_ref()) else {
+    let Some(page) = desk.phone.switcher.as_ref() else {
         return el();
     };
     let s = &p.space;
@@ -256,13 +256,12 @@ fn preview_status(message: &'static str, p: &Look) -> El {
 /// The card's room for the picture: the column less the page's margins,
 /// the card's padding and its hairline.
 fn inner_width(desk: &Desk, p: &Look) -> f32 {
-    let page = desk.phone.as_ref().map_or(0.0, |phone| {
-        if phone.page_size[0] > 1.0 {
-            phone.page_size[0]
-        } else {
-            phone.stage[0]
-        }
-    });
+    let phone = &desk.phone;
+    let page = if phone.page_size[0] > 1.0 {
+        phone.page_size[0]
+    } else {
+        phone.stage[0]
+    };
     let column = page.min(super::column_max()) - 2.0 * super::grid::margin();
     column - 2.0 * (p.space.s3 + p.space.hairline)
 }

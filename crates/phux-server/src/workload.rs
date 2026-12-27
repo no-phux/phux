@@ -151,6 +151,10 @@ pub enum WorkloadError {
         "a share grant is read@share:NAME or rw@share:NAME[/prefix]: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder"
     )]
     InvalidShareGrant,
+    /// Somebody can't be invited to a block like this
+    /// ([`tickets::invite`]).
+    #[error("{0}")]
+    Guest(String),
     /// A credential id that is not in the canonical spelling.
     #[error("a workload credential id is `sha256:` followed by 64 lowercase hexadecimal digits")]
     InvalidCredentialId,

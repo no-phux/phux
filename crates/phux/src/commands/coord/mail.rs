@@ -49,6 +49,10 @@ pub(super) fn send(
     } else {
         message.to_owned()
     };
+    // The letter is kept all the same, and a repeated one is said only once.
+    if let Err(why) = crate::commands::two::said_there(to, &body, operation_id) {
+        return why.emit(json);
+    }
     let client = match store(json) {
         Ok(client) => client,
         Err(code) => return code,
@@ -145,7 +149,7 @@ pub(super) fn read(
                     ""
                 }
             );
-            for line in message.body.lines() {
+            for line in phux_chat::plain(&message.body).lines() {
                 outln!("    {line}");
             }
         }

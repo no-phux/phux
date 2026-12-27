@@ -6,7 +6,6 @@ use phux_protocol::ids::ResourceId;
 use crate::palette::{self, Hit, Mode, Target};
 
 mod context;
-mod desktop;
 mod effective_keys;
 mod paths;
 #[cfg(test)]
@@ -55,7 +54,9 @@ impl Desk {
         self.open_palette(Mode::Themes);
         let current = self.settings.theme;
         self.theme_before = Some(current);
-        let at = crate::theme::all().position(|t| Some(t) == current);
+        let at = crate::theme::themes()
+            .iter()
+            .position(|t| Some(t) == current);
         self.palette_picked = at.map_or(0, |i| i + 1);
     }
 
@@ -138,8 +139,8 @@ impl Desk {
         }
     }
 
-    /// Full catalog for the current query, including targets available to
-    /// direct callers. The field and its keyboard cursor use `palette_rows`.
+    /// The rows for the current query, in the order that every input path
+    /// and the view share.
     pub fn palette_hits(&self) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
         let query = &self.palette_query.text;

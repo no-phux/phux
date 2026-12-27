@@ -84,12 +84,13 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-agent-rules` | agent detection manifests |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
 | `phux-work` | SQLite store of mail and claims, with a single-writer keeper |
-| `phux-coordinator` | durable coordinator event authority: witness fence, command admission, event log, projection, retention |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
 | `phux-producer` | tree, surface, page, and document producers: AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
+| `phux-chat` | [chats](./chat.md) as blocks of a 2.0 server: a creator that is linked in |
+| `phux-share` | shared folders as blocks of a 2.0 server: the files, the trash, the search and what changed |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo |
@@ -174,7 +175,7 @@ The record is published as `phux.agent/v1` metadata. Authority is checked on
 every dispatch, not only admission: the kind catalog classifies each frame and
 the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
 and claims have a store of their own
-([organization](./organization.md#the-work-store),
+([organization](./organization.md#mail-and-claims),
 [substrate](./substrate.md)).
 
 ### Plan usage snapshots

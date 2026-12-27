@@ -1,0 +1,53 @@
+---
+group: customize
+order: 0.7
+nav: In a browser
+---
+
+# phux in a browser
+
+The same sessions, tiles and keys as in a terminal, in a browser's tab. It needs a phux 2.0 server.
+
+## On this computer
+
+```sh
+phux web            # prints an address, and opens it
+phux web work       # with the session `work`
+phux web --no-open  # only prints it
+```
+
+It runs until you press Ctrl-C, and ends with its terminal and its shell, also in the background. Run in a pane, it opens nothing by itself: click the address.
+
+- **Only this computer reaches it.** It listens on 127.0.0.1, on a port of its own, or on the one that `--port` names.
+- **The address has a secret in it**, a new one each time. Whoever has the address can use phux as you for as long as
+  the command runs, so do not show it. After a reload the page has forgotten the secret: open the address again.
+- **One page at a time.** When another page opens with the same address, the first one closes and says so, and so does
+  the terminal.
+- **The page may do what the command may do.** Started in a pane, it can't agree to what
+  only a person may, just like any other program there. When that pane ends, so does the page.
+- **The page shows only this phux.** An address that names another server shows nothing here.
+
+A [machine policy](./machine-policy.md) that sets `websocket-origins` turns `phux web` off.
+
+## From a link
+
+A share link opens the same page, which then only looks: the server takes no typing from it. The secret stands behind the `#` of
+the link. A browser does not send that part to phux.sh, and the page takes it out of the address before it does anything else.
+
+A browser connects only to a computer whose certificate it trusts. The one that phux makes for itself is not enough: put the
+server behind a name with a certificate, such as the one that Tailscale gives.
+
+## Keys, touch and pictures
+
+- Keys go to phux as in a terminal, `C-a` first ([Keys](./keys.md)). Some belong to the browser, such as Ctrl-W and Ctrl-T; use the
+  palette for what they would do: `C-a` and then Space.
+- On a Mac, Option writes letters, and Command stays with the browser.
+- Copy and paste use the browser's clipboard. When a program copies something and the browser wants a click first, the
+  page asks for one.
+- On a phone, tap to click and to open the keyboard, hold for the menu, and move a finger to scroll. A row of keys has
+  esc, tab, ctrl, alt, the arrows and all commands.
+- PNG pictures are drawn. Others are named, not shown.
+- The page follows the light or dark setting of your system.
+
+When the connection is lost, the page keeps what it showed and dials again by itself.
+What starts another program beside phux, such as a plugin or `ssh` to another computer, needs phux itself.

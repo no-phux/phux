@@ -24,7 +24,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{client,dev,model}/**",
+  "blood/{client,web,dev,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
@@ -33,7 +33,7 @@ const CLIENT = [
 const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
-  "blood/{desktop,client,dev}/**",
+  "blood/{desktop,client,web,dev}/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
 ];

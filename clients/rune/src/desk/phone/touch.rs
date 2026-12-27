@@ -116,9 +116,7 @@ impl Desk {
         // Records a link under the finger; a phone opens it on a tap.
         self.press_link(terminal, Phase::Down, at[0], at[1], tx);
         let clock = self.clock;
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         // A finger that lands on a coast catches it; that is not a tap.
         let caught = phone.fling.take().is_some();
         phone.touch = Some(Touch {
@@ -147,7 +145,7 @@ impl Desk {
         tx: &mut Tx,
     ) {
         let claimed = self.claim_touch(terminal, travel);
-        let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) else {
+        let Some(touch) = self.phone.touch.as_mut() else {
             return;
         };
         if &touch.terminal != terminal {
@@ -196,7 +194,7 @@ impl Desk {
     /// Lock the first deliberate movement to one owner until the finger
     /// lifts. True when this movement did.
     fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) -> bool {
-        let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
+        let Some(touch) = self.phone.touch.as_ref() else {
             return false;
         };
         if &touch.terminal != terminal
@@ -208,7 +206,7 @@ impl Desk {
         let axis = Axis::of(travel);
         let (leading, trailing) = (touch.leading_edge, touch.trailing_edge);
         let mode = self.first_drag_mode(axis, travel, leading, trailing);
-        if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
+        if let Some(touch) = self.phone.touch.as_mut() {
             touch.mode = mode;
         }
         true
@@ -241,7 +239,7 @@ impl Desk {
         (time, cancelled): (f64, bool),
         tx: &mut Tx,
     ) {
-        let Some(mut touch) = self.phone.as_mut().and_then(|p| p.touch.take()) else {
+        let Some(mut touch) = self.phone.touch.take() else {
             return;
         };
         if &touch.terminal != terminal {
@@ -305,8 +303,8 @@ impl Desk {
         }
         self.pointer(terminal, &press(Phase::Down, at, 1), tx);
         self.pointer(terminal, &press(Phase::Up, at, 1), tx);
-        if !tracked && let Some(phone) = self.phone.as_mut() {
-            phone.keyboard = true;
+        if !tracked {
+            self.phone.keyboard = true;
         }
     }
 
@@ -320,7 +318,7 @@ impl Desk {
         }
         self.copy(tx);
         self.say(NoticeKind::Info, "Copied");
-        self.phone_feedback(Feedback::Copied, tx);
+        Feedback::Copied.play(tx);
     }
 
     /// Ask the native host for its Paste menu at `at`, in `terminal`'s grid
@@ -354,7 +352,7 @@ impl Desk {
         if self.touch_lost() {
             return self.phone_interrupted();
         }
-        let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
+        let Some(touch) = self.phone.touch.as_ref() else {
             return;
         };
         let since = touch.since;
@@ -371,7 +369,7 @@ impl Desk {
     /// Whether a finger is carrying the page, the drawer or the canvas
     /// through live values.
     pub fn phone_finger_carries(&self) -> bool {
-        let touch = self.phone.as_ref().and_then(|p| p.touch.as_ref());
+        let touch = self.phone.touch.as_ref();
         touch.is_some_and(|t| matches!(t.mode, Mode::Page | Mode::Pull | Mode::Pane))
     }
 
@@ -379,9 +377,7 @@ impl Desk {
     /// host keeps its display link running while one does, so each step
     /// lands on a vsync rather than on a timer that misses them.
     pub fn phone_driving_frames(&self) -> bool {
-        let Some(phone) = self.phone.as_ref() else {
-            return false;
-        };
+        let phone = &self.phone;
         let dragging = phone.touch.as_ref().is_some_and(|touch| {
             matches!(
                 touch.mode,
@@ -398,7 +394,7 @@ impl Desk {
     /// press without a word, and a hold must not fire for a finger that
     /// is gone.
     fn touch_lost(&self) -> bool {
-        let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
+        let Some(touch) = self.phone.touch.as_ref() else {
             return false;
         };
         let shown = self.shown_resource();
@@ -410,15 +406,13 @@ impl Desk {
     /// End whatever the finger was doing, as a cancelled release would: the
     /// app left the foreground with it down, or its release was lost.
     pub(crate) fn phone_interrupted(&mut self) {
-        if let Some(phone) = &mut self.phone {
-            phone.dismiss.interrupt();
-        }
+        self.phone.dismiss.interrupt();
         // A system menu can't outlive its touch; Rune's drawn one stays.
         if self.native_chrome() {
             self.close_phone_menu();
         }
         self.stop_coast();
-        let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.take()) else {
+        let Some(touch) = self.phone.touch.take() else {
             return;
         };
         match touch.mode {
@@ -439,16 +433,14 @@ impl Desk {
     /// press (⇧ keeps it local, as on a desktop); otherwise a selection
     /// begins on the word under it.
     fn hold(&mut self, tx: &mut Tx) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let Some(touch) = phone.touch.as_mut() else {
             return;
         };
         let (terminal, at) = (touch.terminal.clone(), touch.origin);
         let local = phone.shift || !self.tracks_mouse(&terminal);
         let mode = if local { Mode::Select } else { Mode::Report };
-        if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
+        if let Some(touch) = self.phone.touch.as_mut() {
             touch.mode = mode;
         }
         self.forget_link_tap();
@@ -464,14 +456,14 @@ impl Desk {
             if let Some(link) = link {
                 let end = self.link_cell(&link, true);
                 self.select(&terminal, Phase::Move, end[0], end[1], WORDS);
-                if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
+                if let Some(touch) = self.phone.touch.as_mut() {
                     touch.link = Some(link);
                 }
             }
         } else {
             self.pointer(&terminal, &press(Phase::Down, at, 1), tx);
         }
-        self.phone_feedback(Feedback::Hold, tx);
+        Feedback::Hold.play(tx);
     }
 
     /// Just inside `link`'s first cell's leading edge, or its last cell's

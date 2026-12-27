@@ -85,12 +85,11 @@ pub const UNUSED: &[Unused] = &[
     row("host.color", HOST_COLOR),
     row("remote[].color", HOST_COLOR),
     row("satellites[].color", HOST_COLOR),
-    row(
-        "projects",
-        "`phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder",
-    ),
     row("organize", JUDGE),
-    row("share", "`phux share` is not in phux 2.0 yet"),
+    row(
+        "share",
+        "`phux share create` shares a folder, and `phux config check` prints that line for each one here",
+    ),
     row("voice", "nothing there turns speech into text"),
     row(
         "mirrors",
@@ -237,6 +236,28 @@ mod tests {
         ] {
             assert_eq!(told(text)?, [key], "{text}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn each_shared_folder_of_1x_says_how_to_share_it_again() -> Result<(), ConfigError> {
+        let text = "[share]\nexcludes = [\".git\", \"my drafts\"]\n\
+                    [[share.entries]]\nname = \"notes\"\npath = \"~/it's here\"\n\
+                    [[share.entries]]\nname = \"plans\"\npath = \"/data/plans\"";
+        let report = check(text, Path::new("/nonexistent/config.toml"))?;
+        assert!(report.is_ok(), "{report:?}");
+        let said: Vec<_> = report.findings.iter().map(|one| &*one.message).collect();
+        for command in [
+            r"phux share create ~/'it'\''s here' --name notes --leave-out 'my drafts'",
+            "phux share create /data/plans --name plans --leave-out 'my drafts'",
+        ] {
+            assert!(said.iter().any(|one| one.ends_with(command)), "{said:?}");
+        }
+        let off = format!(
+            "[share]\nenabled = false\n{}",
+            &text[text.find("excl").unwrap_or(0)..]
+        );
+        assert_eq!(told(&off)?, ["share"]);
         Ok(())
     }
 

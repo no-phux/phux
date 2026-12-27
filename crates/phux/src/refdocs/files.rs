@@ -87,6 +87,7 @@ pub(crate) fn page() -> Page {
          ├── remote-key.pem      # its private key (owner-only, 0600)\n\
          ├── remote-tokens       # structured credential store (owner-only, 0600)\n\
          ├── enrollment-tickets  # single-use enrollment ticket hashes (owner-only, 0600)\n\
+         ├── guests              # who is invited to one block, with the hashes of their tickets (owner-only, 0600)\n\
          ├── workload-ca.pem     # workload certificate authority\n\
          ├── workload-ca.key     # its private key (owner-only, 0600)\n\
          ├── workload-keys       # client keys the server admits\n\
@@ -192,7 +193,9 @@ pub(crate) fn page() -> Page {
            ticket `phux pair --enroll` minted (never the ticket), with \
            the scope and lifetime the credential it enrolls gets; the \
            first redemption consumes it. It sits beside the \
-           workload registry and moves with `PHUX_WORKLOAD_KEYS`.\n\
+           workload registry and moves with `PHUX_WORKLOAD_KEYS`. `guests` \
+           does the same for `phux pair --only`, and keeps who it was for \
+           as long as their credential lasts.\n\
          - `workload-ca.pem` / `workload-ca.key` are the authority that issues \
            client certificates and the auto-provisioned server leaf; \
            `workload-keys` is the registry of client keys it admits. \

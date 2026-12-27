@@ -13,7 +13,7 @@ fn pane(n: u32) -> PaneDescriptor {
 }
 
 fn phone() -> Desk {
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.native = Some(Platform::test());
     desk.machines.current = Some("mini".to_owned());
     let panes = (1..=5).map(pane).collect();

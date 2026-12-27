@@ -21,8 +21,6 @@ pub(in crate::ui) mod phone_toast;
 mod stack;
 pub(super) use stack::notices;
 
-pub(super) use super::tokens::GlassSurface as Glass;
-
 /// The held-⌘ link's underline, in grid points: a hairline of the accent's
 /// text ink.
 pub(super) fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> Vec<El> {

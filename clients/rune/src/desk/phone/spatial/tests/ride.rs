@@ -29,10 +29,10 @@ fn typing() -> Runtime<Desk> {
 
 /// [`typing`], with the client whose outbound queue it fills.
 fn typing_on() -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
-        d.phone.as_mut().unwrap().keyboard = true;
+        d.phone.keyboard = true;
         tx.instant();
     });
     settle_springs(&mut rt);
@@ -75,7 +75,7 @@ fn the_key_bar_rides_the_keyboard_up_and_down_on_its_own_curve() {
     // Down: the terminal stops typing as the keyboard goes; the bar stays
     // to ride it out, and leaves once it is down.
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         tx.instant();
     });
     edge(&mut rt, 0.0, KEYBOARD);
@@ -141,7 +141,7 @@ fn a_keyboard_getting_shorter_while_typing_refits_the_terminal_once() {
     // in flow; nothing pins it out over the terminal and back.
     let mut commits = rt.stats.commits;
     edge(&mut rt, short, tall);
-    assert!(!rt.state.phone.as_ref().unwrap().ride.lowering());
+    assert!(!rt.state.phone.ride.lowering());
     assert_eq!(rt.stats.commits, commits + 1, "the new edge lays out once");
     let stage = rt.presented("phone-stage").unwrap().0[3];
     for step in (0..STEPS).rev() {

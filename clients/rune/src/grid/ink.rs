@@ -27,25 +27,15 @@ pub(crate) fn color(rgb: Rgb) -> Color {
     }
 }
 
-/// How bold text is coloured: `[rune] bold-is-bright`, and the theme's
-/// colour for bold text in the default foreground.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Bold {
-    pub bright: bool,
-    pub color: Option<u32>,
-}
-
 /// Everything besides the frame that decides a grid's colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ink {
     pub selection: Selection,
-    pub bold: Bold,
+    /// Bold text in the bright colours (`[rune] bold-is-bright`).
+    pub bold_is_bright: bool,
     /// Text's least contrast on its background (`[rune] minimum-contrast`);
     /// 1 is off.
     pub min_contrast: f32,
-    /// The glyph's colour under a solid block cursor, when the theme names
-    /// one (Ghostty's `cursor-text`); else the cell's background.
-    pub cursor_text: Option<u32>,
     /// A cursor shape that beats the program's (`[rune] cursor-style`).
     pub cursor_style: Option<CursorStyle>,
     /// A bar or underline cursor's points; `None` is two pixels.
@@ -55,12 +45,11 @@ pub(crate) struct Ink {
 
 impl Ink {
     /// The system selection with nothing else chosen.
-    pub(crate) fn plain(selection: Selection) -> Self {
+    pub(crate) const fn plain(selection: Selection) -> Self {
         Self {
             selection,
-            bold: Bold::default(),
+            bold_is_bright: false,
             min_contrast: 1.0,
-            cursor_text: None,
             cursor_style: None,
             cursor_thickness: None,
             cursor_rounded: false,
@@ -68,9 +57,13 @@ impl Ink {
     }
 
     /// What changes the grid's rows, as a memo key: the cursor is drawn
-    /// over the grid (`caret`), so its colours and shape are not in it.
-    pub(crate) const fn key(&self) -> ([u32; 8], Bold, u32) {
-        (self.selection.key(), self.bold, self.min_contrast.to_bits())
+    /// over the grid (`caret`), so its shape is not in it.
+    pub(crate) const fn key(&self) -> ([u32; 8], bool, u32) {
+        (
+            self.selection.key(),
+            self.bold_is_bright,
+            self.min_contrast.to_bits(),
+        )
     }
 
     /// The runtime's theme for these choices.
@@ -83,8 +76,8 @@ impl Ink {
             selection_foreground: self.selection.foreground,
             selection_background: self.selection.background,
             rgb: color,
-            bold_is_bright: self.bold.bright,
-            bold: self.bold.color.map(crate::theme::color),
+            bold_is_bright: self.bold_is_bright,
+            bold: None,
             legible: (self.min_contrast > 1.0).then_some(Legible {
                 min: self.min_contrast,
                 fix: legible,

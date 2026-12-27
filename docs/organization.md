@@ -133,12 +133,57 @@ checks process identity and preserves uncertainty as **Lost**, never
 implicitly relaunching a possibly live process. Executor persistence retries
 record evidence, not execution.
 
-## The work store
+## Missions
 
-Organization records own execution, not scheduling. Mail and path claims are in
-the [work store](../crates/phux-work/src/lib.rs), which has one keeper writer on
-its host. Operation ids deduplicate mutations and expected revisions refuse
-stale edits. Both are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
+A mission is a session with a goal and a list of tasks, for several agents
+that work on one thing over hours:
+
+```sh
+phux mission new "Ship the login page"
+phux mission add "fix the redirect" -m "It loses the query. Prove it with just test."
+phux mission start 1 claude-code     # a new tab with an agent that does task 1
+phux mission --watch                 # who does what, who asks you, what is done
+```
+
+The goal and the tasks are [values kept at the session](../crates/phux/src/commands/two/mission/record.rs),
+under `mission` and `mission/N`. They are there after a restart of the server,
+who may read the session reads them, and they go when the session is killed;
+`phux kill` names the open ones in its question. Two that write at once cannot
+overwrite each other: each write names the revision it read.
+
+What a task's block does is not kept. It is read from the block at that moment,
+so it can't be out of date:
+
+| The block | The task |
+| --- | --- |
+| none yet, or gone | `open` |
+| asked for, not known yet | `starting` |
+| runs, and says nothing of how it goes | `running` |
+| its agent works | `working` |
+| asks a person | `asks_you`, with the question |
+| its agent waits for words | `idle` |
+| its agent says that it finished | `says_done` |
+| ended or lost | `stopped`; `phux relaunch` starts it again |
+| its creator or computer can't be reached | `away` |
+
+A block of any creator can do a task (`phux mission take N --block TARGET`), and
+one of another session too.
+
+`done` is written by `phux mission done` alone. With a command after `--`, phux
+runs it and writes `done` only if it ends with 0, with the command, the time it
+took, the commit, whether the files were those of the commit, and the block it
+was typed in. phux waits for it as long as it takes. Otherwise the
+task stays open and says which check failed. Without a command the board says
+"not checked".
+
+An agent is told the number of its task and to read it with `phux mission show`.
+The brief is on no command line, and no shell reads it.
+
+## Mail and claims
+
+The [work store](../crates/phux-work/src/lib.rs) of mail and path claims has one
+keeper writer per store on its host. Operation ids deduplicate mutations. Both
+are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
 
 ## Mail and path claim receipts
 

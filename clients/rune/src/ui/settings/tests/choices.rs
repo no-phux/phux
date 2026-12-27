@@ -1,5 +1,5 @@
-//! Density, Font, Font features and Liquid Glass pick from a pop-up menu
-//! with the current value checked, rather than stepping on each press.
+//! Font and Font features pick from a pop-up menu with the current value
+//! checked, rather than stepping on each press.
 
 use rune::{PopupEntry, PopupItem};
 
@@ -7,7 +7,7 @@ use super::{Action, Category, Desk, Runtime};
 use crate::test_support::drive::settle_frames;
 
 /// Settings open in a whole window at `category`, so the kit's layer mounts.
-fn desktop(category: Category) -> Runtime<Desk> {
+fn wide(category: Category) -> Runtime<Desk> {
     let desk = crate::test_support::settings_window();
     let env = rune::Env::new(false, 1.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), env);
@@ -39,7 +39,7 @@ fn font_row_opens_a_picker_with_the_current_font_checked() {
     if !rune::popup_menu_supported() {
         return;
     }
-    let mut rt = desktop(Category::Terminal);
+    let mut rt = wide(Category::Terminal);
     press(&mut rt, "settings-font");
     assert_eq!(rt.state.settings.font_family, "", "a press only opens");
     let items = items(&rt);
@@ -73,7 +73,7 @@ fn font_features_pick_by_name() {
     if !rune::popup_menu_supported() {
         return;
     }
-    let mut rt = desktop(Category::Terminal);
+    let mut rt = wide(Category::Terminal);
     press(&mut rt, "settings-font-features");
     assert!(
         items(&rt)
@@ -105,7 +105,7 @@ fn pick_kit(rt: &mut Runtime<Desk>, menu: &str, count: usize, title: &str) {
 
 #[test]
 fn phone_style_menu_changes_geometry_without_changing_colours() {
-    let desk = crate::test_support::settings_window().with_phone(true);
+    let desk = crate::test_support::settings_window();
     let env = rune::Env::new(true, 1.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, (393.0, 852.0), env);
     rt.update(|d, tx| {
@@ -129,7 +129,7 @@ fn phone_style_menu_changes_geometry_without_changing_colours() {
 /// row, the current value checked, and a pick sets it and closes.
 #[test]
 fn without_native_popups_the_kit_menu_picks() {
-    let mut rt = desktop(Category::Terminal);
+    let mut rt = wide(Category::Terminal);
     rt.update(|d, _| d.settings_ui.choice_menu = Some("settings-font"));
     let fonts = crate::grid::FONT_CHOICES;
     pick_kit(&mut rt, "settings-font-menu", fonts.len(), fonts[2]);
@@ -144,7 +144,7 @@ fn without_native_popups_the_kit_menu_picks() {
 /// Light picks a light theme, Auto follows the system again.
 #[test]
 fn colour_scheme_picks_auto_light_or_dark() -> Result<(), String> {
-    let mut rt = desktop(Category::Appearance);
+    let mut rt = wide(Category::Appearance);
     if rt.find("settings-scheme").is_none() {
         return Err("no colour scheme row in Appearance".to_owned());
     }

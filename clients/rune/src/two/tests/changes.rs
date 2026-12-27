@@ -244,7 +244,7 @@ fn a_computer_that_was_left_is_let_go_once_nothing_can_be_taken_back() {
     let operation = phone.closes();
     phone.is_done(operation, closing(operation, false));
     phone.does(Desk::leave_two);
-    let left = |phone: &Phone| phone.rt.state.phone.as_ref().unwrap().two.given.left.len();
+    let left = |phone: &Phone| phone.rt.state.phone.two.given.left.len();
     assert_eq!(left(&phone), 1);
     phone.clock += 10.0;
     phone.turn();

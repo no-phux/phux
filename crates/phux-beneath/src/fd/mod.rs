@@ -17,7 +17,10 @@ mod write;
 
 pub use stage::{StagedWrite, stage_in_parent};
 pub use sweep::{share_root_walks, sweep_orphan_temps, sweep_share_root, with_share_io};
-pub use write::{Written, ensure_parent, open_parent, rename_at, unlink_name, write_file};
+pub use write::{
+    Written, ensure_parent, open_parent, private_dir, remove_dir, rename_at, rename_new_at,
+    unlink_name, write_file,
+};
 
 #[cfg(test)]
 mod tests;

@@ -9,8 +9,8 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::mobile;
 use rune::{ElementInfo, Runtime};
 
-fn window(phone: bool) -> Runtime<Desk> {
-    let mut rt = Scene::new(str::to_owned, false).window(phone);
+fn window() -> Runtime<Desk> {
+    let mut rt = Scene::new(str::to_owned, false).window();
     settle_ticks(&mut rt);
     rt
 }
@@ -68,7 +68,7 @@ fn settings() {
         actual.retain(|key| all.contains(&key.as_str()));
         actual
     };
-    let mut rt = window(true);
+    let mut rt = window();
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
         d.toggle_galaxy();
@@ -102,7 +102,7 @@ fn settings() {
 #[test]
 fn phone_pages() {
     use super::drive::{poll_at, pull_sessions, settle_layout};
-    let mut rt = window(true);
+    let mut rt = window();
     settle_layout(&mut rt);
     let y = pull_sessions(&mut rt);
     assert_eq!(rt.state.surfaces().next_back(), Some(Surface::PhonePull));
@@ -164,7 +164,7 @@ struct Frame {
 }
 
 fn replay(inputs: &[Input]) -> Vec<Frame> {
-    let mut rt = window(true);
+    let mut rt = window();
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
         d.native = Some(mobile::Platform::test());

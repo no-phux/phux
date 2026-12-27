@@ -64,6 +64,9 @@ phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
 # `phux creator page`: browser pages on a 2.0 server.
 phux-page.workspace = true
+# `phux share`: folders as blocks of a 2.0 server.
+phux-share.workspace = true
+phux-chat.workspace = true
 # `phux doctor` probes its own listener through the dial stack real clients
 # use; `relay` is the reference relay behind `phux relay` and `phux pair`.
 phux-dial = { workspace = true, features = ["relay"] }
@@ -88,6 +91,10 @@ sha2 = "0.11"
 # `phux status` renders the server's up-since wall-clock timestamp.
 jiff.workspace = true
 tokio.workspace = true
+# `phux web`: the secret, and the connection of a page.
+getrandom = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing.workspace = true
 # Provider-native session ids.
 uuid.workspace = true
@@ -109,9 +116,6 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 # Command-level wire mocks, and the 2.0 server tests, encode frames with `BytesMut`.
 bytes.workspace = true
-# A test of a link that breaks serves a WebSocket handshake.
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The PTY e2e suites run the real `phux attach` in a pseudoterminal and read
 # what it paints through a libghostty oracle.
 portable-pty.workspace = true
@@ -126,6 +130,8 @@ libc = "0.2"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
+# Writes the store of phux 1.x that `phux mission import` reads.
+rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"
 blake2 = "0.11"

@@ -31,7 +31,6 @@ mod scripted;
 #[cfg(feature = "line2")]
 pub(super) use scripted::shell_then_stay;
 mod strip;
-mod zoom;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
@@ -81,8 +80,7 @@ pub struct Tabs {
     /// What the keyboard left, newest last: `last-pane`, and where a close
     /// goes back to.
     pub recent: Vec<ResourceId>,
-    /// Server incarnation scoping `zoomed`.
-    pub(super) zoom_server: Option<Vec<u8>>,
+
     /// The tab the keyboard left last (`last-tab`).
     pub left_tab: Option<[u8; 16]>,
     pub renaming: Option<Renaming>,

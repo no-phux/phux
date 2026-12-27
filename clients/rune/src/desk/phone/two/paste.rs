@@ -37,14 +37,12 @@ impl Desk {
 
     /// Where the clipboard's text goes that the system was asked for.
     pub(crate) const fn wait_for_paste(&mut self, place: Option<Place>) {
-        if let Some(phone) = &mut self.phone {
-            phone.two.given.paste = place;
-        }
+        self.phone.two.given.paste = place;
     }
 
     /// That place, once.
-    pub(in crate::desk) fn take_paste_place(&mut self) -> Option<Place> {
-        self.phone.as_mut()?.two.given.paste.take()
+    pub(in crate::desk) const fn take_paste_place(&mut self) -> Option<Place> {
+        self.phone.two.given.paste.take()
     }
 
     /// Text for `place`.
@@ -52,8 +50,7 @@ impl Desk {
         if text.is_empty() {
             return;
         }
-        let composer = self.phone.as_mut().map(|phone| &mut phone.composer);
-        if let Some(draft) = composer.and_then(|all| all.open_draft_for(place.block())) {
+        if let Some(draft) = self.phone.composer.open_draft_for(place.block()) {
             return draft.edit.insert(text);
         }
         if !self.pastes_allowed() {

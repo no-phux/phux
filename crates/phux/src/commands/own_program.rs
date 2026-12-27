@@ -176,6 +176,7 @@ const OURS: &[&str] = &[
     "plugin",
     "policy",
     "preview-upgrade",
+    "project",
     "relay",
     "report",
     "runtime-info",

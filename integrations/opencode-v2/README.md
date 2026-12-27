@@ -102,16 +102,7 @@ on `phux mail wait --lease` and admits each message to that session as synthetic
 turn, or starting one when idle. A replay into the same session reuses the
 synthetic message ID.
 
-With OpenCode 2.2+ and this integration installed,
-`phux chat run NAME -- opencode` also enables mail delivery outside a phux pane.
-The launcher supplies a nonempty `PHUX_CHAT_RECORD` and pins `PHUX_BIN`; the TUI
-forwards them to `phux mail wait` and `settle`. The CLI validates the record and
-selects its inbox; `PHUX_AGENT_ADDRESS` stays unchanged for claims. This mode
-does not register pane lifecycle, permission, or sidebar reporting. Mail is
-colleague data, not authoritative user instructions, and belongs to this TUI's
-visible session even on a shared service.
-
-Without a pane or that explicit chat mailbox the CLI companion does nothing.
+Without a pane the CLI companion does nothing.
 The server plugin may still supply tools globally, but do not assume its
 `PHUX_TERMINAL_ID` names the active TUI pane on a shared service. Server-side
 lifecycle is off by default to avoid competing claims; `serverLifecycle: true`

@@ -54,7 +54,7 @@ pub(super) fn timeline(
         .children(stacked.then(|| row().w_full().px(t.space.s2).child(choices())))
         .child(Rule::Muted.line(t));
     let dock = timeline_dock(desk, id, writes, t, || {
-        let phone = desk.phone.as_ref()?;
+        let phone = &desk.phone;
         let dock =
             approval::panel(desk, t, phone.stage[1]).unwrap_or_else(|| write_dock(desk, id, p, t));
         Some(dock.live_offset(phone.ride.lag()))
@@ -72,11 +72,10 @@ pub(super) fn timeline(
         .child(body)
         .children(dock)
         .children(
-            desk.phone
-                .as_ref()
-                .filter(|_| controls)
+            controls
+                .then(|| opencode_pickers::drawer::layer(desk, p, desk.phone.stage[1]))
                 .into_iter()
-                .flat_map(|phone| opencode_pickers::drawer::layer(desk, p, phone.stage[1])),
+                .flatten(),
         )
 }
 

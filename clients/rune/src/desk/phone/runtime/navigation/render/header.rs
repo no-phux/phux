@@ -35,7 +35,7 @@ fn phone_header_companion_is_a_full_touch_target_and_navigates_without_typing() 
             if native {
                 d.native = Some(crate::mobile::Platform::test());
             }
-            let phone = d.phone.as_mut().unwrap();
+            let phone = &mut d.phone;
             phone.keyboard = false;
             let tree = LayoutNode::Split {
                 dir: SplitDir::Horizontal,
@@ -108,7 +108,7 @@ fn phone_header_visual_review_frames() {
                         d.native = Some(crate::mobile::Platform::test());
                     }
                     d.settings.theme = theme;
-                    d.phone.as_mut().unwrap().keyboard = state == "keyboard";
+                    d.phone.keyboard = state == "keyboard";
                     let topology = d.connection.topology.as_mut().unwrap();
                     topology.resources[0].title = Some("Review authentication".into());
                     topology.panes[0].title = Some("Review authentication".into());
@@ -131,7 +131,7 @@ fn phone_header_visual_review_frames() {
                     }
                     if matches!(state, "split" | "companion") {
                         use phux_client_core::layout::{LayoutNode, SplitDir};
-                        d.phone.as_mut().unwrap().tree = Some(LayoutNode::Split {
+                        d.phone.tree = Some(LayoutNode::Split {
                             dir: SplitDir::Horizontal,
                             ratio: 0.5,
                             left: Box::new(LayoutNode::Leaf(ResourceId::local(1))),

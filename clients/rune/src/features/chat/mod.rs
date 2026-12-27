@@ -44,7 +44,6 @@ impl super::Feature for Hooks {
     }
 
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        desk.phone.as_ref()?;
         let id = desk.shown_resource()?;
         log(desk, id)?;
         let on = desk.features.chat.on.contains(id);

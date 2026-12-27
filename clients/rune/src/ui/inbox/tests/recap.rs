@@ -9,8 +9,8 @@ use crate::test_support::drive::settle_layout;
 use crate::test_support::server::{agent, pane, session};
 
 /// Pane 2 off screen, its claude done, with `recap` on the pane.
-fn finished(phone: bool, recap: Option<Recap>) -> Runtime<Desk> {
-    let (_, mut rt) = fixture((1100, 720), phone, 1.0);
+fn finished(recap: Option<Recap>) -> Runtime<Desk> {
+    let (_, mut rt) = fixture((1100, 720), 1.0);
     rt.update(move |d, tx| {
         let phux = session(1, "phux", 1);
         let mut done = pane(2, &phux, "money", None);
@@ -43,7 +43,7 @@ fn a_finished_agent_shows_its_last_message_and_files_changed() {
             deleted: 1,
         }),
     };
-    let rt = finished(true, Some(recap));
+    let rt = finished(Some(recap));
     let shown = texts(&rt);
     assert!(shown.iter().any(|t| t == message), "{shown:?}");
     assert!(
@@ -51,18 +51,15 @@ fn a_finished_agent_shows_its_last_message_and_files_changed() {
         "{shown:?}"
     );
     // Outside a repository: the message, no files row.
-    let rt = finished(
-        true,
-        Some(Recap {
-            message: message.into(),
-            diff: None,
-        }),
-    );
+    let rt = finished(Some(Recap {
+        message: message.into(),
+        diff: None,
+    }));
     let shown = texts(&rt);
     assert!(shown.iter().any(|t| t == message));
     assert!(!shown.iter().any(|t| t.contains("changed")), "{shown:?}");
     // Before any turn stopped: nothing extra.
-    let rt = finished(true, None);
+    let rt = finished(None);
     assert!(
         !rt.elements()
             .iter()

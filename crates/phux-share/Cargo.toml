@@ -1,0 +1,31 @@
+[package]
+name = "phux-share"
+description = "Shared folders as blocks of phux 2.0: a creator that is built into the server."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+phux-beneath.workspace = true
+phux-core.workspace = true
+phux-protocol.workspace = true
+phux-resource.workspace = true
+bytes.workspace = true
+hex = "0.4"
+libc = "0.2"
+regex = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+phux-creator-kit = { path = "../phux-creator-kit" }
