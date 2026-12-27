@@ -7,7 +7,7 @@
 // main ignore `unit_mode` and keep the full pool.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { pathClosure, readManifest, workspaceMembers } from "../lib/cargo.ts";
+import { readManifest, workspaceMembers } from "../lib/cargo.ts";
 import { ROOT } from "../lib/repo.ts";
 import { strings, table } from "../lib/value.ts";
 import {
@@ -33,8 +33,6 @@ export interface Classification {
   readonly runeDirect: boolean;
   readonly docsOnly: boolean;
   readonly perfIcountNeeded: boolean;
-  readonly mobileFfiNeeded: boolean;
-  readonly uniffiNeeded: boolean;
   readonly contentNeeded: boolean;
   readonly testFilterset: string;
   readonly unitMode: UnitMode;
@@ -57,8 +55,6 @@ const EVERYTHING: Classification = {
   runeDirect: true,
   docsOnly: false,
   perfIcountNeeded: true,
-  mobileFfiNeeded: true,
-  uniffiNeeded: true,
   contentNeeded: true,
   testFilterset: "",
   ...WORKSPACE,
@@ -91,38 +87,14 @@ export const CONTENT_PATHS = [
   "crates/phux-design/tokens/src/vocabulary.json",
 ];
 
-/**
- * The mobile FFI artifacts ffi-xcframework.yml and ffi-android.yml build on
- * main: phux-client-ffi's closure, its builders, and both workflows.
- * Not a lane, so an unknown path does not rebuild them.
- */
-function mobileFfiPaths(root: string): string[] {
-  return [
-    ...[
-      ...pathClosure([{ dir: "crates/phux-client-ffi", dev: false, features: ["uniffi"] }], root),
-    ].map((dir) => `${dir}/**`),
-    "packaging/build-mobile-ffi-{xcframework,android,common}.sh",
-    // The generator writes the archives' design/ directory.
-    "tools/src/design/**",
-    ".github/workflows/ffi-{android,xcframework}.yml",
-  ];
-}
-
 export class Classifier {
   private readonly table: Route[];
   private readonly direct: Route[];
-  private readonly mobileFfi: string[];
-  private readonly uniffiCrates: ReadonlySet<string>;
   private readonly packages: { name: string; dir: string }[];
 
   constructor(private readonly root = ROOT) {
     this.direct = directRoutes();
     this.table = [...this.direct, ...closureRoutes(root)];
-    this.mobileFfi = mobileFfiPaths(root);
-    this.uniffiCrates = pathClosure(
-      [{ dir: "crates/phux-client-ffi", dev: true, features: ["uniffi"], defaultFeatures: false }],
-      root,
-    );
     this.packages = workspaceMembers(".", root)
       .flatMap(({ name, dir }) => (name && CRATE_NAME.test(name) ? [{ name, dir }] : []))
       // Longest directory first, so a nested crate wins over its parent.
@@ -139,8 +111,6 @@ export class Classifier {
       runeDirect: productive.some((path) => this.surfaces(path, this.direct).includes("rune")),
       docsOnly: productive.length === 0,
       perfIcountNeeded: files.some((path) => matchesAny(path, PERF_ICOUNT_PATHS)),
-      mobileFfiNeeded: files.some((path) => matchesAny(path, this.mobileFfi)),
-      uniffiNeeded: this.uniffiNeeded(productive),
       contentNeeded: files.some((path) => matchesAny(path, CONTENT_PATHS)),
       testFilterset,
       ...this.unitPlan(productive, testFilterset),
@@ -151,14 +121,6 @@ export class Classifier {
   affectsSurface(path: string, surface: Surface): boolean {
     if (path === "" || isDoc(path)) return false;
     return this.surfaces(path).includes(surface);
-  }
-
-  /** Skip only known crates outside the binding's test dependency closure. */
-  private uniffiNeeded(productive: readonly string[]): boolean {
-    return productive.some((path) => {
-      const crate = this.packages.find(({ dir }) => path.startsWith(`${dir}/`));
-      return crate === undefined || this.uniffiCrates.has(crate.dir);
-    });
   }
 
   private surfaces(path: string, table = this.table): readonly Surface[] {
@@ -254,8 +216,6 @@ export function toOutputs(result: Classification): Record<string, string | boole
     rune_direct: result.runeDirect,
     docs_only: result.docsOnly,
     perf_icount_needed: result.perfIcountNeeded,
-    mobile_ffi_needed: result.mobileFfiNeeded,
-    uniffi_needed: result.uniffiNeeded,
     content_needed: result.contentNeeded,
     test_filterset: result.testFilterset,
     unit_mode: result.unitMode,

@@ -8,8 +8,6 @@ test("tag, release, and workflow_run runs are not cancelled", () => {
   const held = workflowNames().filter(releaseRun);
   for (const name of [
     "agent-integration-release.yml",
-    "ffi-android.yml",
-    "ffi-xcframework.yml",
     "lts.yml",
     "next.yml",
     "phux-auto-release.yml",
@@ -57,7 +55,6 @@ function releaseRun(name: string): boolean {
     base === "rune-client" ||
     base === "lts" ||
     base === "agent-integration-release" ||
-    base.startsWith("ffi-") ||
     base.includes("auto-release");
   if (named) return true;
   const on = events(workflow(name));

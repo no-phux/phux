@@ -29,12 +29,6 @@
     "expect": 228,
     "sleep": 0
   },
-  "phux-client-ffi": {
-    "allow": 15,
-    "unwrap": 142,
-    "expect": 172,
-    "sleep": 7
-  },
   "phux-client-runtime": {
     "allow": 21,
     "unwrap": 695,

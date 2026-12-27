@@ -123,11 +123,10 @@ test("web receipt reuse covers both browser jobs but keeps main's mandatory lane
   expect(find(receipt)).toBeUndefined();
   files["receipt.json"] = JSON.stringify(receipt);
   expect(find(receipt)).toBe(3);
-  expect([...reused(main).lanes]).toEqual(["ffi", "icount", "native"]);
+  expect([...reused(main).lanes]).toEqual(["icount", "native"]);
   // Both browser jobs share this output; reuse may skip them, not native/icount.
   expect(planOutputs(reused(main), c)).toMatchObject({
     web: false,
-    ffi: true,
     native: true,
     icount: true,
   });

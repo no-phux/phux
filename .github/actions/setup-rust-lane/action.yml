@@ -47,11 +47,11 @@ inputs:
     description: Cachix auth token (secrets are not implicitly visible to composite actions).
     required: true
   cache-lane:
-    description: Build-cache series; one GitHub entry per lane (check, icount, test, uniffi). Unused with build-cache none.
+    description: Build-cache series; one GitHub entry per lane (check, icount, test). Unused with build-cache none.
     required: false
     default: ""
   build-cache:
-    description: mbx (content-keyed objects store), deps (third-party dependency artifacts only), or none (a lane that runs prebuilt test binaries).
+    description: mbx (content-keyed objects store) or none (a lane that runs prebuilt test binaries).
     required: false
     default: mbx
   record-main-cache:
@@ -64,7 +64,7 @@ inputs:
 outputs:
   cache-hit:
     description: Build-cache hit output (exact key restored), for the lane signal step.
-    value: ${{ steps.mbx.outputs.cache-hit || steps.deps.outputs.cache-hit }}
+    value: ${{ steps.mbx.outputs.cache-hit }}
   cache-key:
     description: Primary objects-cache key. A failed main lane saves this same key.
     value: ${{ steps.mbx-env.outputs.cache_key }}
@@ -181,41 +181,3 @@ runs:
         # Collection after the first build would drop the export group, so
         # this stays in front of it.
         mbx gc --max-size 40GiB
-
-    # Dependency-only cache for the ffi lane. rust-cache keeps only
-    # third-party artifacts and build-script outputs, drops workspace crates
-    # and incremental state before saving, and keys on rustc, Cargo.lock,
-    # flake.lock, and every CARGO_* variable set here.
-    #
-    # Test builds skip debuginfo and incremental state. Incremental state is
-    # never reused by a fresh CI checkout's workspace crates, and line tables
-    # serve only symbolized backtraces: panic locations come from
-    # #[track_caller], and symbol names stay in the unstripped test binaries.
-    # Both multiply the bytes compiled, linked, and cached.
-    - name: expose the devshell's rustc and the test-build settings
-      if: inputs.build-cache == 'deps'
-      id: deps-env
-      shell: bash
-      run: |
-        set -euo pipefail
-        # Through a file: the shellHook greets on stdout.
-        nix develop -c bash -c 'dirname "$(command -v rustc)" > "$1"' _ "$RUNNER_TEMP/rustc-path"
-        cat "$RUNNER_TEMP/rustc-path" >> "$GITHUB_PATH"
-        {
-          echo "CARGO_INCREMENTAL=0"
-          echo "CARGO_PROFILE_DEV_DEBUG=0"
-        } >> "$GITHUB_ENV"
-        echo "flake=$(sha256sum flake.lock | cut -c1-12)" >> "$GITHUB_OUTPUT"
-
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.build-cache == 'deps'
-      id: deps
-      with:
-        # flake.lock pins the Zig and mold a dependency build script uses;
-        # rust-cache already keys on rustc, Cargo.lock, and CARGO_* settings.
-        # With shared-key set, v2.9.3 ignores key: put the flake hash here.
-        shared-key: phux-${{ inputs.cache-lane }}-${{ steps.deps-env.outputs.flake }}
-        # Pull requests restore only. The nightly Linux-only dispatch opts
-        # in explicitly on main, just like the mbx lanes.
-        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.record-main-cache == 'true')) }}
-        cache-on-failure: "true"

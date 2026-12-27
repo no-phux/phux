@@ -163,20 +163,6 @@ strip = "debuginfo"
 panic = "abort"
 opt-level = 3
 
-# Production profile for the mobile FFI artifacts. Workspace binaries keep the
-# release profile's abort policy; UniFFI turns a Rust panic into a foreign
-# error only when it can unwind.
-[profile.ffi-release]
-inherits = "release"
-panic = "unwind"
-
-# Mobile FFI iteration keeps the panic boundary without whole-program LTO.
-[profile.ffi-dev]
-inherits = "dev"
-panic = "unwind"
-lto = false
-codegen-units = 256
-
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"

@@ -49,15 +49,11 @@ test.each<[string[], Trigger, Lane[]]>([
   [
     ["crates/phux-mcp/src/lib.rs"],
     "push",
-    ["guards", "lint", "tests", "e2e", "ffi", "icount", "web", "native"],
+    ["guards", "lint", "tests", "e2e", "icount", "web", "native"],
   ],
   [["crates/phux-mcp/benches/b.rs"], "pull_request", ["guards", "lint"]],
   [["crates/phux-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e", "web"]],
-  [
-    ["crates/phux-old-server/src/lib.rs"],
-    "pull_request",
-    ["guards", "lint", "tests", "e2e", "ffi"],
-  ],
+  [["crates/phux-old-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
   [[], "pull_request", [...LANES]],
 ])("%p on %s runs %p", (paths, trigger, want) => {
   expect(lanes(paths, trigger)).toEqual(want);
@@ -85,10 +81,10 @@ test("outputs name every lane", () => {
   expect(outputs).toMatchObject({ web: true });
 });
 
-test("a reused main tree still qualifies the binding, native setup, and icount", () => {
+test("a reused main tree still qualifies native setup and icount", () => {
   const rustPaths = ["crates/phux-mcp/src/lib.rs"];
   const rust = plan(classifier.classify(rustPaths), "push", { scope: scopeOf(rustPaths) });
-  expect([...reused(rust).lanes]).toEqual(["ffi", "icount", "native"]);
+  expect([...reused(rust).lanes]).toEqual(["icount", "native"]);
   const docsPaths = ["docs/SETUP.md"];
   const docs = plan(classifier.classify(docsPaths), "push", { scope: scopeOf(docsPaths) });
   expect([...reused(docs).lanes]).toEqual(["icount", "native"]);

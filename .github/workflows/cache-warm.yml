@@ -3,8 +3,8 @@ name: Cache warm
 # Pull requests restore Rust caches but never save them (a PR entry is
 # restorable only from that PR, and it evicts main's).
 #
-#   00:10 UTC — the Linux mbx lanes (check, test, icount) and the uniffi
-#   dependency cache, plus both browser dependency caches. The mbx key is
+#   00:10 UTC — the Linux mbx lanes (check, test, icount) and both browser
+#   dependency caches. The mbx key is
 #   flake + Cargo.lock + the UTC day, so
 #   the first pull request of a day used to miss. This run restores the
 #   previous day, builds what a main push builds, and on main saves today's
@@ -115,29 +115,6 @@ jobs:
         if: steps.lane.outputs.cache-save-eligible == 'true' && steps.lane.outputs.cache-hit != 'true'
         run: bun tools/main.ts mbx-export-headroom
 
-  rust-uniffi:
-    name: warm rust uniffi
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust-lane
-        id: lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: uniffi
-          build-cache: deps
-          record-main-cache: "true"
-      - name: dependency-cache hit
-        run: echo "hit=${{ steps.lane.outputs.cache-hit }}"
-      - run: nix develop -c just binding-uniffi-test
-
   rust-icount:
     name: warm rust icount
     if: github.event_name == 'workflow_dispatch'
@@ -207,7 +184,7 @@ jobs:
   # this job's token can remove repository caches, and the ref is the boundary.
   prune-build-cache:
     name: prune superseded build caches
-    needs: [rust-lint, rust-test, rust-uniffi, rust-icount, web-vt, web-client]
+    needs: [rust-lint, rust-test, rust-icount, web-vt, web-client]
     if: always() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

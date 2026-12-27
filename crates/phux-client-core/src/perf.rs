@@ -1,7 +1,6 @@
 //! Kernel-side performance telemetry, shared by every frontend.
 //!
-//! The mobile bridge (through `phux-client-ffi`), and the
-//! web client all drive the same [`crate::session::SessionKernel`], so the
+//! The native and web clients all drive the same [`crate::session::SessionKernel`], so the
 //! kernel is where a frontend-neutral view of "how fast is this client"
 //! lives: frames applied and their bytes, the time libghostty took to apply
 //! each one, and the echo round trip from a key or paste leaving through
@@ -44,8 +43,7 @@ pub static TABLE: &[Metric] = &[
 pub const ECHO_SAMPLE_CEILING: core::time::Duration = core::time::Duration::from_secs(2);
 
 /// Snapshot the kernel table. `uptime` is the frontend's notion of how long
-/// this kernel has been alive; the FFI passes the time since the client was
-/// created.
+/// this kernel has been alive.
 #[must_use]
 pub fn report(uptime: core::time::Duration) -> PerfReport {
     phux_perf::snapshot("kernel", TABLE, uptime)

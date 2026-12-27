@@ -56,9 +56,6 @@ test("every caller of the desktop build may find an earlier run's compiler", () 
 });
 
 test("Android links libghostty by name, never an engine meant for the host", () => {
-  const script = read("packaging/build-mobile-ffi-android.sh");
-  expect(script).toContain("unset GHOSTTY_DIR GHOSTTY_LIB_DIR GHOSTTY_INCLUDE_DIR");
-  expect(script).toContain('echo "engine=libghostty"');
   expect(read("clients/rune/xtask/src/android.rs")).toContain(".env_remove(crate::engine::PREFIX)");
 });
 

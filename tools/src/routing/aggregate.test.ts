@@ -25,7 +25,7 @@ const passing = {
   plan: { result: "success", outputs },
   lint: { result: "skipped" },
 };
-const all = ["guards", "lint", "test-build", "tests", "e2e", "ffi", "integrations"];
+const all = ["guards", "lint", "test-build", "tests", "e2e", "integrations"];
 const complete = {
   ...Object.fromEntries(
     [...all, "web-vt", "web-client", "native", "icount", "rune"].map((id) => [

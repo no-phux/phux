@@ -7,18 +7,6 @@ import { repoPath } from "../lib/repo.ts";
 
 const REQUIRED: Record<string, string[]> = {
   ".github/workflows/build-cli.yml": ['bash packaging/build-release-binaries.sh "$TARGET"'],
-  // The mobile xcframework: an explicit Rust floor per Apple target, the
-  // Blood engine for each, and no inherited RUSTFLAGS reaching a slice.
-  "packaging/build-mobile-ffi-xcframework.sh": [
-    "target-cpu=apple-a7",
-    "target-cpu=apple-a12",
-    "target-cpu=apple-m1",
-    'use_engine "$target"',
-    "unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS",
-  ],
-  ".github/workflows/ffi-xcframework.yml": [
-    "bash packaging/build-mobile-ffi-xcframework.sh --full",
-  ],
 };
 
 function baselineFailures(read: (path: string) => string): string[] {
@@ -30,16 +18,15 @@ function baselineFailures(read: (path: string) => string): string[] {
   });
 }
 
-test("release and mobile builds select their portable CPU floor", () => {
+test("the release build selects its portable CPU floor", () => {
   expect(baselineFailures((path) => readFileSync(repoPath(path), "utf8"))).toEqual([]);
 });
 
 test("a build surface that drops its floor is named", () => {
   const real = (path: string) => readFileSync(repoPath(path), "utf8");
-  const xcframework = "packaging/build-mobile-ffi-xcframework.sh";
-  const read = (path: string) =>
-    path === xcframework ? real(path).replaceAll("target-cpu=apple-a12", "") : real(path);
+  const build = ".github/workflows/build-cli.yml";
+  const read = (path: string) => real(path).replaceAll("build-release-binaries.sh", "build.sh");
   expect(baselineFailures(read)).toEqual([
-    `release CPU baseline drift: ${xcframework} is missing target-cpu=apple-a12`,
+    `release CPU baseline drift: ${build} is missing bash packaging/build-release-binaries.sh "$TARGET"`,
   ]);
 });

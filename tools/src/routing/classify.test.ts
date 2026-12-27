@@ -134,7 +134,6 @@ test.each<[string[], Surface[]]>([
   [["tools/src/docs/check.ts"], []],
   [["brand.config.json", "brand.lock.json"], []],
   [["tools/src/brand/brand.ts", "tools/src/brand/zip.ts"], []],
-  [[".github/workflows/ffi-xcframework.yml"], []],
   [[".github/actions/setup-rust-lane/action.yml"], ["phux"]],
   [[".github/actions/setup-web-cache/action.yml"], ["web"]],
   [[".github/actions/rune-host/action.yml"], ["rune"]],
@@ -331,29 +330,8 @@ test("content republishes on docs, installers and product skills only", () => {
 
 test("outputs name every classification field once", () => {
   const outputs = Object.keys(toOutputs(classifier.classify([])));
-  expect(outputs).toContain("mobile_ffi_needed");
+  expect(outputs).toContain("perf_icount_needed");
   expect(new Set(outputs).size).toBe(outputs.length);
-});
-
-test("UniFFI qualification skips only known unrelated crate inputs", () => {
-  expectField("uniffiNeeded", [
-    [[], true],
-    [["crates/phux-client-ffi/src/lib.rs"], true],
-    [["crates/phux-client-ffi/examples/rig_seed.rs"], true],
-    [["crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-server/src/lib.rs"], false],
-    [["crates/phux-testkit/src/lib.rs"], true],
-    [["crates/phux-dial/src/lib.rs"], true],
-    [["crates/phux-mcp/src/lib.rs"], false],
-    [["crates/phux-mcp/src/lib.rs", "docs/development.md"], false],
-    [["crates/phux-mcp/src/lib.rs", "crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-mcp/src/lib.rs", "Cargo.lock"], true],
-    [["crates/phux-mcp/src/lib.rs", "new-product/source.xyz"], true],
-    [["crates/new-crate/src/lib.rs"], true],
-    [["Cargo.toml"], true],
-    [[".github/workflows/ci.yml"], true],
-    [["docs/development.md"], false],
-  ]);
 });
 
 test("the instruction-count guard runs on the crates its scenarios measure", () => {
@@ -364,25 +342,5 @@ test("the instruction-count guard runs on the crates its scenarios measure", () 
     [["crates/phux-client-core/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs"], false],
     [["docs/development.md"], false],
-  ]);
-});
-
-test("the mobile FFI artifacts rebuild on their crate closure only", () => {
-  expectField("mobileFfiNeeded", [
-    [[], true],
-    [["crates/phux-client-ffi/src/lib.rs"], true],
-    // Reached through phux-client-ffi's dependencies, not listed anywhere.
-    [["crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-config-core/src/lib.rs"], true],
-    [["crates/phux-dial/src/lib.rs"], true],
-    [["packaging/build-mobile-ffi-android.sh"], true],
-    [["packaging/build-mobile-ffi-common.sh"], true],
-    [[".github/workflows/ffi-xcframework.yml"], true],
-    // The design tokens: the solver crate and the generator of design/.
-    [["crates/phux-design/tokens/src/house.json"], true],
-    [["tools/src/design/emit/swift.ts"], true],
-    [["crates/phux-mcp/src/lib.rs"], false],
-    [["clients/rune/src/main.rs"], false],
-    [["new-product/source.xyz"], false],
   ]);
 });

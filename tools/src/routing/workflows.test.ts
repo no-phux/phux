@@ -28,7 +28,6 @@ import { executed, RECIPES, runsRecipe } from "./workflow-recipes.fixture.ts";
 
 const CI = workflow("ci.yml");
 
-const FFI = ["ffi-xcframework.yml", "ffi-android.yml"];
 const AFTER_LANES = ["ci", "content", "prune-build-cache"];
 
 test("ci.yml routes every event through plan, with no path filter", () => {
@@ -153,7 +152,6 @@ test("every selected lane, archive build and web half must succeed, not skip", (
     lint: ["lint"],
     tests: ["test-build", "tests"],
     e2e: ["test-build", "e2e"],
-    ffi: ["ffi"],
     integrations: ["integrations"],
     web: ["web-vt", "web-client"],
     native: ["native"],
@@ -287,21 +285,6 @@ test("a draft can only report a no-work notice and never writes a receipt", () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("both FFI workflows build only on dispatch and tell mobile only about releases", () => {
-  // phux-mobile pins a release (release.yml dispatches both with the tag) or,
-  // for an override, one commit it dispatches both for. A main push building
-  // them cost 45 macOS minutes a time for archives mobile mostly never pinned.
-  for (const name of FFI) {
-    const document = workflow(name);
-    expect(Object.keys(table(document["on"]))).toEqual(["workflow_dispatch"]);
-    expect(Object.keys(jobs(document))).not.toContain("changes");
-    expect(str(job(document, "notify-mobile")["if"])).toContain("inputs.tag != ''");
-  }
-  expect(workflowText("release.yml")).toContain(
-    "for workflow in ffi-xcframework.yml ffi-android.yml",
-  );
 });
 
 test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {

@@ -281,7 +281,7 @@ pub fn tailnet_authority_blocking(authority: &str) -> Result<String, String> {
 
 /// Why a relay route without the server's CA is not dialed, and the fix.
 ///
-/// Transport-neutral: native embedders (phux-mobile through the FFI) get
+/// Transport-neutral: native embedders get
 /// this text too, so it names no CLI command; the CLI appends its own.
 #[must_use]
 pub fn unpinned_relay_route(name: &str, route: &str) -> String {

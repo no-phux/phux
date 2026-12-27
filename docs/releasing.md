@@ -25,7 +25,6 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | Product | Tag | Workflow |
 | ------- | --- | -------- |
 | `phux` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOM, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
-| mobile FFI (xcframework, Android), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
@@ -82,8 +81,8 @@ a successful upload to one does not establish availability on the other.
    to an older tag on the next run. A CLI release needs all three targets and
    the CycloneDX SBOM or it stays a draft.
 4. It signs the checksums, publishes, rebuilds `stable.json`, runs
-   `packages.yml`, publishes integrations, dispatches the mobile FFI builds
-   and the website rebuild, nudges Homebrew, and reports the release to Linear.
+   `packages.yml`, publishes integrations, dispatches the website rebuild,
+   nudges Homebrew, and reports the release to Linear.
 
 ## Next
 
@@ -213,7 +212,6 @@ gh workflow run release.yml -f tag=<tag>   # finish a stuck draft (no tag: all r
 just release-drift                         # list stuck drafts and releases
 gh workflow run next.yml
 gh workflow run agent-integration-release.yml -f tag=<tag> -f dry_run=true
-gh workflow run ffi-xcframework.yml -f tag=vX.Y.Z
 ```
 
 ## Versioning

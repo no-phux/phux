@@ -95,7 +95,6 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
 | `phux-client` | headless client behind CLI and MCP |
-| `phux-client-ffi` | the one binding crate (UniFFI Swift and Kotlin), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
 | `phux-agent-session` | `AgentSession` record stream and `phux.agent/v1` state |
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
@@ -149,9 +148,8 @@ These hold because a gate fails when they break.
 
 `phux-client-core` takes frames and returns effects without I/O.
 `phux-client-runtime` adds dialing, reconnect, an engine thread for replicas,
-and a publication table; Rune and the FFI use it, while the TUI and browser
-run the kernel in their own loops. The [consumer contract](./embedding.md)
-owns epochs, delivery, and draw-list rules.
+and a publication table; Rune uses it, while the TUI and browser run the
+kernel in their own loops. The [consumer contract](./embedding.md) owns epochs, delivery, and draw-list rules.
 
 The native driver owns shared-control locking, resumable engine round trips,
 clocks/backoff, and attempt tracing. It releases the control lock during an

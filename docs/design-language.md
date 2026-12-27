@@ -42,8 +42,8 @@ The solver exists in TypeScript (generator) and Rust (`phux-design`), and
 both must match the golden vectors exactly. Luminance uses the shipped table,
 never `pow`, in IEEE-754 binary64 without fused multiply-add.
 `crates/phux-design/tests/vectors.rs` checks the Rust port against
-`tokens/derive-vectors.subset.json`. Mobile calls the Rust solver through
-`phux-client-ffi` rather than porting it.
+`tokens/derive-vectors.subset.json`. Rune, on phones too, calls the
+Rust solver.
 
 ## Rules
 
