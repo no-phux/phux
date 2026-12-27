@@ -105,9 +105,9 @@ phux mcp --schema | jq '.[] | select(.name == "phux_plugin_action") | .inputSche
 
 ## Document and app results
 
-`phux_app_open` returns a `pane` for `phux_app_close`. A slow producer
-may publish later. Use `phux_documents` to check again. It opens a web
-page, so give `browser`.
+`phux_app_open` opens a [desktop app](./private-displays.md), or with
+`url` a web page. Its `resource_id` is what the tools below take, and
+`phux_app_close` as its `pane`.
 
 ```text
 phux_documents

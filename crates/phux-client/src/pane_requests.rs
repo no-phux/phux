@@ -42,9 +42,8 @@ pub struct SpawnRequest {
     pub idempotency_key: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-    /// Linux: give the pane a private display. GUI apps its command starts open on a headless sway
-    /// mirrored from the pane (a surface with control `display`), not on the person's screen; it
-    /// starts only when an app connects and ends with the pane.
+    /// Linux: put a screen of its own beside the new terminal. Programs that are started in the terminal
+    /// open their windows there, not on the person's screen.
     pub display: Option<bool>,
 }
 

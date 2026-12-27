@@ -1,8 +1,5 @@
-//! Applications as resources.
-//!
-//! The argv of the pane that runs `phux agent app run`, and the documents it
-//! opens under that pane: one builder for `phux spawn --app` and the MCP
-//! `phux_app_open` tool.
+//! Programs with windows: what the MCP tools `phux_app_open`, `phux_app_close`
+//! and `phux_documents` take and answer.
 
 use phux_protocol::wire::frame::ControlClass;
 use phux_protocol::wire::info::ResourceInfo;
@@ -12,35 +9,22 @@ use serde::{Deserialize, Serialize};
 use crate::agent::document::V1;
 use crate::selector::format_terminal_id;
 
-/// What one application helper launches.
-#[derive(Debug, Clone, Copy)]
-pub struct AppSpec<'a> {
-    /// The application, or with `browser` the browser.
-    pub name: &'a str,
-    /// `Some(url)` launches a browser with a debugging port and opens `url`.
-    pub browser: Option<&'a str>,
-    /// Keep the app off screen: a browser with no window, or on Linux any
-    /// other app in a private headless display.
-    pub headless: bool,
-}
-
 /// `phux_app_open`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppOpenRequest {
-    /// A macOS app name, a Linux command or `.desktop` id, or with `browser` the browser (`chrome`,
-    /// `chromium`, or a path).
+    /// A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`,
+    /// or a path).
     pub name: String,
-    /// Launch `name` as a browser with a debugging port and a fresh profile; implied by `url`.
+    /// Open a web page in the browser `name`, with a fresh profile; implied by `url`.
     pub browser: Option<bool>,
     /// The page the browser opens. Default about:blank.
     pub url: Option<String>,
-    /// Keep the app off the person's screen.
+    /// Keep it off the person's screen. On Linux it always is.
     pub headless: Option<bool>,
-    /// Existing local pane beside which to place the app's pane.
+    /// Existing pane beside which to place it.
     pub target: Option<String>,
-    /// Run the app on this satellite (a name from `phux host ls --role satellite`), whose own
-    /// panes and grants decide what can be captured.
+    /// Run it on this satellite (a name from `phux host ls --role satellite`).
     pub satellite: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -57,21 +41,6 @@ pub struct AppCloseRequest {
     pub confirm: bool,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-}
-
-/// Why a pane cannot run `spec` usefully, with the remedy.
-///
-/// On macOS a pane's processes belong to the server's launchd job, which holds no Screen
-/// Recording or Accessibility grant, so a non-browser app's window and tree
-/// mirrors would fail. `None` for a browser, or off macOS.
-#[must_use]
-pub fn pane_refusal(spec: &AppSpec<'_>) -> Option<String> {
-    (cfg!(target_os = "macos") && spec.browser.is_none()).then(|| {
-        format!(
-            "a phux pane cannot capture the macOS app {}: its processes hold no Screen Recording or Accessibility grant. Run `phux agent app run {} --pane @N` in a terminal that has both grants",
-            spec.name, spec.name
-        )
-    })
 }
 
 /// One document as `phux_documents` lists it.
@@ -130,55 +99,8 @@ pub struct DocumentListDocument<'a> {
     pub unreachable: &'a [String],
 }
 
-/// `phux_app_open`: the app's pane and the documents its helper opened.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct AppOpenDocument {
-    /// Document version.
-    pub schema_version: V1,
-    /// The pane's terminal id.
-    pub terminal_id: u32,
-    /// The satellite host the pane runs on; null for a local pane.
-    pub satellite: Option<String>,
-    /// Whether an earlier spawn with the same key made the pane.
-    pub replayed: bool,
-    /// The app's pane, `@N`; close it with `phux_app_close`.
-    pub pane: String,
-    /// The documents the app's helper opened under the pane within the
-    /// wait; fewer than two when a producer failed or was slow, so list
-    /// again with `phux_documents`.
-    pub documents: Vec<ListedDocument>,
-}
-
 /// Whether `info` is a document resource: a tree, a surface or a typed document.
 #[must_use]
 pub const fn is_document(info: &ResourceInfo) -> bool {
     info.kind.is_document()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_macos_app_is_refused_a_pane() {
-        let app = AppSpec {
-            name: "TextEdit",
-            browser: None,
-            headless: false,
-        };
-        let refusal = pane_refusal(&app);
-        assert_eq!(refusal.is_some(), cfg!(target_os = "macos"));
-        if let Some(refusal) = refusal {
-            assert!(
-                refusal.contains("phux agent app run TextEdit --pane @N"),
-                "{refusal}"
-            );
-        }
-        let browser = AppSpec {
-            browser: Some("about:blank"),
-            ..app
-        };
-        assert_eq!(pane_refusal(&browser), None);
-    }
-
 }

@@ -175,18 +175,17 @@ mod tests {
         ];
         let listing = json!(DocumentListDocument {
             schema_version: V1,
-            documents: documents.clone(),
+            documents,
             unreachable: &["edge: connection refused".into()],
         });
         crate::contract_tests::validate_output("phux_documents", &listing);
-        let opened = crate::contracts::result_document(json!(phux_client::app::AppOpenDocument {
-            schema_version: V1,
-            terminal_id: 7,
-            satellite: None,
-            replayed: false,
-            pane: "@7".into(),
-            documents,
-        }));
+        let opened =
+            crate::contracts::result_document(json!(phux_client::spawn::SpawnedDocument {
+                schema_version: V1,
+                terminal_id: 7,
+                satellite: None,
+                replayed: false,
+            }));
         assert_eq!(opened["resource_id"], "@7");
         crate::contract_tests::validate_output("phux_app_open", &opened);
         let closed = json!(TreeWaitDocument::unmatched("closed"));

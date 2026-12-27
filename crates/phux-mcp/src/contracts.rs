@@ -247,7 +247,10 @@ fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
             "phux_click_element",
             typed::<tree::ElementClickedDocument>(),
         ),
-        ("phux_app_open", typed::<app::AppOpenDocument>()),
+        (
+            "phux_app_open",
+            typed::<phux_client::spawn::SpawnedDocument<'static>>(),
+        ),
     ] {
         schemas.insert(name.into(), schema);
     }
