@@ -1,16 +1,11 @@
 //! The names of the files, as a Markdown table that also reads well as text.
 
+use phux_resource::creator::words;
+
 /// The most files that are shown.
 const MOST_SHOWN: usize = 500;
 /// A name that is longer does not move the sizes of all others.
 const WIDEST: usize = 60;
-
-/// Strangers choose the names, so each is code: nothing in it becomes a link.
-/// What could end the code or the cell is shown as another character.
-fn code(name: &str) -> String {
-    let ends = |it: char| it.is_control() || matches!(it, '`' | '|');
-    format!("`{}`", name.replace(ends, "\u{fffd}"))
-}
 
 fn size(bytes: u64) -> String {
     match bytes {
@@ -20,12 +15,12 @@ fn size(bytes: u64) -> String {
     }
 }
 
-/// Of some files, with their sizes in bytes.
+/// Of some files, with their sizes in bytes. Anybody may have chosen the names.
 pub(super) fn table<'a>(files: impl ExactSizeIterator<Item = (&'a str, u64)>) -> String {
     let more = files.len().saturating_sub(MOST_SHOWN);
     let files = files.take(MOST_SHOWN);
     let rows: Vec<_> = files
-        .map(|(name, bytes)| (code(name), size(bytes)))
+        .map(|(name, bytes)| (words(name), size(bytes)))
         .collect();
     if rows.is_empty() {
         return "no files yet\n".to_owned();
@@ -58,20 +53,20 @@ mod tests {
             table(files.into_iter()),
             "| Name              |   Size |\n\
              | :---------------- | -----: |\n\
-             | `a.md`            |    6 B |\n\
-             | `sub/numbers.csv` | 19 KiB |\n"
+             | a\\.md             |    6 B |\n\
+             | sub\\/numbers\\.csv | 19 KiB |\n"
         );
         assert_eq!(table([].into_iter()), "no files yet\n");
     }
 
     #[test]
     fn a_name_stays_in_its_cell_and_is_never_a_link() {
-        let name = "a`|[x](https:evil)\n`<b>";
+        let name = "a`|[x](phux:do/go)\n\u{202e}<b>";
         let text = table([(name, 1)].into_iter());
         let row = text.lines().nth(2).unwrap_or_default();
         assert_eq!(text.lines().count(), 3, "{text}");
-        assert_eq!(row.matches('`').count(), 2, "{text}");
-        assert_eq!(row.matches('|').count(), 3, "{text}");
+        let cell = r"| a\`\|\[x\]\(phux\:do\/go\) \<b\> |";
+        assert!(row.starts_with(cell), "{text}");
     }
 
     #[test]
