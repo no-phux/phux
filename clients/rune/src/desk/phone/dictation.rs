@@ -3,39 +3,37 @@
 //! sends, one acknowledged paste and Enter. The session may not be on
 //! screen yet, or the computer not attached, so the words wait until it is.
 //! They are never typed into whatever else happens to be showing.
-use std::time::{Duration, Instant};
-
 use phux_protocol::text::quoted;
 use rune::TextEdit;
 
 use super::super::{Desk, NoticeKind};
-
-/// How long dictated words wait for their session before they are given up.
-pub(super) const WAIT: Duration = Duration::from_secs(30);
+use super::wait::{Over, Wait};
 
 #[derive(Debug, Clone)]
 pub struct Dictation {
     session: String,
     text: String,
-    since: Instant,
+    pub(super) wait: Wait,
     /// The session has been asked to show.
     shown: bool,
 }
 
 impl Desk {
-    /// Send `text` to session `session`'s focused terminal once it shows.
+    /// Send `text` to session `session`'s focused terminal once it shows, after
+    /// what was dictated before.
     pub fn dictate(&mut self, session: &str, text: &str) {
         let (session, text) = (session.trim(), text.trim());
         if session.is_empty() || text.is_empty() {
             return;
         }
+        let wait = self.new_wait();
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
-        phone.dictation = Some(Dictation {
+        phone.dictations.push_back(Dictation {
             session: session.to_owned(),
             text: text.to_owned(),
-            since: Instant::now(),
+            wait,
             shown: false,
         });
         self.follow_dictation();
@@ -49,25 +47,20 @@ impl Desk {
 
     /// Show the dictation's session, then send. True while it still waits.
     fn follow_words(&mut self) -> bool {
-        let Some(dictation) = self.phone.as_mut().and_then(|p| p.dictation.take()) else {
+        let Some(mut dictation) = self.phone.as_mut().and_then(|p| p.dictations.pop_front()) else {
             return false;
         };
-        if dictation.since.elapsed() > WAIT {
-            let why = format!(
-                "Dictation not sent: session {} didn't take it in time. It said: {}",
-                quoted(&dictation.session),
-                dictation.text
-            );
-            self.say(NoticeKind::Error, why);
-            return false;
-        }
-        let Some(waiting) = self.dictation_step(dictation) else {
+        let waits = match self.wait_over(&mut dictation.wait) {
+            Some(over) => self.dictation_not_sent(&over, dictation),
+            None => self.dictation_step(dictation),
+        };
+        let Some(phone) = self.phone.as_mut() else {
             return false;
         };
-        if let Some(phone) = self.phone.as_mut() {
-            phone.dictation = Some(waiting);
+        if let Some(waiting) = waits {
+            phone.dictations.push_front(waiting);
         }
-        true
+        !phone.dictations.is_empty()
     }
 
     /// One step: `Some` to keep waiting.
@@ -115,13 +108,27 @@ impl Desk {
         None
     }
 
+    fn dictation_not_sent(&mut self, why: &Over, dictation: Dictation) -> Option<Dictation> {
+        let why = match why {
+            Over::Late => {
+                let session = quoted(&dictation.session);
+                format!("session {session} didn't take it in time")
+            }
+            Over::Left(computer) => format!("you left {computer} meanwhile"),
+        };
+        let text = format!("Dictation not sent: {why}. It said: {}", dictation.text);
+        self.keep_words(&text, dictation.text);
+        None
+    }
+
     fn no_session_for(&mut self, dictation: &Dictation) -> Option<Dictation> {
         let why = format!(
             "Dictation not sent: there is no session {}. Make one, or name another for the \
-             Action Button in Shortcuts.",
-            quoted(&dictation.session)
+             Action Button in Shortcuts. It said: {}",
+            quoted(&dictation.session),
+            dictation.text
         );
-        self.say(NoticeKind::Error, why);
+        self.keep_words(&why, dictation.text.clone());
         None
     }
 
@@ -136,13 +143,17 @@ impl Desk {
     /// last in that session.
     #[cfg(feature = "line2")]
     fn dictation_step_on_two(&mut self, mut dictation: Dictation) -> Option<Dictation> {
-        if !dictation.shown {
-            // Its session is one of the computer that this phone is paired with.
-            self.back_to_paired();
+        // Its session is one of the computer that this phone is paired with. A
+        // linked one may have another of that name.
+        if dictation.shown && self.shows_linked() {
+            let paired = self.machines.label().to_owned();
+            return self.dictation_not_sent(&Over::Left(paired), dictation);
         }
+        self.back_to_paired();
         let two = self.two()?;
         let here = two.session();
-        if !two.has_list() {
+        // What it had stays readable while it is away.
+        if !two.is_here() || !two.has_list() {
             return Some(dictation);
         }
         let Some(session) = two.session_named(&dictation.session) else {

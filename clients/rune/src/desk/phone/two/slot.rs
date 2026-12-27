@@ -78,6 +78,7 @@ impl Desk {
             let turn = two.poll_left();
             all.changed |= turn.changed;
             all.refused.extend(turn.refused);
+            all.unheard.extend(turn.unheard);
             all.closed = turn.closed.or(all.closed);
             all.drafts.extend(turn.drafts);
         }
