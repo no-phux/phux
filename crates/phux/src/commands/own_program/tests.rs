@@ -66,7 +66,7 @@ mail read
 man
 mcp
 migrate
-mission list
+mission
 mv @1 @2
 new work
 notify hello

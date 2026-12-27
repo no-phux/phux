@@ -61,7 +61,7 @@ Agents:
   launch        Start an agent integration in a new pane
   ask           Report that an agent is waiting on a human
   signal        Send a signal to a pane's process group
-  mission       Track tasks in the local work store
+  mission       See who does what for one goal, and what is done
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
@@ -1372,8 +1372,6 @@ Examples:
     $ phux archive import --plan sessions.json
 
     $ phux archive import sessions.json
-
-See also: `phux mission archive` archives a task, not sessions.
 ```
 
 ## `phux archive export`
@@ -4290,6 +4288,7 @@ Commands:
   ack           Mark a message read and handled in your inbox
   hook-context  Take unread mail and print it as a Claude Code or Grok hook
                 reply
+  keeper        Run the background process that writes mail and claims
   read          Read your unread mail and mark it read
   release       Return taken mail so the next wait takes it again
   send          Store a message for each recipient
@@ -4358,6 +4357,26 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux mail keeper`
+
+```text
+Run the background process that writes mail and claims
+
+The one process that has this state directory's work store open. The other verbs
+start it on demand, so it rarely needs running by hand.
+
+Usage: phux mail keeper [--idle-exit <DURATION>]
+
+Flags:
+      --idle-exit <DURATION>  How long without a request before it exits.
+                              Default 10m. A bare number is seconds.
+  -h, --help                  Print help
+
+Global flags:
+      --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux mail read`
@@ -4578,234 +4597,251 @@ Examples:
 ## `phux mission`
 
 ```text
-Track tasks in the local work store
+See who does what for one goal, and what is done
 
-A background process, started on demand, writes each bound agent's state into
-its task. `start` and `add --start` dial the phux server to create the worktree
-session and launch the agent.
+A mission is a session with a goal and a list of tasks. What each agent does is
+read from its block at that moment, so nobody keeps it up to date. Without a
+subcommand it shows the mission of this session, or all there are. The tasks go
+when the session is killed, and `phux kill` names them first.
 
-Exit status: 0 success; 1 the task or store refused; 2 the command line was
-refused, or a failed start left its worktree.
+Exit status: 0 success; 1 refused, or a check that failed; 2 the command line
+was refused.
 
-Usage: phux mission [SUBCOMMAND]
+Usage: phux mission [FLAGS] [SUBCOMMAND]
 
 Commands:
-  add      Add a task and print its alias
-  archive  Archive a task
-  edit     Change a task's title or description
-  keeper   Run the background process that writes the work store
-  list     List tasks
-  restore  Restore an archived task
-  show     Show one task
-  start    Start a task in its own worktree session with an agent
-  help     Print this message or the help of the given subcommand(s)
+  add     Add a task and print its number
+  done    Say that a task is done, and prove it
+  drop    Take a task off the list without doing it
+  new     Give a session a goal
+  reopen  Open a task again that was done or dropped
+  say     Say in one line how a task goes
+  show    Show a task: its brief, what was said, and its proof
+  start   Start an agent in a new tab and give it a task
+  take    Say that a block does a task
+  help    Print this message or the help of the given subcommand(s)
 
 Flags:
-  -h, --help           Print help
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+  -w, --watch              Keep showing it as it changes, until Ctrl-C. With
+                           `--json`, one document a line.
+      --json               Print JSON instead of text (`phux help json`).
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 
 Examples:
-    $ phux mission add "fix the login redirect"
+    $ phux mission new "Ship the login page"
 
-    $ phux mission list
+    $ phux mission add "fix the redirect" -m "It loses the query."
 
-    $ phux mission start --expected-revision 1 phux/3
+    $ phux mission start 1 claude-code
+
+    $ phux mission done -- just test
 ```
 
 ## `phux mission add`
 
 ```text
-Add a task and print its alias
+Add a task and print its number
 
-Usage: phux mission add [FLAGS] <TITLE>
-
-Arguments:
-  <TITLE>  Task title.
-
-Flags:
-      --description <DESCRIPTION>  Description stored with the task.
-      --repo <ID>                 Repo id the alias is allocated under, such as
-                                  `phux` for `phux/3`. Defaults to the origin
-                                  remote, or the current directory's name when
-                                  there is no remote.
-      --start                     Start the new task in its own worktree
-                                  session.
-      --agent <KIND[/MODEL]>      Agent for `--start`, as KIND or KIND/MODEL.
-      --operation-id <HEX32>      Repeat a write safely: 32 hex digits. The same
-                                  id returns the first result.
-      --json                      Print JSON instead of text (`phux help json`).
-  -h, --help                      Print help
-
-Global flags:
-      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>              Colour: auto (default), always, never
-```
-
-## `phux mission archive`
-
-```text
-Archive a task
-
-Usage: phux mission archive [FLAGS] <ALIAS>
+Usage: phux mission add [-m --brief <TEXT>] <TITLE>
 
 Arguments:
-  <ALIAS>  Task alias in `repo/n` form, such as `phux/3`.
+  <TITLE>  One line that names it.
 
 Flags:
-      --expected-revision <N>  Required. The task's current revision; the write
-                               is refused when it differs.
-      --operation-id <HEX32>   Repeat a write safely: 32 hex digits. The same id
-                               returns the first result.
-      --json                   Print JSON instead of text (`phux help json`).
-  -h, --help                   Print help
+  -m, --brief <TEXT>       The brief: all that whoever does it has to know. `-`
+                           reads it from stdin.
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>           Colour: auto (default), always, never
-
-See also: `phux archive` exports sessions to a file.
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
 ```
 
-## `phux mission edit`
+## `phux mission done`
 
 ```text
-Change a task's title or description
+Say that a task is done, and prove it
 
-Usage: phux mission edit [FLAGS] <ALIAS>
+Runs the command after `--` here. The task is done only if it ends with 0, and
+keeps the command, how long it took and the commit it ran on. Without a command
+it is done and not checked.
+
+Usage: phux mission done [-t --task <N>] [-m --note <TEXT>] [CHECK]…
 
 Arguments:
-  <ALIAS>  Task alias in `repo/n` form, such as `phux/3`.
+  [CHECK]…  The check to run, after `--`.
 
 Flags:
-      --title <TITLE>             New title.
-      --description <DESCRIPTION>  New description.
-      --expected-revision <N>     Required. The task's current revision; the
-                                  write is refused when it differs.
-      --operation-id <HEX32>      Repeat a write safely: 32 hex digits. The same
-                                  id returns the first result.
-      --json                      Print JSON instead of text (`phux help json`).
-  -h, --help                      Print help
+  -t, --task <N>           The task's number. Default: the one that this block
+                           does.
+  -m, --note <TEXT>        One line about it.
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>              Colour: auto (default), always, never
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
 ```
 
-## `phux mission keeper`
+## `phux mission drop`
 
 ```text
-Run the background process that writes the work store
+Take a task off the list without doing it
 
-The one process that opens this state directory's work store. The other verbs
-start it on demand, so it rarely needs running by hand. While a task is working
-or queued, it stays up and writes that task's agent state into the task. It
-exits after `--idle-exit` seconds without a request only when nothing is working
-or queued.
-
-Usage: phux mission keeper [--idle-exit <DURATION>] [--server-socket <PATH>]
-
-Flags:
-      --idle-exit <DURATION>  How long without a request before exiting, when no
-                              task is working or queued. Default 10m. A bare
-                              number is seconds.
-      --server-socket <PATH>  phux server socket to project from. Defaults to
-                              `PHUX_SOCKET`, then this profile's socket.
-  -h, --help                  Print help
-
-Global flags:
-      --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>          Colour: auto (default), always, never
-```
-
-## `phux mission list`
-
-```text
-List tasks
-
-Usage: phux mission list [FLAGS]
-
-Flags:
-      --repo <ID>      Only tasks for this repo id.
-      --archived       List archived tasks instead of active ones.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-```
-
-## `phux mission restore`
-
-```text
-Restore an archived task
-
-Usage: phux mission restore [FLAGS] <ALIAS>
+Usage: phux mission drop <N>
 
 Arguments:
-  <ALIAS>  Task alias in `repo/n` form, such as `phux/3`.
+  <N>  The task's number.
 
 Flags:
-      --expected-revision <N>  Required. The task's current revision; the write
-                               is refused when it differs.
-      --operation-id <HEX32>   Repeat a write safely: 32 hex digits. The same id
-                               returns the first result.
-      --json                   Print JSON instead of text (`phux help json`).
-  -h, --help                   Print help
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>           Colour: auto (default), always, never
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
 
-See also: `phux restore` and `phux relaunch` start panes again; this brings back
-a task.
+## `phux mission new`
+
+```text
+Give a session a goal
+
+Said again it changes the goal and keeps the tasks. The session stays from then
+on when its last block closes.
+
+Usage: phux mission new <GOAL>
+
+Arguments:
+  <GOAL>  What all of it is for.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission reopen`
+
+```text
+Open a task again that was done or dropped
+
+Usage: phux mission reopen <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission say`
+
+```text
+Say in one line how a task goes
+
+Usage: phux mission say [-t --task <N>] <TEXT>
+
+Arguments:
+  <TEXT>  What works now, and what is next.
+
+Flags:
+  -t, --task <N>           The task's number. Default: the one that this block
+                           does.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux mission show`
 
 ```text
-Show one task
+Show a task: its brief, what was said, and its proof
 
-Usage: phux mission show [--json] <ALIAS>
+Usage: phux mission show <N>
 
 Arguments:
-  <ALIAS>  Task alias in `repo/n` form, such as `phux/3`.
+  <N>  The task's number.
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux mission start`
 
 ```text
-Start a task in its own worktree session with an agent
+Start an agent in a new tab and give it a task
 
-Usage: phux mission start [FLAGS] <ALIAS>
+The agent is told to read the task with `phux mission show`; the brief is never
+on a command line.
+
+Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
 
 Arguments:
-  <ALIAS>  Task alias in `repo/n` form, such as `phux/3`.
+  <N>            The task's number.
+  <INTEGRATION>  Integration to launch (from `phux launch --list`).
+  [EXTRA]…       More arguments for the agent, after `--`. What it is told comes
+                 after them.
 
 Flags:
-      --agent <KIND[/MODEL]>   Agent as KIND or KIND/MODEL. Defaults to
-                               `[mission] agent`.
-      --expected-revision <N>  Required. The task's current revision; the write
-                               is refused when it differs.
-      --operation-id <HEX32>   Repeat a write safely: 32 hex digits. The same id
-                               returns the first result.
-      --json                   Print JSON instead of text (`phux help json`).
-  -h, --help                   Print help
+  -c, --cwd <DIR>          The folder it works in. Default: the current one.
+  -h, --help               Print help
 
 Global flags:
-      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>           Colour: auto (default), always, never
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission take`
+
+```text
+Say that a block does a task
+
+Usage: phux mission take [--block <TARGET>] <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+      --block <TARGET>     That block. Default: the one this is typed in.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux mv`
@@ -6279,8 +6315,7 @@ Examples:
 
     $ phux relaunch --approve-raw ^3f9a2c
 
-See also: `phux restore` relaunches every pane a server restart ended, and `phux
-mission restore` brings back an archived task.
+See also: `phux restore` relaunches every pane a server restart ended.
 ```
 
 ## `phux relay`
@@ -6734,8 +6769,7 @@ Examples:
 
     $ phux restore --dry-run work
 
-See also: `phux relaunch` starts one stopped pane, and `phux mission restore`
-brings back an archived task.
+See also: `phux relaunch` starts one stopped pane.
 ```
 
 ## `phux rm`

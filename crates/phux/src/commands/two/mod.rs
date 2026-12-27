@@ -37,6 +37,7 @@ mod launch;
 mod look;
 pub(crate) mod ls;
 mod migrate;
+mod mission;
 mod named;
 mod old;
 mod open;
@@ -261,8 +262,6 @@ const fn stays(command: &Command) -> bool {
             // Asks only where the server listens.
             | Command::Pair(_)
             | Command::Relay(_)
-            // Tasks, mail and claims are in a store of their own.
-            | Command::Mission(_)
             | Command::PreviewUpgrade(_)
             // A script asks what server there is once it runs.
             | Command::Lua(_)
@@ -484,6 +483,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Clipboard(args) => clipboard::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
+        Command::Mission(args) => mission::run(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,

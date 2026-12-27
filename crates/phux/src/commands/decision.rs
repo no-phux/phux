@@ -35,7 +35,7 @@ pub(crate) struct Args {
 
 pub(crate) fn run(args: &Args, socket: Option<&Path>) -> ExitCode {
     let json = args.json.json;
-    let client = match super::mission::client_watching(json, socket.map(Path::to_path_buf)) {
+    let client = match super::work_store::client(json, "phux.decision/v1") {
         Ok(client) => client,
         Err(exit) => return exit,
     };

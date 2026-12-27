@@ -1,0 +1,313 @@
+//! The board: each task with what its block does at this moment.
+
+use std::collections::BTreeMap;
+
+use phux_client::blocks::{BlockRow, LinkError, row, same};
+use phux_core::block::BlockKey;
+use phux_protocol::v2 as wire;
+use phux_resource::now_unix_ms;
+use serde_json::{Value, json};
+
+use super::super::{Refusal, Two};
+use super::record::{Mission, Task};
+use crate::human::{Table, printable};
+
+/// Where a task stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Open,
+    Starting,
+    /// It runs, and says nothing of how it goes.
+    Running,
+    Working,
+    AsksYou,
+    Idle,
+    /// The agent says that it finished, and the task is not marked done.
+    SaysDone,
+    Stopped,
+    /// Its creator or computer can't be reached now.
+    Away,
+    Done,
+    Dropped,
+}
+
+impl State {
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::Working => "working",
+            Self::AsksYou => "asks_you",
+            Self::Idle => "idle",
+            Self::SaysDone => "says_done",
+            Self::Stopped => "stopped",
+            Self::Away => "away",
+            Self::Done => "done",
+            Self::Dropped => "dropped",
+        }
+    }
+}
+
+/// The block of a task, as it is now.
+#[derive(Debug, Clone)]
+struct Doer {
+    row: BlockRow,
+    /// What it asks.
+    question: Option<String>,
+}
+
+/// A mission with the blocks that do its tasks.
+#[derive(Debug)]
+pub(super) struct Board {
+    mission: Mission,
+    doers: BTreeMap<wire::BlockKey, Doer>,
+}
+
+impl Two {
+    /// Look at every block that does a task. The records of the mission's own
+    /// session are read last, so that they are the ones that are followed.
+    pub(super) async fn board(&mut self, mission: Mission) -> Result<Board, Refusal> {
+        let mut places: BTreeMap<wire::SessionKey, Vec<wire::BlockKey>> = BTreeMap::new();
+        for (_, task) in &mission.tasks {
+            let Some(block) = task.block else { continue };
+            if let Some(session) = self.session_of_block(block.block).await? {
+                places.entry(session).or_default().push(block.block);
+            }
+        }
+        let own = places.remove(&mission.at).unwrap_or_default();
+        let mut doers = BTreeMap::new();
+        for (session, blocks) in places.into_iter().chain([(mission.at, own)]) {
+            let key = same(&session).map_err(LinkError::from)?;
+            if self.link.watched() != Some(key) {
+                self.keep(key).await?;
+            }
+            for block in blocks {
+                if let Some(doer) = self.doer(block)? {
+                    doers.insert(block, doer);
+                }
+            }
+        }
+        Ok(Board { mission, doers })
+    }
+
+    /// The session a block is in. Nothing when it has gone.
+    async fn session_of_block(
+        &mut self,
+        block: wire::BlockKey,
+    ) -> Result<Option<wire::SessionKey>, Refusal> {
+        let said = super::super::aim::read(&format!("^{block}"))?;
+        let found = self.link.resolve(&said).await;
+        match found {
+            Ok(found) => Ok(found.first().map(|found| found.session)),
+            Err(LinkError::Refused(no)) if no.code == super::NOT_FOUND => Ok(None),
+            Err(why) => Err(why.into()),
+        }
+    }
+
+    fn doer(&self, block: wire::BlockKey) -> Result<Option<Doer>, Refusal> {
+        let key: BlockKey = same(&block).map_err(LinkError::from)?;
+        let view = self.view()?;
+        if view.block(key).is_none() {
+            return Ok(None);
+        }
+        let ask = view.live_of(key).and_then(|live| live.asks.first());
+        Ok(Some(Doer {
+            row: row(view, key),
+            question: ask.map(|ask| ask.title.clone()),
+        }))
+    }
+}
+
+impl Doer {
+    fn state(&self) -> State {
+        match self.row.state {
+            "ended" | "lost" | "not_started" => return State::Stopped,
+            "down" | "no_access" => return State::Away,
+            "starting" => return State::Starting,
+            _ => {}
+        }
+        match self.row.activity {
+            _ if self.row.needs_you => State::AsksYou,
+            Some("needs_you") => State::AsksYou,
+            Some("done") => State::SaysDone,
+            Some("idle") => State::Idle,
+            Some("working") => State::Working,
+            _ => State::Running,
+        }
+    }
+
+    fn at(&self) -> String {
+        self.row.at.clone().unwrap_or_default()
+    }
+}
+
+impl Board {
+    pub(super) const fn mission(&self) -> &Mission {
+        &self.mission
+    }
+
+    fn doer(&self, task: &Task) -> Option<&Doer> {
+        self.doers.get(&task.block?.block)
+    }
+
+    /// The block that does this task now, as `@7`. One that has stopped does
+    /// nothing any more.
+    pub(super) fn who_is_at(&self, number: u32) -> Option<String> {
+        let mut tasks = self.mission.tasks.iter();
+        let (_, task) = tasks.find(|(one, _)| *one == number)?;
+        let doer = self.doer(task)?;
+        (doer.state() != State::Stopped).then(|| doer.at())
+    }
+
+    fn state(&self, task: &Task) -> State {
+        match (&task.done, task.dropped) {
+            (Some(_), _) => State::Done,
+            (None, Some(_)) => State::Dropped,
+            (None, None) => match self.doer(task) {
+                Some(doer) => doer.state(),
+                None if task.starting.is_some() => State::Starting,
+                None => State::Open,
+            },
+        }
+    }
+
+    /// What a person wants to know of it next, in one line.
+    fn line(&self, task: &Task) -> String {
+        if let Some(done) = &task.done {
+            return done.words();
+        }
+        let said = task.said.last().map(|said| said.text.clone());
+        let Some(doer) = self.doer(task) else {
+            let gone = task.block.is_some() && task.is_open();
+            let gone = gone.then(|| "the block that did it has gone".to_owned());
+            return gone.or(said).unwrap_or_default();
+        };
+        match self.state(task) {
+            State::AsksYou => doer.question.clone().or(said),
+            State::Stopped => Some(format!("`phux relaunch {}` starts it again", doer.at())),
+            State::SaysDone => Some(said.map_or_else(
+                || "nothing is checked yet".to_owned(),
+                |said| format!("{said} (nothing is checked yet)"),
+            )),
+            _ => said.or_else(|| doer.row.note.clone()),
+        }
+        .unwrap_or_default()
+    }
+
+    /// How long ago somebody last said something of it.
+    fn age(task: &Task, now: u64) -> String {
+        let done = task.done.as_ref().map(|done| done.at);
+        let last = done.or(task.dropped);
+        let last = last.or_else(|| task.said.last().map(|said| said.at));
+        last.map_or_default(|at| format!("{} ago", span(now.saturating_sub(at))))
+    }
+
+    /// The board in lines. Dropped tasks are left out and counted.
+    pub(super) fn lines(&self) -> Vec<String> {
+        let mission = &self.mission;
+        let mut lines = vec![printable(&format!(
+            "{} ({}, {} of {} done)",
+            mission.goal,
+            mission.session,
+            self.count(State::Done),
+            mission.tasks.len() - self.count(State::Dropped),
+        ))];
+        let now = now_unix_ms();
+        let mut table = Table::headless();
+        for (number, task) in &mission.tasks {
+            let state = self.state(task);
+            if state == State::Dropped {
+                continue;
+            }
+            let at = self.doer(task).map_or_default(Doer::at);
+            table.row([
+                number.to_string(),
+                printable(&task.title),
+                state.word().replace('_', " "),
+                at,
+                Self::age(task, now),
+                printable(&self.line(task)),
+            ]);
+        }
+        if table.is_empty() {
+            table.line("No task yet: `phux mission add TITLE`");
+        }
+        lines.extend(table.lines());
+        if self.count(State::Dropped) > 0 {
+            lines.push(format!("{} dropped", self.count(State::Dropped)));
+        }
+        lines
+    }
+
+    fn count(&self, state: State) -> usize {
+        let tasks = self.mission.tasks.iter();
+        tasks.filter(|(_, task)| self.state(task) == state).count()
+    }
+
+    pub(super) fn json(&self) -> Value {
+        let tasks = self.mission.tasks.iter();
+        let tasks = tasks.map(|(number, task)| self.task_json(*number, task));
+        json!({
+            "session": self.mission.session,
+            "session_id": self.mission.at,
+            "goal": self.mission.goal,
+            "tasks": tasks.collect::<Vec<_>>(),
+        })
+    }
+
+    pub(super) fn task_json(&self, number: u32, task: &Task) -> Value {
+        let doer = self.doer(task);
+        json!({
+            "task": number,
+            "title": task.title,
+            "brief": task.brief,
+            "state": self.state(task).word(),
+            "line": self.line(task),
+            "question": doer.and_then(|doer| doer.question.as_ref()),
+            "block": doer.map(|doer| &doer.row),
+            "said": task.said,
+            "done": task.done,
+            "dropped": task.dropped,
+        })
+    }
+
+    /// One task as a person reads it, whole.
+    pub(super) fn task_lines(&self, number: u32, task: &Task) -> Vec<String> {
+        let state = self.state(task).word().replace('_', " ");
+        let at = self.doer(task).map_or_default(Doer::at);
+        let mut lines = vec![
+            format!("{number}  {}", printable(&task.title)),
+            format!("{state} {at}").trim_end().to_owned(),
+        ];
+        let line = self.line(task);
+        if !line.is_empty() && task.said.last().is_none_or(|said| said.text != line) {
+            lines.push(printable(&line));
+        }
+        if !task.brief.is_empty() {
+            lines.push(String::new());
+            lines.extend(task.brief.lines().map(printable));
+        }
+        if !task.said.is_empty() {
+            lines.push(String::new());
+        }
+        let now = now_unix_ms();
+        lines.extend(task.said.iter().map(|said| {
+            let ago = span(now.saturating_sub(said.at));
+            let by = said.by.as_deref().unwrap_or("-");
+            printable(&format!("{ago} ago  {by}  {}", said.text))
+        }));
+        lines
+    }
+}
+
+/// `40s`, `12m`, `3h`, `2d`.
+pub(super) fn span(ms: u64) -> String {
+    let secs = ms / 1000;
+    match secs {
+        0..60 => format!("{secs}s"),
+        60..3600 => format!("{}m", secs / 60),
+        3600..86_400 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}

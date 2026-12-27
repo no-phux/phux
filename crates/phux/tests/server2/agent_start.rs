@@ -6,7 +6,7 @@ use crate::cli::{Said, claude, phux, shows, with};
 use crate::server::{Server, until};
 
 /// A template that starts what phux knows as `claude`, and says so.
-fn plugin(server: &Server) {
+pub fn plugin(server: &Server) {
     let home = server.home.path();
     let root = home.join("plugin");
     let config = home.join(".config/phux");

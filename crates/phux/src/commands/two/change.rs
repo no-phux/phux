@@ -163,6 +163,25 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+impl Two {
+    /// The open tasks that go with a session, for the question before it.
+    async fn tasks_that_go(&mut self, thing: &Thing) -> Result<String, Refusal> {
+        let Thing::Session(session) = thing else {
+            return Ok(String::new());
+        };
+        let tasks = self.open_tasks(*session).await?;
+        Ok(match &tasks[..] {
+            [] => String::new(),
+            [task] => format!(" and the open task of its mission: {task}"),
+            tasks => format!(
+                " and {} open tasks of its mission: {}",
+                tasks.len(),
+                tasks.join(", ")
+            ),
+        })
+    }
+}
+
 pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let json = two.json;
     let Some(target) = args.target else {
@@ -187,10 +206,11 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     } else {
         String::new()
     };
+    let tasks = two.tasks_that_go(&thing).await?;
     if let Err(code) = confirmed_for(
         json,
         args.yes,
-        &format!("kill {target}{}{several}", on_there()),
+        &format!("kill {target}{}{several}{tasks}", on_there()),
     ) {
         return Ok(code);
     }
@@ -247,7 +267,9 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         }
     }
     let thing = two.thing(target).await?;
-    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}{}", on_there())) {
+    let tasks = two.tasks_that_go(&thing).await?;
+    let action = format!("remove {target}{}{tasks}", on_there());
+    if let Err(code) = confirmed_for(json, args.yes, &action) {
         return Ok(code);
     }
     let ends = two.view()?.takes_along(thing.close()).ends.len();

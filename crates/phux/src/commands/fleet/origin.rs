@@ -13,7 +13,7 @@ use phux_protocol::ids::AuthorityId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::commands::{build_cli_runtime, mission_start::owner_on, server_target::ServerTarget};
+use crate::commands::{build_cli_runtime, server_target::ServerTarget};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase", try_from = "String")]
@@ -167,6 +167,19 @@ fn validate_receipt(
         return Err("fleet receipt identity mismatch; outcome unknown".into());
     }
     Ok(())
+}
+
+/// Who the server at the other end belongs to.
+async fn owner_on(
+    conn: &mut phux_client::attach::connection::Connection,
+) -> Result<phux_protocol::ids::AuthorityId, String> {
+    // This exact organization read is bounded even on a large authority.
+    let key =
+        phux_protocol::ids::ResourceKey::new([0xff; 16]).ok_or("invalid authority probe key")?;
+    phux_client::resource::show::show_key_level_on(conn, key)
+        .await
+        .map(|(authority, _)| authority)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

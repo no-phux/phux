@@ -14,6 +14,8 @@ pub(super) fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
         | MailAction::Settle { me, json, .. }
         | MailAction::Release { me, json, .. } => (me, json.json),
         MailAction::HookContext { me, .. } => (me, false),
+        // It speaks for nobody.
+        MailAction::Keeper { .. } => return Ok(String::new()),
     };
     // Validate even with --as: a broken explicit record must not fall back.
     let chat = super::mail_conversation(json)?;
@@ -45,7 +47,7 @@ pub(super) fn send(
         phux_work::OperationId::parse,
     ) {
         Ok(id) => id,
-        Err(err) => return crate::commands::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return crate::commands::work_store::report(json, &err, SCHEMA),
     };
     let body = if message == "-" {
         let mut text = String::new();
@@ -81,7 +83,7 @@ pub(super) fn send(
                 certainty,
                 NextAction::Reconcile,
             );
-            return crate::commands::mission::report_with_recovery(
+            return crate::commands::work_store::report_with_recovery(
                 json,
                 &err,
                 SCHEMA,
@@ -127,7 +129,7 @@ pub(super) fn read(
         limit: 0,
     }) {
         Ok(mail) => mail,
-        Err(err) => return crate::commands::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return crate::commands::work_store::report(json, &err, SCHEMA),
     };
     if json {
         emit(&phux_work::MailReadDocument {
@@ -187,6 +189,6 @@ pub(super) fn ack(id: &str, me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => crate::commands::mission::report_as(json, &err, SCHEMA),
+        Err(err) => crate::commands::work_store::report(json, &err, SCHEMA),
     }
 }

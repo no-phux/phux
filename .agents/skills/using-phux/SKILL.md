@@ -165,18 +165,22 @@ own branch: a fix, investigation, or review. Each handoff starts another agent
 on the user's account, so only when the user asked for it. Keep work you are
 already doing in your own turn.
 
-On a phux 2.0 server, give the agent a branch of its own with
-`phux worktree new BRANCH --json -- claude`, then prompt it. On any other, run a
-mission from inside the repository; phux creates the task, worktree,
-branch, and a visible worker session:
+For one agent, give it a branch of its own with
+`phux worktree new BRANCH --json -- claude`, then prompt it. For several on one
+goal, keep a mission, which shows the human who does what:
 
 ```sh
+phux mission new "Ship the login page"   # this session gets the goal
 phux launch --list                       # agent kinds you can start
-phux mission add "Fix the flaky login test" --start --agent claude \
-  --description "Open a PR; don't merge. Evidence: the failing CI run." --json
-phux mission show phux/3 --json          # the alias add printed
-phux mission list --json
+phux mission add "Fix the flaky login test" \
+  -m "Prove it with just test. Evidence: the failing CI run."   # prints its number
+phux mission start 1 claude-code -c ../login-fix   # a new tab with an agent
+phux mission --json                      # who does what, and what is proved
 ```
+
+If you do a task yourself: read it with `phux mission show N`, say in one line how
+it goes with `phux mission say TEXT`, and end with `phux mission done -- CHECK`,
+the command that proves it.
 
 When the human must decide, ask through phux and wait for the answer:
 

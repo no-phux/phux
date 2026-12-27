@@ -83,7 +83,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
-| `phux-work` | SQLite work store with single-writer keeper, and missions |
+| `phux-work` | SQLite store of mail and claims with a single-writer keeper |
 | `phux-coordinator` | durable coordinator event authority: witness fence, command admission, event log, projection, retention |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
@@ -175,9 +175,9 @@ The server derives agent state on a tick from the foreground process and
 manifest rules, with hysteresis; a host lifecycle stream outranks detection.
 The record is published as `phux.agent/v1` metadata. Authority is checked on
 every dispatch, not only admission: the kind catalog classifies each frame and
-the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Work
-and missions use a separate keeper store
-([organization](./organization.md#work-and-missions),
+the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
+and claims use a separate keeper store
+([organization](./organization.md#mail-and-claims),
 [substrate](./substrate.md)).
 
 ### Plan usage snapshots

@@ -5,7 +5,7 @@ use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, ResourceAction, SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, MissionAction, ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -14,6 +14,14 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Spawn(args) => {
             let named = [&mut args.target, &mut args.session, &mut args.parent];
             return (named.into_iter().flatten().collect(), args.json.json);
+        }
+        C::Mission(args) => {
+            let block = match &mut args.action {
+                Some(MissionAction::Take { block, .. }) => block.as_mut(),
+                _ => None,
+            };
+            let named = args.session.as_mut().into_iter().chain(block);
+            return (named.collect(), args.json);
         }
         C::InsertPane(args) => return (vec![&mut args.target, &mut args.new_pane], args.json),
         C::Mv(args) => return (vec![&mut args.source, &mut args.dest], args.json),
@@ -155,6 +163,7 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
 pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
         C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
+        C::Mission(args) => matches!(args.action, None | Some(MissionAction::Show { .. })),
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
         C::Resource(args) => matches!(
             args.action,
@@ -197,6 +206,9 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             STARTS,
             args.json.json,
         ),
+        C::Mission(args) if matches!(args.action, Some(MissionAction::Start { .. })) => {
+            (args.session.as_ref(), STARTS, args.json)
+        }
         C::Agent(args) => match &args.action {
             Agent::Start { flags, .. } => (Some(&flags.target), STARTS, flags.json),
             Agent::Fork { target, json, .. } => (Some(target), STARTS, *json),

@@ -18,12 +18,6 @@ use binding::{bindings, end_bound_session, live_sessions};
 pub(crate) use session::emit_binding;
 use session::{NewRequest, run_new, run_open};
 
-#[expect(
-    unused_imports,
-    reason = "preserve the crate-facing worktree API after extracting session lifecycle"
-)]
-pub(crate) use session::{TaskSession, create_task_worktree};
-
 mod binding;
 mod session;
 

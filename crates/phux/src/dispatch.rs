@@ -91,7 +91,6 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         // Returned above, before process-global setup.
         Command::Mcp(..) => ExitCode::FAILURE,
         Command::Skill(args) => skill::dispatch(args.action, args.scope, socket),
-        Command::Mission(args) => commands::mission::run(args, socket),
         Command::Mail(args) => commands::coord::mail(args),
         #[cfg(feature = "decision-inbox")]
         Command::Decision(args) => commands::decision::run(&args, socket.as_deref()),

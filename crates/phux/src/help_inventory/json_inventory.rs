@@ -80,7 +80,7 @@ const NO_JSON: &[(&str, &str)] = &[
     ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),
-    ("phux mission keeper", "the work store's background process"),
+    ("phux mail keeper", "the work store's background process"),
     (
         "phux omarchy keys",
         "a cheat sheet; `phux config keys --json` is the data",

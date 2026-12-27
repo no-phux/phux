@@ -133,38 +133,56 @@ checks process identity and preserves uncertainty as **Lost**, never
 implicitly relaunching a possibly live process. Executor persistence retries
 record evidence, not execution.
 
-## Work and missions
+## Missions
 
-Organization records own execution, not scheduling. The
-[work store](../crates/phux-work/src/lib.rs) has one keeper writer per store on
-its host; missions use its client and never open SQLite. Operation ids
-deduplicate mutations and expected revisions refuse stale edits. Mail and path
-claims are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
+A mission is a session with a goal and a list of tasks, for several agents
+that work on one thing over hours:
 
-[`phux mission start`](./reference/cli.md#phux-mission-start) creates a
-worktree, brief, session and worker under an agent cap, pinning the queued
-owner before any worker effect. The keeper binds each run to the exact
-execution in the placed-create receipt (authority, resource key, activation,
-instance); a pane id is only a hint. It rereads that state on startup, wake
-and after a journal gap.
+```sh
+phux mission new "Ship the login page"
+phux mission add "fix the redirect" -m "It loses the query. Prove it with just test."
+phux mission start 1 claude-code     # a new tab with an agent that does task 1
+phux mission --watch                 # who does what, who asks you, what is done
+```
 
-| Observed fact | Task state |
+The goal and the tasks are [values kept at the session](../crates/phux/src/commands/two/mission/record.rs),
+under `mission` and `mission/N`. They are there after a restart of the server,
+who may read the session reads them, and they go when the session is killed;
+`phux kill` names the open ones in its question. Two that write at once cannot
+overwrite each other: each write names the revision it read.
+
+What a task's block does is not kept. It is read from the block at that moment,
+so it can't be out of date:
+
+| The block | The task |
 | --- | --- |
-| keeper launches a queued task; agent `working` | `working` |
-| agent `blocked` | `needs_you` |
-| agent `done`, or exit 0 after `done` | `done_unchecked` |
-| non-zero exit, exit without `done`, confirmed launch failure | `failed` |
-| execution missing, superseded, lost, or a pane-only binding | `needs_you` (`binding_uncertain`) |
-| unresolved `credential_lost` | `needs_you` |
+| none yet, or gone | `open` |
+| asked for, not known yet | `starting` |
+| runs, and says nothing of how it goes | `running` |
+| its agent works | `working` |
+| asks a person | `asks_you`, with the question |
+| its agent waits for words | `idle` |
+| its agent says that it finished | `says_done` |
+| ended or lost | `stopped`; `phux relaunch` starts it again |
+| its creator or computer can't be reached | `away` |
 
-`done` is written only by merge cleanup. `needs_you` keeps the agent slot;
-`done_unchecked` and `failed` free it and start the oldest queued task. On exit
-the keeper rereads the agent record after a short grace, so a simultaneous
-`done` is not recorded as `failed`. Failed setup leaves the worktree; a retry
-reads the retained worker receipt and does not relaunch without it.
+A block of any creator can do a task (`phux mission take N --block TARGET`), and
+one of another session too.
 
-The projection is pure in [`mission/state.rs`](../crates/phux-work/src/mission/state.rs)
-and applied by [`mission_project.rs`](../crates/phux/src/commands/mission_project.rs).
+`done` is written by `phux mission done` alone. With a command after `--`, phux
+runs it and writes `done` only if it ends with 0, with the command, the time it
+took, the commit and whether the files were those of the commit. Otherwise the
+task stays open and says which check failed. Without a command the board says
+"not checked".
+
+An agent is told the number of its task and to read it with `phux mission show`.
+The brief is on no command line, and no shell reads it.
+
+## Mail and claims
+
+The [work store](../crates/phux-work/src/lib.rs) of mail and path claims has one
+keeper writer per store on its host. Operation ids deduplicate mutations. Both
+are advisory ([agents](./agent-reference.md#mail-and-path-claims)).
 
 ## Mail and path claim receipts
 

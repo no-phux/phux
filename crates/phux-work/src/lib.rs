@@ -46,6 +46,7 @@ mod error;
 mod id;
 mod lock;
 pub mod mission;
+mod old;
 mod operation;
 mod schema;
 mod service;
@@ -65,6 +66,7 @@ pub use coord::{
 };
 pub use error::Error;
 pub use id::{Alias, ObjectiveState, OpaqueId, OperationId, RunState, SignalKind};
+pub use old::{OldTask, old_tasks};
 pub use service::{Endpoint, KeeperExit, run_keeper, run_keeper_with};
 pub use start::{LaunchQueued, OpenRun, StartApplied, StartBinding, StartPlan, StartRequest};
 pub use store::{

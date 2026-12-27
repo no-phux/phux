@@ -90,7 +90,7 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
     }
     let receipt = match args.lease.then(OperationId::generate).transpose() {
         Ok(receipt) => receipt,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::work_store::report(json, &err, SCHEMA),
     };
     let stdin = std::io::stdin();
     let lifeline = args.until_stdin_closes.then(|| stdin.as_fd());
@@ -101,7 +101,7 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
     };
     let mail = match taken {
         Ok(mail) => mail,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::work_store::report(json, &err, SCHEMA),
     };
     let text = inbox_text(&mail);
     let line = if json {
@@ -134,7 +134,7 @@ pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
     };
     let mail = match client.wait_mail(request) {
         Ok(mail) => mail,
-        Err(err) => return super::super::mission::report_as(false, &err, SCHEMA),
+        Err(err) => return super::super::work_store::report(false, &err, SCHEMA),
     };
     inbox_text(&mail).map_or(ExitCode::SUCCESS, |text| {
         hand_over(
@@ -195,14 +195,14 @@ pub(super) fn release(ids: &[String], me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::super::work_store::report(json, &err, SCHEMA),
     }
 }
 
 pub(super) fn settle(receipt: &str, delivered: bool, me: &str, json: bool) -> ExitCode {
     let receipt = match OperationId::parse(receipt) {
         Ok(receipt) => receipt,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::work_store::report(json, &err, SCHEMA),
     };
     let client = match store(json) {
         Ok(client) => client,
@@ -221,7 +221,7 @@ pub(super) fn settle(receipt: &str, delivered: bool, me: &str, json: bool) -> Ex
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::super::work_store::report(json, &err, SCHEMA),
     }
 }
 

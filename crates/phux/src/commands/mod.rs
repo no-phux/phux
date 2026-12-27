@@ -86,9 +86,6 @@ pub(crate) mod ls;
 pub(crate) mod lua;
 pub(crate) mod man;
 pub(crate) mod migrate;
-pub(crate) mod mission;
-pub(crate) mod mission_project;
-pub(crate) mod mission_start;
 pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
@@ -144,6 +141,7 @@ pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;
 pub(crate) mod wait;
+pub(crate) mod work_store;
 // Stalled peers for the run/wait deadline tests.
 pub(crate) mod version;
 pub(crate) mod watch;
@@ -294,10 +292,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             coord::MailAction::HookContext { .. } => Some("mail hook-context"),
             coord::MailAction::Release { .. } => Some("mail release"),
             coord::MailAction::Settle { .. } => Some("mail settle"),
+            coord::MailAction::Keeper { .. } => Some("mail keeper"),
         },
-        // Every verb starts the keeper, which watches this server, and
-        // `start` / `add --start` dial it. `--socket` names that server.
-        Command::Mission(..) => None,
         _ => None,
     }
 }

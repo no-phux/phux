@@ -172,7 +172,7 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | `lua keymap` | Array in lookup order, each entry with `key`, `phux`, `action`, `args`, `source`. |
 | `lua do` | The result value itself. A null result leaves stdout empty. |
 
-## Claims, chat and missions
+## Claims and chat
 
 These `--json` documents carry `schema_version: 1` and a `schema` string.
 
@@ -203,20 +203,25 @@ Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
 private. `welcome_received` (join) adds `welcome`, `join_ms`, `confirmation`
 and `agent_delivery`. Hub storage alone cannot confirm agent delivery.
 
-### Missions (`phux.mission/v1`)
+## Missions
 
-All replies include `verb`. `mission list` returns `tasks[]`; `mission show`
-returns `task`. Each task contains `id`, `alias`, `repo`, `title`,
-`description`, `state`, `revision`, `archived`, `created_at`, `updated_at`.
+These carry `schema_version: 2`. `mission` and `mission new` return `missions[]`,
+each with `session`, `session_id`, `goal` and `tasks[]`. With `--watch` there is
+one such document a line, for each change. All other verbs return one `task`.
 
-`mission add`, `mission edit`, `mission archive`, `mission restore` and
-`mission start` return `task`, `operation_id` and `idempotent_replay`.
-`mission start` also returns:
+| Field of a task | Meaning |
+| --- | --- |
+| `task` | Its number in the mission. Never used again for another. |
+| `title`, `brief` | What was asked for. |
+| `state` | `open`, `starting`, `running`, `working`, `asks_you`, `idle`, `says_done`, `stopped`, `away`, `done` or `dropped` ([missions](./organization.md#missions)). |
+| `line` | What the board says of it. |
+| `question` | What its block asks, or null. |
+| `block` | The block that does it, as in `phux ls WHERE --json`, or null. |
+| `said[]` | `at`, `by` and `text`; the newest 50. |
+| `done` | `at`, `note` and `proof` (`command[]`, `ms`, `folder`, `commit`, `clean`), or null. No `proof`: nothing was checked. |
+| `dropped` | When it was taken off the list, or null. |
 
-- `disposition` (`started` or `queued`) and nullable `queue_position`.
-- `run` (`id`, `ordinal`, `agent_kind`, `model`, `state`).
-- Nullable `binding` (`session`, `session_key`, nullable `terminal_id`,
-  optional `execution`, `worktree_path`, `branch`, `tab_title`).
+Times are milliseconds since 1970.
 
 ## Shares
 

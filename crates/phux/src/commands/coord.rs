@@ -1,7 +1,7 @@
 //! `phux mail` and `phux claim`: agent coordination in the work store.
 //!
-//! Both talk to the work store's keeper, which `phux mission` also uses and
-//! starts on demand. `mail send` only stores the message. Nothing is ever
+//! Both talk to the work store's keeper, which is started
+//! on demand. `mail send` only stores the message. Nothing is ever
 //! typed into a recipient's terminal: its harness takes the mail with
 //! `mail wait` or `mail hook-context` and puts it in the agent's
 //! conversation through the harness's own API ([`delivery`]).
@@ -139,6 +139,16 @@ pub(crate) enum MailAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
+    /// Run the background process that writes mail and claims
+    ///
+    /// The one process that has this state directory's work store open. The
+    /// other verbs start it on demand, so it rarely needs running by hand.
+    Keeper {
+        /// How long without a request before it exits. Default 10m. A bare
+        /// number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        idle_exit: Option<DurationArg>,
+    },
     /// Take unread mail and print it as a Claude Code or Grok hook reply
     ///
     /// For hook-only harnesses. Prints nothing when there is no mail.
@@ -231,6 +241,9 @@ fn holder(me: &AsOpt, json: bool) -> Result<String, ExitCode> {
 
 pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
     let action = args.action;
+    if let MailAction::Keeper { idle_exit } = &action {
+        return super::work_store::keep(idle_exit.map(DurationArg::secs_ceil));
+    }
     let address = match mail_address(&action) {
         Ok(address) => address,
         Err(code) => return code,
@@ -284,6 +297,8 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
             ..
         } => delivery::settle(receipt, !release, &address, json.json),
         MailAction::HookContext { event, .. } => delivery::hook_context(*event, &address),
+        // Done above: it speaks for nobody.
+        MailAction::Keeper { .. } => ExitCode::SUCCESS,
     }
 }
 
@@ -333,7 +348,7 @@ fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
 fn store(json: bool) -> Result<phux_work::Client, ExitCode> {
     match phux_client::hub_mail::hub_link() {
         Ok(Some(link)) => Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
-        Ok(None) => super::mission::client(json),
+        Ok(None) => super::work_store::client(json, SCHEMA),
         Err(message) => Err(json_err::Refusal::new(
             codes::INVALID_CONFIG,
             message,
@@ -463,7 +478,7 @@ fn take(
         note: note.unwrap_or_default().to_owned(),
     }) {
         Ok(outcome) => outcome,
-        Err(err) => return super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::work_store::report(json, &err, SCHEMA),
     };
     if json {
         emit(&phux_work::ClaimTakeDocument {
@@ -514,7 +529,7 @@ fn renew(fence: u64, ttl: Option<u64>, me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::work_store::report(json, &err, SCHEMA),
     }
 }
 fn release(fence: u64, me: &str, json: bool) -> ExitCode {
@@ -538,7 +553,7 @@ fn release(fence: u64, me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::work_store::report(json, &err, SCHEMA),
     }
 }
 
@@ -565,7 +580,7 @@ fn list(path: Option<&str>, holder: Option<String>, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::work_store::report(json, &err, SCHEMA),
     }
 }
 

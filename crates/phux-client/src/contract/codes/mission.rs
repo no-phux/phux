@@ -1,23 +1,18 @@
-//! What `phux mission` refuses with.
+//! What `phux mission` and the store of mail and claims refuse with.
 
-/// No task has the alias `phux mission` was given. Exit 1.
+/// There is no such mission or task. Exit 1.
 pub const MISSION_NOT_FOUND: &str = "mission_not_found";
-/// A mission write named a revision the task no longer has. Exit 1.
-pub const MISSION_REVISION_CONFLICT: &str = "mission_revision_conflict";
-/// A mission operation id was already used for a different write. Exit 1.
-pub const MISSION_OPERATION_CONFLICT: &str = "mission_operation_conflict";
-/// The mission database `user_version` is newer than this binary reads.
-/// Exit 1.
-pub const MISSION_UNSUPPORTED_SCHEMA: &str = "mission_unsupported_schema";
-/// Another writer holds the mission store lock. Exit 1.
-pub const MISSION_BUSY: &str = "mission_busy";
-/// The mission database could not be read or written. Exit 1.
-pub const MISSION_STORE: &str = "mission_store";
-/// The task already has a live run. Exit 1.
+/// Another block does the task, or is being started for it. Exit 1.
 pub const MISSION_ALREADY_STARTED: &str = "mission_already_started";
-/// Another live task binds this worktree or branch. Exit 1.
-pub const MISSION_WORKTREE_BOUND: &str = "mission_worktree_bound";
-/// The task is archived, so it cannot be started. Exit 1.
+/// The task is done or dropped. Exit 1.
 pub const MISSION_NOT_STARTABLE: &str = "mission_not_startable";
-/// Creating the worktree, session, or agent failed. Exit 1.
-pub const MISSION_START_FAILED: &str = "mission_start_failed";
+/// The check of a task did not pass, so the task stays open. Exit 1.
+pub const MISSION_CHECK_FAILED: &str = "mission_check_failed";
+/// An operation id was already used for a different write. Exit 1.
+pub const MISSION_OPERATION_CONFLICT: &str = "mission_operation_conflict";
+/// The database `user_version` is newer than this binary reads. Exit 1.
+pub const MISSION_UNSUPPORTED_SCHEMA: &str = "mission_unsupported_schema";
+/// Another writer holds the store lock. Exit 1.
+pub const MISSION_BUSY: &str = "mission_busy";
+/// What was kept could not be read or written. Exit 1.
+pub const MISSION_STORE: &str = "mission_store";
