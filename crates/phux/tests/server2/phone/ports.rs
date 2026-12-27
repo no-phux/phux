@@ -42,7 +42,7 @@ fn loads(at: SocketAddr, path: &str) -> String {
         stream.write_all(path.as_bytes())?;
         stream.read_to_string(&mut said)
     });
-    page.map(|_| said).unwrap_or_default()
+    page.map_or_else(|_| String::new(), |_| said)
 }
 
 /// The first page waits for the way there, the next ones share it, and it is

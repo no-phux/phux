@@ -194,6 +194,7 @@ impl Ports {
 
     /// End the one that listens at `local`, and all that it carries. False:
     /// there is none.
+    #[must_use]
     pub fn close(&self, local: SocketAddr) -> bool {
         let mut ports = self.shared.ports();
         let Some(at) = ports.iter().position(|one| one.here.at == local) else {
@@ -359,9 +360,9 @@ impl Keep {
     }
 
     fn next_unlisted(&self) -> Option<(SocketAddr, phux_protocol::forward::ForwardSpec)> {
-        let ports = self.shared.ports();
-        let one = ports.iter().find(|one| one.listed == Listed::NotYet)?;
-        Some((one.here.at, one.here.spec()))
+        (self.shared.ports().iter())
+            .find(|one| one.listed == Listed::NotYet)
+            .map(|one| (one.here.at, one.here.spec()))
     }
 
     fn is_listed(&self, calls: &Calls, local: SocketAddr, listed: Listed) {
