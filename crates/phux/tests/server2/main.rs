@@ -57,6 +57,7 @@ mod line;
 mod looks;
 mod lua;
 mod mcp;
+mod migrate;
 mod moving;
 mod no_server;
 mod open_url;
