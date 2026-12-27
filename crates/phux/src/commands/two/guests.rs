@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use phux_chat::CREATOR;
 use phux_client::blocks::{Asker, LinkError, same};
+use phux_client::own_pane::{self, OwnPane};
 use phux_core::block::{Block, BlockKey, BlockRef, OnEnd, Reach};
 use phux_protocol::v2::host::Reviewed;
 
@@ -18,7 +19,7 @@ pub(crate) struct Invited {
     pub(crate) called: String,
     /// Whether what is typed there is said, and never run.
     pub(crate) is_chat: bool,
-    /// Whether the server knows whoever asks to be in no block of its own.
+    /// Whether this runs in no block of that server, and was started in none.
     pub(crate) is_outside: bool,
 }
 
@@ -29,7 +30,10 @@ pub(crate) fn guests_block(target: &str, starts: bool, socket: &Path) -> Result<
     let (runtime, two) = super::there(socket.to_owned(), false)?;
     let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target, starts)));
     runtime.shutdown_background();
-    found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
+    let mut found = found.map_err(|refusal| refusal.emit(crate::json_output_requested()))?;
+    // The server takes a program that has left its block for no block's.
+    found.is_outside &= own_pane::resolve(socket) == OwnPane::None;
+    Ok(found)
 }
 
 /// What runs when `block` is started now, on the server at `socket`.
