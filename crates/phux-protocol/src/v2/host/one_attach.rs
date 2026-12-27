@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 /// when nobody was connected for a while.
 ///
 /// Called with an [`Asked`], it answers an [`Opened`] in
-/// [`JSON`](super::JSON). It is for this user at that computer alone: who is
-/// connected from elsewhere opens no more ways in, whatever they may do.
+/// [`JSON`](super::JSON). It is for the owner alone, at that computer or
+/// through one it is linked to: a device that is connected by the network opens
+/// no more ways in, whatever it may do.
 pub const OPEN: &str = "host.open_listener";
 
 /// What [`OPEN`] is asked.
