@@ -77,19 +77,25 @@ export class Attach {
 
   constructor(home: Home, args: readonly string[], env: Env, program: string) {
     const decoder = new TextDecoder();
-    this.terminal = new Bun.Terminal({
+    const options: Bun.TerminalOptions = {
       cols: 100,
       rows: 30,
       data: (_, data) => {
         this.output += decoder.decode(data, { stream: true });
       },
-    });
-    this.before = modes(this.terminal);
+    };
+    // As every new one is, and nothing has changed it yet.
+    const untouched = new Bun.Terminal(options);
+    this.before = modes(untouched);
+    untouched.close();
+    // Only one that Bun makes together with the program is its controlling terminal, as a person's is.
     this.child = Bun.spawn([program, ...args], {
       env: { ...home.env, ...env },
       cwd: home.folder,
-      terminal: this.terminal,
+      terminal: options,
     });
+    if (this.child.terminal === undefined) throw new Failure("no terminal for phux");
+    this.terminal = this.child.terminal;
   }
 
   /** Waits for the shell in the session, drawn by the client that phux carries. */

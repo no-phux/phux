@@ -40,6 +40,8 @@ A **pane** is one phux terminal and its PTY. A **program** writes to it. A
 
 phux sets `PHUX_TERMINAL_ID` (`7` for `@7`) and `PHUX_SOCKET` in every local
 pane. A program finding both MAY run `phux` with target `@$PHUX_TERMINAL_ID`.
+`PHUX_TERMINAL_SERVER` is the socket of the server that gave this number, also
+where somebody sets `PHUX_SOCKET` to another one.
 Panes also get `TERM_PROGRAM=phux`, `TERM_PROGRAM_VERSION`,
 `COLORTERM=truecolor`, and `TERM` from `defaults.term` (`xterm-phux` once
 `phux terminfo setup` installed it, else `xterm-256color`). Outer terminal
