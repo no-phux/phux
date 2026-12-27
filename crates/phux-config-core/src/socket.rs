@@ -24,6 +24,18 @@ const BOTH: [&str; 2] = [LINE_ONE_SOCKET, LINE_TWO_SOCKET];
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 pub use shared_tmp::refuse_shared_tmp;
 
+/// The environment variable the server injects into every pane: that pane's
+/// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
+/// themselves.
+///
+/// Every descendant inherits it, so it is only a claim:
+/// `phux_client::own_pane` confirms it.
+pub const TERMINAL_ID_ENV: &str = "PHUX_TERMINAL_ID";
+
+/// The socket of the server that gave that id. `PHUX_SOCKET` is a setting, and
+/// names another server where somebody set it so.
+pub const TERMINAL_SERVER_ENV: &str = "PHUX_TERMINAL_SERVER";
+
 /// Resolve the default Unix-domain-socket path.
 ///
 /// Precedence (the daemon binds this; every consumer connects to it):

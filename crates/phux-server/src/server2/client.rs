@@ -53,6 +53,8 @@ pub(super) struct Client {
     pub(super) listens: usize,
     /// Who it is, for what it does.
     pub(super) caller: Caller,
+    /// Its program was started in a block here, and is in none now.
+    pub(super) has_left: bool,
     /// The same for the audit log.
     pub(super) actor: AuditActor,
     /// Whether a person is at it, which decides who takes a lease from whom.
@@ -81,8 +83,10 @@ pub(super) struct Out {
     carried: Rc<Cell<usize>>,
     /// How much waits for each view besides pictures.
     views: Rc<RefCell<HashMap<StreamId, usize>>>,
-    /// What was typed into last.
-    typed: Rc<Cell<Option<Typed>>>,
+    /// The block that each view shows.
+    shown: Rc<RefCell<HashMap<StreamId, wire::BlockKey>>>,
+    /// The view that was typed into last.
+    typed: Rc<Cell<Option<StreamId>>>,
     /// It is to be let go.
     over: Rc<Notify>,
     /// Nothing that waits is for it any more, but the last.
@@ -102,18 +106,11 @@ struct Queued {
     turn: Turn,
 }
 
-/// A view that is typed into, and the block that it shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Typed {
-    view: StreamId,
-    block: wire::BlockKey,
-}
-
 /// What a message is about. It stays in order with all else about that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum About {
-    /// It is for this view.
-    View(StreamId),
+    /// It is for this view, of this block.
+    View(StreamId, wire::BlockKey),
     /// It tells how this block is, whatever its views show.
     Block(wire::BlockKey),
     /// Perhaps any view, such as an answer or a change of the tree.
@@ -123,17 +120,18 @@ enum About {
 impl About {
     const fn view(self) -> Option<StreamId> {
         match self {
-            Self::View(view) => Some(view),
+            Self::View(view, _) => Some(view),
             Self::Block(_) | Self::Any => None,
         }
     }
 
-    /// Whether what is typed into has to stay behind that.
-    fn holds(self, typed: Typed) -> bool {
-        match self {
-            Self::View(view) => view == typed.view,
-            Self::Block(block) => block == typed.block,
-            Self::Any => true,
+    /// Whether the other keeps its place before or behind it.
+    fn goes_with(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::View(one, _), Self::View(other, _)) => one == other,
+            (Self::View(_, shown), Self::Block(block))
+            | (Self::Block(block), Self::View(_, shown)) => shown == block,
+            _ => true,
         }
     }
 }
@@ -159,6 +157,7 @@ impl Out {
             pictures: Rc::default(),
             carried: Rc::default(),
             views: Rc::default(),
+            shown: Rc::default(),
             typed: Rc::default(),
             over: Rc::new(Notify::new()),
             is_cut: Rc::default(),
@@ -196,7 +195,7 @@ impl Out {
             return;
         }
         self.waits.set(self.waits.get() + frame.len());
-        let about = about(message);
+        let about = self.about(message);
         match turn {
             Turn::Soon => {
                 if let Some(view) = about.view() {
@@ -274,10 +273,15 @@ impl Out {
         self.closed.cancelled().await;
     }
 
-    /// Someone types into this view, so what it shows goes first from now on.
-    pub(super) fn types_into(&self, view: StreamId, block: BlockKey) {
+    /// This view shows this block, until it is told that it ended.
+    pub(super) fn shows(&self, view: StreamId, block: BlockKey) {
         let block = wire::BlockKey::from_bytes(*block.as_bytes());
-        self.typed.set(Some(Typed { view, block }));
+        self.shown.borrow_mut().insert(view, block);
+    }
+
+    /// Someone types into this view, so what it shows goes first from now on.
+    pub(super) fn types_into(&self, view: StreamId) {
+        self.typed.set(Some(view));
     }
 
     /// Whether so much waits that another picture has to wait too. So at most
@@ -300,7 +304,7 @@ impl Out {
     pub(super) fn is_behind(&self, view: StreamId) -> bool {
         let all = self.waits.get() - self.pictures.get() - self.carried.get();
         let its = self.views.borrow().get(&view).copied().unwrap_or(0);
-        let is_typed = self.typed.get().is_some_and(|typed| typed.view == view);
+        let is_typed = self.typed.get() == Some(view);
         let room = if is_typed {
             BEHIND_BYTES
         } else {
@@ -309,33 +313,39 @@ impl Out {
         all > 2 * BEHIND_BYTES || (all > BEHIND_BYTES && its > room)
     }
 
+    fn about(&self, message: &ToClient) -> About {
+        let view = match message {
+            ToClient::CutBegin(it) => it.stream,
+            ToClient::CutChunk(it) => it.stream,
+            ToClient::CutReady(it) => it.stream,
+            ToClient::Output(it) => it.stream,
+            ToClient::LogRecord(it) => it.stream,
+            ToClient::LogGap(it) => it.stream,
+            ToClient::ViewDown(it) => it.stream,
+            ToClient::ViewEnd(it) => it.stream,
+            ToClient::EventSent(it) => match &it.event.change {
+                // These come often, and most from what puts out a lot.
+                Open::Known(
+                    Change::Status { block, .. }
+                    | Change::Unseen { block, .. }
+                    | Change::Finished { block, .. }
+                    | Change::Custom { block, .. },
+                ) => return About::Block(*block),
+                _ => return About::Any,
+            },
+            _ => return About::Any,
+        };
+        let mut shown = self.shown.borrow_mut();
+        let block = match message {
+            ToClient::ViewEnd(_) => shown.remove(&view),
+            _ => shown.get(&view).copied(),
+        };
+        block.map_or(About::Any, |block| About::View(view, block))
+    }
+
     /// Until the server gives the client up.
     pub(super) async fn is_over(&self) {
         self.over.notified().await;
-    }
-}
-
-fn about(message: &ToClient) -> About {
-    match message {
-        ToClient::CutBegin(it) => About::View(it.stream),
-        ToClient::CutChunk(it) => About::View(it.stream),
-        ToClient::CutReady(it) => About::View(it.stream),
-        ToClient::Output(it) => About::View(it.stream),
-        ToClient::LogRecord(it) => About::View(it.stream),
-        ToClient::LogGap(it) => About::View(it.stream),
-        ToClient::ViewDown(it) => About::View(it.stream),
-        ToClient::ViewEnd(it) => About::View(it.stream),
-        ToClient::EventSent(it) => match &it.event.change {
-            // These come often, and most from what puts out a lot.
-            Open::Known(
-                Change::Status { block, .. }
-                | Change::Unseen { block, .. }
-                | Change::Finished { block, .. }
-                | Change::Custom { block, .. },
-            ) => About::Block(*block),
-            _ => About::Any,
-        },
-        _ => About::Any,
     }
 }
 

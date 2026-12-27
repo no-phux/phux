@@ -4,9 +4,34 @@ namespace desk.edge
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
     let program = own_path()
+    !program.is_empty() && start_alone([program], args, .Null)
+}
+
+/// An app that was started from a pane is the person's all the same, but the server takes what runs in a pane for a
+/// program of that pane. So it starts itself again outside of it. False when it is in none, or stays.
+///
+/// On a Mac `open` starts it outside already, and the server knows that.
+pub fn left_pane(args: [str]) -> bool needs { std.sys.Process, std.sys.Env } {
+    if ui.terminal.HostPlatform.current() is .MacOs || (std.sys.Env.var(PANE) ?? "").is_empty() { return false }
+    let program = own_path()
     if program.is_empty() { return false }
-    let cmd = std.sys.Command { program, args: args.to_vec(), cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
-    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    // What it says still goes to the terminal where it was typed.
+    start_alone(without_pane(move program), args, .Inherit)
+}
+
+/// As the test of the server has it, which sees that this counts as the person's
+/// (`an_app_that_starts_itself_outside_of_the_block_is_the_persons`).
+priv fn without_pane(move program: str) -> Vec<str> { ["env", "-u", PANE, program] }
+
+/// What a program in a pane finds the number of that pane in.
+priv const PANE: str = "PHUX_TERMINAL_ID"
+
+/// `detached` gives it a process session of its own.
+priv fn start_alone(words: [str], args: [str], move stderr: std.sys.Stream) -> bool needs { std.sys.Process } {
+    let all = words[1..].to_vec()
+    all.append_move(args.to_vec())
+    let cmd = std.sys.Command { program: words[0].clone(), args: all, cwd: "", env: .None, stdout: .Null, stderr: stderr.clone(), timeout_ns: 0 }
+    let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr, own_group: true, reset_sigpipe: true, detached: true }
     let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
     match move c.detach() {
         .Ok(_) => true,
@@ -48,6 +73,33 @@ priv fn read_file(path: str, what: str) -> desk.base.News needs { std.sys.Fs } {
         .Missing => .Loaded { what: what.clone(), text: .None, fault: "" },
         .Unread { why } => .Loaded { what: what.clone(), text: .None, fault: why },
     }
+}
+
+/// So many themes are read, and so much of one, so that a huge folder does not hold up the app.
+priv const THEMES: u64 = 256
+priv const THEME: u64 = 262144
+
+/// The files of a folder that are named like a theme, in the order of their names.
+priv fn themes_in(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = [x.name.clone() for x in std.sys.Fs.list(path) ?? [] if bphux.screen.is_theme_file(x.name)]
+    names.sort()
+    names
+}
+
+priv fn stamp_of_all(path: str, names: [str]) -> str needs { std.sys.Fs } {
+    let read = names[..std.num.min(names.len, THEMES)]
+    "${names.len}\n${std.text.join(["${x}\n${stamp_of("${path}/${x}")}" for x in read], "\n")}"
+}
+
+priv fn read_folder(path: str, names: [str], what: str) -> desk.base.News needs { std.sys.Fs } {
+    let files = [(n.clone(), read_theme("${path}/${n}")) for n in names[..std.num.min(names.len, THEMES)]]
+    if names.len > THEMES { files.push(("${names.len - THEMES} more", .Err("only the first $THEMES files are read"))) }
+    .Folder { what: what.clone(), files }
+}
+
+priv fn read_theme(path: str) -> Result<str, str> needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_regular_bounded(path, THEME)? } catch { std.sys.IoError { kind, .. } => return .Err(why_of(kind)) }
+    try { .Ok(std.text.from_utf8_slice(raw.view_of())?) } catch { std.Malformed { .. } => .Err("it is not text") }
 }
 
 /// An empty fault means the file may be written. A missing file is an empty text.

@@ -6,16 +6,10 @@ namespace desk.paper
 @derive(Copy, Eq)
 priv struct Laid { wide: f32, size: f32, cell: f32, turn: u64 }
 
-/// A character: where it is, its bytes, its points and its run.
-@derive(Copy)
-priv struct Glyph { at: u64, len: u64, wide: f32, run: u64, blank: bool }
-
-/// Where a line may be broken.
-@derive(Copy, Eq)
-priv enum Breaks { AtBlanks, Anywhere }
-
 /// The column that is read: longer lines are hard to follow with the eye. In sizes of the text, as all of these.
 priv const WIDEST: f32 = 44.0
+/// A table may go this far where there is room, since nobody reads it across in one go.
+priv const TABLE: f32 = 84.0
 /// So much is left for the text, however deep it is.
 priv const LEAST: f32 = 8.0
 /// How far a list and a quote move their text in, and what code has around it.
@@ -30,12 +24,45 @@ priv const LETTERS: f32 = 100.0
 /// The size of what is said. A page is read for longer than a prompt.
 pub fn prose(f: desk.base.Facts) -> f32 { f.look.size + 1.0 }
 
-priv fn scale_of(kind: Kind) -> f32 {
+/// Where lines begin and end in a room: no longer than one likes to read, and in the middle of a wide one.
+pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {
+    let most = WIDEST * prose(f)
+    let edge = std.num.max(std.num.clamp((wide * 0.035).round(), 10.0, 28.0), ((wide - most) / 2.0).floor())
+    (edge, edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * prose(f)))
+}
+
+/// How far plain words go that are set like a document.
+pub fn wide_of(f: desk.base.Facts, text: str) -> f32 { bphux.paper.wide_in(plain_glyphs(f, text)) }
+
+priv fn plain_glyphs(f: desk.base.Facts, text: str) -> Vec<bphux.paper.Glyph> {
+    let all: Vec<bphux.paper.Glyph> = []
+    let at: u64 = 0
+    let run = bphux.screen.Joining.new()
+    for ch in text.chars() {
+        let len = bphux.paper.scalar_len(ch)
+        let cells = run.take(ch) ?? 1
+        let wide = if cells == 0 { 0.0 } else if f.letters.wide(ch, .Plain) is .Some(w) { w * prose(f) } else { cells.to_f32() * f.cell.w }
+        all.push(bphux.paper.Glyph { at, len, wide, run: 0, end: bphux.paper.end_at(ch) })
+        at += len
+    }
+    all
+}
+
+/// Where to break plain words that are set like a document. There is always one line.
+pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
+    let all = plain_glyphs(f, text)
+    let spans = bphux.paper.broken(all, room, .AtBlanks)
+    let at = text.len()
+    all.push(bphux.paper.Glyph { at, len: 0, wide: 0.0, run: 0 })
+    [(all[s.0].at, all[s.1].at) for s in spans]
+}
+
+priv fn scale_of(kind: bphux.paper.Kind) -> f32 {
     match kind { .Head { level } => if level == 1 { 1.7 } else if level == 2 { 1.35 } else if level == 3 { 1.15 } else { 1.0 }, _ => 1.0 }
 }
 
-pub fn Paper.size(p: Paper, f: desk.base.Facts, kind: Kind, ink: Ink) -> f32 {
-    if p.plain || kind is .Code || ink is .Code { f.look.size } else { prose(f) * scale_of(kind) }
+pub fn Paper.size(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bphux.paper.Ink) -> f32 {
+    if p.doc.plain || kind is .Code || ink is .Code { f.look.size } else { prose(f) * scale_of(kind) }
 }
 
 /// Lays it out for a room that is `wide`. False when it was laid out for that already.
@@ -47,42 +74,44 @@ pub fn Paper.fit(mut p: Paper, f: desk.base.Facts, wide: f32) -> bool {
     p.rows.clear()
     p.parts.clear()
     let size = prose(f)
-    // Lines are no longer than one likes to read, and stand in the middle of a wide tile. Source stays at the left.
-    let most = if p.plain { LETTERS * f.cell.w } else { WIDEST * size }
-    let edge = if p.plain { 8.0 } else { std.num.max(std.num.clamp((wide * 0.035).round(), 10.0, 28.0), ((wide - most) / 2.0).floor()) }
+    let (was, end): (f32, f32) = if p.doc.plain { (8.0, 8.0 + std.num.max(std.num.min(wide - 16.0, LETTERS * f.cell.w), LEAST * size)) } else { column(f, wide) }
+    let items = std.mem.take(mut p.doc.items)
+    // The text begins where the widest table does, and is no longer for that.
+    let more = std.num.max(std.num.min(p.widest_table(f, items), std.num.min(TABLE * size, wide - 20.0)) - (end - was), 0.0)
+    let edge = std.num.max(was - (more / 2.0).ceil(), std.num.min(was, 10.0))
     p.begin = edge
-    p.edge = edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * size)
-    let items = std.mem.take(mut p.items)
+    p.edge = edge + end - was
+    p.far = p.edge + more
     let widths: Vec<f32> = []
     for i in 0..items.len() {
         let x = items[i]
-        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { widths = p.widths(f, items[i..], table, p.edge - p.left_of(x, edge, size)) }
-        let near = (if i > 0 { items[i - 1].kind } else { Kind.Space }, if i + 1 < items.len() { items[i + 1].kind } else { Kind.Space })
+        if x.kind is .Cells { table } && (i == 0 || items[i - 1].kind != x.kind) { widths = p.widths(f, items[i..], table, p.right_of(x.kind) - p.left_of(x, edge, size)) }
+        let near = (if i > 0 { items[i - 1].kind } else { bphux.paper.Kind.Space }, if i + 1 < items.len() { items[i + 1].kind } else { bphux.paper.Kind.Space })
         p.place(f, x, near, edge, widths)
     }
-    p.items = move items
+    p.doc.items = move items
     true
 }
 
 /// Which letters nobody measured yet.
 priv fn Paper.look_for_unknown(mut p: Paper, f: desk.base.Facts) {
     let out: Map<u32, bool> = Map.new()
-    if !p.plain {
-        for r in p.runs { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
-        for x in p.items { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
+    if !p.doc.plain {
+        for r in p.doc.runs { if !(r.ink is .Code) { p.not_known(f, r, mut out) } }
+        for x in p.doc.items { if x.mark is .Some(m) { p.not_known(f, m, mut out) } }
     }
     p.unknown = move out
 }
 
-priv fn Paper.not_known(p: Paper, f: desk.base.Facts, r: Run, mut out: Map<u32, bool>) {
-    for ch in p.text[r.from..r.to].chars() {
+priv fn Paper.not_known(p: Paper, f: desk.base.Facts, r: bphux.paper.Run, mut out: Map<u32, bool>) {
+    for ch in p.doc.text[r.from..r.to].chars() {
         let letter: u32 = ch
         if f.letters.wide(letter, .Plain) is .None { let _ = out.insert(letter, true) }
     }
 }
 
 /// Where the text of an item begins.
-priv fn Paper.left_of(p: Paper, x: Item, edge: f32, size: f32) -> f32 {
+priv fn Paper.left_of(p: Paper, x: bphux.paper.Item, edge: f32, size: f32) -> f32 {
     std.num.min(edge + (x.quotes.to_f32() * QUOTE + x.lists.to_f32() * LIST) * size, p.edge - LEAST * size)
 }
 
@@ -90,9 +119,9 @@ priv fn Paper.left_of(p: Paper, x: Item, edge: f32, size: f32) -> f32 {
 pub fn Paper.quote_at(p: Paper, f: desk.base.Facts, q: u64) -> f32 { p.begin + q.to_f32() * QUOTE * prose(f) }
 
 /// How high a line of it is, and the room above the first and below the last.
-priv fn Paper.heights(p: Paper, f: desk.base.Facts, x: Item, begins: bool, ends: bool, near: (Kind, Kind)) -> (f32, f32, f32) {
+priv fn Paper.heights(p: Paper, f: desk.base.Facts, x: bphux.paper.Item, begins: bool, ends: bool, near: (bphux.paper.Kind, bphux.paper.Kind)) -> (f32, f32, f32) {
     let size = prose(f)
-    if p.plain { return (f.cell.h, 0.0, 0.0) }
+    if p.doc.plain { return (f.cell.h, 0.0, 0.0) }
     match x.kind {
         .Head { .. } => ((size * (scale_of(x.kind) * 1.3)).round(), 0.0, 0.0),
         .Text => ((size * 1.55).round(), if x.mark is .Some(_) { (size * 0.2).round() } else { 0.0 }, 0.0),
@@ -105,7 +134,7 @@ priv fn Paper.heights(p: Paper, f: desk.base.Facts, x: Item, begins: bool, ends:
 }
 
 /// `near` is what comes before it and after it.
-priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: Item, near: (Kind, Kind), edge: f32, widths: [f32]) {
+priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, near: (bphux.paper.Kind, bphux.paper.Kind), edge: f32, widths: [f32]) {
     let size = prose(f)
     let left = p.left_of(x, edge, size)
     let (begins, ends) = (near.0 != x.kind, near.1 != x.kind)
@@ -116,7 +145,7 @@ priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: Item, near: (Kind, Kind
         p.place_cells(f, x, table, row, (above, below), (begins, ends), widths)
         return
     }
-    let how: Breaks = if x.kind is .Code || p.plain { .Anywhere } else { .AtBlanks }
+    let how: bphux.paper.Breaks = if x.kind is .Code || p.doc.plain { .Anywhere } else { .AtBlanks }
     let inner = if x.kind is .Code { AROUND * size } else { 0.0 }
     if x.mark is .Some(m) && !(x.kind is .Code) {
         let wide = p.wide_between(f, x.kind, m.ink, m.from, m.to)
@@ -126,7 +155,7 @@ priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: Item, near: (Kind, Kind
         p.parts.push(Part { at: left - before, from: m.from, to: m.to, wide, ink: m.ink })
     }
     let all = p.glyphs(f, x.kind, x.from, x.to)
-    let spans = broken(all, p.edge - left - 2.0 * inner, how)
+    let spans = bphux.paper.broken(all, p.edge - left - 2.0 * inner, how)
     let begun = row.from
     for k in 0..spans.len() {
         p.lay(all[spans[k].0..spans[k].1], left + inner)
@@ -140,19 +169,19 @@ priv fn Paper.place(mut p: Paper, f: desk.base.Facts, x: Item, near: (Kind, Kind
 /// Below all the others.
 priv fn Paper.stack(mut p: Paper, f: desk.base.Facts, r: Row) {
     // The first has air above it.
-    let air = if p.plain || !p.rows.is_empty() { 0.0 } else { (prose(f) * 0.5).round() }
+    let air = if p.doc.plain || !p.rows.is_empty() { 0.0 } else { (prose(f) * 0.5).round() }
     p.rows.push(Row { y: p.high(), pad: r.pad + air, high: r.high + air, ..r })
 }
 
 pub fn Paper.high(p: Paper) -> f32 { if p.rows.is_empty() { 0.0 } else { let r = p.rows[p.rows.len() - 1]; r.y + r.high } }
 
-priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: Item, table: u32, row: Row, around: (f32, f32), ends: (bool, bool), widths: [f32]) {
-    let all: Vec<Vec<Glyph>> = []
+priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: bphux.paper.Item, table: u32, row: Row, around: (f32, f32), ends: (bool, bool), widths: [f32]) {
+    let all: Vec<Vec<bphux.paper.Glyph>> = []
     let lines: Vec<Vec<(u64, u64)>> = []
     let high: u64 = 1
     for i in x.from..x.to {
-        let glyphs = p.glyphs(f, x.kind, p.cells[i].from, p.cells[i].to)
-        let of = broken(glyphs, widths[i - x.from], .AtBlanks)
+        let glyphs = p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to)
+        let of = bphux.paper.broken(glyphs, widths[i - x.from], .AtBlanks)
         high = std.num.max(high, of.len())
         all.push(move glyphs)
         lines.push(move of)
@@ -162,12 +191,10 @@ priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: Item, table: u32,
         let at = row.left
         for c in 0..all.len() {
             // One that has no room at all is left out.
-            if k < lines[c].len() && at < p.edge {
+            if k < lines[c].len() && at < p.far {
                 let line = lines[c][k]
-                let first = p.parts.len()
-                let blank = std.num.max(widths[c] - wide_in(all[c][line.0..line.1]), 0.0)
-                p.lay(all[c][line.0..line.1], at + match p.tables[table.to_u64()].aligns[c] { .Right => blank, .Center => blank / 2.0, .None | .Left => 0.0 })
-                for i in first..p.parts.len() { p.parts[i].column = c }
+                let blank = std.num.max(widths[c] - bphux.paper.wide_in(all[c][line.0..line.1]), 0.0)
+                p.lay(all[c][line.0..line.1], at + match p.doc.tables[table.to_u64()].aligns[c] { .Right => blank, .Center => blank / 2.0, .None | .Left => 0.0 })
             }
             at += widths[c] + APART * prose(f)
         }
@@ -177,66 +204,72 @@ priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: Item, table: u32,
     }
 }
 
+/// How far a row goes.
+pub fn Paper.right_of(p: Paper, kind: bphux.paper.Kind) -> f32 { if kind is .Cells { .. } { p.far } else { p.edge } }
+
+/// What the widest table wants that stands by itself.
+priv fn Paper.widest_table(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item]) -> f32 {
+    let most: f32 = 0.0
+    for i in 0..items.len {
+        let x = items[i]
+        if x.kind is .Cells { table } && x.quotes + x.lists == 0 && (i == 0 || items[i - 1].kind != x.kind) {
+            let wants = p.wanted(f, items[i..], table)
+            let sum = gaps(f, wants.len())
+            for w in wants { sum += w.0 }
+            most = std.num.max(most, sum.ceil())
+        }
+    }
+    most
+}
+
+/// The room between so many columns.
+priv fn gaps(f: desk.base.Facts, columns: u64) -> f32 { APART * prose(f) * columns.saturating_sub(1).to_f32() }
+
 /// Every column gets what it needs, and the widest ones give when that is too much.
-priv fn Paper.widths(p: Paper, f: desk.base.Facts, items: [Item], table: u32, room: f32) -> Vec<f32> {
-    let t: view Table = p.tables[table.to_u64()]
-    let wants = Vec.filled(t.aligns.len(), 1.0f32)
+priv fn Paper.widths(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32, room: f32) -> Vec<f32> {
+    let wants = p.wanted(f, items, table)
+    bphux.paper.shared_out(wants, std.num.max(room - gaps(f, wants.len()), 0.0), 3.0 * prose(f))
+}
+
+/// The widest cell and the widest word of each column of the table that these begin with.
+priv fn Paper.wanted(p: Paper, f: desk.base.Facts, items: [bphux.paper.Item], table: u32) -> Vec<(f32, f32)> {
+    let t: view bphux.paper.Table = p.doc.tables[table.to_u64()]
+    let wants = Vec.filled(t.aligns.len(), (1.0f32, 1.0f32))
     for x in items {
         if x.kind != (.Cells { table }) { break }
-        for i in x.from..x.to { wants[i - x.from] = std.num.max(wants[i - x.from], wide_in(p.glyphs(f, x.kind, p.cells[i].from, p.cells[i].to))) }
+        for i in x.from..x.to {
+            let all = p.glyphs(f, x.kind, p.doc.cells[i].from, p.doc.cells[i].to)
+            let was = wants[i - x.from]
+            wants[i - x.from] = (std.num.max(was.0, bphux.paper.wide_in(all)), std.num.max(was.1, bphux.paper.widest_word(all)))
+        }
     }
-    shared_out(wants, room, prose(f))
-}
-
-/// `wants` made to fit `room`. Nobody goes below four letters or so, however many they are.
-priv fn shared_out(wants: [f32], room: f32, size: f32) -> Vec<f32> {
-    let left = std.num.max(room - APART * size * (std.num.max(wants.len(), 1) - 1).to_f32(), 0.0)
-    let least = 3.0 * size
-    let sum: f32 = 0.0
-    for w in wants { sum += w }
-    if sum <= left { return wants.to_vec() }
-    // The narrow ones keep what they want, and the others share the rest.
-    let limit = left / wants.len().to_f32()
-    for _ in 0..wants.len() {
-        let (taken, wide): (f32, u64) = (0.0, 0)
-        for w in wants { if w <= limit { taken += w } else { wide += 1 } }
-        let next = (left - taken) / std.num.max(wide, 1).to_f32()
-        if next <= limit + 0.01 { break }
-        limit = next
-    }
-    [std.num.min(w, std.num.max(limit, least)) for w in wants]
-}
-
-priv fn wide_in(all: [Glyph]) -> f32 {
-    let n: f32 = 0.0
-    for g in all { n += g.wide }
-    n
+    wants
 }
 
 /// How far a letter goes. What nobody measured yet is taken for one of the panes.
-pub fn Paper.wide_as(p: Paper, f: desk.base.Facts, kind: Kind, ink: Ink, letter: u32, cells: u64) -> f32 {
+pub fn Paper.wide_as(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bphux.paper.Ink, letter: u32, cells: u64) -> f32 {
     if cells == 0 { return 0.0 }
-    if p.plain || kind is .Code || ink is .Code { return cells.to_f32() * f.cell.w }
-    let cut: desk.base.Cut = match ink { .Strong | .Head => .Strong, .Slant => .Slanted, .Plain | .Struck | .Quiet | .Code | .Done | .Open => .Plain }
+    if p.doc.plain || kind is .Code || ink is .Code { return cells.to_f32() * f.cell.w }
+    let cut: desk.base.Cut = match ink { .Strong | .Head => .Strong, .Slant => .Slanted, _ => .Plain }
     if f.letters.wide(letter, cut) is .Some(w) { w * p.size(f, kind, ink) } else { cells.to_f32() * f.cell.w * scale_of(kind) }
 }
 
-pub fn Paper.wide_between(p: Paper, f: desk.base.Facts, kind: Kind, ink: Ink, from: u64, to: u64) -> f32 {
+pub fn Paper.wide_between(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, ink: bphux.paper.Ink, from: u64, to: u64) -> f32 {
     let run = bphux.screen.Joining.new()
     let n: f32 = 0.0
-    for ch in p.text[from..to].chars() { n += p.wide_as(f, kind, ink, ch, run.take(ch) ?? 1) }
+    for ch in p.doc.text[from..to].chars() { n += p.wide_as(f, kind, ink, ch, run.take(ch) ?? 1) }
     n
 }
 
-priv fn Paper.glyphs(p: Paper, f: desk.base.Facts, kind: Kind, from: u64, to: u64) -> Vec<Glyph> {
-    let out: Vec<Glyph> = []
+priv fn Paper.glyphs(p: Paper, f: desk.base.Facts, kind: bphux.paper.Kind, from: u64, to: u64) -> Vec<bphux.paper.Glyph> {
+    let out: Vec<bphux.paper.Glyph> = []
     let run = bphux.screen.Joining.new()
     for i in from..to {
-        let r = p.runs[i]
+        let r = p.doc.runs[i]
         let at = r.from
-        for ch in p.text[r.from..r.to].chars() {
-            let len = scalar_len(ch)
-            out.push(Glyph { at, len, wide: p.wide_as(f, kind, r.ink, ch, run.take(ch) ?? 1), run: i, blank: ch == ' ' })
+        for ch in p.doc.text[r.from..r.to].chars() {
+            let len = bphux.paper.scalar_len(ch)
+            out.push(bphux.paper.Glyph { at, len, wide: p.wide_as(f, kind, r.ink, ch, run.take(ch) ?? 1), run: i, end: bphux.paper.end_at(ch) })
             at += len
         }
     }
@@ -269,43 +302,17 @@ pub fn Paper.turned(p: Paper, top: u64, mut rest: f32, by: f32) -> u64 {
     at
 }
 
-/// The lines, each from one character to another. An empty text is one empty line.
-priv fn broken(all: [Glyph], room: f32, how: Breaks) -> Vec<(u64, u64)> {
-    let out: Vec<(u64, u64)> = []
-    let from: u64 = 0
-    let col: f32 = 0.0
-    let blank: Option<u64> = .None
-    let i: u64 = 0
-    while i < all.len {
-        // The blank that a line ends with may stick out.
-        let rests = how is .AtBlanks && all[i].blank
-        if col + all[i].wide > room && i > from && !rests {
-            let end = if how is .AtBlanks && blank is .Some(b) { b + 1 } else { i }
-            out.push((from, end))
-            from = end
-            blank = .None
-            col = wide_in(all[from..i])
-            continue
-        }
-        if rests { blank = .Some(i) }
-        col += all[i].wide
-        i += 1
-    }
-    out.push((from, all.len))
-    out
-}
-
 /// Puts one line of characters down, a part for each run in it.
-priv fn Paper.lay(mut p: Paper, line: [Glyph], left: f32) {
+priv fn Paper.lay(mut p: Paper, line: [bphux.paper.Glyph], left: f32) {
     let at = left
     let i: u64 = 0
     while i < line.len {
-        let r = p.runs[line[i].run]
+        let r = p.doc.runs[line[i].run]
         let part = Part { at, from: line[i].at, to: line[i].at, wide: 0.0, ink: r.ink, link: r.link }
-        while i < line.len && line[i].at == part.to && p.runs[line[i].run].ink == r.ink && p.runs[line[i].run].link == r.link { part.to = line[i].at + line[i].len; part.wide += line[i].wide; i += 1 }
+        while i < line.len && line[i].at == part.to && p.doc.runs[line[i].run].ink == r.ink && p.doc.runs[line[i].run].link == r.link { part.to = line[i].at + line[i].len; part.wide += line[i].wide; i += 1 }
         at += part.wide
         // No line or ground goes on under the blank that a line ends with.
-        if i == line.len && line[i - 1].blank { part.wide -= line[i - 1].wide }
+        if i == line.len && line[i - 1].end is .Blank { part.wide -= line[i - 1].wide }
         p.parts.push(part)
     }
 }

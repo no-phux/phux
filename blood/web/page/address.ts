@@ -15,7 +15,11 @@ const HERE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** The aim of an address, or why there is none. */
 export function aimOf(address: string): Aim | string {
   const page = new URL(address);
-  const secret = new URLSearchParams(page.hash.slice(1)).get("token") ?? "";
+  const secrets = new URLSearchParams(page.hash.slice(1));
+  // An invitation lets in a key that stays, and a page has no place to keep one. The server is not asked, so it stays good.
+  if (secrets.has("enroll"))
+    return "This link is an invitation, which a browser can't accept yet. It has not been used. On a computer with phux, give the whole link to `phux chat join` for a chat, or to `phux host add NAME --code` for a computer. On a phone, use the phux app.";
+  const secret = secrets.get("token") ?? "";
   if (!/^[0-9a-f]{64}$/.test(secret))
     return "The secret part of the link is missing. Open the link once more, all of it.";
   const session = page.searchParams.get("session") ?? "";

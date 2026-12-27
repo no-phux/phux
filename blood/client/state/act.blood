@@ -24,6 +24,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             c.errands.push(Errand { args: args.clone(), failed: failed.clone(), then: then.clone() })
         },
         .Find { text } => c.find(text),
+        .Follow { pane, to } => c.follow(pane, to),
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),

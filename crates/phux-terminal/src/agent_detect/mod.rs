@@ -22,7 +22,6 @@
 //! pairs, so a restart or a recycled pgid is a new occupant.
 
 pub(crate) mod identify;
-pub use phux_agent_session::agent_record as record;
 
 mod detector;
 mod edge;

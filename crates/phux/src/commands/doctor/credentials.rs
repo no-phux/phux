@@ -151,10 +151,7 @@ pub(super) fn client_certs_check(
             (Some(cert), Some(_)) => {
                 enrolled += 1;
                 if let Some(detail) = renewal_due(cert, now) {
-                    due.push((
-                        format!("{name}: {detail}"),
-                        format!("phux host renew {name}"),
-                    ));
+                    due.push((format!("{name}: {detail}"), entry.new_key_command()));
                 } else if let Some(ends) = admission_ends(cert) {
                     soonest = Some(soonest.map_or(ends, |soonest| soonest.min(ends)));
                 }

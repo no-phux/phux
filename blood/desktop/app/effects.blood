@@ -23,6 +23,7 @@ pub enum Effect {
     Save { to: Asker, path: str, edits: Vec<desk.base.Edit> },
     Watch { to: Asker, path: str },
     WatchConfig { to: Asker, path: str },
+    WatchThemes { to: Asker, path: str },
     After { to: Asker, ms: u64 },
     Notice { note: desk.base.Notice },
     Withdraw { id: str },

@@ -16,6 +16,14 @@ pub struct Theme {
     pub cursor: vt.Rgb = vt.Rgb { r: 236, g: 233, b: 226 },
     pub dark: bool = true,
     pub ansi: [vt.Rgb; 16] = [vt.Rgb { r: 236, g: 233, b: 226 }; 16],
+    /// How many colours its file leaves out.
+    pub filled: u64 = 0,
+}
+
+/// What is said of it beside its name.
+pub fn Theme.said(t: Theme) -> str {
+    let mode = if t.dark { "dark" } else { "light" }
+    match t.filled { 0 => mode, 1 => "$mode, 1 colour filled in", _ => "$mode, ${t.filled} colours filled in" }
 }
 
 pub fn Theme.ink(t: Theme) -> desk.base.Ink {
@@ -60,7 +68,7 @@ priv fn hex_of(text: str) -> vt.Rgb {
     vt.Rgb { r: (n >> 16 & 255).to_u8(), g: (n >> 8 & 255).to_u8(), b: (n & 255).to_u8() }
 }
 
-priv fn title_of_house(id: str) -> str { if CATALOG.find_index({ t => t.0 == id }) is .Some(i) { CATALOG[i].1.clone() } else { id.clone() } }
+priv fn title_of_house(id: str) -> str { if id.starts_with(FOLDER) { id[FOLDER.len..].clone() } else if CATALOG.find_index({ t => t.0 == id }) is .Some(i) { CATALOG[i].1.clone() } else { id.clone() } }
 
 /// The theme that the files name, when it is here. The system's look, dark and light have no colours of their own.
 priv fn worn(s: State, read: Read) -> Option<Theme> {
@@ -102,11 +110,59 @@ priv fn keep_theme(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     out.asks.push(.Close)
 }
 
+/// Before the name of one from the themes folder, as in `theme = "file:nord"`.
+priv const FOLDER: str = "file:"
+
+/// The themes folder as it is now, after the three of our own. Of two files of one name the first counts.
+priv fn got_folder(mut s: State, files: [(str, Result<str, str>)]) {
+    let on = if s.pick < s.themes.len() { s.themes[s.pick].id.clone() } else { "" }
+    s.themes.retain { t => !(t.from is .House && t.id.starts_with(FOLDER)) }
+    let unread: Vec<(str, str)> = []
+    let mine: Vec<Theme> = []
+    for (name, text) in files {
+        let stem = name[..name.rfind(".") ?? name.len].clone()
+        match text {
+            .Err(why) => unread.push((name.clone(), why.clone())),
+            .Ok(body) => match bphux.screen.palettes(name, body) {
+                .Err(why) => unread.push((name.clone(), why)),
+                .Ok(all) => for (more, p) in all {
+                    let title = "${stem}${more}"
+                    if !mine.any({ t => t.title == title }) { mine.push(of_palette("${FOLDER}${title}", title, .House, p)) }
+                },
+            },
+        }
+    }
+    let had = std.mem.take(mut s.themes)
+    let ours = std.num.min(had.len(), 3)
+    s.themes = had[..ours].to_vec()
+    s.themes.append_move(mine)
+    s.themes.append_move(had[ours..].to_vec())
+    s.unread = .Some(unread)
+    if !on.is_empty() { s.pick = s.themes.find_index({ t => t.id == on }) ?? 0 }
+}
+
+priv fn unread_themes(s: State) -> Vec<(str, str)> { s.unread.clone() ?? [] }
+
+/// Why the theme from the folder that is chosen can't be worn.
+priv fn theme_lost(s: State) -> Option<str> {
+    let unread = s.unread.clone()?
+    let id = read_now(s).theme_house
+    if !id.starts_with(FOLDER) || s.themes.any({ t => t.id == id }) { return .None }
+    let name = id[FOLDER.len..]
+    for (file, why) in unread { if file[..file.rfind(".") ?? file.len] == name { return .Some("The theme ${file} can't be used: ${why}.") } }
+    .Some("There is no theme ${name} in the themes folder any more.")
+}
+
+priv fn of_palette(id: str, title: str, from: Origin, p: bphux.screen.Palette) -> Theme {
+    Theme { title: title.clone(), from, id: id.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.cursor ?? p.ansi[15]), dark: p.dark, ansi: ansi_of(p.ansi), filled: p.filled }
+}
+
 priv fn got_theme(mut s: State, name: str, text: str, mut out: desk.base.Out) {
-    let light = false
-    let .Some(p) = bphux.screen.Palette.read(text, light) else { return }
+    // A name is an installed one's, and its file is always a colors.toml.
+    let .Ok(all) = bphux.screen.palettes(if name.starts_with("/") || name.starts_with("~") { name } else { "colors.toml" }, text) else { return }
+    let p = all[0].1
     let from: Origin = if name.starts_with("/") || name.starts_with("~") { .File } else { .Name }
-    let theme = Theme { title: name.clone(), from, id: name.clone(), bg: rgb(p.bg), fg: rgb(p.fg), accent: rgb(p.accent), cursor: rgb(p.ansi[15]), dark: p.dark, ansi: ansi_of(p.ansi) }
+    let theme = of_palette(name, name, from, p)
     if s.themes.find_index({ t => t.id == name && t.from == from }) is .Some(i) { s.themes[i] = theme.clone() } else { s.themes.push(theme.clone()) }
     if worn(s, read_now(s)) is .Some(t) && t.from == from && t.id == name { out.asks.push(.Paint { ink: .Some(t.ink()) }) }
 }

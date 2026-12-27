@@ -211,3 +211,76 @@ fn without_a_launcher_a_missing_keeper_is_an_error() {
     let result = client.claims(phux_work::ClaimFilter::default());
     assert!(matches!(result, Err(Error::Keeper(_))), "{result:?}");
 }
+
+/// A keeper that stays for no other reason leaves as an idle one after this.
+const STAYS: Duration = Duration::from_secs(30);
+
+fn leaves(keeper: Keeper) -> KeeperExit {
+    keeper.join().expect("join").expect("keeper")
+}
+
+/// A keeper that has answered, so its store is open, and whose folder was
+/// deleted then.
+fn start_and_lose_the_store() -> (tempfile::TempDir, Endpoint, Keeper) {
+    let (root, endpoint, keeper) = start_keeper(STAYS);
+    let client = Client::new(endpoint.clone(), None);
+    client.send_mail(mail("before")).expect("send");
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    (root, endpoint, keeper)
+}
+
+/// A state folder that was deleted, as by an uninstall, comes back only with a
+/// store of its own.
+#[test]
+fn a_keeper_whose_store_is_gone_ends() {
+    let (_root, endpoint, keeper) = start_and_lose_the_store();
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+    assert!(!endpoint.socket.exists(), "it takes its socket with it");
+    assert!(!endpoint.store.exists(), "and makes nothing anew");
+}
+
+/// As after the last logout, which empties the runtime folder: nobody reaches
+/// it any more, and it would keep the store from the next one.
+#[test]
+fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
+    let (_root, endpoint, keeper) = start_keeper(STAYS);
+    let client = Client::new(endpoint.clone(), None);
+    client.send_mail(mail("before")).expect("send");
+    std::fs::remove_file(&endpoint.socket).expect("remove");
+    std::fs::write(&endpoint.socket, "of another").expect("write");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+    assert!(endpoint.socket.exists(), "that one was not its own");
+    let next = run_keeper(&endpoint, Duration::from_millis(50));
+    assert_eq!(next.expect("the store is free"), KeeperExit::Idle);
+}
+
+/// What it would write is lost, so it carries nothing out.
+#[test]
+fn a_keeper_whose_store_is_gone_takes_no_request() {
+    let (_root, endpoint, keeper) = start_and_lose_the_store();
+    let sent = Client::new(endpoint, None).send_mail(mail("lost"));
+    assert!(sent.is_err(), "{sent:?}");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+}
+
+/// Its folder went while the caller was still writing: it is told to ask the
+/// next keeper, and not that it is done.
+#[test]
+fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
+    let (_root, endpoint, keeper) = start_keeper(STAYS);
+    let client = Client::new(endpoint.clone(), None);
+    client.send_mail(mail("before")).expect("send");
+    let mut stream = UnixStream::connect(&endpoint.socket).expect("connect");
+    writeln!(stream, "nonsense").expect("send");
+    let refused: serde_json::Value = serde_json::from_reader(BufReader::new(stream)).expect("json");
+    let build = refused["value"]["keeper"].as_str().expect("its build");
+    let mut slow = UnixStream::connect(&endpoint.socket).expect("connect");
+    // More than a socket holds, so this ends only once the keeper reads it.
+    slow.write_all(&vec![b' '; 512 * 1024]).expect("send");
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    writeln!(slow, r#"{{"build":"{build}","request":{{"op":"claims"}}}}"#).expect("send");
+    let mut answer = String::new();
+    BufReader::new(&slow).read_line(&mut answer).expect("read");
+    assert!(answer.contains("stale"), "{answer}");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+}

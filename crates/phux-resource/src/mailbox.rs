@@ -1,10 +1,6 @@
 //! [`Outbound`]: the mailbox payload toward a client. A leaf, so engines
 //! that frame their own output need not depend on the server.
 
-/// Default per-client outbound mailbox depth (frames are coalesced chunks,
-/// so eight is ample).
-pub const DEFAULT_CLIENT_MAILBOX: usize = 8;
-
 /// A message on a client's outbound mailbox.
 ///
 /// [`Outbound::Frame`] is encoded and written; [`Outbound::FatalError`]

@@ -200,7 +200,7 @@ pub(super) fn activation_lifecycle_terminate_and_exit_policy() {
     // An observed exit removes a Remove shell and retains a Retain job.
     h.report(ended(sh, Outcome::Exit(ExitOutcome::signaled(9))))
         .expect("ended");
-    assert!(h.reg.org().resource(&sh).is_none());
+    assert!(h.org.resource(&sh).is_none());
     h.report(ended(jb, Outcome::Exit(ExitOutcome::exited(3))))
         .expect("ended");
     let kept = h.resource(jb).activation.expect("activation");
@@ -365,8 +365,7 @@ pub(super) fn explicit_dormant_relaunch_replaces_only_launch_and_preserves_arran
     );
     let before = h.resource(resource);
     let arrangement = h
-        .reg
-        .org()
+        .org
         .arrangement(&h.session(session).arrangement.unwrap())
         .unwrap()
         .clone();
@@ -387,10 +386,7 @@ pub(super) fn explicit_dormant_relaunch_replaces_only_launch_and_preserves_arran
     assert_eq!(after.name, before.name);
     assert_eq!(after.on_exit, before.on_exit);
     assert_eq!(after.launch, Some(launch.clone()));
-    assert_eq!(
-        h.reg.org().arrangement(&arrangement.key),
-        Some(&arrangement)
-    );
+    assert_eq!(h.org.arrangement(&arrangement.key), Some(&arrangement));
     assert!(matches!(applied.effects.as_slice(), [Effect::Launch { spec, .. }] if spec == &launch));
     assert!(matches!(
         h.run(Op::ResourceRelaunch {

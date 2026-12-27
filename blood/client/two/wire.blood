@@ -131,7 +131,7 @@ priv fn size(w: u64, h: u64, cell: (u64, u64), unit: str) -> std.bytes.Bytes {
 }
 
 /// What a client can show, what it shows best first. A terminal comes in one of them alone.
-priv const FORMATS: [str; 9] = [VT, "image/jpeg", "image/png", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
+priv const FORMATS: [str; 10] = [VT, "image/jpeg", "image/png", "image/webp", "image/gif", bphux.paper.OWN, "text/markdown", "text/plain", "text/html", "application/json"]
 /// The only pictures that a terminal takes.
 priv const PNG: str = "image/png"
 
@@ -304,6 +304,17 @@ pub struct Welcome { pub host: Key, pub server: Key, pub client: u64 }
 pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
     Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, server: Key.of(bphux.field(body, 5) ?? b"")?, client: bphux.uint(body, 13) }
 }
+
+/// Of HELLO_OK: who the server knows the person here to be, as a creator names them in a document: `owner`, or
+/// `credential/ID` for a paired device. Empty for anybody else, and for a program in a pane.
+pub fn who(body: [u8]) -> str {
+    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(bphux.field(body, 14) ?? b"")) ?? { return "" }
+    let of = principal_in(v) ?? { return "" }
+    if of.as_str() is .Some(name) { return name }
+    match of.get_view("credential") { .Some(id) => "credential/${id.as_str() ?? ""}", .None => "" }
+}
+
+priv fn principal_in(v: std.json.Value) -> Option<view std.json.Value> { v.get_view("party")?.get_view("principal") }
 
 /// The key, the stream and the number of the event form in VIEW_OPENED. A view that takes none is only
 /// looked at. `cells` is whether it is a terminal, whose size is in character cells.

@@ -121,16 +121,12 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
-    usage: "CLIENT PHUX PHUX2-SERVER",
+    usage: "CLIENT PHUX",
     async run(args) {
-      const [client, phux, server, ...rest] = args;
+      const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const two = {
-        client: required(client, "CLIENT"),
-        server: required(server, "PHUX2-SERVER"),
-      };
       for (const one of [twoCheck, twoFarCheck, twoTilesCheck, twoChatCheck, luaTwoCheck]) {
-        await one(two, required(phux, "PHUX"), (line) => {
+        await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
       }
@@ -259,7 +255,8 @@ export const commands: Record<string, Command> = {
     usage: "2.0|all OLDER NEWER",
     help:
       "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
-      "`all` upgrades a 2.0 server beside a 1.x one, which goes on with its own program.",
+      "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
+      "its own program.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
