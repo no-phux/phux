@@ -348,7 +348,7 @@ pub enum Op {
         /// The revision the caller saw.
         expected: Revision,
         /// SHA-256 of new options; absent keeps the stored ones. They take the
-        /// right to open a block there.
+        /// right to open such a block there, whatever was given on this one.
         #[serde(default, with = "super::digest")]
         options_digest: Option<[u8; 32]>,
     },

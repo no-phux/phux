@@ -23,8 +23,17 @@ use super::request::{May, new_blocks, options_of};
 use super::{Around, Beside, Keep, Opening};
 use crate::edge2::{self, Ground, No, Viewer};
 
+/// A block that somebody starts.
+#[derive(Debug, Clone, Copy)]
+pub enum Starts<'a> {
+    /// Nobody was given a right on it by its name yet.
+    New(&'a Block),
+    /// It is there, and runs what it did.
+    Again(&'a Block),
+}
+
 /// Refuses a caller that lacks what starting this block takes.
-pub type MayOpen<'a> = &'a dyn Fn(&Need, &Block) -> Result<(), No>;
+pub type MayOpen<'a> = &'a dyn Fn(&Need, Starts<'_>) -> Result<(), No>;
 
 /// Refuses to change a block from the first to the second.
 pub type MayGo<'a> = &'a dyn Fn(&Block, &Block) -> Result<(), No>;
@@ -164,17 +173,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
     /// Ask for every block that this starts whether its sender may.
     fn check_starts(&self, asked: &edge2::Asked, may: MayOpen<'_>) -> Result<(), No> {
-        let again = match &asked.command.op {
-            Op::RunAgain { block, .. } => Some(*block),
-            _ => None,
-        };
-        let opened = asked.applied.reply.blocks.iter().map(|opened| opened.block);
-        let started: Vec<_> = opened.chain(again).collect();
-        for row in puts(asked).filter(|row| started.contains(&row.key)) {
+        for starts in puts(asked).filter_map(|row| starts(asked, row)) {
+            let (Starts::New(row) | Starts::Again(row)) = starts;
             let made_by = self.newest(&row.made_by.creator);
             let flavor = made_by.and_then(|(_, at)| at.declaration.flavor(base_of(row)));
             if let Some(flavor) = flavor {
-                may(&flavor.open_need, row)?;
+                may(&flavor.open_need, starts)?;
             }
         }
         Ok(())
@@ -223,6 +227,24 @@ fn puts(asked: &edge2::Asked) -> impl Iterator<Item = &Block> {
         Delta::PutBlock(row) => Some(&**row),
         _ => None,
     })
+}
+
+/// How this starts that block, if it does. Other options make it a new one: a
+/// right on what it was says nothing of what it will be.
+fn starts<'a>(asked: &edge2::Asked, row: &'a Block) -> Option<Starts<'a>> {
+    match &asked.command.op {
+        Op::RunAgain {
+            block,
+            options_digest: None,
+            ..
+        } if *block == row.key => Some(Starts::Again(row)),
+        Op::RunAgain { block, .. } if *block == row.key => Some(Starts::New(row)),
+        _ => {
+            let mut opened = asked.applied.reply.blocks.iter();
+            let is_opened = opened.any(|opened| opened.block == row.key);
+            is_opened.then_some(Starts::New(row))
+        }
+    }
 }
 
 fn not_stored(why: &Failed) -> No {
