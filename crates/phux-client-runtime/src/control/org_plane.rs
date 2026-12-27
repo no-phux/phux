@@ -135,14 +135,11 @@ impl ControlPlane {
         let now_ms = self.now_ms();
         let reports = self.org.journal.begin_connection(supported, now_ms);
         self.handle_org_reports(reports);
-        if !supported {
-            if self.org.pending_attach.take().is_some() {
-                self.attach_target = None;
-                self.error = Some(
-                    "cannot recover an exact session key on a peer without ORGANIZATION".into(),
-                );
-                self.set_status(super::Status::Failed);
-            }
+        if !supported && self.org.pending_attach.take().is_some() {
+            self.attach_target = None;
+            self.error =
+                Some("cannot recover an exact session key on a peer without ORGANIZATION".into());
+            self.set_status(super::Status::Failed);
         }
         if supported && self.options.automatic_lifecycle {
             self.queue_org_seed(OrgFilter::All);

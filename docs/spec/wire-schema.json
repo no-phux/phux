@@ -198,22 +198,6 @@
       ]
     },
     {
-      "name": "MOVE_RESOURCE",
-      "type_byte": 42,
-      "fields": [
-        {"id":1,"name":"REQUEST_ID","type":"u32","presence":"optional"},
-        {"id":2,"name":"TERMINAL","type":"ResourceId","presence":"required"},
-        {"id":3,"name":"OWNER_TERMINAL","type":"ResourceId","presence":"required"}
-      ]
-    },
-    {
-      "name": "VIEWPORT_COLORS",
-      "type_byte": 43,
-      "fields": [
-        {"id":1,"name":"COLORS","type":"DefaultColors","presence":"required"}
-      ]
-    },
-    {
       "name": "COMMAND",
       "type_byte": 49,
       "fields": [
@@ -464,14 +448,6 @@
         {"id":2,"name":"RESULT","type":"SpawnResult","presence":"required"},
         {"id":3,"name":"INSTANCE","type":"bytes16","presence":"optional"},
         {"id":4,"name":"REPLAYED","type":"bool","presence":"optional"}
-      ]
-    },
-    {
-      "name": "RESOURCE_MOVED",
-      "type_byte": 168,
-      "fields": [
-        {"id":1,"name":"REQUEST_ID","type":"u32","presence":"optional"},
-        {"id":2,"name":"RESULT","type":"MoveResult","presence":"required"}
       ]
     },
     {

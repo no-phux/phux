@@ -52,6 +52,14 @@ pub enum Touches {
     LocalWrite,
 }
 
+impl Touches {
+    /// Whether the tool asks the server for something.
+    #[must_use]
+    pub const fn asks_server(self) -> bool {
+        matches!(self, Self::Wire(_) | Self::Dangerous(_))
+    }
+}
+
 /// One tool.
 #[derive(Debug, Clone, Copy)]
 pub struct Row {

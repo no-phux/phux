@@ -154,7 +154,7 @@ impl Session {
         Self::over(Io::from_unix_stream(stream))
     }
 
-    fn over(link: Io) -> Self {
+    const fn over(link: Io) -> Self {
         Self {
             link,
             inbound: VecDeque::new(),
