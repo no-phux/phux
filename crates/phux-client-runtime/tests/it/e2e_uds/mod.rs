@@ -22,6 +22,7 @@ use tokio::net::{UnixListener, UnixStream};
 const DEADLINE: Duration = Duration::from_secs(20);
 
 mod approvals_live;
+mod enroll_live;
 mod fixtures;
 use fixtures::*;
 #[cfg(feature = "engine")]
