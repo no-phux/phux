@@ -10,9 +10,9 @@ pub const RESOURCE_NOTE_KEY: &str = "phux.note/v1";
 
 /// Terminal-scoped key holding the pane's notify mode ([`PaneNotify`]).
 ///
-/// UTF-8 `on`, `unread-only`, or `off` (`docs/status-bar.md#muting-a-pane`);
-/// absent is `on`. The server refuses any other value and keeps the mode on
-/// the pane's record, so it survives upgrades and restarts.
+/// UTF-8 `on`, `unread-only`, or `off`; absent is `on`. The server refuses
+/// any other value and keeps the mode on the pane's record, so it survives
+/// upgrades and restarts.
 pub const RESOURCE_NOTIFY_KEY: &str = "phux.notify/v1";
 
 /// Terminal-scoped key holding what the pane's agent's last turn did.

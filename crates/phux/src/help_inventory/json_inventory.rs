@@ -44,11 +44,7 @@ pub(super) fn json_leaves() -> Vec<(String, bool)> {
 /// Leaves whose only output is already one JSON document: a `--json` flag
 /// would be a no-op.
 const ALWAYS_JSON: &[&str] = &[
-    "phux agent question-receipt",
     "phux agent questions",
-    "phux agent respond-question",
-    "phux api call",
-    "phux api describe",
     "phux archive export",
     "phux fleet apply",
     "phux fleet assign",
@@ -58,14 +54,7 @@ const ALWAYS_JSON: &[&str] = &[
     "phux fleet report",
     "phux fleet verify",
     "phux mail hook-context",
-    "phux process create",
-    "phux process operation",
-    "phux process stop",
-    "phux resource execution",
     "phux resource list",
-    "phux terminal create",
-    "phux terminal operation",
-    "phux terminal run",
 ];
 
 /// Leaves with no `--json`, each for a reason a document cannot serve.

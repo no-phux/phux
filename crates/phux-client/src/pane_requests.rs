@@ -36,8 +36,8 @@ pub struct SpawnRequest {
     /// default). A placed pane also stays in its layout, exited, with its last screen.
     #[schemars(range(min = 0, max = 86400))]
     pub retain_secs: Option<u32>,
-    /// Deduplicate an identical spawn. For an unknown placed spawn result, read the receipt with
-    /// `phux_terminal_operation` rather than resolving the selector again.
+    /// Deduplicate an identical spawn: with the same key it makes no second pane, and answers
+    /// with the first.
     #[schemars(length(min = 32, max = 32), pattern(r"^[0-9a-fA-F]{32}$"))]
     pub idempotency_key: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.

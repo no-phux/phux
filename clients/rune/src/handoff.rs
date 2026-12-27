@@ -36,8 +36,7 @@ impl Payload {
     }
 }
 
-/// `phux-client-ffi`'s `projection::id::encode`, which the phone's pane ids
-/// come from; that crate is not in this graph, and the test pins the shape.
+/// How the phone writes a pane's id; the test pins the shape.
 fn pane(id: &ResourceId) -> String {
     match id {
         ResourceId::Local { id } => format!("local:{id}"),

@@ -58,9 +58,8 @@ phux spawn --retain=600 -- make test
   layout, exited, with its last screen, until closed or the time passes, as
   every placed pane does under `[defaults] retain-on-exit = true`. A server
   too old to do this refuses the spawn with `unsupported_server`.
-- If a placed spawn's reply is lost, read its receipt with
-  `phux terminal operation` using the session and key from the error, rather
-  than spawning again.
+- If the reply is lost, spawn again with the same `--idempotency-key`: it opens
+  [only one](./durable-terminals.md).
 
 ### Picking, moving files and recovering a pane
 
@@ -349,9 +348,8 @@ Other ways in:
 
 - **MCP:** register `phux mcp` as a stdio server; `phux mcp --schema` lists
   the tools ([MCP](./agents.md#mcp)).
-- **Durable creation:** `phux terminal create` and `phux api list` for
-  integrations that must survive lost replies
-  ([durable terminal creation](./scripting.md#durable-terminal-creation)).
+- **After a lost reply:** `--idempotency-key` makes a command safe to send again
+  ([open a terminal only once](./durable-terminals.md)).
 - **The socket:** framing and handshake in [protocol](./protocol.md), every
   frame in [`wire-schema.json`](./spec/wire-schema.json); `phux runtime-info
   --json` prints this binary's protocol and capabilities.
@@ -408,4 +406,4 @@ a plugin keeps its state directory.
 <a id="exact-execution-results"></a>
 
 If your program may crash or lose a reply halfway, create terminals so that you
-can ask later what happened: [durable terminal creation](./durable-terminals.md).
+can ask later what happened: [open a terminal only once](./durable-terminals.md).

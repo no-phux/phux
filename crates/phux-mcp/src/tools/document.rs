@@ -1,17 +1,17 @@
-//! The documents the core pane tools build here, and the requests of the
-//! tools among them that run in-process. Each document's JSON Schema is that
-//! tool's published output schema, and each request's its `inputSchema`
-//! (field docs are the property descriptions). The CLI verbs print
+//! The documents and the requests of the core pane tools. Each document's JSON
+//! Schema is that tool's published output schema, and each request's its
+//! `inputSchema` (field docs are the property descriptions). The CLI verbs print
 //! differently shaped `--json` documents, so these stay here.
 
 use phux_client::agent::document::objects;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 /// `phux_snapshot`: one screen read.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "only its schema is read")]
 pub(crate) struct SnapshotRequest {
     /// Target selector. Omit for the focused session.
     pub target: Option<String>,
@@ -43,8 +43,9 @@ pub(crate) struct SnapshotRequest {
 }
 
 /// `phux_snapshot`'s rendered capture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[expect(dead_code, reason = "only its schema is read")]
 pub(crate) enum SnapshotFormat {
     /// Inline-styled markup.
     Html,
@@ -53,8 +54,9 @@ pub(crate) enum SnapshotFormat {
 }
 
 /// `phux_send_keys`: input for one pane.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "only its schema is read")]
 pub(crate) struct SendKeysRequest {
     /// Target selector.
     pub target: String,
@@ -77,8 +79,9 @@ pub(crate) struct SendKeysRequest {
 }
 
 /// `phux_wait`: one poll of a pane.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "only its schema is read")]
 pub(crate) struct WaitRequest {
     /// Target selector. Omit for the focused session.
     pub target: Option<String>,
@@ -104,8 +107,9 @@ pub(crate) struct WaitRequest {
 }
 
 /// `phux_watch`: one bounded batch.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(dead_code, reason = "only its schema is read")]
 pub(crate) struct WatchRequest {
     /// Pane selector to watch. Omit to watch server-wide events and every local pane's
     /// `agent_state` changes.

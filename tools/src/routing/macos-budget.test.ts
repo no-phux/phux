@@ -27,7 +27,6 @@ const MACOS_BUDGET = [
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
   "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
-  "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.

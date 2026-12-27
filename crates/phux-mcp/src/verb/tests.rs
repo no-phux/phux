@@ -2,9 +2,9 @@
 
 use serde_json::{Value, json};
 
-use super::{call, cli_inputs, input, serves, takes, words};
+use super::{call, cli_inputs, input, words};
 use crate::cli_adapter::{CliAdapter, fake};
-use crate::tools::{ToolError, ToolSpec, registry};
+use crate::tools::{Handler, ToolError, ToolSpec, registry};
 
 const TWO: &str = "/s/phux2.sock";
 const ID: &str = "0123456789abcdef0123456789abcdef";
@@ -15,10 +15,14 @@ fn spec(name: &str) -> &'static ToolSpec {
         .unwrap_or_else(|| panic!("no tool {name}"))
 }
 
-/// The tools that run their verb on a 2.0 server only.
+/// The tools that are their verb as it stands, and those of a share, which are
+/// it on a 2.0 server.
 fn taken() -> Vec<&'static ToolSpec> {
     registry()
-        .filter(|spec| takes(spec, &json!({ "socket": TWO })))
+        .filter(|spec| {
+            matches!(spec.handler, Handler::Verb)
+                || crate::share_tools::is_verb(spec.name, &json!({ "socket": TWO }))
+        })
         .collect()
 }
 
@@ -61,8 +65,7 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
             if matches!(
                 key.as_str(),
                 "op" | "area" | "decision" | "apply" | "url" | "max_events"
-            ) || matches!(spec.name, "phux_terminal_create" | "phux_execution_result")
-            {
+            ) {
                 continue;
             }
             let args = match (spec.name, key.as_str()) {
@@ -88,27 +91,6 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
         ]
     );
     Ok(())
-}
-
-#[test]
-fn only_a_tool_that_asks_the_server_runs_its_verb_and_only_on_two() {
-    let names: Vec<_> = taken().iter().map(|spec| spec.name).collect();
-    for name in ["phux_ls", "phux_kill", "phux_git", "phux_documents"] {
-        assert!(names.contains(&name), "{name}");
-    }
-    for name in [
-        "phux_run",
-        "phux_mail_send",
-        "phux_plugin_profile",
-        "phux_operation_status",
-    ] {
-        assert!(!names.contains(&name), "{name}");
-    }
-    assert!(!takes(
-        spec("phux_ls"),
-        &json!({ "socket": "/s/phux.sock" })
-    ));
-    assert!(serves(&json!({ "socket": TWO })));
 }
 
 async fn said(name: &str, args: Value, phux: &CliAdapter) -> Result<Value, ToolError> {
@@ -259,7 +241,7 @@ async fn no_text_is_on_the_command_line() {
         ),
     ] {
         let (_dir, phux, log) = fake::cli("echo '{}'\n");
-        let done = if takes(spec(name), &json!({ "socket": TWO })) {
+        let done = if matches!(spec(name).handler, Handler::Verb) {
             said(name, args, &phux).await
         } else {
             crate::tools::call_with_adapter(name, &args, &phux).await

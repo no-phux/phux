@@ -5,84 +5,13 @@ order: 6
 
 # Resource kinds beyond terminals
 
-Run headless processes and publish trees, frames and typed documents.
+Publish trees, frames and typed documents.
 
 [Methods and grants](./reference/kinds.md)
 
 ## Headless processes
 
-`Process` runs a program in a session without a terminal, PTY, or pane.
-`phux server --no-seed` skips the initial shell; for no restored sessions use
-a separate socket and clean state. On the same local owner socket:
-
-```sh
-phux new --empty --json -s jobs
-session=$(phux ls --json | jq -r '.sessions[] | select(.name == "jobs") | .key')
-op=$(openssl rand -hex 16)
-phux process create --session "$session" --operation "$op" --cwd / \
-  -- /bin/true > created.json
-phux resource execution --request-json \
-  "$(jq -c '{execution:.execution_ref,timeout_secs:10}' created.json)"
-```
-
-Use absolute paths for program and cwd. The server runs argv directly with no
-inherited environment and all three standard streams on `/dev/null`; save
-output to a file. The program has the server user's filesystem and network
-access with no sandbox. Creation and lookup require the local owner connection
-without delegation.
-
-Success from `create` means the launch request was recorded. Inspect the
-[exact execution result](./scripting.md#exact-execution-results) for the
-outcome. After a lost reply, look up the original request:
-
-```sh
-phux process operation --session "$session" --operation "$op"
-phux resource list --session "$session"
-```
-
-`process create` and `process operation` print JSON with `authority`,
-`session`, `resource`, `idempotency_key`, `execution_ref` (null if activation
-unavailable), and `replayed`. `process stop` returns `accepted: true`, the
-stop `idempotency_key`, and supplied `execution_ref`. These receipts omit
-`schema_version`. `resource list` includes durable members without live pane
-handles; `ls` counts them in membership but omits them from its live pane list.
-
-To force-stop a running process, use its exact execution reference and a fresh
-operation ID (confirm at prompt or `--yes`); keep that ID to repeat the stop:
-
-```sh
-stop=$(openssl rand -hex 16)
-phux process stop --yes --operation "$stop" \
-  --execution-json "$(jq -c .execution_ref created.json)"
-```
-
-Acceptance records the request; read `resource execution` to confirm exit. The
-server signals the child's process group; descendants that leave it can
-survive. Killing the session requests a graceful stop before forced stop.
-
-Lookup never launches a program. Operation records are retained up to 24 hours
-or 10,000 newer operations; after eviction, reusing an ID can run again.
-Reconcile unknown outcomes before retrying. A crash can leave a surviving
-process or unobserved exit. Active processes block live upgrades. A cold start
-does not rerun a saved process.
-
-### Execution observations
-
-`resource execution` takes an `execution` object: full `authority`/`resource`
-keys, positive `activation`, nonzero 32-hex `instance`. Only `timeout_secs`
-(1–3600) may accompany it; omit for one read. Invalid input exits 2 with
-`error.code: "invalid_argument"` on stderr.
-
-The nullable `observation` repeats `activation` and `instance` and adds:
-
-| Field | Values |
-| --- | --- |
-| `state` | `starting`, `running`, `stopping`, `completed`, `failed`, `lost`, `abandoned`, `unknown` |
-| `outcome` | Null or `type`: `exited` + `code`, `signaled` + `signal`, `unobserved` (neither); handle unknown types |
-| `diagnostic` | Null or `stage` + nullable `errno`; only `pty`, `spawn`, `cwd`, `exec` prove failure before the program ran; `handshake`/`engine` leave it uncertain |
-| `persistence_pending` | While true, state is last committed; waits continue even if it looks final |
-
-A `lost` execution may still run; check the [result status](./scripting.md#exact-execution-results).
+A phux 2.0 server does not run these yet.
 
 ## Document resources
 

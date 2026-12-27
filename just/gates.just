@@ -72,15 +72,6 @@ rust-lint-builds: worktree-claim doc
     bun tools/main.ts ghostty-pin
 
 
-# The binding crate with the mobile artifact's exact features (ADR-0135). Each
-# test in a process of its own: a server that one of them starts holds, until it
-# runs, the ports that another has open and wants to close.
-[group('gates')]
-[private]
-binding-uniffi-test: old-phux
-    {{AUTO_SPAWN_BACKSTOP}} cargo nextest run --locked -p phux-client-ffi --no-default-features --features uniffi --lib
-
-
 # One agent integration's type, unit, packed-artifact, and audit gates.
 [group('gates')]
 integration-check PACKAGE: worktree-claim

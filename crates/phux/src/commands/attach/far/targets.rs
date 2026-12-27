@@ -227,7 +227,6 @@ mod tests {
             ("insert-pane box/@1 box/@2", vec!["box/@1", "box/@2"]),
             ("mv box/@1 box/work", vec!["box/@1", "box/work"]),
             ("swap-pane box/@1 box/@2", vec!["box/@1", "box/@2"]),
-            ("pane link box/work", vec!["box/work"]),
             ("git status box/@1", vec!["box/@1"]),
             ("upload box/@1 file", vec!["box/@1"]),
             ("rename box/work new", vec!["box/work"]),
@@ -332,7 +331,6 @@ mod tests {
             "git status a",
             "tag ls a",
             "agent show a",
-            "pane link a",
         ] {
             assert!(asks(&parsed(line)) == Asks::Read, "{line}");
         }

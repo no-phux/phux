@@ -1,8 +1,7 @@
 //! Bounded, shell-free adapter to the canonical `phux` CLI JSON surface.
 //!
-//! The residue tools (rows marked [`Exec::Cli`] in [`crate::tool_table`]) run
-//! here, and on a 2.0 server every other that asks it ([`crate::line_two`]). The
-//! child gets its words on standard input (never through a shell), runs under a
+//! The residue tools (rows marked [`Exec::Cli`] in [`crate::tool_table`]) and
+//! those that are a verb as it stands ([`crate::verb`]) run here. The child gets its words on standard input (never through a shell), runs under a
 //! deadline, is killed on cancel, and its output is drained under fixed memory
 //! caps.
 
@@ -200,8 +199,6 @@ impl CliAdapter {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        #[cfg(test)]
-        spawn_record::note(&self.program);
         let words: Vec<String> = args.into_iter().map(Into::into).collect();
         let mut line = json!(words).to_string();
         line.push('\n');
@@ -327,29 +324,6 @@ async fn read_bounded(
     Ok(BoundedBytes { bytes, truncated })
 }
 
-pub(crate) fn bounded_string(
-    args: &Value,
-    key: &str,
-    required: bool,
-) -> Result<Option<String>, ToolError> {
-    let Some(value) = args.get(key) else {
-        return if required {
-            Err(ToolError::new(format!("missing required string `{key}`")))
-        } else {
-            Ok(None)
-        };
-    };
-    let value = value
-        .as_str()
-        .ok_or_else(|| ToolError::new(format!("`{key}` must be a string")))?;
-    if value.is_empty() || value.len() > 4096 {
-        return Err(ToolError::new(format!(
-            "`{key}` must contain 1..=4096 bytes"
-        )));
-    }
-    Ok(Some(value.to_owned()))
-}
-
 pub(crate) fn bounded_strings(
     args: &Value,
     key: &str,
@@ -385,31 +359,6 @@ pub(crate) fn bounded_strings(
             Ok(value.to_owned())
         })
         .collect()
-}
-
-/// Test-only record of every CLI spawn this thread attempted. Thread-local:
-/// a `#[tokio::test]` runs on its own thread, so parallel tests stay apart.
-#[cfg(test)]
-pub(crate) mod spawn_record {
-    use std::cell::RefCell;
-    use std::ffi::OsStr;
-
-    thread_local! {
-        static SPAWNED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub(super) fn note(program: &OsStr) {
-        SPAWNED.with(|spawned| {
-            spawned
-                .borrow_mut()
-                .push(program.to_string_lossy().into_owned());
-        });
-    }
-
-    /// Drain and return what this thread spawned since the last call.
-    pub(crate) fn take() -> Vec<String> {
-        SPAWNED.with(|spawned| std::mem::take(&mut *spawned.borrow_mut()))
-    }
 }
 
 /// Shared fake `phux` executables for the tool tests.
@@ -555,7 +504,6 @@ mod tests {
     fn strict_argument_parsers_reject_wrong_shapes_and_bounds() {
         assert!(strict_object(&json!({ "x": 1 }), &["x"], &["x"]).is_ok());
         assert!(strict_object(&json!({ "extra": 1 }), &[], &[]).is_err());
-        assert!(bounded_string(&json!({}), "x", true).is_err());
         assert!(bounded_strings(&json!({ "x": [1] }), "x", true).is_err());
     }
 }

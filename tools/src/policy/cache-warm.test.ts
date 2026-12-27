@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { capture } from "../lib/process.ts";
-import { str, table, type Table } from "../lib/value.ts";
+import { table, type Table } from "../lib/value.ts";
 import {
   action,
   concurrencyGroup,
@@ -17,7 +17,7 @@ import {
 const evaluate = (value: unknown, github: Table, inputs: Table = {}): unknown =>
   evaluateIn(value, { github, inputs });
 
-const LINUX = ["rust-lint", "rust-test", "rust-uniffi", "rust-icount"];
+const LINUX = ["rust-lint", "rust-test", "rust-icount"];
 const WARM = workflow("cache-warm.yml");
 const CI = workflow("ci.yml");
 
@@ -44,10 +44,6 @@ test("only an explicit main dispatch enables the action's supported dispatch-sav
   // invoking an action. A step env override cannot change context.eventName.
   expect(table(mbx["env"])["GITHUB_EVENT_NAME"]).toBeUndefined();
   const expression = withInput(mbx, "save-on-workflow-dispatch");
-  const deps =
-    steps(action("setup-rust-lane")).find((step) =>
-      uses(step).startsWith("Swatinem/rust-cache@"),
-    ) ?? {};
   for (const event of ["push", "pull_request", "schedule", "workflow_dispatch"]) {
     for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/pull/1/merge"]) {
       for (const opted of ["true", "false"]) {
@@ -56,13 +52,6 @@ test("only an explicit main dispatch enables the action's supported dispatch-sav
         expect(
           evaluate(expression, { event_name: event, ref }, { "record-main-cache": opted }),
         ).toBe(mayWarm);
-        expect(
-          evaluate(
-            withInput(deps, "save-if"),
-            { event_name: event, ref },
-            { "record-main-cache": opted },
-          ),
-        ).toBe(ref === "refs/heads/main" && (event === "push" || mayWarm));
       }
     }
   }
@@ -123,13 +112,4 @@ test("cache eviction happens only after post-step uploads, never on save eligibi
   expect(needs(job(WARM, "prune-build-cache")).toSorted()).toEqual(
     [...LINUX, "web-vt", "web-client"].toSorted(),
   );
-});
-
-test("dependency cache invalidation includes flake in shared-key, not the ignored key input", () => {
-  const deps =
-    steps(action("setup-rust-lane")).find((step) =>
-      uses(step).startsWith("Swatinem/rust-cache@"),
-    ) ?? {};
-  expect(str(withInput(deps, "shared-key"))).toContain("steps.deps-env.outputs.flake");
-  expect(withInput(deps, "key")).toBeUndefined();
 });

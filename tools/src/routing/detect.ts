@@ -22,8 +22,6 @@ export const NO_LANES: Classification = {
   runeDirect: false,
   docsOnly: false,
   perfIcountNeeded: false,
-  mobileFfiNeeded: false,
-  uniffiNeeded: false,
   contentNeeded: false,
   testFilterset: "",
   unitMode: "skip",

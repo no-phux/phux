@@ -55,7 +55,7 @@ test("only the browser client realizes Chromium", () => {
 });
 
 test("the web jobs cache cargo dependencies and save them only from main", () => {
-  const pin = steps(action("setup-rust-lane"))
+  const pin = steps(action("rune-host"))
     .map(uses)
     .find((used) => used.startsWith("Swatinem/rust-cache@"));
   const step = steps(action("setup-web-cache")).find((candidate) =>

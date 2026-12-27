@@ -60,7 +60,7 @@ of this applies.
 # Ubuntu / Debian (.cargo/config.toml links Linux GNU builds with mold)
 sudo apt-get install -y git curl ca-certificates build-essential mold pkg-config xz-utils
 
-# macOS: libghostty and the FFI need full Xcode, selected
+# macOS: libghostty needs full Xcode, selected
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 brew install pkgconf
 ```
@@ -155,7 +155,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | ---- | ----------- |
 | docs | `just docs-check` |
 | pure Rust | `just core-check` |
-| server, TUI, CLI, FFI | `just crate-check phux-server` |
+| server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
 | browser client | `just web-check` |
@@ -353,9 +353,7 @@ keyboard protocol).
 | --- | --- |
 | Instructions per key and per output chunk | `key_inline`, `key_queued` and `output_forward` in `just perf-icount` |
 | The same on a 2.0 server, a picture for 20 viewers, lists of 200 blocks and a change among them, for the owner and for a guest with eight narrow grants | `key2`, `output2`, `picture2`, `sessions2`, `session2` and `commit2` in `just perf-icount` |
-| State locks, allocations and thread handoffs per key | `crates/phux-server/tests/key_path.rs`: exact, and changed only on purpose |
 | Time between hops of a real server | `python3 benchmarks/echo_hops.py gate BEFORE AFTER`, two release builds on a quiet machine |
-| A live server | `echo.inline` and `echo.server` in `phux perf` |
 
 `gate` runs `BEFORE` against itself to learn the noise first. Add
 `--slow-after` with the same build twice to see it fail.
@@ -363,7 +361,4 @@ keyboard protocol).
 Build observability: `just timings -p phux` (one package's Cargo timeline;
 compare like with like), `just dep-stats` (the whole lock graph;
 `cargo tree --locked -p phux -e normal,build` for one build),
-`just complexity`, `just llvm-lines`, `just bloat`. At run time: `phux perf`,
-`phux perf trace` and `phux perf alloc`
-([CLI reference](./reference/cli.md)). A new hot path needs only a
-`phux_perf` histogram to appear in reports and traces.
+`just complexity`, `just llvm-lines`, `just bloat`.

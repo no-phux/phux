@@ -20,11 +20,11 @@ ViewSource ─▶ create_view ─▶ view id ─▶ acquire_view ─▶ GridFram
 Event wake ─▶ drain/invalidate ─▶ acquire changed views/documents
 ```
 
-## The Swift and Kotlin library is ending
+## The Swift and Kotlin library has ended
 
-phux 2.0 has no `PhuxMobileFFI.xcframework` and no Android archive. The last 1.x
-release is the last one with them, and they speak only the 1.x protocol, so an
-app built on them can't connect to a 2.0 server. This does not affect the phux
+phux 2.0 has no `PhuxMobileFFI.xcframework` and no Android archive. The ones in
+1.x releases speak only the 1.x protocol, so an app built on them can't connect
+to a 2.0 server. This does not affect the phux
 phone apps, which don't use them.
 
 Before you move to 2.0, build your app on `phux-client-runtime` from Rust, as
@@ -81,12 +81,11 @@ a terminal in the selected/addressed session without changing selection.
 `WorkflowSubmission` is `NotQueued` (no accepted work), `Queued` (exact request
 id), or `Journaled` (retained operation id and optional spawn id); none is host
 commit or execution. Reconcile `OrganizationOperation` under the original
-operation after a lost receipt; `Unknown` never authorizes a new create. UniFFI
-spawn methods return `WireWorkflowSubmission`, not zero/void.
+operation after a lost receipt; `Unknown` never authorizes a new create.
 `spawn_terminal_in_directory` requires the existing session and does not
 create/select it. Session creation returns journaled operation text;
-`WireEvent::OrganizationOperation` carries settlement and the committed key.
-Queued spawns settle as `TerminalCreation`/`WireTerminalCreationOutcome`
+`Event::OrganizationOperation` carries settlement and the committed key.
+Queued spawns settle as `TerminalCreation`
 (`LiveTarget`, `Refused`, `Unknown`); `TerminalSpawned` is only a compatibility
 projection—never infer refusal from its text.
 
@@ -162,10 +161,7 @@ slot table, newest wins. On `Event::DocumentPublished`, read with
 wake follows, so no document is copied twice. Show the last one read, not the
 highest `seq`. One wake per resource waits undrained and is never dropped by
 the queue cap. A slot retires when its resource closes, detaches, is released,
-or the server/engine restarts. Without `engine`, documents are dropped. UniFFI
-`WireEvent::DocumentPublished` carries a `control` class (`page`, `window`,
-`display`); `send_document_input(resource_id, intent)` returns a request id
-settled by `WireEvent::DocumentInputResult`, or `0` if unsent.
+or the server/engine restarts. Without `engine`, documents are dropped.
 
 ## Runtime consumer contract
 
@@ -177,7 +173,7 @@ settled by `WireEvent::DocumentInputResult`, or `0` if unsent.
   spend a lease takeover once, never on every reconnect.
 - Geometry comes from server frames; only the size-owning view sends resize.
 - `close_terminals` needs a current handshake (and live organization snapshot
-  on an organization peer); it returns a request id or `None` (`0` in UniFFI),
+  on an organization peer); it returns a request id or `None`,
   settled by `TerminalsClosed` (possibly partially). Watch pane lifecycle for
   closure ([close intents](./organization.md#close-intents)).
 - The listener is a coalesced wake on the runtime thread, or synchronously on

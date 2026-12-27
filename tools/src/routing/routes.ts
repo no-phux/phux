@@ -170,7 +170,6 @@ const ROUTES: Record<string, Surface[]> = {
   // Release checks the guards and release workflows run.
   "packaging/{build-release-binaries,check-release-version,test-release-cpu-baselines}.sh": [],
   "packaging/skills/**": [],
-  "packaging/build-mobile-ffi-android.sh": [],
 };
 
 /**

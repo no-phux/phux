@@ -34,8 +34,7 @@ What C reads directly has to be open: `grid/packed.blood` opens those pages and 
 Every shipped build has it, and an engine that cannot be built stops the build. The browser client loads
 it as `clients/phux-web/vendor/ghostty-vt.wasm`; there too a pointer in a record is 64 bits.
 Two builds still have libghostty, because Blood makes no static library for them: the Android
-[app](../../clients/rune/xtask/src/android.rs) and [library](../../packaging/build-mobile-ffi-android.sh), and the
-[Nix package](../../nix/package.nix) on an Intel Mac. For Android it also needs API 28, and phux supports 24.
+[app](../../clients/rune/xtask/src/android.rs), and the [Nix package](../../nix/package.nix) on an Intel Mac. For Android it also needs API 28, and phux supports 24.
 
 Left alone, Blood builds for processors newer than some that phux runs on. `blood-engine` asks for the
 oldest, and `packaging/check-engine-baseline.sh` looks at every engine that CI builds.

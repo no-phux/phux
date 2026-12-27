@@ -93,6 +93,34 @@ fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
     /// Internal machine, maintainer, and compatibility commands.
+    // What only a server of phux 1.x does: each parses, so that it can say so.
+    const REFUSED: &[&str] = &[
+        "phux agent display",
+        "phux agent doc",
+        "phux agent page mirror",
+        "phux agent question-receipt",
+        "phux agent respond-question",
+        "phux agent surface follow",
+        "phux agent surface mirror",
+        "phux agent surface open",
+        "phux agent surface publish",
+        "phux agent surface standing",
+        "phux agent surface targets",
+        "phux agent tree mirror",
+        "phux agent tree open",
+        "phux agent tree publish",
+        "phux api",
+        "phux credentials",
+        "phux notify-mode",
+        "phux organize",
+        "phux pane",
+        "phux perf",
+        "phux process",
+        "phux resource execution",
+        "phux terminal",
+        "phux update --close-agent-sessions",
+        "phux upgrade --close-agent-sessions",
+    ];
     const INTERNAL: &[&str] = &[
         // The refdocs generator: machine-only since it
         // shipped.
@@ -145,8 +173,9 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent stats",
         // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
-        // Until 2.0 is released.
+        // For who comes from 1.x, whose last build names it.
         "phux preview-upgrade",
+        // A creator's own words, for programs.
         "phux creator",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",
@@ -176,7 +205,7 @@ fn no_unregistered_hidden_cli_surface() {
 
     let mut tree_rows = BTreeSet::new();
     walk(Cli::spec().root, "phux", &mut tree_rows);
-    for internal in INTERNAL {
+    for internal in INTERNAL.iter().chain(REFUSED) {
         assert!(
             tree_rows.remove(*internal),
             "{internal} is allowlisted as internal but no longer hidden \

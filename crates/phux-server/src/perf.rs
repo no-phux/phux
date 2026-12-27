@@ -1,8 +1,7 @@
 //! Server performance telemetry for `GET_PERF`: the host's hops, plus the
 //! rows of every app it serves.
 //!
-//! Metric names are diagnostic, not a wire contract; see
-//! `docs/troubleshooting.md#lag`.
+//! Metric names are diagnostic, not a wire contract.
 
 use phux_perf::Counter;
 

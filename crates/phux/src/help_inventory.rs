@@ -69,6 +69,18 @@ const GROUPS: &[&str] = &[
 /// lists the rest.
 const ROOT_PAGE_MAX: usize = 12;
 
+/// What only a server of phux 1.x does. Each says so and is not listed.
+const REFUSED: [&str; 8] = [
+    "api",
+    "credentials",
+    "notify-mode",
+    "organize",
+    "pane",
+    "perf",
+    "process",
+    "terminal",
+];
+
 #[test]
 fn only_internal_commands_are_hidden_from_the_inventory() {
     let mut hidden: Vec<_> = Cli::spec()
@@ -77,6 +89,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
         .iter()
         .filter(|sub| sub.hide && sub.cmd.name != "help")
         .map(|sub| sub.cmd.name)
+        .filter(|name| !REFUSED.contains(name))
         .collect();
     hidden.sort_unstable();
     assert_eq!(
@@ -85,7 +98,6 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "agent-pipe",
             "agent-stats-worker",
             "bootstrap",
-            // Until 2.0 is released.
             "creator",
             "gen-reference-docs",
             "host-pipe",

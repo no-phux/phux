@@ -78,7 +78,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-config-core` | config location, `extends` layering, profile and socket paths |
 | `phux-config` | `config.toml` schema, loader, defaults, validators |
 | `phux-design` | [design tokens](./design-language.md) and theme solver |
-| `phux-perf` | lock-free histograms behind `phux perf` |
+| `phux-perf` | lock-free histograms of the server and its terminals |
 | `phux-git` | the user's `git`/`gh` behind checkout methods |
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |
@@ -89,13 +89,12 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
-| `phux-producer` | tree, surface, page, and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools |
+| `phux-producer` | tree, surface, page, and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
 | `phux-client` | headless client behind CLI and MCP |
-| `phux-client-ffi` | the one binding crate (UniFFI Swift and Kotlin), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
 | `phux-agent-session` | `AgentSession` record stream and `phux.agent/v1` state |
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
@@ -106,7 +105,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
-| `phux` | the `phux` binary: argument parsing and dispatch; `agent tree|surface|page|doc|app` run `phux-producer` |
+| `phux` | the `phux` binary: argument parsing and dispatch |
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
 bridges their ids in [`id_bridge.rs`](../crates/phux-server/src/id_bridge.rs):
@@ -149,9 +148,8 @@ These hold because a gate fails when they break.
 
 `phux-client-core` takes frames and returns effects without I/O.
 `phux-client-runtime` adds dialing, reconnect, an engine thread for replicas,
-and a publication table; Rune and the FFI use it, while the TUI and browser
-run the kernel in their own loops. The [consumer contract](./embedding.md)
-owns epochs, delivery, and draw-list rules.
+and a publication table; Rune uses it, while the TUI and browser run the
+kernel in their own loops. The [consumer contract](./embedding.md) owns epochs, delivery, and draw-list rules.
 
 The native driver owns shared-control locking, resumable engine round trips,
 clocks/backoff, and attempt tracing. It releases the control lock during an

@@ -13,7 +13,6 @@ const PUBLISHED = new Set(["phux-protocol"]);
 const UNSAFE_ALLOWED = new Set([
   "phux-agent-session",
   "phux-beneath",
-  "phux-client-ffi",
   "phux-design",
   "phux-frozen",
   "phux-git",
@@ -32,7 +31,6 @@ const DOCS_OPTIONAL = new Set([
   "phux-agent-host",
   "phux-agent-session",
   "phux-client-core",
-  "phux-client-ffi",
   "phux-design",
   "phux-frozen",
   "phux-git",

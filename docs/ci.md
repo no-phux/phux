@@ -55,7 +55,7 @@ to the head with `gh pr merge --match-head-commit`.
 A `main` push whose exact tree a pull request already validated
 with the same lanes reuses that receipt
 ([`receipt.ts`](../tools/src/routing/receipt.ts)) and runs only the lanes
-`reused` in `plan.ts` keeps: ffi, native setup and rust icount.
+`reused` in `plan.ts` keeps: native setup and rust icount.
 
 ```text
 PR validates tree T, lanes L ──► validation receipt (tree T, lanes L)

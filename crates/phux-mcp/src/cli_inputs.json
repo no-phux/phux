@@ -428,12 +428,6 @@
     },
     "required": []
   },
-  "api list": {
-    "positionals": [],
-    "properties": {
-      "quiet": {}
-    }
-  },
   "approvals": {
     "positionals": [],
     "properties": {}
@@ -838,13 +832,6 @@
       "target": {}
     }
   },
-  "resource execution": {
-    "positionals": [],
-    "properties": {
-      "remote": {},
-      "request-json": {}
-    }
-  },
   "resource methods": {
     "positionals": [
       "target"
@@ -1108,20 +1095,6 @@
     "properties": {
       "tags": {},
       "target": {}
-    }
-  },
-  "terminal create": {
-    "positionals": [],
-    "properties": {
-      "request-json": {}
-    }
-  },
-  "terminal operation": {
-    "positionals": [],
-    "properties": {
-      "idempotency-key": {},
-      "remote": {},
-      "session": {}
     }
   },
   "upload": {

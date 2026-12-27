@@ -16,7 +16,6 @@ export const LANES = [
   "lint",
   "tests",
   "e2e",
-  "ffi",
   "icount",
   "integrations",
   "web",
@@ -38,7 +37,6 @@ export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]]
   lint: [["rust-lint-clippy"], ["rust-lint-builds"]],
   tests: [["test"]],
   e2e: [["e2e"]],
-  ffi: [["binding-uniffi-test"]],
   icount: [["perf-icount"]],
   integrations: [["agent-integrations-check"]],
   web: [["web-vt-check"], ["web-client-check"]],
@@ -228,7 +226,6 @@ function qualificationRequired(
 function needed(c: Classification, trigger: Trigger, options: PlanOptions): Record<Lane, boolean> {
   const push = trigger === "push";
   const rust = c.needed.has("phux");
-  const fullUnit = c.unitMode === "workspace" || c.unitMode === "rdeps";
   // Only fast-path pull requests may path-scope these. The aggregate
   // rejects a skip on main, even for docs/metadata.
   const icount =
@@ -239,7 +236,6 @@ function needed(c: Classification, trigger: Trigger, options: PlanOptions): Reco
     lint: rust,
     tests: rust && (push || c.unitMode !== "skip"),
     e2e: rust && (push || c.e2eNeeded),
-    ffi: rust && (push || (c.uniffiNeeded && fullUnit)),
     icount,
     integrations: c.needed.has("integrations"),
     web: c.needed.has("web"),
@@ -278,11 +274,10 @@ export function plan(c: Classification, trigger: Trigger, options: PlanOptions =
 
 /**
  * What a main push still runs when a pull request validated its exact tree.
- * A receipt never suppresses a lane main always qualifies: the binding (a PR
- * runs it only inside its closure), and native setup and rust icount (a PR
- * runs them only for their own inputs).
+ * A receipt never suppresses a lane main always qualifies: native setup and
+ * rust icount (a PR runs them only for their own inputs).
  */
-const KEPT_ON_REUSE: ReadonlySet<Lane> = new Set(["ffi", "icount", "native"]);
+const KEPT_ON_REUSE: ReadonlySet<Lane> = new Set(["icount", "native"]);
 
 export function reused(p: Plan): Plan {
   return {

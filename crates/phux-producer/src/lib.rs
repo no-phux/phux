@@ -13,6 +13,8 @@
 //!   (`doc_producer`);
 //! - an application launched and mirrored as one (`app`).
 //!
+//! Nothing starts it today: it speaks to a 1.x server only.
+//!
 //! The `phux` binary owns the verbs (argument parsing, output and wiring)
 //! and installs the [`Cli`] this crate reports through.
 

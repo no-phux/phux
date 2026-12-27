@@ -1,14 +1,12 @@
 //! The read-only diagnostic tools `phux_status`, `phux_doctor`, and
 //! `phux_whoami`: separate tools (ADR-0071 point 7(b)), each the canonical
 //! CLI's versioned document, so there is one implementation of every check.
-//! `status` and `doctor` run the CLI; `whoami` calls the
-//! `phux_client::whoami` read the CLI verb calls.
 //!
 //! `status` and `doctor` spend exit 1 on their interesting answer (a stopped
 //! server, a failed check) and still print the document, so exit 1 is
 //! allowed; an empty stdout under exit 1 is the real failure and reports the
-//! CLI's stderr error line. `whoami` has no such answer: every non-zero exit
-//! is its stderr error contract. There is deliberately no repair tool and no
+//! CLI's stderr error line. `whoami` has no such answer and is its verb as it
+//! stands. There is deliberately no repair tool and no
 //! log reader.
 
 #![allow(
@@ -16,17 +14,14 @@
     reason = "argv and parsed args are deliberately adjacent in thin CLI wrappers"
 )]
 
-use std::path::Path;
-
-use phux_client::attach::connection::Connection;
-use phux_client::whoami::{Fetched, WhoamiError, WhoamiRequest, fetch_on};
+use phux_client::whoami::WhoamiRequest;
 use serde_json::{Value, json};
 
 use crate::cli_adapter::{CliAdapter, DEFAULT_CALL_TIMEOUT};
-use crate::cli_tools::{typed_args, typed_schema};
+use crate::cli_tools::typed_schema;
 #[cfg(test)]
 use crate::tools::call_with_adapter;
-use crate::tools::{ToolError, ToolSpec, cli_refusal_error, socket_arg, transport_refusal_at};
+use crate::tools::{ToolError, ToolSpec};
 
 /// The exit `status` and `doctor` spend on a result (see the module docs).
 const EXIT_ANSWERED: i32 = 1;
@@ -43,9 +38,7 @@ pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::cli("phux_doctor", doctor_schema, |args, adapter| {
         Box::pin(run_diagnostic("doctor", doctor_schema, args, adapter))
     }),
-    ToolSpec::in_process("phux_whoami", whoami_schema, |args| {
-        Box::pin(run_whoami(args))
-    }),
+    ToolSpec::verb("phux_whoami", whoami_schema),
 ];
 
 fn status_schema() -> Value {
@@ -125,25 +118,6 @@ fn socket_overlay() -> Value {
     json!({ "socket": { "description": SOCKET_DESC } })
 }
 
-/// `phux whoami --json`'s record, or the error line that verb prints.
-async fn run_whoami(args: &Value) -> Result<Value, ToolError> {
-    typed_args::<WhoamiRequest>(args)?;
-    let socket = socket_arg(args)?;
-    let fetched = fetch_whoami(&socket).await.map_err(|err| {
-        let refusal = match &err {
-            WhoamiError::Transport(err) => transport_refusal_at(err, &socket, "whoami"),
-            other => other.refusal(),
-        };
-        cli_refusal_error(&refusal, 1)
-    })?;
-    Ok(fetched.raw)
-}
-
-async fn fetch_whoami(socket: &Path) -> Result<Fetched, WhoamiError> {
-    let mut conn = Connection::connect(socket).await?;
-    fetch_on(&mut conn).await
-}
-
 /// Execute `phux <verb> --json` and return its document.
 async fn run_diagnostic(
     verb: &str,
@@ -181,7 +155,6 @@ async fn run_diagnostic(
 mod tests {
     use std::path::PathBuf;
 
-    use phux_protocol::wire::frame::WhoamiRecord;
     use tempfile::TempDir;
 
     use super::*;
@@ -199,36 +172,6 @@ mod tests {
 esac
 "#,
         )
-    }
-
-    /// `phux_whoami` returns the server's record unchanged: the shared
-    /// protocol record, plus any field a newer server adds.
-    #[tokio::test]
-    async fn whoami_returns_the_record_verbatim() {
-        use phux_client::testkit::{self, ScriptSpec};
-        use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
-        use phux_protocol::wire::frame::{Scope, WHOAMI_KEY};
-
-        let mut raw = serde_json::to_value(phux_client::testkit::bearer_whoami()).unwrap();
-        raw["later"] = json!(true);
-        let bytes = raw.to_string().into_bytes();
-        let dir = tempfile::tempdir().unwrap();
-        let (socket, server) = testkit::spawn_serve_every(dir.path(), move || {
-            ScriptSpec::new()
-                .server_features(ServerFeatureSet::with(&[ServerFeature::Whoami]))
-                .stored_metadata(Scope::Global, WHOAMI_KEY, bytes.clone())
-        });
-        let result = run_whoami(&json!({ "socket": socket.to_string_lossy() })).await;
-        server.abort();
-        let result = result.expect("the record is read");
-        assert_eq!(result, raw, "the record must pass through unchanged");
-        crate::contract_tests::validate_output("phux_whoami", &result);
-        let record: WhoamiRecord = serde_json::from_value(result).unwrap();
-        assert_eq!(record, phux_client::testkit::bearer_whoami());
-        // An older server's record has no `ssh_client`.
-        raw.as_object_mut()
-            .map(|record| record.remove("ssh_client"));
-        crate::contract_tests::validate_output("phux_whoami", &raw);
     }
 
     /// The documents `phux status|doctor --json` print, built from the

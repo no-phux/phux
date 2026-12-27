@@ -217,7 +217,7 @@ and the server advertises the features it supports.
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
 | Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
-| Android | Play Store | Play Store. The mobile FFI zip on GitHub is a developer library. |
+| Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
 
 [Agent integrations](./agents.md) also have their own versions. A change on

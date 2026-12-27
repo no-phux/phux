@@ -1,5 +1,5 @@
 //! Predictive echo over the shared POD grid: the engine owner's per-view
-//! predictor, also driven by the `UniFFI` local engine in `phux-client-ffi`.
+//! predictor.
 
 use phux_client_core::grid::{Cell, Cursor, GridBuffer};
 use phux_client_core::predict::{

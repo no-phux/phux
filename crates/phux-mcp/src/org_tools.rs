@@ -1,33 +1,17 @@
-//! `phux_rm`, `phux_relaunch`, and `phux_organize`: the organization edits
-//! `phux rm`, `phux relaunch`, and `phux organize` make, over
-//! [`phux_client::org`] and [`phux_client::organize`]. Each returns the
-//! document the CLI prints under `--json`.
-//!
-//! A target is a key prefix (`^ab23cd`) resolved against the records, a
-//! session name, or any other selector resolved against a fresh snapshot to
-//! one Terminal and then to the record executing as it.
+//! `phux_rm`, `phux_relaunch`, and `phux_organize`: schemas for `phux rm`,
+//! `phux relaunch`, and `phux organize`.
 
-use phux_client::attach::connection::Connection;
-use phux_client::org::{
-    self, CommittedDocument, KeyMatch, KeyNames, OrgError, OrgInventory, OrganizeRequest,
-    RelaunchRequest, RmRequest,
-};
-use phux_client::selector::Selector;
-use phux_protocol::wire::frame::{OrgFilter, ResourceRecord, SessionRecord};
-use serde_json::{Value, json};
+use phux_client::org::{OrganizeRequest, RelaunchRequest, RmRequest};
+use serde_json::Value;
 
-use crate::cli_tools::{typed_args, typed_schema};
-use crate::tools::{ToolError, ToolSpec, parse_selector, socket_arg};
+use crate::cli_tools::typed_schema;
+use crate::tools::ToolSpec;
 
 /// The organization tools, in catalog order.
 pub(crate) const SPECS: &[ToolSpec] = &[
-    ToolSpec::in_process("phux_rm", rm_schema, |args| Box::pin(rm(args))),
-    ToolSpec::in_process("phux_relaunch", relaunch_schema, |args| {
-        Box::pin(relaunch(args))
-    }),
-    ToolSpec::in_process("phux_organize", organize_schema, |args| {
-        Box::pin(organize(args))
-    }),
+    ToolSpec::verb("phux_rm", rm_schema),
+    ToolSpec::verb("phux_relaunch", relaunch_schema),
+    ToolSpec::verb("phux_organize", organize_schema),
 ];
 
 fn rm_schema() -> Value {
@@ -61,151 +45,9 @@ fn organize_schema() -> Value {
     )
 }
 
-/// `phux_organize`: what `phux organize --json` prints.
-async fn organize(args: &Value) -> Result<Value, ToolError> {
-    use phux_client::organize::{self, Options};
-    let request = typed_args::<OrganizeRequest>(args)?;
-    let socket = socket_arg(args)?;
-    let mut conn = Connection::connect(&socket).await?;
-    let (judge, key_error) = organize::request_judge(request.offline).await;
-    let options = Options {
-        session: request.session,
-        judge,
-        min_confidence: request
-            .min_confidence
-            .unwrap_or(organize::DEFAULT_MIN_CONFIDENCE),
-        jev_timeout: organize::JEV_TIMEOUT,
-    };
-    let host = phux_config::instance::local_host_name();
-    let dry_run = !request.apply;
-    let mut outcome = organize::run(&mut conn, Some(&host), &options, dry_run)
-        .await
-        .map_err(|err| ToolError::new(format!("organize: {err} ({})", err.code())))?;
-    drop(conn);
-    outcome.judge_error = outcome.judge_error.or(key_error);
-    Ok(json!(organize::document(
-        &outcome.plan,
-        outcome.applied.as_ref(),
-        outcome.judge_error.as_deref(),
-        dry_run,
-    )))
-}
-
-/// What a target names.
-enum Target {
-    Session(SessionRecord),
-    Resource(ResourceRecord),
-}
-
-fn org_error(verb: &str, err: &OrgError) -> ToolError {
-    ToolError::new(format!("{verb}: {err} ({})", err.code()))
-}
-
-async fn records(conn: &mut Connection, verb: &str) -> Result<OrgInventory, ToolError> {
-    org::fetch(conn, OrgFilter::All, 1)
-        .await
-        .map_err(|err| org_error(verb, &err))
-}
-
-async fn resolve(
-    conn: &mut Connection,
-    inventory: &OrgInventory,
-    text: &str,
-    verb: &str,
-) -> Result<Target, ToolError> {
-    let parsed = parse_selector(text)?;
-    match &parsed {
-        Selector::Key(prefix) => {
-            return match inventory.resolve_key_prefix(prefix) {
-                Ok(KeyMatch::Session(record)) => Ok(Target::Session(record)),
-                Ok(KeyMatch::Resource(record)) => Ok(Target::Resource(record)),
-                Err(err) => Err(org_error(verb, &err)),
-            };
-        }
-        Selector::Session(name) => {
-            if let Some(record) = inventory.session_named(name) {
-                return Ok(Target::Session(record.clone()));
-            }
-        }
-        _ => {}
-    }
-    let (snapshot, degradation) = phux_client::state::get_state_on(conn).await?.into_parts();
-    let ids = phux_client::state::resolve_targets_on(conn, &parsed, &snapshot)
-        .await
-        .map_err(|err| crate::tools::agent_resolve_error(&err))?;
-    let [id] = ids.as_slice() else {
-        if ids.is_empty() {
-            let miss = phux_client::selector::Miss::new(&parsed, &snapshot, degradation);
-            return Err(crate::tools::missed(text, &miss));
-        }
-        return Err(ToolError::new(format!(
-            "'{text}' names {} panes; {verb} takes one",
-            ids.len()
-        )));
-    };
-    inventory
-        .resource_by_live(id)
-        .cloned()
-        .map(Target::Resource)
-        .ok_or_else(|| ToolError::new(format!("{text} has no record on this server")))
-}
-
-/// `^` and the shortest prefix of `key` no other record of `inventory`
-/// shares, the display `phux rm` and `phux relaunch` print ([`KeyNames`]).
-fn key_text(inventory: &OrgInventory, key: [u8; 16]) -> String {
-    KeyNames::of_inventory(inventory).display(key)
-}
-
-/// `phux_rm`: what `phux rm --json` prints.
-async fn rm(args: &Value) -> Result<Value, ToolError> {
-    let RmRequest { target, .. } = typed_args(args)?;
-    let socket = socket_arg(args)?;
-    let mut conn = Connection::connect(&socket).await?;
-    let inventory = records(&mut conn, "rm").await?;
-    let (result, key) = match resolve(&mut conn, &inventory, &target, "rm").await? {
-        Target::Session(record) => (
-            org::delete_session(&mut conn, record.key).await,
-            key_text(&inventory, *record.key.as_bytes()),
-        ),
-        Target::Resource(record) => (
-            org::remove_resource(&mut conn, record.key).await,
-            key_text(&inventory, *record.key.as_bytes()),
-        ),
-    };
-    drop(conn);
-    let committed = result.map_err(|err| org_error("rm", &err))?;
-    Ok(json!(CommittedDocument::new(
-        "rm", &target, &key, &committed
-    )))
-}
-
-/// `phux_relaunch`: what `phux relaunch --json` prints.
-async fn relaunch(args: &Value) -> Result<Value, ToolError> {
-    let RelaunchRequest { target, .. } = typed_args(args)?;
-    let socket = socket_arg(args)?;
-    let mut conn = Connection::connect(&socket).await?;
-    let inventory = records(&mut conn, "relaunch").await?;
-    let record = match resolve(&mut conn, &inventory, &target, "relaunch").await? {
-        Target::Resource(record) => record,
-        Target::Session(record) => {
-            return Err(ToolError::new(format!(
-                "relaunch: {target} is session {}; relaunch takes a pane",
-                phux_protocol::text::quoted(&record.name)
-            )));
-        }
-    };
-    let key = key_text(&inventory, *record.key.as_bytes());
-    let result = org::relaunch(&mut conn, record.key).await;
-    drop(conn);
-    let committed = result.map_err(|err| org_error("relaunch", &err))?;
-    Ok(json!(CommittedDocument::new(
-        "relaunch", &target, &key, &committed
-    )))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::json;
 
     #[tokio::test]
     async fn both_tools_refuse_malformed_arguments_before_any_dial() {

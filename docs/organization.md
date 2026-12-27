@@ -218,8 +218,7 @@ execution; it never resurrects the old PTY.
   TARGET --approve-raw` prints the complete archived and concrete execution
   recipes, then asks interactively (no `--yes` bypass). The desktop app's
   **Review Archived Raw Execution…** command opens the complete scrollable
-  recipe and a separate approval button. The local FFI `RawRelaunchReview`
-  exposes the same prepare/document/explicit exact-document approval lifetime.
+  recipe and a separate approval button.
 - Preparation is inert. The server retains one exact proposal on its original
   non-delegated Unix-owner connection, binding operation, resource, revision,
   current host incarnation, argv, cwd, environment, structured native spec and

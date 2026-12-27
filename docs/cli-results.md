@@ -6,7 +6,7 @@ nav: CLI results
 
 # CLI results
 
-JSON fields for sessions, panes, runs, inventory and durable terminals.
+JSON fields for sessions, panes, runs and inventory.
 
 Arguments are in the [CLI reference](./reference/cli.md). Agents, mail,
 claims, chat, missions, shares, configuration, plugins and Lua are in
@@ -56,38 +56,6 @@ still return a receipt on stdout.
 | `resource methods` | 1 | `resource`, `kind`, `methods[]` (`name`, `facet`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
 | `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable; `status`, `signal`, `reason`, `exited_at_ms`), `retained`, `waited_ms`, `cursor`, `evidence_lost`. A gap can hide a process exit. |
 | `resource show` with a full `^KEY` | 2 | `authority`, `resource`, `session`, `kind`, `name`, `terminal_id`, `execution`, `execution_ref`. Read the current activation; use the original execution reference to check an earlier one. |
-
-## Durable terminals and executions
-
-These commands and [fleet](./fleet-assignments.md#fleet-json-results) always
-return JSON. [Creation and retry](./scripting.md#durable-terminal-creation).
-
-| Command | Result |
-| --- | --- |
-| `api describe` | `schema_version`, `source`, `authority`, `instance`, `authorization`, `operation`. |
-| `api call` | The selected operation's result. Check `api describe` on the same server before constructing the request. |
-| `terminal create`, `terminal operation` | Version 1 receipt: `idempotency_key`, `authority`, `session`, `resource`, `placement` (`arrangement`, `entry`), nullable `execution`, `execution_ref`, `terminal_id`, and `replayed`. |
-| `resource list` | Array of the version 2 resource records described above. |
-| `resource execution` | Version 1: `execution`, `status` (`observed`, `timed_out`, `superseded`, `unavailable`), nullable `observation`. `timed_out` exits 124. |
-| `terminal run` | Version 1: `authority`, `session`, `idempotency_key`, `status`, nullable `receipt` and `result`. A launch error adds `error`; a failed execution query adds `observation_error`. |
-
-The receipt's `execution_ref` identifies one attempt by `authority`,
-`resource`, `activation` and `instance`. Its `execution` and the result's
-`observation` describe `activation`, `instance`, `state`, `outcome`,
-`diagnostic` and `persistence_pending`.
-
-For `terminal run`, check `status` before interpreting the exit code:
-
-| `status` | Exit |
-| --- | --- |
-| `exited`, `signaled` | Child code or 128 plus signal, respectively. Values outside 0–255 become 1. |
-| `timed_out` | 125. Waiting stopped; the process may still be running. |
-| `launch_failed` | 126. Launch failed before the requested program ran. |
-| `launch_not_sent`, `launch_refused` | 2 for an invalid request, otherwise 1. |
-| `launch_unknown`, `execution_unknown` | 1. Reconcile the original receipt before retrying. |
-
-An invocation error before the run report writes `schema_version: 1`
-and `error` (`code`, `message`, `outcome: "not_sent"`) to stderr.
 
 ## Agent streams and receipts
 

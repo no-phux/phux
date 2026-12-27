@@ -132,26 +132,6 @@ pub const TOOLS: &[Row] = &[
         touches: Touches::LocalRead,
     },
     cli(
-        "phux_terminal_operation",
-        "terminal operation",
-        Touches::Wire(&["GET_CREATION"]),
-    ),
-    cli(
-        "phux_terminal_create",
-        "terminal create",
-        Touches::Wire(&["RESOURCE_CREATE"]),
-    ),
-    cli(
-        "phux_execution_result",
-        "resource execution",
-        Touches::Wire(&["GET_ORGANIZATION"]),
-    ),
-    cli(
-        "phux_api_describe",
-        "api list",
-        Touches::Wire(&["DESCRIBE_API"]),
-    ),
-    cli(
         "phux_ls",
         "ls",
         Touches::Wire(&[RESOLVE, "GET_TERMINAL_STATE"]),

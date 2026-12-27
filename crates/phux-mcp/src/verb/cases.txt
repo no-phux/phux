@@ -60,14 +60,6 @@ phux_agent_clear {"target":"@1"}
     agent clear --json -- @1
 phux_whoami {}
     whoami --json
-phux_api_describe {}
-    api list --json
-phux_terminal_operation {"idempotency_key":"ID","session":"s"}
-    terminal operation --idempotency-key ID --session s
-phux_terminal_create {"argv":["true"],"idempotency_key":"ID","session":"s"}
-    terminal create --request-json {"argv":["true"],"idempotency_key":"ID","session":"s"}
-phux_execution_result {"execution":{"instance":"ID"}}
-    resource execution --request-json {"execution":{"instance":"ID"}}
 phux_resource_show {"target":"@1"}
     resource show --json -- @1
 phux_resource_methods {"target":"@1"}

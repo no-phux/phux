@@ -161,19 +161,7 @@ pub(crate) fn output_schemas() -> Value {
     host_schemas(&mut schemas, &resource_id);
     workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
     workspace_outputs::pane_schemas(&mut schemas, &resource_id);
-    for name in ["phux_terminal_operation", "phux_terminal_create"] {
-        let schema = phux_protocol::api::terminal_created_schema();
-        schemas.insert(name.into(), schema);
-    }
-    schemas.insert(
-        "phux_execution_result".into(),
-        phux_protocol::api::execution_result_schema(),
-    );
     schemas.insert("phux_git".into(), crate::git_tool::output_schema());
-    schemas.insert(
-        "phux_api_describe".into(),
-        crate::terminal_tools::description_schema(),
-    );
     schemas.insert(
         "phux_agent_questions".into(),
         phux_protocol::native_agent::questions::current_questions_schema(),
