@@ -70,14 +70,19 @@ const GROUPS: &[&str] = &[
 const ROOT_PAGE_MAX: usize = 12;
 
 /// What only a server of phux 1.x does. Each says so and is not listed.
-const REFUSED: [&str; 8] = [
+const REFUSED: [&str; 13] = [
     "api",
+    "chat",
     "credentials",
+    "fleet",
+    "mission",
     "notify-mode",
     "organize",
     "pane",
     "perf",
     "process",
+    "project",
+    "share",
     "terminal",
 ];
 
@@ -101,6 +106,7 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "creator",
             "gen-reference-docs",
             "host-pipe",
+            "keeper",
             "preview-upgrade",
             "stdio-bridge",
             "target-pipe",

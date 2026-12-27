@@ -94,13 +94,20 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent tree open",
         "phux agent tree publish",
         "phux api",
+        "phux chat",
         "phux credentials",
+        "phux fleet",
+        "phux host join --share-only",
+        "phux host ticket --share-only",
+        "phux mission",
         "phux notify-mode",
         "phux organize",
         "phux pane",
         "phux perf",
         "phux process",
+        "phux project",
         "phux resource execution",
+        "phux share",
         "phux terminal",
         "phux update --close-agent-sessions",
         "phux upgrade --close-agent-sessions",
@@ -117,6 +124,8 @@ fn no_unregistered_hidden_cli_surface() {
         // Far end of `phux attach --ssh`: machine-invoked
         // over ssh, same reasoning as stdio-bridge.
         "phux bootstrap",
+        // Keeps the store of mail and claims while somebody uses it.
+        "phux keeper",
         // `phux mcp` runs one for a target on a computer that was added.
         "phux target-pipe",
         // A plugin's `[[lua.scripts]]` event script: the server starts it
