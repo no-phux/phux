@@ -1,7 +1,8 @@
 // Every shipped build links phux's Blood engine, or says why it cannot (blood/engine/README.md).
+import { Glob } from "bun";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { repoPath } from "../lib/repo.ts";
+import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table, type Table } from "../lib/value.ts";
 import { action, job, jobs, run, steps, uses, workflow, workflowNames } from "./workflows.ts";
 
@@ -246,4 +247,22 @@ test("only BLOOD signs and publishes", () => {
   ] as const) {
     expect(table(job(workflow(file), id)["with"])["sign"]).toBeUndefined();
   }
+});
+
+test("the app's own tests start no phux, so a new setting never waits for a published one", () => {
+  const given = steps(job(workflow("blood-desktop.yml"), "app")).filter((step) =>
+    /phux/.test(`${run(step)} ${JSON.stringify(step["with"] ?? "")}`),
+  );
+  expect(given.length).toBeGreaterThan(1);
+  for (const step of given) {
+    expect([step["name"] ?? step["uses"], step["if"]]).toEqual([
+      expect.anything(),
+      expect.stringContaining("inputs.part != 'tests'"),
+    ]);
+  }
+  const files = [...new Glob("blood/{client,desktop}/**/*_tests.blood").scanSync(ROOT)];
+  expect(files.length).toBeGreaterThan(50);
+  const starts = /\b(?:sh|command)\("(?:[^"]*[;&|(] *)?phux\b/;
+  expect('let said = sh("cd /x; phux config check")?').toMatch(starts);
+  expect(files.filter((path) => starts.test(read(path)))).toEqual([]);
 });

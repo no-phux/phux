@@ -296,7 +296,7 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
 
-  # The desktop app: its tests, with the phux that is out, and its scripts against a server.
+  # The desktop app: its own tests, which need no phux, and its scripts against a server.
   app-tests:
     name: desktop
     needs: [plan, engine]
