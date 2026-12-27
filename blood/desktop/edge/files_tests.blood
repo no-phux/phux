@@ -1,5 +1,0 @@
-namespace desk.edge
-
-test "an app from a pane starts itself again without the pane's number" {
-    std.test.assert_eq("the words", std.text.join(without_pane("/a b/phux-blood"), "|"), "env|-u|PHUX_TERMINAL_ID|/a b/phux-blood")
-}

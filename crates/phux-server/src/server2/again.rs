@@ -152,23 +152,11 @@ pub(super) async fn read(
     Ok(answer)
 }
 
-/// Why it can't be told that a person is at this client, which is in no block.
-pub(super) fn doubt(one: &Client) -> Option<&'static str> {
-    if one.has_left {
-        return Some(
-            "this program was started in a block and has left it: start it from outside of phux, \
-             or say yes in another window",
-        );
-    }
-    (one.caller.evidence != Evidence::Issued)
-        .then_some("phux can't tell which program asks (its server has to see your processes)")
-}
-
 /// Whether this is the owner, and not a program that runs in a block of this
 /// computer or may do so. What runs on another device of theirs can't be told
 /// from them.
 pub(super) fn is_the_owner(one: &Client) -> bool {
-    let is_outside = one.caller.block.is_none() && doubt(one).is_none();
+    let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
     one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
 }
 
@@ -177,9 +165,11 @@ fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
         return Ok(());
     }
     let at = block.alias.0;
-    let is_outside = one.caller.block.is_none();
-    let doubt = doubt(one).filter(|_| is_outside);
-    let how = doubt.unwrap_or("press Enter in it, and not from inside of another block");
+    let how = if one.caller.evidence == Evidence::Unconfirmed {
+        "phux can't tell which program asks. Its server has to run where it sees your processes"
+    } else {
+        "press Enter in it, and not from inside of another block"
+    };
     let why = format!("@{at} would run a command again, and only a person may say so: {how}");
     Err(No::new(ErrorCode::PreconditionFailed, "needs_owner", why))
 }

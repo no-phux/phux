@@ -28,7 +28,6 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         listens: 0,
         kind: PrincipalKind::Human,
         caller: owner(),
-        has_left: false,
         actor: AuditActor::server(),
         proof: None,
         chunk: 1024,

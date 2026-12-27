@@ -426,7 +426,6 @@ impl super::host::Server {
             grant,
             bearer,
             caller,
-            has_left,
             actor,
         } = who;
         self.last_client += 1;
@@ -466,7 +465,6 @@ impl super::host::Server {
             platform: hello.platform.as_deref().map(plain),
             features: features.take(1).cloned().collect(),
             caller,
-            has_left,
             actor,
             rights,
             calls: 0,

@@ -199,8 +199,6 @@ pub(super) struct Who {
     /// The token it came with, which can be taken back too.
     pub(super) bearer: Option<BearerAdmission>,
     pub(super) caller: Caller,
-    /// Its program was started in a block here, and is in none now.
-    pub(super) has_left: bool,
     /// The same for the audit log.
     pub(super) actor: AuditActor,
 }
@@ -247,15 +245,11 @@ impl Guests {
         let credential = identity.credential.as_ref();
         let grant = self.policy.authorize_hello(&identity.peer, credential);
         let grant = grant.await.ok()?;
-        let (caller, has_left) = if grant.is_owner() {
+        let caller = if grant.is_owner() {
             let pid = pid_of(identity).unwrap_or(0);
-            host.with(|server, _| {
-                let caller = server.caller(pid);
-                let has_left = caller.block.is_none() && server.has_left_a_block(pid);
-                (caller, has_left)
-            })
+            host.with(|server, _| server.caller(pid))
         } else {
-            let caller = Caller {
+            Caller {
                 actor: Actor {
                     principal: grant.principal().clone(),
                     client: None,
@@ -265,14 +259,12 @@ impl Guests {
                 evidence: Evidence::Issued,
                 label: credential.and_then(|credential| credential.subject.clone()),
                 creator: None,
-            };
-            (caller, false)
+            }
         };
         Some(Who {
             grant,
             bearer,
             caller,
-            has_left,
             actor: audit_actor(identity),
         })
     }

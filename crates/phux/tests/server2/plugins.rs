@@ -44,25 +44,6 @@ fn key(server: &Server, name: &str) -> Result<phux_protocol::v2::SessionKey, Box
     Ok(serde_json::from_value(key)?)
 }
 
-/// It has the variables of the block that it is about, as a daemon from there
-/// would, and never was in it.
-#[test]
-fn a_hook_is_no_daemon_from_a_block() -> Tested {
-    let home = tempfile::tempdir()?;
-    let phux_is = crate::server::built("phux");
-    let phux_is = phux_is.display();
-    let run = format!("{phux_is} relaunch @$PHUX_TERMINAL_ID >part 2>&1; mv part $HOME/again");
-    let hook = format!("[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"{run}\" }}\n");
-    configure(home.path(), &hook)?;
-    let server = Server::at(home);
-    let made = phux(&server, &["spawn", "--retain", "--", "true"]);
-    made.ok();
-    let again = server.home.path().join("again");
-    let again = until("the hook ran", || std::fs::read_to_string(&again).ok());
-    assert!(again.contains("--approve-raw"), "{again}");
-    Ok(())
-}
-
 #[test]
 fn a_hook_hears_what_it_did_on_1x() -> Tested {
     let home = tempfile::tempdir()?;

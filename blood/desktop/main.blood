@@ -17,7 +17,6 @@ pub fn main() -> u8 needs { Io } {
     provide { native.AppSys } { if desk.edge.asked_for_links(args) is .Some(status) { return status } }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
-    if !scripted && desk.edge.left_pane(args) { return 0 }
     let again = option(args, "--again") ?? ""
     let script = desk.drive.Script.new([])
     let crashes = !scripted

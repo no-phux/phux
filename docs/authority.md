@@ -41,8 +41,7 @@ that takes them. What is about this moment, such as typing in an open view, is
 refused.
 
 - Only the owner decides, on the local socket or from a device paired with a
-  whole grant. Holding the permission is not enough. Every program that runs as
-  the owner has that socket, also one in a pane.
+  whole grant. Holding the permission is not enough.
 - The owner is shown what would happen and what was sent with it. If that has
   changed by the time of the yes, nothing is done.
 - An upgrade of the server refuses all that waits. Ask again after it.

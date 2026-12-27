@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{BlockKey, Caller, RunId};
+use phux_core::block::{BlockKey, Caller, Evidence, RunId};
 use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::Answered;
@@ -24,7 +24,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{self, AnswerVerdict, AskId};
 use tokio::sync::oneshot::Receiver;
 
-use super::again::{doubt, is_the_owner};
+use super::again::is_the_owner;
 use super::client::Client;
 use super::host::Server;
 use super::same;
@@ -172,11 +172,12 @@ fn as_person(one: &Client) -> Result<(), String> {
             "this device was paired before it could answer: run `phux workload repair-paired \
              {id}` on that computer, then connect again"
         ),
-        _ => {
-            let doubt = doubt(one).filter(|_| one.caller.block.is_none());
-            let how = doubt.unwrap_or("whoever may type can answer in the block itself");
-            format!("only the owner may answer it here; {how}")
+        _ if one.caller.evidence == Evidence::Unconfirmed => {
+            "only the owner may answer it here, and phux can't tell which program this is from"
+                .to_owned()
         }
+        _ => "only the owner may answer it here; whoever may type can answer in the block itself"
+            .to_owned(),
     })
 }
 

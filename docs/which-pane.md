@@ -41,8 +41,13 @@ cannot (it is older than this check, or tmux is in between), the pane is
 trusted, and the doubt is printed and shown as `pane_doubt`. A 2.0 server
 cannot when it runs in a container and the command does not, or when `/proc`
 hides the processes of others (`hidepid`). Such a command does not count as
-you ([below](#what-only-you-may-do)). If that happens to you, run the server
-where it sees your processes.
+you: it can't answer what only a person may, or have a command run again that
+needs your yes. If that happens to you, run the server where it sees your
+processes.
+
+A program that leaves its pane (a daemon, a tmux of its own) is outside of
+every pane, as you are at a terminal without phux. A 2.0 server takes it for
+you, so your yes is no protection against a program that runs as you.
 
 The sandbox has to let the command open phux's socket (`$PHUX_SOCKET`). One
 that does not makes every command fail with `transport`. phux puts no secret
@@ -58,33 +63,3 @@ This catches mistakes, not misuse: any program running as you can name any
 pane. It also cannot tell apart programs in one pane. A service that runs many
 agents and is still a child of the pane speaks as that pane for all of them;
 give each its own `PHUX_AGENT_ADDRESS`.
-
-## What only you may do
-
-A 2.0 server takes four things from you alone, and not from a program in a
-pane:
-
-- to have a command run again that needs your yes (`phux relaunch`)
-- to answer a question that is for a person
-- to agree that a web page opens on your machine when a program asks for it
-- to be given what a program in a pane copies
-
-A program that leaves its pane (a daemon, a tmux of its own) is in no pane, as
-you are at a terminal without phux. It does not count as you either: it still
-has the `PHUX_TERMINAL_ID` and `PHUX_SOCKET` that it was started with. phux
-says so when it refuses. Start it from outside of phux, or say yes in another
-client. If you give systemd the environment of a pane (`systemctl --user
-import-environment`), all that it starts later looks as if it left that pane:
-`systemctl --user unset-environment PHUX_TERMINAL_ID` ends that.
-
-The desktop app is yours also when you open it from a pane, with `open` on a Mac
-or with `phux-blood`, `xdg-open` or `gio launch` on Linux.
-
-phux knows this of what a terminal runs. A program that a page or another kind
-of tile starts, and that leaves it, still counts as you.
-
-`phux approve` is not among them: you may type it in a pane, and so may any
-program there.
-
-This finds accidents and is no protection against a program that means to: one
-that runs as you can drop the variables.
