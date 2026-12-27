@@ -121,14 +121,10 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
     {
         return Err(Box::new(command));
     }
-    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    if let Command::New(args) = &command
-        && let Some(name) = args.name.as_ref().or(args.session.as_ref())
-        && let Err(why) = check_name(name)
-    {
-        // Before a server is started for it.
-        return Ok(why.emit(args.json));
+    if let Some(code) = misused(&command) {
+        return Ok(code);
     }
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     // Who only looks begins nothing, so a server would have nothing to show.
     let starts = match &command {
         Command::Attach(args) => !args.viewer,
@@ -149,6 +145,19 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         return Ok(not_running((*why.err).clone(), &socket));
     }
     Ok(done(runtime, two, |two| verb(two, command)))
+}
+
+/// Refuse what is wrong as it was typed, before a server is asked or started.
+fn misused(command: &Command) -> Option<ExitCode> {
+    let json = crate::json_output_requested();
+    let why = match command {
+        Command::New(args) => check_name(args.name.as_ref().or(args.session.as_ref())?).err()?,
+        Command::Upload(args) => upload::check(args).err()?,
+        Command::Cp(args) => cp::ends(args).err()?,
+        Command::Download(args) => return download::asked(args, json).err(),
+        _ => return None,
+    };
+    Some(why.emit(json))
 }
 
 /// `phux` alone, which shows a session.
@@ -191,12 +200,7 @@ fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>
         }
         link
     } else {
-        runtime.block_on(async {
-            match connect(&socket).await {
-                Err(why) if is_way => Err(no_way(&socket, why)),
-                link => link,
-            }
-        })
+        runtime.block_on(connect(&socket))
     };
     let two = link.map(|link| Two { link, json, socket });
     Ok((runtime, two))
@@ -343,7 +347,8 @@ fn answers_within() -> Duration {
 }
 
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, answers_within()).await
+    let met = connect_within(socket, answers_within()).await;
+    met.map_err(|why| no_way(socket, why))
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
