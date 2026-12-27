@@ -13,7 +13,7 @@ pub(super) fn link_name(explicit: Option<&str>, magic_dns_name: Option<&str>) ->
 
 /// Percent-encode everything outside RFC 3986 `unreserved` — conservative on
 /// purpose, since the value lands inside a URI query a phone must parse.
-pub(super) fn percent_encode(value: &str) -> String {
+pub(crate) fn percent_encode(value: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {

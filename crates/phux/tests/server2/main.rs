@@ -73,6 +73,7 @@ mod lua_windows;
 mod mcp;
 mod migrate;
 mod mission;
+mod mission_board;
 mod moving;
 mod newer;
 mod no_server;

@@ -119,6 +119,7 @@ fn prepared(
         ExitCode::FAILURE
     })?;
     let chats = super::chats::chats(&dir);
+    let boards = crate::commands::two::mission_boards(&socket);
     let config = Config::of(&theirs, dir, engine);
     let start = Start {
         first: first(args, &config.settings.shell)?,
@@ -129,7 +130,7 @@ fn prepared(
     };
     Ok(Config {
         programs: programs(),
-        creators: creators(policy, chats),
+        creators: creators(policy, chats, boards),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
@@ -155,8 +156,12 @@ fn say_unused() {
 
 /// The creators that are part of the server. An administrator can say that
 /// nothing is shared from here.
-fn creators(policy: &MachinePolicy, chats: Arc<dyn Creator>) -> Vec<Arc<dyn Creator>> {
-    let mut all = vec![chats];
+fn creators(
+    policy: &MachinePolicy,
+    chats: Arc<dyn Creator>,
+    boards: Arc<dyn Creator>,
+) -> Vec<Arc<dyn Creator>> {
+    let mut all = vec![chats, boards];
     match policy.share() {
         Ok(()) => all.push(Arc::new(phux_share::Shares::default())),
         Err(why) => tracing::info!("nothing is shared: {why}"),

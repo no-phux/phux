@@ -4,6 +4,8 @@
 use std::fmt::Write as _;
 
 use phux_client::blocks::LinkError;
+use phux_core::PrincipalId;
+use phux_core::block::Open;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::DataAt;
 use serde::{Deserialize, Serialize};
@@ -40,6 +42,9 @@ pub(super) struct Task {
     /// The block that does it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) block: Option<wire::BlockRef>,
+    /// The person who does it, in no block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) taken: Option<Taken>,
     /// A block was asked for and is not known yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) starting: Option<Starting>,
@@ -66,6 +71,22 @@ pub(super) struct Starting {
     pub(super) at: u64,
 }
 
+/// A person said that they do it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Taken {
+    pub(super) at: u64,
+    #[serde(flatten)]
+    pub(super) by: Person,
+}
+
+/// A person, as the server knew them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Person {
+    #[serde(rename = "by")]
+    pub(super) name: String,
+    pub(super) principal: Open<PrincipalId>,
+}
+
 /// One line about a task.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Said {
@@ -82,9 +103,13 @@ pub(super) struct Finished {
     pub(super) at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) note: Option<String>,
-    /// The block it was typed in.
+    /// The block it was typed in, or the name of the person who typed it
+    /// elsewhere or pressed it on the board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) by: Option<String>,
+    /// That person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) principal: Option<Open<PrincipalId>>,
     /// Absent: somebody said so, and nothing was run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) proof: Option<Proof>,
@@ -119,8 +144,13 @@ impl Task {
 }
 
 impl Finished {
-    /// `just lint: ok in 40s at 0c5c850`, or that nothing was checked.
+    /// `just lint: ok in 40s at 0c5c850 by @7`, or `not checked, says @7`.
     pub(super) fn words(&self) -> String {
+        self.said_by(self.by.as_deref())
+    }
+
+    /// The same, with these words for who it was, or without any.
+    pub(super) fn said_by(&self, by: Option<&str>) -> String {
         let mut words = self.proof.as_ref().map_or_else(
             || "not checked".to_owned(),
             |proof| {
@@ -136,8 +166,13 @@ impl Finished {
                 words
             },
         );
-        if let Some(by) = &self.by {
-            let _ = write!(words, " by {by}");
+        if let Some(by) = by {
+            let said = if self.proof.is_some() {
+                " by"
+            } else {
+                ", says"
+            };
+            let _ = write!(words, "{said} {by}");
         }
         if let Some(note) = &self.note {
             let _ = write!(words, "; {note}");
@@ -402,6 +437,7 @@ mod tests {
                 at,
                 note,
                 by,
+                principal: None,
                 proof,
             }
             .words()

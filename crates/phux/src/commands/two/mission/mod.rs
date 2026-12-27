@@ -5,10 +5,15 @@
 //! be wrong about it after a restart. Any kind of block can do a task.
 
 mod board;
+mod creator;
+mod document;
 mod import;
+mod open;
+mod person;
 mod proof;
 mod record;
 mod start;
+mod steps;
 mod watch;
 
 use std::io::{IsTerminal as _, Read as _};
@@ -24,9 +29,12 @@ use serde_json::{Value, json};
 
 use self::board::Board;
 use self::record::{Finished, Mission, Task, no_task};
+use self::steps::is_to_do;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::{LaunchArgs, MissionAction, MissionArgs, SpawnSplit};
 use crate::output::quoted;
+
+pub(crate) use self::creator::mission_boards;
 
 const NOT_FOUND: ErrorCode = ErrorCode::NotFound;
 const SCHEMA_VERSION: u8 = 2;
@@ -80,6 +88,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
             };
             start::start(two, mission, task, launch).await
         }
+        MissionAction::Board { with } => open::board(two, &mission, with).await,
         MissionAction::Take { task, block } => take(two, mission, task, block.as_deref()).await,
         MissionAction::Say { text, task } => {
             one_line("what is said", &text)?;
@@ -109,14 +118,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
         MissionAction::Reopen { task } => {
             let by = two.own_at().await?;
             let change = |task: &mut Task| {
-                task.dropped = None;
-                // What was proved once stays to be read.
-                if let Some(done) = task.done.take() {
-                    task.say(
-                        by.clone(),
-                        format!("opened again; was done: {}", done.words()),
-                    );
-                }
+                task.reopen(by.clone());
                 Ok(())
             };
             two.change_task(mission.at, task, change).await?;
@@ -339,28 +341,11 @@ fn one_line<'a>(what: &str, text: &'a str) -> Result<&'a str, Refusal> {
     ))
 }
 
-/// Refuse a task that nobody can begin.
-fn is_to_do(number: u32, task: &Task) -> Result<(), Refusal> {
-    if task.is_open() {
-        return Ok(());
-    }
-    let was = if task.done.is_some() {
-        "done"
-    } else {
-        "dropped"
-    };
-    let message = format!("task {number} is {was}");
-    let remedy = format!("`phux mission reopen {number}` opens it again");
-    let code = codes::MISSION_NOT_STARTABLE;
-    Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
-}
-
 async fn take(mut two: Two, mission: Mission, number: u32, block: Option<&str>) -> Done {
     let block = two.block_to_change(block).await?;
     let change = |task: &mut Task| {
         is_to_do(number, task)?;
-        task.block = Some(block.block);
-        task.starting = None;
+        task.is_done_by(Some(block.block));
         Ok(())
     };
     two.change_task(mission.at, number, change).await?;
@@ -419,17 +404,16 @@ async fn finish(
             return Err(Refusal::new(code, failed, remedy, EXIT_FAILURE));
         }
     }
+    let person = by.is_none().then(|| two.person()).flatten();
+    let (name, principal) = person.map(|one| (one.name, one.principal)).unzip();
     let done = Finished {
         at: now_unix_ms(),
         note,
-        by,
+        by: by.or(name),
+        principal,
         proof,
     };
-    let change = |task: &mut Task| {
-        is_to_do(number, task)?;
-        task.done = Some(done.clone());
-        Ok(())
-    };
+    let change = |task: &mut Task| task.finish(number, done.clone());
     two.change_task(mission.at, number, change).await?;
     two.tell(mission, number, &format!("done, {}", done.words()))
         .await
