@@ -38,8 +38,15 @@ impl Place {
 
     /// Pair with that link. Gives the credential.
     fn comes(&self, ticket: &MintedTicket) -> Result<String, Box<dyn std::error::Error>> {
-        let key = rcgen::KeyPair::generate()?;
-        let csr = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(&key)?;
+        self.comes_with(ticket, &rcgen::KeyPair::generate()?)
+    }
+
+    fn comes_with(
+        &self,
+        ticket: &MintedTicket,
+        key: &rcgen::KeyPair,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let csr = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(key)?;
         let secret = hex::decode(&ticket.secret_hex)?;
         Ok(enroll_with_ticket(&self.paths, &secret, csr.der())?.credential)
     }
@@ -118,6 +125,27 @@ fn a_guest_is_ended_before_and_after_they_came() -> Tested {
     }
     assert!(place.comes(&unused).is_err(), "a link that was taken back");
     assert!(!place.is_active(&credential)?);
+    Ok(())
+}
+
+/// Who has a key here and uses a guest's link with it keeps what they had.
+#[test]
+fn a_guest_does_not_take_a_key_that_is_enrolled_along() -> Tested {
+    let place = Place::new();
+    let registry = &place.paths.registry;
+    let key = rcgen::KeyPair::generate()?;
+    let own = mint_ticket(
+        &tickets_path(registry),
+        vec!["observe@global".to_owned()],
+        3600,
+        600,
+    )?;
+    let own = place.comes_with(&own, &key)?;
+    let invited = place.invites(PLAN, Some("Ana"))?;
+    assert!(place.comes_with(&invited, &key).is_err());
+    end_guest(registry, &invited.id)?;
+    end_guests(registry, HERE, |_| true)?;
+    assert!(place.is_active(&own)?);
     Ok(())
 }
 

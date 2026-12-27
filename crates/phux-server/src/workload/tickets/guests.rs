@@ -259,10 +259,27 @@ pub fn guest_came_with(registry: &Path, id: &str, bearer: &str) -> Result<(), Wo
 }
 
 /// Note what is about to be enrolled with the ticket `id`.
+///
+/// Not what is enrolled already: that is somebody's own, and would end with the
+/// guest.
 pub(super) fn comes(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+    let records = WorkloadRegistry::load(registry)?;
+    let mut enrolled = records.credentials().iter();
+    if enrolled.any(|record| record.id == credential) {
+        return Err(WorkloadError::AlreadyRegistered(credential.to_owned()));
+    }
+    has(registry, id, Some(credential))
+}
+
+/// What was noted was enrolled by somebody else just then.
+pub(super) fn comes_not(registry: &Path, id: &str) -> Result<(), WorkloadError> {
+    has(registry, id, None)
+}
+
+fn has(registry: &Path, id: &str, credential: Option<&str>) -> Result<(), WorkloadError> {
     change(registry, id, |ticket| {
         if let Some(guest) = &mut ticket.guest {
-            guest.credential = Some(credential.to_owned());
+            guest.credential = credential.map(str::to_owned);
         }
     })
 }

@@ -283,6 +283,26 @@ fn a_guest_stays_over_a_restart_and_only_while_there_is_the_block() -> Tested {
     Ok(())
 }
 
+/// The blocks that they were invited to are in the store that was replaced.
+#[test]
+fn guests_end_when_the_server_begins_anew() -> Tested {
+    let mut host = Host::new()?;
+    let ana = Computer::new()?;
+    let pair = host.invites(&["plan", "--as", "Ana"]);
+    let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
+    ana.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    assert_eq!(host.status(id).as_deref(), Some("active"));
+    host.here.stops()?;
+    host.server.wait()?;
+    host.here.does(&["server", "restore", "--empty", "--yes"])?;
+    host.follows()?;
+    until("the guest's end", || {
+        (host.status(id)? == "revoked").then_some(())
+    });
+    assert_ne!(ana.phux(&["ls", "--remote", "box"])?.code, Some(0));
+    Ok(())
+}
+
 /// After a rollback the file may be that of a newer phux.
 #[test]
 fn others_are_listed_and_revoked_when_the_guests_can_not_be_read() -> Tested {

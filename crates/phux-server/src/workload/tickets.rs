@@ -526,7 +526,11 @@ pub fn enroll_with_ticket(
             redeemed.scopes,
             redeemed.credential_expires_at,
             guest,
-        )?;
+        );
+        if matches!(registered, Err(WorkloadError::AlreadyRegistered(_))) {
+            guests::comes_not(&paths.registry, &redeemed.id)?;
+        }
+        let registered = registered?;
         guests::came(&paths.registry, &redeemed.id, &registered.id)?;
         registered
     } else {
