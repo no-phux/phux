@@ -146,7 +146,7 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^(page::film|soak)::/)'
+      --test-threads=1 --no-fail-fast -E 'binary(=server2) & test(/^(page|mcp)::/) - test(/^page::film::/)'
 
 
 # Fast e2e + perf gates (every PR), without the tests that need a terminal
