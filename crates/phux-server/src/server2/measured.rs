@@ -124,6 +124,7 @@ impl Room {
             caller,
             actor: AuditActor::server(),
             link: None,
+            is_own: false,
         };
         let id = self.host.with(|server, _| server.join(&hello, who, out));
         self.seats.push(Seat {

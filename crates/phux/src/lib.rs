@@ -53,6 +53,7 @@ mod help_inventory;
 pub use commands::server::AUTO_SPAWN_IDLE_ENV;
 pub use commands::server::ENSURE_TIMEOUT_ENV;
 pub use commands::server::programs;
+pub use commands::two::mission_boards;
 
 /// Record this build's source checkout `distros/` directory, searched last
 /// for a bundled `--distro`. The binary passes it so no checkout path keys

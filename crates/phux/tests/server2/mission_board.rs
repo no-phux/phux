@@ -9,7 +9,7 @@ use phux_protocol::v2::{Opaque, server::ToClient};
 use serde_json::{Value, json};
 
 use crate::agent_start::plugin;
-use crate::cli::{phux, with};
+use crate::cli::{phux, phux_at, phux_command, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::creators::{announce, block_id, list_done, register};
 use crate::door::Door;
@@ -212,5 +212,31 @@ fn a_board_follows_the_session_that_it_is_in() -> Tested {
     assert!(board.press(&server, "done", "1").is_some());
     phux(&server, &["mission", "new", "Another", "-s", "other"]).ok();
     board.shows(&server, "# Another");
+    Ok(())
+}
+
+/// A board that nobody looks at is nobody who is there.
+#[test]
+fn a_server_with_a_board_still_ends_when_nobody_is_there() -> Tested {
+    let home = tempfile::tempdir()?;
+    let socket = home.path().join("run/phux2.sock");
+    let args = ["server", "--session", "work", "--exit-after-idle", "3"];
+    let mut command = phux_command(home.path(), &socket);
+    let mut server = command.args(args).spawn()?;
+    let asks = |args: &[&str]| phux_at(home.path(), &socket, args);
+    until("the server", || {
+        (asks(&["ls"]).code == Some(0)).then_some(())
+    });
+    asks(&["mission", "new", "Ship it", "-s", "work"]).ok();
+    let made = asks(&["mission", "board", "-s", "work", "--json"]).json();
+    asks(&["mission", "add", "a"]).ok();
+    let at = format!("@{}", made["terminal_id"]);
+    // Read once, with nobody who looked before.
+    until("the new task", || {
+        let page = asks(&["snapshot", &at]).out;
+        page.contains("**0** of 1 done").then_some(())
+    });
+    let ended = until("its end", || server.try_wait().ok()?);
+    assert!(ended.success(), "{ended}");
     Ok(())
 }

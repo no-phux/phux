@@ -164,20 +164,24 @@ pub(super) fn page(board: &Board, agents: bool, now: u64) -> String {
         let tasks = mission.tasks.iter();
         tasks.filter(move |(_, task)| board.state(task) == state)
     };
-    // What is to do comes first, and then what was done last.
     let mut done: Vec<_> = of(State::Done).collect();
     done.sort_by_key(|(_, task)| std::cmp::Reverse(Board::last(task)));
-    let older = done.len().saturating_sub(DONE_ROWS);
-    done.truncate(DONE_ROWS);
-    let open = mission.tasks.iter().filter(|(_, task)| task.is_open());
-    let rows: Vec<_> = open
-        .chain(done)
+    let older = done.split_off(done.len().min(DONE_ROWS));
+    let older: Vec<_> = older.into_iter().map(|(number, _)| number).collect();
+    // By number, so that no row moves under the pointer when a button is
+    // pressed.
+    let shown = mission
+        .tasks
+        .iter()
+        .filter(|(number, task)| board.state(task) != State::Dropped && !older.contains(&number));
+    let rows: Vec<_> = shown
         .map(|(number, task)| row(board, *number, task, agents, now))
         .collect();
     if !rows.is_empty() {
         page.push_str(&table(&rows));
     }
-    if older > 0 {
+    if !older.is_empty() {
+        let older = older.len();
         let _ = writeln!(page, "\nand {older} more that are done: `phux mission`");
     }
     for (number, task) in of(State::Dropped) {

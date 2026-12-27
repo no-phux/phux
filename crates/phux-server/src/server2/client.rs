@@ -47,6 +47,8 @@ pub(super) struct Client {
     pub(super) proof: Option<WatchedConnection>,
     /// The browser link it came with.
     pub(super) link: Option<Link>,
+    /// It is a part of this server, and nobody who is there.
+    pub(super) is_own: bool,
     /// How many methods it waits for.
     pub(super) calls: usize,
     /// How many of them only wait for news.

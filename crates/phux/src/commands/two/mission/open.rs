@@ -13,6 +13,9 @@ use super::record::Mission;
 use crate::commands::SpawnSplit;
 use crate::output::quoted;
 
+/// What clients call it in their lists.
+const NAME: &str = "Mission board";
+
 /// The integration that is meant: the named one, else the only one.
 fn agent(named: Option<String>) -> Result<Option<String>, Refusal> {
     let refused = |message: String| {
@@ -51,7 +54,9 @@ fn opening(options: &Options) -> Result<Opening, LinkError> {
         format: FORMAT.into(),
         bytes: bytes.into(),
     };
-    Ok(Opening::new(made_by, options))
+    let mut opening = Opening::new(made_by, options);
+    opening.block.name = Some(NAME.to_owned());
+    Ok(opening)
 }
 
 pub(super) async fn board(mut two: Two, mission: &Mission, with: Option<String>) -> Done {

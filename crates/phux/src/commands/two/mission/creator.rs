@@ -3,8 +3,7 @@
 //! It shows the mission of the session that the block is in, so moving it is
 //! all there is to setting it up. It keeps nothing: the tasks are values of
 //! that session, and it reads and writes them as `phux mission` does, as a
-//! client of its own server. It is connected only while somebody looks or
-//! presses something, for a server may end once it has no client.
+//! client of its own server, which does not count it as somebody who is there.
 //!
 //! It acts for whoever presses, as the owner. So what a method needs is what
 //! the same change needs of a client: `Organize`, and `Create` to start an
@@ -55,8 +54,10 @@ pub(super) const REOPEN: &str = "reopen";
 /// The output that shows it.
 const SHOWN: &str = "page";
 const MARKDOWN: &str = "text/markdown";
-/// Times on the board, and blocks of other sessions, are looked at again.
+/// Times on the board, and blocks of other sessions, are looked at again while
+/// somebody looks, and while nobody does.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
+const NOBODY_LOOKS: Duration = Duration::from_secs(30);
 /// Many changes at once are one new board.
 const SETTLE: Duration = Duration::from_millis(100);
 /// Calls whose answer is remembered, for whoever asks again.
@@ -78,7 +79,8 @@ pub(super) struct Options {
 }
 
 /// The creator of boards, for the server that listens at `socket`.
-pub(crate) fn mission_boards(socket: &Path) -> Arc<dyn Creator> {
+#[must_use]
+pub fn mission_boards(socket: &Path) -> Arc<dyn Creator> {
     let owner = std::env::var("USER").unwrap_or_default();
     Arc::new(Boards {
         socket: socket.to_owned(),
@@ -226,7 +228,7 @@ impl Boards {
         if let Some(room) = rooms.get(&key).and_then(Weak::upgrade) {
             return Ok(started(room));
         }
-        let (sees, seen) = watch::channel(Sees::default());
+        let (sees, told) = watch::channel(Sees::default());
         let room = Arc::new_cyclic(|me| Room {
             me: me.clone(),
             block: start.block.block,
@@ -239,7 +241,7 @@ impl Boards {
         });
         rooms.insert(key, Arc::downgrade(&room));
         drop(rooms);
-        tokio::task::spawn_local(follow(Arc::downgrade(&room), seen));
+        tokio::task::spawn_local(follow(Arc::downgrade(&room), told));
         Ok(started(room))
     }
 }
@@ -303,12 +305,13 @@ fn no_such_method(call: &Call) -> CallFailed {
     Refused::new(format!("no method {}", call.method)).into()
 }
 
-/// Draw it whenever it is another, for as long as somebody looks.
-async fn follow(room: Weak<Room>, mut seen: watch::Receiver<Sees>) {
+/// Draw it whenever it is another. Whoever reads it once gets what was drawn
+/// last, so that has to be right when nobody looks too.
+async fn follow(room: Weak<Room>, mut told: watch::Receiver<Sees>) {
     let mut two = None;
     let mut last = String::new();
     loop {
-        let now = *seen.borrow_and_update();
+        let now = *told.borrow_and_update();
         let Some(room) = room.upgrade().filter(|_| !now.over) else {
             return;
         };
@@ -318,22 +321,21 @@ async fn follow(room: Weak<Room>, mut seen: watch::Receiver<Sees>) {
             tracing::debug!(why = why.err.message, "a board was not drawn");
             two = None;
         }
-        if !now.watched {
-            two = None;
-        }
+        let within = if now.watched || drawn.is_err() {
+            LOOK_AGAIN
+        } else {
+            NOBODY_LOOKS
+        };
         let again = async {
-            match &mut two {
-                Some(Two { link, .. }) => {
-                    // What is lost is found out when it is read again.
-                    let _ = tokio::time::timeout(LOOK_AGAIN, link.next()).await;
-                    tokio::time::sleep(SETTLE).await;
-                }
-                None if drawn.is_err() => tokio::time::sleep(LOOK_AGAIN).await,
-                None => std::future::pending().await,
-            }
+            let Some(Two { link, .. }) = &mut two else {
+                return tokio::time::sleep(within).await;
+            };
+            // What is lost is found out when it is read again.
+            let _ = tokio::time::timeout(within, link.next()).await;
+            tokio::time::sleep(SETTLE).await;
         };
         tokio::select! {
-            changed = seen.changed() => if changed.is_err() { return },
+            changed = told.changed() => if changed.is_err() { return },
             () = again => {}
         }
     }
@@ -491,9 +493,10 @@ impl Room {
 
     /// The answer to a call that was made before.
     fn answered(&self, operation: Option<OperationId>) -> Option<Result<(), CallFailed>> {
-        let answers = lock(&self.answers);
-        let before = answers.iter().find(|(one, _)| Some(*one) == operation);
-        before.map(|(_, answer)| answer.clone())
+        lock(&self.answers)
+            .iter()
+            .find(|(one, _)| Some(*one) == operation)
+            .map(|(_, answer)| answer.clone())
     }
 
     fn remember(&self, operation: Option<OperationId>, answer: &Result<(), CallFailed>) {
@@ -526,14 +529,13 @@ impl BlockIo for Room {
         let me = self.me.clone();
         Box::pin(async move {
             let me = me.upgrade().ok_or_else(|| Refused::new("it is gone"))?;
-            let answer = match me.answered(call.operation) {
-                Some(answer) => answer,
-                None => {
-                    let answer = me.act(&call).await;
-                    me.remember(call.operation, &answer);
-                    me.look_again();
-                    answer
-                }
+            let answer = if let Some(answer) = me.answered(call.operation) {
+                answer
+            } else {
+                let answer = me.act(&call).await;
+                me.remember(call.operation, &answer);
+                me.look_again();
+                answer
             };
             answer.map(|()| Opaque {
                 format: FORMAT.into(),

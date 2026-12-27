@@ -1,0 +1,17 @@
+# needs mission board
+# The board of a mission as a tile: a person takes a task, says that it is done, and takes that back.
+focus
+size 1200 700
+wait $
+sh phux mission new "Ship the login page" -s work > "$HOME/made" 2>&1 && for one in "fix the redirect" "look at the page on a phone" "say it in the docs" "the nightly build is green"; do phux mission add "$one"; done; phux mission done -t 3 -s work -- true; phux mission take 1 --block @2; phux mission say -t 1 "the query is kept, tests next"; phux mission drop 4; phux mission board -s work >> "$HOME/made" 2>&1
+wait ended 0
+click Mission board
+wait Ship the login page
+wait the query is kept
+shot mission.png
+click Take
+gone Take
+wait taken
+click Done
+wait not checked
+shot mission-done.png

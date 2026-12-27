@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use phux_server::server2::Again;
+use phux_server::server2::{Again, SOCKET};
 
 const USAGE: &str = "usage: phux2-server --dir DIR [--name NAME]";
 
@@ -37,9 +37,15 @@ fn main() -> ExitCode {
     // for a shell while a program goes on in it, and what it starts itself.
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|arg| {
-        ["--version", "config", "creator", "resume-then-shell"]
-            .iter()
-            .any(|own| arg == *own)
+        [
+            "--version",
+            "config",
+            "creator",
+            "mission",
+            "resume-then-shell",
+        ]
+        .iter()
+        .any(|own| arg == *own)
     }) {
         return phux::run();
     }
@@ -54,12 +60,13 @@ fn main() -> ExitCode {
         say(format_args!("{USAGE}"));
         return ExitCode::from(2);
     };
+    let boards = phux::mission_boards(&dir.join(SOCKET));
     match phux_server::server2::run(
         dir,
         name,
         Arc::new(phux_terminal::TerminalEngine),
         again,
-        vec![Arc::new(phux_share::Shares::default())],
+        vec![Arc::new(phux_share::Shares::default()), boards],
         phux::programs(),
     ) {
         Ok(()) => ExitCode::SUCCESS,

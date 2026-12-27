@@ -241,6 +241,8 @@ pub(super) struct Who {
     pub(super) actor: AuditActor,
     /// The browser link it came with.
     pub(super) link: Option<Link>,
+    /// It is a part of this server that asks as a client does.
+    pub(super) is_own: bool,
 }
 
 impl Guests {
@@ -311,8 +313,13 @@ impl Guests {
             caller,
             actor: audit_actor(identity),
             link,
+            is_own: pid_of(identity).is_some_and(is_this_process),
         })
     }
+}
+
+fn is_this_process(pid: i32) -> bool {
+    u32::try_from(pid).is_ok_and(|pid| pid == std::process::id())
 }
 
 pub(super) fn pid_of(identity: &ConnectionIdentity) -> Option<i32> {
