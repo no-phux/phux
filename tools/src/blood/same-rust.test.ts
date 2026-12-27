@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { git } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
-import { APART, find, keyOf, withImports } from "./same-rust.ts";
+import { table } from "../lib/value.ts";
+import { APART, compilerFrom, find, keyOf, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -95,6 +96,34 @@ test("a phux comes from a green run of a push or a candidate, of a commit on BLO
   expect(from({ event: "pull_request" })).toBeUndefined();
   expect(from({ head_repository: { id: 2 } })).toBeUndefined();
   expect(from({ display_title: "only pool" })).toBeUndefined();
+});
+
+test("only a trial takes a compiler that a branch made", () => {
+  const of = (id: number, from = 1): object => ({
+    id,
+    head_repository: { id: from },
+    repository: { id: 1 },
+  });
+  const [published, trial] = [compilerFrom("7", false), compilerFrom("7", true)];
+  expect([of(7), of(8), of(7, 2), {}].map((run) => published(table(run)))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect([of(7), of(8), of(8, 2), {}].map((run) => trial(table(run)))).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const action = readFileSync(repoPath(".github/actions/blood-engine/action.yml"), "utf8");
+  // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
+  expect(action.replace(/\s+/g, " ")).toContain(
+    "TRIAL: >- ${{ github.ref != 'refs/heads/BLOOD' && github.ref != 'refs/heads/main' && " +
+      "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
+  );
+  expect(action).not.toContain("actions/artifacts");
 });
 
 test("what builds the engine is all that its builder imports", () => {

@@ -10,7 +10,7 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
-import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
+import { keep as keepPhux, take as takePhux, takeCompiler } from "./same-rust.ts";
 import { liveCheck, Server } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -173,6 +173,14 @@ export const commands: Record<string, Command> = {
       if (action === "take")
         return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
       throw new UsageError("take or keep");
+    },
+  },
+  "blood-compiler": {
+    summary: "Take the Blood compiler that an earlier run kept (CI).",
+    usage: "NAME FILE [--trial]",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, or from a green package run whose commit is on origin/BLOOD. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    run([name, file, trial]) {
+      return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
   },
   "blood-carried": {

@@ -50,27 +50,32 @@ runs:
           echo "engine=true" >> "$GITHUB_OUTPUT"
         fi
     # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
-    # because the cache budget belongs to main. Any fork can upload one by this name, so only
-    # those from runs of this repository's own branches count.
+    # because the cache budget belongs to main. What it compiles is signed and published, so it has
+    # to come from this run or a green one of BLOOD's. Only a run that publishes nothing and leaves
+    # nothing for one that does, a pull request's or one with chosen jobs, takes a branch's too.
     - name: Reuse a built compiler
       id: toolchain
       if: steps.handed.outputs.engine != 'true' || inputs.compiler == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        TRIAL: >-
+          ${{ github.ref != 'refs/heads/BLOOD' && github.ref != 'refs/heads/main' &&
+          (github.event_name == 'pull_request' || github.event.inputs.only != '') }}
       run: |
         commit=$(jq -r .commit .config/blood-toolchain.json)
         name="blood-${commit:0:10}-$(uname -m)"
         echo "name=$name" >> "$GITHUB_OUTPUT"
-        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
-          [.artifacts[] | select((.expired | not)
-            and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
         toolchains="${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood"
         echo "directory=$toolchains" >> "$GITHUB_OUTPUT"
-        if [ -n "$run" ]; then
-          gh run download "$run" --name "$name" --dir "$RUNNER_TEMP/toolchain"
+        kept="$RUNNER_TEMP/kept-toolchain.tar"
+        trial=()
+        if [ "$TRIAL" = true ]; then trial=(--trial); fi
+        bun tools/main.ts blood-compiler "$name" "$kept" ${trial[@]+"${trial[@]}"}
+        if [ -f "$kept" ]; then
           mkdir -p "$toolchains"
-          tar -xf "$RUNNER_TEMP/toolchain/toolchain.tar" -C "$toolchains"
+          tar -xf "$kept" -C "$toolchains"
+          rm -f "$kept"
           echo "reused=true" >> "$GITHUB_OUTPUT"
         fi
     # macOS builds with Xcode's own clang.

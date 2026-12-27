@@ -19,7 +19,7 @@ import { git } from "../lib/git.ts";
 import { api, type Api } from "../lib/github.ts";
 import { capture, captureBytes } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
-import { list, str, table } from "../lib/value.ts";
+import { list, str, table, type Table } from "../lib/value.ts";
 import { engineName } from "../dev/blood.ts";
 import { nameBuild } from "../release/build-name.ts";
 import { pick, refusal } from "./built.ts";
@@ -85,20 +85,22 @@ export function keep(target: string): number {
   return 0;
 }
 
-/** The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME. */
+/**
+ * The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME.
+ * One that TRUSTED knows needs no more than to have left it.
+ */
 export function find(
   name: string,
   github: Api,
   landed: (sha: string) => string | undefined,
+  trusted: (run: Table) => boolean = () => false,
 ): { run: string; zip: string; digest: string } | undefined {
   const repository = `repos/${process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux"}/actions`;
   const query = `${repository}/artifacts?name=${name}&per_page=100`;
   for (const each of list(table(github.json(query))["artifacts"])) {
     const id = String(table(table(each)["workflow_run"])["id"]);
     const run = table(github.json(`${repository}/runs/${id}`));
-    const sha = str(run["head_sha"]) ?? "";
-    const tree = landed(sha);
-    const why = tree === undefined ? "its commit is not on BLOOD" : refusal(run, sha, tree);
+    const why = trusted(run) ? undefined : doubt(run, landed);
     if (why !== undefined) {
       console.error(`run ${id}: ${why}`);
       continue;
@@ -107,6 +109,12 @@ export function find(
     return { run: id, zip: `${repository}/artifacts/${zip}/zip`, digest };
   }
   return undefined;
+}
+
+function doubt(run: Table, landed: (sha: string) => string | undefined): string | undefined {
+  const sha = str(run["head_sha"]) ?? "";
+  const tree = landed(sha);
+  return tree === undefined ? "its commit is not on BLOOD" : refusal(run, sha, tree);
 }
 
 /** The tree of SHA if BLOOD, as it was fetched last, has that commit. */
@@ -120,7 +128,8 @@ function onBlood(sha: string): string | undefined {
   }
 }
 
-function fetched(zip: string, digest: string, into: string): void {
+/** Take the one file NAME out of an artifact. */
+function fetched(zip: string, digest: string, name: string, into: string): void {
   const bytes = captureBytes(["gh", "api", zip], { timeoutMs: 180_000 });
   if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== digest) {
     throw new Failure("the bytes are not those GitHub recorded");
@@ -129,14 +138,17 @@ function fetched(zip: string, digest: string, into: string): void {
   try {
     const archive = join(work, "phux.zip");
     writeFileSync(archive, bytes);
-    capture(["unzip", "-q", archive, "phux", "-d", work]);
+    capture(["unzip", "-q", archive, name, "-d", work]);
     mkdirSync(dirname(into), { recursive: true });
-    copyFileSync(join(work, "phux"), into);
-    // An artifact does not keep it.
-    chmodSync(into, 0o755);
+    copyFileSync(join(work, name), into);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+function fetchBlood(): void {
+  const blood = "+refs/heads/BLOOD:refs/remotes/origin/BLOOD";
+  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", blood]);
 }
 
 /** Make PHUX of an earlier one with CLIENT in it. Whatever is missing or in doubt, and it is compiled. */
@@ -145,11 +157,12 @@ export function take(target: string, phux: string, client: string): number {
   const next = `${phux}.same`;
   let run = "";
   try {
-    const blood = "+refs/heads/BLOOD:refs/remotes/origin/BLOOD";
-    git(["fetch", "-q", "--no-tags", "--depth=513", "origin", blood]);
+    fetchBlood();
     const found = find(artifact(target), api, onBlood);
     if (found !== undefined) {
-      fetched(found.zip, found.digest, next);
+      fetched(found.zip, found.digest, "phux", next);
+      // An artifact does not keep it.
+      chmodSync(next, 0o755);
       put(next, client, SIGNATURE);
       nameBuild(next, "blood", "HEAD");
       renameSync(next, phux);
@@ -163,6 +176,40 @@ export function take(target: string, phux: string, client: string): number {
   console.error(
     run === "" ? "phux is compiled here" : `phux is of run ${run}, which had the same Rust`,
   );
+  writeOutputs({ run });
+  return 0;
+}
+
+/**
+ * Whose compiler counts, but for a green run on BLOOD's commits: this run's own. A TRIAL, which nothing is published
+ * from, takes that of any run of this repository, so that a new pin is compiled once and not in each trial.
+ */
+export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boolean {
+  return (run) => {
+    const [head, here] = [run["head_repository"], run["repository"]].map(
+      (each) => table(each)["id"],
+    );
+    if (here === undefined || head !== here) return false;
+    return isTrial || String(run["id"]) === own;
+  };
+}
+
+/** Take the packed Blood compiler NAME, an artifact, to FILE. Output `run` is empty when it is to be compiled. */
+export function takeCompiler(name: string, file: string, isTrial: boolean): number {
+  let run = "";
+  try {
+    if (!isTrial) fetchBlood();
+    const trusted = compilerFrom(process.env["GITHUB_RUN_ID"] ?? "", isTrial);
+    const found = find(name, api, onBlood, trusted);
+    if (found !== undefined) {
+      fetched(found.zip, found.digest, "toolchain.tar", file);
+      run = found.run;
+    }
+  } catch (error) {
+    rmSync(file, { force: true });
+    console.error(describe(error));
+  }
+  console.error(run === "" ? "Blood is compiled here" : `the compiler is of run ${run}`);
   writeOutputs({ run });
   return 0;
 }
