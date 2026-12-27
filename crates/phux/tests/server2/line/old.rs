@@ -244,6 +244,41 @@ fn a_socket_has_whatever_name_a_person_gives_it() -> Tested {
     does(&["server", "stop", "--yes"])
 }
 
+/// A build that takes such a name for that of a 1.x server would end everything
+/// there, so it is refused.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let here = Computer::new()?;
+    let (own, installed) = (here.own(), here.home.path().join("phux"));
+    let own = own.to_str().ok_or("no text")?;
+    std::fs::copy(built("phux"), &installed)?;
+    let mut starts = here.runs_1x(&installed, &["--socket", own, "server", "--ensure"]);
+    assert!(starts.status()?.success());
+    here.does(&["--socket", own, "new", "--json", "-s", "work", "--", "cat"])?;
+
+    let older = format!(
+        "#!/bin/sh\nphux='{}'\n[ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exec \"$phux\" \"$@\"\n\
+         says=$(\"$phux\" \"$@\") || exit 1\necho \"$says\" | grep -v any-socket-name\n",
+        built("phux").display()
+    );
+    let new = installed.with_extension("new");
+    std::fs::write(&new, older)?;
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::rename(new, &installed)?;
+    let said = here.phux(&["--socket", own, "upgrade"])?;
+    assert_eq!(said.code, Some(2), "{said:?}");
+    assert!(said.err.contains("serves no socket but"), "{said:?}");
+    here.does(&["--socket", own, "send-keys", "work", "goes-on", "Enter"])?;
+    until("it goes on", || {
+        let shown = here.phux(&["--socket", own, "snapshot", "work"]).ok()?;
+        shown.out.contains("goes-on\ngoes-on").then_some(())
+    });
+    Ok(())
+}
+
 /// A 1.x server there is known by its answer, and none of 2.0 starts in its
 /// place or in the usual one of 1.x.
 #[test]

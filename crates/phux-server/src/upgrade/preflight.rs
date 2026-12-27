@@ -19,6 +19,11 @@ pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
 /// don't fall back to pictures, and could never be upgraded to it.
 pub const READS_ENGINES: &str = "upgrade-engines-readable";
 
+/// Printed after it by a program that serves a socket of any name. One before
+/// it takes each but the usual one for that of a 1.x server, and would end
+/// everything in the server that it goes on from.
+pub const SERVES_ANY_NAME: &str = "upgrade-any-socket-name";
+
 /// Said by a build without a 1.x server of what a 1.x one wrote. That server
 /// goes on with its own program, and whoever updated hears no more of it than
 /// that.
