@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lateBy, latePhux, lateServer } from "./late.ts";
+import { lateBy, wrapPhux, lateServer } from "./late.ts";
 
 const LATE = 200;
 
@@ -35,7 +35,7 @@ test("the app hears late what the server and phux say, and all of it in order", 
     expect(performance.now() - began).toBeGreaterThan(LATE * 0.9);
 
     mkdirSync(join(folder, "bin"));
-    latePhux("/bin/echo", folder, join(folder, "bin"), LATE);
+    wrapPhux("/bin/echo", folder, join(folder, "bin"), LATE);
     const asked = performance.now();
     const ran = Bun.spawnSync([join(folder, "bin", "phux"), "host", "ls"]);
     expect(ran.stdout.toString()).toBe("host ls\n");
