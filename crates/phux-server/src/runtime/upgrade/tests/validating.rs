@@ -101,13 +101,13 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
 
     // It would take a server of any other name for one of 1.x.
     let own = std::path::Path::new("/run/s");
-    let refused = preflight_blob(&reads, own, &mut staged, PROBE_TIMEOUT).unwrap_err();
-    assert!(refused.to_string().contains("serves no socket but"));
-    let serves = write_stub_phux(
+    let error = preflight_blob(&reads, own, &mut staged, PROBE_TIMEOUT).unwrap_err();
+    assert!(error.to_string().contains("serves no socket but"));
+    let any_name = write_stub_phux(
         dir.path(),
         "#!/bin/sh\ncat >/dev/null\necho upgrade-blob-readable\necho upgrade-any-socket-name\n",
     );
-    preflight_blob(&serves, own, &mut staged, PROBE_TIMEOUT).expect("it serves any name");
+    preflight_blob(&any_name, own, &mut staged, PROBE_TIMEOUT).expect("it serves any name");
 }
 
 /// A candidate that can't read the config says why on stdout, and so does the
