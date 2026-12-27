@@ -180,6 +180,7 @@ cmd_run() {
 		esac
 	done
 	exists "$GOLDEN" || die "no $GOLDEN; run \`$0 golden\` first"
+	exists "$name" && die "$name exists; a lease is a new machine"
 	wait_idle
 	NAME=$name
 	trap cleanup EXIT

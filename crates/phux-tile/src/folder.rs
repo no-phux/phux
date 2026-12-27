@@ -1,12 +1,14 @@
-//! What a program keeps on disk, beside the socket of its server: the proof, and
-//! a folder for each tile while that is open.
+//! What a program keeps on disk, beside the socket of its server and named after
+//! that: the proof, and a folder for each tile while that is open.
 
+use std::ffi::OsStr;
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
-use std::io::{Result, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::io::{Error, Result, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use phux_core::block::BlockKey;
 use phux_resource::creator::Secret;
 
 use crate::tile::Key;
@@ -49,15 +51,19 @@ impl Folder {
     /// that was killed left of its tiles there. `None` when another program has
     /// it.
     pub(crate) async fn take(socket: &Path, name: &str) -> Result<Option<Self>> {
-        let at = socket.with_file_name(name);
+        let mut of = socket.file_name().unwrap_or_default().to_owned();
+        of.push(".");
+        of.push(name);
+        let at = socket.with_file_name(of);
         let mut folder = DirBuilder::new();
         folder.recursive(true).mode(0o700).create(&at)?;
+        is_ours(&at)?;
         let Some(lock) = hold(&at.join("lock")).await? else {
             return Ok(None);
         };
         for left in std::fs::read_dir(&at)? {
             let left = left?;
-            if left.file_type()?.is_dir() {
+            if left.file_type()?.is_dir() && is_of_a_tile(&left.file_name()) {
                 remove(&left.path()).await?;
             }
         }
@@ -92,6 +98,24 @@ impl Folder {
     }
 }
 
+/// An error: somebody else could have put something into this folder.
+fn is_ours(at: &Path) -> Result<()> {
+    let is = std::fs::symlink_metadata(at)?;
+    let own = rustix::process::geteuid().as_raw();
+    if is.is_dir() && is.uid() == own && is.mode() & 0o077 == 0 {
+        return Ok(());
+    }
+    let why = format!("{} has to be a folder that only you can open", at.display());
+    Err(Error::other(why))
+}
+
+/// Whether [`Folder::home`] gives that name.
+fn is_of_a_tile(name: &OsStr) -> bool {
+    let parts = name.to_str().and_then(|name| name.rsplit_once('-'));
+    parts
+        .is_some_and(|(block, run)| block.parse::<BlockKey>().is_ok() && run.parse::<u64>().is_ok())
+}
+
 /// Remove the folder of a tile that ended. It says that it is over after this: who
 /// waits for that may end this program then.
 pub async fn tidy(home: &Path) {
@@ -118,5 +142,53 @@ async fn hold(at: &Path) -> Result<Option<File>> {
             Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(None),
             Err(TryLockError::WouldBlock) => tokio::time::sleep(LOOKS_EVERY).await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    fn runs<T>(of: impl Future<Output = T>) -> Result<T> {
+        let runtime = tokio::runtime::Builder::new_current_thread();
+        Ok({ runtime }.enable_time().build()?.block_on(of))
+    }
+
+    #[test]
+    fn only_what_a_tile_left_is_removed() -> Result<()> {
+        let beside = tempfile::tempdir()?;
+        let socket = beside.path().join("a.sock");
+        let of = beside.path().join("a.sock.pages");
+        let left = of.join(format!("{}-1", BlockKey::from_bytes([7; 16])));
+        let others = [
+            of.join("mine"),
+            of.join("mine-1"),
+            beside.path().join("pages/x"),
+        ];
+        DirBuilder::new().mode(0o700).create(&of)?;
+        for folder in others.iter().chain([&left]) {
+            std::fs::create_dir_all(folder)?;
+        }
+        let first = runs(Folder::take(&socket, "pages"))??;
+        assert!(first.is_some());
+        assert!(!left.exists());
+        assert!(others.iter().all(|other| other.exists()));
+        // Another server in that folder has a place of its own.
+        let second = runs(Folder::take(&beside.path().join("b.sock"), "pages"))??;
+        assert!(second.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_that_others_can_open_is_not_taken() -> Result<()> {
+        let beside = tempfile::tempdir()?;
+        let open = beside.path().join("a.sock.pages");
+        std::fs::create_dir(&open)?;
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755))?;
+        let taken = runs(Folder::take(&beside.path().join("a.sock"), "pages"))?;
+        assert!(taken.is_err());
+        Ok(())
     }
 }

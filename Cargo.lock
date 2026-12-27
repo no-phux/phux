@@ -3742,6 +3742,7 @@ dependencies = [
  "phux-resource",
  "rustix",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]

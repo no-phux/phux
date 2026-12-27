@@ -14,7 +14,8 @@ pub type Key = (BlockKey, RunId);
 
 /// What a program makes.
 pub trait Kind {
-    /// The folder beside the server's socket that is this program's alone.
+    /// The folder that is this program's alone, beside the server's socket. The
+    /// name of the socket comes before it, and a dot.
     const FOLDER: &'static str;
 
     /// The declaration, as the server reads it.

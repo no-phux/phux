@@ -135,6 +135,11 @@ impl Server {
         self.home.path().join("two")
     }
 
+    /// Where the program that makes such tiles has its files.
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.dir().join(format!("{SOCKET}.{name}"))
+    }
+
     pub fn pid(&self) -> u32 {
         self.child.id()
     }
