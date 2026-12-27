@@ -28,7 +28,6 @@ use crate::activity::Mark;
 use crate::inbox::{self, Item};
 
 mod actions;
-pub(crate) mod bell;
 #[cfg(target_os = "linux")]
 mod linux;
 mod policy;
@@ -250,8 +249,6 @@ pub struct Alerts {
     badge: usize,
     /// What each status does (`[rune.activity]`).
     pub(crate) policy: Policy,
-    /// The pane a bell lit where you can see it.
-    pub(crate) bell: bell::Bell,
     /// New since a screen reader was last told, past the replay.
     fresh: Vec<Alert>,
 }
@@ -265,7 +262,6 @@ impl Default for Alerts {
             quiet_until: None,
             badge: 0,
             policy: Policy::default(),
-            bell: bell::Bell::default(),
             fresh: Vec::new(),
         }
     }

@@ -21,11 +21,6 @@ impl Desk {
     /// Post, take back, and count when what they read from moved; then
     /// follow any notification clicked.
     pub(in crate::desk) fn sync_alerts(&mut self) -> bool {
-        let rang = self.inbox.alerts.bell.settle(self.clock);
-        rang | self.sync_notifications()
-    }
-
-    fn sync_notifications(&mut self) -> bool {
         let relisted = self.relist();
         let inputs = self.alert_inputs();
         if self.inbox.synced.as_ref() == Some(&inputs) && !self.inbox.alerts.clicked() {

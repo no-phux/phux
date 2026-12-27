@@ -144,27 +144,9 @@ impl Desk {
         let focused_before = self.focused_alert_before(&event, &on_screen);
         let marked = self.activities.apply(&event, &on_screen);
         self.alert_focused_edge(&event, focused_before);
-        let rang = self.ring_in_view(&event, &on_screen, tx);
         let inbox = self.inbox_event(client, &event);
         let features = crate::features::event(self, &event);
-        marked | rang | inbox | features | self.apply_view(client, event, tx)
-    }
-
-    /// A bell in a pane you can see lights its edge (`alerts::bell`) and
-    /// wakes the window to put it out.
-    fn ring_in_view(&mut self, event: &Event, on_screen: &[ResourceId], tx: &mut Tx) -> bool {
-        let Event::Bell { terminal_id } = event else {
-            return false;
-        };
-        if !on_screen.contains(terminal_id) {
-            return false;
-        }
-        let alerts = &mut self.inbox.alerts;
-        alerts.bell.ring(terminal_id, self.clock);
-        tx.wake_after(std::time::Duration::from_secs_f64(
-            crate::alerts::bell::FLASH_SECS,
-        ));
-        true
+        marked | inbox | features | self.apply_view(client, event, tx)
     }
 
     /// The terminals in front of the person.

@@ -2,7 +2,7 @@
 
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 
-use phux_config_core::labs::{LABS, Lab};
+use phux_config_core::labs::{LABS, Lab, PLUGIN_UI};
 use rune::{El, el, text};
 
 use super::super::about::about;
@@ -397,6 +397,11 @@ impl Spec {
     }
 }
 
+/// The labs a phone offers: it runs no plugin scripts.
+fn labs() -> impl Iterator<Item = &'static Lab> {
+    LABS.iter().filter(|lab| lab.id != PLUGIN_UI)
+}
+
 /// A row as Settings lists it: one from the table, or one per lab.
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
@@ -412,7 +417,7 @@ impl Entry {
             .map(|(spec, title)| Self::Fixed(spec, title))
             .collect();
         if category == Category::Labs {
-            rows.extend(LABS.iter().map(Self::Lab));
+            rows.extend(labs().map(Self::Lab));
         }
         rows
     }
