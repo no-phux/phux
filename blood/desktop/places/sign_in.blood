@@ -77,8 +77,12 @@ pub fn State.signed(mut s: State, ok: bool, err: str, mut out: desk.base.Out) {
     s.signing = .Some(Signing { over: !ok, asks: .None, secret: "", given: false, said: if err.is_empty() { x.said.clone() } else { err.clone() }, ..x })
 }
 
-/// Before what is left of the dialog is drawn once more.
-pub fn State.forget_secret(mut s: State) { if s.signing is .Some(x) { s.signing = .Some(Signing { secret: "", ..x.clone() }) } }
+/// Before what is left of a dialog is drawn once more: a password, and the links that let somebody in.
+pub fn State.forget_secrets(mut s: State) {
+    if s.signing is .Some(x) { s.signing = .Some(Signing { secret: "", ..x.clone() }) }
+    if s.offer is .Some(o) { s.offer = .Some(Offer { link: "", ..o.clone() }) }
+    if s.phones.code is .Some(c) { s.phones.code = .Some(Code { link: "", ..c.clone() }) }
+}
 
 pub fn State.rub(mut s: State) {
     let .Some(x) = s.signing.clone() else { return }

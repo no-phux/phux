@@ -51,7 +51,7 @@ pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
             .Coming | .Other => return if c.client.panes[i].made is .Talk { .Talk } else { .Unknown },
         }
     }
-    if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Terminal }
+    if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown }
 }
 
 pub struct Content {

@@ -105,6 +105,8 @@ priv fn below_right(w: Window) -> ui.Rect {
 
 /// The highest that a note is.
 priv const NOTE_H: f32 = 3.0 * desk.base.TOAST_H
+/// The least that its words have beside its buttons.
+priv const NOTE_WORDS: f32 = 60.0
 
 priv fn toasts(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
@@ -130,7 +132,7 @@ priv fn note_actions(x: desk.base.Frame) -> f32 { if x.offer is .Some(_) { 100.0
 
 priv fn note_toast(f: desk.base.Facts, x: desk.base.Frame, room: ui.Size, mut v: ui.View<Msg>) {
     let actions = note_actions(x)
-    if room.w < actions + 60.0 && room.h < desk.base.TOAST_H + 26.0 { return }
+    if room.w < actions + NOTE_WORDS && room.h < desk.base.TOAST_H + 26.0 { return }
     desk.base.toast(f, "note", note_text(f, x), actions, room, mut v) { mut v =>
         if x.offer is .Some(name) { desk.base.toast_action(f, "offer", "Show", mut v, .Run { name: name.clone() }) }
         desk.base.toast_action(f, "away", "OK", mut v, .Dismiss { line: x.line })

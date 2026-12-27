@@ -31,6 +31,23 @@ test "a message lies over no text, and goes back only once it is put away" {
     assert !s.app.windows[0].aside
 }
 
+test "a note with a button to show has room for it, or the whole row" {
+    let s = met()?
+    for _ in 0..4u64 { let _ = s.app.settle() }
+    s.app.windows[0].list = false
+    s.app.windows[0].aside = true
+    s.app.lines[0].say("Something to read")
+    s.app.lines[0].offer = .Some("whats-new")
+    let _ = s.app.settle()
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    let i = next_note(f) ?? { assert false; return }
+    let need = note_actions(f.frames[i]) + NOTE_WORDS
+    for wide in 300..600u64 {
+        for x in mut s.app.windows[0].facts.frames { for t in mut x.tiles { t.head.w = wide.to_f32() } }
+        assert beside_text(s.app.windows[0]).w >= need
+    }
+}
+
 test "what is no terminal is never lain over" {
     let s = met()?
     for _ in 0..4u64 { let _ = s.app.settle() }
