@@ -127,7 +127,6 @@ pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
 pub(crate) mod share;
-mod share_remote;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
@@ -275,7 +274,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         },
         Command::Workload(..) => Some("workload"),
         Command::Fleet(args) => args.socketless_verb(),
-        Command::Share(args) => args.socketless_verb(),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),

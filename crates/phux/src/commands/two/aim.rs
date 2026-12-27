@@ -169,7 +169,7 @@ impl Two {
     }
 
     /// Refuse words about the caller from one who is in no block.
-    fn check(&self, said: &Phrase) -> Result<(), Refusal> {
+    pub(super) fn check(&self, said: &Phrase) -> Result<(), Refusal> {
         self.link.asker().check(said).map_err(|why| {
             let error = CliError::new(codes::CALLER_UNKNOWN, why.to_string(), LIST);
             Refusal::from_error(error.with_cause_code(why.reason()), EXIT_USAGE)
@@ -193,13 +193,27 @@ impl Two {
 
     /// The blocks these words mean. A server that is replaced meanwhile is
     /// asked again.
-    async fn resolve(&mut self, said: &Phrase) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+    pub(super) async fn resolve(
+        &mut self,
+        said: &Phrase,
+    ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
         match self.link.resolve(said).await {
             Err(why) if why.is_lost() => {
                 self.again().await?;
                 Ok(self.link.resolve(said).await?)
             }
             found => Ok(found?),
+        }
+    }
+
+    /// The blocks of that name, which may be none.
+    pub(super) async fn called(
+        &mut self,
+        name: &str,
+    ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+        match self.resolve(&read(name)?).await {
+            Err(no) if no.err.code == codes::NO_SUCH_TARGET => Ok(Vec::new()),
+            found => found,
         }
     }
 

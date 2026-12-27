@@ -68,6 +68,24 @@ pub fn mint_share_link(
     mint_credential(path, Some(SHARE_LINK_PRINCIPAL), &[scope], Some(expires_at))
 }
 
+/// End every link to a block that is gone. Whether there was one.
+///
+/// # Errors
+///
+/// The store could not be read, locked or written.
+pub(crate) fn end_links_to(path: &Path, block: ResourceKey) -> Result<bool, AuthError> {
+    let scope = LinkTo::Block(block).grant().to_string();
+    let is_to_it = |record: &super::CredentialRecord| {
+        record.principal == SHARE_LINK_PRINCIPAL
+            && record.revoked_at.is_none()
+            && record.scopes == [scope.as_str()]
+    };
+    if !path.exists() {
+        return Ok(false);
+    }
+    Ok(super::lifecycle::revoke_where(path, is_to_it)?.is_some())
+}
+
 /// Whether `credential` is a share link.
 #[must_use]
 pub(crate) fn is_share_link(credential: &AuthenticatedCredential) -> bool {
@@ -167,6 +185,30 @@ mod tests {
         assert!(admitted.as_ref().is_some_and(is_share_link), "{admitted:?}");
         super::super::revoke_credential(&path, &id)?;
         assert!(store.authenticate_browser(&secret).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn links_to_a_block_end_with_it() -> Outcome {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("remote-tokens");
+        let block = ResourceKey::new([8; 16]).ok_or("a nonzero key")?;
+        let other = ResourceKey::new([9; 16]).ok_or("a nonzero key")?;
+        assert!(!end_links_to(&path, block)?);
+        let ends = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let mut secrets = Vec::new();
+        for to in [block, block, other] {
+            let made = mint_share_link(&path, LinkTo::Block(to), ends)?;
+            secrets.push(hex::decode(made.secret())?);
+        }
+        assert!(end_links_to(&path, block)?);
+        assert!(!end_links_to(&path, block)?);
+        let store = super::super::ReloadingTokenStore::load(path)?;
+        let opens = secrets
+            .iter()
+            .map(|secret| store.authenticate_browser(secret));
+        let opens: Vec<_> = opens.map(|came| came.is_some()).collect();
+        assert_eq!(opens, [false, false, true]);
         Ok(())
     }
 

@@ -95,7 +95,6 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Mail(args) => commands::coord::mail(args),
         #[cfg(feature = "decision-inbox")]
         Command::Decision(args) => commands::decision::run(&args, socket.as_deref()),
-        Command::Share(args) => commands::share::run(args, socket),
         Command::Chat(args) => commands::chat::run(args, socket),
         Command::Claim(args) => commands::coord::claim(args),
         Command::Worktree(args) => commands::worktree::run(args, socket),

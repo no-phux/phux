@@ -23,6 +23,7 @@ pub(in crate::server2) mod guest;
 mod links;
 mod looking;
 mod moves;
+mod shown_by_link;
 mod stopped;
 
 /// The verbs of a session but one, as a grant names them.

@@ -100,6 +100,7 @@ impl Server {
                     self.sizes.forget(*block);
                     self.leases.forget(*block);
                     self.end_views(*block, None, EndWhy::BlockGone);
+                    self.end_links_to(*block);
                 }
                 Event::RunChanged {
                     block, run, state, ..

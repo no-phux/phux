@@ -77,6 +77,8 @@ phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
 # `phux creator page`: browser pages on a 2.0 server.
 phux-page.workspace = true
+# `phux share`: folders as blocks of a 2.0 server.
+phux-share.workspace = true
 # `phux doctor` probes its own listener through the dial stack real clients
 # use; `relay` is the reference relay behind `phux relay` and `phux pair`.
 phux-dial = { workspace = true, features = ["relay"] }

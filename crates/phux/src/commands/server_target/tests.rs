@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-
 use super::*;
 use crate::commands::attach::native::DialRefusal;
 use crate::commands::json_err::codes;

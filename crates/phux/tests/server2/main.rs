@@ -90,6 +90,7 @@ mod says;
 mod scripts;
 mod server;
 mod sessions;
+mod share;
 mod shared_home;
 mod shown;
 mod signals;

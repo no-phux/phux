@@ -75,7 +75,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "project",
             "`phux new --help` says how to begin a session in a folder",
         ),
-        Command::Share(_) => ("share", ""),
         _ => return not_yet("this command", ""),
     };
     not_yet(&format!("`phux {name}`"), instead)

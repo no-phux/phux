@@ -3337,6 +3337,7 @@ dependencies = [
  "phux-record",
  "phux-resource",
  "phux-server",
+ "phux-share",
  "phux-terminal",
  "phux-terminal-api",
  "phux-usage",

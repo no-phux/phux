@@ -167,6 +167,12 @@
     "expect": 1188,
     "sleep": 155
   },
+  "phux-share": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-terminal-api": {
     "allow": 2,
     "unwrap": 0,

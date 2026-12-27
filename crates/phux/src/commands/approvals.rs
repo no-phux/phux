@@ -22,12 +22,6 @@ use crate::commands::json_err::{self, CliError, Refusal, codes};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::exit_codes::EXIT_USAGE;
 
-/// `phux share confirm ID`: release one held share removal. It is the same
-/// approval decision as `phux approve`, and it does not ask again.
-pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    run_decision(id, Decision::Approve, true, json, socket)
-}
-
 /// Keep the original CLI `approval` alias for scripts reading v1 replies.
 #[derive(serde::Serialize)]
 struct CliDecision<'a> {
@@ -398,14 +392,6 @@ mod tests {
         let prompt = confirmation_prompt(&approval, 21_000);
         assert!(prompt.contains("Signal: 'kill'"), "{prompt}");
         assert!(prompt.contains("Subjects: 'terminal:3'"), "{prompt}");
-    }
-
-    #[test]
-    fn share_confirm_rejects_a_malformed_id_before_any_dial() {
-        assert_eq!(
-            confirm_share("nope", false, Some(PathBuf::from("/nonexistent/phux.sock"))),
-            ExitCode::from(2)
-        );
     }
 
     #[test]

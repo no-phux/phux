@@ -343,7 +343,13 @@ pub(crate) enum HostAction {
         /// Lifetime of a `--share-only` grant, at most 12h. A bare number is
         /// seconds. Default 1h. Named machines pass `--no-expiry` instead.
         #[usage(long, value_name = "DURATION")]
-        ttl: Option<crate::commands::share::ShareTtl>,
+        ttl: Option<
+            crate::commands::duration::DurationArg<
+                crate::commands::duration::Secs,
+                1_000,
+                { 12 * crate::commands::duration::HOUR_MS },
+            >,
+        >,
 
         /// A named `--share-only` machine lasts until revoked. Refused for
         /// any other ticket.

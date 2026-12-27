@@ -13,14 +13,15 @@ use std::sync::Arc;
 
 use phux_config::{ConnectorConfigEntry, PolicyCfg};
 use phux_core::actor::Actor;
-use phux_core::block::{Block, Caller, Evidence, Model};
+use phux_core::block::{Block, BlockKey, Caller, Evidence, Model};
+use phux_protocol::ids::ResourceKey;
 use phux_protocol::policy::TransportType;
 use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio_util::sync::CancellationToken;
 
 use super::client::Client;
-use super::host::Host;
+use super::host::{Host, Server};
 use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
@@ -87,6 +88,23 @@ impl fmt::Debug for Outside {
         let mut shown = f.debug_struct("Outside");
         shown.field("listening", &self.listening);
         shown.finish_non_exhaustive()
+    }
+}
+
+impl Server {
+    /// Browser links to a block that is gone, and can't come back, end with it.
+    pub(super) fn end_links_to(&self, block: BlockKey) {
+        let (Some(outside), Some(key)) = (&self.outside, ResourceKey::new(*block.as_bytes()))
+        else {
+            return;
+        };
+        let tokens = outside.listening.env.tokens_path();
+        // It may write a file, and nobody waits for it: there is nothing to see.
+        tokio::task::spawn_blocking(move || {
+            if let Err(why) = crate::auth::end_links_to(&tokens, key) {
+                tracing::error!(%why, "the links to a block that is gone were not ended");
+            }
+        });
     }
 }
 

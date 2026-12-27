@@ -1,0 +1,130 @@
+//! `phux share link`: a link that shows one block or one session in a browser
+//! (`docs/remote.md#sharing-a-session-read-only`).
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use jiff::{SignedDuration, Timestamp};
+use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
+use phux_config::machine_policy::Feature;
+use phux_protocol::ids::{ResourceKey, SessionKey};
+use phux_protocol::v2 as wire;
+use phux_server::auth::{LinkTo, default_token_store_path, mint_share_link};
+use serde_json::json;
+
+use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
+use crate::commands::attach::far;
+use crate::commands::duration::{DAY_MS, DurationArg, Secs};
+use crate::commands::pair::{PairHost, advertised_wss_url};
+
+fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
+    Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
+}
+
+pub(super) async fn link(
+    mut two: Two,
+    name: &str,
+    lasts: DurationArg<Secs, 1_000, DAY_MS>,
+    host: Option<PairHost>,
+) -> Done {
+    if let Some(no) = crate::commands::policy::locked(Feature::Pairing) {
+        return Err(Refusal::from_error(no, EXIT_FAILURE));
+    }
+    if far::asked().is_some() {
+        let why = "a link is made on the computer that it leads to";
+        return Err(refused(why, "run this command there"));
+    }
+    let (to, warning) = two.shown_by(name).await?;
+    if let Some(warning) = warning {
+        warn!("{warning}");
+    }
+    let socket = two.socket.clone();
+    let url = tokio::task::spawn_blocking(move || advertised_wss_url(&socket, host.as_ref()));
+    let url = url.await.map_err(|why| refused(why.to_string(), ""))?;
+    let url = url.map_err(|why| refused(why, "start the server in paired mode first"))?;
+    let url = url.ok_or_else(|| {
+        let why = "the server listens nowhere that another computer reaches";
+        refused(
+            why,
+            "pass `--host` with the wss:// address that browsers reach",
+        )
+    })?;
+    let tokens = std::env::var_os("PHUX_WS_TOKENS");
+    let tokens = tokens.map_or_else(default_token_store_path, PathBuf::from);
+    let ends = Timestamp::now() + SignedDuration::from_secs(lasts.secs_i64());
+    let made = mint_share_link(&tokens, to, ends);
+    let made = made.map_err(|why| refused(format!("could not make a link: {why}"), ""))?;
+    let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", made.secret());
+    if two.json {
+        return Ok(crate::output::json(&json!({
+            "schema_version": 1,
+            "link": link,
+            "credential_id": made.id,
+            "name": name,
+            "expires_at": ends.to_string(),
+        })));
+    }
+    outln!("{link}");
+    info!("whoever has this link sees {name} until {ends}, and can change nothing");
+    info!("`phux pair revoke {}` ends it before", made.id);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What is in some blocks reaches past them.
+fn shows_more(name: &str, class: &wire::Open<wire::ControlClass>) -> String {
+    let what = match class {
+        wire::Open::Known(wire::ControlClass::Page) => "a web page, as it is with your logins",
+        wire::Open::Known(wire::ControlClass::Window) => "a window of an application",
+        wire::Open::Known(wire::ControlClass::Display) => {
+            "a whole screen, with every application on it"
+        }
+        wire::Open::Unknown(_) => "more than this phux knows",
+    };
+    format!("{name} shows {what}: whoever has the link sees all of that, live")
+}
+
+impl Two {
+    /// The block or the session of that name. When there are both it is not
+    /// guessed: a session shows more.
+    async fn shown_by(&mut self, name: &str) -> Result<(LinkTo, Option<String>), Refusal> {
+        let broken = || refused("the server gave it no key", "");
+        let session = self.session(name).await?;
+        let blocks = self.called(name).await?;
+        let Some(session) = session else {
+            let found = self.block(name).await?;
+            if found.block.host != self.host().await?.host {
+                let why = format!("{name} is on another computer");
+                return Err(refused(why, "make the link there"));
+            }
+            let key = ResourceKey::new(*found.block.block.as_bytes());
+            let to = key.map(LinkTo::Block).ok_or_else(broken)?;
+            let Some(flavor) = self.declared(&found).await? else {
+                let why = format!("what {name} shows is not known now: its creator is away");
+                return Err(refused(
+                    why,
+                    "start it first, so that you know what you share",
+                ));
+            };
+            let mut classes = flavor
+                .outputs
+                .iter()
+                .filter_map(|one| one.watch.class.as_ref());
+            let warning = classes.next().map(|class| shows_more(name, class));
+            return Ok((to, warning));
+        };
+        if let Some(block) = blocks.first() {
+            let at = block.alias.0;
+            let why = format!("{name} is both a session and @{at} in one");
+            let remedy = "give the number of the block, or `phux rename` one of them";
+            return Err(Refusal::new(
+                codes::AMBIGUOUS_TARGET,
+                why,
+                remedy,
+                EXIT_USAGE,
+            ));
+        }
+        let key = SessionKey::new(*session.session.key.as_bytes());
+        let to = key.map(LinkTo::Session).ok_or_else(broken)?;
+        Ok((to, None))
+    }
+}
