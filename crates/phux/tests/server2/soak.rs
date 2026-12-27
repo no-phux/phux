@@ -139,7 +139,7 @@ fn nothing_rises() -> Tested {
         if start.elapsed() > all {
             break;
         }
-        std::thread::sleep((EVERY * turn).saturating_sub(start.elapsed()));
+        all_day.rests(start + EVERY * turn);
         let [longer, on_a_new_one] = all_day.on_the_page();
         let keys = [
             visit(all_day.here(), &full, turn)?,
