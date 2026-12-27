@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { describe, Failure, required, UsageError, type Command } from "../lib/command.ts";
+import { typingCommit } from "../dev/old-phux.ts";
 import { git, overtaken } from "../lib/git.ts";
 import { gh, ghLines } from "../lib/github.ts";
 import { status } from "../lib/output.ts";
@@ -440,7 +441,7 @@ function publishCommit(
   }
 
   const previous = entrySha(current);
-  if (previous) prune(channel, [sha, previous]);
+  if (previous) prune(channel, [sha, previous, typingCommit()]);
   console.log(`published phux ${version} at ${sha} on ${channel}`);
 }
 

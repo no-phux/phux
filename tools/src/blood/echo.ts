@@ -5,6 +5,7 @@ import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
 import { lateServer, type LateWay } from "./late.ts";
+import { describe } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 
 const WORK = "work";
@@ -314,12 +315,23 @@ export async function echoGate(
   let slower = false;
   // GitHub gives one or another, and a letter takes longer on some.
   say(`on ${cpus()[0]?.model ?? "an unknown processor"}`);
-  const sides = [before, before, after, ...(beside === undefined ? [] : [beside])];
+  let sides = [before, before, after, ...(beside === undefined ? [] : [beside])];
+  const measured = async (scene: Scene): Promise<Measure[]> => {
+    try {
+      return await measure(sides, scene, letters, 1);
+    } catch (error) {
+      if (sides.length === 3) throw error;
+      // It decides nothing, so it may not fail for the others either.
+      say(`once more without the one beside it: ${describe(error)}`);
+      sides = sides.slice(0, 3);
+      return measure(sides, scene, letters, 1);
+    }
+  };
   for (const scene of SCENES) {
     if (scene.room === undefined) continue;
     const [middle, slow] = scene.room;
     const all: Measure[][] = [];
-    for (let round = 0; round < rounds; round++) all.push(await measure(sides, scene, letters, 1));
+    for (let round = 0; round < rounds; round++) all.push(await measured(scene));
     say(`${scene.name}: ms of before, before again and after, in rounds of ${letters} letters`);
     for (const [share, room] of [
       [0.5, middle],
