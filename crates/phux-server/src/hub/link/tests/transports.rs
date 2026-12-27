@@ -141,7 +141,10 @@ async fn ssh_transport_spawns_the_planned_argv_and_treats_exit_as_a_drop() {
         let stub = write_stub(
             dir.path(),
             &format!(
-                "printf '%s\\n' \"$@\" > {}\necho 'stub bridge refused' >&2\nexit 7",
+                // It takes the greeting first: the link says why ssh ended only
+                // when its own write did not fail before.
+                "printf '%s\\n' \"$@\" > {}\nhead -c 1 > /dev/null\n\
+                 echo 'stub bridge refused' >&2\nexit 7",
                 argv_file.display()
             ),
         );
