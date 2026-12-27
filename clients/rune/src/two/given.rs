@@ -104,6 +104,9 @@ impl Two {
         events: &[InputEvent],
     ) -> Option<String> {
         let first = events.first()?;
+        if what == What::Scroll && !self.is_here() {
+            return None;
+        }
         if let State::Refused(why) = self.computer.state() {
             return what.failed(&why);
         }

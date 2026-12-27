@@ -146,6 +146,9 @@ impl Two {
 
     fn said_to_us(&mut self, message: &ToClient, turn: &mut Turn) {
         let taken = self.pane.as_mut().is_some_and(|pane| pane.hear(message));
+        if taken && matches!(message, ToClient::ViewOpened(_)) {
+            self.claim_again();
+        }
         if taken {
             return;
         }
@@ -349,6 +352,14 @@ impl Two {
         pane.claimed = take;
         let block = pane.block;
         self.claim(block, if take { Hold::Take } else { Hold::Release });
+    }
+
+    /// A view that was opened again has no claim yet, and the person did not
+    /// give theirs back.
+    fn claim_again(&self) {
+        if let Some(pane) = self.pane.as_ref().filter(|pane| pane.claimed) {
+            self.claim(pane.block, Hold::Take);
+        }
     }
 
     fn claim(&self, block: BlockKey, claim: Hold) {

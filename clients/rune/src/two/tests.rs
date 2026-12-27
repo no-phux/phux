@@ -3,7 +3,7 @@
 
 use phux_client::blocks::{Became, Once, State};
 use phux_client_core::blocks::{Activity, AskForm, AskOption};
-use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::client::{FromClient, Hold};
 use phux_protocol::v2::host::AWAY;
 use rune::{Runtime, TouchPhase};
 
@@ -19,6 +19,7 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
 
 mod changes;
 mod given;
+mod version;
 
 struct Phone {
     rt: Runtime<Desk>,
@@ -482,4 +483,24 @@ fn the_report_is_of_the_screen_that_is_shown() {
     let refused = crate::mobile::report(&phone.rt, 1, "Finished");
     assert_eq!(refused["connected"], false);
     assert_eq!(refused["error"], "not today");
+}
+
+#[test]
+fn a_size_that_was_asked_for_is_asked_for_again_after_a_break() {
+    let mut phone = Phone::showing(BUILD);
+    phone.does(|desk| {
+        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        on.two.claim_size(true);
+    });
+    drop(phone.scene.asked());
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    let (_, said) = phone.scene.asked();
+    let takes = |message: &FromClient| matches!(message, FromClient::SizeClaim(claim) if claim.claim == Hold::Take);
+    assert!(said.iter().any(takes));
 }
