@@ -43,6 +43,7 @@ fn method(name: &str, verb: Verb) -> MethodSpec {
         effect: if reads { Effect::Read } else { Effect::Write },
         need: Need::of(&[verb]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat: if reads { Repeat::Safe } else { Repeat::Once },

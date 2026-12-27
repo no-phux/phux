@@ -82,8 +82,8 @@ pub(crate) struct SpawnArgs {
     pub(crate) app: Option<String>,
 
     /// Show and use what is on the screen of that computer already: `screen`,
-    /// or `screen:DP-1` for one of several, on a Mac `screen:2`. A notice there
-    /// says when somebody begins to look, and while it is used.
+    /// or `screen:DP-1` for one of several. On a Mac use `screen:NUMBER`, counting from 1.
+    /// A notice there says when somebody begins to look, and while it is used.
     #[usage(long, value_name = "SCREEN", conflicts("--app", "--display"))]
     pub(crate) window: Option<String>,
 

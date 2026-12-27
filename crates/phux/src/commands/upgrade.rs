@@ -152,6 +152,12 @@ pub(crate) fn request_upgrade(socket_path: &Path) -> Result<UpgradeAck, AttachEr
     LiveUpgrade::new(socket_path, true)?.send_upgrade()
 }
 
+/// The version of the server at `socket_path`, in its own words. Nothing when
+/// it is not one of 2.0, or does not answer.
+pub(crate) fn version_of(socket_path: &Path) -> Option<String> {
+    LiveUpgrade::new(socket_path, true).ok()?.version()
+}
+
 pub(crate) mod all;
 mod two;
 mod verb;

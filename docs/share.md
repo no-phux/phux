@@ -22,7 +22,7 @@ called, or `--name NAME`. To copy one file now, use
 
 New shares go to a session `shares`, so nobody gets one with a session they may
 already see. `--here` shows it beside your block instead. `phux kill notes` ends the
-share and every link to it, and the files stay.
+share and every link to it; the folder on disk stays as it is.
 
 ## Commands
 
@@ -93,6 +93,8 @@ links never show it.
   the share, or with `phux pair revoke ID`. A browser needs an address with a
   [certificate that it trusts](./remote-reference.md#share-links). See also
   [what a link opens](./security.md#share-links).
+- **To somebody else, to work in it:** `phux pair --only notes --may type --as Ana`.
+  They read and write in that share, and have [nothing else](./remote-reference.md#inviting-somebody-to-one-block).
 - **To an agent here:** give it the name.
 - **To other computers of yours:** [link them](./remote.md). They see it as they
   see your sessions.

@@ -25,14 +25,7 @@ async fn winsize_pixels_default_when_no_client_reports_metrics() {
 
         // A pixel-less resize keeps deriving pixels from the default
         // cell size: 100x40 cells at 8x16 px -> 800x640 px.
-        resize(
-            &handle,
-            ResizeRequest {
-                resync_clients: false,
-                ..grid_resize(100, 40)
-            },
-        )
-        .await;
+        resize(&handle, grid_resize(100, 40));
         wait_for_winsize(&master, (100, 40, 100 * cell_w, 40 * cell_h)).await;
 
         stop(&token, join).await;
@@ -61,11 +54,9 @@ async fn xtwinops_size_queries_answered_from_resized_geometry() {
             &handle,
             ResizeRequest {
                 cell_px: Some((9, 18)),
-                resync_clients: false,
                 ..grid_resize(100, 40)
             },
-        )
-        .await;
+        );
         // Let the actor drain the resize before the first query.
         for _ in 0..16 {
             tokio::task::yield_now().await;
@@ -91,10 +82,7 @@ async fn xtwinops_size_queries_answered_from_resized_geometry() {
             round += 1;
             match tokio::time::timeout(DRAIN_POLL_TICK, out.recv()).await {
                 Ok(Ok(ResourceOutput::Live { bytes, .. })) => acc.extend_from_slice(&bytes),
-                Ok(Ok(ResourceOutput::Resync { bytes, .. })) => {
-                    acc.extend_from_slice(&bytes);
-                }
-                Ok(Ok(ResourceOutput::Control { .. })) | Err(_) => {}
+                Ok(Ok(ResourceOutput::Resized)) | Err(_) => {}
                 Ok(Err(_)) => break, // channel closed
             }
             if seen(&acc, b"4;720;900t") && seen(&acc, b"8;40;100t") {

@@ -158,7 +158,7 @@ pub const RESOURCE_TAGS_KEY: &str = "phux.tags/v1";
 pub const RESOURCE_LINK_KEY: &str = "phux.link/v1";
 
 /// Terminal-scoped key naming the pane this one was started from, so a list
-/// can fold children under their parent (`docs/scripting.md#child-panes`).
+/// can fold children under their parent.
 ///
 /// UTF-8 bare digits, the parent's local pane id (`7` for `@7`). Unlike a
 /// spawn `parent`, it binds no lifecycle: closing the parent leaves the child,

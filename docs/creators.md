@@ -16,7 +16,8 @@ phux creator run -- ./your-program
 Its standard input and output go to the server, its errors to you. If the
 server goes away, its input ends. When the server is back, it is started again
 and sends its proof, as [below](#come-back). When the server lets it go, or on
-Ctrl-C and TERM, both end.
+Ctrl-C and TERM, both end. What it starts does not count as
+[you](./which-pane.md#what-only-you-may-do).
 
 Keep the proof. Without it your blocks don't come back, and another program
 of yours can take the name.
@@ -87,6 +88,9 @@ Say what you offer. Leave `proof` out the first time.
   `true`, phux may also ask you to start one ([below](#when-phux-starts-things)).
 - `controllable`: true only if something can be typed into it, or a method
   has `"drives": true`.
+- A method with an argument that is another block's key declares it:
+  `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks the
+  caller's rights there. Take the block from `names` in the call, not from `args`.
 - `converses`: true if it can be told things or asks questions. What is
   `controllable` may ask without it, as a program in a terminal does.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.

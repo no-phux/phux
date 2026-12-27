@@ -21,7 +21,7 @@ still return a receipt on stdout.
 
 | Command | Fields |
 | --- | --- |
-| `server --ensure` | `running: true`, `socket`, `cli_version`, `server_log`, `disposition` (`reused`, `joined`, `supervised_started`, `daemon_started`) |
+| `server --ensure` | `running: true`, `socket`, `cli_version`, `server_log`, `disposition` (`reused`, `joined`, `supervised_started`, `daemon_started`), `near` (whether the server is on this computer; false for a socket that ssh forwards) |
 | `status` | `running: true`, `pid`, `socket`, `since_unix_secs`, `protocol` and `client_protocol` (`major`, `minor`, `patch`), `server_version`, `client_version`, `features`, `clients`, `sessions[]` (`name`, `windows`, `attached_clients`), `satellite_terminals`, `unreachable`, `keep_awake`, `machine_policy`, `hub`, `unit_hub`, `remote_listeners`, `logs` (`server`, `client_dir`), `pane_problem`. A 2.0 server: `remote_listeners` too, `old_server`, a 1.x one that still runs beside it (`socket`, `pid`, `panes`, `sessions`), and `came_along`, what the first start took over from 1.x (`sessions`, `tabs`, `panes`, `left` with `elsewhere` and `others`, `why_nothing`); each null when there is none. No server: `running: false`, `socket`, `error` (`code`, `message`), `remedy` on stdout, exit 1. |
 | `new` | `session`, `terminal_id`. With `--empty`, `terminal_id` is null and `empty` and `keep_empty` are true. |
 | `spawn` | `terminal_id`, `satellite` (null locally), `replayed`. A fresh app launch adds `documents[]` (`id`, `kind`, `parent`, `name`, `producer`, `control`). |
@@ -48,14 +48,12 @@ still return a receipt on stdout.
 | `runtime-info` | 1 | `binary`, `version`, `protocol` (`major`, `minor`, `patch`), `capabilities[]` |
 | `version` | 1 | `client` and `server`, each with `version` and `protocol` |
 | `logs` | 2 | `state_dir`, `server_log`, `client_logs[]`. Rows: `path`, `exists`, `size_bytes`, `modified_unix`; client rows add `pid`. |
-| `ls` | 4 | `sessions[]`, `terminals[]`, `unreachable[]`, `resources[]`, `hosts[]`, `hosts_complete`. A partial listing can exit 0. [Fields and scope](./building.md#session-inventory). |
-| `ls --all` | 1 | `hosts[]` (`name`, `label`, `kind`, `reachable`, `sessions[]`, optional `endpoint` and `error`). [Host probes](./building.md#session-inventory). |
+| `ls` | 5 | `sessions[]`, `blocks[]`, `computers[]`. [Fields](./building.md#session-inventory). |
 | `search` | none | `hits[]` (`pane`, `session`, `lines_up`, `nth`, `text`). Empty results exit 1; `nth` counts matches in that pane from zero, newest first. |
 | `wait` | by target | On a pane, stdout holds the screen, `outcome` and `polls` on match or timeout. For a tree or text document, stdout holds the matching snapshot only on success. A timeout: `timed_out` on stderr, exit 124. |
-| `resource show` | 1 | `resource`, `kind`, `parent`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `producer`, `control`, `input_holder`, `viewers`, `process`, `tags`, `notify`, `agent`, `program_status`, `controller`, `sized_by`, `ports`, `notes`, `agent_session` (`provider`, `native_id`, `state`), `unreachable` |
-| `resource methods` | 1 | `resource`, `kind`, `methods[]` (`name`, `facet`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
-| `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable; `status`, `signal`, `reason`, `exited_at_ms`), `retained`, `waited_ms`, `cursor`, `evidence_lost`. A gap can hide a process exit. |
-| `resource show` with a full `^KEY` | 2 | `authority`, `resource`, `session`, `kind`, `name`, `terminal_id`, `execution`, `execution_ref`. Read the current activation; use the original execution reference to check an earlier one. |
+| `resource show` | 1 | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by`, `ports`, and `block`, the row of `ls` |
+| `resource methods` | 1 | `resource`, `kind`, `block`, `methods[]` (`name`, `effect`, `verb`, `mutating`, `dangerous`, `available`, `reason`) |
+| `resource wait` | 1 | `resource`, `outcome` (`exited`: 0, `gone`: 1, `timed_out`: 124), `exit` (nullable), `waited_ms`, `block` |
 
 ## Agent streams and receipts
 

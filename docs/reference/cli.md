@@ -6753,8 +6753,9 @@ Examples:
 Mark a pane seen on every client
 
 Clears the pane's unseen mark. The server marks a pane when it prints, rings its
-bell, or its agent finishes while no client shows it; `phux ls --json` lists the
-mark as `unseen`. A session, tab or tag target clears every pane it holds now.
+bell, or its agent finishes while no client shows it; `unseen` in `phux ls
+--json` counts those that finished or rang. A session, tab or tag target clears
+every pane it holds now.
 
 Usage: phux seen [--json] <TARGET>
 
@@ -6842,8 +6843,8 @@ Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's
 `$SHELL`, and serves clients until Ctrl-C.
 
 This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a
-`phux.sock`: that is a 1.x one. Few commands of 1.x do not work on 2.0 yet, and
-say so.
+`phux.sock`: that is a 1.x one. A command of 1.x that is gone in 2.0 says what
+to do instead.
 
 Usage: phux server [FLAGS] [SUBCOMMAND]
 
@@ -7207,9 +7208,9 @@ Global flags:
 Share a folder or one file, and work with the files in it
 
 A share is a block like any other: whoever may see it may read the files, and
-whoever may type into it may write them. `phux rm SHARE` ends it, and the files
-stay. SHARE is its name, its number (`@7`) or `COMPUTER/NAME`. Paths are those
-in the share.
+whoever may type into it may write them. `phux kill SHARE` ends it and every
+link to it; the folder on disk stays as it is. SHARE is its name, its number
+(`@7`) or `COMPUTER/NAME`. Paths are those in the share.
 
 Usage: phux share [--json] <SUBCOMMAND>
 
@@ -7975,9 +7976,10 @@ Flags:
                                  own, on a Mac it is also on yours.
       --window <SCREEN>          Show and use what is on the screen of that
                                  computer already: `screen`, or `screen:DP-1`
-                                 for one of several, on a Mac `screen:2`. A
-                                 notice there says when somebody begins to look,
-                                 and while it is used.
+                                 for one of several. On a Mac use
+                                 `screen:NUMBER`, counting from 1. A notice
+                                 there says when somebody begins to look, and
+                                 while it is used.
       --browser [URL]            With `--app`, open the web page at URL (default
                                  `about:blank`) in that browser, with a fresh
                                  profile.

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use phux_core::OperationId;
-use phux_core::block::{Attribution, Opaque, Outcome};
+use phux_core::block::{Alias, Attribution, BlockKey, Opaque, Outcome};
 use phux_protocol::kinds::Verb;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -23,6 +23,11 @@ pub struct Call {
     /// Its arguments.
     #[serde(with = "super::text::opaque")]
     pub args: Opaque,
+    /// The block that they name, for a method that declared one
+    /// ([`super::MethodSpec::names`]). Core found it and checked that whoever
+    /// asks may do there what was declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<NamedBlock>,
     /// Who asks, filled in by core. A creator that serves several people
     /// checks this one's rights on its own side, on every call: permission in
     /// core is not permission there.
@@ -34,6 +39,15 @@ pub struct Call {
     pub operation: Option<OperationId>,
     /// How long core will wait.
     pub within_ms: u32,
+}
+
+/// A block that somebody named and may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedBlock {
+    /// Its key.
+    pub block: BlockKey,
+    /// Its short name (`@7`), which is also where its mail goes.
+    pub alias: Alias,
 }
 
 /// Why a call has no result. The three are different promises about what
@@ -164,6 +178,7 @@ pub fn tell_spec() -> Result<MethodSpec, phux_core::block::NameError> {
         effect: Effect::Write,
         need: Need::of(&[Verb::Input]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Once,

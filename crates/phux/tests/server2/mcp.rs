@@ -408,7 +408,9 @@ fn what_an_agent_opens_is_in_its_own_session() {
         let listed = cli::phux(&server, &["ls", "--json", "one"]).json();
         let blocks = listed["blocks"].as_array()?.clone();
         let own = blocks.iter().find(|block| block["at"] == *own)?["id"].clone();
-        let other = blocks.into_iter().find(|block| block["id"] != own)?;
+        let mut others = blocks.into_iter().filter(|block| block["id"] != own);
+        // The folder is known once it has started.
+        let other = others.find(|block| block["directory"].is_string())?;
         Some((own, other))
     });
     let (own, other) = opened;

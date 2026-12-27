@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use phux_config::socket::{self, SocketState};
+use phux_config::socket::{self, CREATOR_SERVER_ENV, SocketState};
 
 use super::run::open_server_log;
 use super::{
@@ -85,7 +85,9 @@ pub(crate) fn maybe_auto_spawn_server(
         .arg("--socket")
         .arg(socket_path)
         .arg("--daemonize")
-        .env_remove(crate::commands::bootstrap::UNSEEDED_ENV);
+        .env_remove(crate::commands::bootstrap::UNSEEDED_ENV)
+        // A creator's program may need it first, and what it runs is not theirs.
+        .env_remove(CREATOR_SERVER_ENV);
     // A server started from a non-login environment gets the service marker, so
     // its panes run login shells.
     if login_shell {
@@ -400,7 +402,7 @@ pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
 /// server keeps running.
 fn reconcile_version_skew(socket_path: &Path) {
     let ours = phux_config::build_name::label();
-    let Some(theirs) = phux_server::health::running_version() else {
+    let Some(theirs) = crate::commands::upgrade::version_of(socket_path) else {
         return;
     };
     if !server_is_older(&theirs, ours) {

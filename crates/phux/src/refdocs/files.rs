@@ -75,7 +75,6 @@ pub(crate) fn page() -> Page {
          ├── machines/<id>/      # another machine's state, when this home is shared\n\
          ├── server.log          # the ONE server log, both spawn paths\n\
          ├── server.log.1..4     # older generations, rotated while live\n\
-         ├── server-starts.log   # one line per server start (crash-loop check)\n\
          ├── audit/              # signed audit log, its rotations, and its key (0700)\n\
          ├── client-<pid>.log    # opt-in interactive-client log\n\
          ├── client-crash.log    # last words of a Blood client that crashed\n\
@@ -128,11 +127,6 @@ pub(crate) fn page() -> Page {
            truncates the live file in place rather than replacing it, \
            so a `tail -f` or the OS-redirected stdio a service-managed \
            server writes through keeps working across it.\n\
-         - `server-starts.log` records `<epoch> <pid> <version>` per \
-           server start. `phux doctor` counts recent entries to report a \
-           crash-loop, and compares the newest version against the \
-           running binary's to detect an upgrade the server has not \
-           picked up.\n\
          - Interactive clients write no log by default. `RUST_LOG=phux=debug phux attach` \
            creates `client-<pid>.log`; `PHUX_LOG` selects an explicit path instead. \
            Client logs are mode `0600`, never stderr.\n\
@@ -141,10 +135,6 @@ pub(crate) fn page() -> Page {
            `0600`, at most 256 KiB, oldest first out. `phux report new` and \
            `report-bug` take its last lines along, and those of the other logs, \
            without the text that a crash message quotes.\n\
-         - Routine full-queue terminal resyncs stay at debug level. To see them \
-           in the server log, run `phux config labs set resync-logs on` then \
-           `phux config reload`. Repeat with `off` to quiet them without a restart. \
-           Dropped broadcasts and unanswered resyncs still warn.\n\
          - `onboarding.json` records only the versioned first-use journey \
            stage. `onboarding.lock` serializes delivery within that profile. \
            State is best-effort: missing state starts the guidance, while \

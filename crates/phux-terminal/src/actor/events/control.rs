@@ -1,4 +1,4 @@
-//! Supervisory control: signals, hook state, and retirement.
+//! Supervisory control: signals and hook state.
 
 #[allow(
     unused_imports,
@@ -8,29 +8,10 @@ use super::*;
 use phux_agent_session::parent::AgentParentRequest;
 
 impl TerminalActor {
-    /// Handle a supervisory [`ControlRequest`]: lease broadcasts,
-    /// signals, and retirement.
+    /// Handle a supervisory [`ControlRequest`].
     pub(in crate::actor) fn handle_control_request(&mut self, req: ControlRequest) {
         match req {
-            ControlRequest::LeaseChanged(change) => {
-                self.emit_terminal_control(change.action, change.input_holder, change.actor, None);
-            }
-            ControlRequest::Retire => {
-                // Retiring stops the detector, so answer what is already
-                // queued for it first: the mailboxes are separate, and a
-                // report sent before the retire must still land.
-                while let Ok(req) = self.agent_parent_rx.try_recv() {
-                    self.handle_agent_parent_request(req);
-                }
-                self.retire_after_exit();
-            }
-            ControlRequest::Signal {
-                signal,
-                input_holder,
-                by,
-                operation_id,
-                reply,
-            } => {
+            ControlRequest::Signal { signal, reply } => {
                 let result = self.deliver_signal(signal);
                 if result.is_ok() {
                     // Only the reversible brake changes the lifecycle;
@@ -53,7 +34,13 @@ impl TerminalActor {
                         TerminalSignal::Terminate => ControlAction::Terminated,
                         TerminalSignal::Kill => ControlAction::Killed,
                     };
-                    self.emit_signal_control(action, input_holder, by, operation_id);
+                    self.emit_event(AgentEvent::TerminalControl {
+                        lifecycle: self.process.lifecycle,
+                        exit_status: None,
+                        input_holder: None,
+                        action,
+                        actor: None,
+                    });
                 }
                 let _ = reply.send(result);
             }
@@ -183,32 +170,6 @@ impl TerminalActor {
         // Force one derivation so the hook never latches on a quiet screen.
         self.agent_dirty_since_detect = true;
         Ok(())
-    }
-
-    /// The process exited and the pane is retained: report
-    /// `Exited`, stop the detector, release the PTY. Grid and consumers stay.
-    pub(in crate::actor) fn retire_after_exit(&mut self) {
-        self.process.lifecycle = ResourceLifecycle::Exited;
-        self.agent_detect = None;
-        self.process.release_pty_after_exit();
-    }
-
-    /// Emit an [`AgentEvent::TerminalControl`] with the current
-    /// lifecycle, attributed to `actor`.
-    pub(in crate::actor) fn emit_terminal_control(
-        &self,
-        action: ControlAction,
-        input_holder: Option<phux_protocol::ClientId>,
-        actor: Option<phux_protocol::ClientId>,
-        exit_status: Option<i32>,
-    ) {
-        self.emit_event(AgentEvent::TerminalControl {
-            lifecycle: self.process.lifecycle,
-            exit_status,
-            input_holder,
-            action,
-            actor,
-        });
     }
 }
 

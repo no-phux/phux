@@ -100,7 +100,7 @@ Who may watch a block and who may type in it is in [authority](./authority.md).
 
 ## Headless processes
 
-A phux 2.0 server does not run these yet.
+Gone in phux 2.0: a program runs in a terminal, as `phux spawn -- COMMAND` starts it.
 
 ## Watch events
 

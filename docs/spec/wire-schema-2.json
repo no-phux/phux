@@ -5983,6 +5983,24 @@
       ],
       "type": "object"
     },
+    "BlockArg": {
+      "description": "An argument that is the key of a block. The arguments are a JSON object.",
+      "properties": {
+        "arg": {
+          "description": "The name of the argument.",
+          "type": "string"
+        },
+        "need": {
+          "$ref": "#/$defs/Need",
+          "description": "What a caller needs on that block."
+        }
+      },
+      "required": [
+        "arg",
+        "need"
+      ],
+      "type": "object"
+    },
     "BlockKey": {
       "description": "Names a block forever, on every host that knows it.",
       "pattern": "^[a-z2-7]{26}$",
@@ -8420,6 +8438,17 @@
         "name": {
           "description": "Its name.",
           "type": "string"
+        },
+        "names": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockArg"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which argument names another block. The server looks that up before the\ncreator hears of the call."
         },
         "need": {
           "$ref": "#/$defs/Need",

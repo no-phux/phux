@@ -52,6 +52,7 @@ impl Creator for Line {
                 effect: Effect::Write,
                 need: Need::of(&[Verb::Signal]),
                 drives: false,
+                names: None,
                 args_schema: None,
                 result_schema: None,
                 repeat: Repeat::Once,
@@ -249,7 +250,6 @@ impl Place {
     }
 
     fn joins(&self, grant: &ConnectionGrant, hello: &ask::Hello) -> Guest {
-        let (out, written) = Out::new();
         let mut caller = owner();
         caller.actor.principal = grant.principal().clone();
         let who = Who {
@@ -260,6 +260,11 @@ impl Place {
             actor: AuditActor::server(),
             link: None,
         };
+        self.lets_in(who, hello)
+    }
+
+    pub(super) fn lets_in(&self, who: Who, hello: &ask::Hello) -> Guest {
+        let (out, written) = Out::new();
         let id = self.host.with(|server, _| server.join(hello, who, out));
         let host = self.host.clone();
         Guest {

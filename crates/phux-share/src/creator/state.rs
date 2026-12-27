@@ -260,7 +260,8 @@ impl State {
         if let Some(had) = had.rev().find(|one| one.operation == asked.operation) {
             if had.request != asked.request {
                 return Err(No::new(
-                    "nothing was done: this idempotency key was used for another request",
+                    "nothing was done: this idempotency key was used for another request, or by \
+                     somebody else",
                 ));
             }
             return json(&had.done);
@@ -379,6 +380,7 @@ mod tests {
                 evidence: Open::Known(Evidence::Issued),
                 label: None,
             },
+            names: None,
             operation: Some(OperationId::from_bytes([operation; 16])),
             within_ms: 1000,
         };

@@ -155,7 +155,7 @@ fn opening_with(options: &Value) -> Opening {
     Opening::new(flavor, options)
 }
 
-fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
+pub fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
     wire::BlockRef {
         host: same(&client.host),
         block: same(&block),

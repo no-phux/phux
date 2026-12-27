@@ -208,49 +208,27 @@ phux kill --yes @7       # end a pane
 phux rm --yes @7         # forget a pane whose process ended
 ```
 
-`phux ls work --json` limits the inventory to the `work` session and
-includes its `panes` array. `phux ls -l --json` includes that array for
-every local session.
-
-`phux ls --json --process` adds each terminal's `process`, the same object
-`phux resource show --json` reports: `child`, `foreground` (the tty's
-process group `pgid`, leader `start_ms` and `name`), `cwd`, `prompt`, and
-`exit`. An exited pane has `exit` set and a `null` `foreground`;
-`process: null` means the server could not read it. It costs one request per
-pane.
+`phux ls work --json` lists the `work` session alone. Each block has its
+`program` and `directory` ([all fields](./building.md#session-inventory)):
 
 ```sh
-phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "\(.id) \(.process.foreground.pgid) \(.process.foreground.start_ms)"'
+phux ls --json | jq -r '.blocks[] | select(.program) | "\(.at) \(.program) \(.directory)"'
 ```
-
-### Child panes
-
-A pane spawned from inside another is its child: `phux spawn` and MCP
-`phux_spawn` record the pane they [run in](./which-pane.md) as its `parent`; `--parent @N` names
-another and `--parent none` none. A named-session spawn records a parent only
-with `--parent`. `phux ls --json` lists the `parent`, and the desktop sidebar
-folds children under it. The parent is `phux.parent/v1` pane metadata;
-closing it closes nothing, and children keep naming it.
 
 ### Unseen marks
 
-The server marks a pane when something happens in it that nobody saw: it
-printed (`output`), rang its bell (`bell`), or its agent went from working or
-blocked to done (`finished`). `phux ls --json` lists the strongest as the
-terminal's `unseen`, and omits it once someone has looked:
+The server marks a block when something happens in it that nobody saw: it
+wrote something, rang its bell, or finished what it was asked. A session's
+`unseen` in `phux ls --json` counts those that finished or rang:
 
 ```sh
-phux ls --json | jq -r '.resources[] | select(.unseen == "finished") | .id'
+phux ls --json | jq -r '.sessions[] | select(.unseen > 0) | "\(.name) \(.unseen)"'
 phux seen @7             # or a session, tab or #tag
 ```
 
-A look clears the mark on every client, and a pane shown by any client
-collects no mark. The terminal UI draws it on sidebar tab and agent rows;
-<kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits waiting panes, then those
-that finished or rang, then those that printed, oldest first within each.
-Marks survive `phux upgrade`, not a server restart. They are `phux.unseen/v1`
-pane metadata; clients showing panes report `phux.in-view/v1` (`true` or
-`false`) after attaching.
+A look clears the mark on every device of the same person, and a block that is
+shown collects none. In the terminal UI <kbd>C-a</kbd> <kbd>v</kbd>
+(`next-unseen`) goes to the next one.
 
 **Destructive verbs ask.** `kill`, `rm`, `detach`, `approve` and
 `signal interrupt|terminate|kill` ask on a terminal; without one they exit 2
@@ -394,8 +372,8 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `fleet` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
-| `credentials`, `native`, `pane`, `perf`, `process` | Not there yet |
+| `api`, `fleet`, `pane`, `perf`, `process`, `terminal` | [Gone](./from-1x.md#commands-that-are-gone) |
+| `credentials`, `--acp` | [Not there yet](./from-1x.md#not-in-phux-20-yet) |
 | `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) |
 
 [Hooks](./hooks.md), startup sidecars, actions and

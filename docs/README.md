@@ -65,6 +65,7 @@ Drive terminals and agents from your own code.
 - [Scripting](./scripting.md): type, wait, read, watch
 - [Name a session or pane](./targets.md): `@7`, `api:logs`, `%reviewer`
 - [Durable terminals](./durable-terminals.md): safe to retry from a program
+- [Coming from phux 1.x](./from-1x.md): what is gone, and what to do instead
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): give any agent a terminal
 - [MCP tools](./mcp-tools.md): what each tool accepts
 - [ACP sessions](./acp.md): run an agent without its screen

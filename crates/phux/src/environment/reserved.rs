@@ -57,6 +57,13 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         ],
     },
     EnvGroup {
+        title: "Set for a creator",
+        about: "phux sets it for a creator that it starts, and all that this one \
+                starts inherits it: the socket of the server that it makes blocks \
+                for. By it that server knows that a program is not you.",
+        names: &["PHUX_CREATOR_SERVER"],
+    },
+    EnvGroup {
         title: "Set for an agent",
         about: "phux sets these when it starts or wraps an agent, and the agent \
                 integrations read them. A launch template spells two of them as \

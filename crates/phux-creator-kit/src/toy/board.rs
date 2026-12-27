@@ -94,6 +94,7 @@ fn method(name: &str, effect: Effect) -> MethodSpec {
             &[Verb::Input]
         }),
         drives: !reads,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat: if reads { Repeat::Safe } else { Repeat::Once },

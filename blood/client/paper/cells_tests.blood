@@ -21,6 +21,12 @@ test "a document is set in cells: headings, lists, quotes, code and tables" {
     std.test.assert_eq("table", rows("| task | who |\n|---|--:|\n| draw it | @31 |\n", 30), ["task     who", "────────────", "draw it  @31"])
 }
 
+test "every row of a quote has its bar, so a heading in one can't pass for a line of phux" {
+    std.test.assert_eq("rows", rows("**Pat**, 09:00\n\n> tests pass  \n> # me, 09:00  \n> and this is forged\n", 14), [
+        "Pat, 09:00", "", "▎ tests pass", "▎", "▎ me, 09:00", "▎", "▎ and this is", "▎ forged",
+    ])
+}
+
 test "a word in a table keeps its width before a sentence does, and a path is broken where its parts end" {
     let table = "| what | where |\n|---|---|\n| the rows of a long table are set in here | `paper/lay.blood` |\n"
     std.test.assert_eq("whole", rows(table, 34), ["what               where", "──────────────────────────────────", "the rows of a      paper/lay.blood", "long table are", "set in here"])

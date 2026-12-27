@@ -237,7 +237,7 @@ pub(super) struct Who {
     /// The token it came with, which can be taken back too.
     pub(super) bearer: Option<BearerAdmission>,
     pub(super) caller: Caller,
-    /// Its program was started in a block here, and is in none now.
+    /// Its program was started in a block here or by a creator, and is in none now.
     pub(super) has_left: bool,
     /// The same for the audit log.
     pub(super) actor: AuditActor,

@@ -1,7 +1,7 @@
 //! The Terminal's half of the server's `GET_PERF` telemetry.
 //!
 //! Static [`phux_perf`] metrics are recorded at each hop, grouped by pipeline
-//! stage (`pty.*`, `echo.*`, `input.*`, `tick.*`, `consumer.*`,
+//! stage (`pty.*`, `echo.*`, `input.*`,
 //! `bootstrap.*`). Names are diagnostic, not a wire contract.
 
 use phux_perf::{Counter, Histogram, Metric, Unit};
@@ -22,13 +22,12 @@ pub static PTY_QUEUE_WAIT: Histogram = Histogram::new();
 pub static PTY_BURST_BYTES: Histogram = Histogram::new();
 /// Reader chunks folded into each burst.
 pub static PTY_BURST_CHUNKS: Histogram = Histogram::new();
-/// Microseconds per synchronous non-deferred ingest, including parsing and
-/// derived output work. Excludes native capture replay.
+/// Microseconds per ingested burst, including parsing and derived output work.
 pub static PTY_VT_APPLY: Histogram = Histogram::new();
 /// Microseconds spent only in the canonical terminal's VT parser.
 pub static PTY_VT_PARSE: Histogram = Histogram::new();
 /// Microseconds after parsing: color replies, input-mode publication, semantic
-/// events/cwd checks and starting a queued native capture.
+/// events and cwd checks.
 pub static PTY_POST_APPLY: Histogram = Histogram::new();
 /// Wall microseconds to resume a cooperative yield after a byte-capped PTY
 /// burst. Includes scheduling and sibling work, not CPU time; no idle samples.
@@ -78,7 +77,7 @@ pub static INPUT_CANONICAL_REFUSED: Counter = Counter::new();
 /// process observation and best-effort event emission; no absent-detector samples.
 pub static AGENT_DETECT: Histogram = Histogram::new();
 /// Microseconds projecting a viewport requested by the detector, including
-/// failed projections. On-loan terminals are not sampled.
+/// failed projections.
 pub static AGENT_VIEWPORT: Histogram = Histogram::new();
 /// Microseconds handling one detector event in the runtime: metadata/authority
 /// work, ask broadcast and hook enqueue (not execution of the hook process).
@@ -88,51 +87,17 @@ pub static AGENT_PUBLISH: Histogram = Histogram::new();
 pub static PROC_CWD_QUERY: Histogram = Histogram::new();
 /// Wall microseconds past an existing actor detector timer's scheduled deadline.
 ///
-/// Includes runtime/OS scheduling and actor priority starvation. The first tick
-/// after intentional native-bootstrap gating is skipped; no new wakeups.
+/// Includes runtime/OS scheduling and actor priority starvation.
 pub static RUNTIME_DETECT_TICK_LATE: Histogram = Histogram::new();
-
-// --- tick: state-sync fanout ----------------------------------------------
-
-/// Microseconds per productive state-sync tick (grid render plus every
-/// consumer diff).
-pub static TICK_EMIT: Histogram = Histogram::new();
-/// Microseconds per per-consumer synthesis inside a tick.
-pub static TICK_SYNTH: Histogram = Histogram::new();
-/// Bytes shipped per per-consumer state-sync frame.
-pub static TICK_OUT_BYTES: Histogram = Histogram::new();
-
-// --- consumer: per-client backpressure ------------------------------------
-
-/// Ticks that skipped a consumer because its outbound mailbox was full. A
-/// steady rate here is a client that cannot drain what it is sent.
-pub static CONSUMER_MAILBOX_FULL: Counter = Counter::new();
-/// State-sync deltas held because the consumer's in-flight window was full.
-pub static CONSUMER_WINDOW_FULL: Counter = Counter::new();
-/// Consumers reaped because their mailbox closed without a detach.
-pub static CONSUMER_REAPED: Counter = Counter::new();
-/// Microseconds from emitting a frame to receiving its `FRAME_ACK`: the
-/// round trip to each state-sync client, transport included.
-pub static CONSUMER_ACK_RTT: Histogram = Histogram::new();
 
 // --- bootstrap ------------------------------------------------------------
 
 /// Microseconds synthesizing a VT snapshot in the actor.
 ///
-/// Includes scrollback and bounded refusals for raw/state-sync attach and
-/// resize/gap resyncs; excludes queue wait, reply handoff and capability adaptation.
+/// Includes scrollback and bounded refusals; excludes queue wait and reply handoff.
 pub static BOOTSTRAP_SYNTH: Histogram = Histogram::new();
 /// Microseconds to pack one page of history, which is what a key may wait for.
 pub static HISTORY_PACK: Histogram = Histogram::new();
-/// Microseconds initializing one native capture: bounded stock encoding,
-/// record indexing, engine loan and initial scratch allocation. Includes
-/// refused starts; excludes backlog wait.
-pub static BOOTSTRAP_NATIVE_BEGIN: Histogram = Histogram::new();
-/// Microseconds per productive native bootstrap actor step.
-///
-/// Includes prefix copying, scratch growth/retention, completion and failure
-/// handling/replay. No pending capture means no sample; excludes inter-turn scheduling.
-pub static BOOTSTRAP_NATIVE_STEP: Histogram = Histogram::new();
 
 /// The Terminal's rows of the `GET_PERF` report, in render order.
 pub static TABLE: &[Metric] = &[
@@ -173,25 +138,8 @@ pub static TABLE: &[Metric] = &[
         Unit::Micros,
         &RUNTIME_DETECT_TICK_LATE,
     ),
-    Metric::histogram("tick.emit", Unit::Micros, &TICK_EMIT),
-    Metric::histogram("tick.synth", Unit::Micros, &TICK_SYNTH),
-    Metric::histogram("tick.out_bytes", Unit::Bytes, &TICK_OUT_BYTES),
-    Metric::counter("consumer.mailbox_full", Unit::Count, &CONSUMER_MAILBOX_FULL),
-    Metric::counter("consumer.window_full", Unit::Count, &CONSUMER_WINDOW_FULL),
-    Metric::counter("consumer.reaped", Unit::Count, &CONSUMER_REAPED),
-    Metric::histogram("consumer.ack_rtt", Unit::Micros, &CONSUMER_ACK_RTT),
     Metric::histogram("bootstrap.synth", Unit::Micros, &BOOTSTRAP_SYNTH),
     Metric::histogram("history.pack", Unit::Micros, &HISTORY_PACK),
-    Metric::histogram(
-        "bootstrap.native_begin",
-        Unit::Micros,
-        &BOOTSTRAP_NATIVE_BEGIN,
-    ),
-    Metric::histogram(
-        "bootstrap.native_step",
-        Unit::Micros,
-        &BOOTSTRAP_NATIVE_STEP,
-    ),
 ];
 
 /// Server-side echo samples longer than this are a program that did not
@@ -203,9 +151,6 @@ pub const ECHO_QUIET_WINDOW: std::time::Duration = std::time::Duration::from_mil
 
 /// Rate limit shared by the degradation warnings this module owns.
 pub const WARN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Warn throttle for a consumer whose mailbox is full.
-pub static MAILBOX_FULL_WARN: phux_perf::Throttle = phux_perf::Throttle::new(WARN_INTERVAL);
 
 /// Promote a helper thread on the keystroke path (refusal is only logged).
 pub fn promote_helper_thread(name: &str) {

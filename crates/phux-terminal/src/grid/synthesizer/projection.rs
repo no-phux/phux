@@ -2,8 +2,8 @@ use super::{
     CellColor, CellInfo, CellIteration, CellIterator, CellSemanticContent, CellStyle, CellWide,
     CursorState, Extras, GhosttyTerminal, Point, PointCoordinate, RenderWalk, RowIteration,
     SCHEMA_VERSION, SCROLLBACK_ALL, ScreenState, ScrollbackWindow, Selection, SemanticContent,
-    SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW, ViewportProjection,
-    grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
+    SnapshotSynthesizer, SoftWrap, SynthesisError, TRUNCATED_ROW_WINDOW, TerminalGeneration,
+    ViewportProjection, grid_dims, viewport_row_is_wrapped, walk_viewport_rows,
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -24,10 +24,6 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     ///
     /// With `cells`, also collects a sparse [`ScreenState::cells`] of
     /// non-default-style or OSC-133-marked cells (see `collect_cell`).
-    ///
-    /// Reads through the tick's pooled render state without clearing its
-    /// dirty flags (see `project_viewport`), so the next tick stays
-    /// incremental.
     pub fn screen_state_with_scrollback(
         &mut self,
         terminal: &GhosttyTerminal<'alloc>,
@@ -67,14 +63,27 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         })
     }
 
+    /// The generation a walk of the pool passes to [`RenderPool::begin`],
+    /// bumped first (forcing a rebuild) if a foreign walk drained the
+    /// terminal's dirty bits since the last one.
+    const fn pool_walk_generation(&mut self) -> TerminalGeneration {
+        if self.foreign_walk.replace(false) {
+            self.pool_generation = self.pool_generation.wrapping_add(1);
+        }
+        self.pool_generation
+    }
+
+    /// Record that `terminal` was walked through a render state other than
+    /// the pool.
+    pub(super) fn note_foreign_walk(&self) {
+        self.foreign_walk.set(true);
+    }
+
     /// Walk the live viewport into the projection
     /// [`Self::screen_state_with_scrollback`] reports.
     ///
-    /// Walks the tick's pool, which is a correct live copy: it rebuilds on a
-    /// geometry change or after a foreign walk ([`Self::pool_walk_generation`]).
-    /// It clears no dirty flag, row or global, so what the walk pulled from
-    /// the terminal is still pending for the next [`Self::prepare_tick`]: the
-    /// agent detector's scan never turns the next tick into a full render.
+    /// Walks the pool, which is a correct live copy: it rebuilds on a geometry
+    /// change or after a foreign walk ([`Self::pool_walk_generation`]).
     fn project_viewport(
         &mut self,
         terminal: &GhosttyTerminal<'alloc>,

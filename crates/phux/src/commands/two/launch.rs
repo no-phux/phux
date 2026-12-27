@@ -4,7 +4,7 @@
 //! is made through the same function as `phux spawn`.
 
 use super::open::{self, ToMake};
-use super::{Done, Two, codes, not_yet};
+use super::{Done, Two, codes, no_acp};
 use crate::commands::LaunchArgs;
 use crate::commands::launch::{self, Ready};
 use crate::exit_codes::EXIT_FAILURE;
@@ -12,10 +12,7 @@ use crate::exit_codes::EXIT_FAILURE;
 pub(super) async fn run(mut two: Two, args: LaunchArgs) -> Done {
     match launch::prepare(args) {
         Ready::Done(code) => Ok(code),
-        Ready::Native => Err(not_yet(
-            "`--acp`",
-            "leave it out: the agent gets a terminal",
-        )),
+        Ready::Native => Err(no_acp()),
         Ready::Terminal(ready) => place(&mut two, *ready).await,
     }
 }

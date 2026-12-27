@@ -38,7 +38,7 @@
   "phux-client": {
     "allow": 6,
     "unwrap": 23,
-    "expect": 35,
+    "expect": 33,
     "sleep": 4
   },
   "phux-config-core": {
@@ -140,13 +140,13 @@
   "phux-resource": {
     "allow": 9,
     "unwrap": 7,
-    "expect": 47,
+    "expect": 43,
     "sleep": 1
   },
   "phux-server": {
     "allow": 15,
     "unwrap": 1059,
-    "expect": 188,
+    "expect": 186,
     "sleep": 20
   },
   "phux-share": {
@@ -162,10 +162,10 @@
     "sleep": 0
   },
   "phux-terminal": {
-    "allow": 41,
-    "unwrap": 287,
-    "expect": 831,
-    "sleep": 23
+    "allow": 21,
+    "unwrap": 157,
+    "expect": 411,
+    "sleep": 16
   },
   "phux-tile": {
     "allow": 0,

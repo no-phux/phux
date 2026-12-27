@@ -27,6 +27,8 @@ pub struct Paper {
     pub edge: f32 = 0.0,
     /// And the tables.
     priv far: f32 = 0.0,
+    /// Buttons that have just come where they are, and until when they can't be pressed: 0 when nobody has said it yet.
+    pub fresh: Vec<(str, u64)> = [],
     /// The letters whose width nobody measured yet.
     pub unknown: Map<u32, bool> = Map.new(),
 }

@@ -71,7 +71,7 @@ async fn repeated_eof_preserves_the_real_child_exit_and_retained_process_identit
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while actor.process.exit.is_none() {
             let event = actor.process.pty_rx.as_mut().unwrap().recv().await;
-            actor.service_pty_event(event).await;
+            let _ = actor.service_pty_event(event).await;
         }
     })
     .await
@@ -86,12 +86,6 @@ async fn repeated_eof_preserves_the_real_child_exit_and_retained_process_identit
         actor.process_facet(),
         first,
         "duplicate EOF must not reobserve an unknown or recycled process"
-    );
-    actor.process.release_pty_after_exit();
-    assert_eq!(
-        actor.process_facet(),
-        first,
-        "releasing the PTY retains the original child identity and exit"
     );
 }
 
@@ -110,7 +104,7 @@ async fn a_program_that_reads_keys_is_no_shell_at_its_prompt() -> anyhow::Result
                 .ok_or_else(|| anyhow::anyhow!("no output"))?
                 .recv()
                 .await;
-            actor.service_pty_event(event).await;
+            let _ = actor.service_pty_event(event).await;
         }
         anyhow::Ok(())
     })

@@ -11,4 +11,3 @@
 mod actor;
 mod common;
 mod key_encode_snapshot;
-mod statesync_convergence;

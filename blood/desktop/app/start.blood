@@ -36,7 +36,9 @@ pub fn App.heard_start(mut a: App, news: desk.base.News) {
     let path = socket_in(out)
     for l in mut a.lines {
         if l.server.path.is_empty() { l.server.path = path.clone() }
-        if !l.computer.is_empty() || !l.server.absent { continue }
+        if !l.computer.is_empty() { continue }
+        l.core.near = near_in(out)
+        if !l.server.absent { continue }
         l.server.absent = false
         l.core.client.connection = .Connecting
         l.server.try_now()
@@ -47,11 +49,14 @@ pub fn App.heard_start(mut a: App, news: desk.base.News) {
 priv fn word_in(said: str, names: [str]) -> str {
     let v = std.json.decode<std.json.Value>(said) ?? { return "" }
     for n in names { v = (v.get_view(n) ?? { return "" }).to_owned() }
-    if v.as_i64() is .Some(n) { "${n}" } else { v.as_str() ?? "" }
+    if v.as_i64() is .Some(n) { "${n}" } else if v.as_bool() is .Some(is) { "${is}" } else { v.as_str() ?? "" }
 }
 
 /// Where the server is that `phux server --ensure --json` tells of.
 pub fn socket_in(said: str) -> str { word_in(said, ["socket"]) }
+
+/// And whether that server is on this computer.
+pub fn near_in(said: str) -> bool { word_in(said, ["near"]) == "true" }
 
 /// Why it did not start: the reason in the answer, else the first line of what phux said, without its name.
 priv fn reason(err: str) -> str {

@@ -2,11 +2,16 @@
 /// here, and what they read stays where it is.
 namespace bphux.state
 
-/// Asks for the older lines of every pane whose reader is at the top of what is here.
+/// This many screens before the top of what is here.
+priv const AHEAD: u64 = 4
+
+/// Asks for the older lines of every pane whose reader is near the top of what is here.
 pub fn Core.settle_older(mut c: Core) {
     for i in 0..c.client.panes.len() {
+        c.gives_room(i)
+        if c.client.panes[i].replica.roomy && !c.keeps_all(c.client.panes[i]) { c.client.panes[i].replica.gets_room(false) }
         let p: view Pane = c.client.panes[i]
-        if !p.replica.left_out || p.replica.asked_older || !c.wants_older(p) { continue }
+        if p.replica.asked_older || !c.wants_older(p) { continue }
         let .Some(k) = c.block_of(p.id) else { continue }
         // No more than a pane keeps.
         let asked = false
@@ -15,10 +20,26 @@ pub fn Core.settle_older(mut c: Core) {
     }
 }
 
+/// Before anything is printed there: room for all of it, when someone looks back or selected something since.
+pub fn Core.gives_room(mut c: Core, i: u64) {
+    if !c.client.panes[i].replica.roomy && c.keeps_all(c.client.panes[i]) { c.client.panes[i].replica.gets_room(true) }
+}
+
+/// Whether all of a pane's history is kept here. A server on this computer has it at hand and its link does
+/// not break, so of that one's terminals only those that someone looks back in. A document is made here.
+pub fn Core.keeps_all(c: Core, p: Pane) -> bool {
+    if !c.near || p.is_content || p.searched || p.replica.screen.viewport_offset() > 0 { return true }
+    if p.replica.screen.selection() is .Some(_) { return true }
+    if c.client.copy is .Some(k) { if k.pane == p.id { return true } }
+    c.block_of(p.id) is .Some(b) && c.far_of(b) is .Some(_)
+}
+
 priv fn Core.wants_older(c: Core, p: Pane) -> bool {
     if p.replica.screen.modes.screen is .Alternate { return false }
     let above = p.replica.screen.scrollback_len()
-    if above > 0 && p.replica.screen.viewport_offset() >= above { return true }
+    if !p.replica.left_out { return false }
+    let back = p.replica.screen.viewport_offset()
+    if back > 0 && back + AHEAD * p.replica.screen.rows() >= above { return true }
     // A search looks through all of it.
     if p.searched { return true }
     if c.client.copy is .Some(k) { return k.pane == p.id && (k.cursor.row == 0 || k.typing || !k.search.is_empty()) }
@@ -40,18 +61,47 @@ pub fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
 pub fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
     c.client.panes[i].scroll = 0
     let .Some(r) = was else { return }
-    if r.place.top == 0 && c.client.panes[i].goal is .Oldest { c.scroll_pane(i, .Top); return }
+    let to_oldest = r.place.top == 0 && c.client.panes[i].goal is .Oldest
     let down = c.client.panes[i].replica.go_where(r.place, r.had)
+    if to_oldest { c.scroll_pane(i, .Top) }
     c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
-    if down is .Some(n) { if n >= 0 { if n > 0 { c.moved_down(i, n.to_u64()) }; return } }
+    match down {
+        .Some(n) if n >= 0 => if n > 0 { c.moved_down(i, n.to_u64()) },
+        .Some(n) => c.moved_up(i, .Some((0 - n).to_u64())),
+        .None => c.moved_up(i, .None),
+    }
+    c.stays_in(i)
+}
+
+/// Blank rows at the end go in a lower window. Nothing of copy mode is below the last one that is left.
+priv fn Core.stays_in(mut c: Core, i: u64) {
+    let last = c.client.panes[i].replica.screen.total_rows() - 1
     let .Some(k) = std.mem.take(mut c.client.copy) else { return }
     if k.pane == c.client.panes[i].id {
-        // The selection's text is elsewhere or gone.
-        k.anchor = .None
-        k.cursor.row = std.num.min(k.cursor.row, c.client.panes[i].replica.screen.total_rows() - 1)
+        k.cursor.row = std.num.min(k.cursor.row, last)
+        if k.anchor is .Some(a) { k.anchor = .Some(Pos { row: std.num.min(a.row, last), col: a.col }) }
     }
     c.client.copy = .Some(move k)
 }
+
+/// The `gone` oldest rows of the pane `i` were let go, or all of them. What counts from there stays on its text.
+pub fn Core.moved_up(mut c: Core, i: u64, gone: Option<u64>) {
+    if gone == .Some(0) { return }
+    let .Some(k) = std.mem.take(mut c.client.copy) else { return }
+    if k.pane == c.client.panes[i].id {
+        k.anchor = match (k.anchor, gone) {
+            (.Some(a), .Some(n)) if a.row >= n || k.cursor.row >= n => .Some(a.up(n)),
+            // All of its text is gone.
+            _ => .None,
+        }
+        if gone is .Some(n) { k.cursor = k.cursor.up(n) }
+    }
+    c.client.copy = .Some(move k)
+    if gone is .None { c.stays_in(i) }
+}
+
+/// So many rows further up, or where the first one begins.
+priv fn Pos.up(p: Pos, rows: u64) -> Pos { if p.row < rows { Pos {} } else { Pos { row: p.row - rows, col: p.col } } }
 
 /// `added` rows came in front of the oldest one of the pane `i`. What counts from there moves with them.
 pub fn Core.moved_down(mut c: Core, i: u64, added: u64) {

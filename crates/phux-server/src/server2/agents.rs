@@ -101,6 +101,7 @@ fn method(name: &str, effect: Effect, verb: Verb, repeat: Repeat) -> MethodSpec 
         effect,
         need: Need::of(&[verb]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat,

@@ -1,14 +1,9 @@
-use super::{
-    Bytes, PtySize, ResourceOutput, ResyncAudience, ResyncReason, SizeReportSize, TerminalActor,
-    debug, warn,
-};
+use super::{PtySize, SizeReportSize, TerminalActor, warn};
 
 impl TerminalActor {
     /// Apply a resize to the `Terminal` and the PTY winsize, returning
-    /// whether the grid reflowed. An unchanged grid earns no resync (that
-    /// would rotate the bootstrap generation for nothing). A cell-pixel
-    /// change at the same grid updates canonical pixel geometry, winsize and
-    /// input encoding without retiring history or replacing a scrolled view.
+    /// whether the grid reflowed. A cell-pixel change at the same grid updates
+    /// pixel geometry, winsize and input encoding, and nothing is laid out anew.
     pub(in crate::actor) fn handle_resize(
         &mut self,
         cols: u16,
@@ -19,8 +14,7 @@ impl TerminalActor {
         // path.
         let cols = cols.max(1);
         let rows = rows.max(1);
-        // The settled geometry repeated is a no-op; it must not invalidate
-        // native history cursors. A failed ioctl stays pending and retries.
+        // A failed ioctl stays pending and retries.
         if cols == self.cols && rows == self.rows && cell_px.is_none_or(|cell| cell == self.cell_px)
         {
             self.apply_pty_resize();
@@ -48,22 +42,17 @@ impl TerminalActor {
         if let Some(pty) = &self.process.pty {
             pty.fast.begin_reflow();
         }
-        self.publication.reflow_tombstoned =
-            self.invalidate_all_native_cursors(phux_protocol::wire::frame::TombstoneReason::Resize);
         self.cols = applied.0;
         self.rows = applied.1;
         self.install_cell_px(cell_w, cell_h);
-        // A reflow rebuilds every consumer reference and may move detector
-        // regions: force both ticks to rescan.
-        self.synth.borrow_mut().note_full_redraw();
         self.owe_packing();
-        self.terminal_dirty_since_tick = true;
+        // A reflow may move what the detector reads.
         self.agent_dirty_since_detect = true;
         true
     }
 
     /// Record a cell size for winsize, XTWINOPS, and mouse encoding, and
-    /// push it to the kernel. Does not touch the grid or native cursors.
+    /// push it to the kernel. Does not touch the grid.
     fn install_cell_px(&mut self, cell_w: u16, cell_h: u16) {
         self.cell_px = (cell_w, cell_h);
         self.size_report.set(SizeReportSize {
@@ -78,7 +67,7 @@ impl TerminalActor {
     }
 
     /// A failed kernel resize is not a settled no-op. A later identical
-    /// request retries only the ioctl, without invalidating history again.
+    /// request retries only the ioctl.
     fn apply_pty_resize(&mut self) {
         if !self.process.resize_pending {
             return;
@@ -106,62 +95,6 @@ impl TerminalActor {
                 rows = self.rows,
                 "pty resize ioctl failed"
             ),
-        }
-    }
-
-    /// Broadcast a text-only synthesized snapshot as an in-band
-    /// [`ResourceOutput::Resync`]; image-capable pumps capture their own image replay.
-    ///
-    /// Used after a reflow (server and client reflow independently and can
-    /// diverge, and live output never re-sends history) and for pumps that
-    /// lagged past the broadcast buffer. The replay opens with a reset, so it
-    /// cleanly supersedes the client mirror. `audience` picks which pumps
-    /// replace their generation; it is still one ordered broadcast item, so
-    /// it lands after every chunk those pumps already saw.
-    pub(in crate::actor) fn broadcast_resync(
-        &self,
-        reason: ResyncReason,
-        audience: ResyncAudience,
-    ) {
-        // No attached pumps (the actor's seed receiver was dropped).
-        if self.core.output_tx.receiver_count() == 0 {
-            return;
-        }
-        // A replacement creates a fresh consumer replica. Replay history at the
-        // same cut too, or the first phone/keyboard resize erases scrollback.
-        // Leave half the shared 64 MiB staging budget for capability rewriting.
-        match self.synthesize_with_scrollback_bounded(
-            Some(super::super::DEFAULT_REPLAY_SCROLLBACK_LINES),
-            32 * 1024 * 1024,
-            phux_protocol::caps::ImageProtocolSet::new(),
-        ) {
-            Ok(snap) => {
-                let replay = if snap.scrollback.is_empty() {
-                    Bytes::from(snap.bytes)
-                } else {
-                    let mut replay = snap.scrollback;
-                    replay.reserve_exact(snap.bytes.len());
-                    replay.extend_from_slice(&snap.bytes);
-                    Bytes::from(replay)
-                };
-                debug!(bytes = replay.len(), "resize resync: snapshot broadcast");
-                // Send errors are benign. `Resync` carries the settled dims
-                // so the mirror resizes before applying the replay.
-                let _ = self.core.output_tx.send(ResourceOutput::Resync {
-                    cols: self.cols,
-                    rows: self.rows,
-                    reason,
-                    audience,
-                    base_seq: self.core.seq(),
-                    bytes: replay,
-                });
-            }
-            Err(err) => {
-                warn!(
-                    error = %err,
-                    "resize resync: snapshot synthesis failed; clients recover on next output",
-                );
-            }
         }
     }
 }

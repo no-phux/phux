@@ -39,11 +39,19 @@ pub(super) async fn sleep_until(at: Option<tokio::time::Instant>) {
     }
 }
 
-/// A `MissedTickBehavior::Delay` interval with its immediate first tick
-/// consumed. `Delay` spaces late ticks instead of bursting to catch up.
+/// An interval with its immediate first tick consumed.
 pub(super) async fn armed_interval(period: std::time::Duration) -> tokio::time::Interval {
-    let mut interval = tokio::time::interval(period);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut interval = interval_at(tokio::time::Instant::now(), period);
     let _ = interval.tick().await;
+    interval
+}
+
+/// Late ticks are spaced instead of bursting to catch up.
+pub(super) fn interval_at(
+    first: tokio::time::Instant,
+    period: std::time::Duration,
+) -> tokio::time::Interval {
+    let mut interval = tokio::time::interval_at(first, period);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     interval
 }

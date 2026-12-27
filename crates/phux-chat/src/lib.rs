@@ -79,6 +79,25 @@ pub struct Line {
     pub what: What,
 }
 
+/// Who takes out an agent when it is not on record that whoever added it may
+/// type to it.
+pub(crate) const NOT_KNOWING: &str = "phux, not knowing who added it,";
+
+impl Line {
+    /// How to have an agent back that phux took out by itself, for a person.
+    /// Its number is what somebody once wrote, and is no command unless it is
+    /// one.
+    #[must_use]
+    pub fn undone_by(&self, chat: &str) -> Option<String> {
+        let What::Removed(Member { at, .. }) = &self.what else {
+            return None;
+        };
+        let number = at.strip_prefix('@')?.parse::<u32>().ok()?;
+        let is_ours = self.by == NOT_KNOWING;
+        is_ours.then(|| format!("`phux chat add {chat} @{number}` adds it again."))
+    }
+}
+
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

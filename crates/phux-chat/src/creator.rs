@@ -16,11 +16,12 @@ use phux_core::block::{
 };
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
-    CreatorPort, Declaration, Delivery, Effect, EventSpec, Flavor, Gone, Hold, Input, InputVerdict,
-    Local, MAX_TELL_BYTES, MethodSpec, Need, NewSnapshot, OpenView, OutputSpec, Refused, Repeat,
-    Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started, Stop, TELL,
-    TELL_FORMAT, TOLD_FORMAT, Tell, TellResult, ViewFailed, ViewStart, tell_spec,
+    Answer, AnswerVerdict, BlockArg, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried,
+    Creator, CreatorPort, Declaration, Delivery, Effect, EventSpec, Flavor, Gone, Hold, Input,
+    InputVerdict, Local, MAX_TELL_BYTES, MethodSpec, NamedBlock, Need, NewSnapshot, OpenView,
+    OutputSpec, Refused, Repeat, Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary,
+    Started, Stop, TELL, TELL_FORMAT, TOLD_FORMAT, Tell, TellResult, ViewFailed, ViewStart,
+    tell_spec,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,7 @@ fn method(name: &str, effect: Effect, verb: Verb, repeat: Repeat) -> MethodSpec 
         effect,
         need: Need::of(&[verb]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat,
@@ -182,8 +184,15 @@ fn flavor() -> Flavor {
         methods: vec![
             tell,
             method(READ, Effect::Read, Verb::Observe, Repeat::Safe),
-            // It brings words into an agent, which is not for a guest to do.
-            method(ADD, Effect::Write, Verb::Organize, Repeat::Once),
+            // It brings words into an agent, which is not for a guest to do, and
+            // for others only where they may say something themselves.
+            MethodSpec {
+                names: Some(BlockArg {
+                    arg: named("block"),
+                    need: Need::of(&[Verb::Input]),
+                }),
+                ..method(ADD, Effect::Write, Verb::Organize, Repeat::Once)
+            },
             method(REMOVE, Effect::Write, Verb::Organize, Repeat::Once),
         ],
         events: vec![EventSpec {
@@ -421,7 +430,7 @@ impl Room {
         }
         let what = match call.method.as_str() {
             TELL => What::Said(said(&call.args)?),
-            ADD => What::Added(self.member(log, &call.args)?),
+            ADD => What::Added(self.member(log, call)?),
             REMOVE => What::Removed(is_in(log, &read(&call.args, MEMBER)?)?),
             _ => return Err(no_such_method(call)),
         };
@@ -446,12 +455,13 @@ impl Room {
         told()
     }
 
-    fn member(&self, log: &Log, args: &Opaque) -> Result<Member, Refused> {
-        let member: Member = read(args, MEMBER)?;
-        let is_address = member.at.len() <= 128 && member.at.bytes().all(|b| b.is_ascii_graphic());
-        if !is_address || member.at.is_empty() {
-            return Err(Refused::new("that is no address"));
-        }
+    /// Where its mail goes is the server's word, whatever the arguments say.
+    fn member(&self, log: &Log, call: &Call) -> Result<Member, Refused> {
+        let names = call.names;
+        let NamedBlock { block, alias } =
+            names.ok_or_else(|| Refused::new("the server names no block"))?;
+        let at = alias.to_string();
+        let member = Member { block, at };
         if member.block == self.block {
             return Err(Refused::new("a chat can't be in itself"));
         }

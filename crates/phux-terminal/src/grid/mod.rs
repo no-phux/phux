@@ -3,11 +3,8 @@
 //!
 //! See [`synthesizer::SnapshotSynthesizer`] for the main entry point.
 
-/// Reference grid model used to cross-check the synthesizer output.
-pub mod reference;
 pub mod synthesizer;
 
-pub use reference::ConsumerReference;
 pub use synthesizer::{
     RowCount, SCROLLBACK_ALL, SnapshotBytes, SnapshotSynthesizer, SynthesisError, synthesize,
     text_block,

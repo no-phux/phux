@@ -15,7 +15,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::{ResourceId, v2 as wire};
 
 use super::{
-    Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, no_tree_command, only_in_one,
+    Done, EXIT_FAILURE, Refusal, Two, codes, no_agent_command, no_page_mirror, no_tree_command,
 };
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::tree::{
@@ -82,10 +82,7 @@ async fn page(two: Two, action: PageAction) -> Done {
             (target, DocumentInput::Paste { text, chord: true })
         }
         PageAction::Copy { target, .. } => return copy(two, &target).await,
-        PageAction::Mirror(_) => {
-            let instead = "`phux spawn --app chrome --browser URL` opens a page";
-            return Err(only_in_one("`phux agent page mirror`", instead));
-        }
+        PageAction::Mirror(_) => return Err(no_page_mirror()),
     };
     acts(two, &target, &input).await
 }

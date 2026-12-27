@@ -55,5 +55,6 @@ A page goes to `http` and `https` addresses, or is empty. Local files, `data:`
 and the browser's own pages are refused, also when a page or a redirect asks for
 them. A file is [shown](./resource-kinds.md#show-a-file-or-a-page) by its
 content instead. Everyone in the session reads the address of a page without its
-user, query and fragment: `…` stands for them. What it can reach on the network
-is what that computer can: see [who may type in one](./authority.md#a-page-reaches-the-network).
+user, query and fragment: `…` stands for them. A secret in the path itself stays
+visible. What it can reach on the network is what that computer can: see [who may
+type in one](./authority.md#a-page-reaches-the-network).

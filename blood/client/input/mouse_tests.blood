@@ -183,3 +183,16 @@ test "a tile that is no terminal and takes input has the pointer too, held or no
     assert [x.kind for x in m] == [bphux.state.MouseKind.Down, .Up, .Move, .Down]
     assert m[3].button == B_WHEEL_DOWN && r.clip() == ""
 }
+
+test "a button that has just come under the pointer isn't pressed, and a moment later it is" {
+    for x in [(bphux.paper.UNSEEN_NS - 1, 0u64), (bphux.paper.UNSEEN_NS, 1u64)] {
+        let r = Rig.new("")
+        r.core.client.panes[1].is_content = true
+        r.core.client.panes[1].ways = [bphux.paper.Way { to: "phux:do/take", row: 0, since_ns: r.now }]
+        r.core.client.panes[1].replica.show(b"\x1b]8;;#1\x1b\\Take\x1b]8;;\x1b\\", 40, 24, false)
+        let at = r.at(2)
+        r.now += x.0
+        r.send("${sgr(0, at.x + 1, at.y, true)}${sgr(0, at.x + 1, at.y, false)}")
+        std.test.assert_eq("pressed after ${x.0}", r.did.filter({ a => a is .Follow { .. } }).len(), x.1)
+    }
+}

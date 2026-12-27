@@ -103,6 +103,9 @@ test "a tile of another computer is asked for there and nothing of it here" {
     assert c.client.tabs[0].root.slots()[1].pane() == PaneId { host: "box", id: 3 }
     shows_there(mut c, "$ far away")?
     assert text_there(c).starts_with("$ far away")
+    // All of its history is kept here, though this computer's server is near.
+    c.near = true
+    for i in 0..c.client.panes.len() { assert c.keeps_all(c.client.panes[i]) == (c.client.panes[i].id.host == "box") }
 }
 
 test "what is typed into it goes there" {
@@ -295,4 +298,36 @@ test "a button in a document there calls its block there, and its answer comes f
     let no = frame([(1, (bphux.field(asked[0].1, 1) ?? b"").to_vec()), (3, std.bytes.of_str("somebody has it"))])
     c.hear_far(0, bphux.ERROR, no)?
     assert c.client.notices.any({ n => n.text == "somebody has it" })
+}
+
+/// The guest's tile shows a document that can have buttons.
+priv fn with_board() -> (Core, PaneId) fails { std.Malformed } {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    draw_both(mut c)
+    let opened = sent_there(mut c)
+    c.hear_far(0, bphux.two.VIEW_OPENED, frame([(1, (bphux.field(opened[0].1, 1) ?? b"").to_vec()), (2, num(5, 8)), (5, std.bytes.of_str(bphux.paper.OWN)), (7, [])]))?
+    let _ = sent_there(mut c)
+    let i = c.pane_of(GUEST) ?? { assert false; 0 }
+    let id = c.client.panes[i].id.clone()
+    (c, id)
+}
+
+test "an answer from here is not taken for one from a computer whose tile is gone" {
+    let (c, id) = with_board()?
+    c.drive(id, .Do { method: "take", args: "{}" })
+    let asked = sent_there(mut c)
+    assert c.waiting.len() == 1
+    let no = frame([(1, (bphux.field(asked[0].1, 1) ?? b"").to_vec()), (3, std.bytes.of_str("no"))])
+    c.far[0].tiles.clear()
+    assert !c.drove_two(.None, bphux.ERROR, no)? && c.waiting.len() == 1
+    c.lose_far(0, "it went away")
+    assert c.waiting.is_empty()
+}
+
+test "a computer that is not reached is asked nothing, and the person hears why" {
+    let (c, id) = with_board()?
+    c.lose_far(0, "it went away")
+    c.drive(id, .Do { method: "take", args: "{}" })
+    assert c.waiting.is_empty() && c.client.notices.any({ n => n.text.ends_with("is not reached: it went away") })
 }

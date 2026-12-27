@@ -36,11 +36,12 @@ fn only_an_older_server_is_handed_over() {
 #[test]
 fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
     let socket = Path::new("/tmp/phux-contract.sock");
-    let doc = ensure_document(socket, EnsureDisposition::SupervisedStarted);
+    let doc = ensure_document(socket, EnsureDisposition::SupervisedStarted, true);
     assert_eq!(doc["schema_version"], u64::from(ENSURE_SCHEMA_VERSION));
     assert_eq!(doc["running"], true);
     assert_eq!(doc["socket"], socket.display().to_string());
     assert_eq!(doc["disposition"], "supervised_started");
+    assert_eq!(doc["near"], true);
     assert_eq!(doc["cli_version"], phux_config::build_name::label());
     assert!(doc["server_log"].is_string());
     assert!(doc.get("protocol").is_none());

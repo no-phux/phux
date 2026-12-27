@@ -13,7 +13,9 @@ use super::guest::{size, view};
 use super::*;
 use crate::auth::{ConnectionIdentity, LinkTo, ReloadingTokenStore, mint_share_link};
 use crate::policy::{PolicyEngine as _, ScopedPolicy};
+use crate::runtime::Watcher;
 use crate::server2::listeners::Guests;
+use crate::server2::watch::judge;
 use crate::test_support::peer;
 use crate::workload::ReloadingWorkloadRegistry;
 
@@ -182,4 +184,37 @@ async fn an_old_link_does_not_show_what_has_the_key_later() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(refused).await
+}
+
+/// The same for who is there already when the block comes again.
+#[tokio::test(start_paused = true)]
+async fn an_open_view_goes_when_something_else_has_the_key() -> Tested {
+    let goes = async {
+        let dir = tempfile::tempdir()?;
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let key = ResourceKey::new(*block.as_bytes()).ok_or("no key")?;
+        let (came, policy) = comes(dir.path(), LinkTo::Block(key))?;
+        let guests = Guests::new(Arc::new(policy));
+        let who = guests.who(&place.host, &came).await.ok_or("not let in")?;
+        let mut viewer = place.lets_in(who, &ask::Hello::new("a browser"));
+        viewer.view(block).await?.map_err(|no| no.message)?;
+        let mut watcher = Watcher::new();
+        let mut stays = || {
+            judge(&place.host, &mut watcher, &guests);
+            place
+                .host
+                .with(|server, _| server.clients.contains_key(&viewer.id))
+        };
+        assert!(stays());
+        // As if what it looks at were younger.
+        place.host.with(|server, _| {
+            let client = server.clients.get_mut(&viewer.id);
+            let link = client.and_then(|one| one.link.as_mut());
+            link.map(|link| link.made -= SignedDuration::from_hours(1))
+        });
+        assert!(!stays());
+        Ok(())
+    };
+    LocalSet::new().run_until(goes).await
 }

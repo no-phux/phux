@@ -77,10 +77,10 @@ pub const BYPANE_COMPANION: &str = "bypane-companion";
 /// `[labs] flood-screens`: the app follows a flooding pane as screens.
 pub const FLOOD_SCREENS: &str = "flood-screens";
 
-/// `[labs] resync-logs`: log routine terminal backpressure recovery.
+/// `[labs] resync-logs`: a 1.x server logged its routine backpressure recovery.
 pub const RESYNC_LOGS: &str = "resync-logs";
 
-/// `[labs] block-model`: the server keeps the coming 2.0 model beside its records and compares them.
+/// `[labs] block-model`: a 1.x server tried the model of 2.0 out.
 pub const BLOCK_MODEL: &str = "block-model";
 
 /// Every lab, in display order.
@@ -142,17 +142,16 @@ pub const LABS: &[Lab] = &[
     Lab {
         id: RESYNC_LOGS,
         title: "Terminal resync logs",
-        detail: "Log each full terminal output queue that triggers a resync. Off by default; \
-                 failed recoveries still warn. Apply with phux config reload.",
+        detail: "Does nothing since phux 2.0. A 1.x server logged each full terminal output \
+                 queue that triggers a resync.",
         scope: LabScope::Server,
         default: Some(false),
     },
     Lab {
         id: BLOCK_MODEL,
         title: "2.0 model check",
-        detail: "The server repeats every change to sessions, tabs and panes in the form \
-                 phux 2.0 will use, and logs any difference. Nothing uses the result. Off by \
-                 default. Apply with phux config reload.",
+        detail: "Does nothing since phux 2.0. A 1.x server tried its form of sessions, tabs \
+                 and panes out with it.",
         scope: LabScope::Server,
         default: Some(false),
     },

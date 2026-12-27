@@ -1,3 +1,5 @@
+//! What the detector reads and says, and what the encoder is told.
+
 use super::*;
 
 // --- agent-detector dirty-flag accounting -------------------
@@ -80,15 +82,12 @@ fn program_status_bel_terminators_are_not_bells_but_ground_bel_is() {
     actor.feed_for_test(b"\x07\x1b]7501;?\x07\x1b]99;ignored\x07");
     while let Ok(event) = events.try_recv() {
         assert!(
-            !matches!(event.event, AgentEvent::Bell),
+            !matches!(event, AgentEvent::Bell),
             "OSC terminators must not ring"
         );
     }
     actor.feed_for_test(b"\x07\x07");
-    assert!(matches!(
-        events.try_recv().map(|event| event.event),
-        Ok(AgentEvent::Bell)
-    ));
+    assert!(matches!(events.try_recv(), Ok(AgentEvent::Bell)));
     assert!(matches!(
         events.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
@@ -106,7 +105,7 @@ fn osc_9_and_777_ring_the_pane_bell() -> Result<(), String> {
     ] {
         actor.feed_for_test(sequence);
         let bells = std::iter::from_fn(|| events.try_recv().ok())
-            .filter(|event| matches!(event.event, AgentEvent::Bell))
+            .filter(|event| matches!(event, AgentEvent::Bell))
             .count();
         if bells != 1 {
             return Err(format!("{} rang {bells} times", sequence.escape_ascii()));
@@ -115,7 +114,7 @@ fn osc_9_and_777_ring_the_pane_bell() -> Result<(), String> {
     // OSC 9;4 is progress, not a notification.
     actor.feed_for_test(b"\x1b]9;4;1;50\x07");
     let progress_rang = std::iter::from_fn(|| events.try_recv().ok())
-        .any(|event| matches!(event.event, AgentEvent::Bell));
+        .any(|event| matches!(event, AgentEvent::Bell));
     if progress_rang {
         return Err("OSC 9;4 rang".to_owned());
     }

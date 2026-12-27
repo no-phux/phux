@@ -199,7 +199,7 @@ impl Two {
                 };
                 let ready = match launch::prepare(args) {
                     Ready::Done(code) => return Ok(Err(code)),
-                    Ready::Native => return Err(super::not_yet("`--acp`", "")),
+                    Ready::Native => return Err(super::no_acp()),
                     Ready::Terminal(ready) => ready,
                 };
                 launch.argv = ready.argv().to_vec();

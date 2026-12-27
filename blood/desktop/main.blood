@@ -37,7 +37,8 @@ pub fn main() -> u8 needs { Io } {
     if !again.is_empty() { provide { native.AppSys, native.AppHost.Live } { if after_crash(again, reports) is .Some(status) { return status } } }
     let served = option(args, "--socket") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
     let server: Option<desk.base.News> = if served.is_empty() { .Some(desk.edge.ensured()) } else { .None }
-    if server is .Some(.Ran { out, .. }) { served = desk.app.socket_in(out) }
+    let near = false
+    if server is .Some(.Ran { out, .. }) { served = desk.app.socket_in(out); near = desk.app.near_in(out) }
     let items = desk.edge.items_of(args)
     let alone = desk.edge.Alone.free()
     let fell = !again.is_empty()
@@ -69,6 +70,7 @@ pub fn main() -> u8 needs { Io } {
         // A script looks at what is there when a step is over, until it asks for `motion`.
         if scripted { a.motion = .Instant }
         let edge = desk.edge.Edge.new(served, scripted)
+        edge.near = near
         let kept = Kept { path: state.clone(), text: if state.is_empty() { "" } else { std.sys.Fs.read_text(state) ?? "" }, places: !scripted }
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }

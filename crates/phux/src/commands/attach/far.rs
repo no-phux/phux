@@ -49,7 +49,7 @@ pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
-pub(crate) use ways::{Takes, asked, asked_at, is_way};
+pub(crate) use ways::{Takes, asked, asked_at, is_near, is_way};
 pub(super) use ways::{WAY_ENV, behind};
 use ways::{Way, computer_of};
 
@@ -273,7 +273,16 @@ pub(crate) fn is_dialed(computer: &str) -> Result<bool, Refusal> {
 
 /// `id` as the command line takes it here, with the computer that was asked.
 pub(crate) fn address(id: &phux_protocol::ids::ResourceId) -> String {
-    asked().map_or_else(|| id.to_string(), |computer| format!("{computer}/{id}"))
+    as_written(&id.to_string())
+}
+
+/// `target` as it was written here: a verb gets it without its computer, and
+/// without that it means something on this one.
+pub(crate) fn as_written(target: &str) -> String {
+    asked().map_or_else(
+        || target.to_owned(),
+        |computer| format!("{computer}/{target}"),
+    )
 }
 
 /// What an answer or a question about a pane says after it, when the pane is

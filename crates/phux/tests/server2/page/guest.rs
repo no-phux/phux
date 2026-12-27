@@ -81,7 +81,7 @@ impl Host {
     }
 
     /// A device that is paired to do that, and is in over the network.
-    fn device(&self, name: &str, scopes: &[&str]) -> Client {
+    pub fn device(&self, name: &str, scopes: &[&str]) -> Client {
         let enrolled = paired::enroll(self.here.home.path(), name, scopes, |args, stdin| {
             paired::output_with_stdin(self.here.command(args), stdin)
         });

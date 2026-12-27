@@ -209,6 +209,9 @@ async fn read(mut two: Two, args: &ReadArgs) -> Done {
     }
     for line in &page.lines {
         print(line);
+        if let Some(how) = line.undone_by(&address(&found)) {
+            outln!("    {how}");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
