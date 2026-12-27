@@ -6,6 +6,7 @@ use phux_core::block::Op;
 use phux_protocol::v2::OperationId;
 
 use super::{BUILD, Phone, typed};
+use crate::desk::Desk;
 use crate::desk::phone::talk::Talk;
 use crate::test_support::notice;
 use crate::two::scene::Scene;
@@ -83,6 +84,93 @@ fn words_for_a_session_wait_for_the_computer_too() {
     phone.turn();
     phone.turn();
     assert_eq!(typed(&phone.scene.asked()).len(), 1);
+}
+
+/// The words are for "release" here, which has no terminal on the screen yet.
+fn words_on_their_way() -> Phone {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.does(|desk| {
+        desk.native = Some(crate::mobile::Platform::test());
+        desk.talk(Talk {
+            session: Some("release".to_owned()),
+            ..to(None, TASK)
+        });
+    });
+    phone
+}
+
+/// A linked computer often has a session of the same name.
+#[test]
+fn words_never_go_to_a_session_of_that_name_on_another_computer() {
+    let mut phone = words_on_their_way();
+    let mini = phone.goes_behind();
+    phone.turn();
+    assert!(typed(&mini.asked()).is_empty());
+    assert!(typed(&phone.scene.asked()).is_empty());
+    let said = format!("Dictation not sent: you left studio meanwhile. It said: {TASK}");
+    assert_eq!(notice(&phone.rt.state), said);
+    assert_eq!(tap_copy(&mut phone).as_deref(), Some(TASK));
+}
+
+#[test]
+fn a_task_for_another_computer_waits_for_words_on_their_way() {
+    let mut phone = words_on_their_way();
+    phone.does(|desk| desk.talk(to(None, "on mini, add a login")));
+    assert!(!phone.rt.state.shows_linked());
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    phone.turn();
+    assert_eq!(typed(&phone.scene.asked()).len(), 1);
+    let waits = &phone.rt.state.phone.as_ref().unwrap().dictations;
+    assert!(waits.is_empty());
+}
+
+#[test]
+fn a_second_dictation_does_not_push_out_the_first() {
+    let mut phone = words_on_their_way();
+    phone.does(|desk| desk.dictate("release", "and the docs"));
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    phone.turn();
+    let sent = typed(&phone.scene.asked());
+    let first = sent[0].windows(TASK.len()).any(|at| at == TASK.as_bytes());
+    assert!(first && sent.len() == 1, "{sent:?}");
+    let owner = phone.rt.state.composer_owner().unwrap();
+    let phone = phone.rt.state.phone.as_mut().unwrap();
+    let draft = phone.composer.draft_entry(&owner);
+    assert_eq!(draft.edit.text, "and the docs", "for the person to send");
+}
+
+/// Its sessions can still be read then.
+#[test]
+fn nothing_is_asked_of_a_computer_that_went_away() {
+    let mut phone = Phone::showing(BUILD);
+    let _ = phone.scene.asked();
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.does(|desk| desk.talk(to(None, TASK)));
+    phone.does(Desk::words_run_out);
+    assert!(starts(&phone.scene).is_empty());
+    let said = format!("Agent not started: the computer didn't answer in time. It was for: {TASK}");
+    assert_eq!(notice(&phone.rt.state), said);
+    phone.scene.comes();
+    phone.turn();
+    assert!(starts(&phone.scene).is_empty(), "nor later");
+}
+
+#[test]
+fn a_task_does_not_follow_to_another_paired_computer() {
+    let mut phone = Phone::new();
+    phone.does(|desk| desk.talk(to(None, TASK)));
+    phone.does(|desk| desk.machines.current = Some("office".to_owned()));
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    assert!(starts(&phone.scene).is_empty());
+    let said = format!("Agent not started: you left studio before it began. It was for: {TASK}");
+    assert_eq!(notice(&phone.rt.state), said);
 }
 
 #[test]

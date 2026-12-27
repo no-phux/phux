@@ -32,6 +32,7 @@ pub(crate) mod talk;
 pub(crate) mod touch;
 #[cfg(feature = "line2")]
 pub(crate) mod two;
+mod wait;
 
 /// The phone's line pitch at its default: 13 pt text on 15 pt lines.
 pub(crate) const LINE_HEIGHT: f32 = 1.15;
@@ -74,8 +75,8 @@ pub struct Phone {
     pub(crate) previews: previews::Previews,
     pub query: rune::TextEdit,
     pub composer: composer::Composer,
-    /// Words heard for a session, waiting for it to show.
-    pub dictation: Option<dictation::Dictation>,
+    /// Words heard for sessions, waiting for theirs to show.
+    pub dictations: std::collections::VecDeque<dictation::Dictation>,
     /// Tasks heard for new agents, waiting for the computer.
     pub agents: std::collections::VecDeque<talk::Agent>,
     /// Words that went nowhere, each with its notice, and those to copy.
@@ -152,7 +153,7 @@ impl Default for Phone {
             previews: previews::Previews::default(),
             query: rune::TextEdit::new(""),
             composer: composer::Composer::default(),
-            dictation: None,
+            dictations: std::collections::VecDeque::new(),
             agents: std::collections::VecDeque::new(),
             kept_words: Vec::new(),
             copied_words: None,

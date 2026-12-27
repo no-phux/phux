@@ -23,7 +23,7 @@ impl Desk {
         let dictating = self
             .phone
             .as_ref()
-            .is_some_and(|p| p.dictation.is_some() || !p.agents.is_empty());
+            .is_some_and(|p| !p.dictations.is_empty() || !p.agents.is_empty());
         if self.follow_dictation() {
             tx.wake_after(Duration::from_millis(250));
             return false;

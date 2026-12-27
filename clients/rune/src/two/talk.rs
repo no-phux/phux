@@ -20,6 +20,12 @@ impl Two {
         })
     }
 
+    /// The same, only while it answers. What it had stays readable after that,
+    /// and what is asked of it then would wait far longer than words do.
+    pub(crate) fn sessions_now(&self) -> Option<Vec<String>> {
+        self.is_here().then(|| self.session_names()).flatten()
+    }
+
     /// The computers this one has linked, by name.
     pub(crate) fn linked_names(&self) -> Vec<String> {
         self.computer.records(|records| {

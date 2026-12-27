@@ -4,14 +4,13 @@
 //! can aim it at another host, folder or an existing session instead, and a
 //! spoken lead-in does the same: "on powerhouse in tennis, add a login".
 use std::path::Path;
-use std::time::Instant;
 
 use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::SatelliteHost;
 use serde_json::{Value, json};
 
 use super::super::{Desk, NoticeKind};
-use super::dictation::WAIT;
+use super::wait::{Over, Wait};
 #[cfg(feature = "line2")]
 use crate::two::Two;
 
@@ -42,7 +41,7 @@ pub struct Agent {
     pub(in crate::desk::phone) session: Option<String>,
     host: Option<String>,
     folder: Option<String>,
-    pub(in crate::desk::phone) since: Instant,
+    pub(in crate::desk::phone) wait: Wait,
     /// Where it starts, once this phone is on its way there.
     #[cfg(feature = "line2")]
     pub(in crate::desk::phone) place: Option<Place>,
@@ -80,6 +79,18 @@ fn names(said: &str, name: &str) -> bool {
             .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// The one of `all` that `said` names. `mini` is itself before `mini-2`.
+fn named<T>(said: &str, all: impl IntoIterator<Item = T>, name: impl Fn(&T) -> &str) -> Option<T> {
+    let named = all.into_iter().filter(|one| names(said, name(one)));
+    named.min_by_key(|one| name(one).len())
+}
+
+/// The last part of a path, as people call it.
+fn base(folder: &str) -> &str {
+    let base = Path::new(folder).file_name();
+    base.and_then(std::ffi::OsStr::to_str).unwrap_or_default()
+}
+
 /// The longest run of 1-3 words at `at` that `matches`, and its length.
 fn longest<T>(
     words: &[&str],
@@ -111,23 +122,14 @@ pub(crate) fn lead_in(said: &str, places: &[Place]) -> (Option<String>, Option<S
             .to_lowercase();
         let found = match word.as_str() {
             "on" if host.is_none() => longest(&words, at + 1, |run| {
-                places
-                    .iter()
-                    .find(|p| names(run, &p.name))
-                    .map(|p| p.name.clone())
+                named(run, places, |p| &p.name).map(|p| p.name.clone())
             })
             .map(|(name, n)| (Some(name), None, n)),
             "in" if folder.is_none() => longest(&words, at + 1, |run| {
-                places
+                let there = places
                     .iter()
-                    .filter(|p| host.as_ref().is_none_or(|h| *h == p.name))
-                    .flat_map(|p| &p.folders)
-                    .find(|f| {
-                        Path::new(f)
-                            .file_name()
-                            .is_some_and(|base| names(run, &base.to_string_lossy()))
-                    })
-                    .cloned()
+                    .filter(|p| host.as_ref().is_none_or(|h| *h == p.name));
+                named(run, there.flat_map(|p| &p.folders), |f| base(f)).cloned()
             })
             .map(|(path, n)| (None, Some(path), n)),
             _ => None,
@@ -271,6 +273,7 @@ impl Desk {
             Some(_) => (None, None, talk.words.trim().to_owned()),
             None => lead_in(talk.words.trim(), &self.talk_places()),
         };
+        let wait = self.new_wait();
         let Some(phone) = self.phone.as_mut().filter(|_| !words.is_empty()) else {
             return;
         };
@@ -279,7 +282,7 @@ impl Desk {
             session,
             host: talk.host.or(host),
             folder: talk.folder.or(folder),
-            since: Instant::now(),
+            wait,
             #[cfg(feature = "line2")]
             place: None,
         });
@@ -287,8 +290,16 @@ impl Desk {
     }
 
     /// The agents that wait, the oldest first, each started once the computer
-    /// is known. True while one waits.
+    /// is known. True while one waits. None goes to another computer while
+    /// words for a session of this one are on their way.
     pub(in crate::desk) fn follow_agent(&mut self) -> bool {
+        if self
+            .phone
+            .as_ref()
+            .is_some_and(|p| !p.dictations.is_empty())
+        {
+            return true;
+        }
         let Some(agent) = self.phone.as_mut().and_then(|p| p.agents.pop_front()) else {
             return false;
         };
@@ -299,15 +310,19 @@ impl Desk {
         if let Some(agent) = waits {
             phone.agents.push_front(agent);
         }
-        !phone.agents.is_empty() || phone.dictation.is_some()
+        !phone.agents.is_empty() || !phone.dictations.is_empty()
     }
 
     /// One step: `Some` to keep waiting.
-    fn agent_step(&mut self, agent: Agent) -> Option<Agent> {
-        if agent.since.elapsed() > WAIT {
-            let why = "the computer didn't answer in time".to_owned();
+    fn agent_step(&mut self, mut agent: Agent) -> Option<Agent> {
+        if let Some(over) = self.wait_over(&mut agent.wait) {
+            let late = "the computer didn't answer in time".to_owned();
             #[cfg(feature = "line2")]
-            let why = self.two().and_then(Two::why_away).unwrap_or(why);
+            let late = self.two().and_then(Two::why_away).unwrap_or(late);
+            let why = match over {
+                Over::Late => late,
+                Over::Left(computer) => format!("you left {computer} before it began"),
+            };
             self.not_started(&why, agent.task);
             return None;
         }
@@ -357,10 +372,6 @@ impl Desk {
             self.say(NoticeKind::Info, why);
             return self.agent_step(agent);
         }
-        if self.phone.as_ref().is_some_and(|p| p.dictation.is_some()) {
-            agent.session = Some(session);
-            return Some(agent);
-        }
         self.dictate(&session, &agent.task);
         None
     }
@@ -370,7 +381,7 @@ impl Desk {
         let places = self.talk_places();
         let host = agent.host.clone();
         let host = host.unwrap_or_else(|| self.talk_host(&places));
-        let place = places.into_iter().find(|p| names(&host, &p.name));
+        let place = named(&host, places, |p| &p.name);
         if place.is_none() {
             let why = format!("Phux can't reach {host}");
             self.not_started(&why, agent.task.clone());
@@ -408,11 +419,7 @@ impl Desk {
         if name.starts_with(['/', '~']) {
             return Some(name.to_owned());
         }
-        let is_it = |folder: &&String| {
-            let base = Path::new(folder).file_name();
-            base.is_some_and(|base| names(name, &base.to_string_lossy()))
-        };
-        let found = place.folders.iter().find(is_it);
+        let found = named(name, &place.folders, |f| base(f));
         if found.is_none() {
             let why = format!(
                 "No folder {name} open on {}; starting in the last one used.",

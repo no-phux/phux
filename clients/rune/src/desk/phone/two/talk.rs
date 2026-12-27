@@ -1,8 +1,6 @@
 //! Talk to Phux over protocol 2: an agent for what the person said, on the
 //! computer that this phone is paired with or on one that it has linked.
 
-use std::time::Instant;
-
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::talk::{Agent, Place};
@@ -20,7 +18,7 @@ impl Desk {
             return None;
         }
         let Some(place) = agent.place.clone() else {
-            let Some(taken) = self.paired_two().and_then(Two::session_names) else {
+            let Some(taken) = self.paired_two().and_then(Two::sessions_now) else {
                 return Some(agent);
             };
             if agent.session.is_some() {
@@ -33,7 +31,7 @@ impl Desk {
                 return None;
             }
             // It has the whole wait to answer.
-            agent.since = Instant::now();
+            agent.wait.begins();
             agent.place = Some(place);
             return self.agent_step_on_two(agent);
         };
@@ -43,9 +41,8 @@ impl Desk {
             return None;
         }
         // Its list lacks what is made there now, whose name is taken.
-        let two = self.two().filter(|two| !two.is_making());
-        let Some((taken, folders)) =
-            two.and_then(|two| Some((two.session_names()?, two.folders())))
+        let two = self.two().filter(|two| !two.is_going());
+        let Some((taken, folders)) = two.and_then(|two| Some((two.sessions_now()?, two.folders())))
         else {
             return Some(agent);
         };

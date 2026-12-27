@@ -85,7 +85,7 @@ fn dictation_to_the_shown_session_is_sent_as_one_line() {
     };
     assert_eq!(paste.data, b"run the tests");
     assert_eq!(enter.key, PhysicalKey::Enter);
-    assert!(rt.state.phone.as_ref().unwrap().dictation.is_none());
+    assert!(rt.state.phone.as_ref().unwrap().dictations.is_empty());
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn dictation_never_types_into_another_sessions_terminal() {
         "the words reached the wrong session's terminal"
     );
     // It waits for commander to show instead.
-    assert!(rt.state.phone.as_ref().unwrap().dictation.is_some());
+    assert!(!rt.state.phone.as_ref().unwrap().dictations.is_empty());
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn dictation_to_a_missing_session_is_refused_aloud() {
     settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
     assert!(crate::test_support::notice(&rt.state).contains("no session 'commander'"));
-    assert!(rt.state.phone.as_ref().unwrap().dictation.is_none());
+    assert!(rt.state.phone.as_ref().unwrap().dictations.is_empty());
 }
 
 #[test]

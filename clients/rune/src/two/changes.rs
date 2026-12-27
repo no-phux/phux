@@ -78,6 +78,11 @@ impl Two {
         matches!(self.going, Some(Going::Asked(_)))
     }
 
+    /// The same, or it is made and not in the list yet.
+    pub(crate) const fn is_going(&self) -> bool {
+        self.going.is_some()
+    }
+
     /// The person goes on here: what they asked for comes without them.
     pub(crate) const fn stays(&mut self) {
         self.going = None;
