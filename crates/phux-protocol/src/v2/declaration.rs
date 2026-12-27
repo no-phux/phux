@@ -202,6 +202,10 @@ pub struct MethodSpec {
     /// while someone else alone may type.
     #[serde(default)]
     pub drives: bool,
+    /// Which argument names another block. The server looks that up before the
+    /// creator hears of the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<BlockArg>,
     /// JSON Schema text for the arguments.
     pub args_schema: Option<String>,
     /// JSON Schema text for the result.
@@ -211,6 +215,15 @@ pub struct MethodSpec {
     pub repeat: Open<Repeat>,
     /// How long it may take.
     pub timeout_ms: u32,
+}
+
+/// An argument that is the key of a block. The arguments are a JSON object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockArg {
+    /// The name of the argument.
+    pub arg: String,
+    /// What a caller needs on that block.
+    pub need: Kept<Need>,
 }
 
 /// What a method does.

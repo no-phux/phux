@@ -79,6 +79,7 @@ impl Server {
         let method = Method {
             name: named(REPORT),
             args,
+            names: None,
             from: Caller::server().attribution(),
             operation: Some(OperationId::from_bytes(OsKeys.fresh())),
         };

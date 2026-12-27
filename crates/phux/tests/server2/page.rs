@@ -31,7 +31,7 @@ use crate::server::{Server, built, until};
 
 pub mod ends;
 mod film;
-mod guest;
+pub mod guest;
 pub mod moves;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
@@ -150,7 +150,7 @@ fn opening_with(options: &Value) -> Opening {
     Opening::new(flavor, options)
 }
 
-fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
+pub fn at(client: &Client, block: BlockKey) -> wire::BlockRef {
     wire::BlockRef {
         host: same(&client.host),
         block: same(&block),

@@ -81,8 +81,8 @@ pub use ask::{
 pub use client::{Act, FromClient, Hello, Hold, Target};
 pub use creator::{FromCreator, ToCreator};
 pub use declaration::{
-    CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec, Need,
-    OutputSpec, Repeat, Verb,
+    BlockArg, CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec,
+    Need, OutputSpec, Repeat, Verb,
 };
 pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription};
 pub use facts::{EndsWith, Facts};

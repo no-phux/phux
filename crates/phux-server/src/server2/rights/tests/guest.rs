@@ -52,6 +52,7 @@ impl Creator for Line {
                 effect: Effect::Write,
                 need: Need::of(&[Verb::Signal]),
                 drives: false,
+                names: None,
                 args_schema: None,
                 result_schema: None,
                 repeat: Repeat::Once,

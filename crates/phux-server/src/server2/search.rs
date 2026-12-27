@@ -67,6 +67,7 @@ impl Server {
                 format: JSON.into(),
                 bytes: bytes.into(),
             },
+            names: None,
             from: self.clients.get(&client)?.caller.attribution(),
             operation: None,
         };

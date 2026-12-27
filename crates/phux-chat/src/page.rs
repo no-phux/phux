@@ -16,7 +16,7 @@ const MOST_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn page(log: &Log, at: &str, zone: &TimeZone) -> String {
     let mut size = 0;
-    let shown = log.newest().rev().map(|line| (line, block(line, zone)));
+    let shown = log.newest().rev().map(|line| (line, block(line, at, zone)));
     let mut shown: Vec<_> = shown
         .take_while(|(_, text)| {
             size += text.len();
@@ -46,13 +46,17 @@ fn heading(date: Date) -> String {
     format!("### {}\n\n", date.strftime("%A, %-d %B %Y"))
 }
 
-fn block(line: &Line, zone: &TimeZone) -> String {
+fn block(line: &Line, chat: &str, zone: &TimeZone) -> String {
     let time = line.at.to_zoned(zone.clone()).strftime("%H:%M").to_string();
     let by = &line.by;
     let text = match &line.what {
         What::Said(text) => text,
         What::Added(member) => return format!("{time} {by} added {}\n\n", member.at),
-        What::Removed(member) => return format!("{time} {by} took {} out\n\n", member.at),
+        What::Removed(member) => {
+            let how = line.undone_by(chat);
+            let how = how.map(|how| format!(". {how}")).unwrap_or_default();
+            return format!("{time} {by} took {} out{how}\n\n", member.at);
+        }
     };
     let mut block = format!("**{by}** {time}\n\n");
     let mut lines = text.trim_end().lines().peekable();
