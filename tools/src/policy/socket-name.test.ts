@@ -12,8 +12,6 @@ const HOME = "crates/phux-config-core/src/socket/line_two.rs";
 const TEXT = ["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
   (path) => `crates/phux/src/${path}`,
 );
-/** By the same name the Blood client knows how to greet the server it was told of. */
-const GREETS = "blood/client/net/attach.blood";
 
 const TESTS = /testkit|_tests(\.rs$|\/)/;
 
@@ -42,7 +40,7 @@ function blood(): Map<string, string[]> {
 
 test("one place names the socket", () => {
   const all = [...rust().keys(), ...blood().keys()].filter((path) => !TEXT.includes(path));
-  expect(all.sort()).toEqual([GREETS, HOME]);
+  expect(all.sort()).toEqual([HOME]);
 });
 
 test("the help names the socket that is used", () => {
