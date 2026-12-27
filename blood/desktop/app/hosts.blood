@@ -60,15 +60,15 @@ pub fn App.reach_hosts(mut a: App) {
     for name in new { let _ = a.dial(name, .Last) }
 }
 
-/// Nothing is connected there or tries to be. One session ending is no reason to stay away from the others;
-/// when there are none, only the person connects again.
+/// Nothing is connected there or tries to be. One session ending is no reason to stay away from the others, nor
+/// from those that start later on another computer. Here a connection would start one.
 priv fn App.unreached(a: App, name: str) -> bool {
     for e in a.effects { if e is .Dial { computer, .. } { if computer == name { return false } } }
     let more = true
     for l in a.lines {
         if l.computer != name { continue }
         if !l.server.left { return false }
-        more = l.server.away || l.core.client.sessions.len() > 1
+        more = l.server.away || l.core.client.sessions.len() > 1 || !name.is_empty() && !l.core.no_session
     }
     more
 }

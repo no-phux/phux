@@ -79,7 +79,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
     match news {
         // The config of another computer is not read here.
         .Nothing | .ReadConfig => {},
-        .Changed => c.show_two(),
+        .Changed => { c.find_session(); c.show_two() },
         .Taken { to } => { c.took_answer(to); c.show_two() },
         // The server says no more: somebody ended it, or its last program did.
         .Gone => c.finish(match c.two { .Some(l) => l.farewell(), .None => "the session has ended" }),
@@ -93,6 +93,13 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
         .Over { block, why, how } => c.view_over(block, one_line(why), how),
     }
     c.talk_changed(kind, body)
+}
+
+/// One that found nothing open and stayed has a session by now.
+priv fn Core.find_session(mut c: Core) {
+    if !c.no_session { return }
+    let has = if c.two is .Some(l) && l.mirror.view is .Some(v) { !v.tabs.is_empty() } else { false }
+    if has { c.no_session = false; c.client.connection = .Connecting }
 }
 
 /// The server's refusal of a version it does not speak.

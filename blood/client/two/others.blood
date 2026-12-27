@@ -45,6 +45,7 @@ pub fn Arriving.event(mut a: Arriving, mut m: Mirror, server: Key, body: [u8]) -
 pub fn Link.look_everywhere(mut l: Link, mut out: std.bytes.Bytes) {
     if l.everywhere { return }
     l.everywhere = true
+    if l.stage is .Choosing { subscribe(mut out, l.number(), l.host, .None, true); l.list(mut out); return }
     let .Some(s) = l.session else { return }
     if !(l.stage is .Watching) { return }
     subscribe(mut out, l.number(), l.host, .Some(s), true)
