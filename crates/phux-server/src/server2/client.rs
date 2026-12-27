@@ -1,6 +1,7 @@
 //! One connected client, and what waits to be written to it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
@@ -16,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::rights::Rights;
 use super::shown::Drawn;
 use crate::audit::AuditActor;
+use crate::auth::Link;
 use crate::edge2::Viewer;
 use crate::policy::{Revocation, WatchedConnection};
 pub(super) use written::Written;
@@ -43,6 +45,8 @@ pub(super) struct Client {
     pub(super) rights: Rights,
     /// The record that says so, when one does. It may be taken back.
     pub(super) proof: Option<WatchedConnection>,
+    /// The browser link it came with.
+    pub(super) link: Option<Link>,
     /// How many methods it waits for.
     pub(super) calls: usize,
     /// How many of them only wait for news.
@@ -77,9 +81,10 @@ pub(super) struct Out {
     pictures: Rc<Cell<usize>>,
     /// And so much is carried for its forwards.
     carried: Rc<Cell<usize>>,
-    /// What was typed into last, and how much waits for it besides pictures.
+    /// How much waits for each view besides pictures.
+    views: Rc<RefCell<HashMap<StreamId, usize>>>,
+    /// What was typed into last.
     typed: Rc<Cell<Option<Typed>>>,
-    own: Rc<Cell<usize>>,
     /// It is to be let go.
     over: Rc<Notify>,
     /// Nothing that waits is for it any more, but the last.
@@ -155,8 +160,8 @@ impl Out {
             waits: Rc::default(),
             pictures: Rc::default(),
             carried: Rc::default(),
+            views: Rc::default(),
             typed: Rc::default(),
-            own: Rc::default(),
             over: Rc::new(Notify::new()),
             is_cut: Rc::default(),
             last: Rc::default(),
@@ -195,10 +200,11 @@ impl Out {
         self.waits.set(self.waits.get() + frame.len());
         let about = about(message);
         match turn {
-            Turn::Soon if self.is_typed(about.view()) => {
-                self.own.set(self.own.get() + frame.len());
+            Turn::Soon => {
+                if let Some(view) = about.view() {
+                    *self.views.borrow_mut().entry(view).or_default() += frame.len();
+                }
             }
-            Turn::Soon => {}
             Turn::Picture => self.pictures.set(self.pictures.get() + frame.len()),
             Turn::Last => self.carried.set(self.carried.get() + frame.len()),
         }
@@ -273,15 +279,7 @@ impl Out {
     /// Someone types into this view, so what it shows goes first from now on.
     pub(super) fn types_into(&self, view: StreamId, block: BlockKey) {
         let block = wire::BlockKey::from_bytes(*block.as_bytes());
-        let typed = Some(Typed { view, block });
-        if self.typed.replace(typed) != typed {
-            // Of the one before. The writer counts what waits for this one.
-            self.own.set(0);
-        }
-    }
-
-    fn is_typed(&self, view: Option<StreamId>) -> bool {
-        view.is_some() && view == self.typed.get().map(|typed| typed.view)
+        self.typed.set(Some(Typed { view, block }));
     }
 
     /// Whether so much waits that another picture has to wait too. So at most
@@ -298,15 +296,19 @@ impl Out {
 
     /// Whether this view stops following. A picture may be larger than what
     /// waits otherwise, and would put a view behind by itself: that would get
-    /// a new one each time, for as long as the program says anything. The view
-    /// typed into goes before the others, so it goes on when they stop, with as
-    /// much room again.
+    /// a new one each time, for as long as the program says anything. A view
+    /// that has little waiting goes on when the others stop, and the one typed
+    /// into with as much as they all had, until twice that waits.
     pub(super) fn is_behind(&self, view: StreamId) -> bool {
         let all = self.waits.get() - self.pictures.get() - self.carried.get();
-        if self.is_typed(Some(view)) {
-            return self.own.get() > BEHIND_BYTES || all > 2 * BEHIND_BYTES;
-        }
-        all > BEHIND_BYTES
+        let its = self.views.borrow().get(&view).copied().unwrap_or(0);
+        let is_typed = self.typed.get().is_some_and(|typed| typed.view == view);
+        let room = if is_typed {
+            BEHIND_BYTES
+        } else {
+            BEHIND_BYTES / 16
+        };
+        all > 2 * BEHIND_BYTES || (all > BEHIND_BYTES && its > room)
     }
 
     /// Until the server gives the client up.

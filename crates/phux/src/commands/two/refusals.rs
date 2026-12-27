@@ -64,14 +64,15 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 pub(super) fn no_command(command: &Command) -> Refusal {
     let (name, instead) = match command {
         Command::Api(_) => ("api", ONCE),
-        Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Doctor(_) => (
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
-        Command::Fleet(_) => ("fleet", ""),
-        Command::Mission(_) => ("mission", ""),
+        Command::Fleet(_) => (
+            "fleet",
+            "`phux pair --only BLOCK --may start` lets another computer start one command here",
+        ),
         Command::Pane(_) => (
             "pane",
             "`phux://pane/@N` is the link, with the number that `phux ls NAME` shows; `phux rename --help` says how to name it",
@@ -81,11 +82,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "process",
             "`phux spawn --help` says how to run a program in a block",
         ),
-        Command::Project(_) => (
-            "project",
-            "`phux new --help` says how to begin a session in a folder",
-        ),
-        Command::Share(_) => ("share", ""),
         Command::Terminal(_) => ("terminal", ONCE),
         _ => return not_yet("this command", ""),
     };

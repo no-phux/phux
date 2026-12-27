@@ -182,11 +182,9 @@ pub(crate) fn caret(
         .copied()
         .unwrap_or_default();
     let colors = cell_colors(cell, metadata, frame, &theme, default_colors(frame, &theme));
-    // The glyph in the theme's cursor text colour (Ghostty's `cursor-text`),
-    // else in the cell's background, as the grid draws it with the cursor in.
-    let ink_color = ink
-        .cursor_text
-        .map_or(colors.background, crate::theme::color);
+    // The glyph in the cell's background, as the grid draws it with the
+    // cursor in.
+    let ink_color = colors.background;
     // Its lines and block elements as the grid draws them, in the glyph's
     // colour: the block covers the grid's own.
     let lines = lines(cell, (r, c), ink_color, colors.faint);

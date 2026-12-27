@@ -6,7 +6,6 @@ use phux_core::block::TabKey;
 
 use super::{Mode, OnPhone};
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::swipe::{Across, Beside, EDGE};
 use crate::two::{Turn, Two};
 
@@ -35,7 +34,7 @@ impl Desk {
     /// Whether more of a picture wider than the phone is that way.
     fn two_slides(&self, dx: f32) -> bool {
         let cell = self.two_cell();
-        let on = self.phone.as_ref().and_then(Phone::two);
+        let on = self.phone.two();
         let lie = on.and_then(|on| on.two.pane.as_ref()?.lie(cell, on.room));
         lie.is_some_and(|lie| lie.has_more(dx))
     }
@@ -47,14 +46,12 @@ impl Desk {
 
     /// A tab that the person chose from the strip.
     pub(crate) fn go_to_tab_on_two(&mut self, tab: TabKey) {
-        if let Some(phone) = &mut self.phone {
-            phone.swipe.arrival = None;
-        }
+        self.phone.swipe.arrival = None;
         self.goes_on_two(|two| two.show_tab(tab));
     }
 
     fn goes_on_two(&mut self, go: impl FnOnce(&mut Two) -> Turn) -> bool {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let Some(on) = on.filter(|on| on.aside.is_none()) else {
             return false;
         };

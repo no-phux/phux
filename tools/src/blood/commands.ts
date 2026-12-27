@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { required, UsageError, type Command } from "../lib/command.ts";
+import { describe, required, UsageError, type Command } from "../lib/command.ts";
+import { pageCheck, webBuild } from "./web-app.ts";
+import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
@@ -8,7 +10,7 @@ import { deskRun } from "./desk-run.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { put, take } from "./carried.ts";
+import { isCarried, put, take } from "./carried.ts";
 import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
@@ -21,15 +23,28 @@ import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { twoCheck } from "./live-two.ts";
+import { twoChatCheck } from "./live-two-chat.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
+import { oldPhux, readPin, TYPING_PIN } from "../dev/old-phux.ts";
+import { status } from "../lib/output.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+
+/** It decides nothing, so nothing fails when it can no longer be had. */
+function lastOneX(): string | undefined {
+  try {
+    return oldPhux();
+  } catch (error) {
+    status("warn", `without the last 1.x: ${describe(error)}`);
+    return undefined;
+  }
+}
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -44,6 +59,17 @@ export const commands: Record<string, Command> = {
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");
+    },
+  },
+  "web-app": {
+    summary: "Build the client for a browser (blood/web)",
+    usage: "build DIRECTORY | check | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    run(args) {
+      if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
+      if (args[0] === "try") return webTry(required(args[1], "PHUX"));
+      const code = desk(args, "web");
+      return code === 0 && args[0] === "check" ? pageCheck() : code;
     },
   },
   "blood-lint": {
@@ -103,7 +129,7 @@ export const commands: Record<string, Command> = {
         client: required(client, "CLIENT"),
         server: required(server, "PHUX2-SERVER"),
       };
-      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
+      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, twoChatCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -161,14 +187,20 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", e2e]) {
+    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    run([action, target, phux, client = "", last]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
-      if (action === "tests") return takeTests(cpu, required(phux, "FILE"), client, e2e === "true");
+      if (action === "tests")
+        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
       if (action === "take")
-        return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
+        return takePhux(
+          cpu,
+          required(phux, "PHUX"),
+          required(client, "CLIENT"),
+          required(last, "PAGE"),
+        );
       throw new UsageError("take, keep or tests");
     },
   },
@@ -188,11 +220,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client out of a built phux to sign it, or put it back",
-    usage: "take|put PHUX FILE",
-    run([verb, phux, file]) {
+    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
+    usage: "take|put client|page PHUX FILE",
+    run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      return (verb === "take" ? take : put)(required(phux, "PHUX"), required(file, "FILE"));
+      if (!isCarried(what)) throw new UsageError("client or page");
+      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {
@@ -244,13 +277,14 @@ export const commands: Record<string, Command> = {
   "blood-echo": {
     summary:
       "Time typed letters until they are drawn, and count frames, for one phux or several in turn",
-    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] [--beside PHUX] BEFORE AFTER",
+    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] [--beside PHUX] [BEFORE] AFTER",
     help:
       "A side is PHUX, which attaches with the client that it carries, or PHUX=CLIENT. All must be\n" +
       "release builds. The sides are open at once and get a letter in turn. --gate has BEFORE twice, to\n" +
       "learn how much it differs from itself, and fails when AFTER is slower. --late has AFTER answer so\n" +
       "much later, which must fail: that is how to tell that the gate sees it.\n" +
-      "The numbers of --beside are shown, and decide nothing.",
+      "The numbers of --beside are shown, and decide nothing. Without BEFORE it is the build that\n" +
+      `${TYPING_PIN} names, with the last 1.x beside it as long as that can be had.`,
     async run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -272,11 +306,13 @@ export const commands: Record<string, Command> = {
         await echoCheck(positionals, rounds, letters, say);
         return 0;
       }
-      const [before, after, ...rest] = positionals;
+      const after = parseSide(required(positionals.pop(), "AFTER"));
+      const [before = oldPhux(readPin(TYPING_PIN)), ...rest] = positionals;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const slow = { ...parseSide(required(after, "AFTER")), late: Number(values.late ?? 0) };
-      const was = parseSide(required(before, "BEFORE"));
-      const beside = values.beside === undefined ? undefined : parseSide(values.beside);
+      const slow = { ...after, late: Number(values.late ?? 0) };
+      const was = parseSide(before);
+      const other = values.beside ?? (positionals.length === 0 ? lastOneX() : undefined);
+      const beside = other === undefined ? undefined : parseSide(other);
       return (await echoGate(was, slow, { rounds, letters, beside }, say)) ? 1 : 0;
     },
   },

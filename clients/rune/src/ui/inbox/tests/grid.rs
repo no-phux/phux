@@ -7,7 +7,7 @@ use crate::ui::element;
 #[test]
 fn phone_inbox_items_share_one_grouped_card_on_the_page_margin() {
     for native in [false, true] {
-        let (_, mut rt) = fixture((393, 852), true, 1.0);
+        let (_, mut rt) = fixture((393, 852), 1.0);
         if native {
             rt.state.native = Some(crate::mobile::Platform::test());
         }

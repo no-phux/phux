@@ -5,22 +5,17 @@ mod behavior;
 mod empty;
 mod recovery;
 
-const SIZES: [((u32, u32), bool, bool); 6] = [
-    ((320, 568), true, false),
-    ((393, 852), true, false),
-    ((320, 478), true, true),
-    ((393, 759), true, true),
-    ((320, 340), true, true),
-    ((393, 480), true, true),
+const SIZES: [((u32, u32), bool); 6] = [
+    ((320, 568), false),
+    ((393, 852), false),
+    ((320, 478), true),
+    ((393, 759), true),
+    ((320, 340), true),
+    ((393, 480), true),
 ];
 
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "one flag per axis of the review matrix"
-)]
 fn scene(
     size: (u32, u32),
-    phone: bool,
     native: bool,
     large: bool,
     light: bool,
@@ -39,9 +34,6 @@ fn scene(
     rt.set_system_reduced_motion(true);
     rt.set_full_keyboard_access(true);
     rt.update(|d, tx| {
-        if !phone {
-            d.phone = None;
-        }
         if native {
             d.native = Some(crate::mobile::Platform::test());
         }
@@ -66,29 +58,24 @@ fn query(rt: &mut Runtime<Desk>, value: &str) {
 #[test]
 fn terminal_find_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (size, phone, native) in SIZES {
+    for (size, native) in SIZES {
         for large in [false, true] {
             for (appearance, light) in [("dark", false), ("light", true)] {
-                frames(gpu, size, phone, native, large, appearance, light);
+                frames(gpu, size, native, large, appearance, light);
             }
         }
     }
 }
 
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "one flag per axis of the review matrix"
-)]
 fn frames(
     gpu: &rune::render::Gpu,
     size: (u32, u32),
-    phone: bool,
     native: bool,
     large: bool,
     appearance: &str,
     light: bool,
 ) {
-    let (client, mut rt) = scene(size, phone, native, large, light);
+    let (client, mut rt) = scene(size, native, large, light);
     let mut renderer = app_renderer(gpu);
     for (state, value) in [
         ("empty", ""),
@@ -99,36 +86,18 @@ fn frames(
     ] {
         query(&mut rt, value);
         if state == "recovery-focused" {
-            // An attempted focus on the baseline, which has no Clear action.
-            rt.accessibility_action(
-                if phone {
-                    "phone-find-clear"
-                } else {
-                    "find-close"
-                },
-                rune::a11y::Action::Focus,
-                None,
-            );
+            rt.accessibility_action("phone-find-clear", rune::a11y::Action::Focus, None);
             settle_for_snapshot(&mut rt);
         }
         if state == "done-focused" {
-            // Keep the attempted focus on the baseline too, where the
-            // phone controls are not yet keyboard focus targets.
-            rt.accessibility_action(
-                if phone {
-                    "phone-find-done"
-                } else {
-                    "find-close"
-                },
-                rune::a11y::Action::Focus,
-                None,
-            );
+            rt.accessibility_action("phone-find-done", rune::a11y::Action::Focus, None);
             settle_for_snapshot(&mut rt);
         }
-        renderer.paint(&mut rt,
+        renderer.paint(
+            &mut rt,
             (size.0 * 2, size.1 * 2),
             &format!(
-                "terminal-find-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{}x{}-2x",
+                "terminal-find-{state}-{appearance}-large-{large}-native-{native}-{}x{}-2x",
                 size.0, size.1
             ),
         );
@@ -140,7 +109,7 @@ fn frames(
                 frame,
                 FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
             ),
-            "{size:?} {phone} {native} {large} {appearance}: {frame:?}"
+            "{size:?} {native} {large} {appearance}: {frame:?}"
         );
     }
 }

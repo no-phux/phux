@@ -8,8 +8,8 @@
 
 use rune::{El, Transition, col, row};
 
-use super::{EXTENTS, Glass};
-use crate::ui::controls::{Edging, Ground, Surface};
+use super::EXTENTS;
+use crate::ui::controls::{Edging, Surface};
 use crate::ui::tokens::{Paint, Tier, Tokens};
 
 /// One notification, before it is laid out. Its close is required: every
@@ -74,7 +74,7 @@ pub(crate) fn dress(card: El, alert: bool, t: &Tokens) -> El {
     let overlay = t.roles.layer.overlay;
     let surface = Surface::new(Tier::Floating)
         .radius(t.radius.lg)
-        .ground(Ground::glass(Glass::Toast, overlay, true));
+        .ground(overlay.paint());
     let card = card.continuous_corners();
     let edge = if alert {
         t.roles.status.failed_edge

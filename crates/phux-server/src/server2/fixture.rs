@@ -31,6 +31,7 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         has_left: false,
         actor: AuditActor::server(),
         proof: None,
+        link: None,
         chunk: 1024,
         wants: wire::Subscription::default(),
         shown: super::shown::Drawn::default(),

@@ -311,6 +311,7 @@ impl Server {
     /// What it would do now, if it were approved. Changes nothing.
     fn would(&mut self, client: u32, message: &FromClient, now: Stamp) -> Result<Would, No> {
         if let FromClient::Apply(ask) = message {
+            self.may_bring(client, ask)?;
             let asked = self.change(client, (ask.clone(), None), now, Registry::would)?;
             let reach = Reach::of_change(&self.known, &asked.applied.transition);
             return Ok(Would {

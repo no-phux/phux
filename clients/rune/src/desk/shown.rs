@@ -161,9 +161,7 @@ impl Desk {
     }
 
     pub(super) fn drop_shown(&mut self, client: &Client) -> Option<ResourceId> {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.reset_navigation();
-        }
+        self.phone.reset_navigation();
         let shown = self.connection.shown.take()?;
         if let Some(view) = shown.view {
             let _ = client.destroy_view(view);
@@ -187,7 +185,7 @@ impl Desk {
     /// batch. Choose from the retained phone group, but validate against the
     /// latest organization and terminal roster, excluding the whole hide batch.
     fn phone_close_target(&self, client: &Client, excluded: &[ResourceId]) -> Option<ResourceId> {
-        let tree = self.phone.as_ref()?.tree.as_ref()?;
+        let tree = self.phone.tree.as_ref()?;
         let shown = self
             .connection
             .shown
@@ -228,18 +226,9 @@ impl Desk {
     pub(super) fn reopen_after_reconnect(&mut self, _client: &Client) -> bool {
         self.connection.fetched.clear();
         self.connection.fitted.clear();
-        let moving = self
-            .phone
-            .as_mut()
-            .is_some_and(super::phone::Phone::forget_gesture);
-        let native_menu =
-            (self.native.as_ref().filter(|_| self.native_chrome())).is_some_and(|native| {
-                native.held_menu.is_some()
-                    || self
-                        .phone
-                        .as_ref()
-                        .is_some_and(|phone| phone.menu.is_some())
-            });
+        let moving = self.phone.forget_gesture();
+        let native_menu = (self.native.as_ref().filter(|_| self.native_chrome()))
+            .is_some_and(|native| native.held_menu.is_some() || self.phone.menu.is_some());
         // Retire the touch, not just its preview. This also releases any
         // selection or program mouse capture through the existing cleanup.
         self.phone_interrupted();
@@ -437,12 +426,11 @@ impl Desk {
             resource: target,
             view,
         });
-        if let Some(phone) = self.phone.as_mut() {
-            phone.reset_navigation();
-            if let Some(shown) = self.connection.shown.as_ref() {
-                let leaf = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
-                self.connection.layout = Some(leaf);
-            }
+        let phone = &mut self.phone;
+        phone.reset_navigation();
+        if let Some(shown) = self.connection.shown.as_ref() {
+            let leaf = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
+            self.connection.layout = Some(leaf);
         }
         self.connection.wanted = None;
         self.settle_created_shown(client);

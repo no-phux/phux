@@ -84,7 +84,7 @@ pub(in crate::ui) fn frame(key: impl rune::IntoMemoKey, region: El) -> El {
 /// shell's own child.
 fn picker_frame(desk: &Desk) -> Option<El> {
     let panel = spatial::picker_panel(desk, &page_look(desk))?;
-    let [x, y, w, h] = desk.phone.as_ref()?.shell;
+    let [x, y, w, h] = desk.phone.shell;
     let room = el()
         .absolute(x, y)
         .size(w, h)

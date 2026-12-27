@@ -49,9 +49,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     if tree.or_else(|| held.map(|held| &held.layout)).is_none() {
         return phone_wait(area).child(waiting()).children(wait());
     }
-    let Some(phone) = &desk.phone else {
-        return area;
-    };
+    let phone = &desk.phone;
     phone_stage(desk, phone, area, t, waiting).children(wait())
 }
 

@@ -23,7 +23,7 @@ const fail = (words) => {
 	process.stderr.write(`phux: ${words}\n`);
 	process.exit(1);
 };
-const pane = ["PHUX_TERMINAL_ID", "PHUX_AGENT_ADDRESS", "PHUX_CHAT_RECORD"].filter((name) => name in process.env);
+const pane = ["PHUX_TERMINAL_ID", "PHUX_AGENT_ADDRESS"].filter((name) => name in process.env);
 appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify({ args, pane })}\n`);
 
 const mailDir = join(dir, "mail");

@@ -100,10 +100,7 @@ impl Desk {
         // An open composer is where the person is typing: the paste is
         // part of its draft, sent with it.
         if let Some(owner) = self.active_composer().cloned()
-            && let Some(draft) = self
-                .phone
-                .as_mut()
-                .and_then(|p| p.composer.draft_mut(&owner))
+            && let Some(draft) = self.phone.composer.draft_mut(&owner)
         {
             return draft.edit.insert(text);
         }

@@ -38,10 +38,10 @@ fn a_tap_on_a_link_opens_it_and_one_beside_it_does_not() {
     let mut phone = Phone::showing("see https://phux.sh/docs now");
     phone.tap_letter(8.0, 0.0);
     assert_eq!(phone.rt.take_url_requests(), ["https://phux.sh/docs"]);
-    assert!(!phone.rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!phone.rt.state.phone.keyboard);
     phone.tap_letter(1.0, 0.0);
     assert!(phone.rt.take_url_requests().is_empty());
-    assert!(phone.rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(phone.rt.state.phone.keyboard);
 }
 
 /// Also in a program that takes the pointer, which hears nothing of it.
@@ -76,7 +76,7 @@ fn a_page_of_the_computer_gets_a_port_here_and_stays_in_the_app() {
     let (wakes, waits) = channel();
     phone.rt.update(|desk, _| {
         desk.native = Some(Platform::test());
-        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        let on = desk.phone.two_mut().unwrap();
         let wake = Arc::new(move || wakes.send(()).unwrap_or_default());
         let nowhere = Target::ws("ws://127.0.0.1:1");
         on.ports = Ports::new(nowhere, "phone", Tries::default(), wake).ok();

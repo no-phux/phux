@@ -49,6 +49,7 @@ pub struct Facts {
     /// How wide and how high a character is in the panes.
     pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
     pub faces: Faces = Faces {},
+    pub letters: Letters = Letters {},
     /// What programs publish on the connections in view, and the pictures that this window shows.
     pub shares: Vec<Share> = [],
     pub pictures: Vec<Picture> = [],
@@ -403,6 +404,8 @@ pub struct Faces {
     pub bold: u8 = ui.FACE_MONO,
     pub slanted: u8 = ui.FACE_MONO,
     pub both: u8 = ui.FACE_MONO,
+    /// Of the app's own face. Where it has none, a stronger one sets a word apart.
+    pub leans: u8 = ui.FACE_MEDIUM,
 }
 
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
@@ -424,6 +427,12 @@ pub struct Share {
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
+    /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
+    /// no answer.
+    pub line: Option<(str, u64)> = .None,
+    /// Letters that an input method still puts together, at the cursor of that line.
+    pub composing: str = "",
+    pub tells: Vec<str> = [],
 }
 
 /// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.

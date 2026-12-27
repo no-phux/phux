@@ -15,7 +15,7 @@ fn assert_pre_poll_rejected(
     text: &str,
     why: &str,
 ) {
-    let (replica, mut rt, _writes, _said) = fixture_on(durable_endpoint_server(), true, true);
+    let (replica, mut rt, _writes, _said) = fixture_on(durable_endpoint_server(), true);
     tap_native(&mut rt, PROMPT_KEY);
     let mut bridge = Bridge::default();
     let snap = bridge.snapshot(&rt);
@@ -67,7 +67,7 @@ fn blocker1_pre_poll_absent_terminal_epoch_and_hello_reject_synchronous_apply() 
 
 #[test]
 fn blocker2_native_accessory_routes_acp_question_on_exact_opencode_agent_only() {
-    let (replica, mut rt, _writes, _said) = fixture(true, true);
+    let (replica, mut rt, _writes, _said) = fixture(true);
     let acp_q = NativeQuestion {
         id: "acp_on_opencode".into(),
         kind: "editor".into(),
@@ -175,7 +175,7 @@ fn blocker2_native_accessory_routes_acp_question_on_exact_opencode_agent_only() 
 
 #[test]
 fn blocker3_retained_draft_focus_and_preedit_retire_without_transcript_entries() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let mut bridge = Bridge::default();

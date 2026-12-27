@@ -167,9 +167,8 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `host.color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
 | `remote[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
 | `satellites[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
-| `projects` | `phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder |
 | `organize` | `phux organize` sorts by repository alone, and asks nobody |
-| `share` | `phux share` is not in phux 2.0 yet |
+| `share` | `phux share create` shares a folder, and `phux config check` prints that line for each one here |
 | `voice` | nothing there turns speech into text |
 | `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
 | `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |

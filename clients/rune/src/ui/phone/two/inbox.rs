@@ -11,7 +11,6 @@ use rune_kit::ButtonVariant;
 use super::icons;
 use crate::activity::Mark;
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::dismiss::Away;
 use crate::two::inbox::{
     AskKey, Draft, NO, Spot, Waiting, YES, can_answer, form, is_one_tap, is_sent, waiting,
@@ -75,8 +74,7 @@ fn nothing(needs_you: u64, t: &Tokens) -> El {
         let detail = "Questions and approvals come here.";
         ("Nothing needs you", Some(detail.to_owned()))
     };
-    let ty = crate::ui::form_type(true, t);
-    crate::ui::empty_state(Some(&icons::INBOX), title, detail, &ty, t).key("inbox-empty")
+    crate::ui::empty_state(Some(&icons::INBOX), title, detail, t).key("inbox-empty")
 }
 
 fn say(words: &str, font: rune::TextStyle, ink: phux_design::Rgba8) -> El {
@@ -103,7 +101,7 @@ fn raised(key: String, t: &Tokens) -> El {
 fn item(desk: &Desk, item: &Waiting, t: &Tokens) -> El {
     let s = &t.space;
     let ink = &t.roles.text;
-    let ty = crate::ui::form_type(true, t);
+    let ty = t.phone;
     let key = format!("inbox-two-{}-{}", item.block, ask_id(item));
     let card = raised(key, t).gap(s.s3).child(who(item, t));
     let Some((ask, key)) = item.ask.as_ref().zip(item.key()) else {
@@ -306,7 +304,7 @@ fn option(
     crate::ui::phone::touchable(face, t)
         .focusable(true)
         .on_press(move |d: &mut Desk| {
-            let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) else {
+            let Some(on) = d.phone.two_mut() else {
                 return;
             };
             let two = &mut on.two;
@@ -359,7 +357,7 @@ fn send(at: &At<'_>, t: &Tokens) -> El {
         .disabled(sending || !is_whole)
         .build(t)
         .on_press(move |d: &mut Desk| {
-            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
+            if let Some(on) = d.phone.two_mut() {
                 on.two.answer(block, &ask);
             }
         });
@@ -371,11 +369,7 @@ impl Desk {
     /// which is while there is such a computer.
     #[expect(clippy::expect_used, reason = "the field is drawn only for a computer")]
     fn text_for_two(&mut self, key: &AskKey, spot: &Spot) -> &mut rune::TextEdit {
-        let on = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .expect("a computer over protocol 2");
+        let on = self.phone.two_mut().expect("a computer over protocol 2");
         on.two.answers.text_mut(key, spot)
     }
 }

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import type { Api } from "../lib/github.ts";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
+import type { Api } from "../lib/github.ts";
+import { take } from "./carried.ts";
 import { git } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
@@ -11,6 +13,7 @@ import {
   compilerFrom,
   find,
   keyOf,
+  renew,
   TRIED_COMPILER,
   triedCompiler,
   withImports,
@@ -35,9 +38,9 @@ test("all else does, and so do the engine and the compiler", () => {
   expect(key("a", "1", "engine-1")).not.toBe(key("a", "1", "engine-2"));
 });
 
-// Whatever is built into phux from outside of the key has to be swapped in a kept one, as the terminal client is
-// (carried.ts), or count in the key. Else a kept phux goes out with an old copy of it.
-test("nothing of what does not count is built into phux, but for the client that is swapped", () => {
+// Whatever is built into phux from outside of the key has to be swapped in a kept one, as the terminal client and
+// the page are (carried.ts), or count in the key. Else a kept phux goes out with an old copy of it.
+test("nothing of what does not count is built into phux, but for the client and the page, which are swapped", () => {
   const files = git(["ls-files", "crates/**/*.rs"]).split("\n").filter(Boolean);
   const inside: string[] = [];
   const named = new Set<string>();
@@ -76,7 +79,7 @@ test("nothing of what does not count is built into phux, but for the client that
   }
   expect(files.length).toBeGreaterThan(100);
   expect(inside).toEqual([]);
-  expect([...named]).toEqual(["PHUX_BLOOD_CLIENT"]);
+  expect([...named]).toEqual(["PHUX_BLOOD_CLIENT", "PHUX_WEB_PAGE"]);
 });
 
 test("the phone app and the action that compiles them make other tests", () => {
@@ -236,4 +239,42 @@ test("what builds the engine is all that its builder imports", () => {
   // Only another of them imports this one.
   expect(withImports("tools/src/dev/blood-notice.ts")).toContain("tools/src/lib/output.ts");
   expect(files).toContain("tools/src/lib/output.ts");
+});
+
+/** A program that carries FILE after SIGN, with the room of a real one. */
+function carrying(sign: string, file: string): Buffer {
+  const numbers = Buffer.alloc(24);
+  numbers.writeBigUInt64LE(BigInt(file.length), 8);
+  const place = Buffer.alloc(256 * 1024);
+  numbers.writeBigUInt64LE(BigInt(place.length), 16);
+  place.write(file);
+  return Buffer.concat([Buffer.from(sign), numbers, place]);
+}
+
+test("a kept phux with an older page gets the new one, or is not taken", () => {
+  const root = mkdtempSync(join(tmpdir(), "phux-same-test."));
+  const at = (name: string) => join(root, name);
+  try {
+    const client = carrying("phux carries its Blood UI here:\n", "old client");
+    const page = carrying("phux carries its web page here:\n", "old page");
+    writeFileSync(at("client"), "new client");
+    writeFileSync(at("page"), "new page");
+    writeFileSync(at("phux"), Buffer.concat([client, page]));
+    renew(at("phux"), at("client"), at("page"));
+    for (const what of ["client", "page"] as const) {
+      take(what, at("phux"), at("out"));
+      expect(readFileSync(at("out"), "utf8")).toBe(`new ${what}`);
+    }
+    const renewed = () => {
+      renew(at("phux"), at("client"), at("page"));
+    };
+    // What fails here is compiled. First a page that has outgrown its place, then a phux from before the page.
+    writeFileSync(at("page"), Buffer.alloc(256 * 1024 + 1));
+    expect(renewed).toThrow("room for");
+    writeFileSync(at("page"), "new page");
+    writeFileSync(at("phux"), client);
+    expect(renewed).toThrow("page");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

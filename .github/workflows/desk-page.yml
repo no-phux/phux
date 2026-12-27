@@ -13,7 +13,8 @@ on:
       - blood/desktop/pages/**
       - blood/desktop/studio.blood
       - blood/desktop/app/shares.blood
-      - blood/client/state/mirrors.blood
+      - blood/client/state/contents.blood
+      - blood/desktop/paper/**
 
 permissions:
   contents: read

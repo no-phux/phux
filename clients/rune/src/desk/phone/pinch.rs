@@ -83,9 +83,7 @@ impl Desk {
         tx: &mut Tx,
     ) -> bool {
         let size = self.settings.font_size;
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let pinch = &mut phone.pinch;
         if phase == TouchPhase::Started {
             pinch.settle = 0;
@@ -109,7 +107,7 @@ impl Desk {
                 gesture.lands = lands;
                 pinch.gesture = Some(gesture);
                 if stepped {
-                    self.phone_feedback(Feedback::Step, tx);
+                    Feedback::Step.play(tx);
                 }
                 false
             }
@@ -138,9 +136,7 @@ impl Desk {
     /// A poll: once a lifted pinch's leftover scale has been drawn, it
     /// springs home.
     pub(super) fn settle_pinch(&mut self, tx: &mut Tx) {
-        let Some(pinch) = self.phone.as_mut().map(|p| &mut p.pinch) else {
-            return;
-        };
+        let pinch = &mut self.phone.pinch;
         match pinch.settle {
             0 => {}
             1 => {

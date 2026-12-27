@@ -11,7 +11,7 @@ fn remove_nested_leaf(doc: &ArrangementDoc) -> ArrangementDoc {
 
 #[test]
 fn coalesced_topology_roundtrip_retires_only_the_changed_groups_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let mut original = stored(&client);
     original.groups[1].state.tree = Some(split(
         SplitDir::Horizontal,
@@ -49,7 +49,7 @@ fn coalesced_topology_roundtrip_retires_only_the_changed_groups_geometry() {
 
 #[test]
 fn a_candidate_prepared_before_coalesced_topology_folds_is_refused() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let projected = rt.state.effective_arrangement(&client).unwrap().1;
     let group = &projected.groups[0];
@@ -71,7 +71,7 @@ fn a_candidate_prepared_before_coalesced_topology_folds_is_refused() {
 
 #[test]
 fn another_groups_coalesced_folds_do_not_refuse_an_unaffected_candidate() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let projected = rt.state.effective_arrangement(&client).unwrap().1;
     let group = &projected.groups[0];
@@ -99,7 +99,7 @@ fn another_groups_coalesced_folds_do_not_refuse_an_unaffected_candidate() {
 
 #[test]
 fn coalesced_metadata_reorder_ratios_and_slot_defaults_do_not_retire_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let mut doc = stored(&client);
     doc.groups[1].state.tree = Some(LayoutNode::Leaf(id(6)));
     doc.add_tab(&id(5), &id(1)).unwrap();

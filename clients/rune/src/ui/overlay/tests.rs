@@ -382,7 +382,7 @@ fn phone_toast_actions_are_separate_full_touch_targets() {
     let mut rt = window(true, None, false);
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         d.offer("A new phux is ready to install.", "Show me", |_| {});
     });

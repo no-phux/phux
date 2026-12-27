@@ -46,14 +46,12 @@ impl Feedback {
     }
 }
 
-impl Desk {
-    /// Play `feedback` with this frame, on the phone only. Rune keeps every
-    /// request (a hold and a detent in one frame both play), coalescing a
-    /// repeat of the same one within 30 ms.
-    pub(in crate::desk) fn phone_feedback(&self, feedback: Feedback, tx: &mut Tx) {
-        if self.phone.is_some() {
-            tx.haptic(feedback.haptic());
-        }
+impl Feedback {
+    /// Play this with this frame. Rune keeps every request (a hold and a detent
+    /// in one frame both play), coalescing a repeat of the same one within 30
+    /// ms.
+    pub(in crate::desk) fn play(self, tx: &mut Tx) {
+        tx.haptic(self.haptic());
     }
 }
 

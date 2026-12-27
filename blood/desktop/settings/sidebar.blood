@@ -5,13 +5,13 @@ priv const SIDE: f32 = 196.0
 pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
 
 pub fn content_style(f: desk.base.Facts) -> ui.Style {
-    let r = f.look.finish.panel
+    let r = std.num.max(f.look.finish.panel - 1.0, 0.0)
     let left = if wide(f) { 0.0 } else { r }
     ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radii: .Some(ui.CornerRadii.new(left, r, r, left)) }
 }
 
 pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
-    let r = f.look.finish.panel
+    let r = std.num.max(f.look.finish.panel - 1.0, 0.0)
     let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radii: .Some(ui.CornerRadii.new(r, 0.0, 0.0, r)) }
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
         desk.base.list_title(f, "Settings", mut v)

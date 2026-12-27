@@ -62,8 +62,7 @@ fn shot(state: &Shot, _: &mut Cx<Shot>) -> El {
     el().w_full().h_full().fill(background(&frame)).child(pane)
 }
 
-/// The built-in theme `id` names, never a local Omarchy or Ghostty theme of
-/// the same name: the frames are the same on every machine.
+/// The built-in theme `id` names.
 fn theme(id: &str) -> &'static Theme {
     crate::theme::themes()
         .iter()

@@ -99,10 +99,7 @@ impl Desk {
             [
                 // A question outranks the field: the bar says what its keys do.
                 (self.pending.is_some(), Modal::Confirm),
-                (
-                    self.phone.as_ref().is_some_and(|phone| phone.picker),
-                    Modal::PhonePicker,
-                ),
+                (self.phone.picker, Modal::PhonePicker),
                 (self.connection.find_query.focused, Modal::FindField),
                 (crate::features::owns_keys(self), Modal::FeatureField),
             ]

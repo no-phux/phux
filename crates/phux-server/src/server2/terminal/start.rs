@@ -57,6 +57,32 @@ pub(super) fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, S
     Ok(launch)
 }
 
+/// The options without what an earlier run left in them. A terminal that was
+/// converted has its last folder there, and how a program wanted to go on.
+/// Those of anything else stay as they are.
+pub(in crate::server2) fn as_made(options: Opaque) -> Opaque {
+    let Ok(launch) = launch("", &options) else {
+        return options;
+    };
+    if launch.last_cwd.is_none() && launch.resume.is_none() {
+        return options;
+    }
+    let made = TerminalLaunch {
+        last_cwd: None,
+        resume: None,
+        ..launch
+    };
+    // What was read from text can be written as text.
+    written(made).unwrap_or(options)
+}
+
+fn written(launch: TerminalLaunch) -> Result<Opaque, serde_json::Error> {
+    Ok(Opaque {
+        format: OPTIONS.into(),
+        bytes: serde_json::to_vec(&LaunchSpec::Terminal(launch))?.into(),
+    })
+}
+
 /// What an engine hands over, and whose reports of how to start it again it
 /// believes.
 #[derive(Default)]
@@ -146,13 +172,7 @@ impl Terminals {
         let options = if next == launch {
             options.clone()
         } else {
-            let spec = LaunchSpec::Terminal(next.clone());
-            let bytes = serde_json::to_vec(&spec);
-            let bytes = bytes.map_err(|why| Refused::new(why.to_string()))?;
-            Opaque {
-                format: OPTIONS.into(),
-                bytes: bytes.into(),
-            }
+            written(next.clone()).map_err(|why| Refused::new(why.to_string()))?
         };
         Ok(Review {
             options,

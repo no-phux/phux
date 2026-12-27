@@ -27,8 +27,7 @@ fn remote_colour_touch_routes_only_to_that_host() {
     rt.set_viewport((393.0, 852.0), 2.0);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         d.machines.phux = Some(phux.clone());
         d.machines.open = true;
         d.machines.picking = None;
@@ -58,7 +57,7 @@ fn remote_colour_touch_routes_only_to_that_host() {
             rt.state.connection.client.as_ref().unwrap(),
             &client
         ));
-        assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+        assert!(!rt.state.phone.keyboard);
         for frame in test_support::sent(&client) {
             assert!(
                 !matches!(

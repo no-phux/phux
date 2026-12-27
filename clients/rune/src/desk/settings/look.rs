@@ -1,28 +1,11 @@
-//! Settings' Density, Animation, Font and Font features pickers.
+//! Settings' Animation, Font and Font features pickers.
 
 use phux_config_core::rune::MotionStyle;
-use phux_config_core::views::Density;
 
 use crate::desk::Desk;
 use crate::grid;
 
 impl Desk {
-    /// The window's density: compact when Settings or the sidebar's view
-    /// asks for it.
-    pub fn density(&self) -> Density {
-        if self.settings.density == Density::Compact || self.view_sets_compact() {
-            Density::Compact
-        } else {
-            Density::Comfortable
-        }
-    }
-
-    /// The sidebar's view (`[sidebar.views] density`) makes the window
-    /// compact, whatever Settings chose.
-    pub fn view_sets_compact(&self) -> bool {
-        self.views.spec.density == Density::Compact
-    }
-
     /// Save only the chosen style, even when skipping over a menu item.
     pub(crate) fn set_motion(&mut self, motion: MotionStyle) {
         if self.settings.motion == motion || self.file_managed(self.file.motion.is_some()) {

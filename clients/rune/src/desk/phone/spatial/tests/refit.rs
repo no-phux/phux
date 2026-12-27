@@ -24,7 +24,7 @@ fn area(desk: &mut Desk, clock: f64, height: f32) {
 
 #[test]
 fn a_phone_resize_burst_sends_only_the_settled_grid() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let desk = &mut rt.state;
     for (clock, height) in [(2.0, 500.0), (2.04, 420.0), (2.08, 320.0)] {
         area(desk, clock, height);
@@ -50,7 +50,7 @@ fn a_phone_resize_burst_sends_only_the_settled_grid() {
 
 #[test]
 fn a_phone_round_trip_back_to_its_grid_never_resizes_the_pty() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let desk = &mut rt.state;
     let [w, h] = desk.connection.areas[&id(1)];
     let fitted = desk.connection.fitted[&id(1)];
@@ -64,11 +64,8 @@ fn a_phone_round_trip_back_to_its_grid_never_resizes_the_pty() {
 }
 
 #[test]
-fn desktop_resizes_and_a_phones_first_grid_do_not_wait() {
-    let (client, mut rt) = fixture(false);
-    area(&mut rt.state, 2.0, 500.0);
-    assert!(!resizes(&client).is_empty());
-    let (client, mut rt) = fixture(true);
+fn a_phones_first_grid_does_not_wait() {
+    let (client, mut rt) = fixture();
     rt.state.connection.fitted.clear();
     area(&mut rt.state, 2.0, 500.0);
     assert_eq!(
@@ -80,7 +77,7 @@ fn desktop_resizes_and_a_phones_first_grid_do_not_wait() {
 
 #[test]
 fn navigating_during_a_pending_fit_never_resizes_the_old_pane() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     area(&mut rt.state, 2.0, 500.0);
     assert!(resizes(&client).is_empty());
     rt.state.focus_pane(&id(2));
@@ -93,7 +90,7 @@ fn navigating_during_a_pending_fit_never_resizes_the_old_pane() {
 
 #[test]
 fn phone_layout_arms_a_deadline_and_poll_fits_without_another_layout_or_input() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     resizes(&client);
@@ -121,7 +118,7 @@ fn phone_layout_arms_a_deadline_and_poll_fits_without_another_layout_or_input() 
 
 #[test]
 fn moving_a_phone_pane_without_changing_its_grid_does_not_restart_the_wait() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let desk = &mut rt.state;
     area(desk, 2.0, 320.0);
     desk.clock = 2.1;
@@ -139,7 +136,7 @@ fn moving_a_phone_pane_without_changing_its_grid_does_not_restart_the_wait() {
 
 #[test]
 fn a_native_viewport_change_cannot_release_the_expired_previous_measurement() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     area(&mut rt.state, 2.0, 500.0);
     assert!(resizes(&client).is_empty());
     // As in the bridge: UIKit changed bounds, but Rune's queued on_layout
@@ -163,7 +160,7 @@ fn a_native_viewport_change_cannot_release_the_expired_previous_measurement() {
 
 #[test]
 fn native_sub_threshold_and_scale_only_changes_keep_a_usable_measurement() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     resizes(&client);
@@ -205,11 +202,11 @@ fn poll_now(rt: &mut rune::Runtime<Desk>, dt: f64) {
 
 #[test]
 fn an_opened_split_takes_the_stage_size_in_the_poll_that_shows_it() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     resizes(&client);
-    let stage = rt.state.phone.as_ref().expect("a phone").stage;
+    let stage = rt.state.phone.stage;
     rt.state.focus_pane(&id(2));
     poll_now(&mut rt, 0.01);
     let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
@@ -230,7 +227,7 @@ fn an_opened_split_takes_the_stage_size_in_the_poll_that_shows_it() {
 
 #[test]
 fn reopening_a_pane_another_client_resized_proposes_its_size_again() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     // The fixture's server grid stays 80x24: some other client's size.
@@ -250,7 +247,7 @@ fn reopening_a_pane_another_client_resized_proposes_its_size_again() {
 
 #[test]
 fn an_opened_pane_hides_the_old_grid_until_its_size_arrives_or_a_moment_passes() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     rt.state.focus_pane(&id(2));
@@ -279,7 +276,7 @@ fn an_opened_pane_hides_the_old_grid_until_its_size_arrives_or_a_moment_passes()
 /// full-screen program must not be redrawn for that, there and back.
 #[test]
 fn a_sheet_over_the_terminal_never_resizes_the_pty() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let desk = &mut rt.state;
     let [w, h] = desk.connection.areas[&id(1)];
     desk.palette_open = true;
@@ -310,7 +307,7 @@ fn a_sheet_over_the_terminal_never_resizes_the_pty() {
 /// the screen does not re-lay out seconds later (`phux-4hqmt.5`).
 #[test]
 fn a_pane_shown_mid_bootstrap_sends_its_size_at_once() -> Result<(), Box<dyn std::error::Error>> {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     rt.frame(0.01);
     resizes(&client);
@@ -326,7 +323,7 @@ fn a_pane_shown_mid_bootstrap_sends_its_size_at_once() -> Result<(), Box<dyn std
     client.feed(chunk).map_err(|e| e.to_string())?;
     rt.state.focus_pane(&id(2));
     rt.frame(0.01);
-    let stage = rt.state.phone.as_ref().ok_or("a phone")?.stage;
+    let stage = rt.state.phone.stage;
     let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
     let (cols, rows) = rt.state.metrics().fit(area);
     assert_eq!(resizes(&client), [(id(2), cols, rows)]);

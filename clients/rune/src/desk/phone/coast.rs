@@ -51,19 +51,18 @@ impl Desk {
             return;
         }
         let clock = self.clock;
-        if let Some(phone) = self.phone.as_mut() {
-            phone.fling = Some(Fling {
-                terminal,
-                at,
-                velocity,
-                stamp: clock,
-            });
-        }
+        let phone = &mut self.phone;
+        phone.fling = Some(Fling {
+            terminal,
+            at,
+            velocity,
+            stamp: clock,
+        });
     }
 
     pub(super) fn coast(&mut self, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let Some(fling) = self.phone.as_ref().and_then(|p| p.fling.clone()) else {
+        let Some(fling) = self.phone.fling.clone() else {
             return false;
         };
         let focused = self
@@ -91,8 +90,8 @@ impl Desk {
         let velocity = fling.velocity * (-friction * dt).exp();
         if velocity.abs() < FLING_STOP {
             self.stop_coast();
-        } else if let Some(phone) = self.phone.as_mut() {
-            phone.fling = Some(Fling {
+        } else {
+            self.phone.fling = Some(Fling {
                 velocity,
                 stamp: clock,
                 ..fling
@@ -104,9 +103,7 @@ impl Desk {
 
     /// Typing, a new gesture or a covered terminal ends a coast.
     pub(in crate::desk) fn stop_coast(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.fling = None;
-        }
+        self.phone.fling = None;
     }
 
     /// Local history, not a pager's arrows or a program's own wheel.

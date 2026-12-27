@@ -29,10 +29,10 @@ fn header_names_each_place_once_and_keeps_state_and_positions() {
 
 #[test]
 fn remounting_after_typing_reveals_a_distant_active_tab() {
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     let replica = crate::test_support::terminal::Replica::new(80, 24, 12);
     replica.show(&mut desk);
-    desk.phone.as_mut().unwrap().keyboard = true;
+    desk.phone.keyboard = true;
     desk.connection.tabs.list = (1_u8..=12)
         .map(|n| crate::desk::Tab {
             id: [n; 16],
@@ -55,7 +55,7 @@ fn remounting_after_typing_reveals_a_distant_active_tab() {
     );
     rt.frame(0.0);
     assert!(rt.find("phone-tabs").is_none());
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    rt.update(|d, _| d.phone.keyboard = false);
     crate::test_support::play(&mut rt, 2.0);
     let strip = rt.presented("phone-tabs").unwrap().0;
     let last = rt
@@ -69,10 +69,10 @@ fn remounting_after_typing_reveals_a_distant_active_tab() {
 fn overflow_reveals_the_shown_pane_and_keeps_split_in_reach() {
     use phux_client_core::layout::{LayoutNode, SplitDir};
 
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     let replica = crate::test_support::terminal::Replica::new(80, 24, 12);
     replica.show(&mut desk);
-    desk.phone.as_mut().unwrap().keyboard = false;
+    desk.phone.keyboard = false;
     let mut tree = LayoutNode::Leaf(replica.terminal.clone());
     for n in 2..=12 {
         tree = LayoutNode::Split {
@@ -131,7 +131,7 @@ fn ergonomics_session_position_uses_visible_session_order() {
 }
 
 fn phone() -> rune::Runtime<Desk> {
-    let mut desk = crate::test_support::settings_window().with_phone(true);
+    let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     let mut rt = crate::test_support::runtime(
         desk,
@@ -176,7 +176,7 @@ fn an_untitled_native_terminal_keeps_the_computer_and_progress_on_separate_lines
     let (_client, mut rt) = crate::test_support::input_fixture_showing("❯ ");
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.update(|d, tx| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.native = Some(crate::mobile::Platform::test());
         d.set_accessibility(true, "UICTContentSizeCategoryAccessibilityXXXL");
         tx.instant();

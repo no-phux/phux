@@ -229,6 +229,10 @@ pub trait Around {
     /// and never the same twice.
     fn access(&mut self, block: BlockKey, run: RunId) -> Option<Access>;
 
+    /// What this block is started with: `stored`, without what an earlier run
+    /// left when each begins as the block was made.
+    fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload;
+
     /// Whether this server has seen that very process itself.
     fn has_seen(&self, proc: &ProcIdentity) -> bool;
 

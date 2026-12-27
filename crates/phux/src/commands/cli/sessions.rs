@@ -266,6 +266,7 @@ pub(crate) struct RmArgs {
 #[usage(
     example = "phux relaunch @7",
     example = "phux relaunch --approve-raw ^3fga2c",
+    example = "phux relaunch build/@7 --after 3 --json",
     after_help = "See also: `phux restore` relaunches every pane a server restart ended."
 )]
 pub(crate) struct RelaunchArgs {
@@ -276,6 +277,10 @@ pub(crate) struct RelaunchArgs {
     /// operation interactively. Local owner only; never implied by --json.
     #[usage(long)]
     pub(crate) approve_raw: bool,
+    /// Start it only if its last run is still this one, the `run` of `--json`.
+    /// Whoever got no answer can ask again: nothing is started twice.
+    #[usage(long, value_name = "RUN")]
+    pub(crate) after: Option<u64>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

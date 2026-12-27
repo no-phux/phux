@@ -108,54 +108,50 @@ fn assert_short_search(rt: &Runtime<Desk>, expected: &str) {
 
 #[test]
 fn empty_search_first_unicode_character_clear_and_retype_keep_valid_accessibility() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        let before = rt.state.settings.clone();
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        rt.frame(0.0);
-        assert_short_search(&rt, "");
-        for input in ["🦀", "", "e\u{301}日本語"] {
-            rt.update(crate::desk::Desk::clear_settings_search);
-            if !input.is_empty() {
-                rt.key(crate::keys::plain(Key::Text(input.into())));
-            }
-            rt.frame(0.0);
-            assert_short_search(&rt, input);
+    let mut rt = runtime((393.0, 852.0));
+    let before = rt.state.settings.clone();
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    rt.frame(0.0);
+    assert_short_search(&rt, "");
+    for input in ["🦀", "", "e\u{301}日本語"] {
+        rt.update(crate::desk::Desk::clear_settings_search);
+        if !input.is_empty() {
+            rt.key(crate::keys::plain(Key::Text(input.into())));
         }
-        assert_eq!(rt.state.settings, before);
+        rt.frame(0.0);
+        assert_short_search(&rt, input);
     }
+    assert_eq!(rt.state.settings, before);
 }
 
 #[test]
 fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        let before = rt.state.settings.clone();
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        rt.frame(0.0);
-        let pasted = "font 日本語 🦀 e\u{301}\r\n".repeat(256);
-        let expected = pasted.replace(['\r', '\n'], "");
-        rt.paste(&pasted);
-        rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, expected);
-        shortcut(&mut rt, 'a', false);
-        rt.paste("closing");
-        rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "closing");
-        assert!(rt.find("set-confirm-close").is_some());
-        shortcut(&mut rt, 'z', false);
-        assert_eq!(rt.state.settings_ui.query.text, expected);
-        shortcut(&mut rt, 'z', true);
-        assert_eq!(rt.state.settings_ui.query.text, "closing");
-        shortcut(&mut rt, 'z', false);
-        shortcut(&mut rt, 'z', false);
-        assert!(rt.state.settings_ui.query.text.is_empty());
-        shortcut(&mut rt, 'z', true);
-        assert_eq!(rt.state.settings_ui.query.text, expected);
-        assert!(rt.state.settings_search_focused());
-        assert_search_caret_centered(&rt);
-        assert_eq!(rt.state.settings, before);
-    }
+    let mut rt = runtime((393.0, 852.0));
+    let before = rt.state.settings.clone();
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    rt.frame(0.0);
+    let pasted = "font 日本語 🦀 e\u{301}\r\n".repeat(256);
+    let expected = pasted.replace(['\r', '\n'], "");
+    rt.paste(&pasted);
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings_ui.query.text, expected);
+    shortcut(&mut rt, 'a', false);
+    rt.paste("closing");
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings_ui.query.text, "closing");
+    assert!(rt.find("set-confirm-close").is_some());
+    shortcut(&mut rt, 'z', false);
+    assert_eq!(rt.state.settings_ui.query.text, expected);
+    shortcut(&mut rt, 'z', true);
+    assert_eq!(rt.state.settings_ui.query.text, "closing");
+    shortcut(&mut rt, 'z', false);
+    shortcut(&mut rt, 'z', false);
+    assert!(rt.state.settings_ui.query.text.is_empty());
+    shortcut(&mut rt, 'z', true);
+    assert_eq!(rt.state.settings_ui.query.text, expected);
+    assert!(rt.state.settings_search_focused());
+    assert_search_caret_centered(&rt);
+    assert_eq!(rt.state.settings, before);
 }
 
 fn query_field(tree: &TreeUpdate) -> (NodeId, &Node) {
@@ -253,13 +249,11 @@ fn assert_short_runs(rt: &Runtime<Desk>, geometry_id: NodeId) {
 
 #[test]
 fn a_search_past_64_kib_keeps_accessible_selection_and_replacement() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        let before = rt.state.settings.clone();
-        let (pasted, id, geometry_id) = paste_long_search(&mut rt);
-        select_and_replace(&mut rt, &pasted, id);
-        assert_short_runs(&rt, geometry_id);
-        assert!(rt.state.settings_search_focused());
-        assert_eq!(rt.state.settings, before);
-    }
+    let mut rt = runtime((393.0, 852.0));
+    let before = rt.state.settings.clone();
+    let (pasted, id, geometry_id) = paste_long_search(&mut rt);
+    select_and_replace(&mut rt, &pasted, id);
+    assert_short_runs(&rt, geometry_id);
+    assert!(rt.state.settings_search_focused());
+    assert_eq!(rt.state.settings, before);
 }

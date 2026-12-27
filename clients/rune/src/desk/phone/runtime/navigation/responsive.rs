@@ -31,7 +31,7 @@ fn withheld_frames_leave_navigation_and_search_responsive() {
     rt.key(crate::keys::plain(Key::Text("review".into())));
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+    assert_eq!(rt.state.phone.query.text, "review");
     assert!(rt.find("phone-session-pane-@2").is_some());
     assert!(rt.find("phone-session-pane-@1").is_none());
     assert!(rt.state.phone_picking().is_none());
@@ -86,7 +86,7 @@ fn a_timed_out_pick_leaves_rapid_new_intent_and_old_terminal_inert() {
     tap(&mut rt, "phone-session-query", 0.4);
     rt.key(crate::keys::plain(Key::Text("review".into())));
     settle_ticks(&mut rt);
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+    assert_eq!(rt.state.phone.query.text, "review");
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert!(rt.find("phone-session-pane-@2").is_some());
     assert!(rt.find("phone-session-pane-@1").is_none());
@@ -95,7 +95,7 @@ fn a_timed_out_pick_leaves_rapid_new_intent_and_old_terminal_inert() {
     // page; the cover still shields the old terminal.
     poll_at(&mut rt, 2.0 + PICK_HOLD + 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+    assert_eq!(rt.state.phone.query.text, "review");
     assert!(rt.state.switch_covers());
     assert!(!rt.state.phone_touches(&ResourceId::local(1)));
 
@@ -103,7 +103,7 @@ fn a_timed_out_pick_leaves_rapid_new_intent_and_old_terminal_inert() {
     // page and filter remain in place.
     poll_at(&mut rt, 2.0 + PICK_HOLD + GIVE_UP + 0.01);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+    assert_eq!(rt.state.phone.query.text, "review");
     assert!(!rt.state.switch_covers());
     assert!(rt.state.phone_touches(&ResourceId::local(1)));
     no_terminal_input(&client);
@@ -142,7 +142,7 @@ fn a_superseded_pick_keeps_the_page_and_new_intent_owns_its_deadline() {
     tap(&mut rt, "phone-session-query", 0.4);
     rt.key(crate::keys::plain(Key::Text("editor".into())));
     settle_ticks(&mut rt);
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "editor");
+    assert_eq!(rt.state.phone.query.text, "editor");
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert!(rt.find("phone-session-pane-@1").is_some());
     assert!(rt.state.phone_picking().is_none());
@@ -157,7 +157,7 @@ fn a_superseded_pick_keeps_the_page_and_new_intent_owns_its_deadline() {
     // Neither pick's old deadline reaches the newer search or page.
     poll_at(&mut rt, 3.1 + PICK_HOLD + 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "editor");
+    assert_eq!(rt.state.phone.query.text, "editor");
     assert!(rt.state.switch_covers());
     assert!(!rt.state.phone_touches(&ResourceId::local(1)));
     no_terminal_input(&client);

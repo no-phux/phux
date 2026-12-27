@@ -115,13 +115,6 @@ impl Desk {
         closed
     }
 
-    /// Take every closed slot's leaf out of the layout ahead of a refresh.
-    pub(in crate::desk) fn drop_closed_slots(&mut self, closed: &[ResourceId]) {
-        for id in closed {
-            self.drop_leaf(id);
-        }
-    }
-
     /// Forget the retained views of `closed` slots, releasing their leases. False when no retained entry was removed.
     pub(in crate::desk) fn retire_closed_views(
         &mut self,
@@ -226,7 +219,7 @@ impl Desk {
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !closed_slots.contains(id));
         tabs.closed.extend(closed);
-        self.forget_zoom(&closed_slots);
+
         self.retire_closed_views(&client, &closed_slots);
         if shown {
             self.close_shown(&client, &closed_slots);
@@ -307,7 +300,6 @@ impl Desk {
                 .and_then(|t| t.pane(&focus))
                 .map(|pane| pane.session_name.clone());
             if let Some(session) = session {
-                self.forget_zoom(&alive);
                 self.show(&focus, &session);
             }
             self.refresh_layout(&client);

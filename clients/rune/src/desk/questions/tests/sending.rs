@@ -13,8 +13,8 @@ fn the_row_that_sent_an_answer_says_so_in_its_place() {
     let shown = terminal;
     let mut rt = crate::test_support::runtime(
         desk,
-        |desk, cx| {
-            let t = crate::ui::Tokens::for_window(desk, cx);
+        |desk, _| {
+            let t = crate::ui::tokens_for(true, None);
             let ask = Ask {
                 id: ask_id(),
                 text: "Title".into(),

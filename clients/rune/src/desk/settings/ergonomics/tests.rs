@@ -9,7 +9,7 @@ fn desk_with(saved: Option<bool>) -> Desk {
             .set("session_actions", &on)
             .expect("memory prefs save");
     }
-    Desk::with_preferences(&Resolved::offline("test window"), None, prefs).with_phone(true)
+    Desk::with_preferences(&Resolved::offline("test window"), None, prefs)
 }
 
 #[test]

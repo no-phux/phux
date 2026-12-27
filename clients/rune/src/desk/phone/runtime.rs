@@ -41,7 +41,7 @@ fn replace_field(
 
 fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture();
-    rt.state.phone = Some(Phone::default());
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     (client, rt)
 }
@@ -53,7 +53,7 @@ fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
 fn a_tap_on_a_url_opens_it_and_a_drag_across_it_does_not() {
     let (_client, mut rt) =
         crate::test_support::input_fixture_showing("\x1b[2J\x1b[Hsee https://phux.sh/docs now");
-    rt.state.phone = Some(Phone::default());
+    rt.state.phone.keyboard = true;
     rt.set_viewport((393.0, 852.0), 2.0);
     settle_ticks(&mut rt);
     let id = rt
@@ -112,7 +112,7 @@ fn the_drawn_keyboard_keeps_palette_focus_and_field_editing() {
     assert!(rt.state.palette_query.focused);
     assert_eq!(rt.state.palette_query.text, "Th");
     assert_eq!(rt.state.palette_picked, 0, "query change callback ran");
-    assert!(!rt.state.phone.as_ref().unwrap().capital);
+    assert!(!rt.state.phone.capital);
     rt.update(|desk, tx| desk.soft(&Soft::Key(Key::Left), tx));
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-cap-backspace", 0.7);

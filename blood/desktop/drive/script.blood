@@ -11,6 +11,8 @@ pub enum Step {
     Cells { line: str },
     Size { w: u32, h: u32 },
     Run { name: str },
+    /// What an input method has put together so far, in the pane that has the keyboard. Nothing ends it.
+    Compose { text: str },
     /// Runs a shell command beside the app, such as another client of the server.
     Sh { text: str },
     /// The system opens the app with this.
@@ -92,6 +94,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     let n = numbers(rest)
     if verb == "type" { return typed(rest) }
     if verb == "key" { return key_steps(rest, mac) }
+    if verb == "compose" { return [.Compose { text: rest }] }
     if verb == "run" { return [.Run { name: rest }] }
     if verb == "open" { return [.Open { item: rest }] }
     if verb == "sh" { return [.Sh { text: rest }] }

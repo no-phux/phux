@@ -14,9 +14,7 @@ pub(super) fn feature_field_focused(d: &Desk) -> bool {
 
 pub(super) fn blur_feature_field(d: &mut Desk, tx: &mut Tx) {
     crate::features::native_field_blur(d);
-    if let Some(phone) = &mut d.phone {
-        phone.release();
-    }
+    d.phone.release();
     d.connection.preedit = None;
     if d.native.is_some() {
         tx.focus(IDLE_FIELD_FOCUS, false);
@@ -86,9 +84,7 @@ fn shown_question_focused(d: &Desk) -> bool {
 pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
     if d.active_composer().is_some() {
         d.close_composer(tx);
-        if let Some(phone) = &mut d.phone {
-            phone.keyboard = true;
-        }
+        d.phone.keyboard = true;
         return;
     }
     if d.modal() == Some(Modal::PhoneNavigation) {
@@ -118,9 +114,7 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
     crate::features::native_field_blur(d);
     // Unfocusing hides the field's keyboard. Whether the terminal shows one
     // is its own choice, and still stands when this sheet closes.
-    if let Some(phone) = &mut d.phone {
-        phone.release();
-    }
+    d.phone.release();
     d.connection.preedit = None;
     // Keep focus inside the sheet when the accessory and its Done disappear;
     // blurring would let the sheet immediately refocus its first field.
@@ -141,8 +135,8 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
                 send(d, &Field::Feature(field), soft, tx);
             } else if d.native.is_some() && question(d, soft, tx) {
                 // ACP question editor shown inside the feature's dock.
-            } else if let Some(phone) = &mut d.phone {
-                phone.release();
+            } else {
+                d.phone.release();
             }
             return true;
         }
@@ -159,9 +153,7 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
                 .shown_resource()
                 .is_some_and(|id| crate::features::draws(d, id).is_some())
             {
-                if let Some(phone) = &mut d.phone {
-                    phone.release();
-                }
+                d.phone.release();
                 return true;
             } else {
                 return false;
@@ -171,9 +163,7 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
             .shown_resource()
             .is_some_and(|id| crate::features::draws(d, id).is_some()) =>
         {
-            if let Some(phone) = &mut d.phone {
-                phone.release();
-            }
+            d.phone.release();
             return true;
         }
         None => return false,
@@ -197,15 +187,12 @@ fn modal_soft(d: &mut Desk, modal: Modal, soft: &Soft, tx: &mut Tx) {
         },
         _ => return,
     };
-    if let Some(event) = field_event(d, soft) {
-        handle(d, &event, tx);
-    }
+    let event = field_event(d, soft);
+    handle(d, &event, tx);
 }
 
-fn field_event(d: &mut Desk, soft: &Soft) -> Option<KeyEvent> {
-    Some(crate::keys::plain(
-        d.phone.as_mut()?.for_field(soft.clone()),
-    ))
+fn field_event(d: &mut Desk, soft: &Soft) -> KeyEvent {
+    crate::keys::plain(d.phone.for_field(soft.clone()))
 }
 
 fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
@@ -221,16 +208,14 @@ fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     }
     // Navigation/close still works without a mounted reply editor. Other
     // keys are consumed, never inserted into a hidden draft or terminal.
-    if let Some(event) = field_event(d, soft) {
-        d.inbox_key(&event, tx);
-    }
+    let event = field_event(d, soft);
+    d.inbox_key(&event, tx);
     true
 }
 
 fn send(d: &mut Desk, field: &Field, soft: &Soft, tx: &mut Tx) {
-    if let Some(event) = field_event(d, soft) {
-        field.key(d, &event, tx);
-    }
+    let event = field_event(d, soft);
+    field.key(d, &event, tx);
 }
 
 fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
@@ -256,9 +241,7 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
             && matches!(d.modal(), None | Some(Modal::FeatureField))
             && !question_on_shown(d, owner)
         {
-            if let Some(phone) = &mut d.phone {
-                phone.release();
-            }
+            d.phone.release();
             return true;
         }
         send(d, &field, soft, tx);
@@ -348,10 +331,8 @@ fn unmounted_fields(d: &Desk, mounted: &HashSet<String>) -> Vec<(Owner, String)>
     hidden
 }
 
-fn held(d: &Desk) -> bool {
-    d.phone
-        .as_ref()
-        .is_some_and(|p| p.ctrl || p.alt || p.shift || p.capital)
+const fn held(d: &Desk) -> bool {
+    d.phone.ctrl || d.phone.alt || d.phone.shift || d.phone.capital
 }
 
 pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
@@ -364,9 +345,7 @@ pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
         // An IME/dictation phrase is committed Unicode, not a sequence of
         // physical modifier chords. Consume one-shot latches without splitting
         // its graphemes or leaving a stale Control waiting for the next key.
-        if let Some(phone) = &mut d.phone {
-            phone.release();
-        }
+        d.phone.release();
         d.ime(&rune::Ime::Commit(text));
     }
 }
@@ -376,10 +355,9 @@ pub(super) fn key(d: &mut Desk, event: &KeyEvent, tx: &mut Tx) {
         d.key(event, tx);
         return;
     }
-    if let Some(phone) = &mut d.phone {
-        phone.ctrl |= event.mods.ctrl;
-        phone.alt |= event.mods.alt;
-        phone.shift |= event.mods.shift;
-    }
+    let phone = &mut d.phone;
+    phone.ctrl |= event.mods.ctrl;
+    phone.alt |= event.mods.alt;
+    phone.shift |= event.mods.shift;
     d.soft(&Soft::Key(event.key.clone()), tx);
 }

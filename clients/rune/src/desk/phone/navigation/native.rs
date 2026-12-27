@@ -110,7 +110,7 @@ pub(crate) fn current(d: &mut Desk) -> Option<u64> {
 
 pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
     current(&mut rt.state);
-    let Some(menu) = rt.state.phone.as_ref().and_then(|p| p.menu.as_ref()) else {
+    let Some(menu) = rt.state.phone.menu.as_ref() else {
         return Value::Null;
     };
     let Some(held_source) = menu.source.clone() else {
@@ -148,7 +148,7 @@ pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
     if let Some(native) = rt.state.native.as_mut() {
         native.held_menu = Some(request);
     }
-    if let Some(menu) = rt.state.phone.as_mut().and_then(|p| p.menu.as_mut()) {
+    if let Some(menu) = rt.state.phone.menu.as_mut() {
         menu.asked = true;
     }
     json!({"request": id, "rect": rect, "title": title, "subtitle": subtitle, "items": items})
@@ -187,9 +187,7 @@ pub fn menu_dismiss(rt: &mut Runtime<Desk>, request: u64) {
         return;
     }
     rt.update(|d, tx| {
-        if let Some(phone) = d.phone.as_mut() {
-            phone.menu = None;
-        }
+        d.phone.menu = None;
         tx.instant();
     });
 }

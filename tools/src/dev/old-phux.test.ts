@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256 } from "./blood.ts";
-import { oldPhux, PIN, readPin, TYPING_PIN, type OldPhux } from "./old-phux.ts";
+import { oldPhux, PIN, readPin, TYPING_PIN, typingCommit, type OldPhux } from "./old-phux.ts";
 
 const HOST = "x86_64-unknown-linux-gnu";
 const NAME = `phux-v1.2.3-${HOST}`;
@@ -81,7 +81,7 @@ test("another archive, another program and an unknown machine are refused", () =
   expect(() => oldPhux(pin, cache, "x86_64-apple-darwin")).toThrow("was not released for");
 });
 
-test("a build of the blood channel comes from its run", () => {
+test("a build of the blood channel comes from the channel", () => {
   const version = `blood.${"a".repeat(40)}`;
   const name = `phux-${version}-${HOST}`;
   renameSync(join(scratch, NAME), join(scratch, name));
@@ -90,16 +90,16 @@ test("a build of the blood channel comes from its run", () => {
   const sums = pin.archives[HOST];
   if (sums === undefined) throw new Error("no pin");
   const archives = { [HOST]: { ...sums, archive: sha256(archive) } };
-  // The artifact holds the archive under its own name.
   writeFileSync(
     join(scratch, "bin/gh"),
-    `#!/bin/sh\n[ "$1 $2 $3" = "run download 7" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
+    `#!/bin/sh\n[ "$1 $2 $3" = "release download blood" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
   );
-  const program = oldPhux({ version, run: 7, archives }, join(scratch, "blood"), HOST);
+  const program = oldPhux({ version, archives }, join(scratch, "blood"), HOST);
   expect(Bun.spawnSync([program]).stdout.toString()).toBe("old\n");
 });
 
 test("the pins in the tree are whole", () => {
   expect(Object.keys(readPin(PIN).archives)).toHaveLength(3);
   expect(Object.keys(readPin(TYPING_PIN).archives)).toEqual([HOST]);
+  expect(typingCommit()).toMatch(/^[0-9a-f]{40}$/);
 });

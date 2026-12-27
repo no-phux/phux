@@ -2,8 +2,8 @@
 use super::*;
 use crate::ui::keyed;
 
-fn appearance(phone: bool) -> Runtime<Desk> {
-    let mut rt = runtime((393.0, 852.0), phone);
+fn appearance() -> Runtime<Desk> {
+    let mut rt = runtime((393.0, 852.0));
     rt.update(|d, tx| {
         d.settings_category(Category::Appearance);
         tx.instant();
@@ -14,7 +14,7 @@ fn appearance(phone: bool) -> Runtime<Desk> {
 
 #[test]
 fn appearance_help_describes_this_form_in_text_accessibility_and_search() {
-    let mut rt = appearance(true);
+    let mut rt = appearance();
     let cases = [
         (
             "settings-theme",
@@ -60,7 +60,7 @@ fn appearance_help_describes_this_form_in_text_accessibility_and_search() {
 
 #[test]
 fn contextual_help_preserves_session_switches_and_their_state() {
-    let mut rt = appearance(true);
+    let mut rt = appearance();
     for key in ["set-session-actions", "set-session-indicators"] {
         let mut before = rt.state.settings.clone();
         if key == "set-session-actions" {

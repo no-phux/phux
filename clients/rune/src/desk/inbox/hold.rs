@@ -1,8 +1,8 @@
 //! Take back an answer: one given in the Inbox or a question card waits
 //! `[rune] answer-hold-ms` (1.5 s unless set) in this window, its card
-//! counting down beside Undo (Esc on a desktop). Undone, nothing reaches
-//! the server; otherwise it leaves through the path it always took, so
-//! receipts, drafts and unknown outcomes read as before.
+//! counting down beside Undo. Undone, nothing reaches the server; otherwise it
+//! leaves through the path it always took, so receipts, drafts and unknown
+//! outcomes read as before.
 
 use std::time::Duration;
 
