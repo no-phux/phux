@@ -74,6 +74,14 @@ fn a_task_is_done_only_when_its_check_passes() {
     assert!(shown.starts_with("Ship it (work, 1 of 1 done)"), "{shown}");
     assert!(shown.contains("echo fine: ok"), "{shown}");
 
+    // A number is a task, not a program.
+    let no = phux(&server, &["mission", "done", "1", "--json", "--", "true"]).refusal();
+    assert_eq!(no.0, "usage_error");
+    let coloured = phux(&server, &["mission", "--color", "always"]).out;
+    assert!(
+        coloured.starts_with("\u{1b}[1mShip it\u{1b}[0m (work"),
+        "{coloured}"
+    );
     // What is done is not taken off the list by a wrong number.
     let no = phux(&server, &["mission", "drop", "1", "--json"]).refusal();
     assert_eq!(no.0, "mission_not_startable");

@@ -360,6 +360,20 @@ async fn take(mut two: Two, mission: Mission, number: u32, block: Option<&str>) 
     two.tell(mission, number, &what).await
 }
 
+/// `done 2 -- true` would run a program called `2`.
+fn is_no_number(check: &[String]) -> Result<(), Refusal> {
+    let Some(number) = check.first().filter(|word| word.parse::<u32>().is_ok()) else {
+        return Ok(());
+    };
+    let message = format!("`{number}` is no command: what follows `done` is the check");
+    let remedy = format!(
+        "`phux mission done -t {number} -- CHECK` names the task; without `-t` it is the one \
+         that this block does"
+    );
+    let code = codes::USAGE_ERROR;
+    Err(Refusal::new(code, message, remedy, EXIT_USAGE))
+}
+
 async fn finish(
     mut two: Two,
     mission: Mission,
@@ -370,6 +384,7 @@ async fn finish(
     if let Some(note) = &note {
         one_line("the note", note)?;
     }
+    is_no_number(check)?;
     is_to_do(number, found(&mission, number)?)?;
     let by = two.own_at().await?;
     let mut proof = None;
@@ -441,7 +456,8 @@ fn document(boards: &[Board]) -> Value {
 }
 
 fn text(boards: &[Board]) -> Vec<String> {
-    let boards: Vec<_> = boards.iter().map(Board::lines).collect();
+    let colour = crate::output::color_enabled(std::io::stdout().is_terminal());
+    let boards: Vec<_> = boards.iter().map(|board| board.lines(colour)).collect();
     boards.join(&String::new())
 }
 
@@ -460,6 +476,7 @@ async fn show(two: &mut Two, only: Option<wire::SessionKey>) -> Done {
 /// is asked again.
 async fn follow(mut two: Two, only: Option<wire::SessionKey>) -> Done {
     let is_screen = !two.json && std::io::stdout().is_terminal();
+    let _hidden = is_screen.then(NoCursor::new);
     let mut last = String::new();
     loop {
         let boards = match boards(&mut two, only).await {
@@ -492,6 +509,23 @@ async fn follow(mut two: Two, only: Option<wire::SessionKey>) -> Done {
             () = tokio::time::sleep(LOOK_AGAIN) => {}
             () = news => {}
         }
+    }
+}
+
+/// No cursor blinks under the board. It is back however this ends.
+struct NoCursor;
+
+impl NoCursor {
+    fn new() -> Self {
+        out!("\x1b[?25l");
+        Self
+    }
+}
+
+impl Drop for NoCursor {
+    fn drop(&mut self) {
+        out!("\x1b[?25h");
+        let _ = std::io::stdout().flush();
     }
 }
 

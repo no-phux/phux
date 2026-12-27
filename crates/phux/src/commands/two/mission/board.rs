@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use anstyle::{AnsiColor, Style};
 use phux_client::blocks::{BlockRow, LinkError, row, same};
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
@@ -47,6 +48,27 @@ impl State {
             Self::Dropped => "dropped",
         }
     }
+
+    /// In the terminal's own colours: what waits for a person stands out, and
+    /// what nobody does is quiet.
+    const fn style(self) -> Style {
+        match self {
+            Self::AsksYou => AnsiColor::Yellow.on_default().bold(),
+            Self::SaysDone => AnsiColor::Yellow.on_default(),
+            Self::Stopped | Self::Away => AnsiColor::Red.on_default(),
+            Self::Starting | Self::Running | Self::Working => AnsiColor::Blue.on_default(),
+            Self::Done => AnsiColor::Green.on_default(),
+            Self::Open | Self::Idle | Self::Dropped => Style::new().dimmed(),
+        }
+    }
+}
+
+/// `text` in `style`, when there is colour. An empty cell stays empty.
+fn styled(text: String, style: Style, colour: bool) -> String {
+    if !colour || text.is_empty() {
+        return text;
+    }
+    format!("{style}{text}{style:#}")
 }
 
 /// The block of a task, as it is now.
@@ -204,15 +226,15 @@ impl Board {
     }
 
     /// The board in lines. Dropped tasks are left out and counted.
-    pub(super) fn lines(&self) -> Vec<String> {
+    pub(super) fn lines(&self, colour: bool) -> Vec<String> {
         let mission = &self.mission;
-        let mut lines = vec![printable(&format!(
-            "{} ({}, {} of {} done)",
-            mission.goal,
-            mission.session,
+        let goal = styled(printable(&mission.goal), Style::new().bold(), colour);
+        let mut lines = vec![format!(
+            "{goal} ({}, {} of {} done)",
+            printable(&mission.session),
             self.count(State::Done),
             mission.tasks.len() - self.count(State::Dropped),
-        ))];
+        )];
         let now = now_unix_ms();
         let mut table = Table::headless();
         for (number, task) in &mission.tasks {
@@ -224,9 +246,9 @@ impl Board {
             table.row([
                 number.to_string(),
                 printable(&task.title),
-                state.word().replace('_', " "),
+                styled(state.word().replace('_', " "), state.style(), colour),
                 at,
-                Self::age(task, now),
+                styled(Self::age(task, now), Style::new().dimmed(), colour),
                 printable(&self.line(task)),
             ]);
         }
