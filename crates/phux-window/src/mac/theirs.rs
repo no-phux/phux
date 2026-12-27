@@ -1,4 +1,4 @@
-//! A window, a screen, or a program that was started for its tile.
+//! A screen, or a program that was started for its tile.
 
 use std::future::pending;
 use std::io::{Error, Result};
@@ -12,7 +12,7 @@ use tokio::task::spawn_blocking;
 use super::keys::Keyboard;
 use super::screen::{Screen, Target};
 use super::{allowed, desktop, tree};
-use crate::declare::{APP, Of, Options, SCREEN};
+use crate::declare::{APP, Of, Options};
 use crate::desk::Joined;
 use crate::methods::{Node, args, failed, says};
 use crate::view::View;
@@ -44,39 +44,25 @@ async fn waits<T: Send + 'static>(what: impl FnOnce() -> Result<T> + Send + 'sta
         .unwrap_or_else(|why| Err(Error::other(why)))
 }
 
-fn is_there(target: Target) -> Result<bool> {
-    Ok(match target {
-        Target::Screen(_) => true,
-        Target::Program(pid) => desktop::runs(pid),
-        Target::Window(id) => desktop::windows()?.iter().any(|window| window.id == id),
-    })
-}
-
-/// The program that has it, and where its window is: left, top and width.
-fn window_of(target: Target) -> Result<(i32, (f64, f64), f64)> {
+/// The tree of that program. Its frames are in pixels of the picture of its
+/// front window, which is so many of them wide.
+fn read(pid: i32, width: f64) -> Result<serde_json::Value> {
     let all = desktop::windows()?;
-    let window = all.iter().find(|window| match target {
-        Target::Window(id) => window.id == id,
-        Target::Program(pid) => window.pid == pid && window.is_seen,
-        Target::Screen(_) => false,
-    });
+    let window = all
+        .iter()
+        .find(|window| window.pid == pid && window.is_seen);
     let window = window.ok_or_else(|| Error::other("it shows no window"))?;
-    Ok((window.pid, (window.x, window.y), window.width))
+    tree::read(pid, (window.x, window.y), width / window.width)
 }
 
 impl Theirs {
     /// Wait until it is no longer there.
     pub(crate) async fn gone(&self) -> Error {
-        let target = self.target;
-        if matches!(target, Target::Screen(_)) {
+        let Target::Program(pid) = self.target else {
             return pending().await;
-        }
-        loop {
+        };
+        while desktop::runs(pid) {
             tokio::time::sleep(LOOKS_EVERY).await;
-            let there = waits(move || is_there(target)).await.unwrap_or(true);
-            if !there {
-                break;
-            }
         }
         Error::other("it was closed")
     }
@@ -93,17 +79,15 @@ impl Theirs {
         request: u64,
         call: &Call,
     ) -> std::result::Result<bool, CallFailed> {
-        let target = self.target;
+        let Target::Program(pid) = self.target else {
+            return Ok(false);
+        };
         match call.method.as_str() {
             "tree" => {
                 let (voice, width) = (view.voice.clone(), f64::from(view.size.width));
                 // That takes a while, and the film goes on.
                 tokio::task::spawn_local(async move {
-                    let tree = waits(move || {
-                        let (pid, corner, points) = window_of(target)?;
-                        tree::read(pid, corner, width / points)
-                    });
-                    match tree.await {
+                    match waits(move || read(pid, width)).await {
                         Ok(tree) => says(&voice, request, &tree),
                         Err(why) => voice.say(Said::Answer(request, Err(failed(why)))),
                     }
@@ -114,11 +98,8 @@ impl Theirs {
                 let Ok(Node { node }) = args(call) else {
                     return Ok(false);
                 };
-                let pressed = waits(move || {
-                    let (pid, ..) = window_of(target)?;
-                    tree::press(pid, &node)
-                });
-                if let Some((x, y)) = pressed.await.map_err(failed)? {
+                let pressed = waits(move || tree::press(pid, &node)).await;
+                if let Some((x, y)) = pressed.map_err(failed)? {
                     view.screen.clicks_at(x, y).map_err(failed)?;
                 }
                 says(&view.voice, request, &serde_json::json!({}));
@@ -156,17 +137,10 @@ fn target(start: &Start) -> Result<(Theirs, String)> {
         return is(Target::Program(pid), name);
     }
     let Of { of } = serde_json::from_slice(&start.options.bytes)?;
-    if start.flavor.as_str() == SCREEN {
-        let number = of.as_deref().unwrap_or("1").parse::<usize>();
-        let number = number.ok().and_then(|number| number.checked_sub(1));
-        let number = number.ok_or_else(|| Error::other("screens of a Mac are 1, 2 and so on"))?;
-        return is(Target::Screen(number), "Screen".to_owned());
-    }
-    let name = of.ok_or_else(|| Error::other("say which window: PROGRAM or PROGRAM:TITLE"))?;
-    let all = desktop::windows()?;
-    let window = desktop::named(&all, &name);
-    let window = window.ok_or_else(|| Error::other(format!("no window is called {name}")))?;
-    is(Target::Window(window.id), name)
+    let number = of.as_deref().unwrap_or("1").parse::<usize>();
+    let number = number.ok().and_then(|number| number.checked_sub(1));
+    let number = number.ok_or_else(|| Error::other("screens of a Mac are 1, 2 and so on"))?;
+    is(Target::Screen(number), "Screen".to_owned())
 }
 
 pub(crate) async fn join(start: &Start, home: &Path, voice: &Voice) -> Result<Joined> {

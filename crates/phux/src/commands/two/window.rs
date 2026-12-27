@@ -38,20 +38,16 @@ pub(super) fn app(
 /// What somebody has in front of them at that computer.
 pub(super) fn shown(name: &str) -> Result<Opening, Refusal> {
     let (kind, of) = name.split_once(':').unwrap_or((name, ""));
-    if kind == "screen" {
-        let of = (!of.is_empty()).then(|| of.to_owned());
-        return Ok(phux_window::screen(&Of { of })?);
-    }
-    if cfg!(target_os = "linux") && far::asked().is_none() {
+    if kind != "screen" {
         return Err(Refusal::new(
             codes::USAGE_ERROR,
-            "only a Mac can show one window that is open already",
+            "phux cannot show one window that is open already",
             "`--window screen` shows the whole screen, and `--app NAME` opens a program in a tile of its own",
             EXIT_USAGE,
         ));
     }
-    let of = Some(name.to_owned());
-    Ok(phux_window::window(&Of { of })?)
+    let of = (!of.is_empty()).then(|| of.to_owned());
+    Ok(phux_window::screen(&Of { of })?)
 }
 
 /// How to be on a screen.

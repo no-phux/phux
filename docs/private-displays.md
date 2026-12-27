@@ -12,7 +12,6 @@ from every device that shows the session.
 phux spawn --app gedit -- notes.txt   # one program
 phux spawn --display -- cargo run     # Linux: a terminal, and beside it a screen for what it starts
 phux spawn --window screen            # what is on the screen of that computer already
-phux spawn --window Notes             # Mac: one window that is open already
 ```
 
 On Linux a program that phux opens runs on a screen of its own that nobody sits
@@ -48,28 +47,30 @@ started with `--force-renderer-accessibility`.
 ## Your own screen
 
 With several screens, name one: `--window screen:DP-1`, or on a Mac
-`--window screen:2`. A window of a Mac is a program, or a program and a part of
-the title: `--window Notes:Shopping`. While somebody uses it this way, a
-notification on that computer says so. Closing the tile leaves it as it is.
+`--window screen:2`. A notification on that computer says when somebody begins to
+look, and while they use it. Closing the tile leaves the screen as it is.
 
 On Linux this needs a compositor that lets programs take pictures and type, such
 as sway or Hyprland (`wlr-screencopy`). GNOME and KDE do not, and the tile says
-so. A picture of one window would show what lies over it, so Linux has whole
-screens only.
+so. Only whole screens can be shown, not one window that is open already.
 
 On a Mac, phux Server needs two
 [permissions](./install-options.md#macos-permissions): Screen Recording to show
-a window, and Accessibility to type, click and read its tree. macOS asks when
+a program or a screen, and Accessibility to type, click and read its tree. macOS asks when
 you open the first one, and not before.
 
 A key that is typed there is let go at once, so holding one down does nothing
-more, and a button that is held is let go when nobody looks any more. The tile
-ends when its monitor is unplugged.
+more, and a button that is held is let go when nobody looks any more. On Linux
+the tile ends when its monitor is unplugged. On a Mac it waits for the screen to
+come back.
 
 This reaches past what phux started. Another person needs a share that names
-`display` for a screen, or `window` for a window or a program on a Mac. A share
-of the session is not enough. Reading what you copied takes the right to type
-there, because it need not have been on the screen.
+`display` for a screen, or `window` for a program on a Mac. A share of the
+session is not enough.
+
+Whoever may only watch a program or a screen gets its picture. Reading what was
+copied, or the tree, takes the right to type there: both can hold what the
+picture does not show, such as a password that was pasted.
 
 ## A separate screen, not a sandbox
 

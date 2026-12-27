@@ -4,6 +4,7 @@
 use std::io::{Error, Result};
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -20,8 +21,7 @@ const WINDOWS: &str = r#"function run() {
   const ids = new Set(seen.map(w => w.kCGWindowNumber));
   const rest = list($.kCGWindowListOptionAll).filter(w => !ids.has(w.kCGWindowNumber));
   return JSON.stringify(seen.concat(rest).map(w => ({
-    id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, of: w.kCGWindowOwnerName || "",
-    title: w.kCGWindowName || "", is_seen: ids.has(w.kCGWindowNumber),
+    id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, is_seen: ids.has(w.kCGWindowNumber),
     x: w.kCGWindowBounds.X, y: w.kCGWindowBounds.Y,
     width: w.kCGWindowBounds.Width, height: w.kCGWindowBounds.Height,
   })));
@@ -53,8 +53,6 @@ const TELL: &str = r#"function run(argv) {
 pub(crate) struct Window {
     pub(crate) id: u32,
     pub(crate) pid: i32,
-    of: String,
-    title: String,
     pub(super) is_seen: bool,
     pub(crate) x: f64,
     pub(crate) y: f64,
@@ -90,14 +88,6 @@ pub(crate) fn quit(pid: i32) -> Result<bool> {
     asks(TELL, &[&pid.to_string(), "quit"])
 }
 
-/// The first window that `name` means: a program, or `PROGRAM:TITLE` with a part
-/// of its title.
-pub(crate) fn named<'a>(all: &'a [Window], name: &str) -> Option<&'a Window> {
-    let (of, title) = name.split_once(':').unwrap_or((name, ""));
-    let mut all = all.iter();
-    all.find(|window| window.of.eq_ignore_ascii_case(of) && window.title.contains(title))
-}
-
 /// The program of `argv`, and what it is given.
 pub(crate) fn program(argv: &[String]) -> Result<(&String, &[String])> {
     argv.split_first()
@@ -107,6 +97,9 @@ pub(crate) fn program(argv: &[String]) -> Result<(&String, &[String])> {
 /// Start another one of that program, and say which it is. One that the person
 /// has open is never taken: it is not ours to quit.
 pub(crate) fn starts(argv: &[String], cwd: Option<&Path>) -> Result<i32> {
+    // Two at once would take the same new one for theirs.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let (name, more) = program(argv)?;
     let before = programs(name)?;
     // What is a file is opened in it, and all else is for the program.
@@ -146,30 +139,5 @@ pub(crate) fn runs(pid: i32) -> bool {
 pub(crate) fn kills(pid: i32) {
     if let Some(pid) = rustix::process::Pid::from_raw(pid) {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Window, named};
-
-    #[test]
-    fn a_window_goes_by_its_program_and_a_part_of_its_title() -> serde_json::Result<()> {
-        let window = |id, of, title| {
-            serde_json::json!({"id": id, "pid": 1, "of": of, "title": title, "is_seen": true,
-                "x": 0, "y": 0, "width": 10, "height": 10})
-        };
-        let all = [
-            window(1, "Notes", "Shopping"),
-            window(2, "Safari", "phux"),
-            window(3, "Notes", "Ideas"),
-        ];
-        let all: Vec<Window> = serde_json::from_value(all.to_vec().into())?;
-        let id = |name| named(&all, name).map(|window| window.id);
-        assert_eq!(id("notes"), Some(1));
-        assert_eq!(id("Notes:Ide"), Some(3));
-        assert_eq!(id("Mail"), None);
-        assert_eq!(id("Safari:Ideas"), None);
-        Ok(())
     }
 }

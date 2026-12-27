@@ -57,7 +57,8 @@ pub struct Config {
     #[serde(default, deserialize_with = "share::deserialize_share")]
     #[schemars(schema_with = "share::share_config_schema")]
     pub share: ShareCfg,
-    /// Displays and windows the server keeps mirrored (`[[mirrors]]`).
+    /// Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In
+    /// 2.0 it is `phux spawn --window screen`.
     pub mirrors: Vec<MirrorConfigEntry>,
     /// Commands the server keeps running as document producers
     /// (`[[producers]]`).

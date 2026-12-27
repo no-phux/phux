@@ -7,7 +7,9 @@ use linux::Shown;
 #[cfg(target_os = "macos")]
 use mac::Shown;
 
-const TEXT: &str = "phux: this screen is being controlled";
+/// Somebody began to look, or did something there.
+pub(crate) const SEEN: &str = "phux: somebody looks at this screen";
+pub(crate) const USED: &str = "phux: this screen is being controlled";
 /// It is taken down once nothing was done for this long.
 const QUIET: Duration = Duration::from_secs(10);
 /// No desktop takes longer to show it, and nobody's hands wait for one.
@@ -17,6 +19,8 @@ const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
 #[derive(Debug, Default)]
 pub(crate) struct Notice {
     shown: Shown,
+    /// What is up.
+    says: Option<&'static str>,
     ends: Option<Instant>,
 }
 
@@ -26,25 +30,21 @@ impl Notice {
         self.ends
     }
 
-    /// Somebody did something there.
-    pub(crate) async fn shows(&mut self) {
-        let is_up = self.ends.replace(Instant::now() + QUIET).is_some();
-        if is_up {
-            return;
-        }
-        self.shown.tells(TEXT).await;
-    }
-
-    /// Say why nothing was done there.
-    pub(crate) async fn says(&mut self, why: &str) {
-        if self.ends.replace(Instant::now() + QUIET).is_none() {
-            self.shown.tells(why).await;
+    /// Say what is done there, or why nothing is. That somebody looks is not said
+    /// in place of what they do.
+    pub(crate) async fn says(&mut self, text: &'static str) {
+        self.ends = Some(Instant::now() + QUIET);
+        let is_said = self.says.is_some_and(|up| up == text || text == SEEN);
+        if !is_said {
+            self.says = Some(text);
+            self.shown.tells(text).await;
         }
     }
 
     /// Take it down.
     pub(crate) async fn closes(&mut self) {
         self.ends = None;
+        self.says = None;
         self.shown.closes().await;
     }
 }
@@ -84,7 +84,9 @@ mod linux {
             // It stays until it is closed.
             let urgency = HashMap::from([("urgency", Variant::U8(0))]);
             let none = Vec::<&str>::new();
-            let said = ("phux", 0_u32, "", text, "", none, urgency, 0_i32);
+            // In place of the one that is up.
+            let up = self.id.unwrap_or(0);
+            let said = ("phux", up, "", text, "", none, urgency, 0_i32);
             let id = bus.call_method(Some(NAME), PATH, Some(NAME), "Notify", &said);
             id.await?.body().deserialize()
         }

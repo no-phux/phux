@@ -6832,11 +6832,11 @@ Flags:
       --app <NAME>               Open a desktop app as a tile; its arguments
                                  follow `--`. On Linux it has a screen of its
                                  own, on a Mac it is also on yours.
-      --window <WINDOW>          Show and use what is on the screen of that
-                                 computer already: `screen`, `screen:DP-1` for
-                                 one of several, or on a Mac an app window, as
-                                 `Notes` or `Notes:Shopping`. A notice there
-                                 says so while it is used.
+      --window <SCREEN>          Show and use what is on the screen of that
+                                 computer already: `screen`, or `screen:DP-1`
+                                 for one of several, on a Mac `screen:2`. A
+                                 notice there says when somebody begins to look,
+                                 and while it is used.
       --browser [URL]            With `--app`, open the web page at URL (default
                                  `about:blank`) in that browser, with a fresh
                                  profile.

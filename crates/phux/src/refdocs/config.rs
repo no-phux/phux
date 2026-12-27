@@ -124,15 +124,15 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "mirrors",
         header: "[[mirrors]]",
-        summary: "Displays and windows the server keeps mirrored, each in \
-                  its own `mirror-*` session, restarted with backoff and \
-                  live-reloaded (Linux; macOS skips them).",
+        summary: "Displays and windows a 1.x server keeps mirrored. In 2.0 \
+                  it is `phux spawn --window screen`.",
     },
     Section {
         key: "producers",
         header: "[[producers]]",
         summary: "Commands kept running as document producers, each in its \
-                  own `producer-*` session, like `[[mirrors]]`.",
+                  own `producer-*` session, restarted with backoff and \
+                  live-reloaded.",
     },
     Section {
         key: "remote",

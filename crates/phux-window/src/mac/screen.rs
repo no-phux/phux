@@ -1,4 +1,4 @@
-//! Pictures of a window or a screen of a Mac, and hands on it.
+//! Pictures of a program or a screen of a Mac, and hands on it.
 //!
 //! macOS tells nobody that something changed, so pictures are taken again and
 //! again while somebody looks, and only one that differs is a new one.
@@ -39,8 +39,6 @@ const TWICE_WITHIN: Duration = Duration::from_millis(400);
 pub(crate) enum Target {
     /// A screen; the main one is the first.
     Screen(usize),
-    /// This window.
-    Window(u32),
     /// The front window of this program.
     Program(i32),
 }
@@ -73,6 +71,14 @@ struct Place {
     width: f64,
     height: f64,
     window: Option<(u32, i32)>,
+    /// Nothing of another program lies over it.
+    in_front: bool,
+}
+
+impl Place {
+    fn has(&self, (x, y): (f64, f64)) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
 }
 
 /// What the hands do.
@@ -111,40 +117,41 @@ impl Shot {
     }
 }
 
-/// Where the target is now, or `None` when it shows nothing. An error: it is
-/// gone. This waits.
+/// Where the target is now, or `None` when it shows nothing, as a screen that is
+/// asleep. An error: it is gone. This waits.
 fn place(target: Target) -> Result<Option<Place>> {
-    let window = match target {
-        Target::Screen(number) => {
-            let all = CGDisplay::active_displays().map_err(|_| Error::other("no screen is on"))?;
-            let id = all.get(number).copied();
-            let bounds =
-                CGDisplay::new(id.ok_or_else(|| Error::other("there is no such screen"))?).bounds();
-            return Ok(Some(Place {
-                x: bounds.origin.x,
-                y: bounds.origin.y,
-                width: bounds.size.width,
-                height: bounds.size.height,
-                window: None,
-            }));
-        }
-        Target::Window(id) => windows().into_iter().find(|one| one.id == id),
-        Target::Program(pid) => {
-            if !desktop::runs(pid) {
-                return Err(Error::other("the program ended"));
-            }
-            windows()
-                .into_iter()
-                .find(|one| one.pid == pid && one.is_seen)
-        }
+    let pid = match target {
+        Target::Screen(number) => return Ok(screen(number)),
+        Target::Program(pid) => pid,
     };
+    if !desktop::runs(pid) {
+        return Err(Error::other("the program ended"));
+    }
+    let all = windows();
+    // The front one of all is the first.
+    let in_front = all.first().is_some_and(|one| one.is_seen && one.pid == pid);
+    let window = all.iter().find(|one| one.pid == pid && one.is_seen);
     Ok(window.map(|window| Place {
         x: window.x,
         y: window.y,
         width: window.width,
         height: window.height,
-        window: Some((window.id, window.pid)),
+        window: Some((window.id, pid)),
+        in_front,
     }))
+}
+
+fn screen(number: usize) -> Option<Place> {
+    let all = CGDisplay::active_displays().unwrap_or_default();
+    let bounds = CGDisplay::new(*all.get(number)?).bounds();
+    Some(Place {
+        x: bounds.origin.x,
+        y: bounds.origin.y,
+        width: bounds.size.width,
+        height: bounds.size.height,
+        window: None,
+        in_front: true,
+    })
 }
 
 /// What is open now. That macOS did not say it once does not end a tile.
@@ -162,14 +169,21 @@ fn size_of(png: &[u8]) -> Option<(u32, u32)> {
     Some((side(16)?, side(20)?))
 }
 
-fn shoot(target: Target, window: Option<u32>, file: &Path) -> Result<Option<Shot>> {
+fn shoot(place: Option<Place>, file: &Path) -> Result<Option<Shot>> {
+    let Some(place) = place else {
+        return Ok(None);
+    };
     let mut command = Command::new("/usr/sbin/screencapture");
     // No sound, no shadow around a window.
     command.args(["-x", "-o", "-t", "png"]);
-    match (target, window) {
-        (Target::Screen(number), _) => command.arg(format!("-D{}", number + 1)),
-        (_, Some(id)) => command.arg(format!("-l{id}")),
-        (_, None) => return Ok(None),
+    match place.window {
+        Some((id, _)) => command.arg(format!("-l{id}")),
+        // By its place, which is also where a click lands. The numbers that
+        // screencapture gives to screens may be others.
+        None => command.arg(format!(
+            "-R{},{},{},{}",
+            place.x, place.y, place.width, place.height
+        )),
     };
     let said = command.arg(file).stdin(Stdio::null()).output()?;
     let shot = if said.status.success() {
@@ -205,16 +219,14 @@ fn takes(
     newest: &Mutex<Option<Shot>>,
     goes_on: impl Fn() -> bool,
 ) -> Result<Taken> {
-    let mut window = None;
+    let mut there = None;
     let mut known: Option<Instant> = None;
     while goes_on() {
         if known.is_none_or(|at| at.elapsed() > KNOWN_FOR) {
-            window = place(target)?
-                .and_then(|place| place.window)
-                .map(|(id, _)| id);
+            there = place(target)?;
             known = Some(Instant::now());
         }
-        let shot = shoot(target, window, file)?;
+        let shot = shoot(there, file)?;
         if why == Why::Look {
             return Ok((why, shot));
         }
@@ -232,7 +244,9 @@ fn takes(
 impl Screen {
     /// See `target`, and have hands on it. Its pictures go through `folder`.
     pub(crate) fn of(target: Target, folder: PathBuf) -> Result<Self> {
-        place(target)?;
+        if place(target)?.is_none() && matches!(target, Target::Screen(_)) {
+            return Err(Error::other("there is no such screen, or it is asleep"));
+        }
         std::fs::create_dir_all(&folder)?;
         let (takes, shots) = mpsc::unbounded_channel();
         let (hands, does) = line::channel();
@@ -434,19 +448,23 @@ impl Hands {
     }
 
     /// Where it is now, with its program in front: what the pointer does lands
-    /// on whatever lies on top.
+    /// on whatever lies on top. While a button is held it stays where it was.
     fn place(&mut self) -> Result<Place> {
-        if let Some((place, at)) = &mut self.place
-            && at.elapsed() < KNOWN_FOR
+        if let Some((place, at)) = self.place
+            && (self.button.is_some() || at.elapsed() < KNOWN_FOR)
         {
-            *at = Instant::now();
-            return Ok(*place);
+            return Ok(place);
         }
-        let there = place(self.target)?;
-        let there = there.ok_or_else(|| Error::other("it shows no window"))?;
-        if let Some((_, pid)) = there.window {
+        self.place = None;
+        let shown = || place(self.target)?.ok_or_else(|| Error::other("it shows nothing now"));
+        let mut there = shown()?;
+        if let Some((_, pid)) = there.window.filter(|_| !there.in_front) {
             desktop::to_front(pid)?;
             std::thread::sleep(COMES_WITHIN);
+            there = shown()?;
+        }
+        if !there.in_front {
+            return Err(Error::other("another program stays in front of it"));
         }
         self.place = Some((there, Instant::now()));
         Ok(there)
@@ -477,6 +495,9 @@ impl Hands {
             }
             Does::Button(number, is_down) => self.presses(number, is_down),
             Does::Clicks(x, y) => {
+                if !place.has((x, y)) {
+                    return Err(Error::other("that is not in the window that is shown"));
+                }
                 self.at = (x, y);
                 self.mouse(CGEventType::MouseMoved, 0)?;
                 self.presses(0, true)?;
@@ -521,6 +542,10 @@ impl Hands {
     }
 
     fn presses(&mut self, number: u32, is_down: bool) -> Result<()> {
+        if !is_down && self.button != Some(number) {
+            // It never went down, as something else was in front then.
+            return Ok(());
+        }
         if is_down {
             let again = self
                 .clicked

@@ -9,11 +9,12 @@ use phux_resource::creator::{Call, CallFailed, Report, Start, Status, Stop, stat
 use phux_tile::{Order, Said, Voice, failed_at};
 use tokio::sync::mpsc;
 
+use crate::declare::LOOK;
 #[cfg(target_os = "linux")]
 use crate::linux::theirs::{Theirs, join};
 #[cfg(target_os = "macos")]
 use crate::mac::theirs::{Theirs, join};
-use crate::notice::Notice;
+use crate::notice::{Notice, SEEN, USED};
 use crate::view::{View, until};
 
 const JOINS_WITHIN: Duration = Duration::from_secs(20);
@@ -84,11 +85,14 @@ pub(crate) async fn lives(
 
 impl Joined {
     async fn does(&mut self, notice: &mut Notice, order: Order) -> Result<()> {
-        if matches!(order, Order::Input(_)) {
-            match self.theirs.may_act() {
-                Ok(()) => notice.shows().await,
-                Err(why) => notice.says(why).await,
+        match &order {
+            Order::Watched(_, true) if !self.view.is_watched() => notice.says(SEEN).await,
+            Order::Call(_, call) if call.method.as_str() == LOOK => notice.says(SEEN).await,
+            Order::Input(_) => {
+                let refused = self.theirs.may_act().err();
+                notice.says(refused.unwrap_or(USED)).await;
             }
+            _ => {}
         }
         if let Some(Order::Call(request, call)) = self.view.does(order)?
             && let Err(failed) = self.asked(notice, request, &call).await
@@ -112,7 +116,7 @@ impl Joined {
             self.theirs.may_act().map_err(refused)?;
         }
         if method != "tree" {
-            notice.shows().await;
+            notice.says(USED).await;
         }
         if self.theirs.asked(&self.view, request, call).await? {
             return Ok(());

@@ -18,6 +18,10 @@ const LEAVES_WITHIN: Duration = Duration::from_secs(5);
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
 /// The file in the folder of a tile that has what its programs complain of.
 const LOG: &str = "log";
+/// More than this is not kept of it. The folder is in memory on Linux, and the
+/// server needs room there too.
+const MOST: u64 = 1024 * 1024;
+const TRIMS_EVERY: Duration = Duration::from_secs(1);
 
 /// The file for what the programs of a tile complain of. It is locked for as long
 /// as anything runs that has it as its output, so what is left is seen.
@@ -26,7 +30,11 @@ const LOG: &str = "log";
 ///
 /// It cannot be made.
 pub fn log(home: &Path) -> Result<File> {
-    let log = File::create(home.join(LOG))?;
+    // Who writes goes on at its end, also after it was trimmed.
+    let log = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(home.join(LOG))?;
     log.lock()?;
     Ok(log)
 }
@@ -67,6 +75,20 @@ impl Folder {
         Ok(Some(Self { at, _lock: lock }))
     }
 
+    /// Keep what the programs of all tiles complain of small, for as long as this
+    /// is waited for.
+    pub(crate) fn trims(&self) -> impl Future<Output = ()> + use<> {
+        let at = self.at.clone();
+        async move {
+            loop {
+                if let Err(why) = trim(&at) {
+                    tracing::warn!(%why, "what programs complain of is not trimmed");
+                }
+                tokio::time::sleep(TRIMS_EVERY).await;
+            }
+        }
+    }
+
     /// Whether there is still a place for a server.
     pub(crate) fn is_there(&self) -> bool {
         self.at.exists()
@@ -93,6 +115,17 @@ impl Folder {
         };
         kept().map_err(|why| format!("the proof cannot be kept: {why}"))
     }
+}
+
+fn trim(folder: &Path) -> Result<()> {
+    for tile in std::fs::read_dir(folder)? {
+        let log = tile?.path().join(LOG);
+        // A tile that has none, or ends just now, has nothing to trim.
+        if std::fs::metadata(&log).is_ok_and(|log| log.len() > MOST) {
+            OpenOptions::new().write(true).open(&log)?.set_len(0)?;
+        }
+    }
+    Ok(())
 }
 
 /// `phux.windows` for `phux.sock`. It is short, as there are sockets in it, and
@@ -131,6 +164,10 @@ pub async fn tidy(home: &Path) {
 
 /// Remove the folder of a tile, once nothing writes there any more.
 async fn remove(home: &Path) -> Result<()> {
+    if !home.exists() {
+        // Not every tile keeps something.
+        return Ok(());
+    }
     drop(hold(&home.join(LOG)).await?);
     std::fs::remove_dir_all(home)
 }
@@ -184,6 +221,28 @@ mod tests {
         let second = runs(Folder::take(&beside.path().join("b.sock"), "pages"))??;
         assert!(second.is_some());
         Ok(())
+    }
+
+    #[test]
+    fn a_program_that_never_stops_complaining_fills_nothing() -> Result<()> {
+        let beside = tempfile::tempdir()?;
+        let home = beside.path().join("tile");
+        std::fs::create_dir(&home)?;
+        let mut says = log(&home)?;
+        says.write_all(b"why")?;
+        trim(beside.path())?;
+        assert_eq!(complaints(&home), "why");
+        says.write_all(&vec![b'x'; usize::try_from(MOST).unwrap_or(0)])?;
+        trim(beside.path())?;
+        says.write_all(b"the end")?;
+        assert_eq!(complaints(&home), "the end");
+        Ok(())
+    }
+
+    #[test]
+    fn a_tile_that_kept_nothing_leaves_nothing() -> Result<()> {
+        let beside = tempfile::tempdir()?;
+        runs(remove(&beside.path().join("none")))?
     }
 
     #[test]

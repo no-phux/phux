@@ -3416,7 +3416,7 @@
     },
     "mirrors": {
       "default": [],
-      "description": "Displays and windows the server keeps mirrored (`[[mirrors]]`).",
+      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
       "items": {
         "$ref": "#/definitions/MirrorConfigEntry"
       },
@@ -3424,7 +3424,7 @@
     },
     "mirrors-append": {
       "default": [],
-      "description": "Displays and windows the server keeps mirrored (`[[mirrors]]`).",
+      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
       "items": {
         "$ref": "#/definitions/MirrorConfigEntry"
       },

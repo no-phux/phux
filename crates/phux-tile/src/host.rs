@@ -63,6 +63,7 @@ pub async fn run<K: Kind>(socket: &Path, kind: K) -> Result<(), String> {
     };
     let mut term = signal(SignalKind::terminate()).map_err(broken)?;
     let mut int = signal(SignalKind::interrupt()).map_err(broken)?;
+    let trims = folder.trims();
     let (said, mut tiles) = mpsc::unbounded_channel();
     let mut host = Host {
         kind,
@@ -79,6 +80,7 @@ pub async fn run<K: Kind>(socket: &Path, kind: K) -> Result<(), String> {
     let serve = async {
         tokio::select! {
             done = host.serve(socket, &mut tiles) => done,
+            () = trims => Ok(()),
             _ = term.recv() => Ok(()),
             _ = int.recv() => Ok(()),
         }

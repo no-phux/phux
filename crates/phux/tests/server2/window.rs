@@ -36,9 +36,9 @@ struct Here {
 
 /// The arguments of a browser that shows `path` of a site, in a window without
 /// anything around it.
-fn shows(server: &Server, path: &str) -> Vec<String> {
+fn shows(home: &Path, path: &str) -> Vec<String> {
     let mut argv = chrome();
-    let profile = server.home.path().join("profile");
+    let profile = home.join("profile");
     argv.extend([
         "--no-first-run".to_owned(),
         // Nothing above the page that says it is being tested.
@@ -109,7 +109,7 @@ impl Here {
     }
 
     fn form(&mut self) -> BlockKey {
-        let form = self.open(shows(&self.server, "one"));
+        let form = self.open(shows(self.server.home.path(), "one"));
         says(&mut self.client, form, "empty");
         form
     }
@@ -318,7 +318,7 @@ fn stop(pid: i32) {
 fn the_command_line_opens_and_drives_one() {
     let here = Here::new();
     let shell = with(&here.server, "more", &["cat"]);
-    let argv = shows(&here.server, "one");
+    let argv = shows(here.server.home.path(), "one");
     let mut open = vec![
         "spawn", "--json", "--target", &shell, "--app", &argv[0], "--",
     ];
@@ -360,7 +360,7 @@ fn the_command_line_opens_and_drives_one() {
 #[ignore = "needs sway and a browser, named by CHROME"]
 fn what_is_in_a_window_is_read_and_pressed_by_name() {
     let mut here = Here::new();
-    let page = here.open(shows(&here.server, "frames"));
+    let page = here.open(shows(here.server.home.path(), "frames"));
     says(&mut here.client, page, "ran data,web");
     let at = here.at(page);
     let tree = until("the button", || {
@@ -386,7 +386,7 @@ fn what_is_in_a_window_is_read_and_pressed_by_name() {
 #[ignore = "needs sway and a browser, named by CHROME"]
 fn a_terminal_can_have_a_screen() {
     let mut here = Here::new();
-    let argv = shows(&here.server, "one");
+    let argv = shows(here.server.home.path(), "one");
     let mut open = vec!["spawn", "--json", "--session", "work", "--display", "--"];
     open.extend(argv.iter().map(String::as_str));
     let said = phux(&here.server, &open);

@@ -12,7 +12,7 @@ use phux_resource::creator::{CallFailed, Size};
 use phux_tile::{Hands, Order, Outlet, Said, Voice};
 use tokio::sync::mpsc;
 
-use crate::declare::{PICTURE, PNG, SIZE};
+use crate::declare::{LOOK, PICTURE, PNG, SIZE};
 #[cfg(target_os = "linux")]
 use crate::linux::{
     keys::Keyboard,
@@ -139,7 +139,7 @@ impl View {
                 }
                 Ok(None)
             }
-            Order::Call(request, call) if call.method.as_str() == "look" => {
+            Order::Call(request, call) if call.method.as_str() == LOOK => {
                 self.looks.push(request);
                 self.screen.shoot(Why::Look, false)?;
                 Ok(None)
@@ -161,6 +161,11 @@ impl View {
             self.screen.acts(&self.keyboard.rest())?;
         }
         Ok(())
+    }
+
+    /// Whether somebody looks at the film.
+    pub(crate) const fn is_watched(&self) -> bool {
+        self.outlet.is_watched()
     }
 
     /// Whether the server would take a picture of the film.

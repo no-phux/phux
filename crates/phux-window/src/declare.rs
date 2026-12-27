@@ -11,9 +11,6 @@ pub const CREATOR: &str = "sh.phux.window";
 pub const APP: &str = "app";
 /// The screen of whoever sits at this computer.
 pub const SCREEN: &str = "screen";
-/// A window that a program of this computer shows already. Only a Mac has it: a
-/// picture of one from Linux would show what lies over it too.
-pub const WINDOW: &str = "window";
 /// The method that says what a program needs in its environment to be on a screen.
 pub const ENV: &str = "env";
 /// The method that has a screen live and die with another block.
@@ -36,27 +33,26 @@ pub struct Options {
     pub env: BTreeMap<String, String>,
 }
 
-/// Which window, or which screen.
+/// Which screen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Of {
-    /// A window is `PROGRAM`, or `PROGRAM:TITLE` with a part of its title. A screen
-    /// is `DP-1`, on a Mac `2`, and the first one without.
+    /// `DP-1`, on a Mac `2`, and the first one without.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub of: Option<String>,
 }
 
-pub(crate) use said::{PICTURE, PNG, SIZE, declaration};
+pub(crate) use said::{LOOK, PICTURE, PNG, SIZE, declaration};
 
 mod said {
     use phux_resource::creator::{CONTRACT, Size, SizeUnit};
     use serde_json::{Value, json};
 
-    #[cfg(target_os = "macos")]
-    use super::WINDOW;
     use super::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, SCREEN};
 
     pub(crate) const PICTURE: &str = "picture";
+    /// The method that answers with a picture of now.
+    pub(crate) const LOOK: &str = "look";
     pub(crate) const PNG: &str = "image/png";
     /// How large it is until somebody looks at it.
     pub(crate) const SIZE: Size = Size {
@@ -72,7 +68,7 @@ mod said {
     type Method = (&'static str, bool, &'static [(&'static str, &'static str)]);
 
     const METHODS: [Method; 11] = [
-        ("look", true, &[]),
+        (LOOK, true, &[]),
         ("copy", true, &[]),
         (ENV, true, &[]),
         ("tree", true, &[]),
@@ -132,9 +128,8 @@ mod said {
     ];
     /// A Mac has no private screens: what runs there is on the person's own.
     #[cfg(target_os = "macos")]
-    const FLAVORS: [Made; 3] = [
+    const FLAVORS: [Made; 2] = [
         (APP, "Program with windows", Some("window")),
-        (WINDOW, "Window of this computer", Some("window")),
         (SCREEN, "Screen of this computer", Some("display")),
     ];
 
@@ -155,13 +150,15 @@ mod said {
     }
 
     fn method((name, reads, args): &Method, class: Option<&str>) -> Value {
-        // Whoever knows the way there can type there. And what a person copied
-        // need not have been on their screen.
-        let is_open = *reads && *name != ENV && !(*name == "copy" && class.is_some());
+        // Whoever may only watch gets the picture and nothing more. What was
+        // copied, and a tree, have what no picture shows: a password that was
+        // pasted, or text that is scrolled away. And whoever knows the way there
+        // can type there.
+        let verb = if *name == LOOK { "observe" } else { "input" };
         json!({
             "name": name,
             "effect": if *reads { "read" } else { "write" },
-            "need": need(if is_open { "observe" } else { "input" }, class),
+            "need": need(verb, class),
             "drives": !reads,
             "args_schema": object(args).to_string(),
             "repeat": if *reads { "safe" } else { "once" },
@@ -242,20 +239,41 @@ mod said {
             Ok(())
         }
 
-        /// It need not have been on their screen.
+        /// Watching is seeing the picture. All that says more, or does something,
+        /// takes the right to type.
         #[test]
-        fn what_a_person_copied_is_not_for_whoever_only_watches() {
+        fn whoever_only_watches_gets_the_picture_and_nothing_more() {
+            const RIGHTS: [(&str, &str); 11] = [
+                ("look", "observe"),
+                ("copy", "input"),
+                ("env", "input"),
+                ("tree", "input"),
+                ("ends_with", "input"),
+                ("click", "input"),
+                ("drag", "input"),
+                ("type", "input"),
+                ("paste", "input"),
+                ("key", "input"),
+                ("scroll", "input"),
+            ];
             let said = super::declaration();
-            for flavor in said["flavors"].as_array().into_iter().flatten() {
-                let methods = flavor["methods"].as_array().into_iter().flatten();
-                let copy = methods.filter(|method| method["name"] == "copy");
+            let flavors = said["flavors"].as_array().into_iter().flatten();
+            let mut seen = std::collections::BTreeSet::new();
+            for flavor in flavors {
                 let class = &flavor["open_need"]["class"];
-                let verb = if class.is_null() { "observe" } else { "input" };
-                for copy in copy {
-                    assert_eq!(copy["need"]["verbs"][0], verb, "{flavor}");
-                    assert_eq!(&copy["need"]["class"], class);
+                assert_eq!(flavor["outputs"][0]["watch"]["verbs"][0], "observe");
+                assert_eq!(flavor["input_need"]["verbs"][0], "input");
+                for method in flavor["methods"].as_array().into_iter().flatten() {
+                    let name = method["name"].as_str().unwrap_or_default();
+                    let verb = RIGHTS.iter().find(|(one, _)| *one == name);
+                    let verb = verb.map(|(_, verb)| *verb);
+                    assert_eq!(method["need"]["verbs"][0].as_str(), verb, "{name}");
+                    assert_eq!(&method["need"]["class"], class, "{name}");
+                    seen.insert(name.to_owned());
                 }
             }
+            // On a Mac nothing has a way in for others.
+            assert!(seen.len() >= RIGHTS.len() - 2, "{seen:?}");
         }
     }
 }

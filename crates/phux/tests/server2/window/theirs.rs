@@ -111,7 +111,7 @@ fn nothing_stays_held_on_the_screen_of_whoever_sits_there() {
         for (const [on, c] of [['keydown', 'd'], ['keyup', 'u'], ['mousedown', 'D'], ['mouseup', 'U']])\
         addEventListener(on, () => document.title = (document.title + c).slice(-4))</script>";
     std::fs::write(&page, says_all).unwrap();
-    let mut argv = shows(&desk.server, "");
+    let mut argv = shows(desk.server.home.path(), "");
     argv.pop();
     argv.push(format!("--app=file://{}", page.display()));
     let form = desk.open(argv);
@@ -232,4 +232,32 @@ fn a_share_of_the_session_is_not_one_of_the_screen() {
 
     let mut named = host.guest("screen", "observe,create,input@display");
     host.opens_as(&mut named, screen()).unwrap();
+}
+
+/// A share to watch has the picture, and not what a person pasted there, what is
+/// scrolled away, or the way to that screen.
+#[test]
+#[ignore = "needs sway and a browser, named by CHROME"]
+fn whoever_only_watches_gets_the_picture_and_nothing_more() {
+    let host = Host::new(&no_browser()).unwrap();
+    let home = host.here.home.path();
+    let _maker = maker_on_a_desk(home, &host.here.socket(), &[]);
+    let mut hands = host.guest("hands", &format!("input@session:{}", host.session));
+    let mut watcher = host.guest("watcher", &format!("observe@session:{}", host.session));
+    let options = Options {
+        argv: shows(home, "one"),
+        ..Options::default()
+    };
+    let form = phux_window::app(&options).unwrap();
+    let form = host.opens_as(&mut hands, form).unwrap();
+    says(&mut hands, form, "empty");
+    says(&mut watcher, form, "empty");
+
+    for method in ["copy", "tree", "env"] {
+        is_refused(method, &reads(&mut watcher, form, method));
+    }
+    assert!(reads(&mut watcher, form, "look").is_ok());
+    for method in ["tree", "env"] {
+        assert!(reads(&mut hands, form, method).is_ok(), "{method}");
+    }
 }

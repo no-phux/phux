@@ -5,8 +5,8 @@
 //! ([`CREATOR`]). An [`APP`] on Linux is a screen of its own: a sway that draws
 //! into memory, with one program or whatever a terminal starts there. Nothing of
 //! it is on the screen of whoever sits at this computer. A [`SCREEN`] is exactly
-//! that one, and a [`WINDOW`] is one that is on it. A Mac has no private
-//! screens, so there an [`APP`] is a program on the person's own.
+//! that one. A Mac has no private screens, so there an [`APP`] is a program on
+//! the person's own.
 //!
 //! - `run`: the program that holds them all.
 //! - `view`: what each of them is: a film, and hands on it.
@@ -33,6 +33,6 @@ mod notice;
 mod run;
 mod view;
 
-pub use declare::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, Of, Options, SCREEN, WINDOW};
-pub use open::{app, screen, window};
+pub use declare::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, Of, Options, SCREEN};
+pub use open::{app, screen};
 pub use run::run;
