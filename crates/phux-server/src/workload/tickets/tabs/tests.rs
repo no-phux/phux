@@ -125,7 +125,8 @@ fn a_guest_in_a_browser_is_on_the_list_and_has_one_block() -> Tested {
     let path = place.registry.with_file_name("guests");
     let entries: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let entry = entries["tickets"][0]["guest"].as_object();
-    let fields: Vec<_> = entry.ok_or("no entry")?.keys().collect();
+    let mut fields: Vec<_> = entry.ok_or("no entry")?.keys().collect();
+    fields.sort();
     assert_eq!(
         fields,
         [
@@ -171,5 +172,32 @@ fn it_ends_in_both_files_or_in_either() -> Tested {
         assert_eq!(place.comes(&ticket)?, None, "the same two are not let in");
         assert_eq!(place.state(&ticket.id)?, GuestState::Revoked);
     }
+    Ok(())
+}
+
+/// What the tab has gives nothing by itself, to this phux or to one from
+/// before: the pairing store names no right of theirs.
+#[test]
+fn without_the_list_a_tab_has_nothing() -> Tested {
+    let place = Place::new();
+    let ticket = place.invites(May::Type, 3600)?;
+    let tab = place.comes(&ticket)?.ok_or("not let in")?;
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&place.tokens)?)?;
+    let stored = stored["credentials"].as_array().ok_or("no credentials")?;
+    assert_eq!(stored.len(), 2, "the ticket and the tab");
+    assert!(
+        stored
+            .iter()
+            .all(|one| one["scopes"] == serde_json::json!([]))
+    );
+
+    let list = place.registry.with_file_name("guests");
+    let whole = std::fs::read(&list)?;
+    std::fs::write(&list, "{")?;
+    assert_eq!(place.scope(&tab), None, "it can't be read");
+    std::fs::remove_file(&list)?;
+    assert_eq!(place.scope(&tab), None, "it is gone");
+    std::fs::write(&list, whole)?;
+    assert!(place.scope(&tab).is_some());
     Ok(())
 }

@@ -105,6 +105,16 @@ impl Tab {
     }
 }
 
+/// The one block that a guest sees.
+fn only_block(client: &mut Client) -> BlockKey {
+    let sessions = client.host_view().sessions;
+    assert_eq!(sessions.len(), 1, "nothing else is there");
+    client.watch(same(&sessions[0].session.key));
+    let blocks = client.session_view().blocks;
+    assert_eq!(blocks.len(), 1, "nothing else is there");
+    same(&blocks[0].block.key)
+}
+
 /// The ticket of a link, and the id of the guest.
 fn invited(host: &Host, args: &[&str]) -> Tested<(String, String)> {
     let made = host.asks_for_a_link(args);
@@ -145,8 +155,7 @@ fn said(host: &Host) -> Tested<Vec<(String, String)>> {
 #[test]
 fn two_browsers_and_the_owner_chat() -> Tested {
     let host = Host::new()?;
-    let made = host.here.phux(&["chat", "new", "talk", "--json"])?.json();
-    let talk: BlockKey = serde_json::from_value(made["block"]["key"].clone())?;
+    host.here.does(&["chat", "new", "talk"])?;
     let invites = |name: &str| {
         let args = [
             "chat",
@@ -165,6 +174,7 @@ fn two_browsers_and_the_owner_chat() -> Tested {
     let (ana, bo) = (Tab::new(), Tab::new());
     let mut first = ana.opens(&host, &ticket)?;
     first.greet(Hello::new("a browser"));
+    let talk = only_block(&mut first);
     let mut second = bo.opens(&host, &other)?;
     second.greet(Hello::new("a browser"));
     assert!(
@@ -186,10 +196,6 @@ fn two_browsers_and_the_owner_chat() -> Tested {
     assert_eq!(of(1), ("Bo (guest)", "hi Ana"));
     assert_eq!(all[2].1, "welcome");
     assert_eq!(of(3), ("Ana (guest)", "I am back"));
-
-    // Nothing else is there for them.
-    let sessions = first.host_view().sessions.len();
-    assert_eq!(sessions, 1, "only that of the chat");
 
     // Both tabs of one guest end together, and nobody else's.
     host.here.does(&["pair", "revoke", &ana_id])?;
@@ -230,17 +236,11 @@ fn a_link_that_runs_commands_is_asked_about() -> Tested {
     one.greet(Hello::new("a browser"));
     let mut two = Tab::new().opens(&host, &types)?;
     two.greet(Hello::new("a browser"));
-    let plan = |client: &mut Client| -> Tested<BlockKey> {
-        let session = client.host_view().sessions[0].session.key;
-        client.watch(same(&session));
-        let block = client.session_view().blocks[0].block.key;
-        Ok(same(&block))
-    };
-    let block = plan(&mut two)?;
+    let block = only_block(&mut two);
     let view = two.open_view(block, Some((80, 24)));
     two.type_in(view, "echo from-$((40+2))\r");
     two.shows(view, "from-42");
-    let block = plan(&mut one)?;
+    let block = only_block(&mut one);
     let view = one.open_view(block, None);
     one.shows(view, "from-42");
     assert!(!says(&mut one, block, "echo no"), "it may only look");
