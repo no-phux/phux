@@ -3,7 +3,7 @@ namespace desk.list
 priv const TARGET: f32 = 28.0
 
 @derive(Copy)
-priv enum Icon { Command, Plus, Stack, Globe, Filter, Pop }
+priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Pop }
 
 /// The button owns the name, keyboard focus and hover. The drawing has no hit area.
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
@@ -33,6 +33,10 @@ priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
     let pen = ui.canvas.StrokeStyle { width: 1.35, ink: color }
     match icon {
         .Command => loops(mut p, pen),
+        .Lens => {
+            p.arc(ui.canvas.Pt.new(8.0, 8.0), 5.0, 0.0, 6.284, pen)
+            stroke(mut p, pen, 11.6, 11.6, 15.5, 15.5)
+        },
         .Pop => desk.base.pop_icon(mut p, pen),
         .Filter => {
             p.arc(ui.canvas.Pt.new(9.0, 9.0), 7.0, 0.0, 6.284, pen)

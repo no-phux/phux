@@ -201,6 +201,11 @@ test("a compiler that a run of our CI is making is waited for, but not for ever"
   expect(inCi.err).not.toContain("run 7");
 });
 
+test("in CI a compiler of any branch is not taken here", () => {
+  expect(install()).toMatchObject({ code: 0, out: "/to/blood-aaaaaaaaaa\n" });
+  expect(install(undefined, { CI: "true" }).err).toContain("has to build it");
+});
+
 /** Runs `install-blood` with a `gh` that has the compiler of COMMIT, or one that RUNS instead. */
 function install(
   gh?: string,

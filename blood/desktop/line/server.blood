@@ -247,7 +247,7 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
         // It hung up after it named another version, which `follow` says.
-        if n == 0 && core.other_version { return true }
+        if n == 0 && core.other_version is .Some(_) { return true }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
         s.typing.heard_ns = core.now_ns
         if (try s.frames(mut core)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
@@ -273,7 +273,7 @@ pub fn Server.frames(mut s: Server, mut core: bphux.state.Core) fails { std.Malf
 }
 
 /// Names the computer, for this one goes on when another is gone.
-priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "The server went away" } else { "${s.host} went away" } }
+priv fn Server.gone(s: Server) -> str { if s.host.is_empty() { "The server is not reached" } else { "${s.host} is not reached" } }
 
 priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool needs { std.os.Libc } {
     s.close()
@@ -331,10 +331,11 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     if (core.placed || stays) && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = if stays { .Empty } else { .Here } }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
-    if core.other_version {
-        core.other_version = false
-        if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
-        return s.lose(mut core, "phux 1.x runs at ${s.path}, and this app is for 2.0; in a terminal, phux --socket ${s.path} attach opens it")
+    if std.mem.take(mut core.other_version) is .Some(other) {
+        let newer = other is .Newer
+        if !s.host.is_empty() { return s.no_way(mut core, .Old, if newer { APP_TOO_OLD } else { too_old(s.host) }) }
+        if newer { return s.lose(mut core, "the phux at ${s.path} is newer than this app; update the app") }
+        return s.lose(mut core, "phux 1.x runs at ${s.path}, and this app is for 2.0; in a terminal, phux --socket ${s.path} attach says how to get there")
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {

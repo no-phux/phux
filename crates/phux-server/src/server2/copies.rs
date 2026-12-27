@@ -19,6 +19,9 @@ use crate::state::{OsKeys, now_stamp};
 
 /// How often it is looked whether a copy is due.
 const LOOK: Duration = Duration::from_hours(1);
+/// How soon after one that failed because the store was written meanwhile. It
+/// doubles each time, up to [`LOOK`]. A server that starts writes a lot.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// Copy the store each day, for as long as the server runs. It is off this
 /// thread, and one that fails is no reason to stop.
@@ -26,29 +29,47 @@ const LOOK: Duration = Duration::from_hours(1);
 /// A store that `is_new` has nothing to lose yet, and its first copy would
 /// stand for the whole day.
 pub(super) fn keep(path: PathBuf, is_new: bool, stop: CancellationToken) {
-    let copying = async move {
-        let mut wait = if is_new { LOOK } else { Duration::ZERO };
-        loop {
-            tokio::time::sleep(wait).await;
-            wait = LOOK;
-            let at = path.clone();
-            let made = tokio::task::spawn_blocking(move || copy_each_day(&at, SystemTime::now()));
-            match made.await {
-                Ok(Ok(Some(copy))) => tracing::info!(copy = %copy.display(), "copied the store"),
-                // Within the hour it is quieter, but not for ever.
-                Ok(Err(SnapshotError::Changing)) if is_kept_up(&path, SystemTime::now()) => {}
-                Ok(Ok(None)) => {}
-                Ok(Err(why)) => tracing::warn!(%why, "the store has no copy of today"),
-                Err(why) => tracing::warn!(%why, "the store has no copy of today"),
-            }
-        }
+    let first = if is_new { LOOK } else { Duration::ZERO };
+    let is_late = {
+        let path = path.clone();
+        move || !is_kept_up(&path, SystemTime::now())
     };
+    let copies = copying(first, is_late, move || {
+        copy_each_day(&path, SystemTime::now())
+    });
     tokio::task::spawn_local(async move {
         tokio::select! {
             () = stop.cancelled() => {}
-            () = copying => {}
+            () = copies => {}
         }
     });
+}
+
+async fn copying(
+    first: Duration,
+    is_late: impl Fn() -> bool,
+    copy: impl Fn() -> Result<Option<PathBuf>, SnapshotError> + Clone + Send + 'static,
+) {
+    let (mut wait, mut again) = (first, AGAIN);
+    loop {
+        tokio::time::sleep(wait).await;
+        let made = tokio::task::spawn_blocking(copy.clone()).await;
+        if matches!(made, Ok(Err(SnapshotError::Changing))) {
+            wait = again;
+            again = LOOK.min(again * 2);
+            // It is quieter while there is hope, but not for ever.
+            if wait < LOOK || !is_late() {
+                continue;
+            }
+        }
+        (wait, again) = (LOOK, AGAIN);
+        match made {
+            Ok(Ok(Some(copy))) => tracing::info!(copy = %copy.display(), "copied the store"),
+            Ok(Ok(None)) => {}
+            Ok(Err(why)) => tracing::warn!(%why, "the store has no copy of today"),
+            Err(why) => tracing::warn!(%why, "the store has no copy of today"),
+        }
+    }
 }
 
 /// The copies of the store of the server in `dir`, the newest first.
@@ -97,4 +118,43 @@ pub(super) fn first(now: Stamp) -> Seed {
     let host = HostKey::from_bytes(keys.fresh());
     let intake = SessionKey::from_bytes(keys.fresh());
     Seed::new(Model::new(host, intake, now).into_rows())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+
+    use phux_work::snapshot::SnapshotError;
+    use tokio::sync::Notify;
+    use tokio::time::Instant;
+
+    use super::copying;
+
+    /// Five tries fell into what a start writes, and the first copy of the day
+    /// came an hour late.
+    #[tokio::test(start_paused = true)]
+    async fn a_store_that_was_written_meanwhile_is_copied_soon_after() {
+        let (tries, is_made) = (Arc::new(AtomicU32::new(0)), Arc::new(Notify::new()));
+        let makes = is_made.clone();
+        let copy = move || {
+            if tries.fetch_add(1, Ordering::Relaxed) < 3 {
+                return Err(SnapshotError::Changing);
+            }
+            makes.notify_one();
+            Ok(Some(PathBuf::from("copy")))
+        };
+        let begun = Instant::now();
+        tokio::select! {
+            () = copying(Duration::ZERO, || false, copy) => {}
+            () = is_made.notified() => {}
+        }
+        assert!(
+            begun.elapsed() < Duration::from_mins(1),
+            "{:?}",
+            begun.elapsed()
+        );
+    }
 }

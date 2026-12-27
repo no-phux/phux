@@ -12,7 +12,7 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
     let called = a.names_shown()
     let at: u64 = 0
     for w in 0..a.windows.len() {
-        if a.arrange(w) { let _ = a.settle(); return true }
+        if a.arrange(w) || a.tend_said(w) { let _ = a.settle(); return true }
         // The panes are the same ones, and so are their names.
         for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
         a.windows[w].facts.selection = selection_in(a.panes, a.windows[w])
@@ -24,6 +24,7 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
 pub fn App.settle(mut a: App) -> bool {
     let changed = a.settle_once()
     let cards = false
+    for w in 0..a.windows.len() { let _ = a.tend_said(w) }
     for w in mut a.windows {
         let now = w.cards_now()
         if now != w.cards { w.cards = move now; cards = true }
@@ -37,6 +38,7 @@ pub fn App.settle(mut a: App) -> bool {
 priv fn App.settle_once(mut a: App) -> bool {
     a.tend_quick()
     a.tend_stowed()
+    a.end_closing()
     let less = a.windows.any({ w => w.closed })
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }

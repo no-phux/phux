@@ -117,7 +117,7 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<
     }
     let id = c.id.clone()
     let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
-    v.text_field("answer", "Type an answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    v.text_field("answer", desk.base.hinted("Type an answer"), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)

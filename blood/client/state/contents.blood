@@ -23,6 +23,45 @@ pub fn body_for(format: str) -> Body {
     if f.starts_with("image/") { .Picture } else { .Other }
 }
 
+/// What a tile is, by what it says of itself.
+@derive(Copy, Eq, Show)
+pub enum Shown {
+    Terminal,
+    /// A picture that is clicked and typed into, as a browser's page is.
+    Page,
+    Picture,
+    Paper,
+    /// It is told things and asks.
+    Talk,
+    Folder,
+    /// A window of another program, or a whole screen.
+    Window,
+    /// Nothing that this client knows.
+    Unknown,
+}
+
+/// What it says it is, by the words of phux's own creators, which others may use too.
+pub fn shown_by(b: bphux.two.Block) -> Shown {
+    if b.creator == bphux.two.TERMINAL { return .Terminal }
+    if b.converses { return .Talk }
+    match b.flavor { "page" => .Page, "document" => .Paper, "folder" => .Folder, "app" | "window" | "screen" => .Window, _ => .Unknown }
+}
+
+/// The pane of this session or another.
+pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
+    let made = if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown }
+    if made is .Talk | .Folder | .Window { return made }
+    // A document may be a picture, and of what says nothing known the content tells.
+    if c.pane_at(id) is .Some(i) && c.client.panes[i].is_content && c.content_at(id) is .Some(k) {
+        match c.contents[k].body() {
+            .Picture => return if c.contents[k].takes { .Page } else { .Picture },
+            .Paper => return .Paper,
+            .Coming | .Other => if made is .Terminal { return .Unknown },
+        }
+    }
+    made
+}
+
 pub struct Content {
     pub id: PaneId,
     /// The pane of the program that publishes it.

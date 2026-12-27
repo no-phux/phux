@@ -189,11 +189,13 @@ test "a server of 1.x is said to be one, and how to get to it" {
         let (ours, theirs) = std.os.unix_pair_nonblocking()?
         let l = Line.open(1, "", "/run/phux.sock", .Last)
         l.server.fd = std.os.into_raw(move ours)
-        l.core.other_version = true
-        assert l.server.follow(mut l.core) && !l.core.other_version
-        std.test.assert_eq("said", l.notice() ?? "", "phux 1.x runs at /run/phux.sock, and this app is for 2.0; in a terminal, phux --socket /run/phux.sock attach opens it; trying again")
+        l.core.other_version = .Some(.Older)
+        assert l.server.follow(mut l.core) && l.core.other_version is .None
+        std.test.assert_eq("said", l.notice() ?? "", "phux 1.x runs at /run/phux.sock, and this app is for 2.0; in a terminal, phux --socket /run/phux.sock attach says how to get there; trying again")
         // One of 2.0 may take its place.
         assert l.server.wake(l.core.now_ns) is .Some(_)
+        l.core.other_version = .Some(.Newer)
+        assert l.server.follow(mut l.core) && (l.notice() ?? "").starts_with("the phux at /run/phux.sock is newer than this app; update the app")
         std.os.close_quiet(move theirs)
     } }
 }

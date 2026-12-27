@@ -60,6 +60,16 @@ pub fn App.tend_shares(mut a: App) -> bool {
     any || came
 }
 
+/// The letters of the documents in the windows that nobody measured yet.
+pub fn App.unknown_letters(a: App) -> Vec<u32> {
+    let out: Map<u32, bool> = Map.new()
+    for w in a.windows {
+        for p in w.areas.pages.pages { for (ch, _) in p.reader.paper.unknown.entries() { let _ = out.insert(ch, true) } }
+        if w.areas.changes.page.paper is .Some(p) { for (ch, _) in p.unknown.entries() { let _ = out.insert(ch, true) } }
+    }
+    [ch for (ch, _) in out.entries() if a.letters.wide(ch, .Plain) is .None]
+}
+
 /// Laying out more than this takes long enough to be felt, so it is done once a second at most.
 priv const LARGE: u64 = 200000
 priv const REST_NS: u64 = 1000000000

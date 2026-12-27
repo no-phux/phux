@@ -76,6 +76,7 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
     pub is_content: bool = false,
+    pub made: Shown = .Terminal,
     /// It takes keys and the pointer all the same.
     pub takes: bool = false,
     /// It is told things, as an agent or a chat is.

@@ -117,13 +117,20 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     c.show_two()
 }
 
+priv fn far_version(said: str) -> str {
+    match other_version(said) {
+        .Older => "it runs phux 1.x; run `phux update` there",
+        .Newer => "its phux is newer; run `phux update` here",
+    }
+}
+
 /// Applies one frame of that computer.
 pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malformed } {
     c.heard_far(c.far[i].name.clone())
     if kind == bphux.PING { bphux.pong(mut c.far[i].out, bphux.uint(body, 1)); return }
     if kind == bphux.DETACHED { c.lose_far(i, text_of(body, 2)); return }
     if kind == bphux.ERROR && c.far[i].stands is .Greeted {
-        c.lose_far(i, if bphux.uint(body, 2) == VERSION_REFUSED { "it runs phux 1.x; run `phux update` there" } else { text_of(body, 3) })
+        c.lose_far(i, if bphux.uint(body, 2) == VERSION_REFUSED { far_version(text_of(body, 3)) } else { text_of(body, 3) })
         return
     }
     if kind == bphux.two.OUTPUT { c.printed = true } else { c.touched = true }
