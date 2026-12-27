@@ -13,6 +13,7 @@ use phux_resource::creator::{
 use tokio::sync::oneshot::{self, Receiver, Sender};
 
 use super::registry::{ConnId, Registry, base_of};
+use super::ties::Binding;
 use super::{Around, Keep};
 
 /// Someone who waits for an answer. Dropping one says that none will come.
@@ -20,7 +21,7 @@ use super::{Around, Keep};
 pub(super) enum Wait {
     Start(BlockKey, RunId, Sender<Result<(), StartFailed>>),
     Review(u32, Sender<Result<Review, Refused>>),
-    Result(u32, Sender<Result<Opaque, CallFailed>>),
+    Result(u32, Sender<Result<Opaque, CallFailed>>, Option<Binding>),
     Cut(u32, Sender<Result<Cut, ViewFailed>>),
     Saved(u32, Sender<Result<Option<Opaque>, Refused>>),
     Answer(OperationId, Sender<AnswerVerdict>),
@@ -41,7 +42,7 @@ impl Wait {
         match self {
             Self::Start(block, run, _) => To::Start(*block, *run),
             Self::Review(request, _)
-            | Self::Result(request, _)
+            | Self::Result(request, ..)
             | Self::Cut(request, _)
             | Self::Saved(request, _) => To::Request(*request),
             Self::Answer(operation, _) => To::Answer(*operation),
@@ -53,7 +54,7 @@ impl Wait {
         match self {
             Self::Start(_, _, send) => send.is_closed(),
             Self::Review(_, send) => send.is_closed(),
-            Self::Result(_, send) => send.is_closed(),
+            Self::Result(_, send, _) => send.is_closed(),
             Self::Cut(_, send) => send.is_closed(),
             Self::Saved(_, send) => send.is_closed(),
             Self::Answer(_, send) => send.is_closed(),
@@ -88,6 +89,19 @@ impl Waits {
             self.swept = self.all.len();
         }
         self.all.insert((id, wait.to()), wait);
+    }
+
+    /// A creator may use the exact binding once, before it answers the call.
+    pub(super) fn take_binding(&mut self, id: ConnId, at: RunAt, parent: BlockKey) -> bool {
+        self.all.iter_mut().any(|((asked, _), wait)| {
+            let Wait::Result(_, send, binding) = wait else {
+                return false;
+            };
+            if *asked != id || send.is_closed() {
+                return false;
+            }
+            binding.take_if(|one| one.matches(at, parent)).is_some()
+        })
     }
 
     pub(super) fn drop_of(&mut self, id: ConnId) {
@@ -145,7 +159,7 @@ impl Waits {
             (Some(Wait::Review(_, send)), FromCreator::StartReview { answer, .. }) => {
                 drop(send.send(answer.into()));
             }
-            (Some(Wait::Result(_, send)), FromCreator::BlockResult { answer, .. }) => {
+            (Some(Wait::Result(_, send, _)), FromCreator::BlockResult { answer, .. }) => {
                 let result: Result<_, _> = answer.into();
                 drop(send.send(result.map(|text: phux_resource::creator::OpaqueText| text.0)));
             }
@@ -286,6 +300,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         if spec.names.is_some() != method.names.is_some() {
             return Err(Refused::new("nobody looked up the block that it names").into());
         }
+        let binding = Binding::authorized(spec, of, method.names);
         let within_ms = spec.timeout_ms;
         let request = self.waits.request();
         let asked = Asked {
@@ -301,7 +316,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             },
         };
         let (send, recv) = oneshot::channel();
-        self.waits.add(id, Wait::Result(request, send));
+        self.waits.add(id, Wait::Result(request, send, binding));
         self.say(
             id,
             if reads {

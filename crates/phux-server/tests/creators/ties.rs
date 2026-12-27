@@ -118,3 +118,47 @@ fn a_creator_takes_no_block_to_another_session() {
         assert_eq!((session(&one), bound(&server, &one)), (before, None));
     });
 }
+
+#[test]
+fn an_authorized_binding_names_one_pair_once() {
+    run(async {
+        let server = Server::new();
+        let mut other = Puppet::new(&server, "other.app").await;
+        let parent = other.announce("parent", &json!({})).await;
+        let wrong = other.announce("wrong", &json!({})).await;
+        let mut creator = Puppet::silent(&server, "private.app");
+        let mut declaration = crate::puppet::declaration("private.app");
+        declaration["flavors"][0]["methods"] = json!([{
+            "name":"ends_with", "effect":"write", "timeout_ms":30000,
+            "need":{"verbs":["input", "organize"]},
+            "names":{"arg":"block", "need":{"verbs":["organize"]}}
+        }]);
+        creator.register_as(&declaration, Value::Null).await;
+        creator.ready().await;
+        creator.list_done().await;
+        let one = creator.announce("one", &json!({"reach":"granted"})).await;
+        let two = creator.announce("two", &json!({})).await;
+        let to = |at: &Value| json!({"bound_to": at["block"]});
+        let block = key(&parent);
+        let alias = Core::model(&server).block(block).unwrap().alias;
+        let method = phux_server::creators::Method {
+            name: "ends_with".parse().unwrap(),
+            args: phux_core::block::Opaque {
+                format: "application/json".into(),
+                bytes: json!({"block": block}).to_string().into(),
+            },
+            names: Some(phux_resource::creator::NamedBlock { block, alias }),
+            from: crate::core::owner().attribution(),
+            operation: Some(phux_core::OperationId::from_bytes([7; 16])),
+        };
+        let _waiting = server
+            .with(|registry, _| registry.call(key(&one), method))
+            .unwrap();
+        is_for(rebind(&mut creator, &one, to(&wrong)).await, NOT_NEAR);
+        is_for(rebind(&mut creator, &two, to(&parent)).await, NOT_NEAR);
+        assert_eq!(rebind(&mut creator, &one, to(&parent)).await, None);
+        assert_eq!(bound(&server, &one), Some(block));
+        assert_eq!(rebind(&mut creator, &one, json!({})).await, None);
+        is_for(rebind(&mut creator, &one, to(&parent)).await, NOT_NEAR);
+    });
+}

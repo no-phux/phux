@@ -206,7 +206,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 runs_in,
             } => {
                 self.about(id, *at)?;
-                self.may_rebind(id, at.block, (*bound_to, *runs_in))?;
+                self.may_rebind(id, *at, (*bound_to, *runs_in))?;
                 let op = Op::Rebind {
                     block: at.block,
                     bound_to: *bound_to,
