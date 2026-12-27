@@ -100,6 +100,7 @@ mod start;
 mod starting;
 mod storms;
 mod tags;
+mod terminal_browser;
 mod tiles;
 mod upgrade;
 mod verbs;

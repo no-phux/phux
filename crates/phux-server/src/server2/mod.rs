@@ -82,6 +82,7 @@ mod forwards;
 pub(crate) mod handover;
 mod hooks;
 mod host;
+mod interpreter;
 mod keep;
 mod keys;
 mod lease;
@@ -161,6 +162,7 @@ pub use answers::JUDGES_WITHIN;
 pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
+pub use interpreter::{Interpreter, Speaks};
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
@@ -188,6 +190,8 @@ pub struct Config {
     pub creators: Vec<Arc<dyn Creator>>,
     /// Those that this program is when it is started for them.
     pub programs: Programs,
+    /// What speaks another protocol for it.
+    pub interpreter: Option<Interpreter>,
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
@@ -229,6 +233,7 @@ impl Config {
             settings: Settings::of(theirs),
             creators: Vec::new(),
             programs: Programs::new(),
+            interpreter: None,
             judges_within: JUDGES_WITHIN,
             linked: SatelliteSource::new(|| {
                 let config = loader::load().map_err(|why| why.to_string())?;
@@ -311,6 +316,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     makers::lives_at(&host, address.path(), config.programs);
     offer_agent(&host, address.path(), &config.stop);
+    // Before anything runs that is to know of it.
+    let interpreter = config.interpreter;
+    let interpreter = interpreter.and_then(|one| one.listen(address.path()));
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
     let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
@@ -361,6 +369,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let outside = listening.map(|listening| {
         tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
     });
+    let speaks = interpreter.map(|one| tokio::task::spawn_local(one.accept(entry.clone())));
     let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
     let upgrade = config.again.as_ref().map(|again| Upgrade {
         host: &host,
@@ -378,6 +387,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // for its block.
     for task in [accept, watch, wakes, pump, stops, sums]
         .into_iter()
+        .chain(speaks)
         .chain(others)
     {
         task.abort();
@@ -522,6 +532,7 @@ pub fn run(
     engine: Arc<dyn TerminalEngineFactory>,
     again: Again,
     programs: Programs,
+    interpreter: Interpreter,
 ) -> Result<(), Error> {
     // Only fails when there is one already, which is then as good.
     drop(
@@ -537,6 +548,7 @@ pub fn run(
     until_signal(Config {
         name,
         programs,
+        interpreter: Some(interpreter),
         again: Some(again),
         ..Config::of(&theirs, dir, engine)
     })

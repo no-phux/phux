@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         Arc::new(phux_terminal::TerminalEngine),
         again,
         phux::programs(),
+        phux::TERMINAL_BROWSER,
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

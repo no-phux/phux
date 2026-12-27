@@ -43,6 +43,7 @@ mod parse_hints;
 mod refdocs;
 mod refusals;
 mod skill;
+mod terminal_browser;
 
 #[cfg(test)]
 mod help_inventory;
@@ -53,6 +54,7 @@ mod help_inventory;
 pub use commands::server::AUTO_SPAWN_IDLE_ENV;
 pub use commands::server::ENSURE_TIMEOUT_ENV;
 pub use commands::server::programs;
+pub use terminal_browser::TERMINAL_BROWSER;
 
 /// Record this build's source checkout `distros/` directory, searched last
 /// for a bundled `--distro`. The binary passes it so no checkout path keys

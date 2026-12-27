@@ -72,7 +72,7 @@ impl Line {
         }
     }
 
-    async fn greet(mut way: Way, name: &str) -> Result<Self, LinkError> {
+    pub(super) async fn greet(mut way: Way, name: &str) -> Result<Self, LinkError> {
         queue(&mut way, ask::Hello::new(name))?;
         way.flush().await?;
         phase("hello_sent");

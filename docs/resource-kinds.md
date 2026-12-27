@@ -45,6 +45,21 @@ and to devices near the server as well. An address is a page of the web like any
 other. Both, and SVG, need [a browser](./creator-tiles.md#web-pages) where the
 server runs; texts and other pictures need none.
 
+### terminal-browser
+
+[terminal-browser](https://terminal-browser.com/) draws a web page in the
+terminal that it is started in. Install it yourself, and in a pane it works as
+it does elsewhere, `--split` included:
+
+```sh
+terminal-browser open localhost:3000
+terminal-browser open ./plan.html --split right --size 0.4
+```
+
+It finds phux by `TERMINAL_BROWSER_TERMINAL_SOCKET`, which only you can use, on
+that computer. What it does counts as done by the pane that it runs in. It can't
+move your focus, as each of your devices has its own.
+
 ## Publish your own kind
 
 A creator is any program that writes and reads JSON lines:

@@ -127,6 +127,7 @@ fn prepared(
     };
     Ok(Config {
         programs: programs(),
+        interpreter: Some(crate::TERMINAL_BROWSER),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),

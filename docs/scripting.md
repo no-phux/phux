@@ -394,7 +394,6 @@ refused by name with `unsupported_server`, exit 2.
 | `share`, `chat`, `fleet`, `project`, `mission` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
 | `organize`, `credentials`, `notify-mode`, `native`, `pane`, `perf`, `process` | Not there yet |
 | `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) |
-| [terminal-browser](./clients.md#terminal-browser) splits | [`phux show URL`](./resource-kinds.md#show-a-file-or-a-page) |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and

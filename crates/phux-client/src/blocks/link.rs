@@ -8,6 +8,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
 use phux_client_runtime::Target;
+use phux_client_runtime::connection::Way;
 use phux_core::SessionKey;
 use phux_protocol::Version;
 use phux_protocol::v2 as wire;
@@ -15,6 +16,7 @@ use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EventSent, Failed, ToClient};
 use thiserror::Error;
+use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 use super::asker::Asker;
@@ -98,6 +100,15 @@ impl Link {
     /// [`LinkError`].
     pub async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
         Ok(Self::new(Line::connect(socket, name).await?))
+    }
+
+    /// The same, on a connection that is there already.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::connect`].
+    pub async fn over(stream: UnixStream, name: &str) -> Result<Self, LinkError> {
+        Ok(Self::new(Line::greet(Way::unix(stream), name).await?))
     }
 
     /// The same, with the server on `computer`, which the one on `socket` has
