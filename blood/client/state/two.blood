@@ -56,7 +56,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     }
     if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.looked_two(kind, body)? || c.drove_two(kind, body)? || c.told_two(.None, kind, body) { return } }
     if (kind == bphux.two.DONE || kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR) && c.talked_two(kind, body) { return }
-    if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
+    if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = .Some(other_version(text_of(body, 3))); return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == NOT_REACHED && !c.placed { c.unreached = one_line(text_of(body, 3)); return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let news = l.hear(mut c.out, c.seed, kind, body)?
@@ -98,6 +98,21 @@ priv fn Core.find_session(mut c: Core) {
 /// The server's refusal of a version it does not speak.
 priv const VERSION_REFUSED: u64 = 1
 priv const NOT_REACHED: u64 = 107
+
+/// Which side is to be updated.
+@derive(Copy)
+pub enum OtherVersion { Older, Newer }
+
+/// What the server says of it: "server requires 2.x". One that says nothing is an old one.
+priv fn other_version(said: str) -> OtherVersion {
+    let at = said.find(REQUIRES) ?? { return .Older }
+    let version = said[at + REQUIRES.len..]
+    let major = std.num.parse_u64(version[..version.find(".") ?? version.len]) ?? 0
+    if major > MAJOR { .Newer } else { .Older }
+}
+
+priv const REQUIRES: str = "server requires "
+priv const MAJOR: u64 = 2
 
 priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     let .Some(i) = c.pane_of(block) else { return }

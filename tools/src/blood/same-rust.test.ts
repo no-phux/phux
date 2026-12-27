@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Api } from "../lib/github.ts";
-import { find, keyOf, withImports } from "./same-rust.ts";
+import { readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import { git } from "../lib/git.ts";
+import { repoPath } from "../lib/repo.ts";
+import { table } from "../lib/value.ts";
+import { APART, APART_OF_TESTS, compilerFrom, find, keyOf, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -21,7 +26,61 @@ test("all else does, and so do the engine and the compiler", () => {
   expect(key("a", "1", "engine-1")).not.toBe(key("a", "1", "engine-2"));
 });
 
-test("a phux comes from a green package run of a commit on BLOOD", () => {
+// Whatever is built into phux from outside of the key has to be swapped in a kept one, as the terminal client is
+// (carried.ts), or count in the key. Else a kept phux goes out with an old copy of it.
+test("nothing of what does not count is built into phux, but for the client that is swapped", () => {
+  const files = git(["ls-files", "crates/**/*.rs"]).split("\n").filter(Boolean);
+  const inside: string[] = [];
+  const named = new Set<string>();
+  for (const file of files) {
+    const text = readFileSync(repoPath(file), "utf8");
+    // Cargo itself says the others.
+    if (file.endsWith("/build.rs")) {
+      for (const [, name = ""] of text.matchAll(/"(?:cargo::?rerun-if-env-changed=)?(PHUX_\w+)"/g))
+        named.add(name);
+    }
+    // The tests are no part of it. What they have in them counts for them alone.
+    const apart = /\/tests\/|\/tests\.rs$/.test(file) ? APART_OF_TESTS : APART;
+    const paths =
+      /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*(?:concat!\(\s*env!\("(\w+)"\),\s*)?"([^"]+)"/g;
+    const found = [...text.matchAll(paths)];
+    // One that is written in another way has to be taught to this test. A build script only writes such words.
+    if (
+      !file.endsWith("/build.rs") &&
+      found.length !== (text.match(/include(?:_str|_bytes)?!\(|#\[path =/g)?.length ?? 0)
+    ) {
+      inside.push(`${file} includes a file in a way that is not known here`);
+    }
+    for (const [, root, path = ""] of found) {
+      // What the build script wrote, and that is looked at below.
+      if (root === "OUT_DIR") continue;
+      const base = root === undefined ? dirname(file) : file.split("/", 2).join("/");
+      const from = normalize(join(base, `./${path}`));
+      if (apart.test(from)) inside.push(`${file} has ${from}`);
+    }
+    // A build script says its paths from the root or from its crate.
+    if (!file.endsWith("/build.rs")) continue;
+    for (const [, path = ""] of text.matchAll(/"([\w./-]+)"/g)) {
+      const from = normalize(join(dirname(file), path));
+      if ([path, from].some((each) => APART.test(`${each}/`))) inside.push(`${file} names ${path}`);
+    }
+  }
+  expect(files.length).toBeGreaterThan(100);
+  expect(inside).toEqual([]);
+  expect([...named]).toEqual(["PHUX_BLOOD_CLIENT"]);
+});
+
+test("the phone app and the action that compiles them make other tests", () => {
+  const tests = (path: string, blob: string): string => keyOf(file(path, blob), [], APART_OF_TESTS);
+  for (const path of ["clients/rune/ios/a.rs", ".github/actions/test-build/action.yml", "a.rs"]) {
+    expect(tests(path, "1")).not.toBe(tests(path, "2"));
+  }
+  for (const path of ["blood/client/a.blood", ".github/workflows/blood.yml", "tools/main.ts"]) {
+    expect(tests(path, "1")).toBe(tests(path, "2"));
+  }
+});
+
+test("a phux comes from a green run of a push or a candidate, of a commit on BLOOD", () => {
   const own = { id: 1 };
   const good = {
     id: 7,
@@ -52,11 +111,68 @@ test("a phux comes from a green package run of a commit on BLOOD", () => {
     return find("phux", github, () => landed ?? undefined)?.run;
   };
   expect(from({})).toBe("7");
+  expect(from({ event: "push" })).toBe("7");
+  expect(from({ status: "in_progress", conclusion: null })).toBeUndefined();
   expect(from({}, null)).toBeUndefined();
   expect(from({ conclusion: "failure" })).toBeUndefined();
   expect(from({ event: "pull_request" })).toBeUndefined();
   expect(from({ head_repository: { id: 2 } })).toBeUndefined();
   expect(from({ display_title: "only pool" })).toBeUndefined();
+});
+
+test("a note does not stand for an archive that came after it", () => {
+  const own = { id: 1 };
+  const run = { id: 7, head_sha: "a", created_at: "2026-01-01T10:00:00Z" };
+  const artifact = (id: number, name: string, minute: number): object => ({
+    id,
+    name,
+    created_at: `2026-01-01T10:${minute}:00Z`,
+    expired: false,
+    digest: `sha256:${"0".repeat(64)}`,
+    workflow_run: { id: 7, head_sha: "a" },
+  });
+  const from = (minute: number) => {
+    const github: Api = {
+      json: (path) => {
+        if (path.includes("/runs/7/artifacts"))
+          return { artifacts: [artifact(9, "tests", minute)] };
+        if (path.includes("/runs/")) return { ...run, head_repository: own, repository: own };
+        return { artifacts: [artifact(8, "note", 30)] };
+      },
+      bytes: () => new Uint8Array(),
+    };
+    return find("note", github, () => "files", compilerFrom("7", false), "tests")?.zip;
+  };
+  expect(from(29)).toContain("artifacts/9/zip");
+  expect(() => from(31)).toThrow("not exactly one tests");
+});
+
+test("only a trial takes a compiler that a branch made", () => {
+  const of = (id: number, from = 1): object => ({
+    id,
+    head_repository: { id: from },
+    repository: { id: 1 },
+  });
+  const [published, trial] = [compilerFrom("7", false), compilerFrom("7", true)];
+  expect([of(7), of(8), of(7, 2), {}].map((run) => published(table(run)))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect([of(7), of(8), of(8, 2), {}].map((run) => trial(table(run)))).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const action = readFileSync(repoPath(".github/actions/blood-engine/action.yml"), "utf8");
+  // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
+  expect(action.replace(/\s+/g, " ")).toContain(
+    "TRIAL: >- ${{ github.ref != 'refs/heads/BLOOD' && github.ref != 'refs/heads/main' && " +
+      "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
+  );
+  expect(action).not.toContain("actions/artifacts");
 });
 
 test("what builds the engine is all that its builder imports", () => {

@@ -11,7 +11,7 @@ rune-lint: worktree-claim
     set -euo pipefail
     cd clients/rune
     cargo fmt --all --check
-    # The shipping build links opencode-view; line2 is opt-in.
+    # The shipping build links opencode-view.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
     # The opt-out build still compiles the feature-off seams.
