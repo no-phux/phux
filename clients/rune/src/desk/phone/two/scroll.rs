@@ -9,6 +9,7 @@ use rune::Tx;
 
 use super::{Coast, Mode, Touch};
 use crate::desk::Desk;
+use crate::desk::phone::Phone;
 use crate::desk::phone::coast::{
     FLING_MIN, FLING_STOP, FRAME, FRICTION, FRICTION_PROGRAM, MAX_STEP,
 };
@@ -21,7 +22,11 @@ impl Desk {
     /// A finger scrolls. Past the oldest line the picture stretches after
     /// it, and gives that back first.
     pub(super) fn scroll_touched_two(&mut self, at: [f32; 2], dy: f32) {
-        let touch = self.two.as_mut().and_then(|on| on.touch.as_mut());
+        let touch = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .and_then(|on| on.touch.as_mut());
         let Some(touch) = touch else { return };
         let past = (touch.past + dy).max(0.0);
         if touch.past > 0.0 {
@@ -35,7 +40,11 @@ impl Desk {
         }
         let over = self.scroll_two(at, dy);
         if over > 0.0
-            && let Some(touch) = self.two.as_mut().and_then(|on| on.touch.as_mut())
+            && let Some(touch) = self
+                .phone
+                .as_mut()
+                .and_then(Phone::two_mut)
+                .and_then(|on| on.touch.as_mut())
         {
             touch.past = over;
             self.stretch_two(over);
@@ -43,7 +52,11 @@ impl Desk {
     }
 
     fn stretch_two(&self, past: f32) {
-        let room = self.two.as_ref().map_or(1.0, |on| on.room[1].max(1.0));
+        let room = self
+            .phone
+            .as_ref()
+            .and_then(Phone::two)
+            .map_or(1.0, |on| on.room[1].max(1.0));
         if let Some(phone) = &self.phone {
             phone.follow.overscroll.snap([0.0, rubber(past, room)]);
         }
@@ -57,7 +70,9 @@ impl Desk {
             return 0.0;
         }
         let cell = self.two_cell();
-        let Some(on) = &mut self.two else { return 0.0 };
+        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+            return 0.0;
+        };
         let Some(pane) = &mut on.two.pane else {
             return 0.0;
         };
@@ -80,7 +95,9 @@ impl Desk {
     /// arrow keys.
     fn scroll_in_program(&mut self, at: [f32; 2], dy: f32) {
         let line = self.two_cell()[1];
-        let Some(on) = &mut self.two else { return };
+        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+            return;
+        };
         let rest = match (&mut on.touch, &mut on.coast) {
             (Some(touch), _) => &mut touch.rest,
             (None, Some(coast)) => &mut coast.rest,
@@ -112,7 +129,7 @@ impl Desk {
         let Some(event) = event else { return };
         let events = vec![event; usize::from(num::sat_u16(steps.abs()))];
         let to = self.place_of_two();
-        if let Some(on) = &mut self.two {
+        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             // Not something the person put in, which would end its coast.
             on.two.put(What::Scroll, to, &events);
         }
@@ -124,7 +141,7 @@ impl Desk {
             return;
         }
         let since = self.clock;
-        if let Some(on) = &mut self.two {
+        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             on.coast = Some(Coast {
                 at,
                 speed,
@@ -136,7 +153,12 @@ impl Desk {
 
     pub(super) fn coast_two(&mut self, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let Some(coast) = self.two.as_ref().and_then(|on| on.coast) else {
+        let Some(coast) = self
+            .phone
+            .as_ref()
+            .and_then(Phone::two)
+            .and_then(|on| on.coast)
+        else {
             return false;
         };
         let friction = if self.two_scrolls_itself() {
@@ -154,7 +176,7 @@ impl Desk {
         if goes_on {
             tx.wake_after(FRAME);
         }
-        if let Some(on) = &mut self.two {
+        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             on.coast = on.coast.filter(|_| goes_on).map(|coast| Coast {
                 speed,
                 since: clock,
@@ -166,7 +188,7 @@ impl Desk {
 
     /// Whether a finger or its coast moves the picture.
     pub(in crate::desk::phone) fn two_moves(&self) -> bool {
-        self.two.as_ref().is_some_and(|on| {
+        self.phone.as_ref().and_then(Phone::two).is_some_and(|on| {
             let scrolls = |touch: &Touch| touch.mode != Mode::Pending;
             on.coast.is_some() || on.touch.as_ref().is_some_and(scrolls)
         })

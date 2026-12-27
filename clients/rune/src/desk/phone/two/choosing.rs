@@ -7,6 +7,7 @@ use phux_client_core::shown::Letter;
 use rune::{Drag, Tx};
 
 use super::Mode;
+use crate::desk::phone::Phone;
 use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::touch::HOLD;
 use crate::desk::{Desk, NoticeKind};
@@ -16,7 +17,11 @@ impl Desk {
     /// A finger that rests long enough begins to choose where it is.
     pub(super) fn hold_two(&mut self, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let touch = self.two.as_ref().and_then(|on| on.touch.as_ref());
+        let touch = self
+            .phone
+            .as_ref()
+            .and_then(Phone::two)
+            .and_then(|on| on.touch.as_ref());
         let Some(touch) = touch.filter(|touch| touch.mode == Mode::Pending) else {
             return false;
         };
@@ -26,7 +31,12 @@ impl Desk {
             return false;
         }
         let from = self.letter_of_two(touch.at);
-        if let Some(touch) = self.two.as_mut().and_then(|on| on.touch.as_mut()) {
+        if let Some(touch) = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .and_then(|on| on.touch.as_mut())
+        {
             touch.mode = from.map_or(Mode::Nothing, Mode::Choose);
         }
         if let Some(from) = from {
@@ -39,7 +49,7 @@ impl Desk {
     /// The letter under a point of the room.
     fn letter_of_two(&self, at: [f32; 2]) -> Option<Letter> {
         let cell = self.two_cell();
-        let on = self.two.as_ref()?;
+        let on = self.phone.as_ref().and_then(Phone::two)?;
         let pane = on.two.pane.as_ref()?;
         let [x, y] = pane.lie(cell, on.room)?.inside(at);
         let picture = pane.seen()?;
@@ -54,13 +64,23 @@ impl Desk {
     }
 
     fn choose_in_two(&mut self, from: Letter, to: Letter) {
-        if let Some(pane) = self.two.as_mut().and_then(|on| on.two.pane.as_mut()) {
+        if let Some(pane) = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .and_then(|on| on.two.pane.as_mut())
+        {
             pane.choose(Some((from, to)));
         }
     }
 
     pub(super) fn choose_nothing_in_two(&mut self) {
-        if let Some(pane) = self.two.as_mut().and_then(|on| on.two.pane.as_mut()) {
+        if let Some(pane) = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .and_then(|on| on.two.pane.as_mut())
+        {
             pane.choose(None);
         }
     }

@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
 use super::reader::{READER_SIGNAL, validate_reader};
-use super::reports::{GLASS_SIGNAL, INPUT_GATE, SESSION, Scene, input_gate_reason};
-use super::reports::{validate_cycle, validate_glass, validate_report, validate_tree};
+use super::reports::{GLASS_SIGNAL, INPUT_GATE, PASTE_SIGNAL, SESSION, Scene, input_gate_reason};
+use super::reports::{require, validate_cycle, validate_glass, validate_report, validate_tree};
 
 /// Tries of bringing the running app forward.
 const FOREGROUND_ATTEMPTS: u32 = 2;
@@ -131,6 +131,22 @@ impl Lane {
         let resumed = fs::read(&lifecycle)?;
         validate_cycle(&receipt, &Scene::parse(&resumed)?)?;
         keep("rune-lifecycle.json", &resumed)?;
+        Ok(())
+    }
+
+    /// Post the paste signal: the app presses the key bar's Paste for one
+    /// line, which the shell runs, then for two, which wait for a yes.
+    pub(crate) fn qualify_paste(&mut self, pid: u32) -> Result<()> {
+        let source = self.documents()?.join("rune-paste.json");
+        remove(&source)?;
+        let udid = self.owned()?;
+        self.simctl(&["spawn", &udid, "notifyutil", "-p", PASTE_SIGNAL])?;
+        let paste = self.await_scene_report(&source, pid, "pasting was not qualified")?;
+        fs::copy(&source, self.out.join("rune-paste.json"))?;
+        let expected = serde_json::json!({"schema": 1, "line": "PASTE_ONE", "question": "Paste 2 lines?",
+            "lines": "PASTE_TWO"});
+        require(&paste, &expected, "paste qualification")?;
+        self.screenshot("ios-paste.png")?;
         Ok(())
     }
 

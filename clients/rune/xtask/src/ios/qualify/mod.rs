@@ -212,7 +212,12 @@ impl Lane {
         self.qualify_glass(pid)?;
         self.qualify_reader(pid)?;
         let resumed = self.resume_identity(&report)?;
-        self.write_evidence(&report, &resumed, pid)
+        self.write_evidence(&report, &resumed, pid)?;
+        // Over 1.x the composer takes a paste, not the terminal.
+        match self.diagnostic_pid {
+            Some(resumed) if self.line_two => self.qualify_paste(resumed),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn write_evidence(&self, report: &Value, resumed: &Value, pid: u32) -> Result<()> {

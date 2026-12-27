@@ -1,16 +1,5 @@
 import UIKit
 
-/// The runner's request to exercise the Liquid Glass controls: a Darwin
-/// notification, posted inside the simulator after the terminal screenshot.
-private let glassSignal = "sh.phux.rune.qualification.glass"
-
-// Darwin notifications arrive on an arbitrary thread; like a wake, the weak
-// probe is read only after hopping to the main queue.
-private final class GlassSignalBox: @unchecked Sendable {
-    weak var probe: QualificationProbe?
-    func schedule() { DispatchQueue.main.async { [self] in probe?.glassRequested() } }
-}
-
 // Compiled only for the simulator: no device build can execute a command
 // from launch arguments or connect to an arbitrary host filesystem socket.
 @MainActor
@@ -18,11 +7,6 @@ final class QualificationProbe {
     var composerStep = QualificationComposerStep.open
     let composerMarker = QualificationEvidence.composerMarker
     weak var surface: RuneView?
-    private let glassBox = GlassSignalBox()
-    /// The terminal's glass controls when the runner asked, until the tapped
-    /// back button's Sessions page shows its own.
-    private var glassBefore: [[String: Any]]?
-    private var glassRecorded = false
     private let pairingLink: String?
     private let resuming: Bool
     let connectionEndpoint: String?
@@ -52,6 +36,8 @@ final class QualificationProbe {
     /// The last input gate written to `rune-input-gate.json`.
     private var inputGate: Bool?
     var probeSnapshot: NSDictionary?
+    private lazy var glass = QualificationGlass(probe: self)
+    private lazy var paste = QualificationPaste(probe: self)
     private lazy var walk = QualificationReader(
         wake: { [weak self] in self?.surface?.wake() },
         write: { [unowned self] in try write($0, name: $1) })
@@ -138,7 +124,7 @@ final class QualificationProbe {
         self.resuming = parsed.resuming
         if parsed.openCodeResume != nil || parsed.resuming {
             pairingLink = nil; connectionEndpoint = nil
-            observeGlassSignal()
+            _ = (glass, paste)
             return
         }
         guard let filename = parsed.configuration, filename == "qualification-connection.json" else { return nil }
@@ -148,60 +134,25 @@ final class QualificationProbe {
             self.pairingLink = link
             self.connectionEndpoint = configuration["qualification_endpoint"] as? String
         } catch { return nil }
-        observeGlassSignal()
+        _ = (glass, paste)
         #else
         return nil
         #endif
     }
 
-    private func observeGlassSignal() {
-        glassBox.probe = self
-        let box = Unmanaged.passRetained(glassBox).toOpaque()
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), box, { _, observer, _, _, _ in
-            guard let observer else { return }
-            Unmanaged<GlassSignalBox>.fromOpaque(observer).takeUnretainedValue().schedule()
-        }, glassSignal as CFString, nil, .deliverImmediately)
-    }
-
-    /// Note the terminal's glass controls, then tap the real back button.
-    /// Only after the terminal report: it must not disturb input evidence.
-    fileprivate func glassRequested() {
-        guard progress.finished, glassBefore == nil, !glassRecorded, let surface else { return }
-        let before = surface.glassEvidence
-        guard surface.tapNativeControl("phone-back") == .queued else {
-            failure("The native Liquid Glass back button could not be tapped."); return
-        }
-        glassBefore = before
-    }
-
-    /// The Sessions page the glass back button opened, once its own glass
-    /// dock shows and the covered top bar's glass is gone. The drawer slides
-    /// in from the left, so the bar's trailing controls stay uncovered (and
-    /// rightly glass) until it lands; wait for all of them.
-    private func recordGlass() throws {
-        guard let before = glassBefore, !glassRecorded, let surface else { return }
-        let after = surface.glassEvidence
-        let ids = Set(after.compactMap { $0["id"] as? String })
-        let isTwo = try surface.bridge?.report(marker: marker)["protocol"] as? Int == 2
-        let topBar: Set<String> = ["phone-back", isTwo ? "phone-inbox" : "phone-more"]
-        // Over protocol 2 a phone makes no sessions yet.
-        guard isTwo || ids.contains("phone-session-new"), ids.contains("phone-navigation-close"),
-              ids.isDisjoint(with: topBar) else { return }
-        try write(["schema": 1, "tapped": "phone-back", "terminal": before, "sessions": after],
-                  name: "rune-glass.json")
-        glassRecorded = true
-    }
-
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
         let inOpenCode = openCodeResumeJourney != nil || openCodeJourney != nil
-        if !inOpenCode { try walk.observe(surface) }
+        if !inOpenCode {
+            try walk.observe(surface)
+            try paste.observe(input: input, bridge: bridge)
+        }
         guard didPresent else { return }
         if inOpenCode {
             observeOpenCodeJourney(input: input)
             return
         }
         try recordResumedFrame(bridge, input: input)
-        try recordGlass()
+        try glass.record(isTwo: try bridge.report(marker: marker)["protocol"] as? Int == 2)
         guard !progress.finished else { return }
         var report = try bridge.report(marker: marker)
         if let message = report["error"] as? String, !message.isEmpty {

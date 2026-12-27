@@ -51,7 +51,7 @@ pub enum Soft {
     Key(Key),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts about the phone form, not states of one machine"
@@ -128,6 +128,10 @@ pub struct Phone {
     /// The session whose pane last left the screen, and whether its end
     /// parked the phone on Sessions ([`ended`]).
     pub(crate) ended: ended::Ended,
+    /// The computer over protocol 2 that is here instead of a 1.x one, and
+    /// what those that were left still owe.
+    #[cfg(feature = "line2")]
+    pub(crate) two: two::Slot,
 }
 
 impl Default for Phone {
@@ -173,6 +177,8 @@ impl Default for Phone {
             pinch: pinch::Pinch::default(),
             ride: ride::Ride::default(),
             ended: ended::Ended::default(),
+            #[cfg(feature = "line2")]
+            two: two::Slot::default(),
         }
     }
 }
