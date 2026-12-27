@@ -11,9 +11,9 @@ test("inline Rune recipe parity requires every ordered command and its effective
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(10);
-  expect(commands[6]).toBe("cargo test --locked --all-features");
-  expect(commands[7]).toBe("bash scripts/ui-test.sh");
+  expect(commands).toHaveLength(12);
+  expect(commands[7]).toBe("cargo test --locked --all-features");
+  expect(commands[8]).toBe("bash scripts/ui-test.sh");
   expect(commands).toContain(
     "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
   );

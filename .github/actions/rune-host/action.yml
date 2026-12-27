@@ -122,9 +122,11 @@ runs:
         cargo check --locked --no-default-features
         RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
         cargo clippy --locked --all-targets --package xtask -- -D warnings
+        cargo clippy --locked --all-targets --package phux-rune-ios -- -D warnings
         cargo test --locked --all-features
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
+        cargo test --locked --package phux-rune-ios
         bun test scripts/notice-texts.test.ts
     # The same commands in the same order as the step above, divided between
     # two parallel jobs by ci.yml (rune-build.yml `split`).
@@ -139,6 +141,7 @@ runs:
         cargo check --locked --no-default-features
         RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
         cargo clippy --locked --all-targets --package xtask -- -D warnings
+        cargo clippy --locked --all-targets --package phux-rune-ios -- -D warnings
     - name: Check the Rune client (test half)
       if: inputs.phase == 'test' && inputs.shard == ''
       env:
@@ -153,6 +156,7 @@ runs:
         cargo test --locked --all-features
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
+        cargo test --locked --package phux-rune-ios
         bun test scripts/notice-texts.test.ts
     # The same tests on two runners. The library's 3000 paint frames for five
     # to eight minutes; each shard takes every other one, and the second also
@@ -180,6 +184,7 @@ runs:
         cargo test --locked --all-features --doc
         bash scripts/ui-test.sh
         cargo test --locked --package xtask
+        cargo test --locked --package phux-rune-ios
         bun test scripts/notice-texts.test.ts
     # The unchanged optimized motion advisory runs independently in
     # rune-build.yml so a cold compile cannot spend packaging's job budget.

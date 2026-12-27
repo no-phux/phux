@@ -16,9 +16,11 @@ rune-check: worktree-claim
     RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features
     # The packaging, release and iOS drivers (`cargo xtask`).
     cargo clippy --locked --all-targets --package xtask -- -D warnings
+    cargo clippy --locked --all-targets --package phux-rune-ios -- -D warnings
     cargo test --locked --all-features
     bash scripts/ui-test.sh
     cargo test --locked --package xtask
+    cargo test --locked --package phux-rune-ios
     bun test scripts/notice-texts.test.ts
 
 [group('rune')]
