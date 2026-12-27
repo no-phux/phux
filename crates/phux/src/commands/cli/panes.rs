@@ -16,7 +16,7 @@ use usage::{Args, Subcommands};
 #[usage(
     example = "phux spawn -- htop",
     example = "phux spawn --session work -- htop",
-    example = "phux spawn --target work:1.0 --split vertical -- npm run dev",
+    example = "phux spawn --target @7 --split vertical -- npm run dev",
     example = "phux spawn --json -c /tmp"
 )]
 pub(crate) struct SpawnArgs {
@@ -120,7 +120,7 @@ pub(crate) struct SpawnArgs {
 /// `phux spawn`, then insert it. Omitted direction defaults horizontal.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux insert-pane work:1.0 @9",
+    example = "phux insert-pane @7 @9",
     example = "phux insert-pane --split vertical --ratio 0.3 @7 @9"
 )]
 pub(crate) struct InsertPaneArgs {
@@ -156,7 +156,7 @@ pub(crate) struct InsertPaneArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux mv @7 review",
-    example = "phux mv --split vertical @7 work:0.1"
+    example = "phux mv --split vertical @7 @9"
 )]
 pub(crate) struct MvArgs {
     /// Pane to move.
@@ -187,10 +187,7 @@ pub(crate) struct MvArgs {
 /// Both selectors must each resolve to exactly one local pane. Split
 /// geometry is preserved and attached clients retain their local focus.
 #[derive(Debug, Args)]
-#[usage(
-    example = "phux swap-pane work:0.0 work:0.1",
-    example = "phux swap-pane @7 @9"
-)]
+#[usage(example = "phux swap-pane @7 @9", example = "phux swap-pane @7 @9")]
 pub(crate) struct SwapPaneArgs {
     /// First pane selector.
     pub(crate) first: String,

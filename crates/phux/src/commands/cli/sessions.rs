@@ -133,13 +133,13 @@ pub(crate) struct NewArgs {
 /// Kill a session, tab, pane, or the server
 ///
 /// `TARGET` uses the selector grammar (`phux help targets`):
-/// `name`, `name:N`, `name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`.
+/// `name`, `name:TAB`, `@N`, `%name`, `^key`, `#tag`, `.`.
 /// A selector naming a whole session ends every pane in it and deletes the
 /// session; any other kills the panes it resolves to. `--server` stops
 /// the server process instead (local socket only).
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux kill work:1.0",
+    example = "phux kill work:logs",
     example = "phux kill --yes work",
     example = "phux kill --server",
     after_help = "See also: `phux rm` removes a pane that has already stopped."
@@ -233,7 +233,7 @@ pub(crate) struct UnlockArgs {
 
 /// Remove a stopped pane, or delete an empty session
 ///
-/// `TARGET` is a pane selector (`@N`, `name:N.M`, a key `^ab23cd`) whose
+/// `TARGET` is a pane selector (`@N`, `%name`, a key `^ab23cd`) whose
 /// process has ended, or a session name with no panes. A pane that still
 /// runs, or a session that still has panes, is refused: stop it with
 /// `phux kill` first.
@@ -265,7 +265,7 @@ pub(crate) struct RmArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux relaunch @7",
-    example = "phux relaunch --approve-raw ^3f9a2c",
+    example = "phux relaunch --approve-raw ^3fga2c",
     after_help = "See also: `phux restore` relaunches every pane a server restart ended."
 )]
 pub(crate) struct RelaunchArgs {

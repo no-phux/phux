@@ -6,6 +6,8 @@
 //! installed binary's user has no checkout), and the compiled agent skill
 //! drifting from the selector grammar.
 
+use phux_protocol::v2::words::{Target, WordsError};
+
 use crate::Cli;
 
 pub(crate) mod completers;
@@ -453,13 +455,13 @@ fn help_topics_render_their_sources() {
 
     let targets = crate::help_topic("targets").expect("targets topic");
     for sigil in [
-        "name:T.P",
+        "name:TAB",
         "^key",
         "@N",
         "#tag",
-        "%agent",
+        "%name",
         "host/@N",
-        "`=` is reserved",
+        "`=` is refused",
     ] {
         assert!(targets.contains(sigil), "targets topic lost {sigil}");
     }
@@ -475,70 +477,83 @@ fn help_topics_render_their_sources() {
 const SKILL_REMEDY: &str = "document it in .agents/skills/using-phux/SKILL.md (the file \
      `phux skill` prints, compiled into the binary by include_str!)";
 
-/// The token the skill must use to teach the selector form `selector` is.
+/// The token the skill must use to teach the form `target` is.
 ///
-/// Deliberately an exhaustive match with **no wildcard arm**: adding a variant
-/// to `Selector` (a new sigil) fails to compile here, which is the point — a
-/// grammar the skill does not teach is a grammar an agent cannot type. Keep
-/// the tokens as they appear in the skill's selector table.
-fn taught_selector_token(selector: &phux_client::selector::Selector) -> &'static str {
-    use phux_client::selector::Selector;
-
-    match selector {
-        Selector::Current => "`.`",
-        Selector::Session(_) => "`name`",
-        Selector::Group(..) => "`name:W`",
-        Selector::Pane(..) => "`name:W.P`",
-        Selector::ResourceId(_) => "@N",
-        Selector::SatelliteResourceId { .. } => "host/@N",
-        Selector::Tag(_) => "#tag",
-        Selector::Agent(_) => "%name",
-        Selector::Key(_) => "`^key`",
+/// An exhaustive match with **no wildcard arm**: a variant added to `Target`
+/// fails to compile here, which is the point. A grammar the skill does not
+/// teach is one an agent cannot type.
+const fn taught_target_token(target: &Target) -> &'static str {
+    match target {
+        Target::Asker => "`self`",
+        Target::Starter => "`starter`",
+        Target::Beside(_) => "`right`",
+        Target::Number(None, _) => "@N",
+        Target::Number(Some(_), _) => "host/@N",
+        Target::Key(..) => "`^key`",
+        Target::Block(..) => "`%name`",
+        Target::Tag(_) => "`#tag`",
+        Target::Tab(..) => "`name:TAB`",
+        Target::Named(_) => "`name`",
     }
 }
 
-/// Every selector form the parser accepts is taught in the compiled skill,
-/// and the one form it deliberately refuses is explained rather than omitted.
-///
-/// The probes go through the real parser, so a sigil that is added to the
-/// grammar starts failing this test the moment it parses — no second list to
-/// keep in step. `=` parses to an error on purpose (it means the attached
-/// TUI's focus history, which a headless caller does not have); an agent that
-/// meets that refusal with no explanation retries it, so the skill must name
-/// it too.
+/// Every form of a target is taught in the compiled skill, and the one that is
+/// refused is named there: an agent that meets the refusal without a word on it
+/// tries again.
 #[test]
-fn skill_teaches_every_selector_sigil_the_parser_accepts() {
+fn skill_teaches_every_form_of_a_target() {
     let skill = crate::skill::render(crate::skill::SkillScope::Quick);
     for probe in [
+        "self",
+        "starter",
+        "right",
         "@7",
         "edge/@7",
-        ".",
-        "work",
-        "work:1",
-        "work:1.0",
-        "#build",
-        "%reviewer",
         "^ab23cd",
+        "%tests",
+        "#build",
+        "work:logs",
+        "work",
     ] {
-        let Ok(selector) = phux_client::selector::parse(probe) else {
-            continue;
-        };
-        let token = taught_selector_token(&selector);
+        let target = probe.parse().expect(probe);
+        let token = taught_target_token(&target);
         assert!(
             skill.contains(token),
-            "the parser accepts the selector `{probe}` but the compiled agent \
-             skill never teaches {token}; {SKILL_REMEDY}"
+            "`{probe}` is a target, but the compiled agent skill never teaches \
+             {token}; {SKILL_REMEDY}"
         );
     }
-
-    assert!(
-        phux_client::selector::parse("=").is_err(),
-        "`=` is refused for headless callers; if that changed, teach it"
-    );
     assert!(
         skill.contains("`=`"),
-        "the compiled agent skill must explain why `=` is refused; {SKILL_REMEDY}"
+        "the compiled agent skill must say that `=` is refused; {SKILL_REMEDY}"
     );
+}
+
+/// No help and no skill shows a target that is refused, as `work:1.0` is.
+#[test]
+fn no_help_shows_a_target_that_is_refused() {
+    let mut help = root_long_help();
+    all_long_help(&Cli::spec().root, &mut help);
+    for topic in ["targets", "json", "remote", "environment", "exit-codes"] {
+        help.push_str(&crate::help_topic(topic).expect(topic));
+    }
+    help.push_str(&crate::skill::render(crate::skill::SkillScope::Full));
+    let words = help.split(|c: char| c.is_whitespace() || "`'\"(),;".contains(c));
+    let words = words.map(|word| word.trim_end_matches('.'));
+    // More digits are those of a port.
+    let is_meant = |word: &&str| {
+        let after = word.split_once(':').map(|(_, after)| after);
+        word.starts_with('^') && word.len() > 5 || after.is_some_and(|after| after.len() < 4)
+    };
+    let refused: Vec<_> = words
+        .filter(is_meant)
+        .filter(|word| {
+            let read = word.parse::<Target>();
+            let counts = word.contains(":N") || word.contains(":T.") || word.contains(":W");
+            counts || matches!(read, Err(WordsError::Counted(_) | WordsError::Key(_)))
+        })
+        .collect();
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 /// The load-bearing rules the skill exists to carry, pinned by name.
