@@ -51,8 +51,9 @@ runs:
         fi
     # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
     # because the cache budget belongs to main. What it compiles is signed and published, so it has
-    # to come from this run, a green one of BLOOD's, or a push to BLOOD that tried it. Only a run that publishes nothing and leaves
-    # nothing for one that does, a pull request's or one with chosen jobs, takes a branch's too.
+    # to come from this run, a green one of BLOOD's, or a push to BLOOD that tried it. Only a run that
+    # publishes nothing and leaves nothing for one that does, a pull request's or one with chosen jobs,
+    # takes a branch's too.
     - name: Reuse a built compiler
       id: toolchain
       if: steps.handed.outputs.engine != 'true' || inputs.compiler == 'true'
@@ -76,7 +77,14 @@ runs:
           mkdir -p "$toolchains"
           tar -xf "$kept" -C "$toolchains"
           rm -f "$kept"
-          echo "reused=true" >> "$GITHUB_OUTPUT"
+          # Another image may have built it. One that does not run here is built and kept anew.
+          built="$toolchains/blood-${commit:0:10}"
+          if "$built/blood" --version; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the kept compiler does not run on this machine, so Blood is built here"
+            rm -rf "$built"
+          fi
         fi
     # macOS builds with Xcode's own clang.
     - name: Install clang
