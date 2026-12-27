@@ -2,13 +2,21 @@
 //! gone. A block that was closed is there until that can't be undone any more.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use phux_core::block::{BlockKey, Event};
 
 use super::host::Server;
-use crate::workload::tickets;
+use crate::workload::{ReloadingWorkloadRegistry, tickets};
 
 impl Server {
+    /// Know from `records` who is paired, and end the guests of blocks that are
+    /// gone.
+    pub(super) fn reads_who_is_paired(&mut self, records: Option<Arc<ReloadingWorkloadRegistry>>) {
+        self.registry.around_mut().records = records;
+        self.end_left_guests();
+    }
+
     /// Take back what they have who were invited to a block that has just left.
     pub(super) fn end_guests(&self, events: &[Event]) {
         let left = events.iter().filter_map(|event| match event {
@@ -22,7 +30,7 @@ impl Server {
     }
 
     /// The same for blocks that left while no server ran, or when one ended.
-    pub(super) fn end_left_guests(&self) {
+    fn end_left_guests(&self) {
         let there: BTreeSet<_> = self.known.blocks().map(|block| block.key).collect();
         self.end_guests_where(move |block| !there.contains(&block));
     }
