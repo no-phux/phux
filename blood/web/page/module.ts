@@ -12,7 +12,7 @@ type Exports = {
     seedLen: number,
     name: number,
     nameLen: number,
-    watches: number,
+    comes: number,
     now: bigint,
   ) => bigint;
   phux_hear: (tab: bigint, at: number, size: number, now: bigint) => number;
@@ -28,10 +28,15 @@ type Exports = {
   phux_take: (tab: bigint, which: number, at: number, size: number) => void;
 };
 
+const TO_LOOK = 1;
+const BY_LINK = 2;
 export const ENDED = 1;
 export const ELSEWHERE = 2;
 export const MORE = 4;
 export const PLACED = 8;
+/** The server has greeted, and what `WATCHES` says holds. */
+export const GREETED = 16;
+export const WATCHES = 32;
 export type Out = "send" | "cells" | "told" | "opens" | "why";
 const OUTS: Out[] = ["send", "cells", "told", "opens", "why"];
 
@@ -48,10 +53,23 @@ export class Client {
     this.#x.__wasm_call_ctors?.();
   }
 
-  open(cols: number, rows: number, session: string, watches: boolean): void {
+  open(
+    cols: number,
+    rows: number,
+    aim: { session: string; watches: boolean; shared: boolean },
+  ): void {
     this.#tab = this.#lend(seed(), (s, n) =>
-      this.#lend(utf8.encode(session), (at, size) =>
-        this.#x.phux_open(cols, rows, s, n, at, size, Number(watches), now()),
+      this.#lend(utf8.encode(aim.session), (at, size) =>
+        this.#x.phux_open(
+          cols,
+          rows,
+          s,
+          n,
+          at,
+          size,
+          aim.watches ? TO_LOOK : aim.shared ? BY_LINK : 0,
+          now(),
+        ),
       ),
     );
   }

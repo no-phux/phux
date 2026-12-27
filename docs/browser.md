@@ -31,7 +31,8 @@ A [machine policy](./machine-policy.md) that sets `websocket-origins` turns `phu
 
 ## From a link
 
-A share link opens the same page, which then only looks: the server takes no typing from it, and the bar says `view only`. The secret stands behind the `#` of
+A link opens the same page. The server says what it gives, and the page offers no more than that. A share link only looks: the server takes no typing from
+it, there is no keyboard, and the bar says `view only`. The secret stands behind the `#` of
 the link. A browser does not send that part to phux.sh, and the page takes it out of the address before it does anything else.
 
 An invitation (`phux chat invite`, `phux pair`) is no share link. A browser can't accept one yet: the page says so and leaves it

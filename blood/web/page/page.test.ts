@@ -9,12 +9,13 @@ const link = (url: string) =>
   aimOf(`https://phux.sh/connect?url=${encodeURIComponent(url)}#token=${SECRET}`);
 
 describe("the address", () => {
-  test("a share link looks, and its secret is in no address that is dialed", () => {
+  test("a link says that it is one, and its secret is in no address that is dialed", () => {
     expect(link("wss://box.example:8787")).toEqual({
       url: "wss://box.example:8787/",
       secret: SECRET,
       session: "",
-      watches: true,
+      watches: false,
+      shared: true,
     });
   });
   test("an invitation is not tried, and says where it can be used", () => {
@@ -37,6 +38,7 @@ describe("the address", () => {
     expect(aimOf(`http://127.0.0.1:9/#token=${SECRET}`)).toMatchObject({
       url: "ws://127.0.0.1:9/ws",
       watches: false,
+      shared: false,
     });
     expect(aimOf(`https://phux.sh/connect#token=${SECRET}`)).toBeString();
   });

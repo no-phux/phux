@@ -109,6 +109,8 @@ export class Link {
   /** Leaves this connection for a new one. */
   anew(): void {
     const old = this.#socket;
+    // That one is new already.
+    if (old?.readyState === WebSocket.CONNECTING) return;
     this.dial();
     old?.close();
   }

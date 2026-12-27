@@ -7,8 +7,15 @@ priv struct Tab {
     core: bphux.state.Core,
     input: bphux.input.Input,
     screen: bphux.screen.Screen,
-    /// It only looks: nothing typed leaves the page.
+    /// It says of itself that it only looks.
     watches: bool,
+    /// It came by a link. If the server does not say what that gives, it only looks.
+    shared: bool,
+    light: bool = false,
+    /// The connection is to be made again, to say on it that this only looks.
+    anew: bool = false,
+    /// What the server said last was not looked at yet.
+    greeted: bool = false,
     /// More than what programs printed is to be drawn.
     whole: bool = true,
     /// When the clock was last drawn, in its seconds.
@@ -25,16 +32,27 @@ priv struct Tab {
     why: std.bytes.Bytes,
 }
 
-/// The bar of who only looks, and opens nothing here: the tabs, the name of the session, and that it is so.
+/// The bar of who opens nothing here: the tabs and the name of the session.
 priv const GUEST: str = """
 [status]
 left = [{ kind = "windows", format = " {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" } }]
-right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }, { kind = "text", value = " view only ", style = { fg = "theme.dim" } }]
+right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }]
 [sidebar]
 rail = false
 """
 
-priv fn layers(watches: bool) -> Vec<str> { if watches { [GUEST] } else { [] } }
+/// The same for who only looks, and says so.
+priv const LOOKS: str = """
+[status]
+right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }, { kind = "text", value = " view only ", style = { fg = "theme.dim" } }]
+"""
+
+priv fn layers(c: bphux.state.Client) -> Vec<str> { if c.watches { [GUEST, LOOKS] } else if !c.arranges { [GUEST] } else { [] } }
+
+// How a tab comes to `phux_open`. Any other number is a person at their own server.
+priv const TO_LOOK: u32 = 1
+/// The server says what the link gives.
+priv const BY_LINK: u32 = 2
 
 // What `phux_step` answers, added up.
 priv const ENDED: u32 = 1
@@ -43,6 +61,10 @@ priv const ELSEWHERE: u32 = 2
 /// Call again without waiting.
 priv const MORE: u32 = 4
 priv const PLACED: u32 = 8
+/// The server has greeted this connection, and what follows holds.
+priv const GREETED: u32 = 16
+/// Nothing is typed here.
+priv const WATCHES: u32 = 32
 
 /// A page draws a color as it is given, and has every glyph.
 priv fn outer(light: bool) -> bphux.screen.Outer {
@@ -55,8 +77,11 @@ priv fn outer(light: bool) -> bphux.screen.Outer {
 }
 
 /// Dark, until `phux_colors` says other. `seed` is 12 random bytes. `name` is the session that is meant, or empty.
+/// `comes` is one of the three below.
 @export("phux_open")
-pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], watches: bool, now_ns: u64) -> u64 {
+pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], comes: u32, now_ns: u64) -> u64 {
+    let watches = comes == TO_LOOK
+    let shared = comes == BY_LINK
     let core = begun(cols.to_u64(), rows.to_u64(), seed, now_ns)
     core.role = if watches { bphux.VIEWER } else { 0 }
     core.opens = true
@@ -64,9 +89,9 @@ pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], watches: bool, now_ns:
     core.meet(bphux.two.Link.new(std.text.from_utf8_lossy(name), .Joins))
     let config: Vec<str> = []
     let input = bphux.input.Input.new(config)
-    let screen = bphux.screen.Screen.new(layers(watches), outer(false))
+    let screen = bphux.screen.Screen.new(layers(core.client), outer(false))
     core.client.sidebar_from = screen.look.sidebar_from()
-    std.hot.box_new<Tab>(Tab { core, input, screen, watches, send: std.bytes.Bytes.new(), cells: std.bytes.Bytes.new(), told: std.bytes.Bytes.new(), opens: std.bytes.Bytes.new(), why: std.bytes.Bytes.new() })
+    std.hot.box_new<Tab>(Tab { core, input, screen, watches, shared, send: std.bytes.Bytes.new(), cells: std.bytes.Bytes.new(), told: std.bytes.Bytes.new(), opens: std.bytes.Bytes.new(), why: std.bytes.Bytes.new() })
 }
 
 priv fn begun(cols: u64, rows: u64, seed: [u8], now_ns: u64) -> bphux.state.Core {
@@ -91,8 +116,21 @@ pub fn hear(handle: u64, frame: [u8], now_ns: u64) -> bool {
         // It says that the server is there, and has said so by coming.
         if frame[4] == bphux.PONG { return true }
         t.core.apply(frame[4], frame[5..])?
+        if frame[4] == bphux.HELLO_OK { t.greeted = true; t.learn() }
         true
     } catch { std.Malformed { .. } => false }
+}
+
+/// Offers what the server gives. One that says nothing of it is older, and a link then has to be one to look at.
+priv fn Tab.learn(mut t: Tab) {
+    if t.shared && !t.watches && !(t.core.greeting is .Rights) { t.watches = true; t.anew = true }
+    t.dress()
+}
+
+priv fn Tab.dress(mut t: Tab) {
+    t.screen.restyle(layers(t.core.client), outer(t.light))
+    t.screen.anew()
+    t.whole = true
 }
 
 /// Takes what the person does, in the words of a terminal: Kitty's keys, SGR's mouse, whole pastes and the focus.
@@ -120,9 +158,8 @@ pub fn resize(handle: u64, cols: u32, rows: u32, width: u32, height: u32) {
 pub fn colors(handle: u64, light: bool) {
     let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
     defer std.hot.box_put<Tab>(handle, move t)
-    t.screen.restyle(layers(t.watches), outer(light))
-    t.screen.anew()
-    t.whole = true
+    t.light = light
+    t.dress()
 }
 
 /// The connection is gone, and the page tries for another one for the `tries`th time.
@@ -142,6 +179,8 @@ pub fn lost(handle: u64, tries: u32) {
 pub fn again(handle: u64, seed: [u8], now_ns: u64) {
     let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
     defer std.hot.box_put<Tab>(handle, move t)
+    t.anew = false
+    t.greeted = false
     let link = std.mem.take(mut t.core.two)
     if std.mem.take(mut t.core.go) is .Some(to) { link = .Some(bphux.net.link_to(to, link, .Joins)) }
     let role = if t.watches { bphux.VIEWER } else { 0u8 }
@@ -242,9 +281,11 @@ priv fn Tab.state(mut t: Tab) -> u32 {
         else { .None }
     if why is .Some(text) { t.why.clear(); t.why.push_str(text); return ENDED }
     let all: u32 = 0
-    if t.core.go is .Some(_) { all |= ELSEWHERE }
+    if t.anew || t.core.go is .Some(_) { all |= ELSEWHERE }
     if t.screen.pictures.busy() { all |= MORE }
     if t.core.placed { all |= PLACED }
+    if t.greeted && !t.anew { all |= GREETED }
+    if t.core.client.watches { all |= WATCHES }
     all
 }
 

@@ -3,7 +3,7 @@
 import { aimOf, type Aim } from "./address.ts";
 import { DARK, LIGHT, Painter, rowsIn } from "./draw.ts";
 import { Link, type Line } from "./link.ts";
-import { ELSEWHERE, ENDED, load, MORE, type Client } from "./module.ts";
+import { ELSEWHERE, ENDED, GREETED, load, MORE, WATCHES, type Client } from "./module.ts";
 import { Pictures } from "./pictures.ts";
 import { listen } from "./pointer.ts";
 import { toldIn } from "./told.ts";
@@ -46,6 +46,7 @@ function start(aim: Aim, client: Client): void {
   const painter = new Painter(text);
   const pictures = new Pictures(below, above, painter);
   const light = matchMedia("(prefers-color-scheme: light)");
+  let allowed: boolean | undefined;
   let [motion, asked, timer, over] = [false, false, 0, false];
 
   const soon = () => {
@@ -136,6 +137,7 @@ function start(aim: Aim, client: Client): void {
     show();
     if (state & ENDED) return end(client.words("why"));
     if (state & ELSEWHERE) link.anew();
+    if (state & GREETED) allow((state & WATCHES) === 0);
     if (state & MORE) soon();
     else timer = window.setTimeout(soon, client.wait());
   }
@@ -144,7 +146,7 @@ function start(aim: Aim, client: Client): void {
     over = true;
     link.end();
     // Which of these it was, a guest is not told.
-    if (aim.watches && why.startsWith("detached: "))
+    if (aim.shared && why.startsWith("detached: "))
       return say(
         "There is nothing more to see: the link is over, or what it showed has ended.",
         "Try again",
@@ -195,7 +197,7 @@ function start(aim: Aim, client: Client): void {
   }
 
   const { cols, rows } = measure();
-  client.open(cols, rows, aim.session, aim.watches);
+  client.open(cols, rows, aim);
   if (light.matches) client.colors(true);
   dial();
   fit();
@@ -218,16 +220,23 @@ function start(aim: Aim, client: Client): void {
     type,
     motion: () => motion,
     tapped: () => {
-      if (!aim.watches) field.focus({ preventScroll: true });
+      if (!field.hidden) field.focus({ preventScroll: true });
     },
   });
-  if (aim.watches) field.hidden = true;
-  else {
-    typing(field, find("row", HTMLElement), (bytes) => {
-      rest();
-      type(bytes);
-    });
-    field.focus({ preventScroll: true });
+  const row = find("row", HTMLElement);
+  typing(field, row, (bytes) => {
+    rest();
+    type(bytes);
+  });
+  allow(!aim.watches && !aim.shared);
+
+  /** Whether anything can be typed. By a link only the server knows it. */
+  function allow(types: boolean): void {
+    if (allowed === types) return;
+    allowed = types;
+    field.hidden = !types;
+    row.hidden = !types || !matchMedia("(pointer: coarse)").matches;
+    if (types) field.focus({ preventScroll: true });
   }
 }
 
