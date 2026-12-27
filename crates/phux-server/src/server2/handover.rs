@@ -47,6 +47,7 @@ use crate::runtime::upgrade::{
 };
 use crate::state::OsKeys;
 use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};
+use phux_resource::handoff_env::PRIVACY_AT_START_ENV;
 
 pub(super) use before::Before;
 pub(crate) use file::preflight;
@@ -190,6 +191,15 @@ impl Again {
             self.args.extend([SOCKET.into(), socket.into()]);
         }
         self
+    }
+
+    /// Keep what macOS lets this process do. It decides that when a process starts,
+    /// and a process that goes on as another program has only what it began with.
+    pub(super) fn remember_permissions(&self) {
+        let began_with = self.env.privacy_at_start.as_deref();
+        if began_with.is_some() || !self.goes_on() {
+            crate::about::privacy::remember_start(began_with);
+        }
     }
 
     /// Whether it goes on from another.
@@ -429,7 +439,11 @@ impl Upgrade<'_> {
         // What keeps the computer awake watches this process, which stays.
         crate::keep_awake::release();
         crate::audit::write_out();
-        Err((ready.program.command()?)
+        let mut command = ready.program.command()?;
+        if let Some(began_with) = crate::about::privacy::at_start_env() {
+            command.env(PRIVACY_AT_START_ENV, began_with);
+        }
+        Err(command
             .args(&self.again.args)
             .arg(RESUME)
             .arg(ready.file.as_raw_fd().to_string())

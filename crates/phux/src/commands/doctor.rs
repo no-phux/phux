@@ -142,9 +142,9 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         checks.extend(too_old::checks());
     } else {
         checks.extend(check_server_health(&socket_path));
-        checks.extend(check_permissions(&socket_path));
         checks.push(plugins::check(&socket_path));
     }
+    checks.extend(check_permissions(&socket_path));
     checks.extend([
         check_agent_shim(),
         check_skill(),

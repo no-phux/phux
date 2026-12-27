@@ -88,7 +88,7 @@ use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::checklist_of;
+pub(crate) use doctor::{checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.

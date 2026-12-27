@@ -73,6 +73,13 @@ pub const AWAY: &str = "host.away";
 /// What works on this computer, and what mends the rest. Asked `{}`, it answers
 /// in [`JSON`] the `checklist` of `phux doctor --json` run there.
 pub const CHECKLIST: &str = "host.checklist";
+
+/// What macOS lets this server do, and so each program that it starts.
+///
+/// Asked `{}`, it answers in [`JSON`] what `phux server permissions --json` says,
+/// but for its `bundle`. Only who may do everything here may ask it.
+pub const PERMISSIONS: &str = "host.permissions";
+
 /// The computers that are linked here, and what runs on each. Asked `{}`, it
 /// answers a list of [`Computer`] in [`JSON`].
 pub const COMPUTERS: &str = "host.computers";
