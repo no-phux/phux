@@ -533,7 +533,7 @@ fn skill_teaches_every_form_of_a_target() {
 #[test]
 fn no_help_shows_a_target_that_is_refused() {
     let mut help = root_long_help();
-    all_long_help(&Cli::spec().root, &mut help);
+    all_long_help(Cli::spec().root, &mut help);
     for topic in ["targets", "json", "remote", "environment", "exit-codes"] {
         help.push_str(&crate::help_topic(topic).expect(topic));
     }
@@ -542,8 +542,10 @@ fn no_help_shows_a_target_that_is_refused() {
     let words = words.map(|word| word.trim_end_matches('.'));
     // More digits are those of a port.
     let is_meant = |word: &&str| {
-        let after = word.split_once(':').map(|(_, after)| after);
-        word.starts_with('^') && word.len() > 5 || after.is_some_and(|after| after.len() < 4)
+        let is_key =
+            |key: &str| key.len() > 4 && key.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        let in_session = |(name, after): (&str, &str)| !name.is_empty() && after.len() < 4;
+        word.strip_prefix('^').is_some_and(is_key) || word.split_once(':').is_some_and(in_session)
     };
     let refused: Vec<_> = words
         .filter(is_meant)

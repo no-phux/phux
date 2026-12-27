@@ -1464,7 +1464,7 @@ Global flags:
 Examples:
     $ phux ask --wait --suggest yes --suggest no . "Deploy?"
 
-    $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
+    $ phux ask @7 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
 
@@ -2978,7 +2978,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux give work:1.0
+    $ phux give @7
 
     $ phux give --json @7
 
@@ -3479,7 +3479,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux insert-pane work:1.0 @9
+    $ phux insert-pane @7 @9
 
     $ phux insert-pane --split vertical --ratio 0.3 @7 @9
 ```
@@ -3489,10 +3489,10 @@ Examples:
 ```text
 Kill a session, tab, pane, or the server
 
-`TARGET` uses the selector grammar (`phux help targets`): `name`, `name:N`,
-`name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`. A selector naming a whole
-session ends every pane in it and deletes the session; any other kills the panes
-it resolves to. `--server` stops the server process instead (local socket only).
+`TARGET` uses the selector grammar (`phux help targets`): `name`, `name:TAB`,
+`@N`, `%name`, `^key`, `#tag`, `.`. A selector naming a whole session ends every
+pane in it and deletes the session; any other kills the panes it resolves to.
+`--server` stops the server process instead (local socket only).
 
 Usage: phux kill [FLAGS] [TARGET]
 
@@ -3521,7 +3521,7 @@ Global flags:
       --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
-    $ phux kill work:1.0
+    $ phux kill work:logs
 
     $ phux kill --yes work
 
@@ -3580,7 +3580,7 @@ Examples:
 
     $ phux launch codex -- --model o3
 
-    $ phux launch --target work:1.0 --split vertical codex
+    $ phux launch --target @7 --split vertical codex
 ```
 
 ## `phux lock`
@@ -4195,7 +4195,7 @@ Global flags:
 Examples:
     $ phux mv @7 review
 
-    $ phux mv --split vertical @7 work:0.1
+    $ phux mv --split vertical @7 @9
 ```
 
 ## `phux new`
@@ -4849,7 +4849,7 @@ Global flags:
 Examples:
     $ phux play demo.cast
 
-    $ phux play --speed 2 demo.cast work:1.0
+    $ phux play --speed 2 demo.cast @7
 
     $ phux play --loop --idle-limit 0.5 --json demo.cast
 ```
@@ -5333,7 +5333,7 @@ Global flags:
 Examples:
     $ phux rec -o demo.gif
 
-    $ phux rec -o demo.cast --duration 30 work:1.0
+    $ phux rec -o demo.cast --duration 30 @7
 
     $ phux rec --composited --size 1920x1080 -o demo.cast work
 
@@ -5388,7 +5388,7 @@ Global flags:
 Examples:
     $ phux relaunch @7
 
-    $ phux relaunch --approve-raw ^3f9a2c
+    $ phux relaunch --approve-raw ^3fga2c
 
 See also: `phux restore` relaunches every pane a server restart ended.
 ```
@@ -5853,8 +5853,8 @@ See also: `phux relaunch` starts one stopped pane.
 ```text
 Remove a stopped pane, or delete an empty session
 
-`TARGET` is a pane selector (`@N`, `name:N.M`, a key `^ab23cd`) whose process
-has ended, or a session name with no panes. A pane that still runs, or a session
+`TARGET` is a pane selector (`@N`, `%name`, a key `^ab23cd`) whose process has
+ended, or a session name with no panes. A pane that still runs, or a session
 that still has panes, is refused: stop it with `phux kill` first.
 
 Usage: phux rm [--yes] [--json] <TARGET>
@@ -5918,7 +5918,7 @@ Global flags:
 Examples:
     $ phux run build "cargo test"
 
-    $ phux run --timeout 30 work:1.0 "cargo test"
+    $ phux run --timeout 30 @7 "cargo test"
 ```
 
 ## `phux runtime-info`
@@ -6056,7 +6056,7 @@ Global flags:
 Examples:
     $ phux send-keys demo "echo hi" Enter
 
-    $ phux send-keys work:1.0 C-c
+    $ phux send-keys @7 C-c
 
     $ phux send-keys --when-quiet 2 --timeout 5m @7 "run the tests" Enter
 ```
@@ -6615,7 +6615,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux slot add --to work:0.0 @9
+    $ phux slot add --to @7 @9
 
     $ phux slot next
 
@@ -6785,7 +6785,7 @@ Examples:
 
     $ phux snapshot --since-agent --tail 200 @7
 
-    $ phux snapshot --json work:1.0
+    $ phux snapshot --json @7
 ```
 
 ## `phux spawn`
@@ -6860,7 +6860,7 @@ Examples:
 
     $ phux spawn --session work -- htop
 
-    $ phux spawn --target work:1.0 --split vertical -- npm run dev
+    $ phux spawn --target @7 --split vertical -- npm run dev
 
     $ phux spawn --json -c /tmp
 ```
@@ -6916,7 +6916,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux swap-pane work:0.0 work:0.1
+    $ phux swap-pane @7 @9
 
     $ phux swap-pane @7 @9
 ```
@@ -7041,7 +7041,7 @@ Global flags:
       --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
-    $ phux take --ttl 10m work:1.0
+    $ phux take --ttl 10m @7
 
     $ phux take --ttl 300 @7
 
@@ -7457,7 +7457,7 @@ Global flags:
 Examples:
     $ phux upload @7 ./screenshot.png
 
-    $ phux upload --json work:1.0 notes.md
+    $ phux upload --json @7 notes.md
 
 See also: `phux download` fetches a file from the server, and `phux cp` copies
 one between machines.
@@ -7603,7 +7603,7 @@ Global flags:
 Examples:
     $ phux watch build
 
-    $ phux watch --json work:1.0
+    $ phux watch --json @7
 
     $ phux watch --until asked --timeout 120 reviewer
 

@@ -187,7 +187,7 @@ pub(crate) struct MvArgs {
 /// Both selectors must each resolve to exactly one local pane. Split
 /// geometry is preserved and attached clients retain their local focus.
 #[derive(Debug, Args)]
-#[usage(example = "phux swap-pane @7 @9", example = "phux swap-pane @7 @9")]
+#[usage(example = "phux swap-pane @7 @9")]
 pub(crate) struct SwapPaneArgs {
     /// First pane selector.
     pub(crate) first: String,
