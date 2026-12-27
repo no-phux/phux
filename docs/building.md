@@ -24,7 +24,7 @@ Drive a pane from code, show agent activity or report the status of your own pro
 - [Resource kinds](./resource-kinds.md): `phux agent doc serve` publishes a
   typed document over a pipe.
 - [Write a creator](./creators.md): show your own conversations and jobs as
-  blocks. For phux 2.0; not in a release yet.
+  blocks. For phux 2.0, which the `blood` channel has.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program)
   and [Embed phux](./embedding.md).

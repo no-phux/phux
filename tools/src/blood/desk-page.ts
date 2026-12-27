@@ -90,7 +90,7 @@ export async function deskPage(): Promise<number> {
       return new Response("");
     },
   });
-  const opens = process.env["DESK_LINE"] === "2.0" ? asTile : mirrored;
+  const opens = process.env["DESK_LINE"] === "1.x" ? mirrored : asTile;
   try {
     const code = await opens({ browser, folder, site: site.url.href });
     process.stdout.write(`the page said:\n${readFileSync(said, "utf8")}`);

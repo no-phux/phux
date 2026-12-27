@@ -37,13 +37,13 @@ pub(crate) fn page() -> Page {
          binds:\n\n\
          1. `$PHUX_SOCKET` if set (an explicit `--socket` flag still \
             overrides it);\n\
-         2. `$XDG_RUNTIME_DIR/<profile-dir>/phux.sock` if `XDG_RUNTIME_DIR` \
+         2. `$XDG_RUNTIME_DIR/<profile-dir>/phux2.sock` if `XDG_RUNTIME_DIR` \
             is set;\n\
-         3. `/run/user/<uid>/<profile-dir>/phux.sock` if `XDG_RUNTIME_DIR` \
+         3. `/run/user/<uid>/<profile-dir>/phux2.sock` if `XDG_RUNTIME_DIR` \
             is unset and that login runtime directory exists and is owned \
             by this user (sessions such as Tailscale SSH or cron that omit \
             the variable still reach the systemd `--user` server);\n\
-         4. `/tmp/phux-<user>[-<profile>]/phux.sock` otherwise.\n\n\
+         4. `/tmp/phux-<user>[-<profile>]/phux2.sock` otherwise.\n\n\
          The parent directory is created mode `0700`. Its sibling \
          `spawn.lock` serialises auto-spawn so concurrent invocations elect \
          one server rather than racing to bind.\n\n\
@@ -324,7 +324,7 @@ mod tests {
         // only when the variable is unset (as it is in the test runner;
         // guarded so an operator's environment cannot fail the suite).
         if std::env::var_os("PHUX_SOCKET").is_none() {
-            ends_with(&phux_config::socket::default_socket_path(), "/phux.sock");
+            ends_with(&phux_config::socket::default_socket_path(), "/phux2.sock");
         }
     }
 }

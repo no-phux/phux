@@ -247,7 +247,9 @@ phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
+**Blood** is phux 2.0. What runs in your 1.x server goes on in it, and
+[your sessions come along](./recovery.md#coming-from-phux-1x).
+On this channel, `phux` and `phux attach` draw with a terminal UI written in Blood.
 To go back to the Rust one, set `blood-ui = false` under `[labs]` in
 `config.toml`, or `PHUX_UI=rust` for one command. phux also uses the Rust one,
 and says why, when the Blood one cannot start. On a Mac this channel needs
