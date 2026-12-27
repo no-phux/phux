@@ -51,9 +51,6 @@ phux-terminal.workspace = true
 phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
-phux-agent-session.workspace = true
-# Durable SDK owner; the daemon-managed guardian outlives native viewers.
-phux-agent-host.workspace = true
 phux-client.workspace = true
 # `archive import --plan` prints the shared host/directory/project lines.
 phux-client-core.workspace = true
@@ -142,8 +139,6 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 # Validates `phux mission --json` against the committed JSON Schema; the
 # default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
-# Read-only inspection of the work store while the keeper holds its lock.
-rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"
 blake2 = "0.11"

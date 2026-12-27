@@ -311,6 +311,6 @@ fn a_tool_call_follows_the_same_rule() {
     assert_eq!(mcp.request("tools/call", &kill)["isError"], false);
     let again = mcp.request("tools/call", &kill);
     assert_eq!(again["isError"], true, "{again}");
-    assert!(again.to_string().contains("HOST/@N"), "{again}");
+    assert!(again.to_string().contains("box/@N"), "{again}");
     assert!(Two::sessions(&two.far).contains(&"work".to_owned()));
 }

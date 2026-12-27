@@ -130,8 +130,12 @@ pub(crate) struct RemoteAttach<'a> {
 /// `phux attach NAME` for a registered `NAME`: the same ladder as
 /// `phux --remote NAME`, entered from the entry the registry already
 /// resolved.
-pub(crate) fn run_registered(name: &str, entry: RemoteEntry, rec: Option<&RecordSpec>) -> ExitCode {
-    if let Err(paused) = refuse_paused(&entry) {
+pub(crate) fn run_registered(
+    name: &str,
+    entry: &RemoteEntry,
+    rec: Option<&RecordSpec>,
+) -> ExitCode {
+    if let Err(paused) = refuse_paused(entry) {
         crate::output::error_block(paused.lines());
         return ExitCode::FAILURE;
     }
@@ -149,7 +153,7 @@ pub(crate) fn run_registered(name: &str, entry: RemoteEntry, rec: Option<&Record
         bootstrap: Bootstrap::Auto,
         rec,
     };
-    attach_to(&args, &entry)
+    attach_to(&args, entry)
 }
 
 /// A paused host is kept but never dialed (`phux host disable`).
@@ -164,7 +168,7 @@ fn refuse_paused(entry: &RemoteEntry) -> Result<(), String> {
 }
 
 /// Resolve a `--remote` target to a registered host and attach to it.
-pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
+pub(crate) fn run(args: &RemoteAttach<'_>) -> ExitCode {
     let was_registered = args.code.is_none() && find_entry(&args.target).is_some();
     let entry = match resolve(&args.target, args.code, args.bootstrap) {
         Ok(entry) => entry,
@@ -174,7 +178,7 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
         }
     };
     if was_registered {
-        return attach_to(&args, &entry);
+        return attach_to(args, &entry);
     }
     // A pasted code registers its `wss://` url with the link's QUIC route
     // beside it; move onto QUIC now if it answers. The ssh rung already
@@ -184,7 +188,7 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
-    attach_to(&args, &entry)
+    attach_to(args, &entry)
 }
 
 /// Attach by the way that every verb takes, with nothing set up there over ssh

@@ -3,7 +3,6 @@ pub(crate) mod action_flags;
 pub(crate) mod fork;
 mod hook_payload;
 mod hook_transcript;
-mod list;
 mod offline;
 mod prompt;
 mod record;
@@ -71,4 +70,3 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         }
     }
 }
-
