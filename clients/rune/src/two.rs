@@ -27,6 +27,7 @@ pub(crate) mod given;
 pub(crate) mod inbox;
 mod linked;
 pub(crate) mod pane;
+mod talk;
 
 use approvals::Approvals;
 use changes::{Closed, Going};
@@ -84,6 +85,8 @@ pub(crate) struct Turn {
     pub(crate) moved: bool,
     /// What did not work, in the words for a person.
     pub(crate) refused: Vec<String>,
+    /// The same of what the person said aloud, with their words.
+    pub(crate) unheard: Vec<(String, String)>,
     /// This phone came to something new that it asked for.
     pub(crate) arrived: bool,
     /// Something closes, which can be taken back.

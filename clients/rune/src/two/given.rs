@@ -38,6 +38,8 @@ pub(crate) enum What {
     Answer,
     /// A session or a tab.
     Make,
+    /// An agent, for what a person said.
+    Agent(String),
     /// And what it is called.
     Close(String),
     Change,
@@ -73,6 +75,7 @@ impl What {
             Self::Draft(_) => "sent",
             Self::Answer => "answered",
             Self::Make => "opened",
+            Self::Agent(_) => "started",
             Self::Close(_) => "closed",
             Self::Change => "done",
             Self::Scroll => return None,
@@ -197,9 +200,14 @@ impl Two {
             What::Draft(number) => Some(*number),
             _ => None,
         };
-        let words = what.became(&how, place);
-        if let Some(words) = words.filter(|words| !turn.refused.contains(words)) {
-            turn.refused.push(words);
+        let said = match &what {
+            What::Agent(said) => Some(said.clone()),
+            _ => None,
+        };
+        match (what.became(&how, place), said) {
+            (Some(words), Some(said)) => turn.unheard.push((words, said)),
+            (Some(words), None) if !turn.refused.contains(&words) => turn.refused.push(words),
+            _ => {}
         }
         turn.drafts.extend(draft.map(|number| (number, how)));
     }
@@ -242,6 +250,7 @@ impl Two {
             closed.name.push_str(&place);
         }
         turn.changed = turn.closed.is_some() || !turn.refused.is_empty() || !turn.drafts.is_empty();
+        turn.changed |= !turn.unheard.is_empty();
         turn
     }
 }

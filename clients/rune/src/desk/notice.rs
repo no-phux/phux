@@ -206,6 +206,20 @@ impl Desk {
         self.post(NoticeKind::Error, text.into(), Some((label, action)), None);
     }
 
+    /// [`Self::fail`] that stays until its button is pressed or it is put
+    /// away. The toast's number.
+    pub(crate) fn fail_until_taken(
+        &mut self,
+        text: &str,
+        label: &'static str,
+        action: fn(&mut Self),
+    ) -> Option<u64> {
+        const LONG: f64 = 24.0 * 60.0 * 60.0;
+        let offer = Some((label, action));
+        self.post_for(LONG, NoticeKind::Error, text.to_owned(), offer, None);
+        self.toast_saying(text)
+    }
+
     /// Something needed the connection, and there isn't one.
     pub(crate) fn say_not_connected(&mut self) {
         self.fail(NOT_CONNECTED, "Retry", Self::reconnect);

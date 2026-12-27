@@ -38,6 +38,7 @@ mod paste;
 mod scroll;
 mod slot;
 mod swipe;
+mod talk;
 mod version;
 
 pub(crate) use beside::blocks_here;
@@ -237,6 +238,9 @@ impl Desk {
         for refused in turn.refused {
             self.input_refusals += 1;
             self.say(NoticeKind::Error, refused);
+        }
+        for (why, said) in turn.unheard {
+            self.keep_words(&format!("{why}. It was for: {said}"), said);
         }
         if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             if turn.moved {

@@ -76,8 +76,11 @@ pub struct Phone {
     pub composer: composer::Composer,
     /// Words heard for a session, waiting for it to show.
     pub dictation: Option<dictation::Dictation>,
-    /// A task heard for a new agent, waiting for the computer.
-    pub agent: Option<talk::Agent>,
+    /// Tasks heard for new agents, waiting for the computer.
+    pub agents: std::collections::VecDeque<talk::Agent>,
+    /// Words that went nowhere, each with its notice, and those to copy.
+    kept_words: Vec<(u64, String)>,
+    copied_words: Option<String>,
     /// The long-press menu over a Sessions row.
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
@@ -150,7 +153,9 @@ impl Default for Phone {
             query: rune::TextEdit::new(""),
             composer: composer::Composer::default(),
             dictation: None,
-            agent: None,
+            agents: std::collections::VecDeque::new(),
+            kept_words: Vec::new(),
+            copied_words: None,
             menu: None,
             page_size: [0.0; 2],
             top_bar_h: 0.0,

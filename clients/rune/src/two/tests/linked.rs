@@ -23,7 +23,7 @@ impl Phone {
     }
 
     /// Goes to the computer "mini", which the paired one has linked.
-    fn goes_behind(&mut self) -> Scene {
+    pub(super) fn goes_behind(&mut self) -> Scene {
         let (mut two, mut scene) = Scene::new();
         "mini".clone_into(&mut two.name);
         self.does(|desk| desk.put_before(OnPhone::new(two)));

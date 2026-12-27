@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 use super::super::{Desk, NoticeKind};
 use super::dictation::WAIT;
+#[cfg(feature = "line2")]
+use crate::two::Two;
 
 /// The host new voice agents start on, by name.
 const DEFAULT_HOST: &str = "talk_host";
@@ -35,12 +37,15 @@ pub struct Talk {
 /// A new agent's task and place, waiting for the computer to attach.
 #[derive(Debug, Clone)]
 pub struct Agent {
-    task: String,
+    pub(in crate::desk::phone) task: String,
     /// Dictated to this session if it's there; an agent starts if not.
-    session: Option<String>,
+    pub(in crate::desk::phone) session: Option<String>,
     host: Option<String>,
     folder: Option<String>,
-    since: Instant,
+    pub(in crate::desk::phone) since: Instant,
+    /// Where it starts, once this phone is on its way there.
+    #[cfg(feature = "line2")]
+    pub(in crate::desk::phone) place: Option<Place>,
 }
 
 /// A host agents can start on, with the folders its terminals are in.
@@ -154,6 +159,10 @@ impl Desk {
     /// its hub reaches. Folders are where their terminals are, the last
     /// used first.
     pub(crate) fn talk_places(&self) -> Vec<Place> {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.paired_two() {
+            return self.with_last_folders(self.places_on(two));
+        }
         let here = self.machines.label().to_owned();
         let mut places = vec![Place {
             name: here,
@@ -170,22 +179,44 @@ impl Desk {
         }));
         for place in &mut places {
             let host = (!place.here).then_some(place.name.as_str());
-            let mut folders: Vec<String> = self
-                .prefs
-                .get::<String>(&folder_key(&place.name))
-                .into_iter()
-                .collect();
             if place.here {
-                folders.extend(self.focused_cwd());
+                place.folders.extend(self.focused_cwd());
             }
             for pane in &topology.panes {
                 if pane.terminal_id.host().map(SatelliteHost::as_str) == host {
-                    folders.extend(pane.cwd.clone().filter(|cwd| !cwd.is_empty()));
+                    let cwd = pane.cwd.clone().filter(|cwd| !cwd.is_empty());
+                    place.folders.extend(cwd);
                 }
             }
+        }
+        self.with_last_folders(places)
+    }
+
+    /// The paired computer and those it has linked. Of a linked one the
+    /// folders are known once it is on the screen.
+    #[cfg(feature = "line2")]
+    fn places_on(&self, two: &Two) -> Vec<Place> {
+        let linked = two.linked_names().into_iter().map(|name| Place {
+            name,
+            here: false,
+            folders: Vec::new(),
+        });
+        let mut places = vec![Place {
+            name: self.machines.label().to_owned(),
+            here: true,
+            folders: two.folders(),
+        }];
+        places.extend(linked);
+        places
+    }
+
+    /// Each with the folder first that was used there last, and none twice.
+    fn with_last_folders(&self, mut places: Vec<Place>) -> Vec<Place> {
+        for place in &mut places {
+            let last = self.prefs.get::<String>(&folder_key(&place.name));
+            place.folders.splice(0..0, last);
             let mut seen = std::collections::HashSet::new();
-            folders.retain(|f| seen.insert(f.clone()));
-            place.folders = folders;
+            place.folders.retain(|f| seen.insert(f.clone()));
         }
         places
     }
@@ -203,12 +234,16 @@ impl Desk {
     /// folder first), the default host, and the sessions words can go to.
     pub fn talk_menu(&self) -> Value {
         let places = self.talk_places();
-        let sessions: Vec<&str> = self
+        let sessions: Vec<String> = self
             .connection
             .topology
             .iter()
-            .flat_map(|t| t.sessions.iter().map(|s| s.name.as_str()))
+            .flat_map(|t| t.sessions.iter().map(|s| s.name.clone()))
             .collect();
+        #[cfg(feature = "line2")]
+        let sessions = self
+            .paired_two()
+            .map_or(sessions, |two| two.session_names().unwrap_or_default());
         json!({
             "host": self.talk_host(&places),
             "hosts": places.iter().map(|p| json!({"name": p.name, "here": p.here, "folders": p.folders})).collect::<Vec<_>>(),
@@ -239,88 +274,59 @@ impl Desk {
         let Some(phone) = self.phone.as_mut().filter(|_| !words.is_empty()) else {
             return;
         };
-        phone.agent = Some(Agent {
+        phone.agents.push_back(Agent {
             task: words,
             session,
             host: talk.host.or(host),
             folder: talk.folder.or(folder),
             since: Instant::now(),
+            #[cfg(feature = "line2")]
+            place: None,
         });
         self.follow_dictation();
     }
 
-    /// The waiting agent, started once attached. True while it waits.
+    /// The agents that wait, the oldest first, each started once the computer
+    /// is known. True while one waits.
     pub(in crate::desk) fn follow_agent(&mut self) -> bool {
-        let Some(agent) = self.phone.as_mut().and_then(|p| p.agent.take()) else {
+        let Some(agent) = self.phone.as_mut().and_then(|p| p.agents.pop_front()) else {
             return false;
         };
-        if agent.since.elapsed() > WAIT {
-            let why = format!(
-                "Agent not started: the computer didn't answer in time. It was for: {}",
-                agent.task
-            );
-            self.say(NoticeKind::Error, why);
+        let waits = self.agent_step(agent);
+        let Some(phone) = self.phone.as_mut() else {
             return false;
+        };
+        if let Some(agent) = waits {
+            phone.agents.push_front(agent);
+        }
+        !phone.agents.is_empty() || phone.dictation.is_some()
+    }
+
+    /// One step: `Some` to keep waiting.
+    fn agent_step(&mut self, agent: Agent) -> Option<Agent> {
+        if agent.since.elapsed() > WAIT {
+            let why = "the computer didn't answer in time".to_owned();
+            #[cfg(feature = "line2")]
+            let why = self.two().and_then(Two::why_away).unwrap_or(why);
+            self.not_started(&why, agent.task);
+            return None;
+        }
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.agent_step_on_two(agent);
         }
         let (Some(topology), Some(client)) =
             (&self.connection.topology, self.connection.client.clone())
         else {
-            if let Some(phone) = self.phone.as_mut() {
-                phone.agent = Some(agent);
-            }
-            return true;
+            return Some(agent);
         };
         let taken: Vec<String> = topology.sessions.iter().map(|s| s.name.clone()).collect();
-        if let Some(session) = &agent.session {
-            if taken.contains(session) {
-                self.dictate(session, &agent.task);
-                return self.phone.as_ref().is_some_and(|p| p.dictation.is_some());
-            }
-            let why = format!("There's no session {session}, so a new agent has your words.");
-            self.say(NoticeKind::Info, why);
+        if agent.session.is_some() {
+            return self.words_for_session(agent, &taken);
         }
-        let places = self.talk_places();
-        let host = agent.host.unwrap_or_else(|| self.talk_host(&places));
-        let Some(place) = places.iter().find(|p| names(&host, &p.name)) else {
-            let why = format!(
-                "Agent not started: Phux can't reach {host}. It was for: {}",
-                agent.task
-            );
-            self.say(NoticeKind::Error, why);
-            return false;
-        };
-        let folder = match agent.folder {
-            // A path as given; a name (from Shortcuts) is one of the host's folders.
-            Some(path) if path.starts_with(['/', '~']) => Some(path),
-            Some(name) => {
-                let found = place.folders.iter().find(|f| {
-                    Path::new(f)
-                        .file_name()
-                        .is_some_and(|base| names(&name, &base.to_string_lossy()))
-                });
-                if found.is_none() {
-                    let why = format!(
-                        "No folder {name} open on {}; starting in the last one used.",
-                        place.name
-                    );
-                    self.say(NoticeKind::Info, why);
-                }
-                found.or_else(|| place.folders.first()).cloned()
-            }
-            None => place.folders.first().cloned(),
-        };
-        if let Some(folder) = &folder {
-            let _ = self.prefs.set(&folder_key(&place.name), folder);
-        }
-        let argv = crate::onboarding::agent_argv(&claude_line(&agent.task));
-        self.close_inbox();
-        self.close_phone_navigation();
-        self.close_settings();
+        let place = self.place_for(&agent)?;
+        let (name, argv, folder) = self.agent_for(&place, &agent, &taken);
         if place.here {
-            let name = crate::onboarding::session_name(
-                Path::new(folder.as_deref().unwrap_or_default()),
-                &taken,
-            );
             self.create_session_with_lifetime(
                 name,
                 Some(argv),
@@ -333,13 +339,123 @@ impl Desk {
                 cwd: folder,
                 ..SpawnRequest::default()
             };
-            self.spawn_on(
-                &client,
-                request,
-                Some(SatelliteHost::new(place.name.clone())),
-            );
+            self.spawn_on(&client, request, Some(SatelliteHost::new(place.name)));
         }
-        false
+        None
+    }
+
+    /// Words for a session go there as dictation, one after the other. An
+    /// agent has them where there is no such session.
+    pub(in crate::desk::phone) fn words_for_session(
+        &mut self,
+        mut agent: Agent,
+        taken: &[String],
+    ) -> Option<Agent> {
+        let session = agent.session.take()?;
+        if !taken.contains(&session) {
+            let why = format!("There's no session {session}, so a new agent has your words.");
+            self.say(NoticeKind::Info, why);
+            return self.agent_step(agent);
+        }
+        if self.phone.as_ref().is_some_and(|p| p.dictation.is_some()) {
+            agent.session = Some(session);
+            return Some(agent);
+        }
+        self.dictate(&session, &agent.task);
+        None
+    }
+
+    /// The host `agent` is for.
+    pub(in crate::desk::phone) fn place_for(&mut self, agent: &Agent) -> Option<Place> {
+        let places = self.talk_places();
+        let host = agent.host.clone();
+        let host = host.unwrap_or_else(|| self.talk_host(&places));
+        let place = places.into_iter().find(|p| names(&host, &p.name));
+        if place.is_none() {
+            let why = format!("Phux can't reach {host}");
+            self.not_started(&why, agent.task.clone());
+        }
+        place
+    }
+
+    /// The name of its session, what runs there, and in which folder. The
+    /// pages over the terminal close: it is about to show.
+    pub(in crate::desk::phone) fn agent_for(
+        &mut self,
+        place: &Place,
+        agent: &Agent,
+        taken: &[String],
+    ) -> (String, Vec<String>, Option<String>) {
+        let folder = self.folder_to_talk_in(place, agent.folder.as_deref());
+        if let Some(folder) = &folder {
+            let _ = self.prefs.set(&folder_key(&place.name), folder);
+        }
+        self.close_inbox();
+        self.close_phone_navigation();
+        self.close_settings();
+        let base = Path::new(folder.as_deref().unwrap_or_default());
+        let name = crate::onboarding::session_name(base, taken);
+        let argv = crate::onboarding::agent_argv(&claude_line(&agent.task));
+        (name, argv, folder)
+    }
+
+    /// A path as given; a name (from Shortcuts) is one of the host's folders.
+    fn folder_to_talk_in(&mut self, place: &Place, wanted: Option<&str>) -> Option<String> {
+        let last = place.folders.first();
+        let Some(name) = wanted else {
+            return last.cloned();
+        };
+        if name.starts_with(['/', '~']) {
+            return Some(name.to_owned());
+        }
+        let is_it = |folder: &&String| {
+            let base = Path::new(folder).file_name();
+            base.is_some_and(|base| names(name, &base.to_string_lossy()))
+        };
+        let found = place.folders.iter().find(is_it);
+        if found.is_none() {
+            let why = format!(
+                "No folder {name} open on {}; starting in the last one used.",
+                place.name
+            );
+            self.say(NoticeKind::Info, why);
+        }
+        found.or(last).cloned()
+    }
+
+    pub(in crate::desk::phone) fn not_started(&mut self, why: &str, task: String) {
+        let text = format!("Agent not started: {why}. It was for: {task}");
+        self.keep_words(&text, task);
+    }
+
+    /// Say that what the person said went nowhere. The notice stays until
+    /// they copy their words or put it away.
+    pub(in crate::desk::phone) fn keep_words(&mut self, text: &str, words: String) {
+        let id = self.fail_until_taken(text, "Copy", Self::copy_kept_words);
+        let shown: Vec<_> = self.toasts().entries().iter().map(|e| e.id).collect();
+        if let Some((phone, id)) = self.phone.as_mut().zip(id) {
+            let is_shown = |of: u64| of != id && shown.contains(&of);
+            phone.kept_words.retain(|(of, _)| is_shown(*of));
+            phone.kept_words.push((id, words));
+        }
+    }
+
+    /// The button of a notice has no way to the clipboard; the next turn has
+    /// ([`Self::take_copied_words`]).
+    fn copy_kept_words(&mut self) {
+        let id = self.offer_taken();
+        let Some(phone) = self.phone.as_mut() else {
+            return;
+        };
+        let at = phone.kept_words.iter().position(|(of, _)| Some(*of) == id);
+        phone.copied_words = at.map(|at| phone.kept_words.remove(at).1);
+        if let Some(waker) = &self.waker {
+            waker();
+        }
+    }
+
+    pub(in crate::desk) fn take_copied_words(&mut self) -> Option<String> {
+        self.phone.as_mut()?.copied_words.take()
     }
 }
 

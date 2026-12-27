@@ -58,7 +58,7 @@ impl Desk {
                 quoted(&dictation.session),
                 dictation.text
             );
-            self.say(NoticeKind::Error, why);
+            self.keep_words(&why, dictation.text);
             return false;
         }
         let Some(waiting) = self.dictation_step(dictation) else {
@@ -118,10 +118,11 @@ impl Desk {
     fn no_session_for(&mut self, dictation: &Dictation) -> Option<Dictation> {
         let why = format!(
             "Dictation not sent: there is no session {}. Make one, or name another for the \
-             Action Button in Shortcuts.",
-            quoted(&dictation.session)
+             Action Button in Shortcuts. It said: {}",
+            quoted(&dictation.session),
+            dictation.text
         );
-        self.say(NoticeKind::Error, why);
+        self.keep_words(&why, dictation.text.clone());
         None
     }
 
