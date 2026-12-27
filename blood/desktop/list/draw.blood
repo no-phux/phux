@@ -246,43 +246,6 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
     }
 }
 
-/// The same terminal travels with a pane when it lifts from the list.
-pub fn terminal<M>(look: desk.base.Look, count: u64, mut v: ui.View<M>) {
-    let finish = look.finish
-    let dark = if look.kind is .Dark { look.ground } else { look.text }
-    let light = if look.kind is .Dark { look.text } else { look.ground }
-    // At three points per edge four back cards fit. The count stays exact beyond that.
-    let backs = std.num.max(1u64, std.num.min(count, 5u64)) - 1
-    let size = ui.Box { w: .Fixed { pt: ICON }, h: .Fixed { pt: 16.0 + backs.to_f32() * 3.0 } }
-    v.stack("terminal", size) { mut v =>
-        if backs > 0 {
-            for i in 0..backs {
-                let inset = 2.0 + (backs - i).to_f32()
-                let edge = dark.mix_srgb(light, 0.46 - i.to_f32() * 0.055)
-                let back = ui.Style { bg: .Some(edge), border: .Some(dark.with_alpha(0.78)), border_w: 0.65, radius: finish.icon }
-                let offset = ui.Insets { left: inset, top: i.to_f32() * 3.0, right: inset, bottom: 0.0 }
-                v.col_at("behind", i, ui.Box { style: v.style(ui.Style { pad: offset }), ..size }) { mut v =>
-                    v.rect("card", ui.Box { h: .Fixed { pt: 16.0 }, style: v.style(back) })
-                }
-            }
-        }
-        let pad = ui.Insets { left: 2.0, top: 3.0 * backs.to_f32(), right: 2.0, bottom: 0.0 }
-        v.col("front", ui.Box { style: v.style(ui.Style { pad }), ..size }) { mut v =>
-            let glass = ui.Gradient { from: dark.mix_srgb(light, 0.12 * finish.depth), to: dark, vertical: true, rim_alpha: 0.28 * finish.depth }
-            let style = ui.Style { gradient: .Some(glass), border: .Some(light.with_alpha(0.16)), border_w: 0.65, radius: finish.icon, shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.35 * finish.depth }
-            v.stack("screen", ui.Box { h: .Fill, style: v.style(style) }) { mut v =>
-                v.canvas_static("prompt", ui.Size { w: 20.0, h: 16.0 }) { mut p =>
-                    let prompt = if look.kind is .Dark { look.good } else { look.good.mix_srgb(light, 0.8) }
-                    let pen = ui.canvas.StrokeStyle { width: 1.5, ink: prompt }
-                    p.line(ui.canvas.Pt.new(5.0, 5.0), ui.canvas.Pt.new(8.0, 8.0), pen)
-                    p.line(ui.canvas.Pt.new(8.0, 8.0), ui.canvas.Pt.new(5.0, 11.0), pen)
-                    p.line(ui.canvas.Pt.new(10.0, 11.0), ui.canvas.Pt.new(14.5, 11.0), pen)
-                }
-            }
-        }
-    }
-}
-
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     let left = if r.folded is .Some(_) { ARROW } else { inset(r.depth) }
