@@ -25,7 +25,8 @@ use phux_client_core::blocks::Ask;
 use phux_client_runtime::Target;
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
-use phux_protocol::v2::client::{Act, ViewOpen};
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2::client::{Act, ViewClose, ViewOpen};
 use phux_protocol::v2::host::JSON;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::TYPED;
@@ -40,7 +41,7 @@ use between::Between;
 type Tested = Result<(), Box<dyn Error>>;
 
 /// What `phux pair` lets a phone do.
-const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
+pub const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
 
 /// A computer that a phone is paired with, and how it is dialed.
 pub struct Paired {
@@ -122,7 +123,14 @@ impl Paired {
         socket: fn(&Computer) -> PathBuf,
         scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
-        let here = Computer::new()?;
+        Self::on(Computer::new()?, socket, scope)
+    }
+
+    pub fn on(
+        here: Computer,
+        socket: fn(&Computer) -> PathBuf,
+        scope: fn(&Computer) -> Result<String, Box<dyn Error>>,
+    ) -> Result<Self, Box<dyn Error>> {
         let home = here.home.path();
         paired::write_paired_policy(&home.join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
@@ -150,7 +158,7 @@ impl Paired {
     }
 
     /// What the phone kept when it was paired, for this address.
-    fn target(&self, endpoint: &str) -> Result<Target, Box<dyn Error>> {
+    pub fn target(&self, endpoint: &str) -> Result<Target, Box<dyn Error>> {
         let config = self.here.home.path().join("phone.toml");
         let entry = format!(
             "[[remote]]\nname = \"box\"\nendpoint = \"{endpoint}\"\n{}",
@@ -162,15 +170,15 @@ impl Paired {
 }
 
 /// A phone that shows a session.
-struct Phone {
+pub struct Phone {
     computer: blocks::Computer,
     wakes: Receiver<()>,
     /// What came and nobody asked for yet.
-    news: Vec<News>,
+    pub news: Vec<News>,
 }
 
 impl Phone {
-    fn new(target: Target) -> Result<Self, Box<dyn Error>> {
+    pub fn new(target: Target) -> Result<Self, Box<dyn Error>> {
         let (wakes, waits) = channel();
         let wake = move || wakes.send(()).unwrap_or_default();
         let tries = Tries {
@@ -236,7 +244,7 @@ impl Phone {
     }
 
     /// The session "work", once its records are here.
-    fn shows(&mut self) -> SessionKey {
+    pub fn shows(&mut self) -> SessionKey {
         let session = self.until("the list", |phone| {
             phone.computer.records(|records| {
                 let mut all = records.host()?.sessions().into_iter();
@@ -253,7 +261,7 @@ impl Phone {
     }
 
     /// Open the only block, and say where what is typed goes.
-    fn opens(&mut self, session: SessionKey) -> Result<Block, Box<dyn Error>> {
+    pub fn opens(&mut self, session: SessionKey) -> Result<Block, Box<dyn Error>> {
         let key = self.computer.records(|records| {
             let view = records.session(session)?;
             Some(view.blocks().next()?.key)
@@ -288,18 +296,25 @@ impl Phone {
             asked_by: None,
         };
         assert!(self.computer.say(open));
-        let run = self.hears("the view", |news| match news {
+        let (run, stream) = self.hears("the view", |news| match news {
             News::Said(said) => match &**said {
-                ToClient::ViewOpened(view) if view.request_id == request_id => Some(view.run),
+                ToClient::ViewOpened(view) if view.request_id == request_id => {
+                    Some((view.run, view.stream))
+                }
                 _ => None,
             },
             _ => None,
         });
-        Ok(Block { block, run })
+        Ok(Block { block, run, stream })
+    }
+
+    pub fn leaves(&self, block: Block) {
+        let stream = block.stream;
+        assert!(self.computer.say(ViewClose { stream }));
     }
 
     /// Each key by itself, as a hand does it.
-    fn types(&self, to: Block, line: &str) -> Vec<OperationId> {
+    pub fn types(&self, to: Block, line: &str) -> Vec<OperationId> {
         let keys = line.bytes().chain(*b"\r").map(|key| {
             self.computer.once(Once::Input {
                 block: to.block,
@@ -312,7 +327,7 @@ impl Phone {
     }
 
     /// Nothing else became of any of them.
-    fn are_done(&mut self, all: Vec<OperationId>) {
+    pub fn are_done(&mut self, all: Vec<OperationId>) {
         for one in all {
             let how = self.hears("what became of it", |news| match news {
                 News::Became { operation, how } if *operation == one => Some(match how {
@@ -338,15 +353,16 @@ impl Phone {
         })
     }
 
-    fn is_back(&mut self) {
+    pub fn is_back(&mut self) {
         self.hears("it again", |news| matches!(news, News::Here).then_some(()));
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Block {
+pub struct Block {
     block: wire::BlockRef,
     run: wire::RunId,
+    stream: StreamId,
 }
 
 /// Whatever breaks, each key goes in once, and in order.
