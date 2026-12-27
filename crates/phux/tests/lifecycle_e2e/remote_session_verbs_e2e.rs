@@ -6,13 +6,13 @@
 
 use crate::{common, listeners, paired};
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use crate::hermetic::hermetic_env;
+use crate::hermetic::{ONE, TWO, hermetic_env};
 
 const REMOTE: &str = "loop";
 
@@ -25,12 +25,13 @@ const SETTLE_DEADLINE: Duration = Duration::from_secs(10);
 
 struct LoopbackRemote {
     dir: TempDir,
+    socket: PathBuf,
     server: Child,
     enrolled: paired::Enrolled,
 }
 
 impl LoopbackRemote {
-    fn start() -> Self {
+    fn start(socket: &str) -> Self {
         let dir = TempDir::new().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("run")).expect("runtime dir");
         paired::write_paired_policy(&dir.path().join("config/phux/config.toml"));
@@ -39,7 +40,7 @@ impl LoopbackRemote {
             command.envs(hermetic_env(dir.path())).args(args);
             paired::output_with_stdin(command, stdin)
         });
-        let socket = dir.path().join("s.sock");
+        let socket = dir.path().join(socket);
         let server = common::phux_cmd(crate::runner::phux_bin())
             .envs(hermetic_env(dir.path()))
             .arg("server")
@@ -56,13 +57,15 @@ impl LoopbackRemote {
             .expect("spawn phux server");
         let remote = Self {
             dir,
+            socket,
             server,
             enrolled,
         };
-        let quic =
-            listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic);
+        let quic = listeners::bound_listener_addr(
+            &remote.socket,
+            listeners::RemoteListenerTransport::Quic,
+        );
         write_registry(remote.dir.path(), quic.port(), &remote.enrolled);
-        remote.await_ready();
         remote
     }
 
@@ -75,6 +78,12 @@ impl LoopbackRemote {
             .stdin(Stdio::null())
             .output()
             .expect("run phux")
+    }
+
+    /// The same on the computer of the server.
+    fn owner(&self, args: &[&str]) -> Output {
+        let socket = self.socket.to_str().expect("utf-8 socket");
+        self.phux(&[&["--socket", socket], args].concat())
     }
 
     fn await_ready(&self) {
@@ -157,6 +166,7 @@ fn stdout(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// These requests are of 1.x alone, and only they still reach one from here.
 #[test]
 #[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
 fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
@@ -165,11 +175,11 @@ fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
         serde_json::from_slice(&output.stdout).expect("JSON reply")
     }
 
-    let remote = LoopbackRemote::start();
+    let remote = LoopbackRemote::start(ONE);
     let description = json(&remote.phux(&["api", "--remote", REMOTE, "list", "--json"]));
     assert_eq!(description["source"], "connected_server");
-    json(&remote.phux(&["new", "--remote", REMOTE, "-s", "api-test", "--json"]));
-    let inventory = json(&remote.phux(&["ls", "--remote", REMOTE, "--json"]));
+    json(&remote.owner(&["new", "-s", "api-test", "--json"]));
+    let inventory = json(&remote.owner(&["ls", "--json"]));
     let session = &inventory["sessions"]
         .as_array()
         .expect("session array")
@@ -207,7 +217,8 @@ fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
 #[test]
 #[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
 fn session_verbs_create_list_rename_and_kill_over_remote() {
-    let remote = LoopbackRemote::start();
+    let remote = LoopbackRemote::start(TWO);
+    remote.await_ready();
 
     for name in ["keep", "build"] {
         let out = remote.phux(&["new", "--remote", REMOTE, "-s", name, "--json"]);
