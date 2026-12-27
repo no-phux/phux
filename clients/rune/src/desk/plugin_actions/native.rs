@@ -135,7 +135,10 @@ impl Desk {
         let Some(scope) = self.plugin_scope(&request) else {
             self.say(
                 NoticeKind::Error,
-                "Pane launch refused: exact live target evidence is missing.",
+                format!(
+                    "Pane launch refused: exact live target evidence is missing. Missing captured fields: {}.",
+                    super::session::missing_capture(&request)
+                ),
             );
             return;
         };

@@ -75,7 +75,7 @@ const fn execution_placement_observed(target: &phux_plugin::ActionTarget) -> boo
     )
 }
 
-fn missing_capture(request: &PluginActionRequest) -> String {
+pub(super) fn missing_capture(request: &PluginActionRequest) -> String {
     let target = &request.context.target;
     let fields = [
         ("authority", target.authority.is_some()),
