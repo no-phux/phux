@@ -314,6 +314,12 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
     Some(lane.child(cue))
 }
 fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
+    let spots = all.iter().map(|(id, r)| (id.to_string(), *r, id == focus));
+    map(spots, p)
+}
+
+/// Where things lie in a tab, each with its key and whether it is the one.
+pub(super) fn map(spots: impl Iterator<Item = (String, Rect, bool)>, p: &Look) -> El {
     let (w, h) = PHONE.minimap;
     let hairline = p.space.hairline;
     let ground = p.roles.layer.ground.paint();
@@ -328,14 +334,14 @@ fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
         .transition(super::motion::fade_on(p.motion.press, p))
         .inert()
         .a11y_hidden();
-    for (id, r) in all {
-        let ink = if id == focus {
+    for (key, r, is_it) in spots {
+        let ink = if is_it {
             p.roles.accent.accent
         } else {
             p.roles.border.control
         };
         map = map.child(
-            el().key(format!("phone-map-pane-{id}"))
+            el().key(format!("phone-map-pane-{key}"))
                 .absolute(r.x * w, r.y * h)
                 .size(r.w * w, r.h * h)
                 .fill(ink.paint())
