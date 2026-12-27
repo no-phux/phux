@@ -63,7 +63,7 @@ int32_t phux_native_watch_look(void);
 
 /* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
 int32_t phux_native_is_seen(uint64_t window);
-int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
+int32_t phux_native_title_room(uint64_t window, uint32_t center, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
 
 /* Linux. A thing in a window as a screen reader gets it; the first is the window itself, with id 0. `role` is AT-SPI's

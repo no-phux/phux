@@ -97,7 +97,6 @@ priv fn App.settle_once(mut a: App) -> bool {
     for w in mut a.windows {
         w.facts.look = a.look.clone()
         w.facts.look.finish = a.manner.finish
-        w.facts.glass = a.manner.glass
         w.facts.smoothing = desk.base.Timing { level: a.manner.smoothing, style: a.manner.motion }
         w.facts.system = a.shade.system
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()

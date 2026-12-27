@@ -240,7 +240,7 @@ priv fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bo
     for w in mut a.windows {
         if !r.is_open(w.id) { continue }
         let handle = r.window_handle(w.id)
-        let (wide, high) = native.title_room(handle)
+        let (wide, high) = native.title_room(handle, w.button_center(a.manner.glass))
         if w.set_corner(wide, high) { changed = true }
         if w.take_press() is .Some(clicks) { native.title_press(handle, clicks) }
     }

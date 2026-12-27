@@ -1,5 +1,22 @@
 namespace desk.app
 
+test "traffic lights and Show List share the Glass pane title center" {
+    let a = typing_app()
+    a.manner.glass = true
+    a.windows[0].list = false
+    let _ = a.windows[0].set_corner(84.0, 28.0)
+    let _ = a.settle()
+    let f: view desk.base.Facts = a.windows[0].facts
+    let .Some(show) = f.show else { assert false; return }
+    let head = f.frames[0].tiles[0].head
+    assert show.x >= 84.0 && show.right() <= head.x
+    assert show.h / 2.0 == head.y + head.h / 2.0
+    assert a.windows[0].button_center(true).to_f32() == show.h / 2.0
+    assert a.windows[0].button_center(false) == 0
+    a.windows[0].list = true
+    assert a.windows[0].button_center(true) == 0
+}
+
 test "Glass reserves a draggable gutter and Classic recovers its columns" {
     let s = met()?
     let a = move s.app

@@ -83,6 +83,9 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
     let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached)
+    if out.show is .Some(r) && w.facts.glass {
+        out.show = .Some(ui.Rect.new(std.num.max(r.x, EDGE + SURFACE_PAD - 6.0), 0.0, r.w, 2.0 * EDGE + SURFACE_HEAD))
+    }
     w.add_dock(mut out)
     out
 }
