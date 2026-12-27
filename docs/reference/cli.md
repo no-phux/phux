@@ -60,6 +60,7 @@ Agents:
   launch        Start an agent integration in a new pane
   ask           Report that an agent is waiting on a human
   signal        Send a signal to a pane's process group
+  chat          Words between people and agents
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
@@ -1677,6 +1678,189 @@ Examples:
     $ phux channel
 
     $ phux channel next
+```
+
+## `phux chat`
+
+```text
+Words between people and agents
+
+A chat is a pane that keeps what is said in it. Whoever sees it reads it, and
+types to say something. An invited person sees that chat and nothing else of
+this computer.
+
+Usage: phux chat <SUBCOMMAND>
+
+Commands:
+  add     Add an agent: what others say goes to it as mail
+  invite  Make a link that lets one person into this chat only
+  join    Come in with a link you were given
+  new     Make a chat: beside this pane, else in a session of its own
+  read    Read what was said
+  remove  Take an agent out again
+  send    Say something
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux chat new plan
+
+    $ phux chat send plan -m "tests pass on main"
+
+    $ phux chat invite plan Ana
+```
+
+## `phux chat add`
+
+```text
+Add an agent: what others say goes to it as mail
+
+It answers by mail to the chat, or with `phux chat send`.
+
+Usage: phux chat add [--json] <CHAT> <PANE>
+
+Arguments:
+  <CHAT>  The chat: its name or `@N`.
+  <PANE>  The pane that the agent runs in.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux chat invite`
+
+```text
+Make a link that lets one person into this chat only
+
+It works once, for ten minutes. They stay for a year, or until the chat is
+closed. `phux pair ls` lists them and `phux pair revoke` ends it.
+
+Usage: phux chat invite [--json] <CHAT> <PERSON>
+
+Arguments:
+  <CHAT>    The chat: its name or `@N`.
+  <PERSON>  Whom you invite. Others read it as `NAME (guest)`.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux chat join`
+
+```text
+Come in with a link you were given
+
+Usage: phux chat join [--as <NAME>] <LINK>
+
+Arguments:
+  <LINK>  The link, or `-` to read it from the standard input.
+
+Flags:
+      --as <NAME>      What to call it here, for `phux attach NAME` later.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux chat new`
+
+```text
+Make a chat: beside this pane, else in a session of its own
+
+Usage: phux chat new [--json] <NAME>
+
+Arguments:
+  <NAME>  What it is called.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux chat read`
+
+```text
+Read what was said
+
+Usage: phux chat read [FLAGS] <CHAT>
+
+Arguments:
+  <CHAT>  The chat: its name or `@N`.
+
+Flags:
+      --after <N>           Only what comes after line N, as `--json` numbers
+                            them.
+      --wait                Wait until there is something new.
+      --timeout <DURATION>  How long to wait at most.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
+
+Global flags:
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
+```
+
+## `phux chat remove`
+
+```text
+Take an agent out again
+
+Usage: phux chat remove [--json] <CHAT> <PANE>
+
+Arguments:
+  <CHAT>  The chat: its name or `@N`.
+  <PANE>  The pane that the agent runs in.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux chat send`
+
+```text
+Say something
+
+Usage: phux chat send [-m --message <TEXT>] [--json] <CHAT>
+
+Arguments:
+  <CHAT>  The chat: its name or `@N`.
+
+Flags:
+  -m, --message <TEXT>  What to say. Without it, what comes on the standard
+                        input.
+      --json            Print JSON instead of text (`phux help json`).
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux claim`

@@ -329,10 +329,10 @@ fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
 
 /// The same store as [`store`], for one who has no command line to answer.
 pub(crate) fn open_store() -> Result<phux_work::Client, String> {
-    match phux_client::hub_mail::hub_link()? {
-        Some(link) => Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
-        None => super::store::client().map_err(|why| why.to_string()),
-    }
+    phux_client::hub_mail::hub_link()?.map_or_else(
+        || super::store::client().map_err(|why| why.to_string()),
+        |link| Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
+    )
 }
 
 /// The hub's store when this host joined one, else this host's.

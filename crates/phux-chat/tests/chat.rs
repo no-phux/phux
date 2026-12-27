@@ -99,7 +99,8 @@ impl Subject for ChatSubject {
 fn it_keeps_the_contract() {
     let verdict = check(Clock::Paused, ChatSubject::default);
     assert_eq!(verdict.failures(), Vec::<String>::new(), "{verdict}");
-    // It has no log or stream of phux's own, takes no keys and asks nothing.
+    // It is linked, has no log or stream of phux's own, takes no keys, and
+    // asks and announces nothing.
     // That a call repeated is done once is a test below.
     let skipped = [
         "starts_once_across_a_cut",
@@ -114,6 +115,12 @@ fn it_keeps_the_contract() {
         "keeps_to_its_credit",
         "takes_one_answer_and_no_second",
         "asks_again_after_it_comes_back",
+        "repeats_no_record_after_it_comes_back",
+        "leaves_alone_what_was_closed_here",
+        "takes_over_from_itself",
+        "stays_away_once_it_was_replaced",
+        "returns_from_a_cut_after_any_message",
+        "leaves_no_name_when_it_goes_private",
     ];
     assert_eq!(verdict.skipped(), skipped, "{verdict}");
 }
@@ -153,6 +160,12 @@ impl Room {
         let connected = host.connect_linked(&name, linked.connect());
         until("the creator is there", || host.listed(&name)).await;
         let options = json(OPTIONS, &serde_json::json!({}));
+        if saved.is_some() {
+            // A real server never gives a key twice, not even after a restart.
+            for _ in 0..100 {
+                let _ = host.operation();
+            }
+        }
         let chat = CHAT.parse().unwrap();
         let opened = host.open(&name, &chat, options, saved);
         let (block, _) = opened.await.unwrap();

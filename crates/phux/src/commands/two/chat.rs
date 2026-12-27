@@ -100,7 +100,7 @@ async fn new(mut two: Two, name: &str) -> Done {
     } else {
         let here = std::env::current_dir().ok();
         let here = here.filter(|_| crate::commands::attach::far::asked().is_none());
-        let attrs = here.as_deref().map(attrs_at).unwrap_or_default();
+        let attrs = here.as_deref().map_or_default(attrs_at);
         let create = Request::create_session(
             name.to_owned(),
             SessionLifetime::Persistent,
@@ -123,7 +123,7 @@ async fn send(mut two: Two, chat: &str, message: Option<String>) -> Done {
     };
     let found = two.chat(chat).await?;
     two.tells(once(), found.block, &text).await?;
-    say_done(&two, &found)
+    Ok(say_done(&two, &found))
 }
 
 /// What is said, from the standard input.
@@ -144,14 +144,14 @@ struct Changed {
     chat: String,
 }
 
-fn say_done(two: &Two, chat: &wire::Match) -> Done {
+fn say_done(two: &Two, chat: &wire::Match) -> ExitCode {
     if !two.json {
-        return Ok(ExitCode::SUCCESS);
+        return ExitCode::SUCCESS;
     }
-    Ok(crate::output::json(&Changed {
+    crate::output::json(&Changed {
         schema_version: 1,
         chat: address(chat),
-    }))
+    })
 }
 
 fn address(block: &wire::Match) -> String {
@@ -165,7 +165,7 @@ async fn change(mut two: Two, chat: &str, method: &str, member: &Member, now: &s
     if !two.json {
         outln!("{} {now}", crate::human::printable(&member.at));
     }
-    say_done(&two, &found)
+    Ok(say_done(&two, &found))
 }
 
 /// What `--json` answers.

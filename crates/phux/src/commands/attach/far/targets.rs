@@ -198,7 +198,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         "this starts an agent with the programs, settings and conversations of this computer";
     const SHOWS: &str = "this shows a screen, an app or files of this computer";
     const SESSION: &str = "this takes the name of a session of this computer";
-    const LETS_IN: &str = "only the computer that has a chat lets others into it";
+    const LETS_IN: &str = "this lets somebody into a chat of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
