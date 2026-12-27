@@ -172,23 +172,3 @@ async fn inspect_created_seed(
     }
     Ok(Seed::NoFailureObserved)
 }
-
-/// Why a seed command did not start, in words: `command not found` for the
-/// common case of a missing program.
-#[must_use]
-pub fn launch_failure_reason(diagnostic: Option<&LaunchDiagnostic>) -> String {
-    use phux_protocol::api::LaunchStage;
-    let Some(diagnostic) = diagnostic else {
-        return "it did not start".to_owned();
-    };
-    let errno = diagnostic.errno.map(std::io::Error::from_raw_os_error);
-    match (diagnostic.stage, errno) {
-        (LaunchStage::Exec, Some(errno)) if errno.kind() == std::io::ErrorKind::NotFound => {
-            "command not found".to_owned()
-        }
-        (LaunchStage::Exec, Some(errno)) => format!("it could not be run: {errno}"),
-        (LaunchStage::Cwd, Some(errno)) => format!("its working directory is unusable: {errno}"),
-        (stage, Some(errno)) => format!("its launch failed at {stage:?}: {errno}"),
-        (stage, None) => format!("its launch failed at {stage:?}"),
-    }
-}

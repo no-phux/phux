@@ -5,17 +5,8 @@
 //! Shared by `phux whoami` and the `phux_whoami` MCP tool. Each surface
 //! dials, then prints the record or the refusal on its own channel.
 
-use phux_protocol::caps::ServerFeature;
-use phux_protocol::wire::frame::{Scope, WHOAMI_KEY, WhoamiRecord};
 use schemars::JsonSchema;
 use serde::Deserialize;
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
-use crate::contract::{Refusal, codes};
-
-/// The correlation id of the verb's one metadata read.
-const REQUEST_ID: u32 = 1;
 
 /// `phux_whoami`: who this connection is to one server.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -24,90 +15,6 @@ pub struct WhoamiRequest {
     /// Override the UDS path of the server to diagnose. Defaults to `PHUX_SOCKET` or the daemon
     /// default.
     pub socket: Option<String>,
-}
-
-/// Why there is no record to print.
-#[derive(Debug)]
-pub enum WhoamiError {
-    /// The exchange with the server failed.
-    Transport(AttachError),
-    /// The server predates the whoami key (no `WHOAMI` feature bit).
-    Unsupported,
-    /// The server answered, but not with a record.
-    BadAnswer(String),
-}
-
-impl From<AttachError> for WhoamiError {
-    fn from(err: AttachError) -> Self {
-        Self::Transport(err)
-    }
-}
-
-impl WhoamiError {
-    /// The contract refusal for an answer without a usable record. A
-    /// [`Self::Transport`] failure is each surface's own no-server report;
-    /// this is only its fallback.
-    #[must_use]
-    pub fn refusal(&self) -> Refusal {
-        match self {
-            Self::Unsupported => Refusal::new(
-                codes::SERVER_TOO_OLD,
-                "the server does not report connection identity (it predates `phux whoami`)",
-                "upgrade phux where the server runs (`phux upgrade` there), then retry; \
-                 `phux status --json` lists the features a local server advertises",
-            ),
-            Self::BadAnswer(detail) => Refusal::new(
-                codes::TRANSPORT,
-                format!("whoami failed: {detail}"),
-                "upgrade phux on both ends so they agree on the record, then retry",
-            ),
-            Self::Transport(err) => Refusal::new(codes::TRANSPORT, err.to_string(), ""),
-        }
-    }
-}
-
-/// A record as the server sent it, plus its typed reading.
-///
-/// `--json` prints `raw`, so a field a newer server adds reaches the caller
-/// even though this build does not know it.
-#[derive(Debug)]
-pub struct Fetched {
-    /// The record exactly as the server encoded it.
-    pub raw: serde_json::Value,
-    /// The fields this build knows.
-    pub record: WhoamiRecord,
-}
-
-/// Check the feature bit, then read the key. An older server has no such
-/// key and would answer "absent", which reads as a server with no idea who
-/// its client is; the bit is what makes the refusal honest.
-pub async fn fetch_on(conn: &mut Connection) -> Result<Fetched, WhoamiError> {
-    let features = crate::state::probe_hello_features(conn).await?;
-    if !features.is_some_and(|features| features.contains(ServerFeature::Whoami)) {
-        return Err(WhoamiError::Unsupported);
-    }
-    let (answer, _interleaved) = conn
-        .request_metadata(REQUEST_ID, Scope::Global, WHOAMI_KEY.to_owned())
-        .await?
-        .into_parts();
-    let bytes = answer
-        .map_err(|refusal| {
-            WhoamiError::BadAnswer(format!("the server refused the read: {refusal}"))
-        })?
-        .ok_or_else(|| {
-            WhoamiError::BadAnswer("the server returned no identity for this connection".to_owned())
-        })?;
-    parse(&bytes)
-}
-
-/// Read the value as the documented JSON record.
-fn parse(bytes: &[u8]) -> Result<Fetched, WhoamiError> {
-    let malformed = |err: serde_json::Error| {
-        WhoamiError::BadAnswer(format!("malformed identity record: {err}"))
-    };
-    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(malformed)?;
-    let record = serde_json::from_value(raw.clone()).map_err(malformed)?;
-    Ok(Fetched { raw, record })
 }
 
 #[cfg(test)]

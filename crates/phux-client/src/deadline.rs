@@ -31,7 +31,7 @@ impl Deadline {
 
     /// When this budget started.
     #[must_use]
-    pub const fn started_at(&self) -> Instant {
+    pub(crate) const fn started_at(&self) -> Instant {
         self.started
     }
 
@@ -54,7 +54,7 @@ impl Deadline {
     /// This budget, but never running out sooner than `floor` after it
     /// started. Longer budgets are unchanged.
     #[must_use]
-    pub fn floored(self, floor: Duration) -> Self {
+    pub(crate) fn floored(self, floor: Duration) -> Self {
         let earliest = self.started.checked_add(floor);
         Self {
             at: self

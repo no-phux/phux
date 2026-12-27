@@ -25,7 +25,7 @@ pub struct Selected {
 /// The request identity actually observed, not an eagerly formatted recovery document.
 /// Certainty belongs to the outcome variant; the scope and safe next action are fixed.
 #[derive(Debug, Default)]
-pub struct KillIdentity {
+pub(crate) struct KillIdentity {
     /// Original operation bytes, absent for an unkeyed close.
     pub operation: Option<IdempotencyKey>,
     /// Actual organization authority identity, never inferred from a handle or path.
@@ -153,7 +153,7 @@ pub enum KillError {
 impl KillError {
     /// Lossless error projection shared by CLI and MCP.
     #[must_use]
-    pub fn outcome_document(&self) -> Option<serde_json::Value> {
+    pub(crate) fn outcome_document(&self) -> Option<serde_json::Value> {
         use crate::recovery::EffectCertainty;
         let (code, target, recovery, results) = match self {
             Self::NotSent {

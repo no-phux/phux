@@ -67,22 +67,6 @@ pub async fn send_input(
     send(conn, resource, input, &mut Vec::new()).await.map(drop)
 }
 
-/// The host clipboard's text, from the producer of `resource`.
-///
-/// # Errors
-///
-/// As [`send_input`], and the producer's reason when it could not read
-/// the clipboard.
-pub async fn copy_clipboard(
-    conn: &mut Connection,
-    resource: &ResourceId,
-) -> Result<String, TreeError> {
-    let input = DocumentInput::CopyClipboard { reply: 0 };
-    send(conn, resource, input, &mut Vec::new())
-        .await?
-        .ok_or_else(|| AttachError::Protocol("the copy answered without text".to_owned()).into())
-}
-
 /// Answer copy `reply` on `resource`, which this connection produces, with
 /// the host clipboard's `text` or why it could not be read. Intents that
 /// arrive meanwhile are kept in `intents`.

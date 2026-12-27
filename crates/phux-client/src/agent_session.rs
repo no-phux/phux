@@ -37,7 +37,7 @@ pub const EVENT_TYPES: &[&str] = &[
 pub use phux_client_core::session::agent_stream::MAX_RECORD_BYTES;
 
 /// Largest payload one `APPEND_RESOURCE_OUTPUT` carries.
-pub const MAX_APPEND_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_APPEND_BYTES: usize = 64 * 1024;
 
 /// Correlation ids; one connection per verb, so they need only be distinct.
 const REQUEST_SPAWN: u32 = 1;
@@ -156,7 +156,7 @@ pub struct LogOptions {
 
 /// How a [`log`] read ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogEnd {
+pub(crate) enum LogEnd {
     /// The retained records were delivered and `follow` was off.
     Retained,
     /// The session closed while following.

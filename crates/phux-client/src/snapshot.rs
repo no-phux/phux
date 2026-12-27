@@ -27,35 +27,6 @@ pub async fn get_screen(
     get_screen_scrollback(socket, terminal_id, None, false).await
 }
 
-/// Read `terminal_id`'s viewport on an existing connection.
-///
-/// The read is ordered with the caller's other frames on it (a liveness
-/// check before a write, for one). The connection must not be subscribed to
-/// anything: an interleaved frame ahead of the reply is dropped.
-///
-/// [`ScreenState::title`] is the pane's live OSC 0/2 title, the one the
-/// server's agent detector evaluates. `ResourceInfo::title` in a `GET_STATE`
-/// snapshot is a different field: the user-set title, unset unless a client
-/// named the pane.
-pub async fn get_screen_on(
-    conn: &mut Connection,
-    request_id: u32,
-    terminal_id: ResourceId,
-) -> Result<ScreenState, AttachError> {
-    let reply = conn
-        .request(
-            request_id,
-            Command::GetScreen {
-                terminal_id,
-                request_scrollback: None,
-                cells: false,
-                format: SCREEN_FORMAT_NONE,
-            },
-        )
-        .await?;
-    decode_screen_reply(reply.into_result_ignoring_interleaved())
-}
-
 /// `GET_SCREEN`'s wire byte for "no rendering requested" (D9).
 pub const SCREEN_FORMAT_NONE: u8 = 0;
 
@@ -82,7 +53,7 @@ pub const SCREEN_FORMAT_UNWRAP: u8 = 0x80;
 ///
 /// Transport failure, a refusal (e.g. unknown terminal), or a malformed
 /// reply.
-pub async fn get_screen_scrollback(
+pub(crate) async fn get_screen_scrollback(
     socket: &Path,
     terminal_id: ResourceId,
     request_scrollback: Option<u32>,
@@ -108,7 +79,7 @@ pub async fn get_screen_scrollback(
 /// # Errors
 ///
 /// See [`get_screen_scrollback`], plus [`AttachError::FormatUnsupported`].
-pub async fn get_screen_scrollback_format(
+pub(crate) async fn get_screen_scrollback_format(
     socket: &Path,
     terminal_id: ResourceId,
     request_scrollback: Option<u32>,
@@ -284,60 +255,6 @@ fn window_history(mut screen: ScreenState, want: u32) -> ScreenState {
     screen.truncated = true;
     screen.truncated_reason = Some(TRUNCATED_ROW_WINDOW.to_owned());
     screen
-}
-
-/// The ceiling on a projected snapshot document: 1 MiB of pretty JSON.
-pub const PROJECTED_DOCUMENT_MAX_BYTES: usize = 1024 * 1024;
-
-/// Why [`bounded_document`] refused a screen.
-#[derive(Debug, thiserror::Error)]
-pub enum SnapshotDocumentError {
-    /// The pretty-printed document is over the caller's ceiling.
-    #[error(
-        "the snapshot document is {size} bytes, over the {limit}-byte ceiling; \
-         request fewer rows with `tail` or a smaller `scrollback`"
-    )]
-    TooLarge {
-        /// The document's size, counting the trailing newline.
-        size: usize,
-        /// The ceiling it exceeded.
-        limit: usize,
-    },
-    /// The screen did not serialize.
-    #[error("failed to serialize screen: {0}")]
-    Serialize(#[from] serde_json::Error),
-}
-
-/// `screen` as a JSON document, refused when its pretty-printed form (plus
-/// the trailing newline a CLI prints) would exceed `limit` bytes.
-///
-/// # Errors
-///
-/// [`SnapshotDocumentError::TooLarge`] over the ceiling, or
-/// [`SnapshotDocumentError::Serialize`].
-pub fn bounded_document(
-    screen: &ScreenState,
-    limit: usize,
-) -> Result<serde_json::Value, SnapshotDocumentError> {
-    // Count even over-limit captures exactly without buffering their JSON.
-    struct Size(usize);
-    impl std::io::Write for Size {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 = self.0.saturating_add(bytes.len());
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut count = Size(1); // trailing newline
-    serde_json::to_writer_pretty(&mut count, screen)?;
-    let Size(size) = count;
-    if size > limit {
-        return Err(SnapshotDocumentError::TooLarge { size, limit });
-    }
-    Ok(serde_json::to_value(screen)?)
 }
 
 #[cfg(test)]

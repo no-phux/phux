@@ -7,7 +7,6 @@
 //! Terminals, and follows spawns/closes to keep the record set current. An
 //! additive accelerator of the [`crate::wait`] poll floor.
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use phux_protocol::ids::ResourceId;
@@ -21,17 +20,14 @@ mod event;
 mod event_org;
 mod fleet;
 mod metadata;
-mod resume;
 #[cfg(test)]
 mod tests;
 
-pub use event::{EVENT_NAMES, WatchEvent, event_json, event_name};
-pub use fleet::{FleetSubscription, subscribe_fleet, subscribe_fleet_after, subscribe_server_on};
-pub use metadata::{CONTROLLER_EVENT, ControllerUpdate, PORTS_EVENT, PortsUpdate};
-pub use resume::{WatchOutcome, watch_fleet_resumable, watch_live_async, watch_resumable};
+pub use event::{WatchEvent, event_json};
+pub use fleet::{FleetSubscription, subscribe_fleet_after};
+pub(crate) use metadata::{ControllerUpdate, PortsUpdate};
 
-use fleet::stream_fleet_items;
-use metadata::{agent_update, server_record_item, subscribe_records};
+use metadata::subscribe_records;
 
 /// One observed change to a Terminal's `phux.agent/v1` record.
 ///
@@ -59,30 +55,6 @@ pub enum WatchItem {
     Controller(ControllerUpdate),
     /// A `METADATA_CHANGED` frame for the `phux.ports/v1` key.
     Ports(PortsUpdate),
-}
-
-/// Subscribe to the watch stream for `terminal` (server-wide via
-/// [`subscribe_fleet`] when `None`) and hand every item to `sink` until it
-/// returns `false` or the server closes.
-///
-/// # Errors
-///
-/// [`AttachError`] on connect/transport/protocol failure; a clean EOF is
-/// `Ok(())`.
-pub async fn watch_events<F>(
-    socket: &Path,
-    terminal: Option<ResourceId>,
-    sink: F,
-) -> Result<(), AttachError>
-where
-    F: FnMut(WatchItem) -> bool,
-{
-    if terminal.is_none() {
-        let mut subscription = subscribe_fleet(socket).await?;
-        return stream_fleet_items(&mut subscription, sink).await;
-    }
-    let mut conn = subscribe(socket, terminal).await?;
-    stream_items(&mut conn, sink).await
 }
 
 /// Open a connection and register the watch subscriptions, before reading
@@ -117,47 +89,4 @@ async fn send_subscriptions(
         subscribe_records(conn, &id).await?;
     }
     Ok(())
-}
-
-/// Stream [`WatchItem`]s off an already-[`subscribe`]d connection until
-/// `sink` returns `false` or the transport closes.
-///
-/// # Errors
-///
-/// [`AttachError`] on transport/protocol failure; a clean EOF is `Ok(())`.
-pub async fn stream_items<F>(conn: &mut Connection, mut sink: F) -> Result<(), AttachError>
-where
-    F: FnMut(WatchItem) -> bool,
-{
-    let mut last_seen: HashMap<ResourceId, AgentRecord> = HashMap::new();
-    loop {
-        match conn.recv().await {
-            Ok(FrameKind::Event {
-                terminal,
-                event,
-                stamp,
-            }) => {
-                if !sink(WatchItem::Event(WatchEvent::from_frame(
-                    terminal, event, stamp,
-                ))) {
-                    return Ok(());
-                }
-            }
-            Ok(FrameKind::MetadataChanged {
-                scope, key, value, ..
-            }) => {
-                let item = server_record_item(&scope, &key, value.as_deref()).or_else(|| {
-                    agent_update(&mut last_seen, &scope, &key, value.as_deref(), |_| true)
-                        .map(WatchItem::AgentState)
-                });
-                if item.is_some_and(|item| !sink(item)) {
-                    return Ok(());
-                }
-            }
-            Ok(_other) => {}
-            // The server closed the stream: the normal end of a watch.
-            Err(AttachError::Disconnected) => return Ok(()),
-            Err(err) => return Err(err),
-        }
-    }
 }

@@ -54,7 +54,7 @@ pub async fn current(
 }
 
 /// Observe current questions through an explicit dial without changing origin.
-pub async fn current_on(
+pub(crate) async fn current_on(
     dial: &Dial,
     target: QuestionTarget,
 ) -> Result<CurrentQuestions, ClientError> {
@@ -91,7 +91,7 @@ pub async fn respond(
 ///
 /// # Errors
 /// As with [`respond`]. Post-send uncertainty returns an unknown receipt.
-pub async fn respond_on(
+pub(crate) async fn respond_on(
     dial: &Dial,
     answer: RespondQuestion,
 ) -> Result<QuestionReceipt, ClientError> {
@@ -169,7 +169,7 @@ pub async fn receipt(
 ///
 /// # Errors
 /// As with [`receipt`]. Lookup failure establishes nothing about the original response.
-pub async fn receipt_on(
+pub(crate) async fn receipt_on(
     dial: &Dial,
     question: QuestionRef,
     operation_id: QuestionOperationId,

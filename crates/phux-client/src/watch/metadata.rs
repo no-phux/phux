@@ -16,7 +16,7 @@ use crate::ports::{ListeningPort, parse_ports};
 use crate::selector::format_terminal_id;
 
 /// The `event` name of a [`ControllerUpdate`] line.
-pub const CONTROLLER_EVENT: &str = "controller_changed";
+pub(crate) const CONTROLLER_EVENT: &str = "controller_changed";
 
 /// One observed change to a Terminal's `phux.controller/v1` record: the
 /// connection that last typed into it changed, or left.
@@ -42,7 +42,7 @@ impl ControllerUpdate {
 }
 
 /// The `event` name of a [`PortsUpdate`] line.
-pub const PORTS_EVENT: &str = "ports_changed";
+pub(crate) const PORTS_EVENT: &str = "ports_changed";
 
 /// One observed change to the TCP ports a Terminal's process tree listens
 /// on (its `phux.ports/v1` record).

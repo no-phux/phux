@@ -13,14 +13,13 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::selector::{self, AgentIndex, AgentResolveError, AgentTarget, TagIndex};
 
-mod hello;
 mod perf;
 mod targets;
 
-pub use hello::{probe_hello, probe_hello_features, probe_hello_features_ext};
-pub use perf::{get_perf_on, perf_control_on};
+pub use perf::get_perf_on;
+pub(crate) use targets::resolve_targets;
 pub(crate) use targets::tab_panes_on;
-pub use targets::{fetch_arrangement, resolve_targets, resolve_targets_on};
+pub use targets::{fetch_arrangement, resolve_targets_on};
 
 /// How much of the fleet a `GET_STATE` answer could not see: one hub
 /// diagnostic per unreachable satellite, empty when complete. Branch on
@@ -34,7 +33,7 @@ pub struct Degradation {
 impl Degradation {
     /// The degradation implied by the frames a server pushed ahead of an ack.
     #[must_use]
-    pub fn from_interleaved(interleaved: &[FrameKind]) -> Self {
+    pub(crate) fn from_interleaved(interleaved: &[FrameKind]) -> Self {
         Self {
             notices: degradation_notices(interleaved),
         }
@@ -63,13 +62,6 @@ impl Degradation {
         }
         self
     }
-}
-
-/// The stderr line `phux` and `phux-mcp` print per notice when a verb hits
-/// against a partial fleet view.
-#[must_use]
-pub fn partial_view_warning(verb: &str, notice: &str) -> String {
-    format!("phux: warning: {verb} saw only part of the fleet — {notice}")
 }
 
 /// A `GET_STATE` answer together with the part of the fleet it could not see.
@@ -116,12 +108,6 @@ impl StateView {
         self.organization.as_deref()
     }
 
-    /// Attach the panes' unseen marks (`phux.unseen/v1`).
-    pub(crate) fn with_unseen(mut self, unseen: Vec<(ResourceId, PaneUnseen)>) -> Self {
-        self.unseen = unseen;
-        self
-    }
-
     /// The unseen mark of each pane that has one.
     #[must_use]
     pub fn unseen(&self) -> &[(ResourceId, PaneUnseen)] {
@@ -138,13 +124,6 @@ impl StateView {
     #[must_use]
     pub const fn snapshot(&self) -> &SessionSnapshot {
         &self.snapshot
-    }
-
-    /// Mutably borrow the merged snapshot, for a listing that refines it
-    /// from other reads (layout window counts) without dropping the
-    /// degradation.
-    pub(crate) const fn snapshot_mut(&mut self) -> &mut SessionSnapshot {
-        &mut self.snapshot
     }
 
     /// Borrow what the snapshot could not see.
@@ -251,7 +230,7 @@ pub(crate) fn state_view(
 /// The uncorrelated `ERROR` messages (a hub's per-satellite degradation
 /// notices, `docs/protocol.md`) among frames interleaved ahead of a reply.
 #[must_use]
-pub fn degradation_notices(interleaved: &[FrameKind]) -> Vec<String> {
+pub(crate) fn degradation_notices(interleaved: &[FrameKind]) -> Vec<String> {
     interleaved
         .iter()
         .filter_map(|frame| match frame {
@@ -267,7 +246,7 @@ pub fn degradation_notices(interleaved: &[FrameKind]) -> Vec<String> {
 
 /// Log every degradation notice in `interleaved` at `warn`; a CLI should
 /// print [`degradation_notices`] instead.
-pub fn report_degradation(interleaved: &[FrameKind]) {
+pub(crate) fn report_degradation(interleaved: &[FrameKind]) {
     for message in degradation_notices(interleaved) {
         tracing::warn!(
             %message,
@@ -281,7 +260,7 @@ pub fn report_degradation(interleaved: &[FrameKind]) {
 ///
 /// Best-effort: missing, malformed, or refused values are omitted, and a
 /// transport failure returns what was collected.
-pub async fn fetch_tag_index(conn: &mut Connection, snapshot: &SessionSnapshot) -> TagIndex {
+pub(crate) async fn fetch_tag_index(conn: &mut Connection, snapshot: &SessionSnapshot) -> TagIndex {
     let mut index = TagIndex::new();
     for (offset, pane) in crate::resource::terminals(snapshot).enumerate() {
         let request_id = u32::try_from(offset).unwrap_or(u32::MAX).saturating_add(1);
@@ -347,7 +326,7 @@ pub async fn fetch_agent_index(conn: &mut Connection, snapshot: &SessionSnapshot
 /// Resolve `%name` on an open connection: build the index on `conn`, then
 /// apply [`selector::resolve_agent`] (or, when `for_input`, the ADR-0075
 /// point 5 write guard [`selector::resolve_agent_for_input`]).
-pub async fn resolve_agent_on(
+pub(crate) async fn resolve_agent_on(
     conn: &mut Connection,
     name: &str,
     snapshot: &SessionSnapshot,
@@ -359,7 +338,7 @@ pub async fn resolve_agent_on(
 
 /// Resolve `%name` over a fresh connection, as [`resolve_agent_on`]. A failed
 /// connect is a partial index, not a miss.
-pub async fn resolve_agent_target(
+pub(crate) async fn resolve_agent_target(
     socket: &Path,
     name: &str,
     snapshot: &SessionSnapshot,

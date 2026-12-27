@@ -26,7 +26,7 @@ pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
 /// cannot ask, an older server, or a refused read. `Some(vec![])` is a
 /// tree that listens on nothing. A refusal, and any degradation the server
 /// pushed meanwhile, is added to `notices`.
-pub async fn read_ports_on(
+pub(crate) async fn read_ports_on(
     conn: &mut Connection,
     terminal: &ResourceId,
     request_id: u32,

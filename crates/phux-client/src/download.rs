@@ -10,15 +10,10 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, FileChunk, MAX_FILE_UPLOAD_CHUNK,
-};
+use phux_protocol::wire::frame::{FileChunk, MAX_FILE_UPLOAD_CHUNK};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
 
 /// Terminal download outcome. Only `Completed` proves a verified local file;
 /// `Refused` leaves nothing at the local path.
@@ -62,45 +57,6 @@ pub struct DownloadRequest {
     /// Replace an existing `local_path`. Without it, an existing file is
     /// refused atomically at publication time, not by an earlier check.
     pub force: bool,
-}
-
-/// Download `request.remote_path` into `request.local_path`, publishing it
-/// only once the digest verifies.
-///
-/// Bytes accumulate in a fresh, randomly named sibling that is created
-/// exclusively (never through a pre-placed path or symlink) and removed on
-/// every failure, including a transport error and the `deadline` elapsing.
-///
-/// # Errors
-///
-/// Transport and decode failures on `conn`, after the partial file is
-/// removed; a server refusal is a `Refused` receipt, not an error.
-pub async fn download_on(
-    conn: &mut Connection,
-    request: DownloadRequest,
-    deadline: Instant,
-) -> Result<DownloadReceipt, AttachError> {
-    let (host, path) = (request.host.clone(), request.remote_path.clone());
-    let mut request_id = 0;
-    download_with(request, deadline, async |offset| {
-        request_id += 1;
-        let command = Command::GetFile {
-            host: host.clone(),
-            path: path.clone(),
-            offset,
-            max_bytes: CHUNK,
-        };
-        let reply = conn.request(request_id, command).await?;
-        Ok(match reply.into_result_ignoring_interleaved() {
-            CommandResult::OkWith(CommandValue::FileChunk(chunk)) => Ok(chunk),
-            CommandResult::Error { code, message } => Err(Refusal {
-                code: Some(code.as_wire()),
-                message,
-            }),
-            other => Err(refusal(format!("unexpected reply: {other:?}"))),
-        })
-    })
-    .await
 }
 
 /// [`download_on`] of what `piece` answers for each offset: at most [`CHUNK`]

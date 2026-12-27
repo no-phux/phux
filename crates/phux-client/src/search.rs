@@ -16,10 +16,10 @@ use crate::snapshot::ROW_WINDOW_MAX;
 
 /// History rows read from each pane, the most recent ones: the same cap
 /// every windowed read has.
-pub const HISTORY_ROWS: u32 = ROW_WINDOW_MAX;
+pub(crate) const HISTORY_ROWS: u32 = ROW_WINDOW_MAX;
 
 /// Hits kept from any one pane, so one noisy pane cannot fill the list.
-pub const HITS_PER_PANE: usize = 20;
+pub(crate) const HITS_PER_PANE: usize = 20;
 
 /// Characters of the matched line kept on each side of the match.
 const CONTEXT_CHARS: usize = 60;

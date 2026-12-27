@@ -45,17 +45,18 @@ mod nearest;
 mod resolve;
 pub(crate) use resolve::group_index;
 
-pub use agent::{
-    AgentIndex, AgentResolveError, AgentTarget, agent_address, is_withdrawn_agent_record,
-    resolve_agent, resolve_agent_for_input,
+pub use agent::AgentResolveError;
+pub(crate) use agent::{
+    AgentIndex, AgentTarget, agent_address, resolve_agent, resolve_agent_for_input,
 };
 pub use miss::Miss;
 pub use nearest::nearest;
 pub(crate) use resolve::resolve_label;
-pub use resolve::{
-    Arrangements, ResolveContext, Resolved, TagIndex, ambiguous_tag, format_terminal_id,
-    pick_target_pane, resolve, resolve_in, resolve_with_tags, whole_session_name,
+pub(crate) use resolve::{
+    Arrangements, ResolveContext, TagIndex, ambiguous_tag, pick_target_pane, resolve_in,
+    resolve_with_tags, whole_session_name,
 };
+pub use resolve::{Resolved, format_terminal_id, resolve};
 
 /// A parsed selector. Resolution happens later against a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -312,7 +313,7 @@ fn parse_group_ref(part: &str) -> GroupRef {
 
 /// Longest agent name `%` can address (ADR-0075 point 4:
 /// `^[a-z][a-z0-9_-]{0,31}$`).
-pub const AGENT_NAME_MAX_LEN: usize = 32;
+pub(crate) const AGENT_NAME_MAX_LEN: usize = 32;
 
 /// Whether `name` is spellable after `%`: `^[a-z][a-z0-9_-]{0,31}$`
 /// (ADR-0075 point 4), narrower than the record's own `name` field.

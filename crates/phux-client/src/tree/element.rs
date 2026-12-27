@@ -185,7 +185,7 @@ pub fn find(all: &[Element], selector: Selector<'_>) -> Result<Element, FindErro
 /// Points per frame pixel covers a Retina backing scale and `--max-width`
 /// downscaling at once.
 #[must_use]
-pub fn frame_pixel(node: Rect, window: Rect, image: (u32, u32)) -> Option<(u32, u32)> {
+pub(crate) fn frame_pixel(node: Rect, window: Rect, image: (u32, u32)) -> Option<(u32, u32)> {
     let axis = |centre: f64, origin: f64, len: f64, px: u32| {
         let at = (centre - origin) * f64::from(px) / len;
         #[expect(

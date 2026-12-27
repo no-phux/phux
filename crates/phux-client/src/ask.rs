@@ -9,16 +9,11 @@
 use std::path::Path;
 
 use phux_protocol::ResourceId;
-use phux_protocol::ids::InputOperationId;
-use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::native_agent::questions::{CurrentQuestion, PtyQuestionSource, QuestionTarget};
 use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode};
 
-use crate::agent_prompt::{ApplyVerdict, apply_input_once};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::attach::input::StdinParser;
 use crate::native_agent::{ClientError, questions};
 
 /// `phux_ask`'s arguments. The bounds are the server's, so a call it would
@@ -113,20 +108,6 @@ pub struct AskedPayload {
     pub elapsed_seconds: Option<u64>,
     /// A document resource to open to answer, if any.
     pub resource: Option<ResourceId>,
-}
-
-/// The resource a `--surface` / `surface` value names: an explicit `@N` or
-/// `host/@N`, since a document has no session path. The server checks it
-/// is a document.
-///
-/// # Errors
-///
-/// The value is not a resource id.
-pub fn parse_surface(raw: &str) -> Result<ResourceId, String> {
-    crate::selector::parse(raw)
-        .ok()
-        .and_then(|selector| selector.explicit_id())
-        .ok_or_else(|| format!("surface must be a resource id like @7, not '{raw}'"))
 }
 
 /// Report an agent ask for `pane` and wait for the server acknowledgement.
@@ -266,54 +247,6 @@ pub async fn asker_gone(conn: &mut Connection, pane: &ResourceId) -> Result<bool
 pub use phux_client_core::ask::{
     AskMarker, MAX_ANSWER_BYTES, QUESTION_CLOSED, answer_text_refusal, parse_ask_title,
 };
-
-/// The input batch that answers an ask with `text`: one trusted paste, then
-/// Enter.
-///
-/// Not [`crate::send_keys::events_for`], which would read an answer like `up`
-/// as an arrow key. Enter last means a partial write can only lose
-/// the submission (ADR-0076).
-#[must_use]
-pub fn answer_events(text: &str) -> Vec<InputEvent> {
-    let mut parser = StdinParser::default();
-    let mut events = vec![InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: text.as_bytes().to_vec(),
-    })];
-    events.extend(parser.feed(b"\r"));
-    events.extend(parser.flush());
-    events
-}
-
-/// Deliver `text` as the answer to `pane`'s pending ask, over `conn`, with
-/// one acknowledged [`apply_input_once`] (the verdict table `agent prompt`
-/// uses).
-///
-/// `operation_id` must come from a CSPRNG: it keys the server's dedupe
-/// horizon. The caller reads the title and writes the answer on the same
-/// connection, so nothing can interleave between check and write. A
-/// [`ApplyVerdict::Busy`] is surfaced, not retried: the liveness check would
-/// go stale during a backoff.
-///
-/// # Errors
-///
-/// Transport failure. A server refusal is an [`ApplyVerdict`], not an error.
-pub async fn deliver_answer(
-    conn: &mut Connection,
-    pane: &ResourceId,
-    operation_id: InputOperationId,
-    request_id: u32,
-    text: &str,
-) -> Result<ApplyVerdict, AttachError> {
-    let (verdict, interleaved) =
-        apply_input_once(conn, pane, operation_id, answer_events(text), request_id).await?;
-    // Unsubscribed: anything interleaved would be a server bug.
-    debug_assert!(
-        interleaved.is_empty(),
-        "unsubscribed connection received {interleaved:?} ahead of the APPLY_INPUT ack",
-    );
-    Ok(verdict)
-}
 
 #[cfg(test)]
 mod tests {

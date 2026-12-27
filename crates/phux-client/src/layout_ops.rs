@@ -20,7 +20,7 @@ use crate::layout::wire::{EntryBinding, HandleMap, WireError};
 use crate::layout::{ArrangementDoc, LayoutError, MutationError, RebaseConflict};
 use crate::org::OrgError;
 
-pub use crate::layout::LayoutMutation;
+pub(crate) use crate::layout::LayoutMutation;
 
 mod ops;
 
@@ -32,7 +32,7 @@ pub use ops::LayoutOps;
 ///
 /// Rejects missing/duplicate targets, invalid ratios, same-pane operations,
 /// and closing the final pane.
-pub fn apply_mutation(
+pub(crate) fn apply_mutation(
     workspace: &mut ArrangementDoc,
     mutation: &LayoutMutation,
 ) -> Result<(), LayoutOpsError> {

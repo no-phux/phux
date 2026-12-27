@@ -19,7 +19,5 @@ pub const MISSION_ALREADY_STARTED: &str = "mission_already_started";
 pub const MISSION_WORKTREE_BOUND: &str = "mission_worktree_bound";
 /// The task is archived, so it cannot be started. Exit 1.
 pub const MISSION_NOT_STARTABLE: &str = "mission_not_startable";
-/// A destructive cleanup had no terminal to ask. Exit 2. The worktree stays.
-pub const MISSION_CONFIRMATION_REQUIRED: &str = "mission_confirmation_required";
 /// Creating the worktree, session, or agent failed. Exit 1.
 pub const MISSION_START_FAILED: &str = "mission_start_failed";

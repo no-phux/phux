@@ -8,7 +8,6 @@ use phux_protocol::ids::{ResourceId, ResourceKind, SessionId};
 use phux_protocol::wire::frame::{CloseReason, ControlAction, ResourceLifecycle};
 use phux_protocol::wire::info::{ExitFacet, ResourceInfo, SessionInfo, SessionSnapshot};
 
-use crate::agent_session::AgentSessionError;
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 
@@ -56,7 +55,7 @@ pub(crate) async fn lookup_on(
 
 /// The exit facet as the `--json` documents spell it.
 #[must_use]
-pub fn exit_facet_json(exit: &ExitFacet) -> serde_json::Value {
+pub(crate) fn exit_facet_json(exit: &ExitFacet) -> serde_json::Value {
     serde_json::json!({
         "status": exit.exit_status,
         "signal": exit.signal,
@@ -68,7 +67,7 @@ pub fn exit_facet_json(exit: &ExitFacet) -> serde_json::Value {
 
 /// The `snake_case` name of a lifecycle, as the `--json` documents spell it.
 #[must_use]
-pub const fn lifecycle_name(lifecycle: ResourceLifecycle) -> &'static str {
+pub(crate) const fn lifecycle_name(lifecycle: ResourceLifecycle) -> &'static str {
     match lifecycle {
         ResourceLifecycle::Running => "running",
         ResourceLifecycle::Frozen => "frozen",
@@ -79,7 +78,7 @@ pub const fn lifecycle_name(lifecycle: ResourceLifecycle) -> &'static str {
 /// A document's producer as the `--json` documents spell it: `connected`
 /// or `gone`; `None` for another kind or an older server.
 #[must_use]
-pub fn producer_name(info: &ResourceInfo) -> Option<&'static str> {
+pub(crate) fn producer_name(info: &ResourceInfo) -> Option<&'static str> {
     info.producer_connected
         .map(|up| if up { "connected" } else { "gone" })
 }
@@ -87,7 +86,7 @@ pub fn producer_name(info: &ResourceInfo) -> Option<&'static str> {
 /// The `snake_case` name of a close reason (the `RESOURCE_CLOSED.reason`
 /// vocabulary), or `None` when the server stated none.
 #[must_use]
-pub const fn close_reason_name(reason: CloseReason) -> Option<&'static str> {
+pub(crate) const fn close_reason_name(reason: CloseReason) -> Option<&'static str> {
     match reason {
         CloseReason::Exited => Some("exited"),
         CloseReason::Killed => Some("killed"),
@@ -100,7 +99,7 @@ pub const fn close_reason_name(reason: CloseReason) -> Option<&'static str> {
 
 /// The `snake_case` name of a supervisory action (`terminal_control`).
 #[must_use]
-pub const fn control_action_name(action: ControlAction) -> &'static str {
+pub(crate) const fn control_action_name(action: ControlAction) -> &'static str {
     match action {
         ControlAction::Acquired => "acquired",
         ControlAction::Seized => "seized",
@@ -170,7 +169,10 @@ pub fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<Session
 /// Terminal here. Callers' own first-leaf fallbacks take over only when the
 /// window read goes with the legacy windows (ADR-0161 §9 step 3).
 #[must_use]
-pub fn recent_terminal(snapshot: &SessionSnapshot, session: &SessionInfo) -> Option<ResourceId> {
+pub(crate) fn recent_terminal(
+    snapshot: &SessionSnapshot,
+    session: &SessionInfo,
+) -> Option<ResourceId> {
     let in_session = |id: &ResourceId| {
         find(snapshot, id).is_some_and(|info| {
             is_terminal(info) && session_of_info(snapshot, info) == Some(session.id)
@@ -199,7 +201,7 @@ fn legacy_window_focus(snapshot: &SessionSnapshot, session: &SessionInfo) -> Opt
 /// Such a server's legacy windows are synthesized, one per non-empty
 /// session, so a client reads nothing from them.
 #[must_use]
-pub fn reports_sessions(snapshot: &SessionSnapshot) -> bool {
+pub(crate) fn reports_sessions(snapshot: &SessionSnapshot) -> bool {
     snapshot
         .resources
         .iter()
@@ -236,7 +238,7 @@ pub fn in_session(
 }
 
 /// Every Terminal-kind resource that belongs to `session`, in snapshot order.
-pub fn terminals_in(
+pub(crate) fn terminals_in(
     snapshot: &SessionSnapshot,
     session: SessionId,
 ) -> impl Iterator<Item = &ResourceInfo> {
@@ -249,7 +251,7 @@ pub fn terminals(snapshot: &SessionSnapshot) -> impl Iterator<Item = &ResourceIn
 }
 
 /// Every live `AgentSession` child of `parent`, in snapshot order.
-pub fn children_of<'a>(
+pub(crate) fn children_of<'a>(
     snapshot: &'a SessionSnapshot,
     parent: &'a ResourceId,
 ) -> impl Iterator<Item = &'a ResourceInfo> + 'a {
@@ -257,43 +259,6 @@ pub fn children_of<'a>(
         .resources
         .iter()
         .filter(move |info| is_agent_session(info) && info.parent.as_ref() == Some(parent))
-}
-
-/// The `AgentSession` a target resolves to: an `AgentSession` id names
-/// itself; a Terminal names its unique live child.
-///
-/// # Errors
-///
-/// [`AgentSessionError::NoSession`] / [`AgentSessionError::AmbiguousSession`]
-/// for a Terminal with no / several live children (an absent target counts
-/// as a Terminal), [`AgentSessionError::WrongKind`] for any other kind.
-pub fn agent_session_of(
-    snapshot: &SessionSnapshot,
-    target: &ResourceId,
-) -> Result<ResourceId, AgentSessionError> {
-    match find(snapshot, target) {
-        Some(info) if is_agent_session(info) => Ok(target.clone()),
-        Some(info) if !is_terminal(info) => Err(AgentSessionError::WrongKind {
-            resource: target.clone(),
-            expected: AGENT_SESSION,
-            actual: kind_name(info.kind).to_owned(),
-        }),
-        _ => {
-            let children: Vec<ResourceId> = children_of(snapshot, target)
-                .map(|info| info.id.clone())
-                .collect();
-            match children.as_slice() {
-                [] => Err(AgentSessionError::NoSession {
-                    terminal: target.clone(),
-                }),
-                [only] => Ok(only.clone()),
-                _ => Err(AgentSessionError::AmbiguousSession {
-                    terminal: target.clone(),
-                    candidates: children,
-                }),
-            }
-        }
-    }
 }
 
 #[cfg(test)]

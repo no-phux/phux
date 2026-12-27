@@ -55,7 +55,7 @@ pub struct Doubt {
 
 /// How far a pane this process was told it runs in is in doubt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Certainty {
+pub(crate) enum Certainty {
     /// This process does not run there.
     Disproved,
     /// It could not be told, and may be on another try.

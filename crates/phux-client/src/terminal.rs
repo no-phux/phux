@@ -9,7 +9,6 @@ use phux_protocol::{
     caps::ServerFeatureExt,
     wire::frame::{Command, Committed},
 };
-use std::path::Path;
 
 pub use phux_protocol::api::{
     CreatedPlacement, ExecutionObservation, ExecutionOutcome, ExecutionState, SplitAxis,
@@ -112,22 +111,6 @@ pub async fn create_with_provenance(
     project(&request.session, &request.idempotency_key, &receipt)
 }
 
-/// The same intention over one fresh connection. Never auto-starts a server.
-///
-/// # Errors
-/// Invalid local request, connection failure, refusal, unknown outcome or incomplete committed receipt.
-pub async fn create_on(
-    socket: &Path,
-    request: &TerminalCreate,
-) -> Result<TerminalCreated, CreateError> {
-    // Validate before dialing, so malformed requests cannot be confused with unavailable servers.
-    request.command().map_err(CreateError::Invalid)?;
-    let mut conn = Connection::connect(socket)
-        .await
-        .map_err(|error| CreateError::Organization(OrgError::Attach(error)))?;
-    create(&mut conn, request).await
-}
-
 fn project(session: &str, key: &str, receipt: &Committed) -> Result<TerminalCreated, CreateError> {
     // A queued or mismatched acknowledgement is not evidence for this intention.
     if !phux_protocol::ids::hex16(receipt.operation.as_bytes()).eq_ignore_ascii_case(key) {
@@ -212,18 +195,6 @@ pub async fn operation(
     }
 }
 
-/// Lookup one creation over a fresh connection, never resending a mutation.
-pub async fn operation_on(
-    socket: &Path,
-    request: &api::TerminalOperation,
-) -> Result<TerminalCreated, CreateError> {
-    request.command().map_err(CreateError::Invalid)?;
-    let mut conn = Connection::connect(socket)
-        .await
-        .map_err(|error| CreateError::Lookup(OrgError::Attach(error)))?;
-    operation(&mut conn, request).await
-}
-
 /// Ask the connected server for the workflows and nested schemas it implements.
 /// This does not infer unknown methods from this client's compiled catalog, nor authorize them.
 ///
@@ -237,20 +208,4 @@ pub async fn describe(conn: &mut Connection) -> Result<serde_json::Value, OrgErr
         "DESCRIBE_API returned a non-description",
     )
     .await
-}
-
-/// `phux_api_describe`: one server's description.
-#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DescribeRequest {
-    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
-    pub socket: Option<String>,
-}
-
-/// Read the server's description over a fresh connection.
-pub async fn describe_on(socket: &Path) -> Result<serde_json::Value, OrgError> {
-    let mut conn = Connection::connect(socket)
-        .await
-        .map_err(OrgError::Attach)?;
-    describe(&mut conn).await
 }

@@ -1,11 +1,10 @@
 use phux_client_core::org_ops::live_target;
 use phux_client_runtime::control::mint_operation;
-use phux_protocol::ResourceId;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{ArrangementKey, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::wire::frame::{
-    ArrangementDoc, Command, Committed, ExitPolicy, LaunchMode, LaunchSpec, MAX_ORG_BATCH,
-    OrgFilter, ResourceRecord, TerminateMode,
+    ArrangementDoc, Command, Committed, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter,
+    ResourceRecord, TerminateMode,
 };
 
 use crate::attach::connection::Connection;
@@ -132,41 +131,6 @@ pub async fn replace_session_arrangement(
     run_cas(conn, Edit::ReplaceArrangement(session, document)).await
 }
 
-/// Replace the arrangement of `member`'s session with `document`.
-///
-/// `document` is a client document over live handles; its leaves are
-/// translated to the session's member keys. Runs over a fresh connection
-/// (`phux archive` restore).
-///
-/// # Errors
-///
-/// [`OrgError::NotFound`] when `member` is not a live member here or a leaf
-/// names no member of its session; otherwise as
-/// [`replace_session_arrangement`].
-pub async fn replace_arrangement_of_member(
-    socket_path: &std::path::Path,
-    member: &ResourceId,
-    document: &crate::layout::ArrangementDoc,
-) -> Result<Committed, OrgError> {
-    use crate::layout::wire::{EntryBinding, HandleMap, to_protocol};
-    let mut conn = Connection::connect(socket_path)
-        .await
-        .map_err(OrgError::Attach)?;
-    let inventory = fetch(&mut conn, OrgFilter::All, FIRST_REQUEST_ID).await?;
-    let session = inventory
-        .resource_by_live(member)
-        .map(|record| record.session)
-        .ok_or_else(|| OrgError::NotFound(crate::selector::format_terminal_id(member)))?;
-    let handles = HandleMap::from_pairs(
-        inventory
-            .members(&session)
-            .map(|record| (record.key, record.live.clone())),
-    );
-    let document = to_protocol(document, &handles, &EntryBinding::default())
-        .map_err(|err| OrgError::NotFound(err.to_string()))?;
-    replace_session_arrangement(&mut conn, session, &document).await
-}
-
 /// `phux restore [SESSION]`: relaunch every restorable resource
 /// ([`OrgInventory::restorable`]), in their sessions, one result per
 /// resource in page order.
@@ -193,31 +157,6 @@ pub async fn restore(
     Ok(results)
 }
 
-/// [`restore`] for the session named `name`, over a fresh connection to
-/// `socket_path`.
-///
-/// # Errors
-///
-/// [`OrgError::Attach`] when the server cannot be reached,
-/// [`OrgError::NotFound`] when no session has that name, or a failure to
-/// read the records; each relaunch reports its own result.
-pub async fn restore_session_on(
-    socket_path: &std::path::Path,
-    name: &str,
-) -> Result<Vec<(ResourceKey, Result<Committed, OrgError>)>, OrgError> {
-    let mut conn = Connection::connect(socket_path)
-        .await
-        .map_err(OrgError::Attach)?;
-    let session = fetch(&mut conn, OrgFilter::All, FIRST_REQUEST_ID)
-        .await?
-        .session_named(name)
-        .map(|record| record.key)
-        .ok_or_else(|| OrgError::NotFound(name.to_owned()))?;
-    let results = restore(&mut conn, Some(session)).await;
-    drop(conn);
-    results
-}
-
 /// `phux mv`: move one resource's membership into session `to`. The process
 /// keeps running.
 ///
@@ -231,44 +170,6 @@ pub async fn move_resource(
     to: SessionKey,
 ) -> Result<Committed, OrgError> {
     run_cas(conn, Edit::Move { resource, to }).await
-}
-
-/// One chunk of a bulk move and how it ended.
-#[derive(Debug)]
-pub struct BatchResult {
-    /// The resources in this chunk.
-    pub resources: Vec<ResourceKey>,
-    /// The chunk's receipt or refusal. A refused chunk moved nothing.
-    pub result: Result<Committed, OrgError>,
-}
-
-/// Move many resources into `to`, chunked at the server's batch bound
-/// ([`MAX_ORG_BATCH`]); each chunk is atomic and reports its own result.
-///
-/// # Errors
-///
-/// Only a failure to read the records; chunks report their own results.
-pub async fn move_many(
-    conn: &mut Connection,
-    resources: &[ResourceKey],
-    to: SessionKey,
-) -> Result<Vec<BatchResult>, OrgError> {
-    let mut results = Vec::new();
-    for chunk in resources.chunks(MAX_ORG_BATCH) {
-        let result = run_cas(
-            conn,
-            Edit::MoveMany {
-                resources: chunk,
-                to,
-            },
-        )
-        .await;
-        results.push(BatchResult {
-            resources: chunk.to_vec(),
-            result,
-        });
-    }
-    Ok(results)
 }
 
 /// Undo a committed organization edit by its receipt. Checked against the
@@ -289,32 +190,6 @@ pub async fn intake_resolve(
     session: SessionKey,
 ) -> Result<Committed, OrgError> {
     run_cas(conn, Edit::IntakeResolve(session)).await
-}
-
-/// Legacy alias for [`intake_resolve`].
-///
-/// # Errors
-///
-/// The same transport and compare-and-swap refusals as [`intake_resolve`].
-pub async fn inbox_resolve(
-    conn: &mut Connection,
-    session: SessionKey,
-) -> Result<Committed, OrgError> {
-    intake_resolve(conn, session).await
-}
-
-/// Rename (or, with `None`, unname) a resource record.
-pub async fn rename_resource(
-    conn: &mut Connection,
-    resource: ResourceKey,
-    name: Option<&str>,
-) -> Result<Committed, OrgError> {
-    let command = Command::ResourceRename {
-        operation: mint_operation(),
-        resource,
-        name: name.map(str::to_owned),
-    };
-    commit(conn, FIRST_REQUEST_ID, command).await
 }
 
 /// Terminate a resource's current activation; the outcome arrives as an

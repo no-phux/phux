@@ -242,7 +242,7 @@ impl OrgFixture {
 
     /// End `resource`'s activation with `outcome`, as its process exiting
     /// would: an exit policy of Remove drops the record.
-    pub fn end_activation(&mut self, resource: &ResourceKey, outcome: Outcome) {
+    pub(crate) fn end_activation(&mut self, resource: &ResourceKey, outcome: Outcome) {
         let Some(record) = self.resource_ref(resource) else {
             return;
         };

@@ -130,7 +130,7 @@ impl ResourceWait {
 
 /// Why a resource wait could not answer.
 #[derive(Debug, thiserror::Error)]
-pub enum WaitFailure {
+pub(crate) enum WaitFailure {
     /// The connection or a request failed.
     #[error(transparent)]
     Attach(#[from] AttachError),

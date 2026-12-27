@@ -8,7 +8,7 @@ use super::PluginAgent;
 /// server) must see an edit without restarting. An unreadable config or
 /// manifest declares nothing.
 #[must_use]
-pub fn configured_agents() -> Vec<PluginAgent> {
+pub(crate) fn configured_agents() -> Vec<PluginAgent> {
     let path = phux_config::loader::config_path();
     let Ok(cfg) = phux_config::loader::load_from(&path) else {
         return Vec::new();
