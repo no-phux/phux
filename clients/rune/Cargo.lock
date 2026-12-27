@@ -3857,7 +3857,6 @@ version = "0.192.4"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
- "phux-protocol",
  "rusqlite",
  "rustix",
  "schemars",
