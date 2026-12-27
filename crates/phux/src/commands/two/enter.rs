@@ -72,7 +72,7 @@ fn enter(
         link.map(|link| (far, link))
     };
     let open = || Far::open(computer, Takes::Targets, ends);
-    let stopped = stopped.filter(|it| it.is_at_an_address() && linked(computer).is_none());
+    let stopped = stopped.filter(|it| it.may_be_started() && linked(computer).is_none());
     let far = match (open(), stopped) {
         (Err(why), Some(stopped)) if is_unanswered(&why) => {
             return greet(wake(open, stopped, &why)?, STARTS_WITHIN);

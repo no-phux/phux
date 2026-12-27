@@ -229,6 +229,46 @@ fn registered_but_unreachable_host_is_started_then_repaired_over_ssh() {
     }
 }
 
+/// Who only attaches moves no server to another port.
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn a_server_is_started_and_paired_with_again_at_the_port_of_its_entry() {
+    let home = RemoteHome::new();
+    home.register_direct("me@mini", "wss://127.0.0.1:9");
+    let config = home.dir.path().join("config/phux/config.toml");
+    let kept = home.config() + "direct = \"quic://127.0.0.1:9\"\n";
+    std::fs::write(&config, kept).expect("its QUIC route");
+    let ssh = home.install_fake_ssh(OVERLAY);
+    let seen = home.run_until(&["attach", "me@mini"], &ssh, "registered me@mini");
+    let calls = home.ssh_calls();
+    let installs: Vec<&str> = (calls.lines())
+        .filter(|call| call.contains("phux service install"))
+        .collect();
+    assert_eq!(installs.len(), 2, "started, then paired again: {seen}");
+    for call in installs {
+        assert!(call.contains("--quic 0.0.0.0:9"), "{call}");
+        assert!(!call.contains("8788"), "{call}");
+    }
+    let direct = format!("direct = \"quic://{OVERLAY}:9\"");
+    assert!(home.config().contains(&direct), "{}", home.config());
+}
+
+/// The address of a relay is not where the server listens.
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn a_silent_relay_changes_nothing_on_the_computer_behind_it() {
+    let home = RemoteHome::new();
+    home.register_direct("me@mini", "quic://127.0.0.1:9");
+    let config = home.dir.path().join("config/phux/config.toml");
+    let relayed = home.config() + "tls-server-name = \"mini-route\"\n";
+    std::fs::write(&config, &relayed).expect("a relay on the way");
+    let ssh = home.install_fake_ssh(OVERLAY);
+    let seen = home.run_until(&["attach", "me@mini"], &ssh, "hint:");
+    assert!(seen.contains("me@mini"), "{seen}");
+    assert_eq!(home.ssh_calls(), "", "{seen}");
+    assert_eq!(home.config(), relayed);
+}
+
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn no_enroll_does_not_repair_an_unreachable_registered_host() {

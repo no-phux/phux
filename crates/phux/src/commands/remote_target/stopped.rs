@@ -39,16 +39,10 @@ impl Stopped {
             "{name} is not answering at {}; starting its server over ssh ({ssh_host})...",
             entry.endpoint
         );
-        // Only a `quic://` endpoint names the QUIC port; a `wss://` one names
-        // the WebSocket listener's.
-        let quic_port = Some(entry.endpoint.as_str())
-            .filter(|endpoint| endpoint.starts_with("quic://"))
-            .and_then(endpoint_port)
-            .unwrap_or(DEFAULT_QUIC_PORT);
         let supervision = enroll::ensure_remote_server(
             ssh_host,
             entry.remote_phux(),
-            quic_port,
+            quic_port(entry).unwrap_or(DEFAULT_QUIC_PORT),
             enroll::ServicePolicy::Install,
         )?;
         crate::output::diagnostic(
@@ -59,13 +53,23 @@ impl Stopped {
     }
 }
 
+/// The port that the server of `entry` listens on for QUIC, if the entry tells.
+/// That of a `wss://` endpoint is the WebSocket listener's.
+pub(super) fn quic_port(entry: &RemoteEntry) -> Option<u16> {
+    [Some(&entry.endpoint), entry.direct.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|endpoint| endpoint.starts_with("quic://"))
+        .and_then(|endpoint| endpoint_port(endpoint))
+}
+
 #[cfg(feature = "line2")]
 mod two {
     use super::Stopped;
     use crate::commands::json_err::{Refusal, codes};
     use crate::commands::remote::Endpoint;
     use crate::commands::remote_target::{
-        find_entry, parse_target, register_over_ssh, with_port_override,
+        endpoint_port, find_entry, parse_target, register_over_ssh, with_port_override,
     };
     use crate::exit_codes::EXIT_FAILURE;
 
@@ -77,13 +81,21 @@ mod two {
             Some(Self::new(&target, &entry))
         }
 
-        /// Whether it is dialed at an address of its own. Over ssh the dial
-        /// itself starts it, and one of iroh is not to be reached by ssh.
-        pub(crate) fn is_at_an_address(&self) -> bool {
-            matches!(
-                Endpoint::parse(&self.entry.endpoint),
-                Ok(Endpoint::Quic(_) | Endpoint::Ws(_))
-            )
+        /// Whether the entry says where its server listens. Over ssh the dial
+        /// itself starts it, one of iroh is not to be reached by ssh, and the
+        /// address of a relay is the relay's. A typed `:PORT` that is not the
+        /// entry's may be a slip, and must not become the server's.
+        pub(crate) fn may_be_started(&self) -> bool {
+            let own_address = self.entry.tls_server_name.is_none()
+                && matches!(
+                    Endpoint::parse(&self.entry.endpoint),
+                    Ok(Endpoint::Quic(_) | Endpoint::Ws(_))
+                );
+            own_address && self.target.port.is_none_or(|typed| self.is_at(typed))
+        }
+
+        fn is_at(&self, port: u16) -> bool {
+            find_entry(&self.target).and_then(|entry| endpoint_port(&entry.endpoint)) == Some(port)
         }
 
         /// It was started and still nobody answers at its address: pair with
