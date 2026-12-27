@@ -14,9 +14,6 @@
 //! - [`layout`] — the pane-geometry layout tree, split math, and the CBOR
 //!   metadata envelope that persists it server-side.
 //! - [`motion`] — vi cursor motions within a row, for keyboard copy mode.
-//! - [`multi_pane`] — layout tree → per-pane rectangles + the divider
-//!   cells between them (pure compute; the chrome layer rasterizes the
-//!   `DividerCell`s to VT).
 //! - [`predict`] — Mosh-class predictive local echo over the pane mirror.
 //! - [`input_replay`] — acknowledged input ordering and reconnect policy.
 //! - [`org_ops`] — the organization operation retry journal and the
@@ -59,7 +56,6 @@ pub mod input_replay;
 pub mod keys;
 pub mod layout;
 pub mod motion;
-pub mod multi_pane;
 pub mod newer_server;
 pub mod note;
 pub mod org_ops;

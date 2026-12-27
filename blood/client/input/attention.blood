@@ -1,5 +1,4 @@
-/// Going to what wants a person, and back to where they were
-/// (crates/phux-tui/src/attach/input_dispatch/run_action/views.rs).
+/// Going to what wants a person, and back to where they were.
 namespace bphux.input
 
 /// The place an excursion began, until `return-from-attention` goes back there.

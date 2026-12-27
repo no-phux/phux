@@ -97,15 +97,14 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
-    usage: "CLIENT PHUX PHUX2-SERVER PHUX2-ATTACH",
-    help: "PHUX2-SERVER and PHUX2-ATTACH are built with `--features line2`.",
+    usage: "CLIENT PHUX PHUX2-SERVER",
+    help: "PHUX2-SERVER is built with `--features line2`.",
     async run(args) {
-      const [client, phux, server, rust, ...rest] = args;
+      const [client, phux, server, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
       const two = {
         client: required(client, "CLIENT"),
         server: required(server, "PHUX2-SERVER"),
-        rust: required(rust, "PHUX2-ATTACH"),
       };
       for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {

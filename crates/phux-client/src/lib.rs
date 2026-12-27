@@ -4,8 +4,8 @@
 //! WebSocket through the client runtime's one transport (ADR-0171), and
 //! drive the wire verbs behind every `phux` agent verb and the `phux-mcp`
 //! adapter (`docs/architecture.md#crates`). It owns
-//! no PTY and no screen and links no `ratatui`; the interactive attach is
-//! `phux-tui`, which depends on this crate (ADR-0100). The pane-interior
+//! no PTY and no screen; the terminal UI is a program of its own,
+//! `blood/client`. The pane-interior
 //! substrate is `phux-client-core`, re-exported as [`layout`].
 //!
 //! The `testkit` feature exposes the scripted server the workspace's
@@ -32,7 +32,6 @@ pub mod attach;
 pub mod blocks;
 pub mod checklist;
 pub mod checkout;
-pub mod conditional_kill;
 pub mod contract;
 pub mod conversation;
 pub mod credentials;
@@ -91,7 +90,6 @@ pub mod tags;
 pub mod testkit;
 pub mod upgrade;
 pub mod upload;
-pub mod vcs;
 pub mod wait;
 pub mod watch;
 pub mod whoami;

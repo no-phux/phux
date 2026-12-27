@@ -27,6 +27,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use super::{asks, lost::Lost};
 use crate::commands::rec::RecordSpec;
 
+mod cast;
 mod client;
 mod computers;
 mod record;

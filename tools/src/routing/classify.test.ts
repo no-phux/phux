@@ -79,7 +79,6 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-config-core/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-config/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-plugin/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-tui/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-mcp/tests/golden/catalog.json"], ["phux", "integrations"]],
   [["crates/phux-client/src/lib.rs"], ["phux", "web"]],
   [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
@@ -285,10 +284,10 @@ test("the rdeps filterset is exact for crate diffs and fails safe otherwise", ()
     [["Cargo.toml"], ""],
     [[".agents/skills/using-phux/SKILL.md"], ""],
     [["new-product/source.xyz"], ""],
-    [["crates/phux-tui/src/lib.rs", "docs/development.md"], "rdeps(=phux-tui)"],
+    [["crates/phux-mcp/src/lib.rs", "docs/development.md"], "rdeps(=phux-mcp)"],
     [
-      ["crates/phux-protocol/src/lib.rs", "crates/phux-tui/src/lib.rs"],
-      "rdeps(=phux-protocol) + rdeps(=phux-tui)",
+      ["crates/phux-protocol/src/lib.rs", "crates/phux-mcp/src/lib.rs"],
+      "rdeps(=phux-mcp) + rdeps(=phux-protocol)",
     ],
     [["crates/phux-protocol/src/lib.rs", "Cargo.lock"], ""],
   ]);
@@ -346,8 +345,8 @@ test("UniFFI qualification skips only known unrelated crate inputs", () => {
     [["crates/phux-testkit/src/lib.rs"], true],
     [["crates/phux-dial/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs"], false],
-    [["crates/phux-tui/src/lib.rs", "docs/development.md"], false],
-    [["crates/phux-tui/src/lib.rs", "crates/phux-core/src/lib.rs"], true],
+    [["crates/phux-mcp/src/lib.rs", "docs/development.md"], false],
+    [["crates/phux-mcp/src/lib.rs", "crates/phux-core/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs", "Cargo.lock"], true],
     [["crates/phux-mcp/src/lib.rs", "new-product/source.xyz"], true],
     [["crates/new-crate/src/lib.rs"], true],
@@ -363,7 +362,7 @@ test("the instruction-count guard runs on the crates its scenarios measure", () 
     [["crates/phux-vt/src/snapshot.rs"], true],
     [["crates/phux-protocol/src/lib.rs"], true],
     [["crates/phux-client-core/src/lib.rs"], true],
-    [["crates/phux-tui/src/lib.rs"], false],
+    [["crates/phux-mcp/src/lib.rs"], false],
     [["docs/development.md"], false],
   ]);
 });
@@ -382,7 +381,7 @@ test("the mobile FFI artifacts rebuild on their crate closure only", () => {
     // The design tokens: the solver crate and the generator of design/.
     [["crates/phux-design/tokens/src/house.json"], true],
     [["tools/src/design/emit/swift.ts"], true],
-    [["crates/phux-tui/src/lib.rs"], false],
+    [["crates/phux-mcp/src/lib.rs"], false],
     [["clients/rune/src/main.rs"], false],
     [["new-product/source.xyz"], false],
   ]);

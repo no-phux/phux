@@ -1,5 +1,5 @@
 /// The colors and marks everything is drawn with. The slots and their names are the `[theme]`
-/// table's; `crates/phux-tui/src/render/theme` is the same map in Rust.
+/// table's.
 namespace bphux.screen
 
 @derive(Copy, Eq, Show)

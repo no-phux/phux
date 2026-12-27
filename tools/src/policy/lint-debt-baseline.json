@@ -24,8 +24,8 @@
     "sleep": 0
   },
   "phux-client-core": {
-    "allow": 28,
-    "unwrap": 376,
+    "allow": 20,
+    "unwrap": 368,
     "expect": 228,
     "sleep": 0
   },
@@ -37,7 +37,7 @@
   },
   "phux-client-runtime": {
     "allow": 21,
-    "unwrap": 698,
+    "unwrap": 697,
     "expect": 351,
     "sleep": 29
   },
@@ -69,12 +69,6 @@
     "allow": 4,
     "unwrap": 14,
     "expect": 19,
-    "sleep": 0
-  },
-  "phux-crash": {
-    "allow": 0,
-    "unwrap": 0,
-    "expect": 0,
     "sleep": 0
   },
   "phux-creator-kit": {
@@ -118,6 +112,12 @@
     "unwrap": 189,
     "expect": 69,
     "sleep": 5
+  },
+  "phux-page": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
   },
   "phux-perf": {
     "allow": 14,
@@ -179,12 +179,6 @@
     "expect": 864,
     "sleep": 23
   },
-  "phux-tui": {
-    "allow": 40,
-    "unwrap": 773,
-    "expect": 832,
-    "sleep": 9
-  },
   "phux-usage": {
     "allow": 0,
     "unwrap": 79,
@@ -193,8 +187,8 @@
   },
   "phux-vt": {
     "allow": 2,
-    "unwrap": 74,
-    "expect": 30,
+    "unwrap": 63,
+    "expect": 27,
     "sleep": 0
   },
   "phux-wire-fixtures": {
@@ -210,9 +204,9 @@
     "sleep": 12
   },
   "phux": {
-    "allow": 61,
-    "unwrap": 857,
+    "allow": 60,
+    "unwrap": 837,
     "expect": 776,
-    "sleep": 156
+    "sleep": 148
   }
 }

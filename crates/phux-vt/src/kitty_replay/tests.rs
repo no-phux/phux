@@ -1,9 +1,6 @@
 use super::*;
 
 mod compression;
-mod heal;
-mod residency;
-mod shared;
 
 fn terminal() -> GhosttyTerminal<'static> {
     let mut terminal = GhosttyTerminal::new(10, 5).expect("terminal");
@@ -12,33 +9,11 @@ fn terminal() -> GhosttyTerminal<'static> {
     terminal
 }
 
-fn replay(source: &GhosttyTerminal<'_>, target: &mut GhosttyTerminal<'_>, origin: (u16, u16)) {
-    // A fresh residency: the outer terminal is assumed to hold nothing.
-    let out = replay_with(source, &mut KittyResidency::default(), origin);
-    assert!(!out.is_empty());
-    target.vt_write(&out);
-}
-
-fn replay_with(
-    source: &GhosttyTerminal<'_>,
-    residency: &mut KittyResidency,
-    origin: (u16, u16),
-) -> Vec<u8> {
-    replay_touched(source, residency, origin).1
-}
-
-/// One replay pass: whether it touched cells, and the bytes it wrote.
-fn replay_touched(
-    source: &GhosttyTerminal<'_>,
-    residency: &mut KittyResidency,
-    origin: (u16, u16),
-) -> (bool, Vec<u8>) {
+fn replay(source: &GhosttyTerminal<'_>, target: &mut GhosttyTerminal<'_>) {
     let mut iter = PlacementIterator::new().expect("placement iterator");
     let mut out = Vec::new();
-    let touched =
-        emit_kitty_graphics_replay(source, &mut iter, residency, &mut out, origin, (10, 5))
-            .expect("replay");
-    (touched, out)
+    assert!(emit_kitty_graphics_snapshot(source, &mut iter, &mut out).expect("replay"));
+    target.vt_write(&out);
 }
 
 /// The terminal's Kitty graphics state, which `terminal()` enables.
@@ -102,9 +77,8 @@ fn replay_preserves_classic_geometry_identity_and_pixels() {
         b"\x1b[2;2H\x1b_Ga=p,i=7,p=9,c=2,r=2,x=1,y=2,w=5,h=4,X=2,Y=3,z=-17,C=1,q=2;\x1b\\",
     );
     let mut target = terminal();
-    replay(&source, &mut target, (2, 1));
-    let mut expected = placements(&source);
-    expected[0].5 = Some((3, 2));
+    replay(&source, &mut target);
+    let expected = placements(&source);
     assert_eq!(placements(&target), expected);
     let graphics = kitty(&target);
     assert_eq!(
@@ -112,7 +86,7 @@ fn replay_preserves_classic_geometry_identity_and_pixels() {
         &[127; 256]
     );
     // Replaying the same placement does not accumulate anonymous copies.
-    replay(&source, &mut target, (2, 1));
+    replay(&source, &mut target);
     assert_eq!(placements(&target), expected);
 }
 
@@ -124,7 +98,7 @@ fn replay_preserves_every_virtual_placement_and_natural_size() {
     transmit(&mut source, 8, 8, 8);
     source.vt_write(b"\x1b[4;2H\x1b_Ga=p,i=8,p=1,C=1,q=2;\x1b\\");
     let mut target = terminal();
-    replay(&source, &mut target, (0, 0));
+    replay(&source, &mut target);
     assert_eq!(placements(&target), placements(&source));
     assert_eq!(placements(&target).len(), 3);
 }
@@ -148,14 +122,14 @@ fn replay_keeps_anonymous_and_external_namespaces_and_default_selection() {
     source.vt_write(b"\x1b_Ga=p,i=7,U=1,c=2,r=2,q=2;\x1b\\\x1b_Ga=p,i=7,U=1,c=3,r=2,q=2;\x1b\\\x1b_Ga=p,i=7,p=1,U=1,c=4,r=2,q=2;\x1b\\");
     let mut target = terminal();
     for _ in 0..2 {
-        replay(&source, &mut target, (0, 0));
+        replay(&source, &mut target);
         assert_eq!(placements(&target), placements(&source));
         assert_eq!(placements(&target).len(), 3);
         assert_eq!(default_columns(&target), 4);
     }
     source.vt_write(b"\x1b_Ga=d,d=i,i=7,p=1,q=2;\x1b\\");
     for _ in 0..2 {
-        replay(&source, &mut target, (0, 0));
+        replay(&source, &mut target);
         assert_eq!(placements(&target), placements(&source));
         assert_eq!(placements(&target).len(), 2);
         assert_eq!(default_columns(&target), 2);
@@ -184,91 +158,19 @@ fn snapshot_preserves_unplaced_payload_for_later_live_placement() {
     assert_eq!(placements(&target).len(), 1);
 }
 
-#[test]
-fn viewport_replay_omits_unplaced_and_fully_clipped_payloads() {
-    let mut source = terminal();
-    transmit(&mut source, 7, 8, 8);
-    let mut iter = PlacementIterator::new().unwrap();
-    let mut residency = KittyResidency::default();
-    let mut out = Vec::new();
-    let mut emit = |source: &GhosttyTerminal<'_>, out: &mut Vec<u8>| {
-        emit_kitty_graphics_replay(source, &mut iter, &mut residency, out, (0, 0), (5, 3)).unwrap()
-    };
-    assert!(!emit(&source, &mut out));
-    assert!(out.is_empty());
-
-    source.vt_write(b"\x1b[4;9H\x1b_Ga=p,i=7,p=1,c=1,r=1,C=1,q=2;\x1b\\");
-    assert!(!emit(&source, &mut out));
-    assert!(out.is_empty());
-
-    transmit(&mut source, 3, 8, 8);
-    source.vt_write(b"\x1b[1;1H\x1b_Ga=p,i=3,p=2,c=1,r=1,C=1,q=2;\x1b\\");
-    assert!(emit(&source, &mut out));
-    let mut target = terminal();
-    target.vt_write(&out);
-    let graphics = kitty(&target);
-    assert!(graphics.image(7).is_none());
-    assert!(graphics.image(3).is_some());
-    let items = placements(&target);
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].0, 3);
-    assert_eq!(items[0].5, Some((0, 0)));
-}
-
-/// A placement partly off the viewport replays cropped to its visible
+/// A placement partly scrolled off the top replays cropped to its visible
 /// source rectangle, never dropped and never rescaled.
 #[test]
-fn replay_crops_partially_visible_placements_to_their_visible_source() {
-    for (label, (width, height), writes, origin, source_rect) in [
-        (
-            "scrolled off the top",
-            (16, 64),
-            b"\x1b_Ga=p,i=7,p=1,c=2,r=4,C=1,q=2;\x1b\\\x1b[5;1H\n\n".as_slice(),
-            (0, 0),
-            [2, 2, 0, 32, 0, 32, 0, 0],
-        ),
-        (
-            "clipped bottom-right",
-            (32, 48),
-            b"\x1b[4;9H\x1b_Ga=p,i=7,p=1,c=4,r=3,C=1,q=2;\x1b\\",
-            (8, 3),
-            [2, 2, 0, 0, 16, 32, 0, 0],
-        ),
-    ] {
-        let mut source = terminal();
-        transmit(&mut source, 7, width, height);
-        source.vt_write(writes);
-        let mut target = terminal();
-        replay(&source, &mut target, (0, 0));
-        let items = placements(&target);
-        assert_eq!(items.len(), 1, "{label}");
-        assert_eq!(items[0].5, Some(origin), "{label}");
-        assert_eq!(items[0].3, source_rect, "{label}");
-    }
-}
-
-#[test]
-fn replay_keeps_clipped_native_images_at_native_pixel_size() {
+fn replay_crops_a_partly_scrolled_placement_to_its_visible_source() {
     let mut source = terminal();
-    transmit(&mut source, 7, 16, 40);
-    source.vt_write(b"\x1b[4;1H\x1b_Ga=p,i=7,p=1,C=1,q=2;\x1b\\");
+    transmit(&mut source, 7, 16, 64);
+    source.vt_write(b"\x1b_Ga=p,i=7,p=1,c=2,r=4,C=1,q=2;\x1b\\\x1b[5;1H\n\n");
     let mut target = terminal();
-    replay(&source, &mut target, (0, 0));
+    replay(&source, &mut target);
     let items = placements(&target);
-    assert_eq!(items[0].3, [0, 0, 0, 0, 0, 32, 0, 0]);
-    let graphics = kitty(&target);
-    let image = graphics.image(7).unwrap();
-    let mut iter = PlacementIterator::new().unwrap();
-    let mut placements = iter.update(&graphics).unwrap();
-    assert_eq!(
-        placements
-            .next()
-            .unwrap()
-            .pixel_size(&image, &target)
-            .unwrap()
-            .height,
-        32
-    );
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].5, Some((0, 0)));
+    assert_eq!(items[0].3, [2, 2, 0, 32, 0, 32, 0, 0]);
 }
 
 #[test]
@@ -319,7 +221,7 @@ fn png_formats_decode_to_rgba_and_roundtrip() {
         let mut source = terminal();
         source.vt_write(&command);
         let mut target = terminal();
-        replay(&source, &mut target, (0, 0));
+        replay(&source, &mut target);
         let graphics = kitty(&target);
         let image = graphics.image(7).expect("decoded PNG");
         assert_eq!(image.format().unwrap(), ImageFormat::Rgba);

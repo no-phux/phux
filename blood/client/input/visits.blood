@@ -1,5 +1,5 @@
 /// Where this client has been, for `navigate-back`, `navigate-forward` and `last-session`, and the
-/// way to a pane that is not on screen yet (crates/phux-tui/src/attach/focus.rs).
+/// way to a pane that is not on screen yet.
 namespace bphux.input
 
 priv const MAX_PLACES: u64 = 64

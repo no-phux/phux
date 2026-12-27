@@ -8,7 +8,7 @@ const F2 = "\x1bOQ";
 /** Closes a notice that waits for a key, and leaves nothing behind in a shell. */
 const aside = "q\x7f";
 
-/** The Rust client goes back to the session list after a question; the Blood client leaves it. */
+/** Waits until the session list is gone, or leaves it. */
 async function leaveList(c: Client): Promise<void> {
   await until(
     async () => {
@@ -119,7 +119,7 @@ export const PLACES: Record<string, Probe> = {
       await sessions(c, "work", true);
     },
   },
-  // By the pane itself: the Rust client leaves out a `tab` and `pane` it is given for another session.
+  // By the pane itself, not by a `tab` or `pane` of the session.
   "go-to-a-place-in-a-session": {
     covers: ["action:switch-session"],
     config:
@@ -236,7 +236,7 @@ export const PLACES: Record<string, Probe> = {
       // The pane of the session every server starts with is the other one.
       await back.sees("relaunched 2 panes");
       expect(await running(), "the shell to run again");
-      // The Rust client that asked keeps an empty session on the screen; one that comes later does not.
+      // By a client that comes later.
       const later = await back.another();
       await later.sees("$");
       await reaches(later, "after", pane, "the same pane to take keys");

@@ -75,7 +75,6 @@ Something not working? [When something breaks](./troubleshooting.md).
 ## Looking for something?
 
 - <a id="which-client"></a>[Several screens on one session](./client-options.md#several-screens-at-once)
-- <a id="native-terminal-windows"></a>[One pane per terminal window](./client-options.md#native-terminal-windows)
 - <a id="terminal-browser"></a>[A web browser in a pane](./client-options.md#terminal-browser)
 - <a id="two-hosts-in-one-app-window"></a>[Two machines side by side in the app](./client-options.md#two-hosts-in-one-app-window)
 - <a id="browser"></a>[phux in a web page](./client-options.md#browser)

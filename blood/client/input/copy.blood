@@ -1,6 +1,5 @@
-/// Copy mode's keys, tmux's `copy-mode-vi` as phux has them
-/// (crates/phux-tui/src/render/overlay/copy_mode). The next state is worked out here; `Input` hands
-/// it over.
+/// Copy mode's keys, tmux's `copy-mode-vi` as phux has them.
+/// The next state is worked out here; `Input` hands it over.
 namespace bphux.input
 
 /// A key of the person's own and the built-in one it stands for, with the text that types. `.None`

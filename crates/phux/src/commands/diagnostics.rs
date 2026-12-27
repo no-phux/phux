@@ -156,9 +156,6 @@ pub(super) fn attach_error_lines(
             lines.push("run `phux doctor` for a health check".to_owned());
             lines
         }
-        AttachError::NotATty => {
-            vec!["attach requires an interactive terminal (stdin is not a TTY).".to_owned()]
-        }
         // A mid-session disconnect outside the reconnect window (e.g. `phux
         // new`'s attach tail): the reason lives in the server log.
         AttachError::Disconnected => vec![

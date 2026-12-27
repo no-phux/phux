@@ -10,8 +10,12 @@ use std::process::ExitCode;
 
 use usage::Subcommands;
 
-use phux_tui::report::{
-    WrittenReport, latest_report, list_reports, reports_dir, resolve_report, write_bundle,
+mod bundle;
+
+pub(crate) use bundle::keep_client_crash;
+use bundle::{
+    ReportDraft, WrittenReport, latest_report, list_reports, reports_dir, resolve_report,
+    write_bundle,
 };
 
 /// `phux report` with no subcommand: inventory. `new` captures; `show`
@@ -126,7 +130,7 @@ fn run_new(note: &[String], stdin: bool, json: bool) -> ExitCode {
             .emit(json);
         }
     };
-    let draft = phux_tui::report::ReportDraft {
+    let draft = ReportDraft {
         note,
         session: view.session.filter(|name| !name.trim().is_empty()),
         pane: view.pane,

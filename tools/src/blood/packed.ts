@@ -98,7 +98,8 @@ export class Attach {
       () => this.output.includes("ready>"),
       () => `the session:\n${this.output}`,
     );
-    if ((await clientOf(this.child.pid)) === undefined) throw new Failure("no client of phux drew it");
+    if ((await clientOf(this.child.pid)) === undefined)
+      throw new Failure("no client of phux drew it");
   }
 
   /** Ends the client as a crash would. */

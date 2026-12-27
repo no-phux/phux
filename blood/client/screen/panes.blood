@@ -1,5 +1,4 @@
 /// The panes of the active tab: their cells, the rules between them, and the titles in those rules.
-/// The look is `crates/phux-tui/src/render/chrome/dividers.rs`.
 namespace bphux.screen
 
 /// What a pane's own cells are changed by.
@@ -309,7 +308,7 @@ priv fn draw_tab(mut f: Frame, last: Frame, t: Theme, c: bphux.state.Client, til
     }
 }
 
-/// Who typed, in a person's words. The server passes on what each program calls itself, as in "phux-tui/0.191.0".
+/// Who typed, in a person's words. The server passes on what each program calls itself, as in "bphux/0.191.0". A client of an older phux is "phux-tui".
 priv fn typist_name(by: str) -> str {
     let parts = by.trim().split("/")
     let name = if parts.len() == 0 { "" } else { parts[0] }

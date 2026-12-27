@@ -129,7 +129,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         about: "One phux process sets these for another: an upgrade handoff, a service \
                 manager's unit, an ssh bridge. Setting one by hand is not supported.",
         names: &[
-            "PHUX_ALT_SCREEN_HANDOFF",
             "PHUX_ASKPASS",
             "PHUX_MCP_PID",
             "PHUX_MISSION_CHILD",
@@ -146,7 +145,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             phux_resource::handoff_env::PRIVACY_AT_START_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
-            "PHUX_VISITS",
             "PHUX_WAY",
         ],
     },

@@ -138,26 +138,6 @@ impl ArrangementDoc {
         true
     }
 
-    /// Show again, in this document read fresh from the server, each tab
-    /// `local` showed instead of its slot's default: which tab shows is the
-    /// client's own and survives a re-read.
-    pub fn keep_shown(&mut self, local: &Self) {
-        for slot in local.slots.iter().filter(|slot| slot.shown != slot.default) {
-            let pane = slot.showing().clone();
-            if self.slot_of(&pane).is_some() {
-                self.show_tab(&pane);
-            }
-        }
-    }
-
-    /// Show the tab `delta` places from the one showing in `pane`'s slot,
-    /// wrapping; the tab now shown.
-    pub fn cycle_tab(&mut self, pane: &ResourceId, delta: isize) -> Option<ResourceId> {
-        let slot = self.slot_of(pane)?;
-        let next = slot.strip[wrap(slot.shown, delta, slot.strip.len())].clone();
-        self.show_tab(&next).then_some(next)
-    }
-
     /// Move the stored default of `pane`'s slot `delta` places, wrapping,
     /// and show it: what a fresh attach and older clients show next.
     pub fn step_default(&mut self, pane: &ResourceId, delta: isize) -> Option<ResourceId> {
@@ -331,9 +311,9 @@ mod tests {
     #[test]
     fn switching_tabs_shows_another_and_writes_the_default() {
         let (mut doc, binding) = read();
-        assert_eq!(doc.cycle_tab(&id(3), 1), Some(id(4)));
+        assert!(doc.show_tab(&id(4)));
         assert_eq!(shown(&doc), [id(1), id(4)]);
-        assert_eq!(doc.cycle_tab(&id(4), 1), Some(id(2)), "wraps");
+        assert!(doc.show_tab(&id(2)));
         assert_eq!(to_protocol(&doc, &map(), &binding).unwrap(), stored());
         assert_eq!(doc.step_default(&id(2), 1), Some(id(4)));
         let written = to_protocol(&doc, &map(), &binding).unwrap();
@@ -355,18 +335,6 @@ mod tests {
         doc.close_pane(&id(2)).unwrap();
         assert_eq!(shown(&doc), [id(1), id(4)]);
         assert!(doc.slots.is_empty());
-    }
-
-    /// A re-read from the server shows each stored default; the tab this
-    /// client chose is shown again over it.
-    #[test]
-    fn the_tab_a_client_shows_survives_a_re_read() {
-        let (mut local, _) = read();
-        local.cycle_tab(&id(3), 1);
-        let (mut fresh, _) = read();
-        assert_eq!(shown(&fresh), [id(1), id(3)]);
-        fresh.keep_shown(&local);
-        assert_eq!(shown(&fresh), [id(1), id(4)]);
     }
 
     #[test]

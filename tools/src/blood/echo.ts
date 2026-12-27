@@ -174,7 +174,8 @@ export async function echoCheck(
           all[i]?.push(await measure(command, server, letters, floods === OWN));
         }
       }
-      for (const [i, client] of clients.entries()) say(`${client} · ${scene} · ${summary(all[i] ?? [])}`);
+      for (const [i, client] of clients.entries())
+        say(`${client} · ${scene} · ${summary(all[i] ?? [])}`);
     } finally {
       await server.close();
     }

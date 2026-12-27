@@ -26,23 +26,16 @@ path = "src/bin/phux2-server.rs"
 required-features = ["line2"]
 test = false
 
-# A 2.0 session in this terminal, just as unfinished.
-[[bin]]
-name = "phux2-attach"
-path = "src/bin/phux2-attach.rs"
-required-features = ["line2"]
-test = false
-
 [[test]]
 name = "server2"
 path = "tests/server2/main.rs"
 required-features = ["line2"]
 
 [features]
-decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
-# The unfinished 2.0: `phux preview-upgrade`, `phux creator run`,
-# `phux2-server` and `phux2-attach`. Only the `blood` channel's releases have it.
-line2 = ["dep:phux-page", "phux-page/line2", "phux-server/line2", "phux-lua/line2", "phux-protocol/line2", "phux-client/line2", "phux-client-core/line2", "phux-client-core/native-engine", "phux-client-runtime/line2", "phux-tui/line2"]
+decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
+# The unfinished 2.0: `phux preview-upgrade`, `phux creator run`
+# and `phux2-server`. Only the `blood` channel's releases have it.
+line2 = ["dep:phux-page", "phux-page/line2", "phux-server/line2", "phux-lua/line2", "phux-protocol/line2", "phux-client/line2", "phux-client-core/line2", "phux-client-core/native-engine", "phux-client-runtime/line2"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
@@ -71,8 +64,6 @@ phux-client.workspace = true
 phux-client-core.workspace = true
 # The attach loop's reconnect cadence is the client runtime's ladder.
 phux-client-runtime = { workspace = true, features = ["iroh"] }
-# The reference TUI (`phux attach`, `phux snapshot --render`).
-phux-tui.workspace = true
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.
 phux-perf.workspace = true
 phux-config.workspace = true
@@ -102,6 +93,8 @@ phux-record.workspace = true
 usage.workspace = true
 # `phux pair --qr` renders the pairing connect-link as a scannable terminal QR.
 qrcode.workspace = true
+# How wide a table cell is on a terminal.
+unicode-width.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # `phux config show` renders the effective merged config table as TOML.
@@ -137,9 +130,7 @@ tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 bytes.workspace = true
 # The one scripted server (`phux_client::testkit`); dev-only.
 phux-client = { workspace = true, features = ["testkit"] }
-# The cell-projection conformance test drives `ReplicaWalk` through its test seam.
-phux-tui = { workspace = true, features = ["testkit"] }
-# The WebSocket HELLO test serves a WebSocket handshake.
+# A test of a link that breaks serves a WebSocket handshake.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The PTY e2e suites run the real `phux attach` in a pseudoterminal and read

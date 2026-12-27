@@ -30,7 +30,7 @@ export const ABOUT: Record<string, Probe> = {
       await ready(c);
       install(c);
       c.type("\x1bOQ");
-      // The Rust client does not say that it has.
+      // It may not have been told of it.
       await Bun.sleep(500);
       c.type(F1);
       await c.sees("test.fork");

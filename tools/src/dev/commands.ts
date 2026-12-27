@@ -169,7 +169,9 @@ export const commands: Record<string, Command> = {
   "e2e-select": {
     summary: "Print the e2e lane's selection for PHUX_UNIT_TARGETS as bash assignments (eval).",
     run() {
-      console.log(e2eAssignments(selectE2e(process.env["PHUX_UNIT_TARGETS"] ?? "", readSuites().judges)));
+      console.log(
+        e2eAssignments(selectE2e(process.env["PHUX_UNIT_TARGETS"] ?? "", readSuites().judges)),
+      );
       return 0;
     },
   },

@@ -102,13 +102,7 @@ export async function idleCheck(
   try {
     await server.start();
     server.run("new", "--json", "-s", "idle", "--", "/bin/sh", "-c", "echo ready; exec cat");
-    const glass = new Glass(
-      "blood",
-      clientCommand(client, server, "idle"),
-      server.env,
-      80,
-      24,
-    );
+    const glass = new Glass("blood", clientCommand(client, server, "idle"), server.env, 80, 24);
     try {
       if (!(await comes(() => glass.shows("ready")))) throw new Error("idle: never drew the pane");
       // The card of a first attach goes with a key.

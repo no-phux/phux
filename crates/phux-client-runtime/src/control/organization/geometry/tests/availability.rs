@@ -91,14 +91,7 @@ fn assert_missing_evidence_keeps_canonical(
     assert_eq!(snapshot.group_token([n; 16]), None);
     geometry.reconcile_observed(&canonical, &snapshot);
     assert_eq!(geometry.project(&canonical).as_ref(), &canonical);
-    // The returned tree remains usable by the existing tiler while evidence is missing.
-    assert!(
-        !phux_client_core::multi_pane::pane_rects(
-            canonical.groups[0].state.tree.as_ref().unwrap(),
-            (120, 40),
-        )
-        .is_empty()
-    );
+    assert!(canonical.groups[0].state.tree.is_some());
     assert_eq!(replica.arrangement(&key(n)), Some(&value(n)));
 }
 
