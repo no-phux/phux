@@ -71,37 +71,13 @@ pub(super) async fn controller_spawn_cat(
     controller: &mut UnixStream,
     request_id: u32,
 ) -> ResourceId {
-    let spawn = Spawn {
-        initial_size: Some((40, 8)),
-        ..Spawn::command(&["/bin/cat"])
-    };
-    send_frame(controller, &spawn.frame(request_id)).await;
-    recv_until(controller, |_, frame| match frame {
-        FrameKind::ResourceSpawned {
-            request_id: id,
-            result: SpawnResult::Ok(terminal),
-        } if id == request_id => Some(terminal),
-        _ => None,
-    })
-    .await
-}
-
-/// A server seeded with `main` whose organization store lives in `dir`, so a
-/// restart is a new incarnation of the same durable authority. Recovery
-/// follows `main`'s exact authority and key; a memory store would make the
-/// restart a different authority whose reused name a client never follows.
-pub(super) fn spawn_durable_server(
-    socket: &std::path::Path,
-    dir: &std::path::Path,
-) -> phux_server_testkit::ServerHandles {
-    let store = dir.join("org.v1.sqlite3");
-    phux_server_testkit::spawn_server_with(socket.to_path_buf(), Some("main"), move |config| {
-        config.org_store = phux_server::OrgStoreLocation::Path(store);
-    })
+    let spawn = spawn(request_id, &["/bin/cat"], Some((40, 8)));
+    send_frame(controller, &spawn).await;
+    recv_until(controller, |frame| spawned(frame, request_id)).await
 }
 
 /// A runtime client on this server with `options`, once it attached.
-pub(super) async fn attached(server: &SpawnedServer, options: ClientOptions) -> Client {
+pub(super) async fn attached(server: &OldServer, options: ClientOptions) -> Client {
     let client = Runtime::connect(Target::uds(&server.socket), options).expect("connect");
     wait_for_status(&client, Status::Attached).await;
     client

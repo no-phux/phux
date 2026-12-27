@@ -1,8 +1,9 @@
 //! Enrollment: a phone redeems a ticket and attaches to a `paired` server,
 //! directly and through a relay.
 
-use super::servers::{QuicServer, ROUTE, RelayedServer, mint, test_key};
+use super::servers::{ROUTE, RelayedServer, quic, test_key};
 use super::*;
+use phux_old_server::OldServer;
 
 /// ADR-0154 for the phone, against a `paired` server: with no certificate
 /// it is refused; it enrolls a keystore key with a ticket and attaches; the
@@ -10,9 +11,9 @@ use super::*;
 /// device's key does not complete the handshake.
 #[test]
 fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() {
-    let (server, paths) = QuicServer::start_paired();
-    let leaf = phux_server::transport::tls::cert_fingerprint(&server.cert()).expect("leaf");
-    let endpoint = format!("quic://{}", server.addr);
+    let server = OldServer::setup().session(SESSION).listen().start();
+    let pairing = server.pair();
+    let (endpoint, leaf) = (quic(&pairing), pairing.leaf);
 
     let bare = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
     bare.connect().expect("the runtime owns the failure");
@@ -24,9 +25,8 @@ fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() {
     );
     bare.stop_connection();
 
-    let ticket = mint(&paths);
+    let (ticket, authority) = (pairing.ticket, pairing.authority);
     let key = test_key();
-    let authority = phux_server::workload::ca_fingerprint(&paths.ca_cert).expect("ca");
     // A phone that pins no CA is refused before it spends the ticket: the CA
     // comes from the link, never from the reply.
     let unpinned = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
@@ -95,7 +95,7 @@ fn a_phone_enrolls_and_attaches_through_a_relay_to_a_paired_server() {
 
     let phone = server.client();
     let deadline = Instant::now() + DEADLINE;
-    let ticket = mint(&server.paths);
+    let ticket = server.ticket.clone();
     let key = test_key();
     // The connector may not hold the route yet; a refused ticket would be
     // spent, so retry only while the route is offline.

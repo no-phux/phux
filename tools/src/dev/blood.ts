@@ -72,7 +72,7 @@ export function step(argv: readonly string[], cwd: string, env: Record<string, s
   throw new Failure(`${argv.slice(0, 2).join(" ")} failed (exit ${ran.code})`);
 }
 
-function sha256(path: string): string {
+export function sha256(path: string): string {
   return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 }
 

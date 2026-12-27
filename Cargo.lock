@@ -3644,12 +3644,10 @@ dependencies = [
  "libghostty-vt",
  "phux-client-core",
  "phux-client-runtime",
- "phux-config",
  "phux-design",
  "phux-dial",
+ "phux-old-server",
  "phux-protocol",
- "phux-server",
- "phux-server-testkit",
  "phux-wire-fixtures",
  "serde",
  "serde_json",
@@ -3676,10 +3674,9 @@ dependencies = [
  "phux-core",
  "phux-design",
  "phux-dial",
+ "phux-old-server",
  "phux-perf",
  "phux-protocol",
- "phux-server",
- "phux-server-testkit",
  "phux-vt",
  "phux-wire-fixtures",
  "quinn",
@@ -3692,6 +3689,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tracing",
  "unicode-segmentation",
  "url",
@@ -3881,6 +3879,19 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "phux-old-server"
+version = "0.192.4"
+dependencies = [
+ "bytes",
+ "phux-protocol",
+ "rcgen",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

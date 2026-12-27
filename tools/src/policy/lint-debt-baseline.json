@@ -31,15 +31,15 @@
   },
   "phux-client-ffi": {
     "allow": 15,
-    "unwrap": 144,
-    "expect": 194,
+    "unwrap": 142,
+    "expect": 172,
     "sleep": 7
   },
   "phux-client-runtime": {
     "allow": 21,
-    "unwrap": 697,
+    "unwrap": 695,
     "expect": 351,
-    "sleep": 29
+    "sleep": 27
   },
   "phux-client": {
     "allow": 18,
@@ -112,6 +112,12 @@
     "unwrap": 189,
     "expect": 69,
     "sleep": 5
+  },
+  "phux-old-server": {
+    "allow": 1,
+    "unwrap": 41,
+    "expect": 3,
+    "sleep": 0
   },
   "phux-page": {
     "allow": 0,

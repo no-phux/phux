@@ -96,7 +96,7 @@ impl<'a> LiveArrangement<'a> {
 #[test]
 fn a_phone_reads_and_edits_the_shared_arrangement() {
     let server = QuicServer::start();
-    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, None, None);
+    let remote = server.phone();
     remote.connect().expect("connect");
     remote.attach_session(SESSION.to_owned());
     wait_for(&remote, |remote| remote.status() == WireStatus::Attached);

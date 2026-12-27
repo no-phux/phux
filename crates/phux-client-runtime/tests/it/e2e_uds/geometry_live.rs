@@ -37,7 +37,7 @@ async fn geometry(client: &Client, terminal: &ResourceId, size: (u16, u16)) {
 #[test]
 fn targeted_geometry_and_observer_reconnect_use_authoritative_server_frames() {
     run_local(async {
-        let live = SpawnedServer::builder().session("main").start();
+        let live = OldServer::start();
         let owner = attached(&live, options()).await;
         let first = spawn_cat(&owner).await;
         let second = spawn_cat(&owner).await;
