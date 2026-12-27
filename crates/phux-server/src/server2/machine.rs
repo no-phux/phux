@@ -10,7 +10,6 @@ use phux_config::instance::running_executable;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
-use phux_protocol::v2::host::clipboard;
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, AWAY, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS,
     CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked,
@@ -18,6 +17,7 @@ use phux_protocol::v2::host::{
     ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
     piece_bytes, read_ssh_replied, reply_bytes,
 };
+use phux_protocol::v2::host::{clipboard, one_attach as attach};
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
@@ -30,6 +30,7 @@ use super::clipboard as clipboards;
 use super::forwards;
 use super::host::Host;
 use super::keys;
+use super::one_attach;
 use super::search;
 use super::settings;
 use super::terminal::named;
@@ -146,6 +147,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         whole(RETURNS, Effect::Write, Repeat::Safe),
         whole(REVIEW, Effect::Read, Repeat::Safe),
         whole(UPGRADE, Effect::Write, Repeat::Once),
+        whole(attach::OPEN, Effect::Write, Repeat::Once),
     ];
     reads.chain(wholes).collect()
 });
@@ -256,6 +258,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
         }
+        attach::OPEN => one_attach::open(&host, client, &asked(&call)?),
         clipboard::COPY => {
             let ask: clipboard::Copied = asked(&call)?;
             json(&clipboards::ask(&host, client, ask.block, Some(ask.text)).await?)
