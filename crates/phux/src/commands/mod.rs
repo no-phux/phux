@@ -79,7 +79,6 @@ pub(crate) mod migrate;
 pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
-pub(crate) mod org;
 pub(crate) mod own_program;
 pub(crate) mod pair;
 pub(crate) mod partial;

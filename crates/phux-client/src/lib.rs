@@ -46,7 +46,6 @@ pub mod org;
 pub mod own_pane;
 pub mod pane_requests;
 pub mod ports;
-pub mod privacy;
 pub mod process;
 pub mod recovery;
 pub mod terminal;

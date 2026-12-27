@@ -31,8 +31,6 @@ pub(crate) struct Ctx<T = ServerTarget> {
     pub(crate) json: bool,
 }
 
-impl Ctx<PathBuf> {}
-
 impl Ctx<ServerTarget> {
     /// Build the verb's runtime and resolve the server `spec` names,
     /// reporting a resolution refusal itself.
