@@ -152,10 +152,10 @@ index 4a3964ee1420349e77e3c980054b0c00d6cd6607..90e4710f930b304ac0c62d355fd49b26
  }
  
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index b116c9e376891e35d3efdb91bb4646b85956db73..281a138a2c9fa09bd1b15b0e5c931109bf36eca4 100644
+index 22a00ba3bb2da90e136b5e8c80e1fa25f8b7fbb3..79762b4c1c478ad21b2fb353ffeaeafbdd0cb1ae 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -1708,7 +1708,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1713,7 +1713,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
      BORROW_SHELL(s, self.shellHandle);
      if (!s || !s->a11y) return @[];
      NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);
@@ -268,7 +268,7 @@ index cb24809cba93b96e7869a1e08cc0e45849259255..a10b5b4109035e55fe5c1ce75013e0ee
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 4ee45d3e7a94b76efa65d01a7a062a79e7b1525a..aafb0774c86a8c16ad7d5e4821fa766685fc9e33 100644
+index ce8e597dc83b0fb720ec6ab3318a69cbebb8b794..24a61207f24f336c5c472ec8ad9b6cbe39b97ebd 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
 @@ -127,13 +127,14 @@
@@ -288,10 +288,10 @@ index 4ee45d3e7a94b76efa65d01a7a062a79e7b1525a..aafb0774c86a8c16ad7d5e4821fa7666
  // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).
  // EV_RESIZE (kind == 2) carries logical client width/height in 1/16 pt in a/b (width = a / 16.0,
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 5c51001cec8ff58e00c45ff7b76fbacd812e12e0..546f7353daaec25adb38dd523db0be1f5c79ffa9 100644
+index 170264a909724ceac4b6ee0c32f04a80a1d11ecd..5ec0cdf1be0a3daebc777b149abe910396d9763f 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3458,7 +3458,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3460,7 +3460,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

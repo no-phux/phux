@@ -20,7 +20,7 @@ index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b3
  - WGSL storage carries no f16: each `f16x4` is `vec2<u32>` read by `unpack2x16float`; `meta` is `info` (reserved word).
  - App-specific desktop host pieces (icons, SVG, dictionary, media, notifications, tabs, file watching, daemon socket) stay in each app's own host layer.
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 95450c4566bf9ed8330df0894ff6aae5c240da47..a70aea084b72f2c01d8f434df40c978b51e268b7 100644
+index ff522405b019bee05d55702a05f2502272660ffd..a1fb9ba149cdbe6ca6c6877ce827b70c99b36647 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -168,6 +168,10 @@ typedef struct LinuxShell {
@@ -35,10 +35,10 @@ index 95450c4566bf9ed8330df0894ff6aae5c240da47..a70aea084b72f2c01d8f434df40c978b
      bool                              ti_pending_commit;
      bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index e0561032d9bc317c034876ace371050b92fc59e1..669f6219c6e19a7485f10c69f352127fd0419e14 100644
+index 69f2a163a0302c265d305becb4976c896d87186c..44e382dcf259d95c0ad973435ac1ae90b6bb82f1 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -930,6 +930,31 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
+@@ -932,6 +932,31 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
  }
  static const struct xdg_surface_listener surf_l = { .configure = surf_configure };
  
@@ -70,7 +70,7 @@ index e0561032d9bc317c034876ace371050b92fc59e1..669f6219c6e19a7485f10c69f352127f
  #if UI_LINUX_HAS_TEXT_INPUT
  static bool ti_copy_str(UiImeBuf *dst, const char *src) {
      if (!src) {
-@@ -939,12 +964,18 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
+@@ -941,12 +966,18 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
      return ui_ime_buf_set(dst, (const uint8_t *)src, strlen(src));
  }
  
@@ -90,7 +90,7 @@ index e0561032d9bc317c034876ace371050b92fc59e1..669f6219c6e19a7485f10c69f352127f
      pthread_mutex_lock(&s->mu);
      ui_linux_ti_clear_pending_locked(s);
      bool had = s->ime_preedit.len > 0u;
-@@ -1001,21 +1032,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -1003,21 +1034,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
      pthread_mutex_lock(&s->mu);
      bool commit_ok = !s->ti_commit_failed;
      if (commit_ok && s->ti_pending_commit && s->ti_commit_pend.len > 0u) {
@@ -125,7 +125,7 @@ index e0561032d9bc317c034876ace371050b92fc59e1..669f6219c6e19a7485f10c69f352127f
      }
      if (commit_ok && s->ti_pending_preedit) {
          // UiImeBuf has no self-pointers; swap so a committed batch cannot leave stale preedit
-@@ -1549,23 +1578,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1551,23 +1580,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;

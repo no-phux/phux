@@ -155,10 +155,10 @@ index fb0869a92c6e794e52c2eb2cd9a2013044cd5e14..dee170fea3b5c50d3d46a68fa30d365a
      replace_face(m, (uint8_t)face, desc);
      return desc != NULL;
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 281a138a2c9fa09bd1b15b0e5c931109bf36eca4..73abe2260abf98298ddc21b576da907a4b13921e 100644
+index 79762b4c1c478ad21b2fb353ffeaeafbdd0cb1ae..4dc94dc3b61218e34ea5e10f462d35153e853c9b 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -3992,7 +3992,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
+@@ -3997,7 +3997,7 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
      if (!s || !s->metal || face > 255u) return 0;
      bool ok;
      @autoreleasepool {

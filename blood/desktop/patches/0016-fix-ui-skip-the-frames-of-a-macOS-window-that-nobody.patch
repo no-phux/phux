@@ -10,10 +10,10 @@ macOS says that it can be seen again.
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 73abe2260abf98298ddc21b576da907a4b13921e..f135d56fb835337c6080356901c61a1b5ad7730a 100644
+index 4dc94dc3b61218e34ea5e10f462d35153e853c9b..0ba1339283b850767793e0a16be8340015ce3aba 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -166,6 +166,8 @@ typedef struct MacShell {
+@@ -167,6 +167,8 @@ typedef struct MacShell {
      uint32_t           h_pt;
      // The leading width the vibrancy view covers, as the last present asked.
      float              side_w;
@@ -22,7 +22,7 @@ index 73abe2260abf98298ddc21b576da907a4b13921e..f135d56fb835337c6080356901c61a1b
  
      pthread_mutex_t    mu;
      // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> s->mu.
-@@ -925,6 +927,11 @@ static void on_icon_ready(void *ctx) {
+@@ -926,6 +928,11 @@ static void on_icon_ready(void *ctx) {
      if (wake && !tl_live_poll.in_appkit_send) post_wakeup_event();
  }
  
@@ -34,7 +34,7 @@ index 73abe2260abf98298ddc21b576da907a4b13921e..f135d56fb835337c6080356901c61a1b
  static void on_shader_ready(void *ctx) {
      MacShell *s = (MacShell *)ctx;
      if (!s) return;
-@@ -2294,6 +2301,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
+@@ -2299,6 +2306,15 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
          self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
      );
  }
@@ -50,7 +50,7 @@ index 73abe2260abf98298ddc21b576da907a4b13921e..f135d56fb835337c6080356901c61a1b
  - (void)windowDidResignKey:(NSNotification *)n {
      (void)n;
      NSWindow *win = nil;
-@@ -3786,6 +3802,12 @@ uint64_t blood_ui_present_frame(
+@@ -3791,6 +3807,12 @@ uint64_t blood_ui_present_frame(
      bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
  
      if (!offscreen_only) set_display_link_active(s, any_active);
