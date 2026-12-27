@@ -6,7 +6,7 @@ use super::*;
 /// How often the server went over to screens, by its own count.
 fn screens_entered(server: &OldServer) -> u64 {
     let report: serde_json::Value =
-        serde_json::from_str(&server.phux(&["perf", "--json"])).expect("a perf report");
+        serde_json::from_str(&server.phux(&["perf", "--json"]).unwrap()).expect("a perf report");
     let metrics = report["metrics"].as_array().expect("its metrics");
     metrics
         .iter()
@@ -18,7 +18,7 @@ fn screens_entered(server: &OldServer) -> u64 {
 #[test]
 fn a_flood_shows_screens_then_returns_to_the_exact_native_screen() {
     run_local(async move {
-        let live = OldServer::start();
+        let live = OldServer::start().unwrap();
         let mut lagging = options();
         lagging.control.lag_screens = true;
         let client = Runtime::connect(Target::uds(&live.socket), lagging).expect("connect");
@@ -73,6 +73,7 @@ fn a_flood_shows_screens_then_returns_to_the_exact_native_screen() {
         let rows = tail().expect("a published screen");
         assert!(ends_the_flood(&rows), "{rows:?}");
         client.close();
-        live.stop().await;
-    });
+        live.stop().await.unwrap();
+    })
+    .unwrap();
 }

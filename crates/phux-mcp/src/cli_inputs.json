@@ -747,16 +747,8 @@
     "required": []
   },
   "organize": {
-    "positionals": [
-      "session"
-    ],
-    "properties": {
-      "dry-run": {},
-      "min-confidence": {},
-      "offline": {},
-      "session": {},
-      "undo": {}
-    }
+    "positionals": [],
+    "properties": {}
   },
   "paste": {
     "positionals": [
@@ -774,30 +766,7 @@
   },
   "perf": {
     "positionals": [],
-    "properties": {
-      "reset": {
-        "description": "Zero the server's metrics after each snapshot.",
-        "type": "boolean"
-      },
-      "watch": {
-        "description": "Poll this often and print each interval as a delta. A bare number is seconds.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
-  "perf trace": {
-    "positionals": [],
-    "properties": {
-      "out": {
-        "description": "Copy the trace here as well.",
-        "type": "string"
-      },
-      "seconds": {
-        "description": "How long to record. A bare number is seconds.",
-        "type": "string"
-      }
-    },
+    "properties": {},
     "required": []
   },
   "project inspect": {

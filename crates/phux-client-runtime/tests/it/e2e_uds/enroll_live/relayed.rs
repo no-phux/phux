@@ -35,8 +35,12 @@ fn a_ticket_enrolls_a_phone_through_a_relay_that_knows_only_the_route() {
             "[[connector]]\nrelay = \"{addr}\"\ntoken-file = \"{}\"\ncert-fingerprint = \"{pin}\"",
             secret.display()
         );
-        let server = OldServer::setup().listen().config(&connector).start();
-        let pairing = server.pair();
+        let server = OldServer::setup()
+            .listen()
+            .config(&connector)
+            .start()
+            .unwrap();
+        let pairing = server.pair().unwrap();
         let mut target = Target::quic(addr.to_string());
         target.cert_fingerprint = Some(pin);
         target.token = Some(pairing.token);
@@ -62,7 +66,8 @@ fn a_ticket_enrolls_a_phone_through_a_relay_that_knows_only_the_route() {
         assert!(!names.is_empty() && names.iter().all(|name| name == ROUTE));
 
         client.close();
-        server.stop().await;
+        server.stop().await.unwrap();
         serving.abort();
-    });
+    })
+    .unwrap();
 }

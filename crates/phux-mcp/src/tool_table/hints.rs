@@ -5,7 +5,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::kinds::{self, Verb, Verbs};
 use phux_protocol::wire::frame::{Command, FrameKind, RESOURCE_TAGS_KEY, Scope};
 
-use super::{CURRENT_QUESTIONS, METADATA_WRITE, PERF_READ, SHARE_READ, Touches, row};
+use super::{CURRENT_QUESTIONS, METADATA_WRITE, SHARE_READ, Touches, row};
 
 /// The two hints one tool carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,10 +72,6 @@ fn method_facts(name: &str) -> Option<(Verbs, bool, bool)> {
     if name == METADATA_WRITE {
         let verbs = kinds::frame_rule(&ordinary_metadata_write()).verb_set();
         // A row that admits no verb is a denial: conservatively a write.
-        return Some((verbs, verbs.is_empty() || verbs.mutates(), false));
-    }
-    if name == PERF_READ {
-        let verbs = kinds::command_rule(&Command::GetPerf { reset: false }).verb_set();
         return Some((verbs, verbs.is_empty() || verbs.mutates(), false));
     }
     if name == SHARE_READ {

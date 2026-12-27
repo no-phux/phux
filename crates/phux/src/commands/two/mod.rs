@@ -35,7 +35,7 @@ mod forward;
 mod git;
 mod launch;
 mod look;
-mod ls;
+pub(crate) mod ls;
 mod migrate;
 mod named;
 mod old;
@@ -190,7 +190,12 @@ fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>
         }
         link
     } else {
-        runtime.block_on(connect(&socket))
+        runtime.block_on(async {
+            match connect(&socket).await {
+                Err(why) if is_way => Err(no_way(&socket, why).await),
+                link => link,
+            }
+        })
     };
     let two = link.map(|link| Two { link, json, socket });
     Ok((runtime, two))
@@ -274,6 +279,14 @@ const fn stays(command: &Command) -> bool {
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
     )
+}
+
+/// What is wrong with a way to another computer, which said `why`.
+async fn no_way(socket: &Path, why: Refusal) -> Refusal {
+    if why.err.code != codes::UNSUPPORTED_SERVER && super::attach::far::is_old(socket).await {
+        return old::there(super::attach::far::asked_at(socket).as_deref());
+    }
+    why
 }
 
 /// A server that is replaced just then hangs up, and the next one answers.

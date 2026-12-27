@@ -42,10 +42,6 @@ phux_move_pane {"source":"@1","target":"@2","direction":"horizontal","ratio":0.5
     mv --ratio 0.5 --split horizontal --json -- @1 @2
 phux_swap_pane {"first":"@1","second":"@2"}
     swap-pane --json -- @1 @2
-phux_organize {"session":"s","offline":true,"min_confidence":0.5}
-    organize --dry-run --min-confidence 0.5 --offline --json -- s
-phux_organize {"apply":true}
-    organize --json
 phux_agent_list {"states":["idle","done"],"query":"x"}
     agent list --query x --state idle --state done --json
 phux_agent_show {"target":"@1"}

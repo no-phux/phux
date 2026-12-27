@@ -47,7 +47,8 @@ async fn connect(dir: &TempDir) -> (OldServer, ControlPlane, UnixStream) {
     let server = OldServer::setup()
         .session("phone")
         .seed(&["/bin/sh", "-c", &script])
-        .start();
+        .start()
+        .unwrap();
     let mut socket = UnixStream::connect(&server.socket).await.unwrap();
     wait_until("seed scrollback", || ready.exists()).await;
     let mut plane = ControlPlane::new(
@@ -68,7 +69,7 @@ async fn connect(dir: &TempDir) -> (OldServer, ControlPlane, UnixStream) {
                 .any(|p| p.terminal_id == ResourceId::local(1))
         })
     {
-        let frame = recv(&mut socket).await;
+        let frame = recv(&mut socket).await.unwrap();
         plane.feed(frame).unwrap();
         flush(&mut plane, &mut socket).await;
     }
@@ -105,7 +106,7 @@ async fn open(carry: bool) -> Open {
         Some((PHONE.cols, PHONE.rows))
     );
     drop((plane, socket));
-    server.stop().await;
+    server.stop().await.unwrap();
     open
 }
 
@@ -126,6 +127,7 @@ async fn measure(plane: &mut ControlPlane, socket: &mut UnixStream) -> Open {
             assert!(quiet_until.is_some(), "no screen at the phone's size");
             return open;
         };
+        let framed = framed.unwrap();
         let (frame, _) = FrameKind::decode(&framed).unwrap();
         let generation = match &frame {
             FrameKind::BootstrapBegin {
@@ -174,5 +176,6 @@ fn a_sized_attach_sends_one_screen_already_at_the_phone_size() {
         // Only replies and events lead it, no screen at the old size.
         assert!(sized.ahead < 1024, "{sized:?}");
         assert_eq!(sized.screen, resized.screen, "the same screen, once");
-    });
+    })
+    .unwrap();
 }

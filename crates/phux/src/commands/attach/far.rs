@@ -15,8 +15,10 @@ use std::process::ExitCode;
 use std::sync::{OnceLock, mpsc};
 use std::thread::JoinHandle;
 
+use phux_client::attach::connection;
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
+use phux_client_runtime::dial::DIAL_TIMEOUT;
 use phux_client_runtime::{Target, Transport, session::Session};
 use phux_config::socket::default_socket_path;
 use phux_dial::TlsClientIdentity;
@@ -178,7 +180,20 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
+    // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
     Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+}
+
+/// Whether the server on the computer behind the way at `socket` is a 1.x one.
+/// For when it hung up, which over QUIC is all that is heard of its refusal.
+pub(crate) async fn is_old(socket: &Path) -> bool {
+    let Some(Ok(there)) = asked_at(socket).map(|computer| target(&computer)) else {
+        return false;
+    };
+    match there.plan().await {
+        Ok(dial) => connection::is_old(&dial, "phux", DIAL_TIMEOUT).await,
+        Err(_) => false,
+    }
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.

@@ -68,7 +68,6 @@ const REGISTRY: &[&[ToolSpec]] = &[
     crate::org_tools::SPECS,
     crate::agent_tools::SPECS,
     crate::diagnostic_tools::SPECS,
-    crate::perf_tools::SPECS,
     crate::coord_tools::SPECS,
     crate::resource_tools::SPECS,
     crate::document_tools::SPECS,

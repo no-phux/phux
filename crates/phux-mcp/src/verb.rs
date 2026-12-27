@@ -109,10 +109,6 @@ fn words(name: &str, args: &Value) -> Result<Vec<String>, ToolError> {
                 args["browser"] = url;
             }
         }
-        "phux_organize" => {
-            let is_plan = take(&mut args, "apply") != true;
-            args["dry_run"] = json!(is_plan);
-        }
         "phux_approve" => {
             is_denial = take(&mut args, "decision") == "deny";
             if is_denial {

@@ -92,8 +92,7 @@ fn completions_still_carry_socket() {
 fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
-    /// Internal machine, maintainer, and compatibility commands.
-    // What only a server of phux 1.x does: each parses, so that it can say so.
+    /// What only a server of phux 1.x does: each parses, so that it can say so.
     const REFUSED: &[&str] = &[
         "phux agent display",
         "phux agent doc",
@@ -121,6 +120,7 @@ fn no_unregistered_hidden_cli_surface() {
         "phux update --close-agent-sessions",
         "phux upgrade --close-agent-sessions",
     ];
+    /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[
         // The refdocs generator: machine-only since it
         // shipped.

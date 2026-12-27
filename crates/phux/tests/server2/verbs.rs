@@ -322,3 +322,15 @@ fn a_person_takes_the_keyboard_and_gives_it_back() {
     done(&server, &["give", &at]);
     client.until("it is free", |client| !holds(client));
 }
+
+/// The shell offers what a target may be: the sessions and what is in them.
+#[test]
+fn tab_completes_sessions_and_blocks() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let line = format!("phux kill --socket {} ", server.socket().display());
+    let asked = ["__complete_word__", "--shell", "bash", "--line", &line];
+    let said = phux(&server, &asked);
+    let offered: Vec<_> = said.out.lines().collect();
+    assert_eq!(offered, [at.as_str(), "work"], "{said:?}");
+}

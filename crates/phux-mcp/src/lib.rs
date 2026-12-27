@@ -38,7 +38,6 @@ mod jsonrpc;
 mod operation_tests;
 mod operations;
 mod org_tools;
-mod perf_tools;
 mod plugin_tools;
 mod resource_tools;
 mod share_tools;

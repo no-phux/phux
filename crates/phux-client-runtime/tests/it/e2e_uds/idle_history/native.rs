@@ -71,7 +71,8 @@ async fn history_flow(
     let server = OldServer::setup()
         .session("native-progressive")
         .seed(command)
-        .start();
+        .start()
+        .unwrap();
     let mut socket = UnixStream::connect(&server.socket).await.unwrap();
     if let Some((ready, _)) = markers {
         wait_until("seed history", || ready.exists()).await;
@@ -81,7 +82,7 @@ async fn history_flow(
     flush(&mut plane, &mut socket).await;
     let mut progress = Progress::default();
     while !progress.finished {
-        let frame = recv(&mut socket).await;
+        let frame = recv(&mut socket).await.unwrap();
         progress.observe(&frame);
         plane.feed(frame).unwrap();
         if progress.pages == 1
@@ -90,7 +91,7 @@ async fn history_flow(
         {
             std::fs::write(live, []).unwrap();
             while !progress.live {
-                let frame = recv(&mut socket).await;
+                let frame = recv(&mut socket).await.unwrap();
                 progress.observe(&frame);
                 plane.feed(frame).unwrap();
             }
@@ -99,7 +100,7 @@ async fn history_flow(
     }
     assert_eq!(plane.status(), Status::Attached);
     drop((plane, socket));
-    server.stop().await;
+    server.stop().await.unwrap();
     progress
 }
 
@@ -124,7 +125,8 @@ fn native_history_reaches_finish_with_zero_and_tiny_retention_and_interleaved_ou
         assert!(history.pages >= 3, "two pages plus FINISH");
         assert!(history.rows > 1);
         assert!(history.live);
-    });
+    })
+    .unwrap();
 }
 
 #[test]
@@ -137,14 +139,15 @@ fn native_resize_after_late_server_start_retires_the_old_generation() {
         let server = OldServer::setup()
             .session("native-progressive")
             .seed(&["/bin/sh", "-c", script])
-            .start_in(dir);
+            .start_in(dir)
+            .unwrap();
         let mut socket = UnixStream::connect(&path).await.unwrap();
         let mut plane = plane(50_000);
         plane.connection_opened();
         flush(&mut plane, &mut socket).await;
         let mut initial = None;
         loop {
-            let frame = recv(&mut socket).await;
+            let frame = recv(&mut socket).await.unwrap();
             if let FrameKind::BootstrapBegin {
                 stream_id,
                 bootstrap_id,
@@ -169,7 +172,7 @@ fn native_resize_after_late_server_start_retires_the_old_generation() {
         flush(&mut plane, &mut socket).await;
         let mut retired = false;
         loop {
-            let frame = recv(&mut socket).await;
+            let frame = recv(&mut socket).await.unwrap();
             match &frame {
                 FrameKind::BootstrapTombstone {
                     stream_id,
@@ -210,6 +213,7 @@ fn native_resize_after_late_server_start_retires_the_old_generation() {
         assert_eq!(after.text(), before.text());
         assert_eq!(plane.status(), Status::Attached);
         drop((plane, socket));
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

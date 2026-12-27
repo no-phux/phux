@@ -73,13 +73,6 @@ const RESOLVE: &str = "GET_STATE";
 /// come from the row the classifier gives one ([`phux_protocol::kinds::frame_rule`]).
 pub const METADATA_WRITE: &str = "SET_METADATA (ordinary key)";
 
-/// A `GET_PERF` that resets nothing: the report read alone.
-///
-/// Named apart from `GET_PERF` because that method's rows include
-/// `{ reset: true }`, which needs `BIND`; a plain read's hints come from the
-/// row the classifier gives one ([`phux_protocol::kinds::command_rule`]).
-pub const PERF_READ: &str = "GET_PERF (no reset)";
-
 /// A `SHARE` read or list. The command's grant is `INPUT` because a write
 /// uses the same verb; the read or list payload does not change share bytes.
 pub const SHARE_READ: &str = "SHARE (read)";
@@ -202,18 +195,6 @@ pub const TOOLS: &[Row] = &[
         "phux_relaunch",
         "relaunch",
         Touches::Wire(&[RESOLVE, "GET_ORGANIZATION", "RESOURCE_RELAUNCH"]),
-    ),
-    cli(
-        "phux_organize",
-        "organize",
-        Touches::Wire(&[
-            RESOLVE,
-            "GET_METADATA",
-            "GET_ORGANIZATION",
-            "SESSION_CREATE",
-            "RESOURCE_MOVE_MANY",
-            "SESSION_RENAME",
-        ]),
     ),
     cli("phux_detach", "detach", Touches::Wire(&["DETACH_CLIENTS"])),
     cli(
@@ -405,18 +386,6 @@ pub const TOOLS: &[Row] = &[
         Touches::Wire(&[RESOLVE]),
     ),
     cli("phux_whoami", "whoami", Touches::Wire(&[WHOAMI_KEY])),
-    residue(
-        "phux_perf",
-        "perf",
-        "the report document is the CLI command's",
-        Touches::Wire(&[PERF_READ]),
-    ),
-    residue(
-        "phux_perf_trace",
-        "perf trace",
-        "the capture window and the trace file are the CLI command's",
-        Touches::Wire(&["PERF_CONTROL"]),
-    ),
     cli(
         "phux_resource_show",
         "resource show",

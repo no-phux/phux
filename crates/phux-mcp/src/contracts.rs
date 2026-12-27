@@ -261,7 +261,7 @@ fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     schemas.insert("phux_app_close".into(), kill);
 }
 
-/// The host tools' schemas: diagnostics, resources, approvals and perf.
+/// The host tools' schemas: diagnostics, resources and approvals.
 fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     use phux_client::resource::document as resource;
     for (name, schema) in [
@@ -287,8 +287,6 @@ fn host_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
             "phux_approve",
             typed::<phux_client::approvals::ApprovalDecidedDocument>(),
         ),
-        ("phux_perf", typed::<phux_perf::PerfReport>()),
-        ("phux_perf_trace", typed::<phux_perf::trace::Written>()),
     ] {
         schemas.insert(name.into(), schema);
     }

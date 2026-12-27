@@ -10,7 +10,6 @@ use super::typed;
 use crate::share_tools::document as share;
 
 pub(super) fn workspace_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
-    use phux_client::organize::OrganizeDocument;
     use phux_client::project::ProjectInspectDocument;
     for (name, schema) in [
         ("phux_share_ls", typed::<share::LsDocument<'static>>()),
@@ -31,7 +30,6 @@ pub(super) fn workspace_schemas(schemas: &mut Map<String, Value>, resource_id: &
             "phux_plugin_profile",
             typed::<crate::plugin_tools::ProfileDocument>(),
         ),
-        ("phux_organize", typed::<OrganizeDocument<'static>>()),
         ("phux_project_inspect", typed::<ProjectInspectDocument>()),
     ] {
         schemas.insert(name.into(), schema);

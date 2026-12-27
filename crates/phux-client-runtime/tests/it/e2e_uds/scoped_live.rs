@@ -7,7 +7,7 @@ use super::*;
 #[test]
 fn an_inventory_narrower_than_observe_never_closes_an_attached_pane() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let owner = Runtime::connect(Target::uds(&server.socket), options()).unwrap();
         wait_for_status(&owner, Status::Attached).await;
         // A scope names a pane by its lasting key: its number is this server's own.
@@ -47,6 +47,7 @@ fn an_inventory_narrower_than_observe_never_closes_an_attached_pane() {
 
         scoped.close();
         owner.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

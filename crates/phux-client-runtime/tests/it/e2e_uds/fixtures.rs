@@ -72,8 +72,11 @@ pub(super) async fn controller_spawn_cat(
     request_id: u32,
 ) -> ResourceId {
     let spawn = spawn(request_id, &["/bin/cat"], Some((40, 8)));
-    send_frame(controller, &spawn).await;
-    recv_until(controller, |frame| spawned(frame, request_id)).await
+    send_frame(controller, &spawn).await.unwrap();
+    recv_until(controller, |frame| spawned(frame, request_id))
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 /// A runtime client on this server with `options`, once it attached.

@@ -108,9 +108,9 @@
     "sleep": 2
   },
   "phux-old-server": {
-    "allow": 1,
-    "unwrap": 41,
-    "expect": 3,
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
     "sleep": 0
   },
   "phux-page": {

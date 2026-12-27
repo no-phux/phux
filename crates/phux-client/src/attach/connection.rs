@@ -95,9 +95,9 @@ pub(crate) fn default_client_name() -> String {
 
 /// Whether a 1.x server answers there.
 ///
-/// Over QUIC one hangs up before its
-/// refusal of a 2.0 client is out, so it is asked in its own words. Nowhere
-/// else: another way may ask the person to sign in once more.
+/// Over QUIC one hangs up before its refusal of a 2.0 client is out, so it is
+/// asked in its own words. Nowhere else: another way may ask the person to sign
+/// in once more.
 pub async fn is_old(dial: &Dial, name: &str, within: Duration) -> bool {
     if !matches!(dial, Dial::Quic(_) | Dial::Iroh(_)) {
         return false;

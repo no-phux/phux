@@ -63,20 +63,6 @@ const NO_JSON: &[(&str, &str)] = &[
         "phux agent app run",
         "drives a live app surface until stopped",
     ),
-    (
-        "phux agent display run",
-        "runs a command on a private display until it exits",
-    ),
-    ("phux agent doc folder", "a long-running document publisher"),
-    (
-        "phux agent doc notifications",
-        "a long-running document publisher",
-    ),
-    ("phux agent doc serve", "a long-running document publisher"),
-    (
-        "phux agent surface standing",
-        "a supervisor that runs until stopped",
-    ),
     ("phux attach", "an interactive terminal client"),
     ("phux chat open", "an interactive terminal client"),
     ("phux chat run", "an interactive terminal client"),
@@ -90,11 +76,6 @@ const NO_JSON: &[(&str, &str)] = &[
     ),
     ("phux completion", "prints a shell script"),
     ("phux config shell-integration", "prints a shell script"),
-    (
-        "phux credentials run",
-        "execs a command with the credentials",
-    ),
-    ("phux credentials serve", "a long-running credential helper"),
     ("phux host attach", "an interactive terminal client"),
     ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
