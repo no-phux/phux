@@ -49,11 +49,19 @@ private struct Finger {
 /// (`rune-hands.json`), and say yes in the Inbox (`rune-answer.json`).
 @MainActor
 final class QualificationHands {
-    private enum Step { case idle, fill, filled, sessions, tab, back, copied, inbox, done }
+    private enum Step: String { case idle, fill, filled, sessions, tab, back, copied, inbox, done }
     private static let word = "HANDS"
     private let box = HandsSignalBox()
     private unowned let probe: QualificationProbe
-    private var step = Step.idle
+    private var step = Step.idle {
+        didSet {
+            since = ProcessInfo.processInfo.systemUptime
+            try? probe.write(["schema": 1, "step": step.rawValue, "tries": tries], name: "rune-hands-step.json")
+        }
+    }
+    /// When this step began, and how often a finger went down.
+    private var since = 0.0
+    private var tries = 0
     private var finger: Finger?
     /// The terminal that was there first.
     private var first = ""
@@ -92,8 +100,9 @@ final class QualificationHands {
         case .fill where input.context?.kind == "terminal":
             first = terminal
             step = .filled
-            // In small letters, so that only what it prints is the word.
-            probe.typeCommand("yes hands | head -n 80 | tr a-z A-Z", input: input, bridge: bridge)
+            // In small letters, so that only what it prints is the word. The
+            // brackets are what the evidence knows a printed word by.
+            probe.typeCommand("yes '[[hands]]' | head -n 80 | tr a-z A-Z", input: input, bridge: bridge)
         case .filled where QualificationEvidence.presents(Self.word, terminal: first, tree: try bridge.tree()):
             guard surface.tapNativeControl("phone-back") == .queued else { return }
             step = .sessions
@@ -101,18 +110,24 @@ final class QualificationHands {
             step = .tab
         case .tab where !terminal.isEmpty && terminal != first:
             guard let room = roomAtRest(reading) else { return }
+            tries += 1
             step = .back
             finger = .across(from: CGPoint(x: room.minX + 80, y: room.midY), to: CGPoint(x: room.maxX - 40, y: room.midY))
         case .back where terminal == first:
             guard let room = roomAtRest(reading) else { return }
+            tries += 1
             step = .copied
             UIPasteboard.general.items = []
             let y = room.minY + room.height * 0.3
             finger = .across(from: CGPoint(x: room.minX + 12, y: y), to: CGPoint(x: room.midX, y: y), rest: 0.8)
         case .copied where UIPasteboard.general.string?.contains(Self.word) == true:
             step = .inbox
-            try probe.write(["schema": 1, "tab": "made", "swipe": "went back", "copied": Self.word], name: "rune-hands.json")
+            try probe.write(["schema": 1, "tab": "made", "swipe": "went back", "copied": Self.word, "fingers": tries], name: "rune-hands.json")
             surface.openLink("phux://inbox")
+        // A page that still slides takes no finger, as a person sees too.
+        case .back where isLate: step = .tab
+        case .tab where terminal == first && tries > 0: step = .back
+        case .copied where isLate: step = .back
         case .inbox:
             guard let pressed = press("decide-Approve-", in: reading) else { return }
             step = .done
@@ -120,6 +135,9 @@ final class QualificationHands {
         default: break
         }
     }
+
+    /// The finger has lifted long ago, and nothing came of it.
+    private var isLate: Bool { ProcessInfo.processInfo.systemUptime - since > 4 }
 
     /// Where the terminal is, once nothing covers it and it stands still.
     private func roomAtRest(_ reading: RuneAccessibility.Reading) -> CGRect? {

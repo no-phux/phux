@@ -4,6 +4,7 @@
 
 use std::fs::{self, File};
 use std::io::Write as _;
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
@@ -64,10 +65,12 @@ impl Lane {
         let (hands, answer) = ("rune-hands.json", "rune-answer.json");
         remove(&documents.join(hands))?;
         remove(&documents.join(answer))?;
+        remove(&documents.join("rune-hands-step.json"))?;
         let udid = self.owned()?;
         self.simctl(&["spawn", &udid, "notifyutil", "-p", HANDS_SIGNAL])?;
         let missing = "making a tab, swiping and copying were not qualified";
-        let report = self.await_scene_report(&documents.join(hands), pid, missing)?;
+        let report = self.await_scene_report(&documents.join(hands), pid, missing);
+        let report = report.with_context(|| self.where_it_stopped(&documents))?;
         fs::copy(documents.join(hands), self.out.join(hands))?;
         let expected = json!({"schema": 1, "tab": "made", "swipe": "went back", "copied": "HANDS"});
         require(&report, &expected, "hands qualification")?;
@@ -81,5 +84,17 @@ impl Lane {
         fs::copy(documents.join(answer), self.out.join(answer))?;
         self.require_alive(pid)?;
         self.screenshot("ios-answer.png")
+    }
+
+    /// The last step of the app and what the server has, for the failure.
+    fn where_it_stopped(&mut self, documents: &Path) -> String {
+        let name = "rune-hands-step.json";
+        drop(fs::copy(documents.join(name), self.out.join(name)));
+        let step = fs::read_to_string(documents.join(name)).unwrap_or_else(|why| why.to_string());
+        let list = strings([&text(&self.phux), "ls", "--json", "--remote", "guest"]);
+        let guest = self.guest.clone();
+        let there = self.run(&list, 10, guest.as_ref());
+        let there = there.unwrap_or_else(|why| format!("{why:#}"));
+        format!("the app stopped at {step}; the server has {there}")
     }
 }
