@@ -81,6 +81,9 @@ pub fn laser_tail<M>(manner: Manner, key: str, target: f32, head: f32, cell: f32
 /// A wider sweep than a row, still at rest within 15 frames at 60 Hz.
 pub const SIDEBAR: motion.Spring = motion.Spring { duration: 0.125, bounce: 0.0 }
 
+/// The shared edge of two panes passes its destination by about one percent.
+pub const REFLOW: motion.Spring = motion.Spring { duration: 0.14, bounce: 0.18 }
+
 /// What comes, goes or takes another place. At the usual level it is over within 180 ms.
 /// The text of a pane never moves.
 pub const MOVES: motion.Spring = motion.Spring { duration: 0.1, bounce: 0.0 }

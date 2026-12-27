@@ -5,12 +5,23 @@ priv fn show_tiles(f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 /// Read the pane-sized wash, including its inherited entrance opacity.
-priv fn wash(shell: ui.Window, x: f32) -> f32 {
+priv fn washes(shell: ui.Window) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
     for q in shell.core.fb.quads {
         let r = std.simd.f32x4.to_array(q.rect)
-        if r == [x, 30.0, 400.0, 450.0] { return std.simd.f16x4.to_array(q.fill)[3].to_f32() }
+        if r[2] == 400.0 && r[3] == 450.0 {
+            out.push((std.simd.f16x4.to_array(q.fill)[3].to_f32(), std.simd.f32x4.to_array(q.clip)[2]))
+        }
     }
-    0.0
+    out
+}
+
+priv fn check_washes(shell: ui.Window, new: u64, full: f32, entering: bool) {
+    let pair = washes(shell)
+    assert pair.len() == 2 && pair[1 - new].0 == full
+    if !entering { return }
+    assert pair[new].0 > 0.0 && pair[new].0 < full
+    assert pair[new].1 > 0.0 && pair[new].1 < 400.0
 }
 
 priv fn split_frames(first: bool, timing: desk.base.Timing, pref: ui.MotionPref) -> u64 {
@@ -31,13 +42,15 @@ priv fn split_frames(first: bool, timing: desk.base.Timing, pref: ui.MotionPref)
     right.head.x = 400.0
     if first { left.pane.pane.id = 2 } else { right.pane.pane.id = 2 }
     f.frames[0].tiles = [left, right]
+    f.dividers.push(desk.base.Divider { of: .Split { line: f.frames[0].line, path: [] }, upright: true,
+        at: ui.Rect.new(399.0, 30.0, 2.0, 450.0), area: ui.Rect.new(0.0, 30.0, 800.0, 450.0) })
     scene.invalidate()
     let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
-    let x = if first { 0.0 } else { 400.0 }
-    let full = wash(shell, 400.0 - x)
+    let new: u64 = if first { 0 } else { 1 }
+    let full = washes(shell)[0].0
     assert full > 0.0
-    if pref is .Instant || timing.level is .Off { assert wash(shell, x) == full }
-    scene.input_with(mut f, .Down { x: x + 20.0, y: 60.0 }, show_tiles) { mut state, move msg, move cmds =>
+    if pref is .Instant || timing.level is .Off { assert washes(shell)[new].0 == full }
+    scene.input_with(mut f, .Down { x: new.to_f32() * 400.0 + 20.0, y: 60.0 }, show_tiles) { mut state, move msg, move cmds =>
         if msg is .Mouse { on, .. } { state.focus = .Some(on.clone()) }
         cmds
     }
@@ -47,11 +60,10 @@ priv fn split_frames(first: bool, timing: desk.base.Timing, pref: ui.MotionPref)
         now += 16_666_667
         scene.input_with(mut f, .Tick { now_ns: now }, show_tiles) { mut _, move _, move cmds => cmds }
         let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
-        assert wash(shell, 400.0 - x) == full
-        if frames == 0 && pref is .Full && !(timing.level is .Off) { assert wash(shell, x) > 0.0 && wash(shell, x) < full }
+        check_washes(shell, new, full, frames == 0 && pref is .Full && !(timing.level is .Off))
         frames += 1
     }
-    assert wash(shell, x) == full && !scene.wants_frame_now()
+    assert washes(shell)[new].0 == full && !scene.wants_frame_now()
     f.frames[0].tiles[0].name = "renamed"
     scene.invalidate()
     let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
