@@ -187,13 +187,18 @@ fn document(mut listener: serde_json::Value, speaks: Version) -> String {
 }
 
 /// The protocol of the server on `socket`.
+#[cfg(feature = "line2")]
 pub(crate) fn spoken(socket: &Path) -> Version {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
-        return phux_protocol::v2::VERSION;
+        phux_protocol::v2::VERSION
+    } else {
+        PROTOCOL_VERSION
     }
-    #[cfg(not(feature = "line2"))]
-    let _ = socket;
+}
+
+/// The protocol of every server, for a build without 2.0.
+#[cfg(not(feature = "line2"))]
+pub(crate) const fn spoken(_socket: &Path) -> Version {
     PROTOCOL_VERSION
 }
 
