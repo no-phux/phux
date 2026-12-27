@@ -237,17 +237,22 @@ const fn started(io: Arc<Room>) -> Started {
     }
 }
 
+/// The board contract is also available before a server starts.
+pub(crate) fn mission_declaration() -> Declaration {
+    Declaration {
+        name: named(CREATOR),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        contract: CONTRACT,
+        requires: BTreeSet::new(),
+        takes_flavors: false,
+        flavors: vec![flavor()],
+        methods: Vec::new(),
+    }
+}
+
 impl Creator for Boards {
     fn declare(&self) -> Declaration {
-        Declaration {
-            name: named(CREATOR),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            contract: CONTRACT,
-            requires: BTreeSet::new(),
-            takes_flavors: false,
-            flavors: vec![flavor()],
-            methods: Vec::new(),
-        }
+        mission_declaration()
     }
 
     /// Everything it has was started by core.

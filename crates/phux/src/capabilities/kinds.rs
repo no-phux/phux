@@ -17,7 +17,11 @@ const SAYS_WITHIN: Duration = Duration::from_secs(2);
 /// What the creators that are part of phux declare, by name.
 pub(crate) fn built_in() -> Vec<Declaration> {
     let own = phux_server::server2::declarations();
-    let beside = [phux_share::declaration(), phux_chat::declaration()];
+    let beside = [
+        phux_share::declaration(),
+        phux_chat::declaration(),
+        two::mission_declaration(),
+    ];
     let mut all: Vec<_> = own.iter().chain(&beside).map(as_sent).collect();
     all.push(as_sent(&phux_page::declaration()));
     all.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));

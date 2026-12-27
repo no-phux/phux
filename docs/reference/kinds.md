@@ -16,6 +16,7 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 |---|---|---|
 | `phux.agent` | `session` | `add`, `read` |
 | `phux.chat` | `chat` | `phux.tell/1`, `read`, `add`, `remove` |
+| `phux.mission` | `board` | `start`, `take`, `done`, `reopen` |
 | `phux.share` | `folder` | `share.list`, `share.read`, `share.grep`, `share.changes`, `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
 | `phux.terminal` | `shell` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |
 | `phux.terminal` | `command` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |

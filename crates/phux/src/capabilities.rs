@@ -185,6 +185,7 @@ mod tests {
             [
                 "phux.agent",
                 "phux.chat",
+                "phux.mission",
                 "phux.share",
                 "phux.terminal",
                 "sh.phux.page"
