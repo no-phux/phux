@@ -4732,7 +4732,7 @@ Flags:
                              `--enroll`.
       --only <BLOCK>         Invite somebody to one block (`@7`, or what it is
                              called) and to nothing else of this computer. The
-                             link works once, for ten minutes; who paired with
+                             link works once, and soon expires; who paired with
                              it stays until `--expires`, a year without it, or
                              until the block is closed. `phux pair ls` lists
                              them.
