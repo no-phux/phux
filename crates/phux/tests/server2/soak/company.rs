@@ -159,8 +159,8 @@ impl Company {
     /// How much longer a key takes until it is seen in a picture of the page
     /// that is there all the while, than of one that was just opened. The
     /// browser draws without a graphics card, so either takes twice as long
-    /// when the computer has other work.
-    pub fn on_the_page(&self) -> Duration {
+    /// when the computer has other work. And how long it takes on the new one.
+    pub fn on_the_page(&self) -> [Duration; 2] {
         let mut client = Client::new(&self.here().socket());
         let new = opens_page(&mut client, self.pages);
         let [old, just_opened] = [self.page, new].map(|page| {
@@ -171,7 +171,7 @@ impl Company {
             took
         });
         client.done(&Request::close(CloseTarget::Block(new), 0));
-        old.saturating_sub(just_opened)
+        [old.saturating_sub(just_opened), just_opened]
     }
 
     pub fn upgrade(&mut self) -> Tested {

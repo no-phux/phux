@@ -61,12 +61,12 @@ impl Takes {
 
 /// What there was at one time, in this order: the server, the program that has
 /// the pages and the terminal client; a key of a client, at the terminal, on
-/// the phone and on the page.
+/// the phone, on the page more than on a new one, and on the new one.
 #[derive(Debug)]
 struct Turn {
     takes: [Takes; 3],
     on_disk: u64,
-    keys: [Duration; 4],
+    keys: [Duration; 5],
 }
 
 fn size(dir: &Path) -> std::io::Result<u64> {
@@ -116,6 +116,7 @@ fn usual(all: &[Turn], of: impl Fn(&Turn) -> u64) -> u64 {
 
 #[test]
 #[ignore = "just soak-two"]
+#[expect(clippy::print_stdout, reason = "what it counted is its result")]
 fn nothing_rises() -> Tested {
     let minutes: u64 = std::env::var("SOAK_MINUTES")?.parse()?;
     let all = Duration::from_secs(60 * minutes);
@@ -139,11 +140,13 @@ fn nothing_rises() -> Tested {
             break;
         }
         std::thread::sleep((EVERY * turn).saturating_sub(start.elapsed()));
+        let [longer, on_a_new_one] = all_day.on_the_page();
         let keys = [
             visit(all_day.here(), &full, turn)?,
             all_day.at_the_terminal(turn),
             all_day.on_the_phone()?,
-            all_day.on_the_page(),
+            longer,
+            on_a_new_one,
         ];
         saw.push(Turn {
             takes: [
@@ -197,10 +200,13 @@ fn nothing_rises() -> Tested {
         "at the terminal",
         "on the phone",
         "on the page, more than on a new one",
+        "on a new page",
     ];
     for (nth, whose) in keys.iter().enumerate() {
         let ms = |turn: &Turn| u64::try_from(turn.keys[nth].as_millis()).unwrap_or(u64::MAX);
-        look(format!("ms for a key {whose}"), &ms, 20);
+        // A new page's is only said: it is the computer's as much as phux's.
+        let room = if nth == 4 { u64::MAX / 2 } else { 20 };
+        look(format!("ms for a key {whose}"), &ms, room);
     }
     assert!(rises.is_empty(), "{rises:#?}");
     Ok(())

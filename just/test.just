@@ -131,7 +131,7 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       echo "page tests skipped: this narrow archive does not have them"
       exit 0
     fi
-    CHROME="${CHROME:-$(command -v chromium)}"
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
     export CHROME
     selection="$(bun tools/main.ts e2e-select)"
     eval "$selection"
@@ -231,7 +231,7 @@ stress: worktree-claim
 soak-two MINUTES="60": worktree-claim blood-tui-build
     #!/usr/bin/env bash
     set -euo pipefail
-    CHROME="${CHROME:-$(command -v chromium)}"
+    CHROME="${CHROME:-$(command -v chromium)}" || { echo "no chromium here: run this in \`nix develop .#browser\`, or name one with CHROME" >&2; exit 1; }
     export CHROME PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
       --test server2 -- --ignored --exact soak::nothing_rises

@@ -305,7 +305,11 @@ impl Phone {
             },
             _ => None,
         });
-        Ok(Block { block, run, stream })
+        Ok(Block {
+            of: block,
+            run,
+            stream,
+        })
     }
 
     pub fn leaves(&self, block: Block) {
@@ -317,7 +321,7 @@ impl Phone {
     pub fn types(&self, to: Block, line: &str) -> Vec<OperationId> {
         let keys = line.bytes().chain(*b"\r").map(|key| {
             self.computer.once(Once::Input {
-                block: to.block,
+                block: to.of,
                 run: to.run,
                 act: Act::Typed,
                 input: wire::Opaque::new(TYPED, vec![key]),
@@ -360,7 +364,7 @@ impl Phone {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Block {
-    block: wire::BlockRef,
+    of: wire::BlockRef,
     run: wire::RunId,
     stream: StreamId,
 }
@@ -455,7 +459,7 @@ fn what_takes_long_to_go_up_goes_up_once() -> Tested {
     paired.here.has("1");
     between.is_slow(Duration::from_millis(500));
     let long = phone.computer.once(Once::Input {
-        block: block.block,
+        block: block.of,
         run: block.run,
         act: Act::Pasted,
         input: wire::Opaque::new(TYPED, vec![b'x'; LONG]),
@@ -527,7 +531,7 @@ fn an_agent_asks(here: &Computer) -> Tested {
 
 fn answers(phone: &Phone, block: Block, asked: &Ask) -> Result<OperationId, Box<dyn Error>> {
     Ok(phone.computer.once(Once::Answer {
-        block: block.block,
+        block: block.of,
         ask: same(&asked.id)?,
         revision: asked.revision,
         reply: Reply::Text("yes".to_owned()),
