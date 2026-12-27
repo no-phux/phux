@@ -69,8 +69,6 @@ final class QualificationHands {
     private var since = 0.0
     private var tries = 0
     private var finger: Finger?
-    /// The terminal that was there first.
-    private var first = ""
     private var frame: [Double] = []
 
     init(probe: QualificationProbe) {
@@ -100,31 +98,32 @@ final class QualificationHands {
             return
         }
         let terminal = try bridge.report(marker: "")["terminal_id"] as? String ?? ""
+        // Known by its words: a terminal gets a new number each time it is opened.
+        let isFirst = QualificationEvidence.presents(Self.word, terminal: terminal, tree: try bridge.tree())
         _ = surface.reader.current()
         let reading = surface.reader.reading
         said = said || reading.items.contains { $0.label.contains("Copied") }
-        saw = ["terminal": terminal, "screens": reading.screens, "keyboard": input.isFirstResponder,
+        saw = ["terminal": terminal, "first": isFirst, "screens": reading.screens, "keyboard": input.isFirstResponder,
                "room": reading.items.first { $0.role == "terminal" }?.frame ?? [],
                "said": said,
                "copied": UIPasteboard.general.hasStrings]
         switch step {
         case .fill where input.context?.kind == "terminal":
-            first = terminal
             step = .filled
             // In small letters, so that only what it prints is the word. The
             // brackets are what the evidence knows a printed word by.
             probe.typeCommand("yes '[[hands]]' | head -n 80 | tr a-z A-Z", input: input, bridge: bridge)
-        case .filled where QualificationEvidence.presents(Self.word, terminal: first, tree: try bridge.tree()):
+        case .filled where isFirst:
             guard surface.tapNativeControl("phone-back") == .queued else { return }
             step = .sessions
         case .sessions where press("phone-two-add-", in: reading) != nil:
             step = .tab
-        case .tab where !terminal.isEmpty && terminal != first:
+        case .tab where !terminal.isEmpty && !isFirst:
             guard let room = roomAtRest(reading) else { return }
             tries += 1
             step = .back
             finger = .across(from: CGPoint(x: room.minX + 80, y: room.midY), to: CGPoint(x: room.maxX - 40, y: room.midY))
-        case .back where terminal == first:
+        case .back where isFirst:
             guard let room = roomAtRest(reading) else { return }
             tries += 1
             step = .copied
@@ -137,7 +136,7 @@ final class QualificationHands {
             surface.openLink("phux://inbox")
         // A page that still slides takes no finger, as a person sees too.
         case .back where isLate: step = .tab
-        case .tab where terminal == first && tries > 0: step = .back
+        case .tab where isFirst && tries > 0: step = .back
         case .copied where isLate: step = .back
         case .inbox:
             guard let pressed = press("decide-Approve-", in: reading) else { return }
