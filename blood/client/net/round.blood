@@ -43,9 +43,13 @@ pub fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) 
     ui.look_at(mut core)
 }
 
-/// Draws what came in, if any of it can be seen.
+/// Whether something is still to be drawn.
+pub fn Ui.owes(ui: Ui) -> bool { ui.dirty || ui.printed }
+
+/// Has what came in drawn, if any of it can be seen.
 priv fn Ui.look_at(mut ui: Ui, mut core: bphux.state.Core) {
-    if core.touched || core.printed { ui.dirty = true }
+    if core.touched { ui.dirty = true }
+    if core.printed { ui.printed = true }
     core.touched = false
     core.printed = false
 }

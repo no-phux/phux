@@ -1,0 +1,83 @@
+/// Which rows of the screen a program changed, as after a key, drawn without anything around them. All
+/// else is taken to be as the last frame has it. `draw_rows` writes them for a terminal. Whoever draws
+/// in another way takes `few_rows`, reads those rows of `next` and ends with `keep_rows`.
+namespace bphux.screen
+
+/// A row of a pane that was drawn: the number of its key in `Frame.keys`, and where it is on the screen.
+@derive(Copy)
+priv struct Stale { key: u64, y: u64 }
+
+/// The rows that are drawn in `next` and not yet kept.
+pub struct Few { pub ys: Vec<u64> = [], priv rows: Vec<Stale> = [] }
+
+/// Draws in `next` what programs printed since the last frame. None when that takes a whole frame: many
+/// rows changed, or something lies over the panes.
+pub fn Screen.few_rows(mut s: Screen, c: bphux.state.Client) -> Option<Few> {
+    let tiling = s.tiling(c)
+    if s.fresh || !plain(c) || !s.shown.plain || s.next.cols != s.shown.cols || s.next.rows != s.shown.rows { return .None }
+    if s.pictures.shows_any() || s.pictures.any_in(c, tiling) { return .None }
+    let few = Few {}
+    let focus: Option<bphux.state.PaneId> = if c.tab() is .Some(tab) { .Some(tab.focus.clone()) } else { .None }
+    s.next.cursor = .None
+    s.next.clusters.clear()
+    for text in s.shown.clusters { s.next.clusters.push(text.clone()) }
+    for tile in tiling.tiles {
+        let .Some(p) = c.pane(tile.pane) else { continue }
+        if tile.rect.w == 0 || tile.rect.h == 0 || !p.replica.drawable() { continue }
+        let part = part_of(c, p, tile.rect)
+        if !redraw(mut s.next, s.shown, p, part, mut few.rows) { return .None }
+        if focus == .Some(tile.pane) { s.next.cursor = cursor_in(p, part) }
+    }
+    s.shape_cursor()
+    for row in few.rows { if !few.ys.contains(row.y) { few.ys.push(row.y) } }
+    .Some(few)
+}
+
+/// They are on the screen now.
+pub fn Screen.keep_rows(mut s: Screen, few: Few) {
+    for y in few.ys { s.shown.cells.items.copy_from_slice(y * s.shown.cols, s.next.cells.view_of(), y * s.next.cols, s.next.cols) }
+    for row in few.rows {
+        s.shown.keys[row.key] = s.next.keys[row.key]
+        s.shown.marks[row.key] = s.next.marks[row.key]
+        s.shown.tied[row.key] = s.next.tied[row.key]
+    }
+    std.mem.swap(mut s.shown.clusters, mut s.next.clusters)
+    s.shown.cursor = s.next.cursor
+}
+
+/// Appends what programs printed since the last frame. False, with nothing appended, when that takes a whole one.
+pub fn Screen.draw_rows(mut s: Screen, c: bphux.state.Client, mut out: std.bytes.Bytes) -> bool {
+    let .Some(few) = s.few_rows(c) else { return false }
+    paint_rows(s.shown, s.next, few.ys, mut out)
+    s.keep_rows(few)
+    true
+}
+
+/// Draws the rows of a terminal that `last` has otherwise into `f`, each beside what stands left and
+/// right of it, and adds them to `stale`. False when they are too many.
+priv fn redraw(mut f: Frame, last: Frame, p: bphux.state.Pane, part: Part, mut stale: Vec<Stale>) -> bool {
+    let t: view vt.Terminal = p.replica.screen
+    let inner = part.at
+    if has_own_colors(t) { return false }
+    let .Some(w) = last.stood.find({ w => w.terminal == t.instance_id() && w.inner == inner }) else { return false }
+    // The line over it says how far it is scrolled back.
+    if w.back != p.scroll { return false }
+    for i in 0..inner.h {
+        let key = t.row_key(part.first + i)
+        let n = w.first + i
+        if last.keys[n] == key && key.id.raw() != 0 { continue }
+        // More may have moved, which a whole frame finds out.
+        if stale.len() + 1 >= FEW { return false }
+        let y = inner.y + i
+        if !stale.any({ row => row.y == y }) { f.cells.items.copy_from_slice(y * f.cols, last.cells.view_of(), y * last.cols, f.cols) }
+        let texts = f.clusters.len()
+        draw_line(mut f, t, part, i, i, Marks { dim: w.dim })
+        while f.keys.len() <= n { f.keys.push(no_key()); f.marks.push(0); f.tied.push(false) }
+        f.keys[n] = key
+        f.tied[n] = f.clusters.len() != texts
+        let at = y * f.cols + inner.x
+        f.marks[n] = row_mark(f.cells[at..at + inner.w])
+        stale.push(Stale { key: n, y })
+    }
+    true
+}

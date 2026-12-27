@@ -4,7 +4,7 @@ namespace bphux.screen
 
 /// A pane's cells in a frame. The keys of its rows are in `Frame.keys` from `first` on.
 @derive(Copy)
-priv struct Stood { terminal: u64, inner: bphux.state.Rect, dim: bool, first: u64 }
+priv struct Stood { terminal: u64, inner: bphux.state.Rect, dim: bool, first: u64, back: u64 }
 
 /// Cells of a row that are the same in the frame before, columns `from` to before `to`. `next` is
 /// the number of the row's next span, counted from 1.
@@ -29,18 +29,23 @@ priv fn Frame.where_stood(f: Frame, now: Stood) -> Option<Stood> {
 /// The row that had `key`, asked at `guess` first: rows keep their place, or all move alike.
 priv fn Frame.row_of(f: Frame, was: Stood, key: vt.RowKey, guess: u64) -> Option<u64> {
     if key.id.raw() == 0 { return .None }
-    if guess < was.inner.h && f.keys[was.first + guess] == key { return .Some(guess) }
-    for y in 0..was.inner.h { if f.keys[was.first + y] == key { return .Some(y) } }
-    .None
+    let y = guess
+    if y >= was.inner.h || f.keys[was.first + y] != key {
+        y = 0
+        while y < was.inner.h && f.keys[was.first + y] != key { y += 1 }
+    }
+    if y == was.inner.h || f.tied[was.first + y] { .None } else { .Some(y) }
 }
+
+/// Whether the program changed colors, which are in no row's key. The list stays, all empty, once it took that back.
+priv fn has_own_colors(t: vt.Terminal) -> bool { t.palette.overrides.any({ o => o is .Some(_) }) }
 
 /// Draws a pane as `draw_cells` does, with what `last` has of it.
 priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, part: Part, dim: bool) {
     let t: view vt.Terminal = p.replica.screen
     let inner = part.at
-    let now = Stood { terminal: t.instance_id(), inner, dim, first: f.keys.len() }
-    // A color the program changed is in no row's key.
-    let own_colors = !t.palette.overrides.is_empty()
+    let now = Stood { terminal: t.instance_id(), inner, dim, first: f.keys.len(), back: p.scroll }
+    let own_colors = has_own_colors(t)
     let was: Option<Stood> = if own_colors { .None } else { last.where_stood(now) }
     let moved: u64 = 0
     for y in 0..inner.h {
@@ -50,11 +55,11 @@ priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, part: Part, d
             moved = from - std.num.min(from, y)
             f.take_row(last, w.inner, from, inner, y)
             f.marks.push(last.marks[w.first + from])
+            f.tied.push(false)
         } else {
             let texts = f.clusters.len()
             draw_line(mut f, t, part, y, y, Marks { dim })
-            // Its glyphs are numbers in this frame's own list.
-            if f.clusters.len() != texts { key = no_key() }
+            f.tied.push(f.clusters.len() != texts)
             let at = (inner.y + y) * f.cols + inner.x
             f.marks.push(row_mark(f.cells[at..at + inner.w]))
         }
