@@ -12,7 +12,7 @@ use crate::cli;
 use crate::page::{set_chrome, site};
 use crate::server::{SOON, Server, built, until};
 
-struct Mcp {
+pub struct Mcp {
     child: Child,
     input: ChildStdin,
     said: Receiver<Value>,
@@ -33,7 +33,7 @@ impl Mcp {
         Self::at(server.home.path(), &server.socket())
     }
 
-    fn at(home: &Path, socket: &Path) -> Self {
+    pub fn at(home: &Path, socket: &Path) -> Self {
         let mut child = Command::new(built("phux"))
             .arg("mcp")
             .env_clear()
@@ -97,7 +97,7 @@ impl Mcp {
     /// What `tool` gives, which is as the tool says it is: a client may refuse
     /// anything else.
     #[track_caller]
-    fn does(&mut self, tool: &str, arguments: &Value) -> Value {
+    pub fn does(&mut self, tool: &str, arguments: &Value) -> Value {
         let (failed, document) = self.call(tool, arguments);
         assert!(!failed, "{tool} {arguments}: {document}");
         let listed = self.tools.iter().find(|listed| listed["name"] == tool);
