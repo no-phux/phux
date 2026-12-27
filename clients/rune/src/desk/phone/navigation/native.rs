@@ -41,7 +41,9 @@ pub(super) fn source(d: &Desk, held: &Held) -> Option<String> {
         }
         let key = match held {
             Held::Pane(id, _) => control.organization().resource_by_live(id).map(|r| r.key),
-            _ => None,
+            Held::Session(_) => None,
+            #[cfg(feature = "line2")]
+            Held::Two(..) => None,
         };
         Some(format!(
             "{}:{}:{}:{:?}:{}:{:?}:{held:?}:{owner}:{key:?}",
