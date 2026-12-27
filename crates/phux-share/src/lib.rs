@@ -2,7 +2,7 @@
 //!
 //! A share is a block whose creator is [`CREATOR`]. Whoever may see the block
 //! may read the folder, and whoever may type into it may write there. The
-//! server compares that before a call comes here ([`declare`]), so nothing here
+//! server compares that before a call comes here (`declare`), so nothing here
 //! asks who somebody is, and no part of the server knows what a share is.
 //!
 //! - [`words`]: what is asked and answered, for whoever asks.
