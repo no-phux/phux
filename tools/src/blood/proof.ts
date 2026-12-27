@@ -166,6 +166,8 @@ export function enginesOf(run: unknown, engines: unknown): unknown {
 }
 
 export interface ProofLookup {
+  /** Only candidates may reuse jobs from a failed run. */
+  readonly includeFailed?: boolean;
   readonly api?: Api;
   readonly treeOf?: (sha: string) => string;
 }
@@ -173,7 +175,7 @@ export interface ProofLookup {
 function strictNeeds(value: unknown): value is Table {
   if (!isTable(value)) return false;
   const plan = value["plan"];
-  if (!isTable(plan) || typeof plan["result"] !== "string" || !isTable(plan["outputs"])) {
+  if (!isTable(plan) || plan["result"] !== "success" || !isTable(plan["outputs"])) {
     return false;
   }
   if (!Object.values(plan["outputs"]).every((output) => typeof output === "string")) {
@@ -247,7 +249,7 @@ export function proofs(sha: string, lookup: ProofLookup = {}): Proof[] {
         (typeof ranId !== "number" && typeof ranId !== "string") ||
         String(ranId) !== run ||
         ran["status"] !== "completed" ||
-        !proved(ran, tree)
+        !(lookup.includeFailed ? proved(ran, tree) : counts(ran, tree))
       ) {
         return [];
       }

@@ -269,7 +269,7 @@ export function failedProofs(
   const below = lookup.below ?? isBelow;
   const after = lookup.after ?? descends;
   const tree = lookup.treeOf ?? treeOf;
-  const read = lookup.proofs ?? proofs;
+  const read = lookup.proofs ?? ((sha: string) => proofs(sha, { includeFailed: true }));
   const found: Proof[] = [];
   const seenRuns = new Set<string>();
   const seenProofs = new Set<string>();
@@ -400,7 +400,8 @@ export function main(branch: string, options: Options): number {
   const needed = lanes(history.paths, released);
   if (names.length > 0) return choose(only(needed, names), released);
   // A run on the same files need not be repeated, nor the green jobs of a failed run on the changes before.
-  const earlier = proofs("HEAD");
+  const candidate = branch !== "BLOOD";
+  const earlier = proofs("HEAD", { includeFailed: candidate });
   let headTree = "";
   try {
     headTree = treeOf("HEAD");
@@ -408,14 +409,16 @@ export function main(branch: string, options: Options): number {
     console.error(`cannot tell the tree of HEAD: ${describe(error)}`);
   }
   const older =
-    history.paths === undefined ? [] : failedProofs(history.lists, history.base, headTree);
+    !candidate || history.paths === undefined
+      ? []
+      : failedProofs(history.lists, history.base, headTree);
   const every = [...earlier, ...older];
   const staleOf = new Map(every.map((proof) => [proof, stale(proof, headTree)]));
   const kept = earlier.find((proof) => Object.keys(table(proof.engines)).length === 2);
   writeOutputs({ kept: kept?.run ?? "", sums: JSON.stringify(kept?.engines ?? {}) });
   const proofsOf = (proof: Proof): Lanes => staleOf.get(proof) ?? lanes(undefined, false);
   return choose(
-    without(x86 ? only(needed, ["pool_x86"]) : needed, every, proofsOf, branch !== "BLOOD"),
+    without(x86 ? only(needed, ["pool_x86"]) : needed, every, proofsOf, candidate),
     released,
   );
 }

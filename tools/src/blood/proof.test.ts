@@ -323,6 +323,7 @@ test("a failed run's proof counts only with its own run, tree, artifact digest a
     zip: Uint8Array = zipped({ "proof.json": JSON.stringify(said) }),
     over: object = {},
   ): {
+    includeFailed: boolean;
     api: { json: (path: string) => unknown; bytes: () => Uint8Array };
     treeOf: () => string;
   } => {
@@ -336,6 +337,7 @@ test("a failed run's proof counts only with its own run, tree, artifact digest a
       ...over,
     };
     return {
+      includeFailed: true,
       api: {
         json: (path: string) => (path.includes("/artifacts?") ? { artifacts: [artifact] } : ran),
         bytes: () => zip,
@@ -343,6 +345,8 @@ test("a failed run's proof counts only with its own run, tree, artifact digest a
       treeOf: () => tree,
     };
   };
+  const { api, treeOf } = lookup();
+  expect(proofs(sha, { api, treeOf })).toEqual([]);
   const found = proofs(sha, lookup());
   expect(found).toHaveLength(1);
   expect(found[0]).toMatchObject({ run: "7", sha, engines: {} });
