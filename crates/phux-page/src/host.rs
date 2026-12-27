@@ -13,7 +13,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
 use crate::browser::Settings;
-use crate::declare::declaration;
+use crate::declare::{Options, declaration};
 use crate::door::{Door, NoDoor};
 use crate::folder::Folder;
 use crate::page::{self, Key, Order, Place, Said, Voice};
@@ -311,9 +311,13 @@ impl Host {
                 self.order((block, run), Order::Stop(Stop::Now));
             }
             ToCreator::ReviewStart { request, saved, .. } => {
+                let address = Options::read(&saved.bytes).ok().map(|options| options.url);
                 let review = Review {
                     options: saved,
-                    summary: StartSummary::default(),
+                    summary: StartSummary {
+                        note: address.filter(|address| !address.is_empty()),
+                        ..StartSummary::default()
+                    },
                     needs_owner: false,
                 };
                 let answer = Ok(review).into();

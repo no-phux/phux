@@ -18,7 +18,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     if desk.native_chrome() {
         return None;
     }
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let menu = phone.menu.as_ref()?;
     let (title, detail, verbs) = contents(desk, &menu.held)?;
     let s = &p.space;
@@ -75,7 +75,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             .child(separator_at(p.space.s3, p))
             .child(verb_row(verb, &name, glyph, p));
     }
-    let surface = Surface::menu(p, true)
+    let surface = Surface::menu(p)
         .dress(surface, p)
         .pin(Some(left), place.0, None, place.1);
     // A menu: whole in the frame it opens and gone in the one it closes.
@@ -102,7 +102,7 @@ pub(crate) type NativeVerbs = Vec<(Verb, String, &'static str)>;
 /// The menu the native host opens in place of Rune's: the held thing's
 /// name and detail, then its verbs.
 pub(crate) fn native(desk: &Desk) -> Option<(String, String, NativeVerbs)> {
-    let menu = desk.phone.as_ref()?.menu.as_ref()?;
+    let menu = desk.phone.menu.as_ref()?;
     let (title, detail, verbs) = contents(desk, &menu.held)?;
     let verbs = verbs
         .into_iter()
@@ -136,7 +136,7 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
         .sessions
         .iter()
         .find(|s| s.id == id)?;
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let panes = desk
         .addressable()
         .iter()

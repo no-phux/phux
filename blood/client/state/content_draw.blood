@@ -24,14 +24,16 @@ pub fn Core.draw_contents(mut c: Core) {
         if !c.client.panes[i].is_content { continue }
         let k = c.content_at(c.client.panes[i].id)
         let p: view Pane = c.client.panes[i]
-        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name}" }, .None => "" }
+        let line = c.has_line(p.id)
+        let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name} ${line} ${m.tells.len()} ${m.line.at} ${m.line.text}" }, .None => "" }
         let now = "${p.cols} ${p.rows} ${p.replica.cell_size().0} ${p.replica.cell_size().1} ${c.shows_pictures} $of"
         if now == p.drawn { continue }
         let (cols, rows) = (p.cols, p.rows)
         let sent = match k { .Some(n) => drawing(c.contents[n], p, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
+        if line && k is .Some(n) { c.contents[n].put_line(mut sent, cols) }
         c.client.panes[i].drawn = move now
         c.client.panes[i].printed_ns = c.now_ns
-        c.client.panes[i].replica.show(sent, cols, rows)
+        c.client.panes[i].replica.show(sent, cols, rows, line)
         c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
         c.touched = true
     }
@@ -92,6 +94,7 @@ priv fn picture(bytes: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<s
 /// Does what a key or a paste does in a pane that is no terminal. False for a terminal.
 pub fn Core.use_content(mut c: Core, pane: PaneId, a: Action) -> bool {
     let .Some(i) = c.pane_at(pane) else { return false }
+    if c.types_line(i, a) { return true }
     // Its program has keys and pastes as they are.
     if !c.client.panes[i].is_content || c.client.panes[i].takes { return false }
     if a is .Paste { .. } { c.takes_nothing(i) }

@@ -2,7 +2,6 @@
 //! computer that this phone is paired with or on one that it has linked.
 
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::talk::{Agent, Place};
 use crate::two::Two;
 
@@ -49,7 +48,7 @@ impl Desk {
         let mut place = place;
         place.folders.extend(folders);
         let (name, argv, folder) = self.agent_for(&place, &agent, &taken);
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
+        if let Some(on) = self.phone.two_mut() {
             on.two.start_agent(name, argv, folder, agent.task);
         }
         None

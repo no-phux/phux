@@ -52,6 +52,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let gone = "how to start it is not on record";
         let payload = self.keep.payload(at.block);
         let payload = payload.map_err(|error| error.to_string())?.ok_or(gone)?;
+        let payload = self.around.starts_with(at.block, payload);
         let access = self.around.access(at.block, at.run);
         let block = self.model.block(at.block).ok_or(gone)?;
         let made_by = &block.made_by;

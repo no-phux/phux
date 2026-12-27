@@ -69,7 +69,7 @@ impl Desk {
             wheel_arrows: Some(settings.wheel_arrows),
             smooth_scroll: (!settings.smooth_scroll).then_some(false),
             confirm_close: Some(settings.confirm_close),
-            system_accent: settings.system_accent.then_some(true),
+
             motion: (settings.motion != MotionStyle::Natural).then_some(settings.motion),
             font_features: (!settings.font_features.is_empty())
                 .then(|| settings.font_features.to_owned()),

@@ -46,7 +46,7 @@ fn settle(rt: &mut Runtime<Desk>, clock: &mut f64) -> f32 {
 
 #[test]
 fn a_finger_past_history_top_stretches_the_grid_and_a_lift_springs_it_back() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     assert!(
         !rt.state.at_history_top(&id(1)),
         "the fixture follows its tail"
@@ -82,7 +82,7 @@ fn a_finger_past_history_top_stretches_the_grid_and_a_lift_springs_it_back() {
         grid_y(&rt)
     );
     assert!(
-        rt.state.phone.as_ref().unwrap().fling.is_none(),
+        rt.state.phone.fling.is_none(),
         "a let-go stretch does not coast"
     );
     no_input(&client);
@@ -90,7 +90,7 @@ fn a_finger_past_history_top_stretches_the_grid_and_a_lift_springs_it_back() {
 
 #[test]
 fn a_coast_into_history_top_bounces_there() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     to_top(&mut rt);
     let rest = grid_y(&rt);
     // A few rows below the top, so the throw scrolls before it coasts.
@@ -107,18 +107,12 @@ fn a_coast_into_history_top_bounces_there() {
     }
     host(&mut rt, Ended, (x, y + 40.0), 5.032);
     assert!(!rt.state.at_history_top(&id(1)), "the drag stopped short");
-    assert!(
-        rt.state.phone.as_ref().unwrap().fling.is_some(),
-        "the throw coasts"
-    );
+    assert!(rt.state.phone.fling.is_some(), "the throw coasts");
     assert!((grid_y(&rt) - rest).abs() < 0.5, "nothing stretched yet");
     let mut clock = 5.1;
     let furthest = settle(&mut rt, &mut clock) - rest;
     assert!(rt.state.at_history_top(&id(1)), "the coast reached the top");
-    assert!(
-        rt.state.phone.as_ref().unwrap().fling.is_none(),
-        "and ended there"
-    );
+    assert!(rt.state.phone.fling.is_none(), "and ended there");
     assert!(
         furthest > 1.0,
         "{furthest}: the grid carries on past the top"
@@ -129,7 +123,7 @@ fn a_coast_into_history_top_bounces_there() {
 
 #[test]
 fn a_stretch_dropped_with_the_finger_down_springs_back() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     to_top(&mut rt);
     let rest = grid_y(&rt);
     let (x, y) = in_grid(&rt);

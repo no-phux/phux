@@ -151,6 +151,7 @@ fn schema_contracts() -> Value {
         { "invocation": "phux archive export|import", "schema_version": crate::commands::archive::model::ARCHIVE_SCHEMA_VERSION, "kind": "document", "note": "the archive file export writes and import reads" },
         { "invocation": "phux archive import --json", "schema_version": crate::commands::archive::model::RESTORE_SUMMARY_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux worktree --json", "schema_version": 1, "kind": "document" },
+        { "invocation": "phux mission --json", "schema_version": 2, "kind": "document" },
         { "invocation": "phux host --json", "schema_version": phux_core::host_list::HOSTS_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux tag --json", "schema_version": 1, "kind": "document" },
         { "invocation": "phux pair --json", "schema_version": 1, "kind": "document" },

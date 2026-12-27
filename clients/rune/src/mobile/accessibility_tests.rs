@@ -26,9 +26,6 @@ fn phone() -> (Arc<Client>, rune::Runtime<State>) {
         .collect();
     let client = scene.replica.client.clone();
     crate::test_support::arranged::arrange(&client, 3, &ArrangementDoc::from_groups(groups));
-    let mut phone = crate::desk::phone::Phone::default();
-    phone.keyboard = false;
-    scene.desk.phone = Some(phone);
     scene.desk.native = Some(crate::mobile::Platform::test());
     let env = rune::Env::new(true, 2.0);
     let mut rt = crate::test_support::live::live(scene.desk, (393.0, 852.0), env);
@@ -185,7 +182,7 @@ fn a_reader_reaches_a_rows_menu_and_folds_a_session() {
         "{header}"
     );
     assert!(act(&mut rt, "phone-session-pane-@4", "context-menu"));
-    let menu = rt.state.phone.as_ref().and_then(|p| p.menu.as_ref());
+    let menu = rt.state.phone.menu.as_ref();
     assert!(menu.is_some(), "the hold menu opens for the native host");
 }
 

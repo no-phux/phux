@@ -33,8 +33,7 @@ impl Desk {
 
     /// How much of what a person said still waits, and the newest notice.
     fn words_waiting(&self) -> (usize, Option<u64>) {
-        let waiting = self.phone.as_ref();
-        let waiting = waiting.map_or(0, |p| p.dictations.len() + p.agents.len());
+        let waiting = self.phone.dictations.len() + self.phone.agents.len();
         (waiting, self.toasts().front().map(|toast| toast.id))
     }
 
@@ -55,7 +54,7 @@ impl Desk {
             | self.pump_links()
             | self.pump_forwards()
             | self.pump_raw_relaunch()
-            | self.pump_settings(tx)
+            | self.settle_settings(tx)
             | self.follow_host_theme()
             | self.follow_reader(tx)
             | self.phone_return(tx)

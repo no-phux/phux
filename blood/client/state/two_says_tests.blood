@@ -56,6 +56,33 @@ test "a program's note goes to the person as plain text" {
     assert c.client.overlay is .None && c.client.notices[0].text == "done [2J · work · from @2"
 }
 
+/// A client whose second block a person has told so.
+priv fn heard_as(word: str) -> Core fails { std.Malformed } {
+    let c = met()?
+    let b = block_json(B, 2)
+    let now = b.replace("\"alias\":2", "\"alias\":2,\"notices\":\"${word}\"")
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(5, leaf_json(B), "").replace(b, now)))]))?
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${B.text()}\",\"status\":{\"activity\":\"needs_you\",\"detail\":{\"agent\":\"claude\"}}}}")?
+    said_two(mut c, 2, "{\"unseen\":{\"block\":\"${B.text()}\",\"unseen\":{\"what\":\"bell\",\"since\":5}}}")?
+    c.bells = 0
+    c.notes.clear()
+    c.rang(1)
+    c.note_two(B, bphux.two.Note { title: "done", body: "" })
+    c.settle()
+    c
+}
+
+test "a muted pane says how it is, and makes nobody look" {
+    let c = heard_as("off")?
+    let p: view Pane = c.client.panes[1]
+    assert p.notices is .Off && p.agent_state == "blocked"
+    assert c.client.unseen.is_empty() && !c.client.panes[1].bell && c.bells == 0 && c.notes.is_empty()
+    c = heard_as("unread_only")?
+    assert c.client.unseen.len() == 1 && c.client.panes[1].bell && c.bells == 0 && c.notes.is_empty()
+    c = heard_as("a later word")?
+    assert c.client.panes[1].notices is .On && c.bells == 1 && c.notes.len() == 1
+}
+
 test "a popup runs a command in a box of this client's" {
     let c = met()?
     let _ = gone_out(mut c)

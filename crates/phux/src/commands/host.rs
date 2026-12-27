@@ -51,6 +51,7 @@ mod tests;
 mod tests_add;
 
 use add::run_add;
+pub(crate) use add_code::read_link;
 pub(crate) use args::HostAction;
 use discover::run_discover;
 pub(crate) use enrollment::{PreviousEnrollment, enroll_remote_over_ssh};

@@ -57,6 +57,7 @@ const NO_JSON: &[(&str, &str)] = &[
         "drives a live app surface until stopped",
     ),
     ("phux attach", "an interactive terminal client"),
+    ("phux chat join", "an interactive terminal client"),
     (
         "phux clipboard copy",
         "reads the text to copy from standard input",

@@ -276,5 +276,8 @@ pub fn Theme.mark(t: Theme, s: State) -> str {
     }
 }
 
+/// Beside a pane whose news a person does not want.
+pub fn Theme.muted(t: Theme) -> str { if t.ascii { "m" } else { "⊘" } }
+
 /// `s` as it is drawn on the terminal's own background.
 pub fn Theme.over(t: Theme, s: vt.Style) -> vt.Style { vt.Style { bg: t.ground(), ..s } }

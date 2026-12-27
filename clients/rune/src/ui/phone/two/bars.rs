@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionView, card, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TabKey};
+use phux_core::block::{Block, BlockKey, TabKey};
 use phux_design::State;
 use rune::{El, col, el, row, text};
 
@@ -12,7 +12,6 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::two::blocks_here;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
@@ -48,9 +47,7 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
         row()
             .key("phone-top")
             .on_layout(|d: &mut Desk, r| {
-                if let Some(phone) = d.phone.as_mut() {
-                    phone.top_bar_h = r[3];
-                }
+                d.phone.top_bar_h = r[3];
             })
             .w_full()
             .px(s.s3)
@@ -71,7 +68,7 @@ fn chat(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
     two.chat()?;
     let toggle = |d: &mut Desk| {
-        if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
+        if let Some(on) = d.phone.two_mut() {
             on.two.toggle_chat();
         }
     };
@@ -225,6 +222,7 @@ fn tab_chips(view: &SessionView, own: &Own) -> Vec<(TabKey, Chip)> {
     let shown = own.focused(view).and_then(|block| view.tab_of(block));
     let chip = |tab: TabKey| {
         let marks = rows.iter().filter(|row| row.tab == Some(tab));
+        let marks = marks.filter(|row| view.block(row.block).is_none_or(Block::is_counted));
         Chip {
             key: format!("phone-two-tab-{tab}"),
             label: own.tab_title(view, tab),

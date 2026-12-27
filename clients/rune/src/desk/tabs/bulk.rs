@@ -181,7 +181,7 @@ impl Desk {
         };
         doc.groups.insert(from + 1, group);
         doc.active = from + 1;
-        self.connection.zoomed = None;
+
         self.write_arrangement(&client, base, &doc, "Pane not moved");
         self.refresh_layout(&client);
     }

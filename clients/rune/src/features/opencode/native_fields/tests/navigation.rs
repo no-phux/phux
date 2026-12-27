@@ -37,7 +37,7 @@ fn composing_prompt(rt: &mut Runtime<Desk>) -> Bridge {
 #[test]
 fn native_model_search_owns_only_this_drawer_visit() {
     use opencode_pickers::PickerHost as _;
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     let mut bridge = focus_prompt(&mut rt, "keep me");
     let prompt = bridge.snapshot(&rt);
     tap_native(&mut rt, "model");
@@ -87,7 +87,7 @@ fn settle_navigation(rt: &mut Runtime<Desk>, bridge: &Bridge) {
 
 #[test]
 fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
-    let (replica, mut rt, writes, _said) = fixture(true, true);
+    let (replica, mut rt, writes, _said) = fixture(true);
     assert_eq!(rt.state.phone_page(), None);
     let mut bridge = focus_prompt(&mut rt, "keep me");
     let initial = bridge.snapshot(&rt);
@@ -102,7 +102,7 @@ fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
     assert_eq!(old.label, Some("OpenCode prompt"));
     assert!(old.wanted);
     let shown = rt.state.shown_resource().cloned();
-    let remembered_keyboard = rt.state.phone.as_ref().unwrap().keyboard;
+    let remembered_keyboard = rt.state.phone.keyboard;
 
     // Exactly the Rust entry point the real UIButton bridge invokes.
     let before = rt.clock;
@@ -118,10 +118,7 @@ fn native_back_from_focused_prompt_opens_sessions_and_retires_its_input() {
     let next = bridge.snapshot(&rt);
     assert!(!next.wanted);
     assert_ne!(next.token, old.token);
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().keyboard,
-        remembered_keyboard
-    );
+    assert_eq!(rt.state.phone.keyboard, remembered_keyboard);
     let stale = Action::Text {
         text: "stale".into(),
     };
@@ -155,7 +152,7 @@ fn native_more_and_switch_entry_share_the_focused_prompt_admission() {
         ("phone-more", Page::Actions),
         ("phone-place", Page::Switcher),
     ] {
-        let (_replica, mut rt, writes, _said) = fixture(true, true);
+        let (_replica, mut rt, writes, _said) = fixture(true);
         let mut bridge = focus_prompt(&mut rt, "keep me");
 
         assert!(
@@ -178,7 +175,7 @@ fn native_more_and_switch_entry_share_the_focused_prompt_admission() {
 
 #[test]
 fn feature_retirement_cancels_composition_and_keeps_the_committed_draft() {
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     let _bridge = composing_prompt(&mut rt);
 
     // The prompt's own widget is gone (a page now has the screen): the
@@ -198,7 +195,7 @@ fn feature_retirement_cancels_composition_and_keeps_the_committed_draft() {
 
 #[test]
 fn higher_foreground_owners_still_block_native_back_and_switch_entry() {
-    let (_replica, mut rt, _writes, _said) = fixture(true, true);
+    let (_replica, mut rt, _writes, _said) = fixture(true);
     let _bridge = focus_prompt(&mut rt, "keep draft");
 
     // A question outranks the field, and Back must not blur it.
@@ -215,14 +212,14 @@ fn higher_foreground_owners_still_block_native_back_and_switch_entry() {
         d.open_phone_switcher();
     });
     assert_eq!(rt.state.phone_page(), None);
-    assert!(rt.state.phone.as_ref().unwrap().switcher.is_none());
+    assert!(rt.state.phone.switcher.is_none());
     rt.update(|d, _| d.pending = None);
     rt.frame(0.02);
 
     // The phone's own picker covers the page.
-    rt.update(|d, _| d.phone.as_mut().unwrap().picker = true);
+    rt.update(|d, _| d.phone.picker = true);
     assert_back_blocked(&mut rt);
-    rt.update(|d, _| d.phone.as_mut().unwrap().picker = false);
+    rt.update(|d, _| d.phone.picker = false);
     rt.frame(0.02);
 
     // Search owns keys.
@@ -234,7 +231,7 @@ fn higher_foreground_owners_still_block_native_back_and_switch_entry() {
 
 #[test]
 fn native_back_cancels_composition_and_keeps_the_committed_draft() {
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     let bridge = composing_prompt(&mut rt);
 
     assert!(crate::mobile::press(&mut rt, "phone-back"));
@@ -249,7 +246,7 @@ fn native_back_cancels_composition_and_keeps_the_committed_draft() {
 
 #[test]
 fn permission_and_custom_question_docks_never_obtain_the_prompt_exception() {
-    let (_replica, mut rt, _writes, _said) = fixture(true, true);
+    let (_replica, mut rt, _writes, _said) = fixture(true);
     let _bridge = focus_prompt(&mut rt, "keep draft");
 
     // A permission dock is the OpenCode feature field, never the prompt.
@@ -288,7 +285,7 @@ fn permission_and_custom_question_docks_never_obtain_the_prompt_exception() {
 
 #[test]
 fn acp_takeover_does_not_obtain_the_prompt_exception() {
-    let (replica, mut rt, _writes, _said) = fixture(true, true);
+    let (replica, mut rt, _writes, _said) = fixture(true);
     let _bridge = focus_prompt(&mut rt, "keep draft");
 
     let acp_q = NativeQuestion {
@@ -327,7 +324,7 @@ fn acp_takeover_does_not_obtain_the_prompt_exception() {
 
 #[test]
 fn unqualified_feature_field_is_not_admitted_as_the_prompt() {
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     let mut bridge = focus_prompt(&mut rt, "keep draft");
 
     // A successor client is attached without polling: the feature still owns
@@ -352,7 +349,7 @@ fn unqualified_feature_field_is_not_admitted_as_the_prompt() {
 
 #[test]
 fn read_only_front_falls_back_to_the_normal_none_navigation_path() {
-    let (replica, mut rt, writes, _said) = fixture(true, true);
+    let (replica, mut rt, writes, _said) = fixture(true);
     let mut bridge = focus_prompt(&mut rt, "keep draft");
 
     // No writer: there is no writable prompt, so no feature field claims the
@@ -379,7 +376,7 @@ fn read_only_front_falls_back_to_the_normal_none_navigation_path() {
 
 #[test]
 fn done_then_back_still_takes_the_existing_unblocked_path() {
-    let (_replica, mut rt, _writes, _said) = fixture(true, true);
+    let (_replica, mut rt, _writes, _said) = fixture(true);
     let _bridge = focus_prompt(&mut rt, "keep me");
     rt.update(crate::desk::native_input::done);
     rt.frame(0.02);

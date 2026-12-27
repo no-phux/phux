@@ -12,19 +12,23 @@ pub fn Paper.row_with(p: Paper, at: u64) -> u64 {
     p.rows.find_index({ r => p.parts[r.from..r.to].any({ x => at >= x.from && at < x.to }) }) ?? p.rows.len().saturating_sub(1)
 }
 
-/// The byte before which a click at that cell is.
-pub fn Paper.byte_at(p: Paper, row: u64, col: u64) -> u64 {
-    if row >= p.rows.len() { return p.text.len() }
+/// The byte before which a click so far from the left is, and so far below the top of the row `top`.
+pub fn Paper.byte_at(p: Paper, f: desk.base.Facts, top: u64, x: f32, y: f32) -> u64 {
+    if top >= p.rows.len() { return p.text.len() }
+    if y < 0.0 && top == 0 { return 0 }
+    let at_y = p.rows[top].y + y
+    let row = p.rows.find_index({ r => at_y < r.y + r.high }) ?? { return p.text.len() }
     let r = p.rows[row]
     if r.from == r.to { return p.byte_of(row) }
     let part = p.parts[r.from]
-    for x in p.parts[r.from..r.to] { if x.at <= col { part = x } }
-    let (at, cell) = (part.from, part.at)
+    for a in p.parts[r.from..r.to] { if a.at <= x { part = a } }
+    let (at, left) = (part.from, part.at)
     let run = bphux.screen.Joining.new()
     for ch in p.text[part.from..part.to].chars() {
-        let wide = run.take(ch) ?? 1
-        if wide > 0 && cell + wide > col { return at }
-        cell += wide
+        let wide = p.wide_as(f, r.kind, part.ink, ch, run.take(ch) ?? 1)
+        // A letter counts from its middle on.
+        if wide > 0.0 && left + wide / 2.0 > x { return at }
+        left += wide
         at += scalar_len(ch)
     }
     part.to
@@ -61,15 +65,19 @@ pub fn Paper.words_in(p: Paper, s: Span) -> str {
     let breaks: u64 = 0
     for r in p.rows {
         if r.from == r.to { if !out.is_empty() { breaks += 1 }; continue }
-        let end: Option<u64> = .None
+        let had: Option<Part> = .None
         for x in p.parts[r.from..r.to] {
             let (from, to) = (std.num.max(x.from, s.from), std.num.min(x.to, s.to))
             if from >= to { continue }
-            if end is .Some(e) { for _ in e..x.at { out.push(" ") } } else { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
+            // A column of a table is a tab further, also after an empty cell.
+            let column = if had is .Some(h) { h.column } else if breaks == 0 { x.column } else { 0 }
+            if had is .None { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
+            for _ in column..x.column { out.push("\t") }
+            if had is .Some(h) { if h.column == x.column && x.at > h.at + h.wide + 0.5 && !out.ends_with(" ") { out.push(" ") } }
             out.push(p.text[from..to])
-            end = .Some(std.num.max(x.at + x.wide, end ?? 0))
+            had = .Some(x)
         }
-        if end is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
+        if had is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
     }
     out
 }

@@ -70,7 +70,7 @@ pub(super) fn picker_panel(desk: &Desk, page: &Look) -> Option<El> {
     if !desk.phone_picker_visible() {
         return None;
     }
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let shown = desk.connection.shown.as_ref()?;
     let fallback = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
     let tree = phone.tree.as_ref().unwrap_or(&fallback);
@@ -418,7 +418,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
                 .child(rune::rule(s.hairline, p.roles.border.muted.paint()).w_full())
                 .child(el().w_full().padding(s.s2).child(controls))
         }));
-    let panel = Surface::menu(p, true).dress(panel, p);
+    let panel = Surface::menu(p).dress(panel, p);
     // Its modal is the frame it stands in (`phone::picker_frame`).
     el().key("phone-picker-scrim")
         .cover()

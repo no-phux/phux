@@ -139,7 +139,7 @@ through `phux_design` ([design language](../../docs/design-language.md)).
 (increased contrast and forced colours when asked); `Tokens::for_phone` uses
 the terminal ground's mode at the reported text size. Both read reduce
 transparency and text size from `Desk`; memos key on `tokens.version`, never a
-theme id (Omarchy swaps palettes under one id). `ui/tokens/kit.rs` builds the
+theme id. `ui/tokens/kit.rs` builds the
 kit with an exhaustive literal, so a new kit field breaks the build.
 
 - Colours are roles (`t.roles.layer.raised`, `t.roles.status.needs_you_wash`)

@@ -118,8 +118,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "Set for a process that is to have the tools of one share and no others. \
-                Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -129,11 +129,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         names: &[
             "PHUX_ASKPASS",
             "PHUX_MCP_PID",
-            "PHUX_MISSION_CHILD",
-            "PHUX_MISSION_EXPECT_BUSY",
-            "PHUX_MISSION_OP",
-            "PHUX_MISSION_PATH",
-            "PHUX_MISSION_TITLE",
             "PHUX_PROBE_BUILD_KIND",
             "PHUX_PROBE_UPGRADE_BLOB",
             "PHUX_RECOVERY_TEST_SOCKET",
@@ -257,12 +252,16 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UNIT_MODE",
             "PHUX_UNIT_TARGETS",
             "PHUX_UPDATE_MIGRATE_GOLDENS",
-            "PHUX_UPDATE_MISSION_GOLDENS",
             "PHUX_UPDATE_WIRE_SCHEMA",
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",
+            "PHUX_WORK_TEST_CHILD",
+            "PHUX_WORK_TEST_EXPECT_BUSY",
+            "PHUX_WORK_TEST_OP",
             "PHUX_WORK_TEST_OWNED",
+            "PHUX_WORK_TEST_PATH",
+            "PHUX_WORK_TEST_TITLE",
         ],
     },
 ];

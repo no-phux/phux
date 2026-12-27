@@ -60,7 +60,7 @@ pub(super) fn about(desk: &Desk, t: &Tokens) -> El {
     col()
         .w_full()
         .gap(s.s2)
-        .child(heading(Level::Group, "About", t.touch(), t))
+        .child(heading(Level::Group, "About", t))
         .children(words)
         .child(
             text("Updates come through TestFlight or the App Store.")

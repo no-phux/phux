@@ -14,6 +14,8 @@ import {
   find,
   keyOf,
   renew,
+  TRIED_COMPILER,
+  triedCompiler,
   withImports,
 } from "./same-rust.ts";
 
@@ -183,6 +185,51 @@ test("only a trial takes a compiler that a branch made", () => {
       "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
   );
   expect(action).not.toContain("actions/artifacts");
+});
+
+test("a push that is red elsewhere gives its compiler on, if that was tried", () => {
+  const run = {
+    id: 7,
+    path: ".github/workflows/blood.yml",
+    event: "push",
+    head_branch: "BLOOD",
+    head_sha: "a",
+    status: "completed",
+    conclusion: "failure",
+    head_repository: { id: 1 },
+    repository: { id: 1 },
+  };
+  const red = { name: "cli / build x86_64-unknown-linux-gnu", conclusion: "failure" };
+  const green = TRIED_COMPILER.map((name) => ({ name, conclusion: "success" }));
+  const gives = (over: object = {}, jobs: object[] = green, landed: string | null = "files") => {
+    const github: Api = { json: () => ({ jobs: [...jobs, red] }), bytes: () => new Uint8Array() };
+    return triedCompiler(table({ ...run, ...over }), github, () => landed ?? undefined);
+  };
+  expect(gives()).toBe(true);
+  expect(gives({}, green.slice(1))).toBe(false);
+  for (const conclusion of ["failure", "skipped", "cancelled", null]) {
+    expect(gives({}, [...green.slice(1), { name: TRIED_COMPILER[0], conclusion }])).toBe(false);
+  }
+  expect(gives({}, green, null)).toBe(false);
+  expect(gives({ event: "workflow_dispatch" })).toBe(false);
+  expect(gives({ head_branch: "a-candidate" })).toBe(false);
+  expect(gives({ head_repository: { id: 2 } })).toBe(false);
+  expect(gives({ path: ".github/workflows/else.yml" })).toBe(false);
+});
+
+// A job by another name is one that no push has, and each new pin would be compiled anew after a red one.
+test("the jobs that try a compiler have these names", () => {
+  const text = (name: string) => readFileSync(repoPath(`.github/workflows/${name}.yml`), "utf8");
+  const blood = text("blood");
+  for (const id of ["engine", "desk", "client", "app-tests"])
+    expect(blood).toContain(`\n  ${id}:\n`);
+  expect(blood).toContain("name: engine ${{ matrix.target }}");
+  expect(blood).toContain("name: desktop\n");
+  expect(text("blood-client")).toContain(
+    "name: engine, terminal client and models, their own tests",
+  );
+  expect(text("desk-build")).toContain("\n  mac:\n");
+  expect(text("blood-desktop")).toContain("app, ${{ inputs.part }}");
 });
 
 test("what builds the engine is all that its builder imports", () => {

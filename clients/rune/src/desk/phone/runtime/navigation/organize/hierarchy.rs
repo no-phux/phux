@@ -181,7 +181,7 @@ fn crowded_sessions_search_by_background_tab_returns_only_its_panes() {
     for size in SIZES {
         let (client, mut rt) = crowded(size);
         rt.update(|d, tx| {
-            d.phone.as_mut().unwrap().query.replace_text("Release 12");
+            d.phone.query.replace_text("Release 12");
             d.phone_search_edited(tx);
         });
         settle_ticks(&mut rt);

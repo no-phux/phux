@@ -30,10 +30,8 @@ pub(crate) use close::{CloseAt, close_button};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use header::{Header, HeaderSize};
 pub(crate) use sheet::Sheet;
-pub(crate) use surface::{Edging, Ground, Surface};
-pub(crate) use words::{
-    Level, Note, empty_state, error_line, form_type, heading, note, status_line,
-};
+pub(crate) use surface::{Edging, Surface};
+pub(crate) use words::{Level, Note, empty_state, error_line, heading, note, status_line};
 
 fn modal(e: El, close: Option<impl Fn(&mut Desk) + 'static>) -> El {
     match close {

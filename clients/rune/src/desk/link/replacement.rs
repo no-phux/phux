@@ -93,26 +93,25 @@ impl Desk {
 
     fn reset_connection_interactions(&mut self, policy: Replacement) {
         use crate::desk::phone::navigation::Page;
-        if let Some(phone) = &mut self.phone {
-            phone.reconcile(None, None);
-            phone.picker = false;
-            // Sessions and Actions belong to the window. The switcher's
-            // preview and row IDs belong to the retired connection.
-            phone.page = match (policy, phone.page) {
-                (Replacement::Machine, _) => None,
-                (Replacement::Retry, Some(Page::Switcher)) => Some(Page::Sessions),
-                (Replacement::Retry, page) => page,
-            };
-            phone.switcher = None;
-            if policy == Replacement::Machine {
-                phone.return_to = None;
-                phone.query.clear();
-                phone.reveal = None;
-                phone.sessions_scroll = Offset::default();
-            }
-            phone.menu = None;
-            phone.release();
+        let phone = &mut self.phone;
+        phone.reconcile(None, None);
+        phone.picker = false;
+        // Sessions and Actions belong to the window. The switcher's
+        // preview and row IDs belong to the retired connection.
+        phone.page = match (policy, phone.page) {
+            (Replacement::Machine, _) => None,
+            (Replacement::Retry, Some(Page::Switcher)) => Some(Page::Sessions),
+            (Replacement::Retry, page) => page,
+        };
+        phone.switcher = None;
+        if policy == Replacement::Machine {
+            phone.return_to = None;
+            phone.query.clear();
+            phone.reveal = None;
+            phone.sessions_scroll = Offset::default();
         }
+        phone.menu = None;
+        phone.release();
         if let Some(native) = &mut self.native {
             native.paste_requested = false;
             native.attach_requested = false;

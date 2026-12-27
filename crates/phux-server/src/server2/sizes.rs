@@ -5,6 +5,9 @@
 //! pinned. `SIZE_CLAIM` does the same without typing, and pins it. A view that
 //! gives way, as a phone's does, sizes it only while no other is there, however
 //! much is typed in it, until its client claims the size.
+//!
+//! When nobody is left, a block keeps the size it had, unless it is too small
+//! to read anything in: then it goes back to the one before.
 
 use std::collections::BTreeMap;
 
@@ -22,6 +25,36 @@ use crate::edge2::No;
 
 /// How dense a display may be, in percent.
 const SCALES: std::ops::RangeInclusive<u16> = 50..=400;
+
+/// The columns and rows of a block that nobody has shown yet.
+pub(super) const UNSEEN: (u16, u16) = (80, 24);
+
+/// The least that something can be read in, across and down.
+const fn least(unit: SizeUnit) -> (u32, u32) {
+    match unit {
+        SizeUnit::None => (0, 0),
+        SizeUnit::Cells => (10, 2),
+        SizeUnit::Pixels => (80, 32),
+    }
+}
+
+const fn is_readable(size: Size) -> bool {
+    let (width, height) = least(size.unit);
+    size.width >= width && size.height >= height
+}
+
+/// What a block has that was never shown at a size to read it in.
+fn unseen(size: Size) -> Size {
+    let (width, height) = (UNSEEN.0.into(), UNSEEN.1.into());
+    match size.unit {
+        SizeUnit::Cells => Size {
+            width,
+            height,
+            ..size
+        },
+        SizeUnit::None | SizeUnit::Pixels => size,
+    }
+}
 
 /// A size a block of this unit can have.
 pub(super) fn fits(size: Size, unit: SizeUnit) -> Result<Size, No> {
@@ -58,6 +91,8 @@ struct Line {
     is_pinned: bool,
     /// The size it has.
     now: Option<Size>,
+    /// The size it has once nobody shows it.
+    keeps: Option<Size>,
 }
 
 /// A view that has a size.
@@ -91,6 +126,18 @@ impl Line {
     fn owner_client(&self) -> Option<u32> {
         self.owner().map(Shown::client)
     }
+
+    /// The size it is to have.
+    fn wanted(&mut self) -> Option<Size> {
+        let Some(owner) = self.owner() else {
+            return self.keeps.or_else(|| self.now.map(unseen));
+        };
+        let (size, is_claimed) = (owner.size, owner.is_claimed);
+        if is_claimed || is_readable(size) {
+            self.keeps = Some(size);
+        }
+        Some(size)
+    }
 }
 
 impl Sizes {
@@ -100,6 +147,19 @@ impl Sizes {
         let line = self.0.get(&block).map(|line| line.views.iter());
         let at = line.and_then(|mut line| line.position(|one| one.client() == client));
         at.unwrap_or(usize::MAX)
+    }
+
+    /// What each block goes back to once nobody shows it.
+    pub(super) fn kept(&self) -> impl Iterator<Item = (BlockKey, Size)> {
+        let lines = self.0.iter();
+        lines.filter_map(|(block, line)| Some((*block, line.keeps?)))
+    }
+
+    /// Know that again, of a server before this one.
+    pub(super) fn remember(&mut self, kept: Vec<(BlockKey, Size)>) {
+        for (block, size) in kept {
+            self.0.entry(block).or_default().keeps = Some(size);
+        }
     }
 
     pub(super) fn forget(&mut self, block: BlockKey) {
@@ -197,8 +257,7 @@ impl Server {
         let Some(line) = self.sizes.0.get_mut(&block) else {
             return;
         };
-        let wanted = line.owner().map(|one| one.size);
-        if let Some(size) = wanted.filter(|size| line.now != Some(*size)) {
+        if let Some(size) = line.wanted().filter(|size| line.now != Some(*size)) {
             // One that nobody holds now gets its size when it is shown again.
             if self.registry.resize(block, size).is_ok() {
                 line.now = Some(size);

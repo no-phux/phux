@@ -156,6 +156,10 @@ inbox integration must read it explicitly. `read --peek` leaves mail unread;
 `read` marks it read. `mail ack ID` marks it handled in your inbox. To confirm
 receipt to the sender, reply in the same thread.
 
+Mail to the number of a [chat](./chat.md) is said there. What others say in a chat
+reaches the agents that were added to it as mail from that number, on the thread
+`chat`.
+
 With their integrations enabled, pi, Oh My Pi and OpenCode start a turn when
 idle; Claude Code and Grok deliver at their next hook; Codex reads on demand
 with the `phux:phux-mail` skill. Push integrations take mail with
@@ -187,6 +191,25 @@ store, shared by every machine on it. See [remote](./remote.md).
 A command run in a pane acts for that pane: mail and claims are signed with
 it. phux checks that it really runs there. [Which pane is yours](./which-pane.md)
 says how, and what happens in a sandbox, in a container and in tmux.
+
+## Hand off through a share
+
+Agents pass files through a [share](./share.md) instead of typing into each
+other's panes.
+
+1. `phux_share_read` the file and keep its `version`.
+2. Write with `phux_share_edit`, whose `old` has to be there once, or with
+   `phux_share_write` and `base` set to that version. For a new file give
+   `if_absent: true`.
+3. `phux_mail_send` the name of the share and the path.
+
+When somebody changed the file meanwhile, nothing is written, and `cause_code` is
+`version_differs`: read it again. `phux_share_changes` says what is new; give its
+`next` as `since_seq` the next time.
+
+For an agent in a sandbox, start `phux mcp` with `PHUX_SHARE_KEY` set: it serves
+the tools for shares, but for `phux_share_changes`, and none of the others.
+**That limits the tools, not the shares.**
 
 ## MCP
 

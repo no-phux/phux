@@ -90,6 +90,8 @@ pub struct TabInfo {
     pub state: Option<State> = .None,
     /// Some pane in it asks a person something.
     pub attention: bool = false,
+    /// The person wants no news of any of its panes.
+    pub muted: bool = false,
     /// The strongest mark of its panes.
     pub unseen: Option<bphux.state.UnseenMark> = .None,
     pub ended: Option<bphux.state.Ended> = .None,
@@ -100,15 +102,19 @@ pub fn tab_infos(c: bphux.state.Client) -> Vec<TabInfo> {
     let out: Vec<TabInfo> = []
     for tab in c.tabs {
         let info = TabInfo { name: tab_name(c, tab), zoomed: tab.zoomed, branch: tab.branch.clone() }
+        let (silent, all) = (0u64, 0u64)
         for s in tab.root.slots() {
             let .Some(p) = c.pane(s.pane()) else { continue }
             let state = pane_state(p)
-            if p.ask is .Some(_) { info.attention = true }
+            all += 1
+            if !p.notices.tells() { silent += 1 }
+            if p.ask is .Some(_) && p.notices.counts() { info.attention = true }
             let mark = unseen_of(c, p)
             if weight(mark) > weight(info.unseen) { info.unseen = mark }
             if p.ended is .Some(e) { info.ended = .Some(e) }
             if p.id == tab.focus && !p.agent.is_empty() { info.state = state }
         }
+        info.muted = all > 0 && silent == all
         out.push(info)
     }
     out
@@ -142,7 +148,7 @@ priv fn tab_strip(b: Bar, i: u64, active: vt.Style, inactive: vt.Style, index: v
     out
 }
 
-/// A tab's name with its marks: the agent's state before it; zoom, waiting, unseen and exit after.
+/// A tab's name with its marks: the agent's state before it; zoom, muted, waiting, unseen and exit after.
 priv fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, unseen: bool) {
     if info.state is .Some(s) {
         out.push(inked(t.mark(s), layered(base, t.state_style(s))))
@@ -150,6 +156,7 @@ priv fn push_name(mut out: Vec<Piece>, t: Theme, info: TabInfo, base: vt.Style, 
     }
     let text = info.name.clone()
     if info.zoomed { text.push(" Z") }
+    if info.muted { text.push(" ${t.muted()}") }
     if info.attention && info.state != .Some(.NeedsYou) { text.push(" ${t.mark(.NeedsYou)}") }
     out.push(inked(move text, base))
     if unseen {

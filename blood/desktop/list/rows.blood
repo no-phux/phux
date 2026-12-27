@@ -14,6 +14,8 @@ pub struct Row {
     pub mark: desk.base.Mark = .Quiet,
     /// For how long, once that is a minute or more.
     pub lasts: str = "",
+    /// That the person wants no news of it, in a word.
+    pub muted: str = "",
     pub to: Option<desk.base.Place> = .None,
     pub key: Option<str> = .None,
     pub computer: str = "",
@@ -21,6 +23,8 @@ pub struct Row {
     pub session: str = "",
     pub tab: Option<u64> = .None,
     pub pane: Option<bphux.state.PaneId> = .None,
+    /// What that pane is.
+    pub kind: bphux.state.Shown = .Terminal,
     /// Whether the person folded this session, where there is something to fold.
     pub folded: Option<bool> = .None,
     /// A session row can be dragged. A pane row can be named, in place.
@@ -71,7 +75,7 @@ priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
     to.also = if n == 1 { "1 pane" } else { "${n} panes" }
     for p in panes {
         if f.focus == .Some(p.pane.clone()) { to.here = true }
-        if rank(p.mark) <= rank(to.mark) { continue }
+        if !p.notices.counts() || rank(p.mark) <= rank(to.mark) { continue }
         to.mark = p.mark
         to.lasts = p.lasts.clone()
         if rank(p.mark) >= rank(.Failed) { to.to = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
@@ -132,7 +136,7 @@ priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.ba
     let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }
     out.push(Row {
-        text: name, depth: 2, dim: true, names: true, mark: .Hidden,
+        text: name, depth: 2, dim: true, names: true, mark: .Hidden, muted: p.notices.word(), kind: p.kind,
         to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
         line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
     })
@@ -150,8 +154,8 @@ priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, que
         to.tab = .None
     }
     out.push(Row {
-        text, depth: 2, here, count, idle: count == 1 && t.panes[0].idle, mark: if count > 1 { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if count == 1 { t.panes[0].lasts.clone() } else { "" },
-        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1,
+        text, depth: 2, here, count, idle: count == 1 && t.panes[0].idle, mark: if count > 1 { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if count == 1 { t.panes[0].lasts.clone() } else { "" }, muted: muted_word(t.panes),
+        to: .Some(to), line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: count == 1, kind: if t.panes.is_empty() { .Terminal } else { t.panes[0].kind },
     })
 }
 
@@ -167,8 +171,14 @@ priv fn mark_of(panes: [desk.base.PaneRow]) -> desk.base.Mark { if panes.is_empt
 
 priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
     let best: desk.base.Mark = .Quiet
-    for p in panes { if rank(p.mark) > rank(best) { best = p.mark } }
+    for p in panes { if p.notices.counts() && rank(p.mark) > rank(best) { best = p.mark } }
     best
+}
+
+/// One that is told still is what a person would wonder about, so all of them have to be silent.
+priv fn muted_word(panes: [desk.base.PaneRow]) -> str {
+    if panes.is_empty() || panes.any({ p => p.notices.tells() }) { return "" }
+    panes[0].notices.word()
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {

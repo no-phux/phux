@@ -48,7 +48,7 @@ fn root_ratio(tree: &LayoutNode) -> f32 {
 
 /// The ratio the phone's own tree holds for the group in front.
 fn ratio(rt: &rune::Runtime<Desk>) -> f32 {
-    let phone = rt.state.phone.as_ref().expect("phone");
+    let phone = &rt.state.phone;
     root_ratio(phone.tree.as_ref().expect("layout"))
 }
 
@@ -83,7 +83,7 @@ fn no_write(client: &Client, rt: &rune::Runtime<Desk>) {
 
 #[test]
 fn a_private_ratio_survives_shared_ratio_updates() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.3));
     assert!((ratio(&rt) - 0.3).abs() < 1e-6);
     no_write(&client, &rt);
@@ -101,8 +101,8 @@ fn a_private_ratio_survives_shared_ratio_updates() {
 
 #[test]
 fn two_windows_on_one_arrangement_resize_independently_in_both_orders() {
-    let (client, mut a) = fixture(true);
-    let (peer, mut b) = fixture(true);
+    let (client, mut a) = fixture();
+    let (peer, mut b) = fixture();
     install(&peer, &stored(&client), 2);
     poll(&mut b);
     a.update(|d, _| d.set_divider(&[], 0.35));
@@ -120,7 +120,7 @@ fn two_windows_on_one_arrangement_resize_independently_in_both_orders() {
 
 #[test]
 fn focus_viewport_and_group_metadata_keep_private_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     rt.update(|d, _| d.focus_pane(&id(2)));
     poll(&mut rt);
@@ -137,7 +137,7 @@ fn focus_viewport_and_group_metadata_keep_private_geometry() {
 
 #[test]
 fn changed_topology_invalidates_only_its_group_and_does_not_reappear() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let original = stored(&client);
     let mut doc = original.clone();
@@ -158,7 +158,7 @@ fn changed_topology_invalidates_only_its_group_and_does_not_reappear() {
 
 #[test]
 fn a_reconnect_clears_committed_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
     rt.update(|d, _| {
@@ -173,9 +173,9 @@ fn a_reconnect_clears_committed_geometry() {
 
 #[test]
 fn a_replacement_client_with_identical_ids_cannot_inherit_geometry() {
-    let (old, mut rt) = fixture(true);
+    let (old, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
-    let (replacement, _peer) = fixture(true);
+    let (replacement, _peer) = fixture();
     install(&replacement, &stored(&old), 2);
     rt.state.connection.client = Some(replacement.clone());
     rt.update(|d, _| {
@@ -186,7 +186,7 @@ fn a_replacement_client_with_identical_ids_cannot_inherit_geometry() {
 
 #[test]
 fn canonical_edits_after_private_resize_cannot_leak_the_ratio() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let before = stored(&client);
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let (_, canonical) = rt.state.arrangement(&client).unwrap();
@@ -204,7 +204,7 @@ fn canonical_edits_after_private_resize_cannot_leak_the_ratio() {
 
 #[test]
 fn native_divider_keeps_its_bounds_and_rejects_nonfinite_input() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     for (input, expected) in [(0.0, 0.1), (1.0, 0.9), (f32::NAN, 0.9)] {
         rt.update(|d, _| d.set_divider(&[], input));
         assert!((ratio(&rt) - expected).abs() < 1e-6);

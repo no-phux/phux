@@ -11,7 +11,6 @@ use rune::Tx;
 
 use super::OnPhone;
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Verb;
 use crate::keys::Shortcut;
 use crate::palette::{self, Item, Target};
@@ -125,7 +124,7 @@ impl Desk {
     /// The menu opens: see which pages there are.
     pub(in crate::desk) fn ask_pages_of_two(&mut self) {
         if self.shows_two()
-            && let Some(on) = self.phone.as_mut().and_then(Phone::two_mut)
+            && let Some(on) = self.phone.two_mut()
         {
             on.two.ask_pages();
         }
@@ -164,7 +163,7 @@ impl Desk {
     }
 
     fn run_in_two(&mut self, line: &str) {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         if let Some(on) = on.filter(|on| !on.two.is_making()) {
             on.two.run_in_tab(crate::desk::tabs::shell_then_stay(line));
         }
@@ -216,7 +215,7 @@ impl Desk {
 
     /// To what the program shows now.
     fn end_of_two(&mut self) {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let Some(on) = on else { return };
         on.coast = None;
         if let Some(pane) = &mut on.two.pane

@@ -62,7 +62,7 @@ fn modes_and_their_problems_are_read() {
     let mut bound = keys(&[
         ("ctrl+b>r", "enter-mode:resize"),
         ("ctrl+b>q", "enter-mode:missing"),
-        ("ctrl+b>z", "no-such-command"),
+        ("ctrl+b>z", "zoom-pane"),
         ("ctrl+b", "split-right"),
         ("ctrl+b>>", "split-right"),
     ]);
@@ -80,12 +80,12 @@ fn modes_and_their_problems_are_read() {
     let said = problems.join("\n");
     for expected in [
         "enter-mode:missing: no [rune.keys.modes.missing]",
-        "ctrl+b>z: no command named no-such-command",
         "ctrl+b>>: invalid key sequence",
         "modes.resize.ctrl+?: invalid key",
     ] {
         assert!(said.contains(expected), "{expected} in {said}");
     }
+    assert!(!said.contains("ctrl+b>z:"), "a command of the other app");
 }
 
 fn typed(steps: &[&str]) -> Vec<String> {

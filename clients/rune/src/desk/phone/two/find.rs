@@ -5,7 +5,6 @@ use phux_client_core::shown::Match;
 use rune::Tx;
 
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::two::find::Find;
 use crate::two::pane::Pane;
 
@@ -15,7 +14,7 @@ impl Desk {
     }
 
     pub(in crate::desk) fn open_find_on_two(&mut self) {
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return;
         };
         if let Some(up) = on.two.pane.as_mut().and_then(Pane::open_find) {
@@ -53,7 +52,7 @@ impl Desk {
     /// Have the screen where `find` leads.
     fn finds_on_two(&mut self, find: impl FnOnce(&mut Pane) -> Option<Match>) {
         let cell = self.two_cell();
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let Some(on) = on.filter(|on| on.aside.is_none()) else {
             return;
         };

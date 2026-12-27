@@ -18,8 +18,8 @@ mod controls;
 pub(crate) use controls::card;
 pub(crate) use controls::{
     Button, CloseAt, Cover, Field, Header, HeaderSize, Level, Note, Pressable, Room, Rule, Sheet,
-    Size, button, centred_line, close_button, empty_state, error_line, form_type, grown, heading,
-    icon_press, keep_from_pane, keycap, lifted, note, pane_chip, pane_tag, pressable, status_line,
+    Size, button, centred_line, close_button, empty_state, error_line, grown, heading, icon_press,
+    keep_from_pane, keycap, lifted, note, pane_chip, pane_tag, pressable, status_line,
 };
 pub(crate) mod conversation;
 pub(crate) mod delay;
@@ -139,10 +139,9 @@ fn wire(t: &Tokens, cx: &mut Cx<Desk>) {
 }
 
 fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    let dark = crate::theme::system_dark(cx.system_dark());
-    desk.follow_appearance(dark);
-    let t = Tokens::for_window(desk, cx);
-    wire(&t, cx);
+    desk.follow_appearance(cx.system_dark());
+    tokens::phone::observe(cx);
+    wire(&phone::page_tokens(desk), cx);
     phone::view(desk, cx)
 }
 

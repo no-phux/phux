@@ -10,7 +10,7 @@ use crate::test_support::drive::settle;
 #[test]
 fn a_phone_window_never_shows_the_desktop_letterbox_note() {
     let replica = crate::test_support::terminal::Replica::new(30, 10, 1);
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     replica.show(&mut desk);
     let mut pane = crate::test_support::server::bare_pane(
         replica.terminal.local_id().expect("local"),

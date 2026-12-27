@@ -44,6 +44,8 @@ pub const HOST_JSON: str = "host.json/1"
 pub const SSH_AGENT: str = "host.ssh-agent/1"
 /// How a method that any block declares takes what it is told.
 pub const ANY_JSON: str = "application/json"
+/// The method that tells a block something, and the form of what it is told.
+priv const TELL: str = "phux.tell/1"
 priv const SIGNAL_ARGS: str = "terminal.signal/1"
 /// A piece of a file, as 1.x has it.
 pub const PIECE: str = "host.piece/1"

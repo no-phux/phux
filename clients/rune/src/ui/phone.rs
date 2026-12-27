@@ -12,7 +12,6 @@ use std::rc::Rc;
 
 use rune::{Color, Cx, El, col, el};
 
-use super::tokens::phone as form;
 use super::tokens::{Paint, Tokens};
 use super::{icons, overlay, panes, status};
 use crate::desk::Desk;
@@ -40,7 +39,8 @@ use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
 use frames::{surfaces, tab_dock};
 pub(crate) use ground::edge_color;
-use ground::{edge_fill, page_tokens};
+use ground::edge_fill;
+pub(super) use ground::page_tokens;
 pub(super) use ground::{ground_look, page_look};
 pub(in crate::ui) use hosted::{
     close_button, floating_round, glass_capsule, hosted, inline_button, round_target,
@@ -99,15 +99,14 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     if let Some(shell) = crate::handset::showing(desk) {
         return handset::view(desk, shell, cx);
     }
-    form::observe(cx);
+
     // This run notes the native controls it lays out afresh.
     if let Some(native) = desk.native.as_ref().filter(|_| desk.native_chrome()) {
         native.controls.borrow_mut().clear();
     }
     riding::follow_system_keyboard(desk, cx);
     let p = page_look(desk);
-    let fallback = Phone::default();
-    let phone = desk.phone.as_ref().unwrap_or(&fallback);
+    let phone = &desk.phone;
     let ride = |e: El| riding::ride(e, phone);
     // The controls beside the terminal, which may not have taken a newly
     // chosen theme yet: their ink contrasts with the ground actually drawn.
@@ -117,12 +116,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     } else {
         &drawn
     };
-    // The window wired the system appearance's tokens; the phone's surfaces
-    // take the theme's or the ground's mode, so its ink and ring follow.
-    cx.foreground(p.roles.text.text.paint());
-    cx.caption_color(p.roles.text.text.paint());
-    let ring = p.space.focus_ring;
-    cx.focus_ring(ring.width, ring.offset, p.roles.border.focus.paint());
+
     let stage = phone_stage(desk, &p, cx);
     let top = top_inset(desk, &p, cx);
     // Settings covers the bar's slot rather than taking it, so the stage
@@ -424,10 +418,7 @@ fn notices(desk: &Desk, p: &Look) -> impl Iterator<Item = El> {
 
 /// Over the key bar, notices ride the keyboard with it.
 fn notice_ride(desk: &Desk, e: El) -> El {
-    match &desk.phone {
-        Some(phone) => riding::ride(e.paint_order(2), phone),
-        None => e.paint_order(2),
-    }
+    riding::ride(e.paint_order(2), &desk.phone)
 }
 
 /// Opaque phone chrome: one continuous face with a quiet edge, stronger
@@ -473,10 +464,10 @@ pub(in crate::ui) fn settings_page(desk: &Desk, page: El, p: &Tokens) -> El {
 /// navigation stack's level goes.
 pub(in crate::ui) fn settings_level(desk: &Desk, level: El, p: &Tokens) -> El {
     let away = crate::desk::phone::dismiss::Away::Settings;
-    let Some(phone) = desk.phone.as_ref().filter(|_| desk.swipes(away)) else {
+    if !desk.swipes(away) {
         return level;
-    };
-    level.live_offset(phone.dismiss.shift.smooth(p.motion.drawer.enter))
+    }
+    level.live_offset(desk.phone.dismiss.shift.smooth(p.motion.drawer.enter))
 }
 
 /// A list a downward swipe defers to until it is at its top: it reports
@@ -486,10 +477,7 @@ pub(in crate::ui) fn swipe_list(
     list: El,
     away: crate::desk::phone::dismiss::Away,
 ) -> El {
-    match desk.phone.as_ref() {
-        Some(phone) => list.on_scroll_offset(phone.dismiss.follow_list(away)),
-        None => list,
-    }
+    list.on_scroll_offset(desk.phone.dismiss.follow_list(away))
 }
 
 pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {

@@ -83,14 +83,14 @@ fn session_and_action_lists_keep_their_key_bar_free_composition() {
                 false,
                 "phone-session-query",
             );
-            rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+            rt.update(|d, _| d.phone.keyboard = keyboard);
             rt.key(crate::keys::plain(Key::Text("review".into())));
             settle_for_snapshot(&mut rt);
             assert!(rt.find("phone-accessory").is_none());
-            assert!(rt.state.phone.as_ref().unwrap().query.focused);
+            assert!(rt.state.phone.query.focused);
             rt.key(crate::keys::plain(Key::Enter));
             settle_for_snapshot(&mut rt);
-            let phone = rt.state.phone.as_ref().unwrap();
+            let phone = &rt.state.phone;
             assert_eq!(phone.page, Some(Page::Sessions));
             assert!(!phone.query.focused);
             assert_eq!(phone.query.text, "review");
@@ -221,7 +221,7 @@ fn revealed_native_tab_done_and_escape_keep_the_settings_search_owner() {
             false,
             "settings-query",
         );
-        rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+        rt.update(|d, _| d.phone.keyboard = keyboard);
         rt.key(crate::keys::plain(Key::Text("review".into())));
         reveal_accessory(&mut rt, "phone-key-Tab");
         whole_accessory(&rt, "phone-key-Tab");
@@ -239,14 +239,14 @@ fn revealed_native_tab_done_and_escape_keep_the_settings_search_owner() {
         assert!(rt.state.settings_open);
         assert_eq!(rt.state.settings_ui.query.text, "review");
         assert!(!rt.state.settings_search_focused());
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         tap(&mut rt, "settings-query", 2.5);
         reveal_accessory(&mut rt, "phone-key-Escape");
         whole_accessory(&rt, "phone-key-Escape");
         tap(&mut rt, "phone-key-Escape", 3.0);
         assert!(rt.state.settings_open && rt.state.settings_search_focused());
         assert!(rt.state.settings_ui.query.text.is_empty());
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         no_terminal_input(&client);
     }
 }
@@ -261,7 +261,7 @@ fn native_done_blurs_but_does_not_submit_or_discard_the_rename_draft() {
             "",
         );
         rt.update(|d, tx| {
-            d.phone.as_mut().unwrap().keyboard = keyboard;
+            d.phone.keyboard = keyboard;
             d.connection.tabs.renaming = Some(crate::desk::Renaming::Tab([1; 16]));
             d.connection.tabs.rename_field.replace_text("unsaved draft");
             d.connection.tabs.rename_field.focused = true;
@@ -273,7 +273,7 @@ fn native_done_blurs_but_does_not_submit_or_discard_the_rename_draft() {
         assert!(rt.state.connection.tabs.renaming.is_some());
         assert_eq!(rt.state.connection.tabs.rename_field.text, "unsaved draft");
         assert!(!rt.state.connection.tabs.rename_field.focused);
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         no_terminal_input(&client);
     }
 }

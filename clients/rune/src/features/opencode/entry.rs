@@ -60,12 +60,10 @@ pub(super) fn current<'a>(
 }
 
 pub(super) fn switch(desk: &Desk, t: &Tokens) -> Option<El> {
-    desk.phone.as_ref()?;
     conversation(desk, desk.shown_resource()?, t)
 }
 
 pub(super) fn pane_switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-    desk.phone.as_ref()?;
     open_terminal(desk, id, t)
 }
 
@@ -129,7 +127,7 @@ fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
 
 fn guidance(desk: &Desk) -> Option<&'static str> {
     let topology = desk.connection.topology.as_ref()?;
-    let query = desk.phone.as_ref().map_or("", |p| p.query.text.trim());
+    let query = desk.phone.query.text.trim();
     let searching = query.eq_ignore_ascii_case(super::PROVIDER);
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return searching

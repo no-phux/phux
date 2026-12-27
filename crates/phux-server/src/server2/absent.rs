@@ -20,7 +20,6 @@ use super::listeners::paired;
 use super::machine::refused;
 use super::rights::Rights;
 use crate::auth::is_tailnet_owner_id;
-use crate::edge2::Viewer;
 use crate::org_store::v2::Store;
 use crate::policy::ConnectionGrant;
 use crate::push::live::{Counts, post};
@@ -108,7 +107,7 @@ impl Server {
         if left.is_empty() {
             return Vec::new();
         }
-        let paired = self.records.as_deref().and_then(paired);
+        let paired = self.registry.around().records.as_deref().and_then(paired);
         let mut may = Vec::new();
         for (device, left) in left {
             let left = serde_json::from_slice::<Left>(&left).ok();
@@ -149,12 +148,11 @@ impl Server {
     }
 
     fn counts(&self) -> Counts {
-        let view = self.moment().host("", &Viewer::owner());
-        let sessions = view.map_or_default(|view| view.sessions);
-        let blocks: usize = sessions.iter().map(|line| line.needs_you as usize).sum();
+        let now = self.moment();
+        let blocks = now.live.call(now.model);
         Counts {
             waiting: blocks.saturating_add(self.approvals.waiting()),
-            working: self.live.working(),
+            working: now.live.counted_working(now.model),
         }
     }
 }

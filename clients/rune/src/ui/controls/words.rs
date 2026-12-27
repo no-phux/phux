@@ -4,7 +4,7 @@
 use phux_design::Tone;
 use rune::{Align, El, TextStyle, col, el, text};
 
-use crate::ui::tokens::{Paint, Tokens, Type, Voice};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Where a heading sits in the one hierarchy. Each level is one look and
 /// one accessibility level, so a reader hears the outline the eye sees.
@@ -31,14 +31,12 @@ impl Level {
         }
     }
 
-    /// The level's type. A phone reads a size up, and its titles are every
-    /// phone sheet's, capped as a bar's title is.
-    pub(crate) fn font(self, phone: bool, t: &Tokens) -> TextStyle {
-        match (self, phone) {
-            (Self::Title | Self::Card, true) => crate::ui::phone::sheet::title_type(t),
-            (Self::Title | Self::Card, false) => t.ty.lead.semibold(),
-            (Self::Section | Self::Group, true) => t.ty.body.semibold(),
-            (Self::Section | Self::Group, false) => t.ty.label.semibold(),
+    /// The level's type. Its titles are every phone sheet's, capped as a bar's
+    /// title is.
+    pub(crate) fn font(self, t: &Tokens) -> TextStyle {
+        match self {
+            Self::Title | Self::Card => crate::ui::phone::sheet::title_type(t),
+            Self::Section | Self::Group => t.ty.body.semibold(),
         }
     }
 
@@ -53,39 +51,53 @@ impl Level {
 }
 
 /// A heading at `level`: its type, ink and role from the one hierarchy.
-pub(crate) fn heading(level: Level, words: impl Into<String>, phone: bool, t: &Tokens) -> El {
+pub(crate) fn heading(level: Level, words: impl Into<String>, t: &Tokens) -> El {
     text(words.into())
-        .font(level.font(phone, t))
+        .font(level.font(t))
         .color(level.ink(t))
         .role("heading")
         .level(level.aria())
 }
 
-/// The type roles of a form: a phone's are its own, a size up.
-pub(crate) const fn form_type(phone: bool, t: &Tokens) -> Type {
-    if phone { t.phone } else { t.ty }
-}
-
 /// What stands where a list has nothing: an optional neutral symbol (no
 /// status tone is spent when nothing needs you), what is missing, and
-/// what would land here. Read as a status when it appears. `ty` is the
-/// form's type roles: a phone's are its own. The one builder for every
-/// empty place; a phone ([`Tokens::touch`]) sets its symbol on a disc and
-/// its title a size up.
+/// what would land here. Read as a status when it appears. The one builder for
+/// every empty place.
 pub(crate) fn empty_state(
     icon: Option<&'static rune::Icon>,
     title: impl Into<String>,
     detail: Option<String>,
-    ty: &Type,
     t: &Tokens,
 ) -> El {
+    let ty = &t.phone;
     let symbol = icon.map(|icon| {
         let mark = rune::icon(icon, t.icon.size.xl)
             .color(t.roles.text.faint.paint())
             .a11y_hidden();
-        if t.touch() { disc(mark, t) } else { mark }
+        disc(mark, t)
     });
-    marked_state(symbol, title, detail, ty, t).role("status")
+    let s = &t.space;
+    let r = &t.roles;
+    let measure = crate::ui::tokens::layout::STATUS.phone_measure;
+    let centred = |words: String, font: TextStyle, ink: rune::Color| {
+        text(words)
+            .font(font)
+            .color(ink)
+            .align(Align::Center)
+            .wrap()
+            .w_full()
+            .max_w(measure)
+    };
+    col()
+        .w_full()
+        .px(s.s6)
+        .py(s.s10)
+        .gap(s.s2)
+        .items_center()
+        .children(symbol)
+        .child(centred(title.into(), ty.title.semibold(), r.text.text.paint()).role("heading"))
+        .children(detail.map(|detail| centred(detail, ty.body, r.text.dim.paint())))
+        .role("status")
 }
 
 /// A round tile holding a symbol: a quiet disc that reads as a shape in a
@@ -101,45 +113,6 @@ fn disc(mark: El, t: &Tokens) -> El {
         .a11y_hidden()
 }
 
-/// [`empty_state`] under a symbol of the caller's: a failure's mark where
-/// something stopped. Every empty, stopped and failed place is this one
-/// face: a symbol, a short title, one sentence, then what to do about it.
-pub(crate) fn marked_state(
-    symbol: Option<El>,
-    title: impl Into<String>,
-    detail: Option<String>,
-    ty: &Type,
-    t: &Tokens,
-) -> El {
-    let s = &t.space;
-    let r = &t.roles;
-    let phone = t.touch();
-    let measure = if phone {
-        crate::ui::tokens::layout::STATUS.phone_measure
-    } else {
-        crate::ui::tokens::layout::OVERLAY.words_w
-    };
-    let centred = |words: String, font: TextStyle, ink: rune::Color| {
-        text(words)
-            .font(font)
-            .color(ink)
-            .align(Align::Center)
-            .wrap()
-            .w_full()
-            .max_w(measure)
-    };
-    let heading_font = if phone { ty.title } else { ty.lead };
-    col()
-        .w_full()
-        .px(s.s6)
-        .py(if phone { s.s10 } else { s.s8 })
-        .gap(s.s2)
-        .items_center()
-        .children(symbol)
-        .child(centred(title.into(), heading_font.semibold(), r.text.text.paint()).role("heading"))
-        .children(detail.map(|detail| centred(detail, ty.body, r.text.dim.paint())))
-}
-
 /// How loud a note is: a caption under a control, or a line of body copy
 /// standing in its own right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +126,7 @@ pub(crate) enum Note {
 
 /// A line of dim explanatory text at `level`, in the form's type roles.
 pub(crate) fn note(level: Note, words: impl Into<String>, t: &Tokens) -> El {
-    let ty = form_type(t.touch(), t);
+    let ty = t.phone;
     let font = match level {
         Note::Caption => ty.caption,
         Note::Body => ty.body,

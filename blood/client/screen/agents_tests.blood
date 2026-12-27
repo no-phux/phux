@@ -23,6 +23,26 @@ test "agents of other sessions stand where their session does, and count for the
     assert listed(.NeedsYou) == "early:before 0"
 }
 
+test "a muted agent has a sign, and is not among those that need somebody" {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 1, name: "here" }
+    c.sessions = [c.session.clone(), bphux.state.SessionRow { id: 2, name: "there" }]
+    let p = pane_with(1, 40, 10, "")
+    p.agent = "own"
+    p.agent_state = "blocked"
+    p.notices = .Off
+    c.panes = [p]
+    c.tabs = [tab_of("edit", leaf_of(1), 1)]
+    c.far_agents = [bphux.state.FarAgent { notices: .UnreadOnly, ..far_agent(2, "there", "", "far", "blocked") }]
+    assert side_data(c).waiting == 0 && [a.name.clone() for a in side_data(c).agents] == ["own", "far"]
+    let s = Screen.new([], Outer {})
+    assert chips_of(s.look, c, 80).waiting.is_empty() && tab_infos(c)[0].muted
+    c.agents_shown = .NeedsYou
+    assert [a.name.clone() for a in side_data(c).agents] == ["far"]
+    c.panes[0].notices = .On
+    assert side_data(c).waiting == 1 && !tab_infos(c)[0].muted && chips_of(s.look, c, 80).waiting.contains("1")
+}
+
 test "an agent is listed by its work once it names it, and what asks by its question" {
     let c = bphux.state.Client.new(80, 24)
     c.session = bphux.state.SessionRow { id: 1, name: "here" }

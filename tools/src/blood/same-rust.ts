@@ -24,6 +24,7 @@ import { list, str, table, type Table } from "../lib/value.ts";
 import { engineName } from "../dev/blood.ts";
 import { nameBuild } from "../release/build-name.ts";
 import { pick, refusal } from "./built.ts";
+import { WORKFLOW } from "./proof.ts";
 import { put } from "./carried.ts";
 import { check } from "./test-archive.ts";
 
@@ -213,7 +214,7 @@ export function take(target: string, phux: string, client: string, page: string)
 }
 
 /**
- * Whose compiler counts, but for a green run on BLOOD's commits: this run's own. A TRIAL, which nothing is published
+ * Whose compiler counts, but for a green run on BLOOD's commits and a push that tried its own: this run's. A TRIAL, which nothing is published
  * from, takes that of any run of this repository, so that a new pin is compiled once and not in each trial.
  */
 export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boolean {
@@ -226,12 +227,44 @@ export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boo
   };
 }
 
+/** The jobs that built with the compilers of a push, and ran all of our Blood's own tests. */
+export const TRIED_COMPILER = [
+  "engine aarch64-unknown-linux-gnu",
+  "engine x86_64-unknown-linux-gnu",
+  "desk / mac",
+  "client / engine, terminal client and models, their own tests",
+  "desktop / app, tests",
+] as const;
+
+/**
+ * Whether RUN, of a push to BLOOD, tried its compiler: what is red elsewhere in it says nothing of that, as the
+ * compiler is made of the pin alone. Never of a candidate, whose branch may have been anybody's.
+ */
+export function triedCompiler(
+  run: Table,
+  github: Api,
+  landed: (sha: string) => string | undefined,
+): boolean {
+  const { id, path, event, head_branch: branch, head_sha: sha } = run;
+  const [head, here] = [run["head_repository"], run["repository"]].map((each) => table(each)["id"]);
+  if (here === undefined || head !== here || event !== "push" || branch !== "BLOOD") return false;
+  if (str(path)?.split("@")[0] !== WORKFLOW || landed(str(sha) ?? "") === undefined) return false;
+  const repository = process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux";
+  const said = github.json(`repos/${repository}/actions/runs/${String(id)}/jobs?per_page=100`);
+  const jobs = list(table(said)["jobs"]).map(table);
+  return TRIED_COMPILER.every((name) => {
+    const own = jobs.filter((job) => job["name"] === name);
+    return own.length === 1 && own[0]?.["conclusion"] === "success";
+  });
+}
+
 /** Take the packed Blood compiler NAME, an artifact, to FILE. Output `run` is empty when it is to be compiled. */
 export function takeCompiler(name: string, file: string, isTrial: boolean): number {
   let run = "";
   try {
     if (!isTrial) fetchBlood();
-    const trusted = compilerFrom(process.env["GITHUB_RUN_ID"] ?? "", isTrial);
+    const known = compilerFrom(process.env["GITHUB_RUN_ID"] ?? "", isTrial);
+    const trusted = (from: Table): boolean => known(from) || triedCompiler(from, api, onBlood);
     const found = find(name, api, onBlood, trusted);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "toolchain.tar", file);

@@ -22,7 +22,7 @@ mod overscroll;
 mod pad;
 pub(crate) mod pinch;
 pub(crate) mod previews;
-mod refit;
+pub(super) mod refit;
 pub(crate) mod ride;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
@@ -179,7 +179,7 @@ impl Default for Phone {
             alt: false,
             shift: false,
             capital: false,
-            keyboard: true,
+            keyboard: false,
             symbols: false,
             pad: None,
             lessons: lessons::Lessons::default(),
@@ -315,21 +315,6 @@ impl Desk {
         false
     }
 
-    #[must_use]
-    pub fn with_phone(mut self, phone: bool) -> Self {
-        self.phone = phone.then(|| Phone {
-            keyboard: false,
-            ..Phone::default()
-        });
-        // Rows matter more on a phone: tighter lines unless chosen otherwise.
-        let chosen =
-            self.prefs.get::<f32>("line_height").is_some() || self.file.line_height.is_some();
-        if phone && !chosen {
-            self.settings.terminal.line_height = LINE_HEIGHT;
-        }
-        self
-    }
-
     /// A key from the drawn keyboard or the accessory bar, for whatever has
     /// the keyboard: a field or modal first, else the terminal. Delivery is
     /// synchronous, so closing a field cannot redirect a queued key behind it.
@@ -341,16 +326,14 @@ impl Desk {
         // Chrome owns drawn keys too, as it owns physical/native keys.
         // Consume one-shot latches; never defer a blocked chord to the PTY.
         if tx.focused().is_some() {
-            if let Some(phone) = &mut self.phone {
-                phone.release();
-            }
+            self.phone.release();
             return;
         }
         self.soft_to_terminal(soft);
     }
 
     fn soft_to_terminal(&mut self, soft: &Soft) {
-        let Some(typed) = self.phone.as_mut().and_then(|phone| phone.take(soft)) else {
+        let Some(typed) = self.phone.take(soft) else {
             return;
         };
         self.restart_blink();
@@ -362,44 +345,37 @@ impl Desk {
         if self.modal().is_some() {
             return;
         }
-        if let Some(phone) = self.phone.as_mut() {
-            phone.release();
-            phone.ctrl = true;
-        }
+        let phone = &mut self.phone;
+        phone.release();
+        phone.ctrl = true;
         self.soft(&Soft::Char(key), tx);
     }
 
     /// Hold or let go of `latch`, with a tick as a segment changes.
     pub fn toggle_latch(&mut self, latch: Latch, tx: &mut Tx) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let held = match latch {
             Latch::Ctrl => &mut phone.ctrl,
             Latch::Alt => &mut phone.alt,
             Latch::Shift => &mut phone.shift,
         };
         *held = !*held;
-        self.phone_feedback(haptics::Feedback::Step, tx);
+        haptics::Feedback::Step.play(tx);
     }
 
     pub const fn toggle_capital(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.capital = !phone.capital;
-        }
+        self.phone.capital = !self.phone.capital;
     }
 
     pub const fn toggle_symbols(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.symbols = !phone.symbols;
-        }
+        self.phone.symbols = !self.phone.symbols;
     }
 
     /// A focused app editor can want the keyboard independently of the
     /// terminal's remembered keyboard choice.
     pub fn phone_keyboard_visible(&self) -> bool {
         if self.modal() == Some(Modal::PhoneNavigation) {
-            return self.phone.as_ref().is_some_and(|phone| phone.query.focused);
+            return self.phone.query.focused;
         }
         if self.settings_open {
             self.settings_search_focused()
@@ -411,8 +387,7 @@ impl Desk {
     /// Keep the terminal's keyboard preference when visiting a viewless
     /// resource, but don't mount its keyboard over that resource.
     fn terminal_keyboard_requested(&self) -> bool {
-        self.phone.as_ref().is_some_and(|phone| phone.keyboard)
-            && !self.shown_resource().is_some_and(|id| self.is_document(id))
+        self.phone.keyboard && !self.shown_resource().is_some_and(|id| self.is_document(id))
     }
 
     /// Whether a keyboard or the composer has the phone's attention: the
@@ -448,10 +423,7 @@ impl Desk {
         self.native
             .as_ref()
             .is_some_and(|native| native.hardware_keyboard)
-            && self
-                .phone
-                .as_ref()
-                .is_some_and(|phone| phone.ride.inset() < on_screen)
+            && (self.phone.ride.inset() < on_screen)
     }
 
     pub fn toggle_keyboard(&mut self, tx: &mut Tx) {
@@ -467,11 +439,10 @@ impl Desk {
             super::native_input::blur_feature_field(self, tx);
             return;
         }
-        if let Some(phone) = self.phone.as_mut() {
-            phone.keyboard = !phone.keyboard;
-            if !phone.keyboard {
-                phone.release();
-            }
+        let phone = &mut self.phone;
+        phone.keyboard = !phone.keyboard;
+        if !phone.keyboard {
+            phone.release();
         }
     }
 
@@ -480,9 +451,7 @@ impl Desk {
     /// terminal's wish follows, so the next tap raises it again rather than
     /// toggling a keyboard nobody sees. True when anything changed.
     pub(crate) const fn phone_keyboard_dismissed(&mut self) -> bool {
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         if !phone.ride.take_dismissed() || !phone.keyboard {
             return false;
         }

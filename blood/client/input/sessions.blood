@@ -71,6 +71,18 @@ priv fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab
     .RunPhux { args, starting: "", failed: "", then: .SayAfter { before: "forked @${p.id} into " } }
 }
 
+/// Every tab in the session of its repository. What it did is shown line by line.
+priv fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
+    if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux organize` there" } }
+    let args: Vec<str> = match name {
+        "organize-undo" => ["organize", "--undo"],
+        "organize-session" => ["organize", "--", c.session.name.clone()],
+        _ => ["organize"],
+    }
+    let starting = if name == "organize-undo" { "Undoing the last organize run…" } else { "Organizing… the result will appear here." }
+    .RunPhux { args, starting, failed: "Organize failed", then: .ShowAll }
+}
+
 /// A worktree beside the repository the pane is in, and the session bound to it.
 priv fn new_worktree(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, branch: str) -> bphux.state.Action {
     let failed = "could not create worktree ${branch}"

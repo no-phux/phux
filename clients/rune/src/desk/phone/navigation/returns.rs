@@ -86,9 +86,7 @@ impl Desk {
     pub fn phone_connections(&mut self, tx: &mut Tx) {
         tx.blur();
         if self.native.is_some() {
-            if let Some(phone) = &mut self.phone {
-                phone.query.focused = false;
-            }
+            self.phone.query.focused = false;
             return self.toggle_machines();
         }
         let from = self.phone_page();
@@ -105,13 +103,12 @@ impl Desk {
             return;
         }
         let shown = self.shown_resource().cloned();
-        if let Some(phone) = &mut self.phone {
-            phone.return_to = Some(Return {
-                page,
-                child,
-                pane: shown,
-            });
-        }
+        let phone = &mut self.phone;
+        phone.return_to = Some(Return {
+            page,
+            child,
+            pane: shown,
+        });
     }
 
     const fn child_open(&self, child: Child) -> bool {
@@ -128,15 +125,13 @@ impl Desk {
     /// control, Escape, a swipe, a tap outside): back to that page. Not if
     /// something else took the screen meanwhile, or another pane did.
     pub(in crate::desk) fn phone_return(&mut self, tx: &mut Tx) -> bool {
-        let Some(back) = self.phone.as_ref().and_then(|p| p.return_to.clone()) else {
+        let Some(back) = self.phone.return_to.clone() else {
             return false;
         };
         if self.child_open(back.child) {
             return false;
         }
-        if let Some(phone) = &mut self.phone {
-            phone.return_to = None;
-        }
+        self.phone.return_to = None;
         let shown = self.shown_resource();
         if self.modal().is_some() || shown != back.pane.as_ref() {
             return false;

@@ -337,9 +337,11 @@ fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
         "[[share.entries]]\nname = \"my-notes\"\npath = \"~/phux-check-share-a\"\njoined = \"ro\"\nexclude = [\"box\"]\n",
     );
     assert!(
-        !paths(&clean).iter().any(|path| path.starts_with("share.")),
-        "{:?}",
-        paths(&clean)
+        clean
+            .findings
+            .iter()
+            .all(|one| one.fault == Fault::NoEffect),
+        "{clean:?}"
     );
 
     for name in ["notes/docs", "/notes", "notes/"] {

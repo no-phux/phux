@@ -24,12 +24,15 @@ mod connector;
 mod door;
 #[cfg(test)]
 mod endpoint_tests;
+mod guest;
 mod iroh_door;
 mod link_name;
 mod mint;
 pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
+pub(crate) use guest::MayArg;
+use mint::mint_pairing_bundle;
 pub(crate) use mint::{PairHost, run};
 #[cfg(test)]
 mod link_tests;
@@ -84,7 +87,8 @@ pub(crate) enum PairAction {
     /// the workload registry, exactly as `phux workload revoke` would.
     Revoke {
         /// Stable credential ID printed when the credential was minted, or
-        /// an enrolled certificate's `sha256:` credential id.
+        /// an enrolled certificate's `sha256:` credential id, or the `t-` id
+        /// of a guest.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
     },
@@ -254,7 +258,7 @@ fn resolve_quic_endpoint(
 }
 
 mod listener_endpoint;
-pub(crate) use listener_endpoint::advertised_quic_endpoint;
+pub(crate) use listener_endpoint::{Advertised, advertised_quic_endpoint, advertised_wss_url};
 
 /// The words of the refusal when the server has no remote listener bound.
 /// `phux host add` recognizes them to restart a server that disabled its
@@ -491,6 +495,9 @@ fn add_pins_to_document(
         document["enrollment_ticket_id"] = serde_json::json!(ticket.id);
         document["enrollment_expires_at"] = serde_json::json!(ticket.expires_at);
     }
+    if let Some(whom) = output.guest {
+        document["only"] = guest::document(whom);
+    }
 }
 
 /// How a mint presents its link.
@@ -520,6 +527,8 @@ struct LinkOutput<'a> {
     no_enroll: bool,
     /// `--confirm`: hold the claim until the person approves its code.
     confirm: bool,
+    /// `--only`: who is invited, and to which block.
+    guest: Option<&'a guest::Whom>,
 }
 
 /// Mint a credential that reaches this server through a relay route, and
@@ -740,49 +749,6 @@ fn provision_pairing_certificate(certificate: &CertificatePaths, advertised: &[S
     ) {
         warn!("pair: could not provision certificate: {err}");
     }
-}
-
-/// Mint the ticket before touching the credential store. A failed ticket write
-/// must not leave a live bearer or revoke the predecessor of `replace_token`.
-/// If credential mint fails, withdraw the unexposed ticket best-effort.
-fn mint_pairing_bundle(
-    tokens: &Path,
-    replace_token: Option<&str>,
-    output: LinkOutput<'_>,
-    enroll: bool,
-) -> Option<(
-    phux_server::auth::MintedCredential,
-    Option<phux_server::workload::tickets::MintedTicket>,
-)> {
-    use phux_server::workload::{WorkloadPaths, tickets};
-    let ticket = if enroll {
-        Some(mint_enrollment_ticket()?)
-    } else {
-        None
-    };
-    let Some(credential) = mint_pairing_credential(tokens, replace_token, output) else {
-        if let Some(ticket) = ticket.as_ref() {
-            let path = tickets::tickets_path(&WorkloadPaths::from_env().registry);
-            if let Err(err) = tickets::revoke_ticket(&path, &ticket.id) {
-                warn!("pair: could not withdraw unused enrollment ticket: {err}");
-            }
-        }
-        return None;
-    };
-    // `--confirm`: neither is shown yet, so holding them now leaves no
-    // window in which the link pairs unapproved.
-    if output.confirm {
-        let held = ticket
-            .as_ref()
-            .ok_or_else(|| "--confirm needs the link to carry an enrollment ticket".to_owned())
-            .and_then(|ticket| confirm::hold(tokens, &ticket.id, &credential.id));
-        if let Err(err) = held {
-            error!("pair: could not hold the link for confirmation: {err}");
-            let _ = phux_server::auth::revoke_credential(tokens, &credential.id);
-            return None;
-        }
-    }
-    Some((credential, ticket))
 }
 
 /// Mint a credential, reporting failures on stderr (`None` means exit with
@@ -1354,6 +1320,7 @@ mod tests {
                 first_use_by: None,
                 no_enroll,
                 confirm: false,
+                guest: None,
             };
             assert_eq!(
                 phone_enrollment_requested(enroll, output, has_link),
@@ -1530,6 +1497,7 @@ mod tests {
             surface: super::SecretSurface::QrAndFile,
             hide_bearer: true,
             after: super::card::AfterMint::Exit,
+            guest: None,
         };
         let body = super::card::secret_file_body(&secret);
         assert!(body.contains(&format!("token={token}")));

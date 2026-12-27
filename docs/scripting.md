@@ -12,7 +12,7 @@ path. Every flag is in the [CLI reference](./reference/cli.md).
 
 ## Targets
 
-A target names a session, tab, or pane: `work`, `work:1.0`, `@7`, `'#build'`
+A target names a session, tab, or pane: `work`, `work:logs`, `@7`, `'#build'`
 ([all forms](./targets.md), `phux help targets`). **Use `@N` in
 scripts.** Names and tags can change under you, and `.` is whatever a person
 is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and
@@ -257,6 +257,12 @@ pane metadata; clients showing panes report `phux.in-view/v1` (`true` or
 (`confirmation_required`) unless you pass `--yes`. Every state-changing verb
 takes `--json`.
 
+`phux notify-mode TARGET unread-only` leaves a pane its marks and counts and
+takes its toast, sound and system notification; `off` takes the counts too, and
+`on` brings all of it back. It is for every client, stays over restarts, and
+`phux ls` shows it (`notices` in the JSON). An approval is still told, a
+question asked in the pane is not. What phux 1.x muted is not muted in 2.0.
+
 ## Notes
 
 `phux notify` tells the person something without writing into a pane:
@@ -388,8 +394,8 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `share`, `chat`, `fleet`, `project`, `mission` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
-| `organize`, `credentials`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
+| `fleet` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
+| `credentials`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
 | [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 
 [Hooks](./hooks.md), startup sidecars, actions and

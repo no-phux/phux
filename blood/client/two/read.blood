@@ -109,6 +109,7 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     b.creator = by.field("creator")?.as_str()?
     b.flavor = by.field("flavor")?.as_str()?
     b.name = c.opt_str("name")? ?? ""
+    b.notices = notices_of(c.opt_str("notices")? ?? "") ?? .On
     if c.opt_field("detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
     b.bound_to = opt_key(c, "bound_to")?
     if c.opt_field("runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }

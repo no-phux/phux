@@ -1,4 +1,4 @@
-//! The window's words about itself, on a desktop and on the phone app.
+//! The window's words about itself, with and without the phone app's own.
 
 use super::*;
 use phux_client_runtime::control::Status;
@@ -206,7 +206,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
             let (title, detail) = said(&desk, &behind);
             assert_eq!(title, "Update phux on mini");
             assert!(!detail.contains('`'), "{detail}");
-            // What a desktop says the same way stays as it is.
+            // What needs no other words stays as it is.
             assert_eq!(said(&desk, &Standing::NoSessions).0, "No sessions");
             // Refused: the title says why nothing will retry.
             desk.connection.error =
@@ -216,10 +216,10 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
             assert_eq!(said(&desk, &refused).0, "No longer paired");
             assert!(phone::repairs(&desk, &refused));
             assert!(!phone::repairs(&desk, &Standing::Closed(String::new())));
-            // A desktop keeps its own words for all of it.
-            let desktop = crate::test_support::settings_window();
-            assert_eq!(said(&desktop, &refused).0, "Can't reach phux");
-            assert!(!phone::repairs(&desktop, &refused));
+            // A window without the app's host keeps its own words.
+            let window = crate::test_support::settings_window();
+            assert_eq!(said(&window, &refused).0, "Can't reach phux");
+            assert!(!phone::repairs(&window, &refused));
         },
     );
 }

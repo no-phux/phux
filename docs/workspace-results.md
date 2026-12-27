@@ -35,12 +35,16 @@ and grant results out of logs.
 | `rm`, `lock`, `unlock`, `relaunch` | Organization commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
 | `restore` | `restored[]`. Dry run (`dry_run: true`): `key`, `action`. Applied: `key`, `result`, plus `terminal_id` on relaunch or `code`, `message`, `review` on refusal. |
 | [`archive import`](./compatibility.md#session-archive-json) | `--plan --json` wraps lines. Otherwise, with or without `--json`: v2 `restored[]`, `skipped_existing[]`, optional `warnings[]` (`session`, `message`), `failed[]` (`name`, `reason`, exit 1). |
-| `organize` | `judge`, `judge_error`, `dry_run`, `panes_considered`, `plan`, `applied`, `failures`, `skipped`. Undo: `undone`, `failures`, `skipped`. |
+| `organize` | `operation`, `dry_run`, `creates[]` (`session`, `repository`), `moves[]` (a tab: `blocks`, `from`, `to`, and how many `belong` there), `renames[]` (`from`, `to`), `stays[]` (`blocks`, `session`, `why`), `failures[]`. Undo: `operation`, `undone`, `failures[]`. Exit 1 when something failed. |
 
-## Repositories
+## Projects and repositories
 
 | Command | Fields |
 | --- | --- |
+| `project init`, `project trust`, `project untrust` | Command report. |
+| `project list`, `project status` | `projects[]` (`name`, `path`, `root`, `recipe`, `session`, `open`). Status: `path`, `recipe`, `present`, `explicit`, `trusted`, `sha256` (null if absent). |
+| `project open` | `project`, `path`, `session`, `created`, `terminal_id` (null in a session that was emptied). |
+| `project link`, `project unlink` | `session`, `session_id` and nullable `project`. |
 | `worktree list`, `worktree new`, `worktree open`, `worktree remove` | `path`, `session`, nullable `branch`. `worktrees[]` adds `detached`, `current`, nullable `head`, `bound` (null offline). New/open add numeric `terminal_id`; remove adds `killed_session`, `left_running[]`, `removed: true`. |
 | `git status`, `git branches`, `git diff`, `git log`, `git show`, `git pr` | `terminal_id` and `answer`. See [Git results](./mcp-tools.md#git-results) for every `kind` and nested field. A `refused` answer goes to stdout with exit 1. |
 

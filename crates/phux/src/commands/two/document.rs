@@ -168,10 +168,14 @@ async fn tree(mut two: Two, action: TreeAction) -> Done {
 /// program is away, is still there: that is said as the server says it.
 async fn no_tree(two: &mut Two, target: &str, block: wire::BlockRef, why: LinkError) -> Refusal {
     let missing = matches!(&why, LinkError::Refused(failed) if failed.code == ErrorCode::NotFound);
-    if missing && !two.block(target).await.is_ok_and(|now| now.block == block) {
-        return closed();
+    if !missing {
+        return why.into();
     }
-    why.into()
+    match two.block(target).await {
+        Ok(now) if now.block != block => closed(),
+        Err(none) if none.err.code == codes::NO_SUCH_TARGET => closed(),
+        _ => why.into(),
+    }
 }
 
 /// Whoever waited reads `closed` as an answer, as it is one.

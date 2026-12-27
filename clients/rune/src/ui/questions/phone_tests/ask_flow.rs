@@ -14,47 +14,30 @@ struct Case {
     name: &'static str,
     size: (u32, u32),
     scale: u32,
-    phone: bool,
 }
 
 // Matched by test_support/review/inventory.rs (`ask_owner`). Reduced 2× viewports are layout evidence,
 // not a claim that this choice-only request opens a native keyboard.
-const CASES: [Case; 6] = [
-    Case {
-        name: "desktop",
-        size: (1100, 720),
-        scale: 1,
-        phone: false,
-    },
-    Case {
-        name: "desktop-min",
-        size: (640, 360),
-        scale: 1,
-        phone: false,
-    },
+const CASES: [Case; 4] = [
     Case {
         name: "phone",
         size: (393, 852),
         scale: 1,
-        phone: true,
     },
     Case {
         name: "small",
         size: (320, 568),
         scale: 1,
-        phone: true,
     },
     Case {
         name: "native",
         size: (393, 480),
         scale: 2,
-        phone: true,
     },
     Case {
         name: "native-small",
         size: (320, 340),
         scale: 2,
-        phone: true,
     },
 ];
 
@@ -102,8 +85,8 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut d = crate::test_support::window();
     replica.show(&mut d);
     d.connection.topology = client.with_control(|c| c.topology().cloned());
-    d.phone = case.phone.then(crate::desk::phone::Phone::default);
-    d.native = (case.phone && case.scale == 2).then(crate::mobile::Platform::test);
+    d.phone.keyboard = true;
+    d.native = (case.scale == 2).then(crate::mobile::Platform::test);
     d.settings.theme = crate::theme::find(if light { "phux-light" } else { "phux" });
     for (terminal, session, name) in [(1, 11, "Agent A"), (2, 21, "Agent B")] {
         let terminal = ResourceId::local(terminal);
@@ -203,22 +186,15 @@ fn show(rt: &mut Runtime<Desk>, terminal: u32, option: usize) -> String {
     path
 }
 
-fn select(rt: &mut Runtime<Desk>, case: Case, terminal: u32, option: usize) {
+fn select(rt: &mut Runtime<Desk>, terminal: u32, option: usize) {
     let path = show(rt, terminal, option);
     let e = at_path(rt, &path);
     let [x, y, w, h] = e.rect;
     let (x, y) = (x + w / 2.0, y + h / 2.0);
-    if case.phone {
-        assert!(w >= 44.0 && h >= 44.0, "whole phone touch target");
-        rt.touch(1, TouchPhase::Started, x, y, 0.1);
-        rt.frame(1.0 / 60.0);
-        rt.touch(1, TouchPhase::Ended, x, y, 0.15);
-    } else {
-        rt.pointer_move(x, y);
-        rt.pointer_down(x, y);
-        rt.frame(1.0 / 60.0);
-        rt.pointer_up(x, y);
-    }
+    assert!(w >= 44.0 && h >= 44.0, "whole phone touch target");
+    rt.touch(1, TouchPhase::Started, x, y, 0.1);
+    rt.frame(1.0 / 60.0);
+    rt.touch(1, TouchPhase::Ended, x, y, 0.15);
     settle_animations(rt);
 }
 
@@ -306,7 +282,7 @@ fn replay(gpu: &rune::render::Gpu, case: Case, light: bool) -> Vec<String> {
     let mut errors = Vec::new();
     show(&mut rt, 1, 0);
     errors.extend(capture.frame(&mut rt, &client, "a-open", &[vec![], vec![]]));
-    select(&mut rt, case, 1, 0);
+    select(&mut rt, 1, 0);
     errors.extend(capture.frame(
         &mut rt,
         &client,
@@ -320,7 +296,7 @@ fn replay(gpu: &rune::render::Gpu, case: Case, light: bool) -> Vec<String> {
         "b-open",
         &[vec![OPTIONS[0].0.into()], vec![]],
     ));
-    select(&mut rt, case, 2, 1);
+    select(&mut rt, 2, 1);
     errors.extend(capture.frame(
         &mut rt,
         &client,

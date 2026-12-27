@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cases=(
-    ui::settings::navigation_polish::search_lifts_its_glyph_and_keeps_content_gutters_in_both_forms
+    ui::settings::navigation_polish::search_lifts_its_glyph_and_leaves_the_editor_in_place
     features::opencode::tests::on::writes::approval_chord_never_grants_persistent_access_on_the_focused_button
     test_support::ui_cycle::settings
     ui::settings::tests::choices::without_native_popups_the_kit_menu_picks
@@ -20,7 +20,7 @@ cases=(
     desk::phone::runtime::navigation::render::accessory::behavior::revealed_native_pad_owns_the_drag_without_scrolling_and_releases_on_cancel
     desk::phone::runtime::ergonomics::tapping_the_pad_teaches_without_typing_and_a_round_trip_drag_stops_the_lesson
     desk::phone::runtime::navigation::dismiss::bottom::an_edited_rename_stays_under_a_downward_swipe
-    desk::layout::zoom_tests::native::phone_session_return_ignores_a_reparented_conversation
+    desk::layout::split_tests::native::phone_session_return_ignores_a_reparented_conversation
     desk::phone::runtime::navigation::render::states::connection_states
     desk::phone::runtime::navigation::rune_host::rune_draws_the_controls_the_ios_host_draws_as_glass
     desk::phone::runtime::navigation::rune_host::rune_draws_a_held_rows_menu_and_escape_closes_it
@@ -77,7 +77,7 @@ cases=(
     desk::phone::spatial::tests::touch::a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program
     desk::phone::spatial::tests::touch::reconnect_releases_selection_and_program_holds_once_without_copying
     ui::questions::phone_tests::form::acp_form_fixture_choices_draft_and_final_controls_keep_ownership
-    ui::questions::phone_tests::form::held_actions::desktop_available_acp_submit_and_cancel_send_one_native_answer
+    ui::questions::phone_tests::form::held_actions::pointed_available_acp_submit_and_cancel_send_one_native_answer
     ui::tile::tests::declared_tools_and_resource_kinds_have_honest_fallbacks
     test_support::review::matrix_tests::each_matrix_keeps_its_size_and_exporter
     test_support::review::matrix_tests::opencode_launch_matrix_keeps_its_size_and_exporter

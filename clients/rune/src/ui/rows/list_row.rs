@@ -14,98 +14,54 @@ use crate::ui::tokens::{Paint, Tokens, Voice};
 /// in [`Rhythm::metrics`]: changing how a list's rows sit is one edit there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rhythm {
-    /// A list you move through: the sidebar, the palette, Machines. It
-    /// follows `[sidebar.views] density` (`t.list`).
+    /// A list in a sheet that pads it, its rows at the touch height:
+    /// Machines.
     List,
-    /// A list on a phone, in a sheet that pads it: rows at the touch
-    /// height, inset as a desktop's.
-    TouchList,
-    /// A grouped list on a phone, on a card whose corners clip it: the
-    /// palette's results. Rows run to the card's edges and pad their
-    /// marks in.
-    TouchGrouped,
+    /// A list on a card whose corners clip it: the palette's results.
+    /// Rows run to the card's edges and pad their marks in.
+    Grouped,
     /// A form's rows on a card, at the touch target: Settings, pairing.
     Form,
-    /// A form's rows on a phone, a type size up.
-    TouchForm,
 }
 
 impl Rhythm {
-    /// A list's rhythm on a desktop or a phone.
-    pub(crate) const fn list(phone: bool) -> Self {
-        if phone { Self::TouchList } else { Self::List }
-    }
-
-    /// A form's rhythm on a desktop or a phone.
-    pub(crate) const fn form(phone: bool) -> Self {
-        if phone { Self::TouchForm } else { Self::Form }
-    }
-
     /// The rhythm's sizes and type: the one table.
     pub(crate) fn metrics(self, t: &Tokens) -> Metrics {
         let s = &t.space;
-        let phone = || t.phone;
         match self {
             Self::List => Metrics {
-                min_h: t.list.row_h,
-                py: t.list.row_py,
-                pl: s.s1,
-                pr: s.s2,
-                gap: s.s2,
-                lines_gap: s.s0,
-                lead_top: Some(s.s0_5),
-                radius: t.radius.sm,
-                title: t.ty.body.lh(t.ty.label.line_px()),
-                detail: t.ty.caption,
-                wrap: false,
-            },
-            Self::TouchList => Metrics {
                 min_h: s.row_h_touch,
                 py: s.s1,
                 pl: s.row_inset_x,
                 pr: s.row_inset_x,
                 gap: s.s2,
                 lines_gap: s.s0_5,
-                lead_top: None,
                 radius: t.radius.sm,
-                title: phone().body,
-                detail: phone().caption,
-                wrap: true,
+                title: t.phone.body,
+                detail: t.phone.caption,
             },
-            Self::TouchGrouped => Metrics {
+            Self::Grouped => Metrics {
                 min_h: s.row_h_touch,
                 py: s.s2,
                 pl: s.s3 + s.s1,
                 pr: s.s3 + s.s1,
                 gap: s.s2,
                 lines_gap: s.s0_5,
-                lead_top: None,
                 // A card's corners clip its rows.
                 radius: s.s0,
-                title: phone().body,
-                detail: phone().caption,
-                wrap: true,
+                title: t.phone.body,
+                detail: t.phone.caption,
             },
-            Self::Form | Self::TouchForm => Metrics {
+            Self::Form => Metrics {
                 min_h: s.touch_min,
-                py: if self == Self::TouchForm { s.s2 } else { s.s3 },
+                py: s.s2,
                 pl: s.s4,
                 pr: s.s4,
                 gap: s.s3,
                 lines_gap: s.s0_5,
-                lead_top: None,
                 radius: s.s0,
-                title: if self == Self::Form {
-                    t.ty.body
-                } else {
-                    t.ty.lead
-                },
-                detail: if self == Self::Form {
-                    t.ty.caption
-                } else {
-                    t.ty.body
-                },
-                wrap: true,
+                title: t.ty.lead,
+                detail: t.ty.body,
             },
         }
     }
@@ -124,14 +80,10 @@ pub(crate) struct Metrics {
     pub(crate) gap: f32,
     /// Between the title and the lines under it.
     lines_gap: f32,
-    /// The mark's inset from the top, where it sits on the title's line;
-    /// `None` centres it on the row.
-    lead_top: Option<f32>,
+
     radius: f32,
     pub(crate) title: TextStyle,
     detail: TextStyle,
-    /// Whether text wraps rather than truncates.
-    wrap: bool,
 }
 
 type Press = Box<dyn Fn(&mut Desk, &mut rune::Tx)>;
@@ -225,12 +177,8 @@ impl ListRow {
         let m = self.rhythm.metrics(t);
         let words = text(words.into())
             .font(m.detail)
-            .color(t.roles.text.dim.paint());
-        let words = if m.wrap {
-            words.wrap()
-        } else {
-            words.truncate()
-        };
+            .color(t.roles.text.dim.paint())
+            .wrap();
         self.line(words.w_full().min_w(0.0).a11y_hidden())
     }
 
@@ -344,19 +292,13 @@ impl ListRow {
             (true, None) => lifted(base, t),
             (false, None) => base,
         };
-        // A mark sits on the title's line over a row of several lines;
-        // a one-line row centres it.
-        let top = m.lead_top.filter(|_| !self.lines.is_empty());
-        let lead = (self.leading.take()).map(|mark| match top {
-            Some(top) => out_of_reach(mark, off, t).self_start().mt(top),
-            None => out_of_reach(mark, off, t),
-        });
-        // A phone's form keeps its chevron on the title's line, so its help
-        // runs the row's whole width; elsewhere it closes the row.
+        let lead = (self.leading.take()).map(|mark| out_of_reach(mark, off, t));
+        // A form keeps its chevron on the title's line, so its help runs the
+        // row's whole width; elsewhere it closes the row.
         let (inline, last) = match (self.disclosure, self.rhythm) {
             (None, _) => (None, None),
             // Centred on the title's first line.
-            (Some(mark), Rhythm::TouchForm) => {
+            (Some(mark), Rhythm::Form) => {
                 let pt = (m.title.line_px() - t.icon.size.md).max(0.0) / 2.0;
                 (Some(el().pt(pt).child(mark(t))), None)
             }
@@ -503,11 +445,10 @@ impl Title {
         }
     }
 
-    /// The title in the rhythm's type, a step heavier when selected;
-    /// faint when the row is out of reach. `fill` spans the body's width,
-    /// so a long title wraps or truncates there; else it shrinks with its
-    /// line and truncates, as a wrapping row moves its parts, never its
-    /// title's words.
+    /// The title in the rhythm's type, a step heavier when selected; faint when
+    /// the row is out of reach. `fill` spans the body's width, so a long title
+    /// wraps there; else it shrinks with its line and truncates, as a wrapping
+    /// row moves its parts, never its title's words.
     fn build(self, selected: bool, disabled: bool, fill: bool, m: &Metrics, t: &Tokens) -> El {
         let font = label_font(m.title, selected);
         let font = if self.machine {
@@ -535,11 +476,6 @@ impl Title {
         if !fill {
             return title.shrink().truncate();
         }
-        let title = title.w_full();
-        if m.wrap {
-            title.wrap()
-        } else {
-            title.truncate()
-        }
+        title.w_full().wrap()
     }
 }

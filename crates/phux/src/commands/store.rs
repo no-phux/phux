@@ -37,8 +37,7 @@ pub(crate) fn keeper(idle_exit: Option<u64>) -> ExitCode {
     let idle = idle_exit
         .or_else(|| std::env::var(KEEPER_IDLE_ENV).ok()?.parse().ok())
         .map_or(KEEPER_IDLE_EXIT, Duration::from_secs);
-    // Tasks of 1.x that were left open hold no keeper up.
-    match phux_work::run_keeper_with(&endpoint(), idle, || {}, || false) {
+    match phux_work::run_keeper(&endpoint(), idle) {
         Ok(KeeperExit::StoreFailed) => ExitCode::from(1),
         Ok(KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale) => ExitCode::SUCCESS,
         Err(err) => {
@@ -89,7 +88,7 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
         phux_work::Error::UnsupportedSchema { .. } => (
             codes::MISSION_UNSUPPORTED_SCHEMA,
             1,
-            "this binary reads mission schema version 2 only",
+            "a newer phux wrote this store; `phux update` gets the newest",
         ),
         phux_work::Error::Busy => (
             codes::MISSION_BUSY,
@@ -117,11 +116,7 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             1,
             "check the id with `phux mail read --all`",
         ),
-        phux_work::Error::InvalidAlias(_)
-        | phux_work::Error::InvalidOperationId(_)
-        | phux_work::Error::InvalidRepo(_)
-        | phux_work::Error::InvalidText { .. }
-        | phux_work::Error::EmptyEdit => (
+        phux_work::Error::InvalidOperationId(_) | phux_work::Error::InvalidText { .. } => (
             codes::USAGE_ERROR,
             2,
             "run `phux mail --help` or `phux claim --help` for usage",

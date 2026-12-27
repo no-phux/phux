@@ -59,7 +59,7 @@ test "hovering a pane body reveals its controls and leaves the title draggable" 
     scene.input_with(mut h, .Move { x: 5.0, y: 10.0 }, draw_header, press_header)
     let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
     assert scene.rect_of(pop) is .Some(_)
-    assert scene.rect_of(label.child("title").child("prompt")) is .Some(_)
+    assert scene.rect_of(label.child("title").child("kind")) is .Some(_)
     let _ = scene.input_serial_with(mut h, .Down { x: 5.0, y: 10.0 }, 2, draw_header, press_header)
     scene.input_with(mut h, .Move { x: 100.0, y: 10.0 }, draw_header, press_header)
     assert h.out.asks.any({ a => a is .Carry { on, .. } && on == t.pane })

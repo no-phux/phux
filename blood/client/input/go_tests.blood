@@ -184,6 +184,21 @@ test "move-pane lists every other pane and moves the focused one beside the one 
     std.test.assert_eq("said ${r.said()}", r.said(), "no pane @8 in this session")
 }
 
+test "a pane is muted and heard again, and the menu offers what is not so already" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"notify-mode\"\n\"F2\" = \"context-menu\"\n")
+    r.send(F1)
+    assert r.did.any({ a => a is .TellOf { pane, notices } && pane == pid(1) && notices is .Off })
+    r.send(F2)
+    assert r.menu().contains("Mute") && !r.menu().contains("Unmute")
+    r.send("\x1b")
+    for p in mut r.core.client.panes { p.notices = .Off }
+    r.did.clear()
+    r.send(F1)
+    assert r.did.any({ a => a is .TellOf { notices, .. } && notices is .On })
+    r.send(F2)
+    assert r.menu().contains("Unmute")
+}
+
 test "copy-pane-link is the pane's address" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"copy-pane-link\"\n")
     r.send(F1)

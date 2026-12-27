@@ -195,29 +195,13 @@ fn contrast(ratio: Option<f32>) -> f32 {
 }
 
 impl Desk {
-    /// How this window's grids are coloured: the solved selection (or the
-    /// theme's own pair, when it names selected text), bold, the contrast
-    /// text keeps, and the cursor's text colour and shape.
+    /// How this window's grids are coloured: the solved selection, bold,
+    /// the contrast text keeps, and the cursor's shape.
     pub(crate) fn grid_ink(&self, t: &crate::ui::Tokens) -> grid::Ink {
-        let theme = self.theme();
-        let mut selection = t.selection();
-        if let Some(fg) = theme
-            .and_then(|theme| theme.selection_fg)
-            .filter(|_| !t.forced)
-        {
-            selection.foreground = crate::theme::color(fg);
-            if let Some(bg) = theme.and_then(|theme| theme.selection) {
-                selection.background = crate::theme::color(bg);
-            }
-        }
         grid::Ink {
-            selection,
-            bold: grid::Bold {
-                bright: self.file.bold_is_bright == Some(true),
-                color: theme.and_then(|theme| theme.bold),
-            },
+            selection: t.selection(),
+            bold_is_bright: self.file.bold_is_bright == Some(true),
             min_contrast: self.min_contrast(t.increased_contrast),
-            cursor_text: theme.and_then(|theme| theme.cursor_text),
             cursor_style: self.settings.terminal.forced_cursor(),
             cursor_thickness: self.settings.terminal.cursor_thickness,
             cursor_rounded: self.settings.terminal.cursor_rounded,
