@@ -7,9 +7,6 @@ use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteLis
 
 use super::json_err::CliError;
 
-// Feature bits by their `snake_case` name (the `docs/protocol.md` constant
-// lower-cased), from the table `--capabilities --json` shares.
-
 /// Version of the `phux status --json` document. Additive fields do not
 /// bump it.
 pub(crate) const STATUS_SCHEMA_VERSION: u8 = 1;

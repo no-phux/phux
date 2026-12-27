@@ -1,8 +1,6 @@
-//! The confirmation every dangerous verb shares: `kill`,
+//! The confirmation every dangerous verb shares: `kill`, `rm`,
 //! `signal interrupt|terminate|kill`, `detach`, and `approve` need `--yes` or a
-//! terminal "y". Dangerous is the catalog's fact
-//! ([`phux_protocol::kinds::MethodSpec::dangerous`]). Without a terminal and
-//! `--yes` the verb refuses with exit 2 before dialing.
+//! terminal "y". Without a terminal and `--yes` the verb refuses with exit 2.
 
 use std::io::{self, BufRead, IsTerminal};
 use std::process::ExitCode;

@@ -1,106 +1,15 @@
-//! Socketless, machine-readable installed-binary discovery.
+//! What this phux can do, for programs. It needs no server and starts none. One
+//! that answers says what others declared to it.
 
 use std::process::ExitCode;
 
-use phux_protocol::kinds::{
-    self, Carrier, EventSpec, FeatureGate, FeatureWord, KindSpec, MethodSpec, Verb,
-};
 use serde_json::{Value, json};
 
 mod error_codes;
+pub(crate) mod kinds;
 
-const CAPABILITIES_SCHEMA_VERSION: u8 = 1;
-
-/// The build-time kind catalog: the server-level and substrate
-/// methods, then one entry per resource kind. The verbs come from the same
-/// rows the workload-auth classifier reads.
-fn kinds_catalog() -> Value {
-    json!({
-        "server_methods": methods_json(kinds::SERVER_METHODS),
-        "server_events": events_json(kinds::SERVER_EVENTS),
-        "substrate": {
-            "methods": methods_json(kinds::SUBSTRATE_METHODS),
-            "events": events_json(kinds::SUBSTRATE_EVENTS),
-        },
-        "resource_kinds": kinds::KINDS.iter().map(kind_json).collect::<Vec<_>>(),
-    })
-}
-
-fn kind_json(kind: &KindSpec) -> Value {
-    json!({
-        "name": kind.name,
-        "tag": kind.kind.as_wire(),
-        "gate": kind.gate.and_then(gate_json),
-        "feature_gate": kind.gate.map(feature_gate_json),
-        "methods": methods_json(kind.methods),
-        "events": events_json(kind.events),
-        "metadata_keys": kind.metadata_keys,
-    })
-}
-
-fn methods_json(methods: &[MethodSpec]) -> Vec<Value> {
-    methods.iter().map(method_json).collect()
-}
-
-fn method_json(method: &MethodSpec) -> Value {
-    let rules: Vec<Value> = method
-        .rules
-        .iter()
-        .map(|rule| json!({ "case": rule.case, "requires": rule.requirement_label() }))
-        .collect();
-    json!({
-        "name": method.name,
-        "carrier": carrier_json(method.carrier),
-        "verbs": method.verbs().iter().map(Verb::name).collect::<Vec<_>>(),
-        "mutating": method.mutating(),
-        "dangerous": method.dangerous,
-        "owner_uds_only": method.owner_uds_only(),
-        "gate": method.gate.and_then(gate_json),
-        "feature_gate": method.gate.map(feature_gate_json),
-        "shipped": method.shipped,
-        "rules": rules,
-    })
-}
-
-fn carrier_json(carrier: Carrier) -> Value {
-    match carrier {
-        Carrier::Frame(type_byte) => json!({ "frame": type_byte }),
-        Carrier::Command(tag) => json!({ "command": tag }),
-        Carrier::Metadata(key) => json!({ "metadata_key": key }),
-    }
-}
-
-/// The original `gate` field, `{ feature, mask }`: `feature` is the name
-/// `phux status --json` lists under `features`, and `mask` is the feature's
-/// bit value in `HELLO_OK.server_caps.features` (a mask, not a bit index).
-/// Its meaning is fixed to that word, so a gate in another word is `null`
-/// here and appears only in [`feature_gate_json`].
-fn gate_json(gate: FeatureGate) -> Option<Value> {
-    (gate.word() == FeatureWord::Features).then(|| {
-        json!({
-            "feature": gate.snake_name(),
-            "mask": gate.mask(),
-        })
-    })
-}
-
-/// A gate in any caps word, `{ word, feature, mask }`: `word` names the
-/// `HELLO_OK.server_caps` field (`features`, `features_ext`, or `features_ext2`) and `mask` is
-/// the bit value in that word.
-fn feature_gate_json(gate: FeatureGate) -> Value {
-    json!({
-        "word": gate.word().field_name(),
-        "feature": gate.snake_name(),
-        "mask": gate.mask(),
-    })
-}
-
-fn events_json(events: &[EventSpec]) -> Vec<Value> {
-    events
-        .iter()
-        .map(|event| json!({ "name": event.name, "tag": event.tag }))
-        .collect()
-}
+/// 2: `kinds` is what creators declare, no longer the methods of 1.x.
+const CAPABILITIES_SCHEMA_VERSION: u8 = 2;
 
 fn collect_visible(prefix: &str, meta: &usage::spec::CommandMeta<'_>, paths: &mut Vec<String>) {
     for child in meta.subcommands {
@@ -122,7 +31,7 @@ fn command_paths(meta: &usage::spec::CommandMeta<'_>) -> Vec<String> {
 
 fn schema_contracts() -> Value {
     json!([
-        { "invocation": "phux --capabilities --json", "schema_version": 1, "kind": "document" },
+        { "invocation": "phux --capabilities --json", "schema_version": CAPABILITIES_SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux runtime-info --json", "schema_version": 1, "kind": "document" },
         { "invocation": "phux ls --json", "schema_version": crate::commands::two::ls::SCHEMA_VERSION, "kind": "document" },
         { "invocation": "phux snapshot --json", "schema_version": phux_core::screen::SCHEMA_VERSION, "kind": "document" },
@@ -180,7 +89,7 @@ fn older_mcp_name() -> Option<std::path::PathBuf> {
     phux_config::is_executable(&path).then_some(path)
 }
 
-fn document(meta: &usage::spec::CommandMeta<'_>) -> Value {
+fn document(meta: &usage::spec::CommandMeta<'_>, kinds: Value) -> Value {
     let protocol = phux_protocol::PROTOCOL_VERSION;
     json!({
         "schema_version": CAPABILITIES_SCHEMA_VERSION,
@@ -197,7 +106,7 @@ fn document(meta: &usage::spec::CommandMeta<'_>) -> Value {
         },
         "json_contracts": schema_contracts(),
         "error_codes": error_codes::catalogue(),
-        "kinds": kinds_catalog(),
+        "kinds": kinds,
         "mcp": {
             "available": true,
             "command": older_mcp_name(),
@@ -210,7 +119,8 @@ fn document(meta: &usage::spec::CommandMeta<'_>) -> Value {
 }
 
 pub(crate) fn run() -> ExitCode {
-    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root)) {
+    let kinds = kinds::catalogue(&phux_config::socket::default_socket_path());
+    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root, kinds)) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             crate::output::bytes(&rendered);
@@ -259,117 +169,38 @@ mod tests {
         }
     }
 
-    fn named<'a>(methods: &'a Value, name: &str) -> &'a Value {
-        methods
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|method| method["name"] == name)
-            .unwrap_or_else(|| panic!("no catalog method {name}"))
-    }
-
-    /// Each kind's tag, and its gate when the gate is in `features`; a
-    /// gate in either trailing word is not rendered here (see `gate_json`).
-    fn assert_kind_rows(kinds: &[Value]) {
-        assert_eq!(kinds[0]["tag"], 0);
-        assert!(kinds[0]["gate"].is_null());
-        assert_eq!(kinds[1]["gate"]["feature"], "resource_kinds");
-        assert_eq!(kinds[1]["gate"]["mask"], 0x4000);
-        assert_eq!(kinds[2]["tag"], 2);
-        assert!(kinds[2]["gate"].is_null());
-        assert_eq!(kinds[3]["tag"], 3);
-        assert_eq!(kinds[4]["tag"], 4);
-        assert_eq!(kinds[5]["tag"], 5);
-        assert!(kinds[5]["gate"].is_null());
-        assert_eq!(
-            kinds[5]["feature_gate"],
-            json!({ "word": "features_ext2", "feature": "process", "mask": 0x400 })
-        );
-        assert_eq!(kinds[5]["methods"], json!([]));
-    }
-
+    /// What each creator of phux's own declares is all here, and nothing else is.
     #[test]
-    fn capabilities_json_lists_kinds_with_verbs() {
-        let doc = document(crate::Cli::spec().root);
-        let catalog = &doc["kinds"];
-        let kinds = catalog["resource_kinds"].as_array().unwrap();
-        let names: Vec<&str> = kinds
+    fn the_kinds_are_what_the_creators_declare() {
+        let nowhere = tempfile::tempdir().unwrap();
+        let said = kinds::catalogue(&nowhere.path().join("phux2.sock"));
+        assert_eq!(said["server_answered"], false);
+        let lines = said["creators"].as_array().unwrap();
+        let names: Vec<_> = lines
             .iter()
-            .map(|kind| kind["name"].as_str().unwrap())
+            .map(|one| one["name"].as_str().unwrap())
             .collect();
         assert_eq!(
             names,
             [
-                "TERMINAL",
-                "AGENT_SESSION",
-                "ACCESSIBILITY_TREE",
-                "PIXEL_SURFACE",
-                "DOCUMENT",
-                "PROCESS"
+                "phux.agent",
+                "phux.chat",
+                "phux.share",
+                "phux.terminal",
+                "sh.phux.page"
             ]
         );
-        assert_kind_rows(kinds);
-        // The document kinds are fed through one substrate method.
-        let publish = named(&catalog["substrate"]["methods"], "PUBLISH_RESOURCE_STATE");
-        assert_eq!(publish["verbs"], json!(["BIND", "INPUT"]));
-
-        let get_screen = named(&kinds[0]["methods"], "GET_SCREEN");
-        assert_eq!(get_screen["verbs"], json!(["OBSERVE"]));
-        assert_eq!(get_screen["mutating"], false);
-        assert_eq!(get_screen["carrier"], json!({ "command": 7 }));
-
-        let share = named(&catalog["server_methods"], "SHARE");
-        assert_eq!(share["verbs"], json!(["INPUT"]));
-        assert_eq!(share["mutating"], true);
-        assert_eq!(share["owner_uds_only"], true);
-        let listing = named(&catalog["server_methods"], "LIST_DIRECTORY");
-        assert_eq!(listing["mutating"], false);
-        assert_eq!(listing["gate"]["feature"], "list_directory");
-        assert_eq!(listing["feature_gate"]["word"], "features");
-        assert_eq!(listing["feature_gate"]["feature"], "list_directory");
-        assert!(kinds[0]["feature_gate"].is_null());
-        assert_eq!(kinds[1]["feature_gate"]["word"], "features");
-
-        let spawn = named(&catalog["substrate"]["methods"], "SPAWN_RESOURCE");
-        assert!(spawn["rules"].as_array().unwrap().len() > 1);
-        assert!(
-            catalog["substrate"]["events"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|event| event["name"] == "pane_closed")
-        );
-    }
-
-    /// A `features_ext` gate appears in the additive `feature_gate` field
-    /// with its word; the older `gate` field keeps meaning the `features`
-    /// word only, so it stays `null` rather than carrying a foreign mask.
-    #[test]
-    fn extended_feature_gate_names_its_word() {
-        let template = kinds::SERVER_METHODS
-            .iter()
-            .find(|method| method.name == "LIST_DIRECTORY")
-            .unwrap();
-        let extended = MethodSpec {
-            name: "SYNTHETIC_EXT",
-            gate: Some(FeatureGate::FeaturesExt {
-                mask: 0x1,
-                wire_name: "PATH_QUERY",
-            }),
-            ..*template
-        };
-        let row = method_json(&extended);
-        assert!(row["gate"].is_null());
-        assert_eq!(
-            row["feature_gate"],
-            json!({ "word": "features_ext", "feature": "path_query", "mask": 1 })
-        );
+        for (line, declared) in lines.iter().zip(kinds::built_in()) {
+            assert_eq!(line["built_in"], true);
+            assert_eq!(line["flavors"], json!(declared.flavors));
+            assert_ne!(line["flavors"], json!([]), "{}", declared.name.as_str());
+        }
     }
 
     #[test]
     fn document_is_versioned_sorted_and_hides_plumbing() {
-        let doc = document(crate::Cli::spec().root);
-        assert_eq!(doc["schema_version"], 1);
+        let doc = document(crate::Cli::spec().root, Value::Null);
+        assert_eq!(doc["schema_version"], 2);
         assert_eq!(doc["binary"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(doc["binary"]["wire_protocol"], "1.0.0");
         assert_eq!(doc["mcp"]["available"], true);

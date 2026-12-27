@@ -324,17 +324,23 @@ async fn bring(mut letters: mpsc::UnboundedReceiver<ToPost>, from: String, post:
     }
 }
 
+/// What chats say of themselves.
+#[must_use]
+pub fn declaration() -> Declaration {
+    Declaration {
+        name: named(CREATOR),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        contract: CONTRACT,
+        requires: BTreeSet::new(),
+        takes_flavors: false,
+        flavors: vec![flavor()],
+        methods: Vec::new(),
+    }
+}
+
 impl Creator for Chats {
     fn declare(&self) -> Declaration {
-        Declaration {
-            name: named(CREATOR),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            contract: CONTRACT,
-            requires: BTreeSet::new(),
-            takes_flavors: false,
-            flavors: vec![flavor()],
-            methods: Vec::new(),
-        }
+        declaration()
     }
 
     /// Everything it has was started by core.

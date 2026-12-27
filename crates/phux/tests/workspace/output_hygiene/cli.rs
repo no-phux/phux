@@ -179,7 +179,7 @@ fn capabilities_are_clean_machine_readable_and_socketless() {
     assert_eq!(code, 0, "stderr={stderr}");
     assert!(stderr.is_empty());
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(doc["schema_version"], 1);
+    assert_eq!(doc["schema_version"], 2);
     assert_eq!(doc["binary"]["name"], "phux");
     assert_eq!(
         doc["skill"]["scopes"],

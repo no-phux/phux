@@ -51,7 +51,9 @@ fn method(name: &str, verb: Verb) -> MethodSpec {
     }
 }
 
-pub(crate) fn declaration() -> Declaration {
+/// What shares say of themselves.
+#[must_use]
+pub fn declaration() -> Declaration {
     let reads = [LIST, READ, GREP, CHANGES].map(|name| method(name, Verb::Observe));
     let writes = [WRITE, EDIT, MOVE, REMOVE, RESTORE].map(|name| method(name, Verb::Input));
     let folder = Flavor {

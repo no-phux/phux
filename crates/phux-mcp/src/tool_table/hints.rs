@@ -1,18 +1,13 @@
-//! The read-only and destructive hints a row's [`Touches`] imply, derived
-//! from the kind table rather than written by hand.
+//! The read-only and destructive hints that a row's [`Touches`] mean.
 
-use phux_protocol::ids::ResourceId;
-use phux_protocol::kinds::{self, Verb, Verbs};
-use phux_protocol::wire::frame::{Command, FrameKind, RESOURCE_TAGS_KEY, Scope};
-
-use super::{CURRENT_QUESTIONS, METADATA_WRITE, Touches, row};
+use super::{Touches, row};
 
 /// The two hints one tool carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hints {
-    /// No method the tool can send changes server state.
+    /// Nothing the tool does changes server state.
     pub read_only: bool,
-    /// Some method can end a process, eject a client, or type into a PTY.
+    /// It can end a process, cut a client off, or type into what runs.
     pub destructive: bool,
 }
 
@@ -22,86 +17,24 @@ pub const UNMAPPED: Hints = Hints {
     destructive: true,
 };
 
-/// Where the `destructive` column comes from.
-pub const DESTRUCTIVE_SOURCE: &str = "the kind table's `MethodSpec.dangerous` flag, \
-     or a method that needs `INPUT`";
-
-/// Whether a method is destructive: the kind table marks it `dangerous`
-/// (it can end a process, eject a client, stop the server, or release a
-/// held action; ADR-0128), or it types into a live PTY (`INPUT`). `CREATE`
-/// and `BIND` add resources and rewrite bindings: mutating, not destructive.
-const fn dangerous(verbs: Verbs, marked: bool) -> bool {
-    marked || verbs.contains(Verb::Input)
-}
-
-/// The hints `touches` implies, or `None` when it names a method the
-/// catalog does not have.
+/// The hints `touches` means.
 #[must_use]
-pub fn hints(touches: Touches) -> Option<Hints> {
+pub const fn hints(touches: Touches) -> Hints {
     match touches {
-        Touches::LocalExec | Touches::Dangerous(_) => Some(UNMAPPED),
-        Touches::LocalRead => Some(Hints {
+        Touches::Acts | Touches::Ends | Touches::LocalExec => UNMAPPED,
+        Touches::Reads | Touches::LocalRead => Hints {
             read_only: true,
             destructive: false,
-        }),
-        Touches::LocalWrite => Some(Hints {
+        },
+        Touches::Writes | Touches::LocalWrite => Hints {
             read_only: false,
             destructive: false,
-        }),
-        Touches::Wire(names) => wire_hints(names),
+        },
     }
 }
 
-fn wire_hints(names: &[&str]) -> Option<Hints> {
-    let mut hints = Hints {
-        read_only: true,
-        destructive: false,
-    };
-    for name in names {
-        let (verbs, mutating, marked) = method_facts(name)?;
-        hints.read_only &= !mutating;
-        hints.destructive |= dangerous(verbs, marked);
-    }
-    Some(hints)
-}
-
-/// The verbs `name` can need, whether it can change state
-/// ([`kinds::MethodSpec::mutating`]'s conservative rule), and whether the
-/// kind table marks it dangerous.
-fn method_facts(name: &str) -> Option<(Verbs, bool, bool)> {
-    if name == METADATA_WRITE {
-        let verbs = kinds::frame_rule(&ordinary_metadata_write()).verb_set();
-        // A row that admits no verb is a denial: conservatively a write.
-        return Some((verbs, verbs.is_empty() || verbs.mutates(), false));
-    }
-    if name == CURRENT_QUESTIONS {
-        let request = phux_protocol::native_agent::NativeRequestPayload::new(
-            phux_protocol::native_agent::NativeRequest::CurrentQuestions {
-                target: phux_protocol::native_agent::questions::QuestionTarget::Handle {
-                    resource: ResourceId::local(1),
-                },
-            },
-        )
-        .ok()?;
-        let verbs = kinds::command_rule(&Command::NativeAgent { request }).verb_set();
-        return Some((verbs, verbs.is_empty() || verbs.mutates(), false));
-    }
-    let method = kinds::method_named(name)?;
-    Some((method.verbs(), method.mutating(), method.dangerous))
-}
-
-/// A representative ordinary write: a Terminal's tags.
-fn ordinary_metadata_write() -> FrameKind {
-    FrameKind::SetMetadata {
-        request_id: 0,
-        scope: Scope::Resource(ResourceId::local(1)),
-        key: RESOURCE_TAGS_KEY.to_owned(),
-        value: Vec::new(),
-    }
-}
-
-/// The hints for `tool`, or `None` with no row or an unknown method.
+/// The hints for `tool`, or `None` with no row.
 #[must_use]
 pub fn hints_for(tool: &str) -> Option<Hints> {
-    row(tool).and_then(|row| hints(row.touches))
+    row(tool).map(|row| hints(row.touches))
 }

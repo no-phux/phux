@@ -126,7 +126,8 @@ fn method(method: &Method) -> Value {
 }
 
 /// The declaration, as the server reads it.
-pub(crate) fn declaration() -> Value {
+#[must_use]
+pub fn declaration() -> Value {
     let output = |name: &str, format: &str| {
         json!({
             "name": name, "delivery": "snapshot", "formats": [format],

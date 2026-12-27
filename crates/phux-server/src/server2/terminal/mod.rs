@@ -224,20 +224,25 @@ impl Terminals {
     }
 }
 
+/// What terminals say of themselves.
+pub(super) fn declaration() -> Declaration {
+    Declaration {
+        name: Terminals::name(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        contract: CONTRACT,
+        requires: BTreeSet::new(),
+        takes_flavors: true,
+        flavors: vec![
+            Terminals::flavor(SHELL, "Terminal"),
+            Terminals::flavor(COMMAND, "Command"),
+        ],
+        methods: Vec::new(),
+    }
+}
+
 impl Creator for Terminals {
     fn declare(&self) -> Declaration {
-        Declaration {
-            name: Self::name(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            contract: CONTRACT,
-            requires: BTreeSet::new(),
-            takes_flavors: true,
-            flavors: vec![
-                Self::flavor(SHELL, "Terminal"),
-                Self::flavor(COMMAND, "Command"),
-            ],
-            methods: Vec::new(),
-        }
+        declaration()
     }
 
     /// Everything it has was started by core.
