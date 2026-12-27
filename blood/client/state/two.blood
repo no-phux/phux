@@ -272,6 +272,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
 pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, r: bphux.two.Row) {
     let status = r.live.status
     c.client.panes[i].flavor = r.block.flavor.clone()
+    c.client.panes[i].made = shown_by(r.block)
     c.client.panes[i].program_title = if status is .Some(s) { s.title.clone() } else { "" }
     c.content_says(i, if status is .Some(s) { s.note } else { "" })
     c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }

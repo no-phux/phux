@@ -31,11 +31,11 @@ priv fn drag_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
 }
 
 priv fn preview_card(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes, r: ui.Rect, mut v: ui.View<Msg>) {
-    let name = if f.tile(on) is .Some(t) { t.name.clone() } else if f.row(on) is .Some(p) { p.name.clone() } else { return }
+    let (name, kind) = if f.tile(on) is .Some(t) { (t.name.clone(), t.kind) } else if f.row(on) is .Some(p) { (p.name.clone(), p.kind) } else { return }
     let card = ui.Style { blocks_input: false, fade_exit: true, transition: f.smoothing.curve(desk.base.MOVES), pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
     v.col("preview", ui.Box.fixed(r.w, r.h).with_style(v.style(card))) { mut v =>
         v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, gap: 6.0, align: .Center }) { mut v =>
-            if r.w >= 100.0 { desk.list.terminal(f.look, 1, mut v) }
+            if r.w >= 100.0 { desk.list.tile(f.look, kind, 1, mut v) }
             desk.base.one_line("name", name, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
         }
         if r.h == desk.base.ROW { return }

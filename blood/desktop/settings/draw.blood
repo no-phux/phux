@@ -111,7 +111,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
     let first = std.num.max(start, s.scroll.first(stop, count, at))
     let end = std.num.min(stop, first + count)
     let read = read_now(s)
-    let card = ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.panel, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
+    let card = ui.Style { border_w: 1.0, border: .Some(f.look.line), bg: .Some(f.look.raised), radius: f.look.finish.panel, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
     v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()

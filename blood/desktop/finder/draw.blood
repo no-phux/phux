@@ -29,7 +29,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 v.canvas_static("glass", ui.Size { w: 16.0, h: 16.0 }) { mut p => lens(mut p, ui.canvas.StrokeStyle { width: 1.6, ink: f.look.accent }) }
                 let empty = if keys { "Keys — search commands or shortcuts" } else if f.window.w < 330.0 { "Search…" } else { "Search panes and commands…" }
                 let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(desk.base.PAD, 10.0), ..desk.base.lines(desk.base.TITLE, if s.query.is_empty() { f.look.quiet } else { f.look.text }) }
-                v.field("field", empty, s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move text => .Typed { text } }
+                v.field("field", desk.base.hinted(empty), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move text => .Typed { text } }
                 v.on_input { move e => pressed(s, f, o, all, e) }
             }
             rule(f, "under", mut v)
