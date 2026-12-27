@@ -349,30 +349,30 @@ mod tests {
     /// It runs itself once more, as the service and the state are found by the
     /// variables of the process.
     #[test]
-    fn one_that_resumes_opens_nothing_against_the_machine_policy() {
+    fn one_that_resumes_opens_nothing_against_the_machine_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
         const HOME: &str = "TEST_RESUMES_IN";
         let Some(home) = std::env::var_os(HOME).map(PathBuf::from) else {
-            let home = tempfile::tempdir().expect("tempdir");
+            let home = tempfile::tempdir()?;
             let own = std::thread::current();
-            let again = std::process::Command::new(std::env::current_exe().expect("this test"))
-                .args(["--exact", own.name().expect("its name")])
+            let again = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", own.name().ok_or("no name")?])
                 .env_clear()
                 .env(HOME, home.path())
                 .env("HOME", home.path())
                 .env("XDG_RUNTIME_DIR", home.path().join("run"))
                 .env("PHUX_PROFILE", "default")
-                .output()
-                .expect("run it again");
+                .output()?;
             let said = String::from_utf8_lossy(&again.stdout);
             assert!(
                 again.status.success() && said.contains("1 passed"),
                 "{again:?}"
             );
-            return;
+            return Ok(());
         };
-        arm(&home).expect("arm");
+        arm(&home)?;
 
-        let (open, theirs) = resumed_under("").expect("it goes on");
+        let (open, theirs) = resumed_under("")?;
         assert_eq!(
             open.env.quic_addr,
             NAMED.parse().ok(),
@@ -380,9 +380,10 @@ mod tests {
         );
         assert_eq!(theirs.policy.mode, Some(phux_config::PolicyMode::Paired));
 
-        let (locked, _) = resumed_under("allow-remote = false\n").expect("it goes on");
+        let (locked, _) = resumed_under("allow-remote = false\n")?;
         assert_eq!((locked.env.ws_addr, locked.env.quic_addr), (None, None));
         assert_eq!(locked.policy.mode, Some(phux_config::PolicyMode::Local));
         assert!(locked.iroh.is_none());
+        Ok(())
     }
 }

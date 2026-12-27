@@ -68,6 +68,3 @@ fn asked(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 pub use phux_client_core::ask::{
     AskMarker, MAX_ANSWER_BYTES, QUESTION_CLOSED, answer_text_refusal, parse_ask_title,
 };
-
-#[cfg(test)]
-mod tests {}

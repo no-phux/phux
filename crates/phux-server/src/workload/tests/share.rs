@@ -57,24 +57,6 @@ fn share_and_satellite_and_terminal_credentials_do_not_cross_lookup() {
     );
     assert!(registry.lookup_satellite(&share.id).is_none());
 
-    let (id, scopes) = registry
-        .lookup_share_certificate(share_leaf.as_ref())
-        .expect("the share credential");
-    assert_eq!(id.as_str(), share.id);
-    assert_eq!(scopes.len(), 1);
-    assert_eq!(scopes[0].to_string(), "read@share:notes/docs");
-    assert!(scopes[0].is_current_at(Timestamp::now().as_second()));
-
-    assert!(
-        registry
-            .lookup_share_certificate(terminal_leaf.as_ref())
-            .is_none()
-    );
-    assert!(
-        registry
-            .lookup_share_certificate(satellite_leaf.as_ref())
-            .is_none()
-    );
     assert!(
         registry
             .lookup_certificate(satellite_leaf.as_ref())
@@ -95,11 +77,6 @@ fn share_and_satellite_and_terminal_credentials_do_not_cross_lookup() {
 
     let reloading = ReloadingWorkloadRegistry::load(fx.paths.registry.clone()).unwrap();
     assert!(reloading.lookup_certificate(share_leaf.as_ref()).is_none());
-    assert!(
-        reloading
-            .lookup_share_certificate(share_leaf.as_ref())
-            .is_some()
-    );
     assert!(
         reloading
             .lookup_satellite_certificate(share_leaf.as_ref())
@@ -200,27 +177,10 @@ fn a_loaded_share_grant_cannot_outlive_twelve_hours_plus_slack() {
 }
 
 #[test]
-fn share_ttl_expiry_is_honoured() {
+fn a_share_grant_ends_at_its_time() {
     let open = ShareScope::parse("read@share:notes").unwrap();
     assert!(open.is_current_at(i64::MAX));
     assert!(!open.with_expiry(Some(10)).is_current_at(10));
-
-    let fx = fixture();
-    let (leaf, _) = enroll_share(&fx.paths, "read@share:notes/docs");
-    let registry = WorkloadRegistry::load(&fx.paths.registry).unwrap();
-    assert!(registry.lookup_share_certificate(leaf.as_ref()).is_some());
-
-    let raw = std::fs::read_to_string(&fx.paths.registry).unwrap();
-    let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    value["credentials"][0]["expires_at"] = serde_json::json!(1);
-    let bytes = serde_json::to_vec_pretty(&value).unwrap();
-    replace_with(&fx.paths.registry, &bytes, 0o600);
-    let expired = WorkloadRegistry::load(&fx.paths.registry).unwrap();
-    assert!(
-        expired.lookup_share_certificate(leaf.as_ref()).is_none(),
-        "an expired share grant is not returned"
-    );
-    assert!(expired.lookup_certificate(leaf.as_ref()).is_none());
 }
 
 #[test]
@@ -228,11 +188,13 @@ fn minting_and_revoking_a_share_grant_writes_an_audit_row() {
     let fx = fixture();
     let dir = tempfile::tempdir().unwrap();
     crate::audit::capture_for_test(dir.path(), crate::audit::ROTATE_BYTES);
+    // Each look reads the file again.
     let reloading = ReloadingWorkloadRegistry::load(fx.paths.registry.clone()).unwrap();
+    let look = |leaf: &CertificateDer<'_>| reloading.lookup_certificate(leaf.as_ref()).is_none();
     let (leaf, registered) = enroll_share(&fx.paths, "read@share:album/img");
-    assert!(reloading.lookup_share_certificate(leaf.as_ref()).is_some());
+    assert!(look(&leaf), "it is no key to a terminal");
     WorkloadRegistry::revoke(&fx.paths.registry, &registered.id).unwrap();
-    assert!(reloading.lookup_share_certificate(leaf.as_ref()).is_none());
+    assert!(look(&leaf));
     crate::audit::release_test_capture();
 
     let records: Vec<crate::audit::AuditRecord> = crate::audit::read_records(dir.path())

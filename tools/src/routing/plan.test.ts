@@ -71,10 +71,10 @@ test("coverage is the pull-request lane set on either event", () => {
 });
 
 test("outputs name every lane", () => {
-  const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
+  const c = classifier.classify(["integrations/pi/src/index.ts"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
-  expect(outputs).toMatchObject({ web: true });
+  expect(outputs).toMatchObject({ integrations: true });
 });
 
 test("a reused main tree still qualifies native setup and icount", () => {
@@ -115,7 +115,6 @@ describe("native setup and rust icount", () => {
       "rust-toolchain.toml",
       "mise.toml",
       ".config/zig-toolchain.json",
-      "clients/phux-web/Cargo.toml",
       "crates/**/build.rs",
       "crates/**/*.c",
       "crates/**/*.h",

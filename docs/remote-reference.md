@@ -85,11 +85,10 @@ Under `paired`, only the default profile auto-listens on its detected private ad
 
 At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews.
 
-Three `paired` exceptions:
+Two `paired` exceptions:
 
 - [Organization-managed credentials](./security.md#managed-by-an-organization): registered certificate, no pairing token.
 - [Tailnet owner access](./config.md#tailnet-owner-devices): your own Tailscale devices connect over QUIC without either.
-- [Share links](#sharing-a-session-read-only): a browser watches one session over WSS with the link's token alone.
 
 Network connections (including relay hops) prefer X25519MLKEM768, falling back to X25519.
 
@@ -139,20 +138,6 @@ A link that nobody used yet does not work there.
 
 Whoever may type into a terminal has your shell, and whoever may type into a web
 page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
-
-## Sharing a session read-only
-
-On the `next` channel; not in a numbered release yet.
-
-`phux share link` prints a link anyone can open in a browser to watch one session live, with nothing to install:
-
-```sh
-phux share link api --ttl 30m    # default 1h, at most 1d
-phux pair ls                     # the link is listed with your credentials
-phux pair revoke ID              # ends it now, open views included
-```
-
-The viewer cannot type, paste, resize, take input, kill, open another session, forward a port, or read a file; the server refuses each, whatever the page sends. The link follows the session through a rename and dies at expiry or on revoke; the server keeps only its SHA-256 hash, in the owner-only token store. It needs a WebSocket listener (`[policy] mode = "paired"`), and the browser must trust that listener's certificate (`--host` names the address browsers dial). **The link is a secret**: anyone holding it can watch until it ends. [Security](./security.md#share-links) has the details.
 
 ## Relays
 
@@ -230,13 +215,10 @@ once a minute. Everything on the satellite keeps running meanwhile.
 
 | Join | Grants |
 | --- | --- |
-| full | Hub controls satellite terminals; mail, claims and shares are shared. |
+| full | Hub controls satellite terminals; mail and claims are shared. |
 | `--mail-only` | Mail and claims only. No terminal access; the satellite is not registered on the hub. |
-| `--share-only` | Only `phux-share/1`: no hub `inbound://` entry, hub enrolls a share credential, satellite doesn't dial hub, neither side reaches a terminal. `--access ro`/`rw` (default `rw`) sets grant duration: one hour default, twelve max; `--no-expiry` keeps a named machine until revoked. |
 
-A full join writes `link = "full"` on the hub's satellite entry: implicit read-write on every `[[share.entries]]` folder, narrowed by `joined` (`rw`/`ro`/`none`) and `exclude`, but no owner rights (creating shares, changing config, minting grants). Mail-only satellites are unregistered; a missing/unreadable marker grants no share. A new `[[share.entries]]` folder is read-write for every full-joined machine; `enabled = false` or no entries exposes nothing.
-
-The hub must run `paired`; the satellite may stay `local`. Share keys and full joins dial `phux-share/1`; `Command::Share` is owner/local only. Remote share commands: [Shares](./share.md). A satellite credential opens no hub terminal; cut one off with `phux workload revoke` (hub) plus `phux host rm`. Share credentials are refused on terminal, satellite, and coordination channels.
+The hub must run `paired`; the satellite may stay `local`. A satellite credential opens no hub terminal; cut one off with `phux workload revoke` (hub) plus `phux host rm`.
 
 ### Mail across a hub
 
@@ -247,66 +229,6 @@ Hub files satellite work under its name. A satellite writes any address, lists e
 ### Minimal boxes
 
 [Minimal](https://minimal.dev) boxes join a hub as satellites through [`integrations/minimal`](../integrations/minimal/README.md), a script over `phux host ticket` and `phux host join`.
-
-## Signed fleet reports
-
-Use `phux fleet` to share counts without terminal login. Each leaf counts structured agent records in local terminals visible to its credential. No usable record is `unknown`; multiple conversations count once. `done` is reported state, not success proof. The collector never reads screens. On a hub, initial inventory queries linked machines but counts only local terminals; collect at each origin (five-second local timeout).
-
-### Set up a reporting policy
-
-Each reporting machine needs a private directory outside source control, readable only by the trusted reporting account. Keep signing keys from agents and untrusted processes, including same-user ones. Generate separate keys per reporter and parent:
-
-```sh
-phux fleet keygen --key node.key
-```
-
-Creates an owner-only file, printing the public key as JSON. Distribute public keys through authenticated admin channels. On the verifier, protect `policy.json` from sender edits. Replace the example pin with 64 hex chars from `public_key`:
-
-```json
-{
-  "max_age_seconds": 3600,
-  "children": [
-    {"source": "lab-a", "public_key": "REPLACE_WITH_VERIFIED_PUBLIC_KEY"}
-  ]
-}
-```
-
-Pick a fresh 128-bit challenge each collection (e.g. `openssl rand -hex 16`); distribute its 32-digit hex as `ROUND`. Check against your original value; never copy a round ID from reports.
-
-```sh
-# At the origin
-phux fleet report --source lab-a --key node.key --round "$ROUND" > lab-a.ndjson
-
-# receiving site, no server
-phux fleet verify --policy policy.json --round "$ROUND" < lab-a.ndjson
-```
-
-For larger fleets, concatenate signed lines from disjoint children. Each parent verifies direct children and signs one aggregate with its key; the next level pins that parent's key. With both labs in the campus policy:
-
-```sh
-cat lab-a.ndjson lab-b.ndjson |
-  phux fleet combine --source campus --key campus.key \
-    --policy campus.json --round "$ROUND" > campus.ndjson
-phux fleet verify --policy regions.json --round "$ROUND" < campus.ndjson
-```
-
-`verify` emits a local result, including missing/degraded direct children. Forward only `report`/`combine` output; preserve the final newline. Policy files max 1 MiB; input lines max 4096 bytes. Set deadlines and close stdin to finish.
-
-- **0:** all expected sources present, no reported degradation.
-- **1:** usable partial output: missing source, partial child coverage, or degraded origin read.
-- **2:** no usable total: empty or malformed input, conflicting pins, duplicate or unknown sources, bad signatures, overflow, expired data, or a future timestamp.
-
-### Trust and offline transfer
-
-Each Ed25519 signature covers version, source, round, observation time range, leaf count, partial flag and counts. A parent keeps oldest and newest times. Synchronize clocks; max age should include approved transfer delays. Checks are stateless, so record completed rounds externally if each may be consumed once.
-
-The parent attests to its subtree; a compromised parent can lie. Pin only signers trusted for their whole reported scope. Keep branches disjoint, or aliases/credentials for one inventory double count. Remove or replace a pin locally to revoke/rotate it. Use separate policies and keys per trust domain.
-
-Signatures give integrity, not confidentiality; counts, source names and timestamps may be sensitive. Transfer only over approved encrypted channels or controlled offline media, with inspection and retention rules. Verification needs no remote service. A report grants no authority to launch, approve, interrupt or attach; use separate scoped origin credentials. Avoid reverse joins across trust domains.
-
-## Signed work assignments
-
-[Issue, admit and recover signed work](./fleet-assignments.md) with a separate signing key and a launch policy controlled by the destination.
 
 ## Managing credentials
 

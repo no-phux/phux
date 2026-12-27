@@ -198,5 +198,4 @@ mod tests {
             .collect();
         assert_eq!(in_two, [ResourceId::local(2)]);
     }
-
 }

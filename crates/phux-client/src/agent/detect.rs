@@ -32,6 +32,3 @@ pub fn positive_flags(explained: &Explanation) -> Vec<&'static str> {
     }
     flags
 }
-
-#[cfg(test)]
-mod tests;

@@ -161,24 +161,23 @@ impl CliAdapter {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let (status, stdout, stderr) = self.execute_raw(args, None, timeout).await?;
+        let (status, stdout, stderr) = self.execute_raw(args, timeout).await?;
         let stdout = String::from_utf8_lossy(&stdout).into_owned();
         Ok((status, CliOutput { stdout, stderr }))
     }
 
-    /// [`Self::execute`] for a verb that reads `input`, or prints no text: the
+    /// [`Self::execute`] for a verb that prints no text: the
     /// bytes of its standard output, and what it said on standard error.
     pub(crate) async fn execute_raw<I, S>(
         &self,
         args: I,
-        input: Option<String>,
         timeout: Duration,
     ) -> Result<(ExitStatus, Vec<u8>, String), ToolError>
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let (mut child, stdout, stderr) = self.spawn_capturing(args, input)?;
+        let (mut child, stdout, stderr) = self.spawn_capturing(args)?;
         let (status, stdout, stderr) = drain_within(&mut child, stdout, stderr, timeout).await?;
         let stdout = whole(stdout, "stdout", STDOUT_LIMIT)?;
         let stderr = whole(stderr, "stderr", STDERR_LIMIT)?;
@@ -188,13 +187,8 @@ impl CliAdapter {
 
     /// Spawn the CLI with `args` and take both pipes so the caller can drain
     /// them under its own deadline. No shell reads `args`, and nobody sees
-    /// them in `ps`: they go to its standard input ([`crate::words`]), and
-    /// `input` after them.
-    pub(crate) fn spawn_capturing<I, S>(
-        &self,
-        args: I,
-        input: Option<String>,
-    ) -> Result<CapturedChild, ToolError>
+    /// them in `ps`: they go to its standard input ([`crate::words`]).
+    pub(crate) fn spawn_capturing<I, S>(&self, args: I) -> Result<CapturedChild, ToolError>
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
@@ -208,7 +202,6 @@ impl CliAdapter {
                 words::LIMIT
             )));
         }
-        line.push_str(&input.unwrap_or_default());
         let mut child = Command::new(&self.program)
             .arg(words::ON_STDIN)
             // From `packaging/phux-mcp`. A server started here would hand it to every agent in it.

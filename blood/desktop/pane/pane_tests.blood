@@ -306,6 +306,8 @@ test "a selected word is still the same one when the pane loses the empty rows b
 
 test "a search finds what comes with the older lines, and shows it" {
     let panes = Panes.new()
+    // A terminal that is sent anew gets the colours of the theme first.
+    panes.palette.base_fg = panes.palette.base_ansi[1]
     let pane = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
     pane.replica.screen.primary.evicted_rows = 100
     let _ = panes.look_at(on(), mut pane, true, 1.0, 0)

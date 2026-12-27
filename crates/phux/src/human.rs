@@ -80,11 +80,11 @@ impl Table {
         let widths = self.column_widths();
         let mut out = Vec::with_capacity(self.rows.len() + 1);
         if !self.headers.is_empty() && widths.iter().any(Option::is_some) {
-            out.push(self.render_cells(&self.headers, &widths));
+            out.push(Self::render_cells(&self.headers, &widths));
         }
         for row in &self.rows {
             out.push(match row {
-                Row::Cells(cells) => self.render_cells(cells, &widths),
+                Row::Cells(cells) => Self::render_cells(cells, &widths),
                 Row::Line(text) => text.trim_end().to_owned(),
             });
         }
@@ -118,7 +118,7 @@ impl Table {
         widths
     }
 
-    fn render_cells(&self, cells: &[String], widths: &[Option<usize>]) -> String {
+    fn render_cells(cells: &[String], widths: &[Option<usize>]) -> String {
         let mut line = String::new();
         let mut first = true;
         for (col, cell) in cells.iter().enumerate() {

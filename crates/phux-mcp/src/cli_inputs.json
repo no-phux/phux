@@ -760,18 +760,6 @@
       "when-quiet": {}
     }
   },
-  "project inspect": {
-    "positionals": [
-      "path"
-    ],
-    "properties": {
-      "path": {
-        "description": "Path inside the repository or worktree to inspect.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
   "relaunch": {
     "positionals": [
       "target"
@@ -868,89 +856,6 @@
       "target": {},
       "timeout": {},
       "when-quiet": {}
-    }
-  },
-  "share changes": {
-    "positionals": [
-      "name"
-    ],
-    "properties": {
-      "after": {},
-      "limit": {},
-      "name": {},
-      "wait": {}
-    }
-  },
-  "share edit": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "name": {},
-      "new": {},
-      "old": {},
-      "path": {}
-    }
-  },
-  "share grep": {
-    "positionals": [
-      "name",
-      "pattern"
-    ],
-    "properties": {
-      "all": {},
-      "context": {},
-      "fixed": {},
-      "max-matches": {},
-      "name": {},
-      "pattern": {},
-      "prefix": {}
-    }
-  },
-  "share ls": {
-    "positionals": [
-      "name"
-    ],
-    "properties": {
-      "name": {},
-      "prefix": {}
-    }
-  },
-  "share read": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "name": {},
-      "path": {}
-    }
-  },
-  "share rm": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "name": {},
-      "path": {}
-    }
-  },
-  "share write": {
-    "positionals": [
-      "name",
-      "path"
-    ],
-    "properties": {
-      "base-rev": {},
-      "from": {},
-      "idempotency-key": {},
-      "if-absent": {},
-      "name": {},
-      "path": {}
     }
   },
   "signal": {

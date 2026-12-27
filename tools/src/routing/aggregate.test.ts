@@ -1,6 +1,6 @@
 // The gate's own contract: log lines, receipts and malformed input. The
 // lane-by-lane verdicts are in workflows.test.ts, and run its step in
-// ci-gate.test.ts, native-gates.test.ts and web-lane.test.ts.
+// ci-gate.test.ts and native-gates.test.ts.
 import { expect, test } from "bun:test";
 import {
   chmodSync,
@@ -28,10 +28,7 @@ const passing = {
 const all = ["guards", "lint", "test-build", "tests", "e2e", "integrations"];
 const complete = {
   ...Object.fromEntries(
-    [...all, "web-vt", "web-client", "native", "icount", "rune"].map((id) => [
-      id,
-      { result: "skipped" },
-    ]),
+    [...all, "native", "icount", "rune"].map((id) => [id, { result: "skipped" }]),
   ),
   plan: { result: "success", outputs },
 };

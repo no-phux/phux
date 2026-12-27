@@ -7,6 +7,23 @@ use std::time::Duration;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
+fn is_asked(server: &common::ServerGuard) -> Result<(), &'static str> {
+    let asked = common::eventually(DEADLINE, || {
+        server
+            .run(&["agent", "questions", "@1"])
+            .1
+            .contains("Deploy the branch to staging?")
+    });
+    asked.then_some(()).ok_or("the pane never asked")
+}
+
+/// As the list shows them, for the shell shows what is typed too.
+fn assert_shown(painted: &str) {
+    for text in ["╭ Deploy the branch to staging?", "1 Yes", "2 No"] {
+        assert!(painted.contains(text), "{text} not shown: {painted}");
+    }
+}
+
 #[test]
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn c_a_q_shows_a_question_and_a_key_answers_it() -> Result<(), Box<dyn std::error::Error>> {
@@ -19,27 +36,19 @@ fn c_a_q_shows_a_question_and_a_key_answers_it() -> Result<(), Box<dyn std::erro
     let phux = crate::runner::phux_bin();
     client.send(
         format!(
-            "'{phux}' ask --id q1 --suggest Yes --suggest No \"@$PHUX_TERMINAL_ID\" \
-             'Deploy the branch to staging?' && read x && echo got=$x\r"
+            "x=$('{phux}' ask --wait --id q1 --suggest Yes --suggest No \"@$PHUX_TERMINAL_ID\" \
+             'Deploy the branch to staging?') && echo got=$x\r"
         )
         .as_bytes(),
     );
-    client.await_painted(&["reported ask q1"], DEADLINE);
-    // Past the occupant record's catch-up (detector ticks are 100-500 ms):
-    // it then says the pane's own shell has the foreground, reading `x`.
-    std::thread::sleep(Duration::from_millis(1500));
+    is_asked(&server)?;
     // Typed and erased: the question must outlive it.
     client.send(b"abc\x7f\x7f\x7f");
     client.send(b"\x01q");
     client.await_painted(&["Dismiss the question"], DEADLINE);
-    let painted = client.painted();
-    let (_, shown) = painted
-        .rsplit_once("reported ask q1")
-        .ok_or("no ask report")?;
-    for text in ["Deploy the branch to staging?", "Yes", "No"] {
-        assert!(shown.contains(text), "{text} not shown: {shown}");
-    }
-    client.send(b"\x1b[B\r");
+    assert_shown(&client.painted());
+    // Past "Read all of it" and "Yes".
+    client.send(b"\x1b[B\x1b[B\r");
     client.await_painted(&["got=No"], DEADLINE);
     Ok(())
 }
@@ -54,19 +63,11 @@ fn a_question_asked_while_detached_is_shown_after_attach() -> Result<(), Box<dyn
     let server = common::ServerGuard::builder("ask-detached")
         .env("SHELL", "/bin/sh")
         .seed_command(format!(
-            "'{phux}' ask --id q2 --suggest Yes --suggest No \"@$PHUX_TERMINAL_ID\" \
-             'Deploy the branch to staging?' && read x && echo got=$x; exec /bin/sh"
+            "x=$('{phux}' ask --wait --id q2 --suggest Yes --suggest No \"@$PHUX_TERMINAL_ID\" \
+             'Deploy the branch to staging?') && echo got=$x; exec /bin/sh"
         ))
         .start();
-    let asked = common::eventually(DEADLINE, || {
-        server
-            .run(&["agent", "questions", "@1"])
-            .1
-            .contains("Deploy the branch to staging?")
-    });
-    if !asked {
-        return Err("the seed pane never asked".into());
-    }
+    is_asked(&server)?;
     let mut client = common::PtyAttach::start(&server.socket, &[], (120, 40), &[]);
     client.await_painted(&["+ session"], DEADLINE);
     // The question is read after the first paint, and nothing on the screen says
@@ -78,11 +79,9 @@ fn a_question_asked_while_detached_is_shown_after_attach() -> Result<(), Box<dyn
         common::eventually(Duration::from_secs(3), || client.painted().contains(list))
     });
     assert!(opened, "no question opened: {}", client.painted());
-    let painted = client.painted();
-    for text in ["Deploy the branch to staging?", "Yes", "No"] {
-        assert!(painted.contains(text), "{text} not shown: {painted}");
-    }
-    client.send(b"\x1b[B\r");
+    assert_shown(&client.painted());
+    // Past "Read all of it" and "Yes".
+    client.send(b"\x1b[B\x1b[B\r");
     client.await_painted(&["got=No"], DEADLINE);
     Ok(())
 }

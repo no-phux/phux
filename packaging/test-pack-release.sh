@@ -119,6 +119,31 @@ fi
 grep -Fq 'has no Blood notice' "$TMP/engine.err"
 [[ ! -e "$ENGINE/refused/${STAGE}.tar.gz" ]]
 
+# A build of a channel that does not say which one it is would update to stable.
+SHA=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$TMP/named"
+pack_named() { # VERSION: pack a phux that says VERSION as the blood build of SHA
+  cat > "$TMP/named/phux" <<EOF
+#!/bin/sh
+case "\$1" in
+  --version) echo "phux $1" ;;
+  --capabilities) echo '{"schema_version":1}' ;;
+  mcp) echo '["tool"]' ;;
+esac
+EOF
+  chmod 755 "$TMP/named/phux"
+  bash "$ROOT/packaging/pack-release.sh" --id "blood.$SHA" --target "$TARGET" \
+    --bin-dir "$TMP/named" --out-dir "$TMP/named/out" --smoke
+}
+pack_named "9.8.7+blood.0123456"
+for version in 9.8.7 9.8.7+next.0123456 9.8.7+blood.7654321; do
+  if pack_named "$version" 2>"$TMP/named.err"; then
+    echo "packer accepted $version as the blood build of $SHA" >&2
+    exit 1
+  fi
+  grep -Fq "does not say that it is blood.$SHA" "$TMP/named.err"
+done
+
 # Historical dual-license tarball (<=v0.35.0) must still install.
 OLD="$TMP/old"
 mkdir -p "$OLD/$STAGE"

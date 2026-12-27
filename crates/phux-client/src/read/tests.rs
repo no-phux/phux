@@ -2,16 +2,6 @@
 
 use super::*;
 
-const ALL: [ResourceKind; 7] = [
-    ResourceKind::Terminal,
-    ResourceKind::AgentSession,
-    ResourceKind::AccessibilityTree,
-    ResourceKind::PixelSurface,
-    ResourceKind::Document,
-    ResourceKind::Process,
-    ResourceKind::Unknown { tag: 200 },
-];
-
 fn doc(content_type: Option<&str>, bytes: &[u8]) -> Document {
     Document {
         seq: 3,

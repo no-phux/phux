@@ -49,6 +49,3 @@ impl ShapeCapture {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {}

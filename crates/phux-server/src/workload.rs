@@ -31,7 +31,6 @@ pub use client::{
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
     stored_credential_id,
 };
-pub(crate) use kind::CredentialId;
 pub use kind::{CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};

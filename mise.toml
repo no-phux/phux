@@ -58,8 +58,7 @@ mr-boxington = "2.5.1"
 # https://nexte.st/docs/installation/pre-built-binaries/. `bun
 # tools/main.ts doctor ci` reports it missing.
 #
-# The browser-client tools (wasm-pack, wasm-bindgen-cli, binaryen, trunk,
-# chromedriver), the build-observability crates
+# The build-observability crates
 # (cargo-llvm-lines, cargo-bloat, cargo-watch, cargo-insta),
 # mold and lldb stay Nix-only or native-install. They are area tools, not root
-# gate tools; `bun tools/main.ts doctor web` names browser tools with remedies.
+# gate tools.

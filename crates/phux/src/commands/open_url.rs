@@ -16,6 +16,3 @@ pub(super) fn by_hand(url: &str, host: &str) -> String {
         None => open,
     }
 }
-
-#[cfg(test)]
-mod tests {}
