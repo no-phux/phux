@@ -10,7 +10,10 @@ run put-away
 gone came along
 run settings
 wait Nord
+click button, Terminal
 wait 17 pt
+click button, Appearance
+wait Nord
 # Its row is the last one.
 key up
 wait From the old app

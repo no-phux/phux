@@ -21,6 +21,7 @@ use super::audited::Deed;
 use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
+use super::makers::CREATOR_AWAY;
 use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
 use super::shown::Drawn;
@@ -93,12 +94,23 @@ impl Server {
             return false;
         }
         let head = Head::of(&message);
-        let holds = self
-            .clients
-            .get(&client)
-            .is_some_and(|one| one.rights.holds());
+        let starts = matches!(message, FromClient::Apply(_)).then(|| message.clone());
+        if let Err(no) = self.do_or_hold(client, message, now) {
+            let starts = starts.filter(|_| no.refusal.reason == CREATOR_AWAY);
+            match starts.and_then(|asks| Some((self.makers_of(&asks)?, asks))) {
+                Some((makers, asks)) => self.once_there(client, head, makers, asks),
+                None => self.refuse(client, &head, no),
+            }
+        }
+        true
+    }
+
+    /// Carry it out, or keep it for the owner if only they can allow it.
+    pub(super) fn do_or_hold(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
+        let one = self.clients.get(&client);
+        let holds = one.is_some_and(|one| one.rights.holds());
         let kept = (holds && can_wait(&message)).then(|| message.clone());
-        let answer = match (self.judge(client, message, now), kept) {
+        match (self.judge(client, message, now), kept) {
             // Whoever names no close hears that there is none, also when there
             // is one that it may undo with an approval.
             (Err(no), Some(kept))
@@ -107,11 +119,7 @@ impl Server {
                 self.hold(client, kept, now)
             }
             (answer, _) => answer,
-        };
-        if let Err(no) = answer {
-            self.refuse(client, &head, no);
         }
-        true
     }
 
     /// Carry it out if this client may.

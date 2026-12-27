@@ -45,7 +45,7 @@ pub(crate) fn page() -> Page {
             the variable still reach the systemd `--user` server);\n\
          4. `/tmp/phux-<user>[-<profile>]/phux2.sock` otherwise.\n\n\
          The parent directory is created mode `0700`. Its sibling \
-         `spawn.lock` serialises auto-spawn so concurrent invocations elect \
+         `phux2.sock.spawn.lock` serialises auto-spawn so concurrent invocations elect \
          one server rather than racing to bind.\n\n\
          A socket file whose server has died is *stale*, not a server: \
          liveness is established by connecting, never by the file existing. \

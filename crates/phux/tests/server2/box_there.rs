@@ -132,10 +132,12 @@ impl Any {
     }
 }
 
-/// The shell on the screen is reached, and it is left again.
+/// The shell on the screen is reached, and it is left again. Only what differs
+/// from the last screen is painted, so no digit may be where it was before.
 pub fn adds_up(person: &mut PtyAttach, sum: &str, is: &str) {
-    person.send(format!("clear; echo is-$(({sum}))\r").as_bytes());
-    person.await_painted(&[&format!("is-{is}")], SOON);
+    let sum = format!("$(({sum}))").repeat(3);
+    person.send(format!("clear; echo {sum}\r").as_bytes());
+    person.await_painted(&[&is.repeat(3)], SOON);
     person.send(b"\x01d");
     assert!(person.wait_exit(SOON).success());
 }
@@ -225,6 +227,14 @@ fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
         .await_painted(&["phux ls box"], SOON);
     near.at_a_terminal("attach", &["nobox"])
         .await_painted(&["no session or computer called `nobox`"], SOON);
+}
+
+/// The server here is 2.0 and could show a session itself.
+#[test]
+fn attach_goes_over_ssh_when_told_so() {
+    let near = Any::start(2);
+    near.at_a_terminal("attach", &["--ssh", "box"])
+        .await_painted(&["box over ssh"], SOON);
 }
 
 #[test]

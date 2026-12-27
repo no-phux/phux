@@ -4,13 +4,24 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
+<<<<<<< HEAD
 use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET, default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
+||||||| bde7d2f5b
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
+use phux_server::migrate::Along;
+use phux_server::server2::{Came, Old};
+=======
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
+use phux_server::migrate::{Along, Newer};
+use phux_server::server2::{Came, Old, is_begun, newer};
+>>>>>>> origin/bloodtui/switch-d
 use serde_json::{Value, json};
 
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::sh_quote;
 use crate::commands::update::handoff::typed_at;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -128,22 +139,57 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
     Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
 }
 
-/// After an update, while a 1.x server runs and none of 2.0 took over from it.
+/// After an update, while a 1.x server runs.
 pub(crate) fn after_update() -> Option<String> {
     let socket = default_socket_path();
-    if !is_line_two(&socket) || Came::to(&socket).is_some() {
+    if !is_line_two(&socket) {
         return None;
     }
     let old = Old::beside(&socket)?;
     let at = old.socket.display();
     let runs = words(&old, server_pid(&old.socket), None);
+    let (opens, lacks) = if is_begun(&socket) {
+        let opens = "opens the 2.0 server that you have, with all that is in it";
+        (opens, lacks(&newer(&socket)))
+    } else {
+        let opens = "starts a new server with your sessions, their tabs and folders";
+        (opens, String::new())
+    };
     Some(format!(
-        "\nThis is phux 2.0. `phux` starts a new server with your sessions, their tabs and folders.\n\
-         Nothing was ended: {runs}.\n\
+        "\nThis is phux 2.0. `phux` {opens}.\n\
+         Nothing was ended: {runs}.{lacks}\n\
          To go on with them:     phux --socket {at} attach\n\
          To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
          what you make in 2.0 stays in 2.0)"
     ))
+}
+
+/// What was made in 1.x since, each with the command that opens as much in 2.0.
+/// They change nothing that is there.
+fn lacks(newer: &[Newer]) -> String {
+    let opens: Vec<_> = newer.iter().filter_map(opens_too).collect();
+    if opens.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\nMade in phux 1.x after 2.0 began, so not in it. For a new shell in the same folder there:\n  {}",
+        opens.join("\n  ")
+    )
+}
+
+/// A program may have said what is in them, so nothing but text gets on the
+/// screen.
+fn opens_too(tab: &Newer) -> Option<String> {
+    let is_text = |text: &&str| !text.contains(char::is_control);
+    let name = Some(tab.session.as_str()).filter(is_text).map(sh_quote)?;
+    let verb = if tab.is_first {
+        "new --json -s"
+    } else {
+        "spawn --session"
+    };
+    let folder = tab.folder.as_deref().and_then(Path::to_str).filter(is_text);
+    let folder = folder.map_or_else(String::new, |dir| format!(" -c {}", sh_quote(dir)));
+    Some(format!("phux {verb} {name}{folder}"))
 }
 
 fn many(count: usize, one: &str) -> String {
@@ -161,7 +207,7 @@ fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
 
 fn outcome(came: &Came) -> String {
     came.why.as_ref().map_or_else(
-        || format!("came along{}", left(&came.along)),
+        || format!("came along when 2.0 began{}", left(&came.along)),
         |why| format!("did not come along: {why}"),
     )
 }
@@ -249,10 +295,35 @@ mod tests {
             ..Along::default()
         })?;
         assert!(words(&old(None), None, Some(&some)).ends_with(
-            "until they end; their names, tabs and folders came along, but not 2 panes on other \
+            "until they end; their names, tabs and folders came along when 2.0 began, but not 2 panes on other \
              computers and 1 document or page"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn what_is_newer_there_has_a_command_that_opens_it_here() {
+        let tab = |session: &str, is_first, folder: Option<&str>| Newer {
+            session: session.to_owned(),
+            is_first,
+            folder: folder.map(Into::into),
+        };
+        assert_eq!(lacks(&[]), "");
+        let said = lacks(&[
+            tab("api", true, Some("/home/me/my api")),
+            tab("api", false, None),
+            tab("web", false, Some("/tmp/\u{1b}[2J")),
+            tab("\u{1b}[2J", true, None),
+        ]);
+        let commands: Vec<_> = said.lines().skip(2).map(str::trim).collect();
+        assert_eq!(
+            commands,
+            [
+                "phux new --json -s 'api' -c '/home/me/my api'",
+                "phux spawn --session 'api'",
+                "phux spawn --session 'web'",
+            ]
+        );
     }
 
     #[test]
@@ -272,8 +343,8 @@ mod tests {
         })?;
         let card = on_card(&old, Some(&some));
         assert!(card.contains(
-            "\nTheir names, tabs and folders came along, but not 2 panes on other computers and \
-             1 document or page.\n\n"
+            "\nTheir names, tabs and folders came along when 2.0 began, but not 2 panes on other \
+             computers and 1 document or page.\n\n"
         ));
         assert!(
             card.contains("--socket '/run/my own/phux.sock' attach"),

@@ -152,8 +152,6 @@ pub enum BarrierVerdict {
     NotApplied,
 }
 
-impl BarrierVerdict {}
-
 /// Read the barrier snapshot: the session id from [`RenamePlan::Send`] either
 /// carries `new_name`, is missing, or still has another name.
 #[must_use]

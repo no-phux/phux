@@ -25,7 +25,7 @@ The Unix domain socket every consumer dials and the server binds:
 3. `/run/user/<uid>/<profile-dir>/phux2.sock` if `XDG_RUNTIME_DIR` is unset and that login runtime directory exists and is owned by this user (sessions such as Tailscale SSH or cron that omit the variable still reach the systemd `--user` server);
 4. `/tmp/phux-<user>[-<profile>]/phux2.sock` otherwise.
 
-The parent directory is created mode `0700`. Its sibling `spawn.lock` serialises auto-spawn so concurrent invocations elect one server rather than racing to bind.
+The parent directory is created mode `0700`. Its sibling `phux2.sock.spawn.lock` serialises auto-spawn so concurrent invocations elect one server rather than racing to bind.
 
 A socket file whose server has died is *stale*, not a server: liveness is established by connecting, never by the file existing. A stale entry is removed and a server started, so an uncleanly killed server cannot wedge later invocations.
 

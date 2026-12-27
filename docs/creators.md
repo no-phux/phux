@@ -594,7 +594,10 @@ run before left with `block_keep`. Answer `start_review` with:
   anything they would not want to run a second time without being asked.
 
 You may be asked at any time, and nobody may start it after all. While you are
-away it stays ended.
+away it stays ended. What ended with a server is started again by the next one
+once you have registered, however late, but not after an upgrade in between.
+Nor if it `needs_owner`, or the person turned that off
+([`restore.on-start`](./reference/config.md)).
 
 `access` in `block_start` is that run's own way into phux. Hand it to the
 program, and put it nowhere else.

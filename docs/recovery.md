@@ -105,6 +105,11 @@ If nothing came, or you want them again, stop the 2.0 server and run
 `phux server restore --from-1x`. It puts the sessions of 1.x in the place of
 those in 2.0, and keeps the store it replaces beside the new one.
 
+What you make in 1.x after that is not in 2.0. While the old server runs,
+`phux update` names each such session and tab, with a command that opens a
+shell in the same folder in 2.0 and changes nothing else there. A pane that you
+split off in a tab that came along is not named.
+
 `phux` says what came along, or why nothing did, and
 `came_along` in `phux status --json` keeps it. While the old server runs, look
 at it with `phux --socket OLD attach` and end it with

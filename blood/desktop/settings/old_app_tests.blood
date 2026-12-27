@@ -101,10 +101,12 @@ test "a theme that phux knows is worn once its file has been read" {
     assert i.bg.r == 16 && i.ansi[5] == vt.Rgb { r: 160, g: 0, b: 160 } && i.ansi[13] == vt.Rgb { r: 179, g: 51, b: 179 }
 }
 
+priv fn keeps(layers: [bphux.input.Layer], own: str, prefs: str) -> bool { read_of(layers, own).keeps_quick(layers, prefs, false) }
+
 test "a quick terminal is there when the person switched it on" {
-    assert has_quick(alone("[rune]\nquick-terminal = \"ctrl+backquote\"\n"), "", "", false)
-    assert has_quick([], "", "{\"quick_terminal\": true}", false) && has_quick([], "quick-key = \"alt-q\"", "", false)
+    assert keeps(alone("[rune]\nquick-terminal = \"ctrl+backquote\"\n"), "", "")
+    assert keeps([], "", "{\"quick_terminal\": true}") && keeps([], "quick-key = \"alt-q\"", "")
     // The file wins over the choice in the app.
-    assert !has_quick(alone("[rune]\nquick-terminal = \"none\"\n"), "", "{\"quick_terminal\": true}", false)
-    assert !has_quick(alone("[rune]\nfont-size = 12\n"), "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}", false)
+    assert !keeps(alone("[rune]\nquick-terminal = \"none\"\n"), "", "{\"quick_terminal\": true}")
+    assert !keeps(alone("[rune]\nfont-size = 12\n"), "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}")
 }

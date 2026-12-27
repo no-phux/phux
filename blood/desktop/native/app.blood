@@ -125,8 +125,15 @@ priv fn app_after_first(texts: Vec<str>) -> Vec<str> {
     [text.clone() for text in texts[1u64..]]
 }
 
+/// Choose letter repeat or the accent menu before opening the first window.
+pub fn repeat_letters(on: bool) needs { AppSys } {
+    if std.os.target() is .MacOs { AppSys.repeat_letters(if on { 1 } else { 0 }) }
+}
+
 /// Low-level C ABI (`app_native.h`) backing `AppHost.Live`.
 pub extern service AppSys {
+    @target(os = "macos")
+    priv fn repeat_letters(on: i32) = "phux_native_repeat_letters"
     @target(os = "macos", os = "linux")
     priv fn app_start() -> i32 = "phux_native_app_start"
     @target(os = "macos", os = "linux")

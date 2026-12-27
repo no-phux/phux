@@ -1,6 +1,60 @@
 /// How a pane looks and behaves.
 namespace desk.settings
 
+test "invalid keyboard and cursor settings name the bad value and use defaults" {
+    for key in ["cursor-rounded", "cursor-laser", "key-repeat", "cursor-motion"] {
+        let read = read_of([], "# my choices\n${key} = \"invalid\"\n")
+        assert read.fault.starts_with("Line 2 of desktop.toml: ${key}")
+        assert read.repeat_letters && !read.manner.rounded && !read.manner.laser && read.manner.cursor_motion is .None
+    }
+}
+
+test "cursor effects persist independently and can follow interface motion again" {
+    let f = facts()
+    let s = loaded("", "motion-smoothing = \"off\"\n")
+    let out = desk.base.Out {}
+    for key in ["rounded", "laser"] {
+        let row = sheet(false).find_index({ name => name == key }) ?? 0
+        out.asks.clear()
+        update(mut s, f, .Pick { row }, mut out)
+        s = loaded("", saved_text(desk_of(s), out))
+    }
+    let motion_row = sheet(false).find_index({ name => name == "cursor-motion" }) ?? 0
+    for (by, label) in [(1i64, "Low"), (-1, "Off"), (0, "Match app")] {
+        out.asks.clear()
+        if by == 0 { update(mut s, f, .Pick { row: motion_row }, mut out) }
+        else { update(mut s, f, .Adjust { row: motion_row, by }, mut out) }
+        s = loaded("", saved_text(desk_of(s), out))
+        let read = read_now(s)
+        assert read.manner.laser && read.manner.rounded && read.manner.smoothing is .Off
+        assert value_of("cursor-motion", read, false) == label
+        assert read.manner.window_motion(.Full) == (if label == "Low" { ui.MotionPref.Full } else { ui.MotionPref.Instant })
+        assert !(read.manner.window_motion(.Reduced) is .Full)
+    }
+    assert !desk_of(s).contains("cursor-motion")
+}
+
+test "holding letters repeats by default on Mac and the choice survives restart" {
+    let f = facts()
+    f.mac = true
+    let s = loaded("", "motion-smoothing = \"low\"\n")
+    let out = desk.base.Out {}
+    update(mut s, f, .Search { text: "key repeat" }, mut out)
+    assert rows_of(s, true) == ["repeat"] && rows_of(s, false).is_empty()
+    assert value_of("repeat", read_now(s), true) == "Repeat"
+    for expected in ["Accent menu", "Repeat"] {
+        out.asks.clear()
+        update(mut s, f, .Take, mut out)
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        s = loaded("", text)
+        assert read_now(s).manner.smoothing is .Low
+        assert value_of("repeat", read_now(s), true) == expected
+        update(mut s, f, .Search { text: "accent menu" }, mut out)
+        assert rows_of(s, true) == ["repeat"]
+    }
+}
+
 test "motion smoothing steps through saved levels and applies each change" {
     let s = loaded("", "# keep\n")
     let f = facts()

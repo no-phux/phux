@@ -5,7 +5,7 @@
 //! no creator for, or what is on another computer, is left out and counted.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use phux_core::block::{Block, BlockKey, Payload, Rows};
@@ -53,6 +53,45 @@ pub struct Arrived {
     pub along: Along,
     /// Each terminal in it.
     pub panes: BTreeMap<BlockKey, Pane>,
+}
+
+/// A tab that 1.x has and a 2.0 server that began before it has not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newer {
+    /// The name of its session in 1.x.
+    pub session: String,
+    /// Whether nothing of that session was there when the 2.0 server began, and
+    /// this is its first tab.
+    pub is_first: bool,
+    /// The folder that its first terminal is in.
+    pub folder: Option<PathBuf>,
+}
+
+impl Arrived {
+    /// Its tabs that hold none of the `known` terminals.
+    pub(crate) fn newer(&self, known: &BTreeMap<BlockKey, Pane>) -> Vec<Newer> {
+        let rows = &self.seed.rows;
+        let mut newer = Vec::new();
+        for session in &rows.sessions {
+            let tabs = session.tabs.iter();
+            let tabs = tabs.filter_map(|key| rows.tabs.iter().find(|tab| tab.key == *key));
+            let (old, new): (Vec<_>, Vec<_>) =
+                tabs.partition(|tab| tab.layout.blocks().any(|block| known.contains_key(&block)));
+            newer.extend(new.into_iter().enumerate().map(|(at, tab)| Newer {
+                session: session.name.clone(),
+                is_first: at == 0 && old.is_empty(),
+                folder: tab.layout.blocks().next().and_then(|key| self.folder(key)),
+            }));
+        }
+        newer
+    }
+
+    fn folder(&self, block: BlockKey) -> Option<PathBuf> {
+        let LaunchSpec::Terminal(launch) = launch(self.seed.payloads.get(&block)?)? else {
+            return None;
+        };
+        launch.last_cwd.or(launch.cwd)
+    }
 }
 
 /// Read the 1.x store at `store` and leave it as it is.

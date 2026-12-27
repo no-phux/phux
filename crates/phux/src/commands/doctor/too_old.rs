@@ -234,7 +234,16 @@ fn wanted(file: &Path, package: &str) -> Option<String> {
     Some(rest.strip_prefix('@').unwrap_or(NEWEST).to_owned())
 }
 
+/// Whoever has Phux Blood needs the old one no more, though it may still be there.
 fn app(places: &Places) -> Option<Found> {
+    let has_blood = |apps: &PathBuf| {
+        ["Phux Blood.app", "phux-blood"]
+            .iter()
+            .any(|name| apps.join(name).exists())
+    };
+    if places.apps.iter().any(has_blood) {
+        return None;
+    }
     let versions = places.apps.iter().flat_map(|apps| {
         let mac = ["Phux.app", "Phux Rune.app"].map(|name| of_bundle(&apps.join(name)));
         let linux = read_to_string(apps.join("phux-rune/phux-rune.release")).ok();
@@ -343,6 +352,8 @@ mod tests {
             said.starts_with("the old Phux app 0.1.108 does not work with phux 2.0: "),
             "{said}"
         );
+        home.has("apps/phux-blood/phux-build", "")?;
+        assert_eq!(home.says(), Vec::<String>::new());
         Ok(())
     }
 

@@ -233,6 +233,51 @@ fn a_store_that_can_not_be_read_keeps_nobody_from_starting() -> Tested {
     Ok(())
 }
 
+/// Who began 2.0 beside a 1.x server and went on in both hears after the update
+/// what only the old one has. What it says to type opens as much in the new
+/// one, and nothing there is lost.
+#[test]
+fn what_was_made_in_the_old_server_since_is_named() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    let my_work = here.home.path().join("my work");
+    fs::create_dir(&my_work)?;
+    let my_work = my_work.to_str().ok_or("no text")?;
+    let in_old = |args: &[&str]| here.does(&[&["--socket", old], args].concat());
+    in_old(&["server", "--ensure", "--no-seed"])?;
+    in_old(&["new", "--json", "-s", "both"])?;
+    in_old(&["new", "--json", "-s", "closed"])?;
+
+    here.does(&["server", "--ensure"])?;
+    here.does(&["new", "--json", "-s", "only here"])?;
+    here.does(&["kill", "--yes", "closed"])?;
+    in_old(&["new", "--json", "-s", "later", "-c", my_work])?;
+    in_old(&["spawn", "--session", "both", "-c", my_work])?;
+
+    let said = here.phux(&["update", "--after"])?.out;
+    let opens: Vec<_> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("  phux "))
+        .collect();
+    let folder = format!("-c '{my_work}'");
+    let expected = [
+        format!("spawn --session 'both' {folder}"),
+        format!("new --json -s 'later' {folder}"),
+    ];
+    assert_eq!(opens, expected, "{said}");
+
+    here.does(&["new", "--json", "-s", "later", "-c", my_work])?;
+    here.does(&["spawn", "--session", "both", "-c", my_work])?;
+    let there = names(&here);
+    for name in ["both", "later", "only here"] {
+        assert!(there.contains(&name.to_owned()), "{there:?}");
+    }
+    assert!(!there.contains(&"closed".to_owned()), "{there:?}");
+    assert_eq!(blocks(&here, "both")?.1.len(), 2);
+    Ok(())
+}
+
 /// Nothing runs twice, and the tile says where it runs until it does not.
 #[test]
 fn what_still_runs_in_the_old_server_waits() -> Tested {

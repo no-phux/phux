@@ -41,7 +41,7 @@ fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
         far.does(&["ls"])?;
         // It runs now, so nothing is started and nothing said.
         let mut person = near.at_a_terminal("attach", &["box"]);
-        adds_up(&mut person, "50+2", "52");
+        adds_up(&mut person, "50+5", "55");
         assert!(!person.painted().contains("started phux"));
         assert_eq!(near.ran_there().matches(STARTS).count(), 2, "{verb}");
     }

@@ -13,8 +13,17 @@ judges = [
   "first_five_minutes_e2e::installed_first_five_minutes_are_safe_and_coherent",
   "lifecycle_e2e::failure_ux_e2e::enabled_builtin_reaches_the_command_palette",
   "lifecycle_e2e::failure_ux_e2e::enabling_builtin_reloads_the_attached_palette",
+  "lifecycle_e2e::failure_ux_e2e::last_pane_death_surfaces_its_exit_status",
   "lifecycle_e2e::failure_ux_e2e::linking_a_plugin_reloads_the_attached_palette",
   "lifecycle_e2e::failure_ux_e2e::malformed_chord_keeps_detach_alive",
+  "lifecycle_e2e::failure_ux_e2e::server_sigkill_shows_the_reconnect_indicator",
+  "lifecycle_e2e::failure_ux_e2e::session_kill_detaches_with_its_explanation",
+  "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server",
+  "lifecycle_e2e::ssh_bootstrap_e2e::a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_falls_back_when_the_host_cannot_bootstrap",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_rides_the_stdio_bridge_when_udp_does_not_connect",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered",
+  "lifecycle_e2e::ssh_bootstrap_e2e::who_only_looks_does_so_through_the_fallback_too",
   "terminal_e2e::ask_e2e::a_question_asked_while_detached_is_shown_after_attach",
   "terminal_e2e::ask_e2e::c_a_q_shows_a_question_and_a_key_answers_it",
   "terminal_e2e::attach_roles_e2e::attach_take_seizes_and_attach_viewer_cannot_type",
@@ -46,6 +55,7 @@ judges = [
   "terminal_e2e::plugin_surfaces_e2e::palette_and_key_capture_the_same_invoking_selection",
   "terminal_e2e::plugin_surfaces_e2e::plugin_overlay_and_sidebar_section_drive_a_real_tui",
   "terminal_e2e::quic_restore_e2e::quic_attach_survives_a_layout_naming_a_dead_pane",
+  "terminal_e2e::quic_restore_e2e::quic_tui_created_tabs_survive_detach_and_reattach",
   "terminal_e2e::recorded_e2e::a_recording_is_what_the_terminal_showed",
   "terminal_e2e::recorded_e2e::a_key_marks_the_recording",
   "terminal_e2e::recorded_e2e::a_full_disk_ends_the_recording_and_not_the_attach",
@@ -60,8 +70,7 @@ judges = [
 "lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new" = "`phux` refuses before it starts a client"
 "credentials_e2e" = "`phux credentials`, not an attach"
 "lifecycle_e2e::pair_enable_e2e" = "`phux pair`, not an attach"
-"lifecycle_e2e::host_add_e2e" = "attaches to another machine"
+"lifecycle_e2e::host_add_e2e::far_host" = "the computer that host_add_e2e adds"
 "lifecycle_e2e::relay_route_e2e" = "attaches to another machine"
 "lifecycle_e2e::remote_target_e2e" = "attaches to another machine"
-"lifecycle_e2e::ssh_bootstrap_e2e" = "attaches to another machine"
 "lifecycle_e2e::workload_e2e" = "`phux workload`, not an attach"

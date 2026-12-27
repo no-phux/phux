@@ -42,33 +42,52 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
     let room = f.window.h - desk.base.dialog_top(f, .High) - REST
-    if what == "sheet" {
-        if wide(f) { return std.num.min(std.num.max((room - 54.0) / SETTING_H, 1.0).to_u64(), 6) }
-        return std.num.max((room - 78.0) / SETTING_H, 1.0).to_u64()
-    }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
+}
+
+priv fn sheet_height(f: desk.base.Facts) -> f32 {
+    std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 454.0)
+}
+
+/// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
+priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
+    let gap = if wide(f) { desk.base.AROUND } else { 0.0 }
+    let room = if wide(f) {
+        sheet_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
+    } else {
+        f.window.h - desk.base.dialog_top(f, .High) - REST - 42.0 - TAB_H
+    }
+    if terminal_group(group) { room -= TAB_H + gap }
+    if group == "group-cursor" { room -= 52.0 + gap }
+    room
+}
+
+priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
+    let room = sheet_room(f, current_group(rows, start))
+    std.num.max(room / SETTING_H, 1.0).to_u64()
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let rows = rows_of(s, f.mac)
     let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
     let (start, stop) = visible_rows(rows, at)
+    let group = current_group(rows, start)
     if !wide(f) {
         // Keep the field's path and keyboard when the sidebar folds away.
         v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
         }
-        tabs(f, sheet(f.mac), start, mut v)
+        tabs(f, sheet(f.mac), group, false, mut v)
         show_rows(s, f, rows, start, stop, at, mut v)
         return
     }
-    let high = std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 454.0)
+    let high = sheet_height(f)
     v.row("settings", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
-        sidebar(s, f, start, mut v)
+        sidebar(s, f, group, mut v)
         let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radius: desk.base.ROUNDER }
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
-            let title = if start == 0 { "Search results" } else { side_title(rows[start - 1]) }
+            let title = if start == 0 { "Search results" } else { section_title(group) }
             v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
             show_rows(s, f, rows, start, stop, at, mut v)
         }
@@ -80,7 +99,13 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
         v.text("empty", "No matching settings", v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
         return
     }
-    let count = fit(f, "sheet")
+    let group = current_group(rows, start)
+    if terminal_group(group) { tabs(f, rows, group, true, mut v) }
+    if group == "group-cursor" { cursor_preview(s, f, mut v) }
+    if group == "group-terminal" && sheet_room(f, group) >= (stop - start).to_f32() * SETTING_H + SAMPLE + desk.base.AROUND {
+        typography_preview(f, mut v)
+    }
+    let count = sheet_fit(f, rows, start)
     let first = std.num.max(start, s.scroll.first(stop, count, at))
     let end = std.num.min(stop, first + count)
     let read = read_now(s)
@@ -88,17 +113,23 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
     v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()
-            let value = match name {
-                "login" => login_label(s),
-                "check-update" => if f.newer is .Some(_) { "View update" } else { "Check now" },
-                "channels" => if f.update_channel.is_empty() { "Choose" } else { f.update_channel.clone() },
-                _ => value_of(name, read, f.mac),
-            }
+            let value = setting_value(s, f, name, read)
             setting(f, name, value, i, i == at, mut v)
         }
     }
     if wide(f) { v.rect("space", ui.Box { h: .Fill }) }
-    desk.base.hint(f, desk.base.more_below(stop - end), [row_key(f, rows[at])], mut v)
+    if sheet_room(f, group) >= SETTING_H {
+        desk.base.hint(f, desk.base.more_below(stop - end), [row_key(f, rows[at])], mut v)
+    }
+}
+
+priv fn setting_value(s: State, f: desk.base.Facts, name: str, read: Read) -> str {
+    match name {
+        "login" => login_label(s),
+        "check-update" => if f.newer is .Some(_) { "View update" } else { "Check now" },
+        "channels" => if f.update_channel.is_empty() { "Choose" } else { f.update_channel.clone() },
+        _ => value_of(name, read, f.mac),
+    }
 }
 
 priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<Msg>) {
@@ -117,11 +148,25 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
 
 /// What the keys do on that row of the settings.
 priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
+    if stepper(name) || name == "meta" { return ("\u{2190} \u{2192}", "adjust") }
     match name {
         "check-update" => (desk.base.sign(f, .Enter), "check now"),
-        "size" | "scrollback" | "padding" | "motion" | "meta" => ("\u{2190} \u{2192}", "adjust"),
-        "theme" | "font" | "cursor" | "keys" | "old" => (desk.base.sign(f, .Enter), "open"),
+        "theme" | "font" | "cursor" | "keys" | "old" | "channels" => (desk.base.sign(f, .Enter), "open"),
         _ => (desk.base.sign(f, .Enter), "change"),
+    }
+}
+
+priv fn typography_preview(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let style = ui.Style { bg: .Some(f.look.ground), border_w: 1.0, border: .Some(f.look.edge), radius: desk.base.ROUND, pad: ui.Insets.xy(12.0, 0.0), clip_children: true }
+    let mono = ui.Font.sized(f.look.size, f.faces.plain)
+    v.col("type-sample", ui.Box { w: .Fill, h: .Fixed { pt: SAMPLE }, justify: .Center, gap: 4.0, style: v.style(style) }) { mut v =>
+        v.row("prompt", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            v.text("path", "~/phux", v.style(ui.Style { font: mono, color: .Some(f.look.good) }))
+            desk.base.one_line("command", "$ git status", .Fill, ui.Style { font: mono, color: .Some(f.look.text) }, mut v)
+        }
+        if f.look.size <= 24.0 {
+            desk.base.one_line("sample", "On branch main  ·  0O 1Il {} [] -> !=", .Fill, ui.Style { font: mono, color: .Some(f.look.text) }, mut v)
+        }
     }
 }
 

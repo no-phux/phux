@@ -121,10 +121,6 @@ impl From<LinkError> for Refusal {
                     Some("still_running") => {
                         Some("`phux signal --help` says how to end what runs there")
                     }
-                    Some("creator_away") => Some(
-                        "start the program that makes it, on the computer of that server; \
-                         a web page starts its own when the first one is opened there",
-                    ),
                     // Said when a change named something on another computer.
                     _ if failed.code == ErrorCode::NotFound => far::by_number().or(Some(LIST)),
                     _ => None,

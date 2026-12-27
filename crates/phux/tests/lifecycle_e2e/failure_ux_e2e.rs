@@ -466,8 +466,7 @@ fn server_sigkill_shows_the_reconnect_indicator() {
 
     server.sigkill();
 
-    // The first line only, independent of the reconnect window's outcome.
-    client.await_painted(&["lost the server connection"], CLIENT_DEADLINE);
+    client.await_painted(&["trying again (1)"], CLIENT_DEADLINE);
 }
 
 #[test]

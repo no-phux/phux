@@ -53,6 +53,8 @@ mod help_inventory;
 /// literal of its own (see `AutoSpawnedServer::IDLE_BACKSTOP`).
 pub use commands::server::AUTO_SPAWN_IDLE_ENV;
 pub use commands::server::ENSURE_TIMEOUT_ENV;
+#[cfg(feature = "line2")]
+pub use commands::server::programs;
 
 /// Record this build's source checkout `distros/` directory, searched last
 /// for a bundled `--distro`. The binary passes it so no checkout path keys

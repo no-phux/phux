@@ -196,6 +196,7 @@ fn is_far(command: &Command, socket: Option<&Path>) -> bool {
     matches!(command, Command::Attach(args)
         if args.quic.is_some()
             || args.ws.is_some()
+            || args.ssh.is_some()
             || args.code.is_some()
             || socket.is_none()
                 && args.session.as_deref().is_some_and(super::attach::far::is_elsewhere))

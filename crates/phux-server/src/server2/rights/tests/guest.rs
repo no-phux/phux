@@ -1,6 +1,6 @@
 //! Who comes in with a grant, what they ask, and what they hear.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,9 +22,9 @@ use tokio::task::JoinHandle;
 
 use super::super::super::client::{Out, Written};
 use super::super::super::fixture::a_host;
-use super::super::super::hold;
 use super::super::super::host::{Host, owner};
 use super::super::super::listeners::Who;
+use crate::creators::{ConnId, Linked as Connected};
 
 use super::super::*;
 use crate::audit::AuditActor;
@@ -34,15 +34,17 @@ use crate::state::OsKeys;
 pub(in crate::server2) type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// One line of text that shows what is typed into it, and the same as a whole
-/// screen of the machine would be: it takes the class for that.
+/// screen of the machine would be: it takes the class for that. The verbs are
+/// what opening one takes.
 #[derive(Debug)]
-struct Line(Echo, &'static str, Option<ControlClass>);
+struct Line(Echo, &'static str, Option<ControlClass>, &'static [Verb]);
 
 impl Creator for Line {
     fn declare(&self) -> Declaration {
         let mut said = self.0.declare();
         said.name = self.1.parse().unwrap_or(said.name);
         for flavor in &mut said.flavors {
+            flavor.open_need = Need::of(self.3);
             flavor.open_need.class = self.2;
             flavor.input_need.class = self.2;
             flavor.methods.push(MethodSpec {
@@ -165,7 +167,7 @@ impl Place {
             _dir: dir,
         };
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
-            let line = Line(Echo::default(), name, class);
+            let line = Line(Echo::default(), name, class, &[Verb::Create]);
             let pump = place.hold(name, Arc::new(line)).await?;
             place.pumps.push(pump);
         }
@@ -187,13 +189,33 @@ impl Place {
         name: &str,
         creator: Arc<dyn Creator>,
     ) -> Tested<JoinHandle<()>> {
-        let (_, pump) = hold(&self.host, creator, None);
+        Ok(self.link(name, creator).await?.1)
+    }
+
+    /// One more line that is called that. The owner can be asked whether
+    /// somebody may open one: they are not asked for `create` alone.
+    pub(in crate::server2) async fn link_line(&self, name: &'static str) -> Tested<ConnId> {
+        let line = Line(Echo::default(), name, None, &[Verb::Create, Verb::Signal]);
+        Ok(self.link(name, Arc::new(line)).await?.0)
+    }
+
+    async fn link(
+        &self,
+        name: &str,
+        creator: Arc<dyn Creator>,
+    ) -> Tested<(ConnId, JoinHandle<()>)> {
         let name = name.parse()?;
+        let (linked, said) = Connected::new(creator, BTreeMap::new(), None);
+        let id = self.host.with(|server, _| {
+            let registry = &mut server.registry;
+            registry.connect_built_in(&name, linked, said.clone())
+        });
+        let pump = tokio::task::spawn_local(self.host.clone().pump(id, said));
         let is_here = |server: &Server| server.registry.declared_by(&name).is_some();
         while !self.host.with(|server, _| is_here(server)) {
             tokio::task::yield_now().await;
         }
-        Ok(pump)
+        Ok((id, pump))
     }
 
     pub(in crate::server2) fn join(&self, grant: &ConnectionGrant) -> Guest {

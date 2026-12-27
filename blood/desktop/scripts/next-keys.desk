@@ -16,9 +16,9 @@ mac wait B, then
 wait More keys
 shot next-keys.png
 type s
-wait Space around text
+wait Motion smoothing
 key escape
-gone Space around text
+gone Motion smoothing
 key ctrl-b
 type c
 type c

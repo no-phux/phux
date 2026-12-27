@@ -90,6 +90,7 @@ nix profile install github:no-phux/phux
 
 In a flake, use `inputs.phux.packages.${system}.default`. Nix builds
 uncached revisions locally. Update with `nix profile upgrade phux`.
+This build has no terminal UI yet: it runs servers and commands, and can't attach.
 
 ## macOS permissions
 
@@ -310,8 +311,14 @@ Install the [platform packages](./development.md#platform-packages), then:
 
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
+export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
+bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
 cargo install --locked --path crates/phux
 ```
+
+The terminal UI is a program that `phux` carries. Without
+`PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
+`phux attach` can't, and says so.
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
 Debug builds and binaries under `target/` default to `dev`. Check the

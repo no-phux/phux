@@ -20,6 +20,9 @@
 
 int32_t phux_native_app_start(void);
 
+/* macOS. Set before AppKit creates a text input context. */
+void phux_native_repeat_letters(int32_t repeat);
+
 /* Linux: the connections to the display and the bus, and what has come from them. Becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
 int32_t phux_native_app_wake_fd(void);
 
