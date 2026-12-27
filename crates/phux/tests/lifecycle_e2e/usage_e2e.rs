@@ -55,7 +55,7 @@ fn publish_writes_the_usage_key_once_per_change() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
     std::fs::create_dir_all(dir.path().join("home")).unwrap();
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join("phux2.sock");
     let socket_arg = socket.to_str().expect("utf-8 path");
     let _server = start_server(dir.path(), &[], &[("HOME", &home(dir.path()))]);
 
@@ -91,11 +91,11 @@ fn publish_writes_the_usage_key_once_per_change() {
 
     // A plain publish inside the interval is a quiet no-op even with no
     // server; a forced one reaches for the server and fails, saying so.
-    let quiet = usage(dir.path(), "/nonexistent/phux.sock", &["--publish"]);
+    let quiet = usage(dir.path(), "/nonexistent/phux2.sock", &["--publish"]);
     assert!(quiet.success(), "skipped before any connect");
     let lonely = usage(
         dir.path(),
-        "/nonexistent/phux.sock",
+        "/nonexistent/phux2.sock",
         &["--publish", "--refresh"],
     );
     assert!(!lonely.success());

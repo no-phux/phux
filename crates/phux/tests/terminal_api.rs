@@ -20,7 +20,7 @@ mod process;
 #[test]
 fn api_lookup_dial_failure_preserves_unknown_outcome() {
     let temp = tempfile::tempdir().unwrap();
-    let socket = temp.path().join("missing.sock");
+    let socket = temp.path().join("phux2.sock");
     let key = "abababababababababababababababab";
     let request = json!({"session":SESSION, "idempotency_key":key});
     let out = common::phux_cmd(runner::phux_bin())
@@ -43,7 +43,7 @@ fn api_lookup_dial_failure_preserves_unknown_outcome() {
 #[test]
 fn api_list_reports_a_dial_failure_as_text_unless_json() {
     let temp = tempfile::tempdir().unwrap();
-    let socket = temp.path().join("missing.sock");
+    let socket = temp.path().join("phux2.sock");
     let list = |json: bool| {
         let mut cmd = common::phux_cmd(runner::phux_bin());
         cmd.args(["api", "--socket"]).arg(&socket).arg("list");
@@ -294,7 +294,7 @@ async fn direct_terminal_run_recovers_a_lost_launch_only_by_reading() {
         wire::frame::{Command, CommandResult, FrameKind, SessionLifetime},
     };
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("terminal-run.sock");
+    let socket = dir.path().join("phux2.sock");
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
     let mut fixture = OrgFixture::new();
     let session = fixture.session("lost", SessionLifetime::Persistent);

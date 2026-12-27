@@ -49,7 +49,7 @@ fn misspelled_operations_suggest_without_invoking() {
 #[test]
 fn api_target_refusals_keep_the_request_identity() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("absent.sock");
+    let socket = dir.path().join("phux2.sock");
     let request = json!({"session":SESSION, "idempotency_key":KEY}).to_string();
     for (operation, outcome) in [
         ("terminal.create", OperationOutcome::NotSent),
@@ -113,7 +113,7 @@ fn api_target_refusals_keep_the_request_identity() {
 #[test]
 fn api_rejects_malformed_and_semantically_invalid_requests() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("absent.sock");
+    let socket = dir.path().join("phux2.sock");
     let semantic = json!({"session":SESSION, "idempotency_key":KEY, "cwd":"relative"}).to_string();
     for (input, status, key) in [("{", 2, None), (semantic.as_str(), 1, Some(KEY))] {
         let output = common::phux_cmd(runner::phux_bin())

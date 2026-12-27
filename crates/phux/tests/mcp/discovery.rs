@@ -84,7 +84,7 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = mcp()
-        .env("PHUX_SOCKET", "/nowhere/phux.sock")
+        .env("PHUX_SOCKET", "/nowhere/phux2.sock")
         .args(["--schema"])
         .output()
         .expect("schema");
@@ -255,7 +255,7 @@ fn a_non_utf8_share_key_refuses_to_start() {
 fn a_share_key_cannot_read_the_owner_change_feed() {
     let (status, stdout, stderr) = mcp_rpc_at(
         // Shares are of a 1.x server.
-        &[("PHUX_SOCKET", "/nowhere/phux.sock")],
+        &[("PHUX_SOCKET", "/nowhere/phux2.sock")],
         "sandbox-share-key",
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_changes","arguments":{"name":"notes"}}}"#,
     );

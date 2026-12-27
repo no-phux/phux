@@ -343,7 +343,7 @@ fn real_private_hello_observes_runtime_retries_not_another_clients_native_activi
     let report = home.scratch.join("state/phux/plugin-activation.json");
     for verb in ["list", "inspect"] {
         let (code, output, err) = home.run_with(&["plugin", verb, "--json"], |cmd| {
-            cmd.env("PHUX_SOCKET", server.tmp.path().join("absent.sock"))
+            cmd.env("PHUX_SOCKET", server.tmp.path().join("phux2.sock"))
                 .arg("--socket")
                 .arg(&server.socket);
         });

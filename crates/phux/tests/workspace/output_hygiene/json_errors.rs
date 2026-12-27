@@ -235,7 +235,7 @@ fn json_error_contract_holds_across_registry_verbs() {
     // `tag`'s selector parse error needs no server at all; `config check`
     // keeps its distinct exit 2 for "could not check at all".
     let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 6] = [
-        (&["tag", "ls", "work:1.x", "--json", "--socket", "/nowhere/phux.sock"], None, "invalid_selector", 1),
+        (&["tag", "ls", "work:1.x", "--json", "--socket", "/nowhere/phux2.sock"], None, "invalid_selector", 1),
         (&["plugin", "unlink", "no.such.plugin", "--json"], Some(&empty_xdg), "registry", 1),
         (&["host", "ls", "--json"], Some(&broken_xdg), "registry", 1),
         (&["worktree", "list", not_repo, "--json"], None, "workspace", 1),
@@ -251,7 +251,7 @@ fn doctor_json_failure_exit_is_json_only() {
     let tmp = TempDir::new().expect("tempdir");
     let xdg = xdg_with_config(tmp.path(), "xdg", "");
 
-    let long_sock = format!("/tmp/{}/phux.sock", "x".repeat(200));
+    let long_sock = format!("/tmp/{}/phux2.sock", "x".repeat(200));
     let (code, stdout, stderr) = run_with_xdg(&["doctor", "--json", "--socket", &long_sock], &xdg);
 
     assert_eq!(code, 1, "a failed check fails the run; stderr={stderr}");
@@ -292,7 +292,7 @@ fn resize_json_reports_a_refusal_as_one_contract_line() {
     let gone = snapshot(Vec::new());
 
     let tmp = TempDir::new().expect("tempdir");
-    let socket = tmp.path().join("phux.sock");
+    let socket = tmp.path().join("phux2.sock");
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     let server = std::thread::spawn(move || {

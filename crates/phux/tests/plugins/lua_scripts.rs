@@ -16,7 +16,7 @@ fn local_scripts_work_offline_but_event_subscriptions_need_a_server() {
     let run = |script| {
         home.run(&[
             "--socket",
-            "absent.sock",
+            "phux2.sock",
             "lua",
             "do",
             "-e",
@@ -426,7 +426,7 @@ struct Served {
 impl Served {
     fn start(home: &TestHome) -> Self {
         let mut child = home
-            .command(&["--socket", "absent.sock", "lua", "serve"])
+            .command(&["--socket", "phux2.sock", "lua", "serve"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()

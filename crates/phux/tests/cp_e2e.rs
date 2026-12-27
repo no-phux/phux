@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 #[test]
 fn malformed_cp_arguments_do_not_connect() {
-    let socket = "/nonexistent/cp-test.sock";
+    let socket = "/nonexistent/cp-test/phux2.sock";
     for args in [
         vec!["--timeout", "0", "/etc/hostname", "box:"],
         vec!["--timeout", "3601", "/etc/hostname", "box:"],

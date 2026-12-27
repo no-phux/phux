@@ -5,24 +5,17 @@
     reason = "integration test assertions"
 )]
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
 #[path = "common/runner.rs"]
 mod runner;
 
-struct Server {
-    stop: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<Result<(), phux_server::ServerError>>>,
-}
+struct Server(Child);
 impl Drop for Server {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            thread.join().unwrap().unwrap();
-        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -55,33 +48,15 @@ fn doctor(root: &Path, socket: &Path) -> serde_json::Value {
         .clone()
 }
 
-fn boot(config: &Path, state: &Path, socket: &Path) -> Server {
-    let mut cfg = phux_server::ServerConfig::with_default_socket();
-    cfg.socket_path = socket.to_path_buf();
-    let loaded = phux_config::loader::load_from(config).unwrap();
-    cfg.plugin_startup = Some(Box::new(phux_server::plugin_startup::config_from(
-        config,
-        &loaded.plugins,
-        state,
-    )));
-    let (stop, stopped) = tokio::sync::oneshot::channel();
-    let (ready, listening) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || {
-        phux_server::ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine))
-            .overlay_detect(Vec::new)
-            .on_listening(move |_| {
-                let _ = ready.send(());
-            })
-            .run(async {
-                let _ = stopped.await;
-            })
-    });
-    let server = Server {
-        stop: Some(stop),
-        thread: Some(thread),
-    };
-    listening.recv_timeout(Duration::from_secs(5)).unwrap();
+fn boot(root: &Path, socket: &Path) -> Server {
+    let mut server = command(root, &["server", "--no-seed", "--exit-after-idle", "120"]);
     server
+        .arg("--socket")
+        .arg(socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    Server(server.spawn().unwrap())
 }
 
 fn installed_fixture(root: &Path) -> PathBuf {
@@ -119,8 +94,8 @@ fn installed_fixture(root: &Path) -> PathBuf {
 
 fn exercise(root: &Path) {
     let config = installed_fixture(root);
-    let socket = root.join("private.sock");
-    let server = boot(&config, &root.join("state/phux"), &socket);
+    let socket = root.join("phux2.sock");
+    let server = boot(root, &socket);
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         let check = doctor(root, &socket);

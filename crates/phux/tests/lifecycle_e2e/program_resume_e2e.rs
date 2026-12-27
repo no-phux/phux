@@ -20,7 +20,7 @@ fn start(dir: &Path) -> hermetic::Server {
 }
 
 fn phux(dir: &Path, args: &[&str]) -> Output {
-    let socket = dir.join("s.sock");
+    let socket = dir.join("phux2.sock");
     hermetic::await_success(dir, args, &[("PHUX_SOCKET", socket.as_path())])
 }
 
@@ -213,7 +213,7 @@ fn program_resume_allowlisted_child_runs_once_then_returns_to_shell() {
             &dir,
             &["doctor", "--reboot", "--json"],
             b"",
-            &[("PHUX_SOCKET", dir.join("s.sock"))],
+            &[("PHUX_SOCKET", dir.join("phux2.sock"))],
         );
         assert_eq!(
             check.status.code(),

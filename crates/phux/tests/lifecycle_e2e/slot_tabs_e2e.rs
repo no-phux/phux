@@ -97,7 +97,7 @@ fn a_three_tab_slot_survives_a_server_restart() {
     let dir = TempDir::new().expect("tempdir");
     let dir = dir.path();
     prepare_dirs(dir);
-    let socket = dir.join("s.sock");
+    let socket = dir.join("phux2.sock");
     let socket = socket.to_str().expect("utf-8 path");
     let server = start_server(dir, &[], &[]);
 
@@ -133,7 +133,7 @@ fn swapping_a_hidden_tab_moves_its_whole_slot() {
     let dir = TempDir::new().expect("tempdir");
     let dir = dir.path();
     prepare_dirs(dir);
-    let socket = dir.join("s.sock");
+    let socket = dir.join("phux2.sock");
     let socket = socket.to_str().expect("utf-8 path");
     let _server = start_server(dir, &[], &[]);
 

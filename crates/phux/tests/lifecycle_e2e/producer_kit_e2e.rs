@@ -187,7 +187,7 @@ fn only_configured_producers_are_stopped_even_after_an_upgrade() {
 fn an_edited_producer_runs_its_new_command_after_any_restart() {
     const WAIT: Duration = Duration::from_secs(20);
     let dir = common::socket_dir();
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let log = dir.path().join("runs");
     let config = common::isolated_xdg().config.join("phux/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();

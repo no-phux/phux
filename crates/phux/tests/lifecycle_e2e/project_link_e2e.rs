@@ -27,7 +27,7 @@ fn links(socket: &Path) -> Vec<(String, serde_json::Value)> {
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn project_link_sets_trims_reports_and_clears_the_link() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = &dir.path().join("phux.sock");
+    let socket = &dir.path().join("phux2.sock");
     let created = common::backstopped(socket, &["new", "--json", "-s", "work"]).json();
     let mut server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
     server.capture_pid();

@@ -41,7 +41,7 @@ impl Peers {
         assert!(init.status.success(), "{}", text(&init.stderr));
         let server = start(&hub, listeners::LOOPBACK_ANY_PORT);
         let endpoint = listeners::bound_listener_addr(
-            &hub.join("s.sock"),
+            &hub.join("phux2.sock"),
             listeners::RemoteListenerTransport::Quic,
         )
         .to_string();
@@ -90,7 +90,7 @@ impl Peers {
         drop(old);
         let server = start(&self.hub, &self.endpoint);
         let bound = listeners::bound_listener_addr(
-            &self.hub.join("s.sock"),
+            &self.hub.join("phux2.sock"),
             listeners::RemoteListenerTransport::Quic,
         );
         assert_eq!(bound.to_string(), self.endpoint);
@@ -114,7 +114,7 @@ fn start(dir: &Path, endpoint: &str) -> Server {
         dir,
         &["--no-seed", "--quic", endpoint],
         &[
-            ("PHUX_SOCKET", dir.join("s.sock").to_str().unwrap()),
+            ("PHUX_SOCKET", dir.join("phux2.sock").to_str().unwrap()),
             ("HOME", dir.to_str().unwrap()),
             ("TMPDIR", dir.to_str().unwrap()),
             ("XDG_DATA_HOME", dir.join("data").to_str().unwrap()),
@@ -128,7 +128,7 @@ fn invoke(dir: &Path, args: &[&str], input: &[u8]) -> std::process::Output {
         args,
         input,
         &[
-            ("PHUX_SOCKET", dir.join("s.sock")),
+            ("PHUX_SOCKET", dir.join("phux2.sock")),
             ("HOME", dir.to_path_buf()),
             ("TMPDIR", dir.to_path_buf()),
             ("XDG_DATA_HOME", dir.join("data")),

@@ -1,7 +1,7 @@
 /// A socket that accepts every connection and never writes a byte: the
 /// field repro for a CLI that waited forever on `HELLO` (#2786).
 fn silent_socket(dir: &std::path::Path) -> String {
-    let path = dir.join("silent.sock");
+    let path = dir.join("phux2.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind silent socket");
     std::thread::spawn(move || {
         // Hold every accepted stream open, unread, until the test exits.

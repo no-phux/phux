@@ -81,7 +81,7 @@ fn session_names(socket: &Path) -> Vec<String> {
 /// socket, its pid captured so the guard can reap it.
 fn parked_server(name: &str) -> (tempfile::TempDir, PathBuf, common::AutoSpawnedServer) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let first = common::backstopped(&socket, &["new", "--empty", "--json", "-s", name]);
     let mut server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
     assert!(first.success(), "{first:?}");
@@ -93,7 +93,7 @@ fn parked_server(name: &str) -> (tempfile::TempDir, PathBuf, common::AutoSpawned
 /// holds exactly one session, the empty `NAME`.
 fn new_empty_starts_only(name: &str) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let out = common::backstopped(&socket, &["new", "--empty", "--json", "-s", name]);
     let mut server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
     assert!(

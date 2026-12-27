@@ -38,7 +38,7 @@ fn bridge_with(
     tokio::process::Child,
 ) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let listener = tokio::net::UnixListener::bind(&socket).expect("bind uds");
     let child = tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
         .args(["stdio-bridge", "--socket"])
@@ -111,7 +111,7 @@ async fn bridge_exits_cleanly_when_the_remote_peer_hangs_up_stdin() {
 #[tokio::test]
 async fn bridge_fails_fast_with_a_diagnostic_when_the_socket_is_missing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("no-server-here.sock");
+    let socket = dir.path().join("phux2.sock");
 
     let output = tokio::process::Command::from(crate::common::phux_cmd(crate::runner::phux_bin()))
         .args(["stdio-bridge", "--socket"])
@@ -131,7 +131,7 @@ async fn bridge_fails_fast_with_a_diagnostic_when_the_socket_is_missing() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("cannot connect") && stderr.contains("no-server-here.sock"),
+        stderr.contains("cannot connect") && stderr.contains("phux2.sock"),
         "diagnostic names the socket: {stderr}"
     );
 }

@@ -27,7 +27,7 @@ pub struct LiveServer {
 impl LiveServer {
     pub fn cold() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("phux.sock");
+        let socket = dir.path().join("phux2.sock");
         (dir, socket)
     }
 

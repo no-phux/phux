@@ -166,7 +166,7 @@ impl FarHost {
     }
 
     pub(super) fn socket(&self) -> PathBuf {
-        self.dir.path().join("run/phux.sock")
+        self.dir.path().join("run/phux2.sock")
     }
 
     pub(super) fn env(&self) -> Vec<(&'static str, PathBuf)> {
@@ -240,7 +240,7 @@ fn hermetic_env(dir: &Path) -> Vec<(&'static str, PathBuf)> {
         ("XDG_CONFIG_HOME", dir.join("config")),
         ("XDG_STATE_HOME", dir.join("state")),
         ("XDG_RUNTIME_DIR", dir.join("run")),
-        ("PHUX_SOCKET", dir.join("run/phux.sock")),
+        ("PHUX_SOCKET", dir.join("run/phux2.sock")),
         ("PHUX_PROFILE", PathBuf::from("default")),
         ("PHUX_NO_AUTO_LISTEN", PathBuf::from("1")),
         ("PHUX_TAILSCALE", dir.join("no-such-tailscale")),

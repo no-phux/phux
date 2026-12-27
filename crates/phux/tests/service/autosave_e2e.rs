@@ -148,7 +148,7 @@ fn a_development_build_refuses_a_production_autosave_path() {
     let output = common::phux_cmd(crate::runner::phux_bin())
         // The idle limit is a backstop: a refusal never gets that far.
         .args(["server", "--exit-after-idle", "5", "--socket"])
-        .arg(format!("/tmp/phux-as-refused-{}.sock", std::process::id()))
+        .arg(format!("/tmp/phux-as-refused-{}/phux2.sock", std::process::id()))
         .arg("--autosave")
         .arg(&production)
         .stdin(std::process::Stdio::null())

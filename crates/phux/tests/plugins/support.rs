@@ -178,7 +178,7 @@ impl PrivateServer {
             .prefix("phux-plugin-server-")
             .tempdir_in("/tmp")
             .unwrap();
-        let socket = tmp.path().join("phux/phux.sock");
+        let socket = tmp.path().join("phux/phux2.sock");
         std::fs::create_dir(socket.parent().unwrap()).unwrap();
         let log = std::fs::File::create(tmp.path().join("server.log")).unwrap();
         let child = home
