@@ -16,13 +16,11 @@ These commands of phux 1.x say so and do nothing. New versions are being made.
 
 | Command | Was for |
 | --- | --- |
-| `phux share` | A folder that agents both use, and links to watch a session in a browser |
 | `phux fleet` | Signed counts and signed work between machines. [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose |
 | `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
 
-The web client is not there either. What these kept on disk stays where it is,
-untouched, for the new versions. Until then `phux channel stable` goes back to
+What these kept on disk stays where it is, untouched, for the new versions. Until then `phux channel stable` goes back to
 phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
 
 ## Missions and projects of phux 1.x

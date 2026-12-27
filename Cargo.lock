@@ -3179,6 +3179,7 @@ dependencies = [
  "phux-record",
  "phux-resource",
  "phux-server",
+ "phux-share",
  "phux-terminal",
  "phux-terminal-api",
  "phux-usage",
@@ -3701,6 +3702,26 @@ dependencies = [
  "tracing-subscriber",
  "webpki-roots",
  "x509-parser",
+]
+
+[[package]]
+name = "phux-share"
+version = "0.192.4"
+dependencies = [
+ "bytes",
+ "hex",
+ "libc",
+ "phux-beneath",
+ "phux-core",
+ "phux-creator-kit",
+ "phux-protocol",
+ "phux-resource",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

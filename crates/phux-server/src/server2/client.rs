@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use super::rights::Rights;
 use super::shown::Drawn;
 use crate::audit::AuditActor;
+use crate::auth::Link;
 use crate::edge2::Viewer;
 use crate::policy::{Revocation, WatchedConnection};
 pub(super) use written::Written;
@@ -44,6 +45,8 @@ pub(super) struct Client {
     pub(super) rights: Rights,
     /// The record that says so, when one does. It may be taken back.
     pub(super) proof: Option<WatchedConnection>,
+    /// The browser link it came with.
+    pub(super) link: Option<Link>,
     /// How many methods it waits for.
     pub(super) calls: usize,
     /// How many of them only wait for news.

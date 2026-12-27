@@ -74,6 +74,7 @@ const REGISTRY: &[&[ToolSpec]] = &[
     crate::document_tools::apps::SPECS,
     crate::approval_tools::SPECS,
     crate::git_tool::SPECS,
+    crate::share_tools::SPECS,
 ];
 
 /// Every registered tool, in catalog order.
@@ -92,6 +93,7 @@ fn lookup(name: &str) -> Option<&'static ToolSpec> {
 ///
 /// An unknown tool, a malformed argument, or any underlying failure.
 pub(crate) async fn dispatch(name: &str, args: &Value) -> Result<Value, ToolError> {
+    crate::share_tools::check(name, args)?;
     // ADR-0128: confirm before any parsing, socket resolution, or traffic.
     crate::annotations::require_confirmation(name, args)?;
     let spec = lookup(name).ok_or_else(|| ToolError::new(format!("unknown tool: {name}")))?;

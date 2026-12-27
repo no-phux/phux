@@ -58,6 +58,7 @@ mod resource;
 mod restore;
 mod search;
 mod send_keys;
+mod share;
 mod show;
 mod snapshot;
 mod start;
@@ -468,6 +469,7 @@ async fn with_files(two: Two, command: Command) -> Done {
         Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Organize(args) => organize::run(two, args).await,
+        Command::Share(args) => share::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => Box::pin(in_a_block(two, other)).await,
     }

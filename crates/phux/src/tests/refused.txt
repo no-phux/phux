@@ -21,5 +21,4 @@ phux pane
 phux perf
 phux process
 phux resource execution
-phux share
 phux terminal

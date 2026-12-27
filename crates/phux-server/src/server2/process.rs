@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use phux_config::loader;
+use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 
 use super::{Again, Config, Error, Interpreter, Programs, serve};
@@ -23,6 +24,7 @@ pub fn run(
     name: String,
     engine: Arc<dyn TerminalEngineFactory>,
     again: Again,
+    creators: Vec<Arc<dyn Creator>>,
     programs: Programs,
     interpreter: Interpreter,
 ) -> Result<(), Error> {
@@ -39,6 +41,7 @@ pub fn run(
     })?;
     until_signal(Config {
         name,
+        creators,
         programs,
         interpreter: Some(interpreter),
         again: Some(again),

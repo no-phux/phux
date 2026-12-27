@@ -250,9 +250,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 96)]
     Web(WebArgs),
 
-    /// Files shared with other people and agents
-    #[usage(hide)]
-    Share(Refused),
+    #[usage(help_heading = "Machines", display_order = 98)]
+    Share(super::share::ShareArgs),
 
     #[usage(alias = "send")]
     #[usage(help_heading = "Tabs and panes", display_order = 33)]

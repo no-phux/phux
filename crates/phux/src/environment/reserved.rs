@@ -118,8 +118,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "Set for a process that is to have the tools of one share and no others. \
-                Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {

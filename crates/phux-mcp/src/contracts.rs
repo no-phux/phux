@@ -162,6 +162,7 @@ pub(crate) fn output_schemas() -> Value {
     workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
     workspace_outputs::pane_schemas(&mut schemas, &resource_id);
     schemas.insert("phux_git".into(), crate::git_tool::output_schema());
+    schemas.extend(crate::share_tools::output_schemas());
     schemas.insert(
         "phux_agent_questions".into(),
         phux_protocol::native_agent::questions::current_questions_schema(),

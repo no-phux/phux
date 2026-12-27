@@ -12,6 +12,7 @@ use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
+use phux_resource::creator::Creator;
 use phux_server::ServerEnv;
 use phux_server::server2::{Again, Config, Listen, Programs, Start, dir_of, until_signal};
 use phux_server::transport::iroh::{IrohListen, relay_urls};
@@ -128,7 +129,7 @@ fn prepared(
     };
     Ok(Config {
         programs: programs(),
-        creators: vec![chats],
+        creators: creators(policy, chats),
         interpreter: Some(crate::TERMINAL_BROWSER),
         start,
         listen,
@@ -151,6 +152,17 @@ fn say_unused() {
             keys.join(", ")
         );
     }
+}
+
+/// The creators that are part of the server. An administrator can say that
+/// nothing is shared from here.
+fn creators(policy: &MachinePolicy, chats: Arc<dyn Creator>) -> Vec<Arc<dyn Creator>> {
+    let mut all = vec![chats];
+    match policy.share() {
+        Ok(()) => all.push(Arc::new(phux_share::Shares::default())),
+        Err(why) => tracing::info!("nothing is shared: {why}"),
+    }
+    all
 }
 
 /// The creators that phux can be itself, and what it is started with for that.

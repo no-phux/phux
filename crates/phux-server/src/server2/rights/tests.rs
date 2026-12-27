@@ -25,6 +25,7 @@ mod links;
 mod looking;
 mod moves;
 mod notices;
+mod shown_by_link;
 pub(in crate::server2) mod stopped;
 mod unnamed;
 

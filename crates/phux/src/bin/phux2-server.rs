@@ -59,6 +59,7 @@ fn main() -> ExitCode {
         name,
         Arc::new(phux_terminal::TerminalEngine),
         again,
+        vec![Arc::new(phux_share::Shares::default())],
         phux::programs(),
         phux::TERMINAL_BROWSER,
     ) {

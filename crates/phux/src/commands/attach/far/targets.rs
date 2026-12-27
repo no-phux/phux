@@ -5,6 +5,7 @@ use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
+use crate::commands::share::ShareAction;
 use crate::commands::{
     Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
     SlotAction, TagAction,
@@ -62,6 +63,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
         C::Git(args) => of_git(&mut args.action),
+        C::Share(args) => (args.action.share(), args.json),
         C::Resource(args) => match &mut args.action {
             ResourceAction::Show { json, target } => (target.as_mut(), json.json),
             ResourceAction::Wait { json, target, .. }
@@ -190,6 +192,7 @@ pub(super) const fn asks(command: &C) -> Asks {
         C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
         C::Mission(args) => matches!(args.action, None | Some(MissionAction::Show { .. })),
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
+        C::Share(args) => args.action.only_reads(),
         C::Chat(args) => matches!(args.action, Chat::Read(_)),
         C::Resource(args) => matches!(
             args.action,
@@ -223,6 +226,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         "this starts an agent with the programs, settings and conversations of this computer";
     const SHOWS: &str = "this shows a screen, an app or files of this computer";
     const SESSION: &str = "this takes the name of a session of this computer";
+    const LEADS: &str = "a link is made on the computer that it leads to";
     const LETS_IN: &str = "this lets somebody into a chat of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
@@ -234,6 +238,10 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             STARTS,
             args.json.json,
         ),
+        C::Share(args) => match &args.action {
+            ShareAction::Link { name, .. } => (Some(name), LEADS, args.json),
+            _ => return None,
+        },
         C::Chat(args) => match &args.action {
             Chat::Invite { chat, json, .. } => (Some(chat), LETS_IN, json.json),
             _ => return None,
