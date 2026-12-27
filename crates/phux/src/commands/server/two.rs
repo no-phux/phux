@@ -165,8 +165,7 @@ fn creators(policy: &MachinePolicy, chats: Arc<dyn Creator>) -> Vec<Arc<dyn Crea
 }
 
 /// The creators that phux can be itself, and what it is started with for that.
-#[must_use]
-pub fn programs() -> Programs {
+fn programs() -> Programs {
     let page = phux_page::CREATOR.parse();
     let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
     page.into_iter().collect()

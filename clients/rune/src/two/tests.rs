@@ -372,6 +372,7 @@ fn what_is_muted_waits_for_nobody_and_says_that_it_is() {
     let agent = phone.scene.agent;
     phone.scene.asks(choice(false));
     let waits = format!("phone-two-waits-{agent}");
+    let row = format!("phone-two-block-row-{agent}");
     for (how, counted, word) in [
         (Notices::On, true, ""),
         (Notices::UnreadOnly, true, "Unread only"),
@@ -383,7 +384,14 @@ fn what_is_muted_waits_for_nobody_and_says_that_it_is() {
         assert_eq!(two.needs_you() == 1, counted, "{how:?}");
         phone.does(Desk::open_phone_sessions);
         assert_eq!(phone.has(&waits), counted, "{how:?}");
-        assert!(phone.text().contains(word), "{how:?}");
+        let row = phone
+            .rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_ref() == Some(&row));
+        let label = row.and_then(|row| row.label).unwrap();
+        let before = label.split("The arm64").next().unwrap();
+        assert!(before.contains(word), "{how:?}: {label}");
         phone.does(Desk::close_phone_sessions_picked);
     }
 }

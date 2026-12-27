@@ -244,11 +244,12 @@ fn detail(card: &phux_client_core::blocks::Card, ask: Option<&str>) -> String {
     }
 }
 
-/// Where somebody silenced it, that is said, so that nobody wonders.
+/// Where somebody silenced it, that is said, so that nobody wonders. It is
+/// first, for a long question is cut.
 fn with_silence(detail: String, block: Option<&Block>) -> String {
     match block {
-        Some(block) if !block.is_counted() => format!("{detail} · Muted"),
-        Some(block) if !block.is_told() => format!("{detail} · Unread only"),
+        Some(block) if !block.is_counted() => format!("Muted · {detail}"),
+        Some(block) if !block.is_told() => format!("Unread only · {detail}"),
         _ => detail,
     }
 }

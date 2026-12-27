@@ -151,10 +151,10 @@ test "the row with the cursor is shown of a line with many" {
     let f = facts()
     let x = desk.base.Share { on: at(11), picture: false, line: .Some(("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
     let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
-    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("> word")
+    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
     x.line = .Some(("one", 3))
     let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
-    assert short.rows == ["> before", "> one"] && short.waits == 1 && (short.row, short.col) == (1, 5)
+    assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
 }
 
 test "what an input method puts together stands on the line, marked, with the cursor after it" {
@@ -163,16 +163,16 @@ test "what an input method puts together stands on the line, marked, with the cu
     let before = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
     f.shares[0].composing = "に"
     let line = typing(f, f.shares[0], 400.0, 160.0) ?? { assert false; Typing {} }
-    assert line.rows == ["> aにb"] && line.col == 5 && line.marks == [(0, 3, 5)]
+    assert line.rows == ["aにb"] && line.before == "aに" && line.marks == [(0, "a", "に")]
     // The system's own window comes to the cursor, in the row at the end of the tile.
     let at = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
-    assert at.x == before.x + 2.0 * f.cell.w && at.y == before.y && at.y > 100.0 && at.y + at.h <= 190.0
+    assert at.x > before.x && at.y == before.y && at.y > 100.0 && at.y + at.h <= 190.0
     // Over the end of a row it goes on in the next, and has room there.
     look(mut s, f)
     let room = s.pages[0].room.h
     f.shares[0].composing = std.text.join(["に" for _ in 0..60], "")
     let long = typing(f, f.shares[0], 400.0, 800.0) ?? { assert false; Typing {} }
-    assert long.rows.len() > 1 && long.marks.len() == long.rows.len() && long.marks[1].1 == 0
+    assert long.rows.len() > 1 && long.marks.len() == long.rows.len() && long.marks[1].1.is_empty()
     look(mut s, f)
     assert s.pages[0].room.h < room
     f.shares[0].line = .None

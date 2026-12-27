@@ -3,8 +3,7 @@
 //!
 //! Keys are minted outside core (the server draws them from the OS RNG) and
 //! handed to [`crate::apply::apply`] through [`FreshKeys`]; core itself never
-//! generates randomness. Live handles ([`crate::SessionId`],
-//! [`crate::ResourceId`]) are a separate family and never appear in records.
+//! generates randomness.
 //!
 //! Text form: lowercase RFC 4648 base32 without padding, 26 characters for
 //! 16 bytes. [`Key16::short`] shortens it to the shortest unique prefix of

@@ -81,7 +81,7 @@ pub(super) fn resource_move_refusals_and_ephemeral_source_deletion() {
     );
     let applied = h.move_resource(r, quick, dest).expect("move");
     assert!(applied.effects.is_empty(), "a move never touches execution");
-    assert!(h.reg.org().session(&quick).is_none(), "emptied ephemeral");
+    assert!(h.org.session(&quick).is_none(), "emptied ephemeral");
     assert_eq!(h.session(dest).members, vec![r]);
     assert!(
         applied
@@ -97,7 +97,7 @@ pub(super) fn moving_out_prunes_the_source_arrangement() {
     let (mut h, a, b, [r1, r2]) = two_sessions_with_a_split(0.5);
     let ak = h.session(a).arrangement.expect("linked");
     h.move_resource(r1, a, b).expect("move");
-    let arrangement = h.reg.org().arrangement(&ak).expect("kept");
+    let arrangement = h.org.arrangement(&ak).expect("kept");
     assert_eq!(arrangement.resources(), vec![r2]);
     assert_eq!(arrangement.revision, Revision(3));
 }
@@ -109,7 +109,7 @@ pub(super) fn undoing_a_move_restores_the_source_placement() {
     let moved = h.move_resource(r1, a, b).expect("move");
     h.undo(moved.operation).expect("undo");
     assert_eq!(h.resource(r1).session, a);
-    let arrangement = h.reg.org().arrangement(&ak).expect("kept");
+    let arrangement = h.org.arrangement(&ak).expect("kept");
     assert_eq!(
         arrangement.groups,
         vec![split_group(0.3, r1, r2)],
@@ -124,10 +124,7 @@ pub(super) fn undoing_a_move_out_of_a_deleted_session_refuses() {
     let dest = h.create_session("dest", SessionLifetime::Persistent);
     let r = h.session(quick).members[0];
     let moved = h.move_resource(r, quick, dest).expect("move");
-    assert!(
-        h.reg.org().session(&quick).is_none(),
-        "the empty ephemeral went"
-    );
+    assert!(h.org.session(&quick).is_none(), "the empty ephemeral went");
     assert_eq!(
         h.undo(moved.operation).err(),
         Some(Refusal::InvalidArgument {
@@ -261,7 +258,7 @@ pub(super) fn inbox_resolve_clears_intake_and_undo_restores_it() {
     let mut record = h.session(s);
     record.awaiting_organization = true;
     record.revision = record.revision.next();
-    h.reg.commit(&phux_core::Transition {
+    h.org.commit(&phux_core::Transition {
         deltas: vec![phux_core::Delta::PutSession(record)],
         events: vec![],
         receipt: None,
@@ -392,7 +389,7 @@ pub(super) fn retries_replay_the_receipt_and_reject_a_changed_payload() {
     assert!(again.replayed);
     assert_eq!(again.reply, first.reply);
     assert!(again.effects.is_empty() && again.transition.is_empty());
-    assert_eq!(h.reg.org().sessions().count(), 2, "no second session");
+    assert_eq!(h.org.sessions().count(), 2, "no second session");
 
     let changed = Command {
         operation,
@@ -439,7 +436,7 @@ pub(super) fn a_locked_tab_refuses_close_until_unlocked_but_not_a_session_kill()
 
     assert!(refused(&mut h, terminate(r1)), "its last pane is refused");
     h.run(terminate(r2)).expect("an unlocked tab still closes");
-    let current = h.reg.org().arrangement(&ak).expect("kept").revision;
+    let current = h.org.arrangement(&ak).expect("kept").revision;
     let replace = |groups| Op::ArrangementReplace {
         owner,
         expected: current,
@@ -452,7 +449,7 @@ pub(super) fn a_locked_tab_refuses_close_until_unlocked_but_not_a_session_kill()
     );
     h.run(replace(vec![tab(5, 1, r1), tab(6, 2, r2)]))
         .expect("a replace that keeps it");
-    let groups = &h.reg.org().arrangement(&ak).expect("kept").groups;
+    let groups = &h.org.arrangement(&ak).expect("kept").groups;
     assert!(
         groups[0].locked,
         "a replace that omits the flag keeps the lock"
@@ -491,7 +488,7 @@ pub(super) fn locked_tab_refuses_owner_resource_remove_but_allows_system_retirem
     };
     let r = created.resource.expect("resource key");
     let ak = h.session(s).arrangement.expect("arrangement");
-    let gid = h.reg.org().arrangement(&ak).expect("kept").groups[0].id;
+    let gid = h.org.arrangement(&ak).expect("kept").groups[0].id;
     let owner = ArrangementOwner::Session(s);
     h.run(Op::ArrangementLock {
         owner,
@@ -522,7 +519,7 @@ pub(super) fn noop_resource_move_produces_no_undo_and_does_not_pin_destination_a
     let r2 = h.shell_in(s2);
     let ak1 = h.session(s1).arrangement.expect("s1 arrangement");
     let rev1 = h.session(s1).revision;
-    let arr_rev1 = h.reg.org().arrangement(&ak1).expect("arr1").revision;
+    let arr_rev1 = h.org.arrangement(&ak1).expect("arr1").revision;
 
     // Single no-op move: from == to produces no undo and bumps no revisions.
     let noop_applied = h
@@ -541,10 +538,7 @@ pub(super) fn noop_resource_move_produces_no_undo_and_does_not_pin_destination_a
         .expect("receipt stored");
     assert!(receipt.undo.is_none(), "no-op move must not record undo");
     assert_eq!(h.session(s1).revision, rev1);
-    assert_eq!(
-        h.reg.org().arrangement(&ak1).expect("arr1").revision,
-        arr_rev1
-    );
+    assert_eq!(h.org.arrangement(&ak1).expect("arr1").revision, arr_rev1);
 
     // Batch move mixing an already-in-destination resource (r1) with a moved resource (r2):
     // must not snapshot or pin s1's untouched arrangement in Undo.

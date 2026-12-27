@@ -1,7 +1,14 @@
 // Drives the Blood client (`blood/client`) against a throwaway phux server and compares what it
 // draws with `phux snapshot`. The client runs in a pane of a second throwaway server, so the
 // screen it draws is read the same way: two terminal engines, two paths, one text.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -45,6 +52,12 @@ export class Server {
     // The login shell of whoever runs this would start otherwise.
     mkdirSync(join(this.dir, "CONFIG/phux"));
     writeFileSync(join(this.dir, "CONFIG/phux/config.toml"), '[defaults]\nshell = "/bin/sh"\n');
+  }
+
+  /** Every server with this config leaves it to a person to start again what ended with the one before. */
+  againByHand(): void {
+    const config = join(this.dir, "CONFIG/phux/config.toml");
+    appendFileSync(config, "[restore]\non-start = false\n");
   }
 
   async start(...more: string[]): Promise<void> {

@@ -208,3 +208,50 @@ fn legacy_command_env_is_scrubbed_and_context_is_owned() {
     );
     assert_eq!(fields[5], "/dev/null/phux-action.sock");
 }
+
+#[test]
+fn busy_run_log_writers_do_not_hold_invocations_indefinitely() {
+    let directory = tempfile::tempdir().expect("temp");
+    let path = directory.path().join("runs.jsonl");
+    let held = std::fs::File::create(&path).expect("log");
+    held.lock().expect("hold writer lock");
+    let record = phux_plugin::run_log::RunRecord::from_action(
+        &request(),
+        &Err(PluginActionError::ClientOnlyUnsupported),
+    );
+    let start = std::time::Instant::now();
+    let error =
+        phux_plugin::run_log::record_at(&path, &record).expect_err("bounded lock contention");
+    assert!(error.contains("busy"), "{error}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn legacy_blocking_bridge_keeps_captured_output_and_run_logging() {
+    let (directory, config) = super::support::fixture("exit 0");
+    let mut request = super::support::request();
+    request.action_id = "legacy".into();
+    let log = directory.path().join("legacy-runs.jsonl");
+    let output = phux_plugin::run_configured_action_blocking(&config, &request, log.clone())
+        .expect("legacy run");
+    assert_eq!(output.exit_code, Some(0));
+    let records = phux_plugin::run_log::read(&log).expect("log");
+    assert_eq!(records.len(), 1);
+    assert!(records[0].succeeded());
+    assert_eq!(records[0].stdout, output.stdout);
+}
+
+#[tokio::test]
+async fn an_action_has_a_state_directory_outside_its_package() {
+    let (directory, config) = super::support::fixture("exit 0");
+    let mut legacy = super::support::request();
+    legacy.action_id = "legacy".into();
+    let output = phux_plugin::run_configured_action(&config, &legacy)
+        .await
+        .expect("legacy");
+    assert_eq!(output.exit_code, Some(0));
+    let state = phux_plugin::paths::default_plugin_state_dir("test.stdio");
+    assert_eq!(output.stdout, state.to_string_lossy());
+    assert!(!state.starts_with(directory.path()));
+    assert!(state.is_dir());
+}

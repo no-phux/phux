@@ -2,12 +2,11 @@
 import { resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { Server, until } from "./live.ts";
-import type { Two } from "./live-two.ts";
 
 const PANE = "chats";
 
 export async function twoChatCheck(
-  two: Two,
+  client: string,
   phux: string,
   say: (line: string) => void,
 ): Promise<void> {
@@ -34,7 +33,7 @@ export async function twoChatCheck(
     await Promise.all([desk.start(), there.start()]);
     there.run("chat", "new", "plan");
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
-    const set = `${there.home} PHUX_SOCKET='${there.socket}' PHUX_BLOOD_TUI='${resolve(two.client)}'`;
+    const set = `${there.home} PHUX_SOCKET='${there.socket}' PHUX_BLOOD_TUI='${resolve(client)}'`;
     keys(`clear; env ${set} '${resolve(phux)}' attach plan; echo rc=$?`, "Enter");
     await until("the first words", () => text().includes("Your session is live"));
     keys("Escape");

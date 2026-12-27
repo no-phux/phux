@@ -203,26 +203,20 @@ Vendor rate limits still apply.
 
 | To change | Start at |
 | --- | --- |
-| server behavior | `phux-server/src/runtime/mod.rs`, `runtime/connections/`, `state/mod.rs`, `runtime/apps/` |
-| organization | `phux-core/src/apply.rs`, `phux-server/src/state/org.rs`, `org_store/` |
-| input handling | `phux-server/src/runtime/apps/terminal/input_lane/` |
+| server behavior | `phux-server/src/server2/mod.rs`, which says how its parts join |
+| blocks | `phux-core/src/block/`, `phux-server/src/creators/`, `phux-server/src/edge2/` |
+| input handling | `phux-server/src/server2/typing.rs`, `server2/terminal/` |
 | terminal UI | `blood/client`: `net/`, `state/`, `input/`, `screen/` |
-| the wire | `phux-protocol/src/wire/frame/catalog.rs`, `wire/frame/{tags,command_tags}.rs`, `wire/field/`, `caps/server_features.rs`, `kinds.rs`; then [regenerate](./protocol.md) |
+| the wire | `phux-protocol/src/v2/`; then [regenerate](./protocol.md) |
 | CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |
-| authorization | `phux-server/src/policy.rs`, `workload.rs`, `phux-protocol/src/kinds.rs` |
+| authorization | `phux-server/src/server2/rights.rs`, `edge2/`, `policy.rs`, `workload.rs` |
 | remote access | `phux/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-server/src/transport/` |
 
-Each resource kind implements `ResourceApp` in
-`phux-server/src/runtime/apps/`. Host operation owners in
-`runtime/commands/`, `runtime/spawn/`, `runtime/upgrade/kinds/`, and
-`state/org/operation.rs` resolve current authority and exact affected
-resources, retain registration ownership, and coordinate persistence,
-effects, and publication. Apps receive stream/capture capabilities and engine
-facts, not a generic context with unrelated state-table access. `app_for` is
-exhaustive over kinds; upgrade ordering is checked against the catalog.
-Kind-owned companions preserve direct engine access; the executable injects
-`TerminalEngineFactory`.
+Each kind of block comes from a creator, a program that connects as a client
+does. The terminal is one that the server runs itself, in
+`phux-server/src/server2/terminal/`. The server knows of a kind only what its
+creator declares. The executable injects `TerminalEngineFactory`.
 
 ## Decisions
 

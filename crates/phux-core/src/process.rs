@@ -9,10 +9,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// `schema_version` stamped on the `GET_TERMINAL_STATE` JSON. Moves only
-/// when a key is removed, renamed, or retyped.
-pub const TERMINAL_STATE_SCHEMA_VERSION: u32 = 1;
-
 /// How a Terminal's child process left: `status` for `_exit(n)`, `signal`
 /// for a death by signal, both `None` when unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
