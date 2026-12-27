@@ -112,21 +112,12 @@ pub(crate) fn finalize_recording(rec: Option<&RecordSpec>) {
     }
 }
 
-/// The client's cwd as a wire `cwd`, so a seed pane starts in the user's
-/// project directory rather than the daemon's. `None` only when unreadable; the
-/// server validates it and falls back to its default.
-pub(crate) fn client_cwd() -> Option<String> {
-    std::env::current_dir()
-        .ok()
-        .map(|path| path.to_string_lossy().into_owned())
-}
-
 pub(crate) mod asks;
 mod blood;
 mod bridge;
 pub(crate) mod far;
-pub(crate) mod host_pipe;
 mod home;
+pub(crate) mod host_pipe;
 mod local;
 mod lost;
 pub(crate) mod native;
@@ -134,7 +125,6 @@ pub(crate) mod remote;
 mod stdio;
 pub(crate) use blood::attach;
 pub(crate) use home::{configured_seed, configured_session_name_template};
-pub(crate) use remote::{Repair, run_attach_remote, run_attach_remote_outcome};
 pub(crate) use stdio::run_attach_stdio;
 
 #[cfg(test)]

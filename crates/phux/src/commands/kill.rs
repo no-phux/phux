@@ -1,13 +1,10 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::attach::AttachError;
-use phux_client::kill::ShutdownOutcome;
 use phux_config::socket::default_socket_path;
 
+use crate::commands::cli_runtime;
 use crate::commands::json_err::{self, codes};
-use crate::commands::server_target::ServerTarget;
-use crate::commands::{cli_runtime, report_no_server, warn_interleaved_degradation};
 
 /// The refusal of a kill that names nothing.
 pub(crate) fn nothing_to_kill() -> json_err::Refusal {
@@ -50,43 +47,14 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
         phux_config::socket::SocketState::Live => {}
     }
 
-    if phux_config::socket::is_line_two(&socket_path) {
-        return rt.block_on(async {
-            if super::server::two::ask_to_end(&socket_path).await.is_none() {
-                error!(
-                    "the server at {} was not asked to end",
-                    socket_path.display()
-                );
-                return ExitCode::FAILURE;
-            }
-            until_gone(&socket_path).await
-        });
-    }
-
-    rt.block_on(async move {
-        let mut conn = match ServerTarget::local(&socket_path).connect().await {
-            Ok(conn) => conn,
-            Err(err) => return report_no_server(&err, &socket_path, "kill --server"),
-        };
-
-        let result = phux_client::kill::shutdown(&mut conn, 1).await;
-        drop(conn);
-        match result {
-            // The server acks then tears down, so losing the connection at
-            // any point after the request is the expected shape, not a fault.
-            Ok((ShutdownOutcome::Ok, degradation)) => warn_interleaved_degradation(&degradation),
-            Err(AttachError::Disconnected) => {}
-            Ok((outcome, degradation)) => {
-                warn_interleaved_degradation(&degradation);
-                error!("{}", crate::replies::shutdown_failure(&outcome));
-                return ExitCode::from(2);
-            }
-            Err(err) => {
-                error!("kill --server failed: {err}");
-                return ExitCode::FAILURE;
-            }
+    rt.block_on(async {
+        if super::server::two::ask_to_end(&socket_path).await.is_none() {
+            error!(
+                "the server at {} was not asked to end",
+                socket_path.display()
+            );
+            return ExitCode::FAILURE;
         }
-
         until_gone(&socket_path).await
     })
 }

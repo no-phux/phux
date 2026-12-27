@@ -47,12 +47,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::RuntimeInfo(args) => commands::runtime_info::run(args.json.json),
         Command::Update(args) => commands::update::run(args, socket.as_deref()),
         Command::Channel(args) => commands::channel::run(args, socket.as_deref()),
-        Command::Upgrade(args) => commands::upgrade::run_upgrade(
-            socket,
-            args.all,
-            args.close_agent_sessions,
-            args.json.json,
-        ),
+        Command::Upgrade(args) => commands::upgrade::run_upgrade(socket, args.all, args.json.json),
         Command::Launch(args) => commands::launch::run(args),
         Command::Rec(args) => commands::rec::run(args),
         Command::Play(args) => commands::play::run(args, socket),

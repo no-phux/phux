@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use phux_client_runtime::release::Channel;
 use phux_config::socket::is_line_two;
-use phux_server::upgrade::blob::NO_LINE_ONE;
 
 use crate::commands::upgrade::{RefusalClass, classify};
 
@@ -90,11 +89,6 @@ impl Served {
         channel != Channel::Blood && is_refused && is_line_two(&self.socket)
     }
 
-    /// A 1.x server, of whoever has a phux without one now.
-    fn is_left_in_one(&self) -> bool {
-        matches!(&self.went, Handoff::Refused(why) if why.contains(NO_LINE_ONE))
-    }
-
     pub(crate) fn document(&self) -> serde_json::Value {
         serde_json::json!({
             "socket": self.socket.display().to_string(),
@@ -107,9 +101,6 @@ impl Served {
     pub(crate) fn line(&self, channel: Channel) -> Option<String> {
         if self.is_left_in_two(channel) {
             return Some(LEFT_IN_TWO.to_owned());
-        }
-        if self.is_left_in_one() {
-            return Some(LEFT_IN_ONE.to_owned());
         }
         let upgrade = format!("`{}`", command(&self.socket, self.is_usual));
         let said = match &self.went {
@@ -136,10 +127,6 @@ impl Served {
             Handoff::Refused(message) => {
                 let next = match classify(message) {
                     RefusalClass::Transient => format!("run {upgrade} to retry"),
-                    RefusalClass::LegacyAgentSessions => format!(
-                        "`{} --close-agent-sessions` closes its agent sessions and retries",
-                        command(&self.socket, self.is_usual)
-                    ),
                     RefusalClass::Fatal => format!("fix the cause, then run {upgrade}"),
                 };
                 format!(
@@ -224,15 +211,5 @@ mod tests {
         assert_eq!(two.as_deref(), Some(LEFT_IN_TWO));
         let one = refused("/run/phux/phux.sock").line(Channel::Stable);
         assert!(one.is_some_and(|line| line.contains("refused the handoff")));
-    }
-
-    #[test]
-    fn a_1x_server_that_no_program_can_take_over_is_no_fault() {
-        let served = Served {
-            socket: PathBuf::from("/run/phux/phux.sock"),
-            is_usual: false,
-            went: Handoff::Refused(format!("phux cannot resume this server: {NO_LINE_ONE}")),
-        };
-        assert_eq!(served.line(Channel::Blood).as_deref(), Some(LEFT_IN_ONE));
     }
 }

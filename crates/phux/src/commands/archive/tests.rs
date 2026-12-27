@@ -1,9 +1,9 @@
 #[cfg(test)]
 mod tests {
+    use phux_client::layout::{Group, LayoutState};
     use phux_protocol::ids::{SessionId, WindowId};
     use phux_protocol::wire::frame::Command;
     use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-    use phux_client::layout::{Group, LayoutState};
 
     use super::*;
 
@@ -23,8 +23,14 @@ mod tests {
         let create = &plan.creates[0];
         let launch = pane_launch(&PaneSource::seed(create), &create.name, &mut Vec::new()).unwrap();
         assert_eq!(launch.command, ["old-disabled-provider", "--dangerous"]);
-        assert!(launch.env.iter().any(|(key, value)| key == "EXECUTABLE_INPUT" && value == "exact"));
-        let provenance: serde_json::Value = serde_json::from_slice(launch.restore.as_ref().unwrap()).unwrap();
+        assert!(
+            launch
+                .env
+                .iter()
+                .any(|(key, value)| key == "EXECUTABLE_INPUT" && value == "exact")
+        );
+        let provenance: serde_json::Value =
+            serde_json::from_slice(launch.restore.as_ref().unwrap()).unwrap();
         assert_eq!(provenance["integration_id"], "disabled-integration");
         assert_eq!(provenance["native_id"], "resume-123");
     }
@@ -38,7 +44,7 @@ mod tests {
         )
         .expect("archive parses");
         let plan = model::restore_plan(&archive, &[]).expect("restore plan");
-        let attrs = session_attrs(&plan.creates[0], ImportKind::Archive);
+        let attrs = session_attrs(&plan.creates[0], Path::new("/srv"));
         assert!(attrs.contains(&("project".to_owned(), "api".to_owned())));
         assert!(attrs.contains(&(
             phux_core::project_identity::attr::LINK.to_owned(),
@@ -56,7 +62,6 @@ mod tests {
         ));
     }
 
-
     #[test]
     fn linear_chain_places_every_pane_when_no_layout_was_captured() {
         let ids = vec![
@@ -67,7 +72,6 @@ mod tests {
         let tree = linear_chain(&ids);
         assert_eq!(phux_client::layout::leaves(&tree), ids);
     }
-
 
     /// Against an `ORGANIZATION` server the archive reads and writes the
     /// typed arrangement, never the `phux.tui.layout/v1` key.

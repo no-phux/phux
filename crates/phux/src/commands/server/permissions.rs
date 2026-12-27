@@ -58,26 +58,12 @@ impl PrivacyService {
             _ => None,
         }
     }
-
-    /// The `--open` value that shows this service's pane.
-    const fn cli_name(self) -> &'static str {
-        match self {
-            Self::FullDiskAccess => "full-disk-access",
-            Self::ScreenRecording => "screen-recording",
-            Self::Accessibility => "accessibility",
-        }
-    }
 }
 
 /// A `PRIVACY_STATUS` service as System Settings names it, or the wire
 /// name of one this binary does not know.
 pub(crate) fn service_label(wire: &str) -> &str {
     PrivacyService::from_wire(wire).map_or(wire, |service| service.label())
-}
-
-/// The `--open` value for a `PRIVACY_STATUS` service, when it has one.
-pub(crate) fn service_cli_name(wire: &str) -> Option<&'static str> {
-    PrivacyService::from_wire(wire).map(PrivacyService::cli_name)
 }
 
 /// A grant status in words: `not_determined` reads `not determined`.

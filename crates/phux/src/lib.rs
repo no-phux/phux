@@ -44,7 +44,6 @@ mod refdocs;
 mod refusals;
 mod replies;
 mod skill;
-mod terminal_browser;
 
 #[cfg(test)]
 mod help_inventory;

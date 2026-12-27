@@ -10,11 +10,9 @@ fn integration(agent: &'static str, installed: Option<bool>, install: &'static s
     }
 }
 
-fn server(listeners: Vec<RemoteListenerSlot>, devices: Vec<&str>) -> ServerInputs {
+fn server(listeners: Vec<RemoteListenerSlot>) -> ServerInputs {
     ServerInputs {
         listeners: Some(RemoteListenersReport::new().with_listeners(listeners)),
-        push_devices: Some(devices.into_iter().map(str::to_owned).collect()),
-        file_download: true,
     }
 }
 
@@ -39,7 +37,7 @@ fn inputs(server: Option<ServerInputs>, supervision: Supervision) -> Inputs {
         )),
         reachable: None,
         server,
-        is_two: false,
+        is_up: false,
         supervision,
     }
 }
@@ -48,7 +46,7 @@ fn inputs(server: Option<ServerInputs>, supervision: Supervision) -> Inputs {
 #[test]
 fn a_2_0_server_that_answers_is_not_called_missing() {
     let inputs = Inputs {
-        is_two: true,
+        is_up: true,
         ..inputs(None, Supervision::Unsupervised)
     };
     for item in items(&inputs) {
@@ -68,7 +66,7 @@ fn the_checklist_document_is_the_versioned_contract() {
         ListenerDisabledReason::BindFailed,
     );
     let doc = to_json(&items(&inputs(
-        Some(server(vec![quic], vec!["phone-1"])),
+        Some(server(vec![quic])),
         Supervision::Unsupervised,
     )));
     assert_eq!(
@@ -87,11 +85,11 @@ fn the_checklist_document_is_the_versioned_contract() {
                 {
                     "id": "notifications",
                     "title": "Asks and notifications",
-                    "status": "ok",
-                    "reason": "1 phone gets notifications from this host",
+                    "status": "unknown",
+                    "reason": "a 2.0 server notifies no phones yet",
                     "fix_command": null,
                     "fix_action": null,
-                    "push_devices": ["phone-1"],
+                    "push_devices": [],
                 },
                 {
                     "id": "remote_reach",
@@ -291,14 +289,4 @@ fn the_rendered_checklist_marks_off_as_neutral_with_fixes_under_it() {
         colored.contains("\x1b[32m✓\x1b[0m  File transfer"),
         "{colored}"
     );
-}
-
-#[test]
-fn a_2_0_server_is_not_blamed_for_notifications_that_do_not_exist_yet() {
-    let facts = ServerInputs {
-        push_devices: None,
-        ..server(Vec::new(), Vec::new())
-    };
-    let item = notifications(Some(&facts), true);
-    assert_eq!(item.reason, "a 2.0 server notifies no phones yet");
 }

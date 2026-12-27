@@ -2,7 +2,6 @@
 //! code or say what an unexpected reply was without dumping it as Rust
 //! `Debug` text (`docs/cli-style.md#errors`).
 
-use phux_client::kill::ShutdownOutcome;
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 
 /// A wire error code as words: `permission denied`, or `code 300` for one
@@ -82,20 +81,6 @@ pub(crate) fn value_kind(value: &CommandValue) -> String {
         _ => return "a value this build does not know".to_owned(),
     };
     format!("a {what} value")
-}
-
-/// Why `kill --server` did not stop the server: the refusal with its code,
-/// or what kind of reply came instead of an acknowledgement.
-pub(crate) fn shutdown_failure(outcome: &ShutdownOutcome) -> String {
-    match outcome {
-        ShutdownOutcome::Refused { code: c, message } => {
-            format!("server refused to stop ({}): {message}", code(*c))
-        }
-        ShutdownOutcome::Unexpected(other) => {
-            format!("the server answered SHUTDOWN with {}", kind(other))
-        }
-        ShutdownOutcome::Ok => "the server acknowledged SHUTDOWN".to_owned(),
-    }
 }
 
 #[cfg(test)]

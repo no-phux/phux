@@ -91,9 +91,7 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     #[cfg(unix)]
-    let door = |host| far::door(host, phux_config::socket::is_line_two(&socket));
-    #[cfg(unix)]
-    let door = match host.map(door).transpose() {
+    let door = match host.map(far::door).transpose() {
         Ok(door) => door,
         Err(why) => {
             error!("a socket for the other computer: {why}");

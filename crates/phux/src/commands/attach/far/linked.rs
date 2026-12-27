@@ -14,11 +14,6 @@ pub(crate) fn linked(computer: &str) -> Option<Target> {
 
 /// The names of all of them.
 pub(crate) fn all_linked() -> Vec<String> {
-    use phux_config::socket::{default_socket_path, is_line_two};
-
-    if !is_line_two(&default_socket_path()) {
-        return Vec::new();
-    }
     crate::commands::satellite::load_registry()
         .unwrap_or_default()
         .into_iter()
@@ -26,4 +21,3 @@ pub(crate) fn all_linked() -> Vec<String> {
         .map(|machine| machine.name)
         .collect()
 }
-

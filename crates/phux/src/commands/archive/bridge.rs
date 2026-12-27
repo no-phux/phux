@@ -9,100 +9,11 @@
 //! native resume. Only the owner ids and the opaque native id are archived;
 //! restore still rebuilds argv from the current integration.
 
-use std::collections::HashMap;
-
-use phux_client::agent_session_record::AgentSessionRecord;
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-
 /// The enabled integration that owns resume for one provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResumeOwner {
     pub(crate) plugin_id: String,
     pub(crate) integration_id: String,
-}
-
-/// A pane's unique live `AgentSession` that names a provider-native id.
-struct LiveSession<'a> {
-    provider: &'a str,
-    native_id: &'a str,
-}
-
-/// Merge each local pane's live `AgentSession` into `recorded` (the
-/// `phux.agent-session/v1` records read from the server).
-pub(crate) fn bridge_live_agent_sessions(
-    snapshot: &SessionSnapshot,
-    mut recorded: HashMap<ResourceId, AgentSessionRecord>,
-    sdk_owned: &HashMap<ResourceId, phux_protocol::native_agent::SpawnNativeAgent>,
-    mut resolve: impl FnMut(&str) -> Result<ResumeOwner, String>,
-) -> (HashMap<ResourceId, AgentSessionRecord>, Vec<String>) {
-    let mut owners: HashMap<String, Result<ResumeOwner, String>> = HashMap::new();
-    let mut warnings = Vec::new();
-    for pane in phux_client::resource::terminals(snapshot) {
-        if sdk_owned.contains_key(&pane.id) {
-            recorded.remove(&pane.id);
-            continue;
-        }
-        if !matches!(pane.id, ResourceId::Local { .. }) {
-            continue;
-        }
-        let Some(live) = unique_live_session(snapshot, pane) else {
-            continue;
-        };
-        let owner = owners
-            .entry(live.provider.to_owned())
-            .or_insert_with(|| resolve(live.provider));
-        let existing = recorded.get(&pane.id);
-        match bridged_record(existing, &live, owner) {
-            Ok(Some(record)) => {
-                recorded.insert(pane.id.clone(), record);
-            }
-            Err(reason) if existing.is_none() => warnings.push(format!(
-                "archive export: pane {}'s {} agent session ({}) will restore as a plain \
-                 shell: {reason}",
-                phux_client::selector::format_terminal_id(&pane.id),
-                live.provider,
-                live.native_id,
-            )),
-            Ok(None) | Err(_) => {}
-        }
-    }
-    (recorded, warnings)
-}
-
-/// The pane's only `AgentSession` child, when it names a native id. Several
-/// children are ambiguous, the same rule `agent list` applies.
-fn unique_live_session<'a>(
-    snapshot: &'a SessionSnapshot,
-    pane: &'a ResourceInfo,
-) -> Option<LiveSession<'a>> {
-    let mut children = phux_client::resource::children_of(snapshot, &pane.id);
-    let (Some(child), None) = (children.next(), children.next()) else {
-        return None;
-    };
-    let facet = child.agent.as_ref()?;
-    Some(LiveSession {
-        provider: facet.provider.as_str(),
-        native_id: facet.native_id.as_deref()?,
-    })
-}
-
-/// The record to archive for one live session, `None` to keep `existing`
-/// unchanged, or why nothing resumable could be derived.
-fn bridged_record(
-    existing: Option<&AgentSessionRecord>,
-    live: &LiveSession<'_>,
-    owner: &Result<ResumeOwner, String>,
-) -> Result<Option<AgentSessionRecord>, String> {
-    let owner = owner.as_ref().map_err(Clone::clone)?;
-    if let Some(record) = existing {
-        let same_owner =
-            record.plugin_id == owner.plugin_id && record.integration_id == owner.integration_id;
-        if !same_owner || record.native_id == live.native_id {
-            return Ok(None);
-        }
-    }
-    AgentSessionRecord::new(&owner.plugin_id, &owner.integration_id, live.native_id).map(Some)
 }
 
 /// Resolve `provider` as a detection kind to the enabled integration that

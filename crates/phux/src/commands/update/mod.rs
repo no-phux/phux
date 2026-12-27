@@ -393,17 +393,9 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
         return json_err::emit(opts.json, &err, EXIT_USAGE);
     }
 
-    // Machine output never prompts and keeps stderr quiet; the flag still
-    // grants the agent-session recovery.
-    let consent = if opts.json && !opts.close_agent_sessions {
-        super::upgrade::Consent::Advise
-    } else {
-        super::upgrade::Consent::detect(opts.close_agent_sessions)
-    };
     let asking = Asking {
         named: socket,
         bin_dir: install.bin_dir().map(Path::to_path_buf),
-        consent,
         quiet: opts.json,
     };
     let handoff = |which| asking.go(which);

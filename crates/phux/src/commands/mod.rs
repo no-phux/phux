@@ -11,7 +11,7 @@ mod diagnostics;
 mod targets;
 
 pub(crate) use cli::*;
-pub(crate) use diagnostics::{print_attach_error, report_no_server};
+pub(crate) use diagnostics::report_no_server;
 pub(crate) use targets::{agent_refusal, parse_target};
 
 /// The verb-scoped `--remote` this command carries, if any.
@@ -98,7 +98,6 @@ pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod org;
 pub(crate) mod own_program;
-#[cfg(feature = "line2")]
 pub(crate) mod pair;
 pub(crate) mod partial;
 pub(crate) mod paste;

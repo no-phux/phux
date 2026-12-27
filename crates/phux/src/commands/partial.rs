@@ -12,18 +12,8 @@
 //!   its own sentence and [`EXIT_PARTIAL_VIEW`], never "no such target". A hit
 //!   still warns, since a set-valued selector may have matched a subset.
 
-use phux_client::state::Degradation;
-
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal};
-
-/// Warn once per unreachable satellite that `verb` acted on a partial view;
-/// a no-op for a complete view.
-pub(crate) fn warn_partial_view(verb: &str, degradation: &Degradation) {
-    for notice in degradation.notices() {
-        warn!("{} saw only part of the fleet — {notice}", verb);
-    }
-}
 
 /// `err` with `why` and the computer that was asked, for a person. `--json`
 /// keeps the document that scripts know, save for a target that must be

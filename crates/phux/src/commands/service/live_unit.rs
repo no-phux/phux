@@ -16,9 +16,9 @@ use phux_protocol::wire::RemoteListenerTransport::{self, Quic, Wss};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot};
 
 use super::{
-    Manager, ServicePlan, Subject, SupervisionState, adoption_marker_path, clear_adoption_pending,
-    launchd_target, profile_suffix, render_unit, run_tool, settle_policy, supervision_state,
-    systemd_unit, systemd_unquote, unit_supervises, write_unit_files, xml_escape, xml_unescape,
+    Manager, ServicePlan, adoption_marker_path, clear_adoption_pending, profile_suffix,
+    render_unit, run_tool, settle_policy, systemd_unit, systemd_unquote, write_unit_files,
+    xml_escape, xml_unescape,
 };
 
 /// Leads the refusal of a listener whose port is in use. `phux host add`
@@ -345,80 +345,6 @@ fn probe_port(transport: RemoteListenerTransport, addr: SocketAddr) -> Option<St
     };
     (bound.err()?.kind() == std::io::ErrorKind::AddrInUse)
         .then(|| format!("{PORT_TAKEN} {kind} port {}", addr.port()))
-}
-
-/// The `--listen` / `--quic` a resuming server binds: the flags it was
-/// handed, else the ones its unit names when that unit is armed for this
-/// server or this process is the unit's main process.
-pub(crate) fn listeners_on_resume(
-    socket_path: &Path,
-    listen: Option<SocketAddr>,
-    quic: Option<SocketAddr>,
-) -> (Option<SocketAddr>, Option<SocketAddr>) {
-    if listen.is_some() && quic.is_some() {
-        return (listen, quic);
-    }
-    own_unit(socket_path).map_or((listen, quic), |(manager, body)| {
-        unit_listeners(manager, &body, listen, quic)
-    })
-}
-
-/// The flags, each absent one filled from the unit's environment.
-fn unit_listeners(
-    manager: Manager,
-    body: &str,
-    listen: Option<SocketAddr>,
-    quic: Option<SocketAddr>,
-) -> (Option<SocketAddr>, Option<SocketAddr>) {
-    let addr = |key| unit_env(manager, body, key).and_then(|value| value.parse().ok());
-    let [ws_key, quic_key] = LISTENER_KEYS;
-    (
-        listen.or_else(|| addr(ws_key)),
-        quic.or_else(|| addr(quic_key)),
-    )
-}
-
-/// This profile's unit, when it supervises `socket_path` and is armed for
-/// the server there or runs this process (an upgrade keeps the pid).
-fn own_unit(socket_path: &Path) -> Option<(Manager, String)> {
-    if let SupervisionState::Armed { manager, unit } =
-        supervision_state(Subject::Server(socket_path))
-    {
-        return Some((manager, std::fs::read_to_string(unit).ok()?));
-    }
-    let manager = Manager::host()?;
-    let unit = manager.unit_path(profile_suffix().as_deref()).ok()?;
-    let body = std::fs::read_to_string(unit).ok()?;
-    if !unit_supervises(manager, &body, socket_path) {
-        return None;
-    }
-    (main_pid(manager)? == std::process::id()).then_some((manager, body))
-}
-
-/// The main process the init system runs this profile's unit as.
-fn main_pid(manager: Manager) -> Option<u32> {
-    let ask = |tool: &str, args: &[&str]| {
-        let output = std::process::Command::new(tool).args(args).output().ok()?;
-        Some(String::from_utf8_lossy(&output.stdout).into_owned())
-    };
-    match manager {
-        Manager::Systemd => ask(
-            "systemctl",
-            &[
-                "--user",
-                "show",
-                "--property=MainPID",
-                "--value",
-                &systemd_unit(),
-            ],
-        )?
-        .trim()
-        .parse()
-        .ok(),
-        Manager::Launchd => ask("launchctl", &["print", &launchd_target()])?
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("pid = ")?.parse().ok()),
-    }
 }
 
 #[cfg(test)]

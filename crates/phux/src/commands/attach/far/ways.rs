@@ -3,9 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use phux_client::attach::NoServer;
-use phux_config::socket::{default_socket_path, is_line_two};
-
 /// The socket of a way that an attach opened, for the commands that its client
 /// runs: they are processes of their own.
 pub(crate) const WAY_ENV: &str = "PHUX_WAY";
@@ -28,16 +25,6 @@ impl Way {
         WAYS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(self);
-    }
-}
-
-/// What is done when no server runs there. On 1.x every command starts one,
-/// also to come back. That goes when 1.x does, and this function with it.
-pub(super) fn starts(asked: NoServer) -> NoServer {
-    if is_line_two(&default_socket_path()) {
-        asked
-    } else {
-        NoServer::Start
     }
 }
 

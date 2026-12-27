@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-use crate::commands::archive::{ImportKind, RestoreError, import_archive, model::WorkspaceArchive};
+use crate::commands::archive::{RestoreError, import_archive, model::WorkspaceArchive};
 use crate::commands::json_err::{self, codes};
 use crate::commands::worktree::{live_session_names, session_name_for};
 use crate::commands::{ProjectAction, cli_runtime};
@@ -453,16 +453,8 @@ fn create(
     // The trusted recipe's panes start with the session, through the
     // explicit create path; archive restore admission is never asked.
     let built = rt.block_on(async {
-        let imported = import_archive(
-            socket_path,
-            &archive,
-            "project open",
-            ImportKind::Project {
-                directory: &project.root,
-            },
-            &attrs,
-        )
-        .await?;
+        let imported =
+            import_archive(socket_path, &archive, "project open", &project.root, &attrs).await?;
         // A colliding session can appear between the first lookup and import.
         // Check before attaching to it.
         phux_client::session::check_session_directory(socket_path, session, &project.root, false)

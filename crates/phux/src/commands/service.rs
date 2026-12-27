@@ -34,7 +34,7 @@ use adoption::{
 };
 use installed::{keep_installed_tls, unit_socket_override};
 pub(crate) use linger::probe_linger;
-pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};
+pub(crate) use live_unit::PORT_TAKEN;
 use logs::{count_client_logs, run_logs, run_prune_logs};
 use policy::settle_policy;
 pub(crate) use policy::write_paired_mode;

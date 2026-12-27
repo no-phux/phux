@@ -14,16 +14,12 @@ use std::process::ExitCode;
 use phux_client::attach::connection::Connection;
 use phux_client::org::{self, CommittedDocument, KeyMatch, KeyNames, OrgError, OrgInventory};
 use phux_client::selector::Selector;
-use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::wire::frame::{OrgFilter, ResourceRecord, SessionRecord};
 
 use crate::commands::ctx;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server_target::ServerSpec;
 use crate::output::quoted;
-
-/// Schema of every result document these verbs print under `--json`.
-const SCHEMA_VERSION: u8 = 1;
 
 /// What a target names.
 #[derive(Debug, Clone)]
@@ -116,70 +112,6 @@ pub(crate) fn run_set_project(
             None => outln!("unlinked session {} from its project", quoted(&record.name)),
         }
         Ok(ExitCode::SUCCESS)
-    })
-}
-
-/// What `phux restore` relaunches ([`OrgInventory::restorable`]).
-fn restore_targets(inventory: &OrgInventory, session: Option<&SessionKey>) -> Vec<ResourceKey> {
-    inventory
-        .restorable(session)
-        .into_iter()
-        .map(|record| record.key)
-        .collect()
-}
-
-/// `phux restore [SESSION]`: relaunch every resource a server restart ended
-/// and every Terminal never started ([`restore_targets`]): one summary line,
-/// plus one per refusal (`verbose`: one per resource). Exit 0 when every
-/// relaunch committed (or there was nothing to relaunch), 2 when any was
-/// refused.
-pub(crate) fn run_restore(
-    session: Option<&str>,
-    verbose: bool,
-    dry_run: bool,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    run_on(socket, "restore", json, async |conn| {
-        let inventory = records(conn, "restore").await?;
-        let key =
-            match session {
-                None => None,
-                Some(name) => Some(inventory.session_named(name).map(|r| r.key).ok_or_else(
-                    || {
-                        Refusal::new(
-                            codes::NO_SUCH_TARGET,
-                            format!("no such session: {name}"),
-                            "run `phux ls` to see sessions",
-                            1,
-                        )
-                    },
-                )?),
-            };
-        let targets = restore_targets(&inventory, key.as_ref());
-        if dry_run {
-            let plan = restore_report::fetch_plan(conn).await;
-            let resumes = super::program_resume::fetch(conn).await;
-            return Ok(restore_report::render_dry_run(
-                &KeyNames::of_inventory(&inventory),
-                &targets,
-                &plan,
-                &resumes,
-                json,
-            ));
-        }
-        let mut results = Vec::new();
-        for target in targets {
-            let result = org::relaunch(conn, target).await;
-            results.push((target, result));
-        }
-        let names = KeyNames::of_inventory(&inventory);
-        if json {
-            return Ok(restore_report::restore_document(&names, &results));
-        }
-        Ok(restore_report::render_restore(
-            &names, &results, session, verbose,
-        ))
     })
 }
 

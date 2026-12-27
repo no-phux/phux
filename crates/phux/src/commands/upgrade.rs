@@ -1,22 +1,14 @@
 //! `phux upgrade` and the client-side upgrade driver `phux update` shares.
 //!
-//! The driver owns what a refusal means: a transient one (the tree moved, the
-//! aggregate deadline passed) is asked again on a short bounded backoff; a
-//! server that predates agent-session-safe handoff (phux-twft, fixed in
-//! d50f8979) refuses while any `AgentSession` exists, so the driver can close
-//! those sessions with consent and ask once more; anything else is final.
+//! A transient refusal (the tree moved, the aggregate deadline passed) is asked
+//! again on a short bounded backoff; anything else is final.
 
-use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
 
-use phux_config::socket::default_socket_path;
-use phux_protocol::ids::ResourceId;
-
-use crate::commands::server_target::ServerTarget;
-use crate::commands::{cli_runtime, warn_interleaved_degradation};
+use crate::commands::cli_runtime;
 use crate::output::Severity;
 
 /// What a server said when asked to graceful-upgrade.
@@ -38,10 +30,6 @@ pub(crate) const TRANSIENT_BACKOFF: [Duration; 3] = [
     Duration::from_millis(3000),
 ];
 
-/// How long the old image has to `exec` after its ack. Preparation and
-/// validation happen before the ack, so this is normally a blink.
-const EXEC_WAIT: Duration = Duration::from_secs(5);
-
 /// Server refusals that ask the caller to try again: `TreeChanged` and
 /// `PaneExiting` say so, and `HandoffDeadline` is the same race measured by
 /// the clock.
@@ -50,20 +38,11 @@ const TRANSIENT_MARKERS: [&str; 2] = [
     "did not complete within the aggregate deadline",
 ];
 
-/// The refusal a server older than d50f8979 gives while it holds any
-/// `AgentSession`: it asked every resource for a PTY handoff, and agent
-/// sessions are built with a closed upgrade mailbox. Current servers skip a
-/// closed mailbox, so no current refusal carries this text.
-const LEGACY_AGENT_SESSION_MARKER: &str =
-    "did not provide an upgrade handoff: actor mailbox closed";
-
 /// What a refusal permits the driver to do about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RefusalClass {
     /// A race the server expects to clear; asking again shortly succeeds.
     Transient,
-    /// An older server that cannot hand off while agent sessions exist.
-    LegacyAgentSessions,
     /// Asking again cannot help until something else changes.
     Fatal,
 }
@@ -75,36 +54,8 @@ pub(crate) fn classify(message: &str) -> RefusalClass {
         .any(|marker| message.contains(marker))
     {
         RefusalClass::Transient
-    } else if message.contains(LEGACY_AGENT_SESSION_MARKER) {
-        RefusalClass::LegacyAgentSessions
     } else {
         RefusalClass::Fatal
-    }
-}
-
-/// How far the driver may go when an older server refuses because of agent
-/// sessions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Consent {
-    /// `--close-agent-sessions`: close them and retry without asking.
-    Granted,
-    /// A terminal is attached: explain and ask.
-    Ask,
-    /// No one to ask: explain and print the exact commands.
-    Advise,
-}
-
-impl Consent {
-    /// The consent this process has: the flag wins, then a terminal on both
-    /// stdin and stderr, else advice only.
-    pub(crate) fn detect(close_agent_sessions: bool) -> Self {
-        if close_agent_sessions {
-            Self::Granted
-        } else if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
-            Self::Ask
-        } else {
-            Self::Advise
-        }
     }
 }
 
@@ -113,18 +64,10 @@ impl Consent {
 pub(crate) trait UpgradeEnv {
     /// Send one `UPGRADE` and classify the reply.
     fn send_upgrade(&mut self) -> Result<UpgradeAck, AttachError>;
-    /// The server's local `AgentSession` resources.
-    fn agent_sessions(&mut self) -> Result<Vec<ResourceId>, AttachError>;
-    /// Close one `AgentSession`.
-    fn close_agent_session(&mut self, session: &ResourceId) -> Result<(), String>;
     /// Wait out one backoff step.
     fn sleep(&mut self, delay: Duration);
     /// Tell the person one line (stderr); silent for machine output.
     fn say(&mut self, severity: Severity, line: &str);
-    /// Give an actionable remedy; silent for machine output.
-    fn hint(&mut self, line: &str);
-    /// Ask a yes/no question; `true` only on an explicit yes.
-    fn confirm(&mut self, action: &str) -> bool;
 }
 
 /// Ask for an upgrade, retrying transient refusals on [`TRANSIENT_BACKOFF`].
@@ -155,144 +98,12 @@ pub(crate) fn request_with_retry(env: &mut dyn UpgradeEnv) -> Result<UpgradeAck,
     Ok(ack)
 }
 
-/// The whole client-side upgrade: [`request_with_retry`], then, when an older
-/// server refuses because of agent sessions, close them under `consent` and
-/// ask once more.
-pub(crate) fn drive(
-    env: &mut dyn UpgradeEnv,
-    consent: Consent,
-    socket: Option<&Path>,
-) -> Result<UpgradeAck, AttachError> {
-    let ack = request_with_retry(env)?;
-    let UpgradeAck::Refused(message) = &ack else {
-        return Ok(ack);
-    };
-    if classify(message) != RefusalClass::LegacyAgentSessions {
-        return Ok(ack);
-    }
-
-    let sessions = match env.agent_sessions() {
-        Ok(sessions) => sessions,
-        Err(err) => {
-            env.say(
-                Severity::Warn,
-                &format!("could not list the server's agent sessions: {err}"),
-            );
-            return Ok(ack);
-        }
-    };
-    if sessions.is_empty() {
-        env.say(Severity::Warn, UNLISTED_BLOCKER);
-        return Ok(ack);
-    }
-
-    let ids = sessions
-        .iter()
-        .map(phux_client::selector::format_terminal_id)
-        .collect::<Vec<_>>();
-    if consent != Consent::Granted {
-        env.say(
-            Severity::Warn,
-            &format!(
-                "this server predates agent-session-safe handoff and cannot upgrade while agent \
-             sessions exist ({})",
-                ids.join(" ")
-            ),
-        );
-        env.say(Severity::Info, CLOSE_EFFECT);
-    }
-    let proceed = match consent {
-        Consent::Granted => true,
-        Consent::Ask => env.confirm(&format!(
-            "close {} agent session{} and retry the upgrade",
-            ids.len(),
-            if ids.len() == 1 { "" } else { "s" }
-        )),
-        Consent::Advise => {
-            for line in close_commands(&ids, socket) {
-                env.hint(&line);
-            }
-            false
-        }
-    };
-    if !proceed {
-        return Ok(ack);
-    }
-
-    for (session, id) in sessions.iter().zip(&ids) {
-        match env.close_agent_session(session) {
-            Ok(()) => env.say(Severity::Ok, &format!("closed agent session {id}")),
-            Err(err) => env.say(
-                Severity::Warn,
-                &format!("could not close agent session {id}: {err}"),
-            ),
-        }
-    }
-    let retried = request_with_retry(env)?;
-    if let UpgradeAck::Refused(message) = &retried
-        && classify(message) == RefusalClass::LegacyAgentSessions
-    {
-        env.say(Severity::Warn, STILL_BLOCKED);
-    }
-    Ok(retried)
-}
-
-/// What closing an agent session does to the pane and the harness behind it,
-/// as the integrations implement it: every phux call they make is a one-shot
-/// CLI run, an emit to a closed session is only reported, and nothing maps
-/// that failure to a reopen (`integrations/runtime/src/adapter.ts`
-/// `AgentSessionEmitter`; omp disables itself on any failure).
-const CLOSE_EFFECT: &str = "closing them keeps every pane and agent process running; only their \
-     phux event logs end, and no harness reopens one at once (pi and OpenCode do with their next \
-     agent session, omp when it restarts)";
-
-/// The legacy refusal with no listed agent session: the old server still holds
-/// a resource handle whose registry entry is gone (the other half of
-/// phux-twft), which no client verb can reach.
-const UNLISTED_BLOCKER: &str = "this server predates agent-session-safe handoff and is holding \
-     a resource it no longer lists, so no client command can clear it; it stays on its version, \
-     with everything in it running, until it is restarted, which ends every pane";
-
-/// The legacy refusal again after closing every listed session.
-const STILL_BLOCKED: &str = "still refused after closing the agent sessions: a harness may have \
-     opened a new one, or the server is holding a resource it no longer lists; run the upgrade \
-     again, and if it keeps refusing the server stays on its version, with everything in it \
-     running, until it is restarted, which ends every pane";
-
-/// The exact commands that close `ids` and retry, for a caller with no one to
-/// ask.
-fn close_commands(ids: &[String], socket: Option<&Path>) -> Vec<String> {
-    let phux = socket.map_or_else(
-        || "phux".to_owned(),
-        |path| {
-            format!(
-                "phux --socket {}",
-                super::ssh_bootstrap::shell_quote(&path.to_string_lossy())
-            )
-        },
-    );
-    let mut lines = vec![
-        "to close them and retry, run:".to_owned(),
-        format!("  {phux} upgrade --close-agent-sessions"),
-        "or, one at a time:".to_owned(),
-    ];
-    lines.extend(
-        ids.iter()
-            .map(|id| format!("  {phux} agent session close {id}")),
-    );
-    lines.push(format!("  {phux} upgrade"));
-    lines
-}
-
 /// The live [`UpgradeEnv`]: one local server, one runtime, stderr, and the
 /// terminal.
 pub(crate) struct LiveUpgrade<'a> {
     socket: &'a Path,
     runtime: tokio::runtime::Runtime,
     quiet: bool,
-    /// After an ack, hold the connection until the old image closes it at
-    /// `exec`, so a later connection reaches the new image.
-    await_exec: bool,
 }
 
 impl<'a> LiveUpgrade<'a> {
@@ -308,67 +119,13 @@ impl<'a> LiveUpgrade<'a> {
             socket,
             runtime,
             quiet,
-            await_exec: false,
         })
     }
 }
 
 impl UpgradeEnv for LiveUpgrade<'_> {
     fn send_upgrade(&mut self) -> Result<UpgradeAck, AttachError> {
-        if phux_config::socket::is_line_two(self.socket) {
-            return self.send_two();
-        }
-        let (socket, await_exec) = (self.socket, self.await_exec);
-        self.runtime.block_on(async move {
-            let mut conn = ServerTarget::local(socket).connect().await?;
-            match phux_client::upgrade::upgrade(&mut conn, 0).await {
-                // The pre-exec ack. A `Disconnected` immediately after is the
-                // expected blink as the old image is replaced — both mean the
-                // upgrade is under way.
-                Ok((ack, degradation)) => {
-                    warn_interleaved_degradation(&degradation);
-                    if await_exec && ack == UpgradeAck::Upgrading {
-                        let closed = async { while conn.recv().await.is_ok() {} };
-                        let _ = tokio::time::timeout(EXEC_WAIT, closed).await;
-                    }
-                    Ok(ack)
-                }
-                Err(AttachError::Disconnected) => Ok(UpgradeAck::Upgrading),
-                Err(err) => Err(err),
-            }
-        })
-    }
-
-    fn agent_sessions(&mut self) -> Result<Vec<ResourceId>, AttachError> {
-        let socket = self.socket;
-        self.runtime.block_on(async move {
-            let mut conn = ServerTarget::local(socket).connect().await?;
-            let (snapshot, _degradation) = phux_client::state::get_state_on(&mut conn)
-                .await?
-                .into_parts();
-            Ok(snapshot
-                .resources
-                .iter()
-                .filter(|info| {
-                    phux_client::resource::is_agent_session(info)
-                        && matches!(info.id, ResourceId::Local { .. })
-                })
-                .map(|info| info.id.clone())
-                .collect())
-        })
-    }
-
-    fn close_agent_session(&mut self, session: &ResourceId) -> Result<(), String> {
-        let socket = self.socket;
-        self.runtime.block_on(async move {
-            let mut conn = ServerTarget::local(socket)
-                .connect()
-                .await
-                .map_err(|err| err.to_string())?;
-            phux_client::agent_session::close(&mut conn, session)
-                .await
-                .map_err(|err| err.to_string())
-        })
+        self.send_two()
     }
 
     fn sleep(&mut self, delay: Duration) {
@@ -380,14 +137,11 @@ impl UpgradeEnv for LiveUpgrade<'_> {
             crate::output::diagnostic(severity, format_args!("{line}"));
         }
     }
+}
 
-    fn hint(&mut self, line: &str) {
-        if !self.quiet {
-            hint!("{line}");
-        }
-    }
-
-    fn confirm(&mut self, action: &str) -> bool {
+impl LiveUpgrade<'_> {
+    /// Ask a yes or no question; `true` only on an explicit yes.
+    fn confirm(&self, action: &str) -> bool {
         !self.quiet && super::confirm::confirmed(false, action).is_ok()
     }
 }
@@ -396,12 +150,6 @@ impl UpgradeEnv for LiveUpgrade<'_> {
 /// no retry: the attach-time skew reconciliation stays best-effort.
 pub(crate) fn request_upgrade(socket_path: &Path) -> Result<UpgradeAck, AttachError> {
     LiveUpgrade::new(socket_path, true)?.send_upgrade()
-}
-
-/// The socket to dial, and the explicit `--socket` (if any) that printed
-/// commands must repeat to reach the same server.
-pub(crate) fn resolve_socket(socket: Option<PathBuf>) -> (PathBuf, Option<PathBuf>) {
-    (socket.clone().unwrap_or_else(default_socket_path), socket)
 }
 
 pub(crate) mod all;

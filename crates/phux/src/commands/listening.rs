@@ -1,10 +1,8 @@
-//! Where the server on a socket is reached from elsewhere, whichever protocol it
-//! speaks.
+//! Where the server on a socket is reached from elsewhere.
 
 use std::path::Path;
 
 use phux_client::attach::AttachError;
-use phux_client::attach::connection::Connection;
 use phux_protocol::wire::RemoteListenersReport;
 
 /// What a server that answers says of itself.
@@ -22,17 +20,6 @@ pub(crate) struct Listening {
 ///
 /// It can't be reached, or it does not answer this.
 pub(crate) async fn listening(socket: &Path) -> Result<Listening, AttachError> {
-    if phux_config::socket::is_line_two(socket) {
-        return two(socket).await;
-    }
-    let mut conn = Connection::connect(socket).await?;
-    let server = conn.server_id().map(<[u8]>::to_vec);
-    let view = phux_client::state::get_state_on(&mut conn).await?;
-    let report = view.snapshot().listeners().cloned();
-    Ok(Listening { server, report })
-}
-
-async fn two(socket: &Path) -> Result<Listening, AttachError> {
     use phux_client::blocks::{Link, LinkError};
     use phux_protocol::v2::host::LISTENERS;
 

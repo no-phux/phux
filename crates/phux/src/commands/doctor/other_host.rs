@@ -5,33 +5,15 @@
 
 use std::process::ExitCode;
 
-use phux_client::org::OrgError;
-use phux_config::socket::{default_socket_path, is_line_two};
-
 use super::checklist;
-use crate::commands::json_err::{self, CliError, codes};
-use crate::commands::remote_target;
-use crate::commands::server_target::{self, ServerSpec, ServerTarget};
 use crate::commands::sh_quote;
 
 /// Exit 0 when the list came back (an item that is off is not a failure, as
 /// locally), 1 when it could not be had.
-pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
-    let host = spec.remote.clone().unwrap_or_default();
-    if is_line_two(&default_socket_path()) {
-        return match crate::commands::two::checklist_of(&host, CHECKS_TAKE) {
-            Ok(doc) => show(json, &host, &doc),
-            Err(refusal) => refusal.emit(json),
-        };
-    }
-    let (rt, target) = match spec.prepare("doctor", json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    match rt.block_on(fetch(&target)) {
-        Ok(doc) => show(json, &host, &doc),
-        Err(OrgError::Attach(err)) => target.report_unreachable(json, &err, "doctor"),
-        Err(err) => json_err::emit(json, &refusal(&host, &err), 1),
+pub(crate) fn run(json: bool, host: &str) -> ExitCode {
+    match crate::commands::two::checklist_of(host, CHECKS_TAKE) {
+        Ok(doc) => show(json, host, &doc),
+        Err(refusal) => refusal.emit(json),
     }
 }
 
@@ -54,12 +36,6 @@ fn show(json: bool, host: &str, doc: &serde_json::Value) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Ask `target` for its checklist.
-pub(crate) async fn fetch(target: &ServerTarget) -> Result<serde_json::Value, OrgError> {
-    let mut conn = target.connect().await.map_err(OrgError::Attach)?;
-    phux_client::checklist::fetch_on(&mut conn).await
-}
-
 /// `command`, a fix meant for `host`'s own shell, as one command run here.
 pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
     let script = format!("{command}; exec \"${{SHELL:-sh}}\" -l");
@@ -74,21 +50,7 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
 /// some are missing, then each fix as a command run from here. Best effort
 /// and bounded; `None` when they are fine or the host can't say.
 pub(crate) fn missing_agents(host: &str) -> Option<Vec<String>> {
-    if is_line_two(&default_socket_path()) {
-        return agent_lines(
-            host,
-            &crate::commands::two::checklist_of(host, ASK_TIMEOUT).ok()?,
-        );
-    }
-    let rt = crate::commands::cli_runtime().ok()?;
-    let entry = remote_target::find_entry(&remote_target::parse_target(host).ok()?)?;
-    let server = server_target::plan_entry(&rt, &entry, "doctor").ok()?;
-    let target = ServerTarget::Remote(Box::new(server));
-    // The timer must be made inside the runtime, so the timeout is too.
-    let doc = rt
-        .block_on(async { tokio::time::timeout(ASK_TIMEOUT, fetch(&target)).await })
-        .ok()?
-        .ok()?;
+    let doc = crate::commands::two::checklist_of(host, ASK_TIMEOUT).ok()?;
     agent_lines(host, &doc)
 }
 
@@ -113,21 +75,6 @@ const CHECKS_TAKE: std::time::Duration = std::time::Duration::from_secs(35);
 
 /// How long `host add` waits for the new host's checklist.
 const ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn refusal(host: &str, err: &OrgError) -> CliError {
-    match err {
-        OrgError::Unsupported => CliError::new(
-            codes::SERVER_TOO_OLD,
-            format!("{host}'s phux server is too old to report what works there"),
-            format!("update phux on {host}, then run this again"),
-        ),
-        err => CliError::new(
-            codes::TRANSPORT,
-            format!("{host} could not report what works there: {err}"),
-            format!("run `phux doctor` on {host} itself"),
-        ),
-    }
-}
 
 #[cfg(test)]
 mod tests {

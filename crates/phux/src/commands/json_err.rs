@@ -27,7 +27,6 @@ use phux_client::attach::AttachError;
 pub(crate) use phux_client::contract::error_document;
 pub(crate) use phux_client::contract::{
     ERROR_SCHEMA_VERSION, codes, error_line, socket_denied_remedy, transport_refusal,
-    unreachable_socket_message,
 };
 
 /// One CLI failure: the shared [`phux_client::contract::Refusal`], under the

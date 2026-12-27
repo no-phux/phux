@@ -19,14 +19,13 @@ use crate::commands::new::unique_session_name;
 /// they leave: that is `Err`.
 type Opened = Result<Value, ExitCode>;
 
-/// Run `argv` in `dir` beside this pane, or in a new session. `None` when
-/// `socket` is not one of a 2.0 server.
-pub(crate) fn migrate(argv: Vec<String>, dir: PathBuf, socket: PathBuf) -> Option<Opened> {
+/// Run `argv` in `dir` beside this pane, or in a new session.
+pub(crate) fn migrate(argv: Vec<String>, dir: PathBuf, socket: PathBuf) -> Opened {
     let (runtime, two) = there(socket, true)?;
     let opened = two.and_then(|two| runtime.block_on(two.migrates(argv, dir)));
     // A read of the terminal may still wait for a key.
     runtime.shutdown_background();
-    Some(opened.unwrap_or_else(|why| Err(why.emit(crate::json_output_requested()))))
+    opened.unwrap_or_else(|why| Err(why.emit(crate::json_output_requested())))
 }
 
 impl Two {
@@ -42,7 +41,7 @@ impl Two {
         let applied = self.make(None, &create).await?;
         if !self.json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
             return self
-                .present(AttachTarget::ByName(name), None, false)
+                .present(AttachTarget::ByName(name), None)
                 .await
                 .map(Err);
         }

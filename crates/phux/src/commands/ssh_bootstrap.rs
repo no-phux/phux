@@ -139,7 +139,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         }
     };
     info!("attaching over QUIC to {target}; ssh is out of the path");
-    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec).code
+    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec)
 }
 
 /// While this attach rides ssh, bootstrap a listener without a prompt and

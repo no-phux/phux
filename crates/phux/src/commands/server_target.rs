@@ -14,7 +14,6 @@ use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachError, Dial};
-use phux_client::state::StateView;
 use phux_config::socket::default_socket_path;
 
 use super::attach::native::{self, DialPlan, DialRefusal};
@@ -158,17 +157,6 @@ fn dial_entry(
     json: bool,
 ) -> Result<RemoteServer, ExitCode> {
     plan_entry(rt, entry, verb).map_err(|err| json_err::emit(json, &err, 1))
-}
-
-/// Plan a registered entry's dial without printing anything: the refusal is
-/// returned for the caller to report, which is what lets `phux ls --all`
-/// fold one bad entry into its row instead of failing the whole listing.
-pub(crate) fn plan_entry(
-    rt: &tokio::runtime::Runtime,
-    entry: &RemoteEntry,
-    verb: &str,
-) -> Result<RemoteServer, CliError> {
-    plan_entry_inner(rt, entry, verb, true)
 }
 
 fn plan_entry_inner(
@@ -356,19 +344,6 @@ impl ServerTarget {
         Self::Local(path.to_path_buf())
     }
 
-    /// The local socket path, when the target is local.
-    pub(crate) fn socket_path(&self) -> Option<&Path> {
-        match self {
-            Self::Local(path) => Some(path),
-            Self::Remote(_) => None,
-        }
-    }
-
-    /// Whether it runs elsewhere.
-    pub(crate) fn is_remote(&self) -> bool {
-        self.socket_path().is_none_or(super::attach::far::is_way)
-    }
-
     /// The dial for an attach against this server.
     pub(crate) fn dial(&self) -> Dial {
         match self {
@@ -383,12 +358,6 @@ impl ServerTarget {
             Self::Local(path) => Connection::connect(path).await,
             Self::Remote(remote) => Connection::connect_dial(&remote.dial).await,
         }
-    }
-
-    /// Connect and fetch the server-wide session snapshot.
-    pub(crate) async fn get_state(&self) -> Result<StateView, AttachError> {
-        let mut conn = self.connect().await?;
-        phux_client::state::get_state_on(&mut conn).await
     }
 
     /// Report a failure talking to this server and return exit code 1 (4
@@ -412,17 +381,6 @@ impl ServerTarget {
                 remote.failure(err, verb),
                 crate::exit_codes::transport_exit(err),
             ),
-        }
-    }
-
-    /// Report a failed attach, for `phux new`'s create-and-attach path.
-    pub(crate) fn report_attach_failure(&self, err: &AttachError, session: &str) {
-        match self {
-            Self::Local(path) => super::print_attach_error(err, path, session),
-            Self::Remote(remote) => {
-                let verb = format!("attach to session {}", crate::output::quoted(session));
-                let _ = json_err::emit(false, &remote.failure(err, &verb), 1);
-            }
         }
     }
 }

@@ -3,8 +3,6 @@
 use phux_protocol::wire::frame::TerminalSignal;
 use usage::{Args, ValueEnum};
 
-use crate::commands::server_target;
-
 /// CLI signal names for `phux signal TARGET SIGNAL`, mapped to the
 /// wire [`TerminalSignal`]. The POSIX spellings a `kill(1)` user types
 /// (`TERM`, `SIGTERM`, `INT`, ...) are accepted as hidden aliases, in any
@@ -165,19 +163,6 @@ pub(crate) struct RemoteOpt {
     /// Use the server on another machine (`phux help remote`).
     #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
     pub(crate) remote: Option<String>,
-}
-
-impl RemoteOpt {
-    /// Pair this verb's `--remote` with the global `--socket`.
-    pub(crate) fn with_socket(
-        self,
-        socket: Option<std::path::PathBuf>,
-    ) -> server_target::ServerSpec {
-        server_target::ServerSpec {
-            socket,
-            remote: self.remote,
-        }
-    }
 }
 
 /// Parse one environment assignment without imposing shell-variable naming

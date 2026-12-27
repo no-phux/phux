@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use phux_client::agent::document::V1;
 use phux_client::diagnostics::{DoctorCheck, DoctorDocument};
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 
 use crate::commands::cli_runtime;
 
@@ -35,12 +35,11 @@ use agents::shim_check;
 use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
-use permissions::check_permissions;
 use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
 pub(crate) use render::count;
-use server_health::{check_behind, check_server_health};
+use server_health::check_behind;
 use state::check_state;
 use supervision::check_supervision;
 
@@ -138,13 +137,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ];
     checks.extend(check_supervision(&socket_path));
     checks.extend(check_behind(named.as_deref(), &socket_path));
-    if is_line_two(&socket_path) {
-        checks.extend(too_old::checks());
-    } else {
-        checks.extend(check_server_health(&socket_path));
-        checks.extend(check_permissions(&socket_path));
-        checks.push(plugins::check(&socket_path));
-    }
+    checks.extend(too_old::checks());
     checks.extend([
         check_agent_shim(),
         check_skill(),
@@ -284,82 +277,7 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         );
     };
 
-    if is_line_two(socket_path) {
-        return rt.block_on(super::two::doctor(socket_path));
-    }
-    match rt.block_on(phux_client::state::get_state(socket_path)) {
-        Ok(view) => {
-            let sessions = count(view.snapshot().sessions.len(), "session", "sessions");
-            let panes = count(view.snapshot().resources.len(), "pane", "panes");
-            let protocol = format!(
-                "client protocol {}.{}.{}",
-                phux_protocol::PROTOCOL_VERSION.major,
-                phux_protocol::PROTOCOL_VERSION.minor,
-                phux_protocol::PROTOCOL_VERSION.patch,
-            );
-            // A hub that could not reach every satellite is working but incomplete:
-            // warn, do not fail.
-            if view.is_complete() {
-                Check::pass(
-                    "server",
-                    format!(
-                        "reachable at {} ({sessions}, {panes}); {protocol}",
-                        socket_path.display(),
-                    ),
-                )
-            } else {
-                Check::warn(
-                    "server",
-                    format!(
-                        "reachable at {} ({sessions}, {panes}); {protocol}; \
-                         but this hub could not reach every satellite: {}",
-                        socket_path.display(),
-                        view.degradation().notices().join("; "),
-                    ),
-                    "the pane inventory above is incomplete — check the satellite links \
-                     with `phux host ls --role satellite`",
-                )
-            }
-        }
-        Err(err) => {
-            let pid = crate::commands::diagnostics::recovery_pid(&err, socket_path);
-            server_probe_failure(socket_path, &err, pid)
-        }
-    }
-}
-
-/// The hint for a socket that exists but did not answer `GET_STATE`.
-pub(super) fn server_probe_failure(
-    socket_path: &std::path::Path,
-    err: &phux_client::attach::AttachError,
-    pid: Option<i32>,
-) -> Check {
-    use crate::commands::diagnostics::{
-        STALE_SOCKET_HINT, SocketFailure, UNANSWERED_SOCKET_HINT, socket_failure,
-    };
-    match socket_failure(socket_path, err, pid) {
-        SocketFailure::Incompatible(lines) => Check::fail(
-            "server",
-            lines.first().cloned().unwrap_or_default(),
-            lines.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
-        ),
-        SocketFailure::Dead => Check::fail(
-            "server",
-            format!(
-                "socket {} exists but did not answer: {err}",
-                socket_path.display()
-            ),
-            STALE_SOCKET_HINT,
-        ),
-        SocketFailure::Other => Check::fail(
-            "server",
-            format!(
-                "socket {} exists but did not answer: {err}",
-                socket_path.display()
-            ),
-            UNANSWERED_SOCKET_HINT,
-        ),
-    }
+    rt.block_on(super::two::doctor(socket_path))
 }
 
 /// Do the configured plugin manifests load?
@@ -553,7 +471,7 @@ pub(crate) fn run(
         return super::org::run_reboot_check(json, socket);
     }
     match remote.remote {
-        Some(_) => other_host::run(json, remote.with_socket(socket)),
+        Some(host) => other_host::run(json, &host),
         None => run_doctor(json, socket),
     }
 }
