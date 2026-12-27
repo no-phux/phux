@@ -7,7 +7,7 @@ use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
 use uuid::Uuid;
 
-use super::super::{Done, EXIT_FAILURE, Refusal, Two, codes, not_yet, open, refusals};
+use super::super::{Done, EXIT_FAILURE, Refusal, Two, codes, no_acp, open, refusals};
 use super::record::{Mission, Starting, Task};
 use super::{found, is_to_do};
 use crate::commands::LaunchArgs;
@@ -38,7 +38,7 @@ pub(super) async fn start(
     launch.extra.push(first_words(number, &mission.session));
     let ready = match launch::prepare(launch) {
         Ready::Done(code) => return Ok(code),
-        Ready::Native => return Err(not_yet("`--acp`", "")),
+        Ready::Native => return Err(no_acp()),
         Ready::Terminal(ready) => ready,
     };
     let restore = ready.restore().map_err(|why| {

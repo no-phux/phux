@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::{
     Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, document, fork,
-    not_yet, start, turn, without,
+    not_here, start, turn, without,
 };
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, NoteLevelArg, NotifyArgs};
@@ -73,7 +73,7 @@ async fn report(mut two: Two, target: &str, state: &str) -> Done {
         "done" => Activity::Done,
         _ => {
             let instead = "say `working`, `blocked` or `done`";
-            return Err(not_yet(&format!("the state {}", quoted(state)), instead));
+            return Err(not_here(&format!("the state {}", quoted(state)), instead));
         }
     };
     let activity = Open::Known(activity);
