@@ -289,27 +289,24 @@ fn server_log_from_an_auto_spawned_server_has_no_ansi_escapes() {
     fixture.assert_cleaned_up();
 }
 
+/// A 1.x server beside it says there which version it is.
 #[test]
-fn foreign_version_coordinator_is_reused_without_reexecution() {
+fn what_another_server_wrote_of_its_start_is_not_taken_for_this_one() {
     let mut fixture = Fixture::new();
-    assert_success(&fixture.ensure());
-    let first = fixture.status();
     let state = fixture.dir.path().join("phux-ensure");
     let history = state.join("server-starts.log");
-    // The startup history is the production source of binary-version skew;
-    // HELLO negotiates only the protocol. Simulate a separately packaged build
-    // while driving an actual coordinator and its real Upgrade/re-exec handler.
-    let foreign = format!("1 {} 0.0.0-foreign\n", first["pid"]);
-    std::fs::write(&history, &foreign).expect("foreign build history");
-    for _ in 0..2 {
-        let output = fixture.ensure();
-        assert_success(&output);
-        assert!(
-            !String::from_utf8_lossy(&output.stderr).contains("upgrading"),
-            "{output:?}"
-        );
-        assert_eq!(std::fs::read_to_string(&history).expect("history"), foreign);
-    }
+    let theirs = "1 1 0.0.1\n";
+    std::fs::write(&history, theirs).expect("history of a 1.x server");
+    assert_success(&fixture.ensure());
+    let first = fixture.status();
+    let written = std::fs::read_to_string(&history).expect("history");
+    assert_eq!(written, theirs);
+    // This one looks whether the server is older.
+    let output = bounded_output(fixture.command().args(["new", "--empty"]));
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("upgrad"),
+        "{output:?}"
+    );
     assert_eq!(fixture.status()["pid"], first["pid"]);
     let log = std::fs::read_to_string(state.join("server.log")).expect("log");
     assert_eq!(log.matches(STARTED).count(), 1);

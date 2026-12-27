@@ -38,7 +38,7 @@
   "phux-client": {
     "allow": 6,
     "unwrap": 23,
-    "expect": 35,
+    "expect": 33,
     "sleep": 4
   },
   "phux-config-core": {
@@ -152,7 +152,7 @@
   "phux-server": {
     "allow": 15,
     "unwrap": 1059,
-    "expect": 188,
+    "expect": 186,
     "sleep": 20
   },
   "phux-share": {

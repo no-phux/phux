@@ -18,7 +18,7 @@ use std::process::{Command as Process, ExitCode, Stdio};
 
 use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
-use phux_config::socket::{TERMINAL_SERVER_ENV, default_socket_path};
+use phux_config::socket::{CREATOR_SERVER_ENV, TERMINAL_SERVER_ENV, default_socket_path};
 
 use super::attach::far::is_way;
 use super::diagnostics::server_pid;
@@ -68,8 +68,9 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
             program.env_remove(name);
         }
     }
-    // 1.x warns of it, as it does not know it.
+    // 1.x warns of them, as it does not know them.
     program.env_remove(TERMINAL_SERVER_ENV);
+    program.env_remove(CREATOR_SERVER_ENV);
     // From `packaging/phux-mcp`, which may come after that program again.
     program.env_remove("PHUX_MCP_PID");
     program.env("PHUX_SOCKET", &socket);

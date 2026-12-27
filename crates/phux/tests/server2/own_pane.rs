@@ -9,6 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::cli::{claude, phux, phux_command, shows, with};
+use crate::person::configure;
 use crate::server::{Server, built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -119,8 +120,60 @@ impl Asking {
 
 const IS_NOBODY: &str = "not a program that was started in a block";
 const IS_A_PERSON: &str = "--approve-raw";
-/// In a process session of its own.
-const DAEMON: &str = "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'";
+/// In a process session of its own. Only then does it let go of the pipe of a
+/// browser, whose end is the end of all that is still in the browser's group.
+const DAEMON: &str =
+    "perl -MPOSIX -e 'POSIX::setsid(); POSIX::close(3); POSIX::close(4); exec @ARGV'";
+
+/// The creator of any kind of block, and a job of its own that is a daemon.
+#[test]
+fn what_a_creator_starts_is_not_the_person() -> Tested {
+    let asking = Asking::new()?;
+    let home = asking.server.home.path();
+    let socket = asking.server.socket();
+    // The first is no daemon, and asks once the shell that began it is gone.
+    for how in ["", DAEMON] {
+        let begins = home.join("begins");
+        std::fs::write(&begins, asking.line(how))?;
+        let script = format!(
+            "export PHUX_SOCKET={}; sh {}; exec cat",
+            socket.display(),
+            begins.display()
+        );
+        let mut creator = phux_command(home, &socket);
+        let creator = creator.args(["creator", "run", "--", "sh", "-c", &script]);
+        let mut creator = creator.spawn()?;
+        let said = asking.answer();
+        creator.kill()?;
+        creator.wait()?;
+        let said = said?;
+        assert!(said.contains(IS_NOBODY), "{how}: {said}");
+    }
+    Ok(())
+}
+
+/// The server starts what makes pages, and that starts the browser.
+#[test]
+fn what_the_browser_of_a_page_starts_is_not_the_person() -> Tested {
+    let asking = Asking::new()?;
+    let home = asking.server.home.path();
+    let browser = home.join("browser");
+    configure(
+        home,
+        &format!("[defaults]\nbrowser = [\"sh\", {browser:?}]\n"),
+    )?;
+    // The first asks while all above it run. No process has the number that it
+    // waits for.
+    let itself = format!("sh {} 999999999", home.join("ask").display());
+    for line in [itself, asking.line(DAEMON)] {
+        std::fs::write(&browser, &line)?;
+        let page = ["spawn", "--app", "chrome", "--browser", "http://a.invalid/"];
+        let _ = phux(&asking.server, &page);
+        let said = asking.answer()?;
+        assert!(said.contains(IS_NOBODY), "{line}: {said}");
+    }
+    Ok(())
+}
 
 #[test]
 fn a_daemon_from_a_block_is_not_the_person() -> Tested {

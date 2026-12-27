@@ -13,7 +13,7 @@ fn a_server_comes_back_only_where_its_folder_is() -> io::Result<()> {
 async fn a_program_that_ends_with_its_input_outlives_the_server_until_that_is_judged()
 -> io::Result<()> {
     let (server, here) = UnixStream::pair()?;
-    let mut child = start(OsStr::new("cat"), &[])?;
+    let mut child = start(Path::new("phux2.sock"), OsStr::new("cat"), &[])?;
     let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
     drop(server);
     let (answer, stdin) = pass(here.into_split().0, stdin, LastSaid::default()).await;
@@ -27,7 +27,7 @@ async fn a_program_that_ends_with_its_input_outlives_the_server_until_that_is_ju
 #[tokio::test]
 async fn a_program_that_writes_outlives_the_server_until_that_is_judged() -> io::Result<()> {
     let (server, here) = UnixStream::pair()?;
-    let mut child = start(OsStr::new("yes"), &[])?;
+    let mut child = start(Path::new("phux2.sock"), OsStr::new("yes"), &[])?;
     let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
     drop(server);
     let (answer, stdout) = pass_out(stdout, here.into_split().1).await;
@@ -48,6 +48,7 @@ async fn why_the_server_refuses_is_heard_though_it_reads_no_more() -> io::Result
     let mut server = UnixStream::from_std(server)?;
     let script = "echo; : >\"$0\"; exec cat >&2";
     let child = start(
+        Path::new("phux2.sock"),
         OsStr::new("sh"),
         &["-c".into(), script.into(), wrote.clone().into()],
     )?;

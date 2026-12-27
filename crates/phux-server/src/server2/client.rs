@@ -53,7 +53,7 @@ pub(super) struct Client {
     pub(super) listens: usize,
     /// Who it is, for what it does.
     pub(super) caller: Caller,
-    /// Its program was started in a block here, and is in none now.
+    /// Its program was started in a block here or by a creator, and is in none now.
     pub(super) has_left: bool,
     /// The same for the audit log.
     pub(super) actor: AuditActor,

@@ -16,7 +16,8 @@ phux creator run -- ./your-program
 Its standard input and output go to the server, its errors to you. If the
 server goes away, its input ends. When the server is back, it is started again
 and sends its proof, as [below](#come-back). When the server lets it go, or on
-Ctrl-C and TERM, both end.
+Ctrl-C and TERM, both end. What it starts does not count as
+[you](./which-pane.md#what-only-you-may-do).
 
 Keep the proof. Without it your blocks don't come back, and another program
 of yours can take the name.

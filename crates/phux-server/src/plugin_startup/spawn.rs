@@ -25,6 +25,7 @@ use super::reap::{self, write_pidfile};
 const SCRUB_ENV: &[&str] = &[
     "PHUX_TERMINAL_ID",
     "PHUX_TERMINAL_SERVER",
+    "PHUX_CREATOR_SERVER",
     "PHUX_PANE",
     "PHUX_SESSION",
     "PHUX_WINDOW",

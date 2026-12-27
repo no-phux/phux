@@ -36,6 +36,10 @@ pub const TERMINAL_ID_ENV: &str = "PHUX_TERMINAL_ID";
 /// names another server where somebody set it so.
 pub const TERMINAL_SERVER_ENV: &str = "PHUX_TERMINAL_SERVER";
 
+/// The socket of the server that a creator makes blocks for, in the
+/// environment of that creator and so of all that it starts.
+pub const CREATOR_SERVER_ENV: &str = "PHUX_CREATOR_SERVER";
+
 /// Resolve the default Unix-domain-socket path.
 ///
 /// Precedence (the daemon binds this; every consumer connects to it):

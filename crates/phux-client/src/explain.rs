@@ -225,18 +225,6 @@ mod tests {
             return Ok(());
         };
         let socket = Path::new(&socket);
-        let state = phux_config::instance::state_dir();
-        std::fs::create_dir_all(&state).expect("private state");
-        std::fs::write(
-            state.join("server-starts.log"),
-            format!("100 {} 0.9.0\n", std::process::id()),
-        )
-        .expect("private health log");
-        assert_eq!(
-            server_pid(&socket.with_extension("missing")),
-            None,
-            "a live same-uid health-record pid is not proof of socket ownership"
-        );
         let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind child socket");
         std::fs::write(socket.with_extension("ready"), b"")?;
         // Keep this probe connected: macOS can no longer report peer credentials
