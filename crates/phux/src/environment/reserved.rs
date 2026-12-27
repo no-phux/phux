@@ -118,10 +118,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "The launcher sets this for a share-only MCP process. A nonblank UTF-8 \
-                value limits its tools to share tools and operation status; an empty, \
-                blank or non-UTF-8 value refuses startup. It does not authenticate \
-                the caller or scope share access: calls still use the owner Unix socket.",
+        about: "Set for a process that is to have the tools of one share and no others. \
+                Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -168,8 +166,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_ENSURE_TIMEOUT_SECS",
             "PHUX_FRAME_INTERVAL_MS",
             "PHUX_INPUT_GRACE_MS",
-            "PHUX_MISSION_PROJECTOR_DELAY_MS",
-            "PHUX_MISSION_SUBSCRIBE_AFTER",
             "PHUX_NO_PANE_SCOPE",
             "PHUX_PLUGIN_GIT_TIMEOUT_MS",
             "PHUX_REC_MARK_DIR",

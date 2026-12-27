@@ -31,27 +31,7 @@ pub(crate) struct Ctx<T = ServerTarget> {
     pub(crate) json: bool,
 }
 
-impl Ctx<PathBuf> {
-    /// The context of a verb that only ever talks to the local server: the
-    /// `--socket` override, else the default socket.
-    pub(crate) fn local(socket: Option<PathBuf>, json: bool) -> Result<Self, ExitCode> {
-        Ok(Self {
-            rt: crate::commands::cli_runtime()?,
-            target: socket.unwrap_or_else(default_socket_path),
-            json,
-        })
-    }
-
-    /// The local socket this verb dials.
-    pub(crate) fn socket(&self) -> &Path {
-        &self.target
-    }
-
-    /// The refusal for a failed exchange with the local server.
-    pub(crate) fn unreachable(&self, err: &AttachError, verb: &str) -> Refusal {
-        Refusal::no_server(err, &self.target, verb)
-    }
-}
+impl Ctx<PathBuf> {}
 
 impl Ctx<ServerTarget> {
     /// Build the verb's runtime and resolve the server `spec` names,
@@ -78,18 +58,6 @@ impl<T> Ctx<T> {
     /// channel.
     pub(crate) fn finish(&self, result: Result<ExitCode, Refusal>) -> ExitCode {
         result.unwrap_or_else(|refusal| refusal.emit(self.json))
-    }
-}
-
-/// Run a local verb's `body` in its context and render the outcome.
-pub(crate) fn run_local(
-    socket: Option<PathBuf>,
-    json: bool,
-    body: impl FnOnce(&Ctx<PathBuf>) -> Result<ExitCode, Refusal>,
-) -> ExitCode {
-    match Ctx::local(socket, json) {
-        Ok(ctx) => ctx.finish(body(&ctx)),
-        Err(code) => code,
     }
 }
 

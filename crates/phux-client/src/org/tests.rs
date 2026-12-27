@@ -1,6 +1,6 @@
 use phux_protocol::caps::{ServerFeatureExt2Set, ServerFeatureExtSet};
 use phux_protocol::wire::frame::{
-    CreatePlacement, ExecState, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter, SessionLifetime,
+    ExecState, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter, SessionLifetime,
 };
 
 use super::*;

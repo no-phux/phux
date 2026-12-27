@@ -200,11 +200,10 @@ fn json_error_contract_holds_across_registry_verbs() {
     let not_repo = not_repo.to_str().expect("utf-8 temp path");
 
     // `config check` keeps its distinct exit 2 for "could not check at all".
-    let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 5] = [
+    let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 4] = [
         (&["plugin", "unlink", "no.such.plugin", "--json"], Some(&empty_xdg), "registry", 1),
         (&["host", "ls", "--json"], Some(&broken_xdg), "registry", 1),
         (&["worktree", "list", not_repo, "--json"], None, "workspace", 1),
-        (&["project", "inspect", not_repo, "--json"], None, "workspace", 1),
         (&["config", "check", broken_toml, "--json"], Some(&empty_xdg), "invalid_config", 2),
     ];
     for (args, xdg, code, exit) in cases {

@@ -234,18 +234,4 @@ fn readable(fd: &OwnedFd) -> bool {
 mod tests {
 
     use super::*;
-
-    fn entry() -> phux_config::UplinkConfigEntry {
-        phux_config::UplinkConfigEntry {
-            name: "participant".to_owned(),
-            hub: "hub.example:8788".to_owned(),
-            server_name: None,
-            ca_fingerprint: format!("sha256:{}", "ab".repeat(32)),
-            client_cert: PathBuf::from("/credentials/cert.pem"),
-            client_key: PathBuf::from("/credentials/key.pem"),
-            enabled: true,
-            link: phux_config::UplinkLink::Full,
-        }
-    }
-
 }

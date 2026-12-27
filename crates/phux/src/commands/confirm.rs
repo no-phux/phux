@@ -23,16 +23,6 @@ pub(crate) fn confirmed_for(json: bool, yes: bool, action: &str) -> Result<(), E
     consent_for(json, yes, interactive, action, || read_answer(&stdin))
 }
 
-/// [`confirmed`] with the terminal check and the answer injected.
-pub(crate) fn consent(
-    yes: bool,
-    interactive: bool,
-    action: &str,
-    answer: impl FnOnce() -> Option<String>,
-) -> Result<(), ExitCode> {
-    consent_for(false, yes, interactive, action, answer)
-}
-
 /// [`consent`] reporting a refusal as JSON under `json`.
 pub(crate) fn consent_for(
     json: bool,

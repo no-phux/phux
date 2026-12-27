@@ -162,12 +162,7 @@ const fn is_interactive_client(cli: &Cli) -> bool {
             }),
         )
         | None => true,
-        Some(
-            Command::New(commands::NewArgs { json, .. })
-            | Command::Project(commands::ProjectArgs {
-                action: commands::ProjectAction::Open { json, .. },
-            }),
-        ) => !*json,
+        Some(Command::New(commands::NewArgs { json, .. })) => !*json,
         _ => false,
     }
 }

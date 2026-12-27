@@ -47,14 +47,7 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
-pub(crate) use spec::{agent_spawn_frame, federated_snapshot, two_pane_state};
-
 use reply::reference_reply;
-
-const FIXTURE_STREAM_ID: StreamId =
-    StreamId::new(1).expect("fixture stream identifier is non-zero");
-const FIXTURE_BOOTSTRAP_ID: BootstrapId =
-    BootstrapId::new(1).expect("fixture bootstrap identifier is non-zero");
 
 /// What the scripted server does once it has played its script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -75,9 +68,6 @@ pub enum EndOfScript {
 /// `Send` because the harness's futures must stay `Send`; every call site is
 /// a closure over plain test data.
 type MetadataResponder = Box<dyn FnMut(&Scope, &str) -> Option<Vec<u8>> + Send>;
-
-/// JSON share answer for one `SHARE` command.
-type ShareResponder = Box<dyn FnMut(&str, &phux_protocol::share::ShareRequest) -> String + Send>;
 
 /// The payloads one scripted session answers with, plus the frames it pushes
 /// once the client's subscription is live.
@@ -167,9 +157,6 @@ pub struct ScriptSpec {
     organization: Option<OrgFixture>,
     /// Fault-injected payload for mutating organization replies; ordering stays fixed.
     mutation_reply: Option<CommandResult>,
-    /// JSON [`phux_protocol::share::ShareAnswer`] for a `SHARE` command.
-    /// Absent, the command is acked `Ok`, which is not a share answer.
-    share_answer: Option<ShareResponder>,
 }
 
 impl fmt::Debug for ScriptSpec {
@@ -209,28 +196,6 @@ impl ScriptedServer {
     pub async fn accept(listener: &UnixListener, spec: ScriptSpec) -> Vec<FrameKind> {
         let (stream, _) = listener.accept().await.expect("accept scripted client");
         Self::on_stream(stream, spec).run().await
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn accept_then_drop_reply(
-        listener: &UnixListener,
-        mut spec: ScriptSpec,
-    ) -> Vec<FrameKind> {
-        let (stream, _) = listener.accept().await.expect("accept scripted client");
-        let mut link = FrameLink::new(stream);
-        let mut seen = Vec::new();
-        while let Some(frame) = link.recv().await {
-            if matches!(frame, FrameKind::Command { .. }) {
-                seen.push(frame);
-                link.close_output().await;
-                break;
-            }
-            for reply in reference_reply(&frame, &mut spec) {
-                link.send(&reply).await;
-            }
-            seen.push(frame);
-        }
-        seen
     }
 
     /// Serve until the script is exhausted and [`EndOfScript`] says to stop,

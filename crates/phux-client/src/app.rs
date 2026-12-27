@@ -123,7 +123,4 @@ pub struct AppOpenDocument {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-}
+mod tests {}

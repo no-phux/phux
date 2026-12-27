@@ -202,13 +202,4 @@ pub struct ResourceWaitRequest {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use phux_protocol::ids::{ResourceId, WindowId};
-    use phux_protocol::kinds::SUBSTRATE_METHODS;
-    use phux_protocol::wire::info::ResourceInfo;
-
-    use super::*;
-
-}
+mod tests {}

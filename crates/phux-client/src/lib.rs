@@ -31,7 +31,6 @@ pub mod attach;
 pub mod blocks;
 pub mod checkout;
 pub mod contract;
-pub mod conversation;
 pub mod deadline;
 pub mod delegation;
 pub mod detach;
@@ -49,10 +48,7 @@ pub mod pane_requests;
 pub mod ports;
 pub mod privacy;
 pub mod process;
-pub mod project;
 pub mod recovery;
-pub mod share;
-pub mod share_link;
 pub mod terminal;
 pub mod tree;
 pub use phux_client_runtime::{

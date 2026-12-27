@@ -1,15 +1,5 @@
-use phux_protocol::ids::{SessionId, SessionKey, WindowId};
-use phux_protocol::wire::frame::{FrameKind, SessionLifetime};
-use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
-
 use super::*;
 use crate::testkit::{OrgFixture, ScriptSpec};
-
-const NOTICE: &str = "satellite build-box is unreachable: link is down";
-
-fn org_spec(fixture: OrgFixture) -> ScriptSpec {
-    ScriptSpec::new().organization(fixture)
-}
 
 /// `phux kill --json` and `phux_kill` share one document; each keeps its own
 /// `killed` (a member count or `true`), and both carry `members`.

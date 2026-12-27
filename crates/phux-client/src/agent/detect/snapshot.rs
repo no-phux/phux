@@ -15,14 +15,6 @@ pub const fn agents_document(states: &[AgentStateReport]) -> AgentsDocument<'_> 
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
-
-
-    fn snapshot(pane: &ResourceInfo) -> SessionSnapshot {
-        SessionSnapshot::new(SessionId::new(1), pane.window_id, pane.id.clone())
-            .with_sessions(vec![SessionInfo::new(SessionId::new(1), "work")])
-            .with_resources(vec![pane.clone()])
-    }
-
+    use phux_protocol::ids::SessionId;
+    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 }

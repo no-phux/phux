@@ -6,7 +6,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
-pub(super) use time::format_utc;
 
 use super::json_err::CliError;
 

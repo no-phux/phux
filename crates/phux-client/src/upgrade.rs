@@ -13,7 +13,4 @@ pub enum UpgradeAck {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-}
+mod tests {}

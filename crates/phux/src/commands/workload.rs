@@ -24,10 +24,6 @@ mod registry;
 use self::add_key::{AddKey, IssuedTo, add_key};
 use self::registry::{authority, change_scope, list, repair_paired, revoke, rotate, sync_managed};
 
-pub(crate) use self::add_key::{
-    IssuedTo as ShareIssuedTo, check_cert_out, read_material, write_issued,
-};
-
 /// Who an enrolled credential is for: `--principal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Principal {

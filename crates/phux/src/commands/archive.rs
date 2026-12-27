@@ -80,106 +80,7 @@ pub(crate) fn print_summary(summary: &RestoreSummary) -> ExitCode {
     }
 }
 
-/// Why [`import_archive`] produced no summary.
-pub(crate) enum RestoreError {
-    /// The diagnostic is already on stderr; exit with this code.
-    Reported(ExitCode),
-    /// Nothing printed yet: report this message.
-    Failed(String),
-}
-
-/// The sessions [`import_archive`] recreated.
-#[derive(Debug)]
-pub(crate) struct Imported {
-    /// Each recreated session's archived plan.
-    sessions: Vec<model::CreateRequest>,
-    /// Panes imported as a plain shell instead of their archived agent.
-    warnings: Vec<model::RestoreWarning>,
-    /// Archived sessions a session of the same name already covers.
-    skipped_existing: Vec<String>,
-    /// Sessions the import could not create.
-    failed: Vec<model::FailedRestore>,
-    /// Names raced by another creator after restore planning.
-    name_taken: HashSet<String>,
-}
-
-impl Imported {
-    /// The import's own summary document: `restored` names the sessions it
-    /// recreated, none of them started by an archive import.
-    pub(crate) fn summary(&self) -> RestoreSummary {
-        RestoreSummary {
-            schema_version: model::RESTORE_SUMMARY_SCHEMA_VERSION,
-            restored: self
-                .sessions
-                .iter()
-                .map(|create| create.name.clone())
-                .collect(),
-            skipped_existing: self.skipped_existing.clone(),
-            failed: self.failed.clone(),
-            warnings: self.warnings.clone(),
-        }
-    }
-    /// Whether import found the requested name already occupied.
-    pub(crate) fn skipped_existing(&self, name: &str) -> bool {
-        self.skipped_existing.iter().any(|skipped| skipped == name)
-    }
-    pub(crate) fn name_taken(&self, name: &str) -> bool {
-        self.name_taken.contains(name)
-    }
-}
-
-/// Recreate the sessions of an already-validated `archive` that are missing
-/// on the server at `socket_path`: each becomes a persistent session carrying
-/// the archived host, project, and directory, with its local panes in its
-/// arrangement ([`import_panes`]) and started. Each session also carries `attrs`, such as a
-/// project identity. A session that cannot be created is reported in
-/// [`Imported`] rather than aborting the rest.
-pub(crate) async fn import_archive(
-    socket_path: &Path,
-    archive: &model::WorkspaceArchive,
-    verb: &str,
-    directory: &Path,
-    extra: &[(String, String)],
-) -> Result<Imported, RestoreError> {
-    let existing = fetch_existing_sessions(socket_path, verb)
-        .await
-        .map_err(RestoreError::Reported)?;
-    let plan = restore_plan(archive, &existing).map_err(RestoreError::Failed)?;
-    let mut sessions = Vec::with_capacity(plan.creates.len());
-    let mut failed = Vec::new();
-    let mut name_taken = HashSet::new();
-    let mut warnings = Vec::new();
-    for create in plan.creates {
-        let imported = create_imported_session(socket_path, &create, directory, extra).await;
-        match imported {
-            Ok(outcome) => {
-                warnings.extend(outcome.warnings.into_iter().map(|message| {
-                    model::RestoreWarning {
-                        session: create.name.clone(),
-                        message,
-                    }
-                }));
-                sessions.push(create);
-            }
-            Err(reason) => {
-                if matches!(reason, ImportFailure::NameTaken) {
-                    name_taken.insert(create.name.clone());
-                }
-                failed.push(model::FailedRestore {
-                    name: create.name,
-                    reason: reason.message(),
-                });
-            }
-        }
-    }
-    Ok(Imported {
-        sessions,
-        warnings,
-        skipped_existing: plan.skipped_existing,
-        failed,
-        name_taken,
-    })
-}
+impl Imported {}
 
 include!("archive/records.rs");
 
@@ -199,22 +100,6 @@ fn read_archive_text(path: &Path) -> Result<String, String> {
     }
     fs::read_to_string(path)
         .map_err(|err| format!("could not read workspace archive {}: {err}", path.display()))
-}
-
-/// The session names already on the server, for restore's collision check.
-/// Session lists never aggregate across a federation, so degradation cannot
-/// hide a name.
-async fn fetch_existing_sessions(socket_path: &Path, verb: &str) -> Result<Vec<String>, ExitCode> {
-    phux_client::state::get_state(socket_path)
-        .await
-        .map(|view| {
-            view.into_snapshot_ignoring_degradation()
-                .sessions
-                .into_iter()
-                .map(|session| session.name)
-                .collect()
-        })
-        .map_err(|err| report_no_server(&err, socket_path, verb))
 }
 
 pub(crate) fn fail(message: &str) -> ExitCode {

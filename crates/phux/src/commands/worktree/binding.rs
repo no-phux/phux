@@ -50,17 +50,6 @@ fn made_for(session: &SessionInfo, path: &Path) -> bool {
     own.is_some_and(|(_, directory)| same_place(Path::new(directory), path))
 }
 
-/// The attribute that marks a new session as made for the worktree at `path`;
-/// none for a path too long to record.
-pub(super) fn own_directory(path: &Path) -> Vec<(String, String)> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let text = path.to_str().filter(|text| text.len() <= MAX_ATTR_BYTES);
-    (text
-        .map(|text| (DIRECTORY.to_owned(), text.to_owned()))
-        .into_iter())
-    .collect()
-}
-
 /// Whether `session` may have been made in the worktree at `path` though it
 /// does not say so: it recorded no checkout, or one that has since moved away
 /// from a checkout of the same repository.

@@ -14,11 +14,4 @@ pub struct QuestionsRequest {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::{ScriptSpec, ScriptedServer};
-    use phux_protocol::caps::ServerFeatureExtSet;
-    use phux_protocol::wire::frame::FrameKind;
-    use tokio::net::UnixListener;
-
-}
+mod tests {}

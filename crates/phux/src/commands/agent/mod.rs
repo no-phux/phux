@@ -71,4 +71,3 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         }
     }
 }
-

@@ -31,18 +31,6 @@ pub struct ExitReport {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::ids::{SessionId, WindowId};
-    use phux_protocol::wire::frame::{Command, ControlAction, EventStamp};
-    use phux_protocol::wire::info::SessionSnapshot;
-    use tokio::net::UnixListener;
 
-    use super::*;
-    use crate::testkit::{EndOfScript, ScriptSpec, ScriptedServer, serve_one};
-
-    const SERVER_ID: [u8; 4] = [0xab, 0xcd, 0x01, 0x02];
-
-    fn journal_spec() -> ScriptSpec {
-        ScriptSpec::new().server_id(SERVER_ID.to_vec())
-    }
-
+    use crate::testkit::ScriptSpec;
 }

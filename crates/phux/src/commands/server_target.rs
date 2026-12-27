@@ -326,35 +326,12 @@ fn ladder_refusal_error(report: &str) -> CliError {
 }
 
 impl ServerTarget {
-    /// The local server at `path`, for callers that only ever mean it.
-    pub(crate) fn local(path: &Path) -> Self {
-        Self::Local(path.to_path_buf())
-    }
-
-    /// The dial for an attach against this server.
-    pub(crate) fn dial(&self) -> Dial {
-        match self {
-            Self::Local(path) => Dial::uds(path),
-            Self::Remote(remote) => remote.dial.clone(),
-        }
-    }
-
     /// Open a negotiated control connection (not an attach).
     pub(crate) async fn connect(&self) -> Result<Connection, AttachError> {
         match self {
             Self::Local(path) => Connection::connect(path).await,
             Self::Remote(remote) => Connection::connect_dial(&remote.dial).await,
         }
-    }
-
-    /// Report a failure talking to this server and return exit code 1 (4
-    /// when it never answered).
-    ///
-    /// The local arm is the existing no-server diagnostic, unchanged. The
-    /// remote arm names the host and endpoint, and adds the overlay hint when
-    /// the dial never got an answer.
-    pub(crate) fn report_unreachable(&self, json: bool, err: &AttachError, verb: &str) -> ExitCode {
-        self.classify(err, verb).emit(json)
     }
 
     /// The refusal behind [`Self::report_unreachable`], exit 1 or 4: the local

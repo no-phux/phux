@@ -17,12 +17,6 @@ pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{ScriptSpec, serve_one};
-
-    struct PortsRead {
-        ports: Option<Vec<ListeningPort>>,
-        unreachable: Vec<String>,
-    }
 
     #[test]
     fn a_record_parses_and_garbage_is_no_answer() {
@@ -34,5 +28,4 @@ mod tests {
         assert_eq!(parse_ports(br#"{"ports":[]}"#), Some(Vec::new()));
         assert_eq!(parse_ports(b"[1,2]"), None);
     }
-
 }

@@ -33,9 +33,6 @@ impl Operations {
         if name == "phux_operation_status" {
             return self.status(&args);
         }
-        if !crate::share_tools::admits(&name) {
-            return Err(crate::share_tools::owner_socket_refused(&name));
-        }
         let mut args = crate::contracts::normalize_target(args)?;
         crate::annotations::require_confirmation(&name, &args)?;
         let background = take_background(&mut args)?;
@@ -221,7 +218,7 @@ pub(crate) fn supports_mutation(name: &str) -> bool {
 pub(crate) fn server_keyed(name: &str) -> bool {
     matches!(
         name,
-        "phux_new" | "phux_spawn" | "phux_kill" | "phux_signal" | "phux_share_write"
+        "phux_new" | "phux_spawn" | "phux_kill" | "phux_signal"
     )
 }
 

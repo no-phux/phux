@@ -92,9 +92,4 @@ pub fn session_name_for_terminal(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::agent_spawn_frame;
-    use phux_protocol::wire::frame::ErrorCode;
-
-}
+mod tests {}

@@ -183,9 +183,4 @@ fn click_path(_: &mut SchemaGenerator) -> Schema {
 }
 
 #[cfg(test)]
-mod tests {
-    use phux_protocol::ids::ResourceId;
-
-    use super::*;
-
-}
+mod tests {}

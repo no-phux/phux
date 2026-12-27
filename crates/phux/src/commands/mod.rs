@@ -26,10 +26,7 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Cp(CpArgs { remote, .. })
-        | Command::Project(ProjectArgs {
-            action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
-        }) => remote.remote.as_deref(),
+        | Command::Cp(CpArgs { remote, .. }) => remote.remote.as_deref(),
         Command::Forward(args) => args.verb_remote(),
         _ => None,
     }
@@ -47,7 +44,6 @@ pub(crate) mod attach_cli;
 pub(crate) mod audit;
 pub(crate) mod bootstrap;
 pub(crate) mod channel;
-pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod completers;
 pub(crate) mod completion;
@@ -67,7 +63,6 @@ pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;
 pub(crate) mod enroll;
-pub(crate) mod fleet;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
@@ -86,9 +81,6 @@ pub(crate) mod ls;
 pub(crate) mod lua;
 pub(crate) mod man;
 pub(crate) mod migrate;
-pub(crate) mod mission;
-pub(crate) mod mission_project;
-pub(crate) mod mission_start;
 pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
@@ -105,7 +97,6 @@ pub(crate) mod policy;
 pub(crate) mod preview_upgrade;
 pub(crate) mod process;
 pub(crate) mod program_resume;
-pub(crate) mod project;
 pub(crate) mod public_api;
 pub(crate) mod published;
 pub(crate) mod read_kind;
@@ -126,14 +117,13 @@ pub(crate) mod send_keys;
 pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
-pub(crate) mod share;
-mod share_remote;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
 pub(crate) mod ssh_bootstrap;
 pub(crate) mod status;
 pub(crate) mod stdio_bridge;
+pub(crate) mod store;
 pub(crate) mod supervise;
 pub(crate) mod tag;
 pub(crate) mod terminfo;
@@ -262,21 +252,9 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             Some(PairAction::Confirm { .. }) => Some("pair confirm"),
             Some(PairAction::Reject { .. }) => Some("pair reject"),
         },
-        Command::Project(ProjectArgs { action }) => match action {
-            ProjectAction::Open { .. }
-            | ProjectAction::List { .. }
-            | ProjectAction::Link { .. }
-            | ProjectAction::Unlink { .. } => None,
-            ProjectAction::Init { .. } => Some("project init"),
-            ProjectAction::Trust { .. } => Some("project trust"),
-            ProjectAction::Untrust { .. } => Some("project untrust"),
-            ProjectAction::Status { .. } => Some("project status"),
-            ProjectAction::Inspect { .. } => Some("project inspect"),
-        },
         Command::Workload(..) => Some("workload"),
-        Command::Fleet(args) => args.socketless_verb(),
-        Command::Share(args) => args.socketless_verb(),
         Command::Completion(..) => Some("completion"),
+        Command::Keeper { .. } => Some("keeper"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),
         Command::Skill(..) => Some("skill"),
@@ -295,9 +273,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             coord::MailAction::Release { .. } => Some("mail release"),
             coord::MailAction::Settle { .. } => Some("mail settle"),
         },
-        // Every verb starts the keeper, which watches this server, and
-        // `start` / `add --start` dial it. `--socket` names that server.
-        Command::Mission(..) => None,
         _ => None,
     }
 }

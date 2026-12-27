@@ -22,43 +22,12 @@ use crate::commands::json_err::{self, CliError, Refusal, codes};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::exit_codes::EXIT_USAGE;
 
-/// `phux share confirm ID`: release one held share removal. It is the same
-/// approval decision as `phux approve`, and it does not ask again.
-pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    run_decision(id, Decision::Approve, true, json, socket)
-}
-
 /// Keep the original CLI `approval` alias for scripts reading v1 replies.
 #[derive(serde::Serialize)]
 struct CliDecision<'a> {
     #[serde(flatten)]
     document: &'a ApprovalDecidedDocument,
     approval: &'a str,
-}
-
-fn run_decision(
-    id: &str,
-    decision: Decision,
-    yes: bool,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let verb = decision.as_str();
-    ctx::run(ServerSpec::local(socket), verb, json, |ctx| {
-        let approval = read_id(verb, id)?;
-        ctx.rt.block_on(async {
-            let mut conn = match prepare_decision(&ctx.target, approval, decision, yes, json).await
-            {
-                Ok(conn) => conn,
-                // Already reported: a declined confirmation or a failed read.
-                Err(code) => return Ok(code),
-            };
-            phux_client::approvals::decide(&mut conn, approval, decision)
-                .await
-                .map_err(|err| approval_refusal(ctx, verb, err))?;
-            Ok(print_decided(json, approval, decision))
-        })
-    })
 }
 
 pub(super) fn read_id(verb: &str, id: &str) -> Result<ApprovalId, Refusal> {
@@ -88,43 +57,6 @@ pub(super) fn print_decided(json: bool, approval: ApprovalId, decision: Decision
     ExitCode::SUCCESS
 }
 
-/// A failed approvals exchange: unreachable, exit 1, else exit 2.
-fn approval_refusal(ctx: &Ctx, verb: &str, err: ApprovalError) -> Refusal {
-    if let ApprovalError::Transport(err) = err {
-        return ctx.unreachable(&err, verb);
-    }
-    Refusal::from_error(approval_error(verb, &err), EXIT_USAGE)
-}
-
-async fn approval_connection(
-    target: &ServerTarget,
-    json: bool,
-    verb: &str,
-    credential_details: bool,
-) -> Result<phux_client::attach::connection::Connection, ExitCode> {
-    phux_client::approvals::connect(&target.dial(), format!("phux {verb}"), credential_details)
-        .await
-        .map_err(|error| target.report_unreachable(json, &error, verb))
-}
-
-async fn prepare_decision(
-    target: &ServerTarget,
-    id: ApprovalId,
-    decision: Decision,
-    yes: bool,
-    json: bool,
-) -> Result<phux_client::attach::connection::Connection, ExitCode> {
-    // Explicit --yes keeps the existing no-read, least-privilege automation
-    // contract. Interactive clients offer credential review only after reading
-    // and confirming the exact record; an opaque fallback cannot release secrets.
-    let mut conn = approval_connection(target, json, decision.as_str(), false).await?;
-    if decision == Decision::Approve && confirm_approval(&mut conn, id, yes, json).await? {
-        conn.shutdown().await;
-        return approval_connection(target, json, decision.as_str(), true).await;
-    }
-    Ok(conn)
-}
-
 pub(super) fn not_pending() -> Refusal {
     Refusal::new(
         codes::USAGE_ERROR,
@@ -132,45 +64,6 @@ pub(super) fn not_pending() -> Refusal {
         "`phux approvals` lists the pending ids",
         EXIT_USAGE,
     )
-}
-
-async fn confirm_approval(
-    conn: &mut phux_client::attach::connection::Connection,
-    id: ApprovalId,
-    yes: bool,
-    json: bool,
-) -> Result<bool, ExitCode> {
-    if yes {
-        return Ok(false);
-    }
-    let record = match phux_client::approvals::get(conn, id).await {
-        Ok(record) => record,
-        Err(ApprovalError::Refused(refusal))
-            if refusal.code == phux_protocol::wire::frame::ErrorCode::PermissionDenied =>
-        {
-            confirm::confirmed_for(
-                json,
-                false,
-                &format!(
-                    "approve held action {id} (details unavailable; credential approval is disabled)"
-                ),
-            )?;
-            return Ok(false);
-        }
-        Err(error) => return Err(json_err::emit(json, &approval_error("approve", &error), 2)),
-    };
-    let record = record.ok_or_else(|| not_pending().emit(json))?;
-    if record.credential.is_some() && !std::io::stdin().is_terminal() {
-        return Err(json_err::Refusal::new(
-            codes::CONFIRMATION_REQUIRED,
-            "credential approval requires interactive review",
-            "run `phux approve ID` in a terminal without --yes, or use a supported approval view",
-            2,
-        )
-        .emit(json));
-    }
-    confirm::confirmed_for(json, yes, &confirmation_prompt(&record, now_ms()))?;
-    Ok(record.credential.is_some())
 }
 
 /// The `phux approve ID` prompt: the table row in words, then the exact
@@ -215,14 +108,6 @@ fn exact_lines(approval: &Approval) -> Vec<String> {
         lines.extend(sent.lines().map(|line| format!("  {line}")));
     }
     lines
-}
-
-fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
-    CliError::new(
-        codes::TRANSPORT,
-        format!("{verb} failed: {err}"),
-        "`phux approvals` lists what is still pending",
-    )
 }
 
 pub(super) fn print_approvals(json: bool, approvals: &[Approval]) {

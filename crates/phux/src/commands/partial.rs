@@ -15,20 +15,5 @@
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal};
 
-/// `err` with `why` and the computer that was asked, for a person. `--json`
-/// keeps the document that scripts know, save for a target that must be
-/// spelled otherwise.
-pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Refusal {
-    if let Some(remedy) = far::by_number() {
-        remedy.clone_into(&mut err.remedy);
-    }
-    let human = std::iter::once(err.message.clone())
-        .chain(why)
-        .chain(far::asked().map(|name| format!("asked of '{name}'")))
-        .chain(std::iter::once(err.remedy.clone()))
-        .collect();
-    Refusal::from_error(err, exit).with_human(human)
-}
-
 #[cfg(test)]
 mod tests {}

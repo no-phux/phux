@@ -53,5 +53,4 @@ mod tests {
             assert!(!why.0.contains("could not execute"), "{args}: {why}");
         }
     }
-
 }
