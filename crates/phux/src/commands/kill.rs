@@ -95,12 +95,8 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
     #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(&socket_path) {
         return rt.block_on(async {
-            if super::server::two::ask_to_end(&socket_path).await.is_none() {
-                error!(
-                    "the server at {} was not asked to end",
-                    socket_path.display()
-                );
-                return ExitCode::FAILURE;
+            if let Err(why) = super::server::two::ask_to_end(&socket_path).await {
+                return why.emit(crate::json_output_requested());
             }
             until_gone(&socket_path).await
         });
