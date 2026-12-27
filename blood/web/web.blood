@@ -25,6 +25,17 @@ priv struct Tab {
     why: std.bytes.Bytes,
 }
 
+/// The bar of a guest, who opens nothing here: the tabs and the name of the session.
+priv const GUEST: str = """
+[status]
+left = [{ kind = "windows", format = " {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" } }]
+right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }]
+[sidebar]
+rail = false
+"""
+
+priv fn layers(watches: bool) -> Vec<str> { if watches { [GUEST] } else { [] } }
+
 // What `phux_step` answers, added up.
 priv const ENDED: u32 = 1
 /// The connection is to be made again, for another session.
@@ -53,7 +64,7 @@ pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], watches: bool, now_ns:
     core.meet(bphux.two.Link.new(std.text.from_utf8_lossy(name), .Joins))
     let config: Vec<str> = []
     let input = bphux.input.Input.new(config)
-    let screen = bphux.screen.Screen.new([], outer(false))
+    let screen = bphux.screen.Screen.new(layers(watches), outer(false))
     core.client.sidebar_from = screen.look.sidebar_from()
     std.hot.box_new<Tab>(Tab { core, input, screen, watches, send: std.bytes.Bytes.new(), cells: std.bytes.Bytes.new(), told: std.bytes.Bytes.new(), opens: std.bytes.Bytes.new(), why: std.bytes.Bytes.new() })
 }
@@ -109,7 +120,7 @@ pub fn resize(handle: u64, cols: u32, rows: u32, width: u32, height: u32) {
 pub fn colors(handle: u64, light: bool) {
     let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
     defer std.hot.box_put<Tab>(handle, move t)
-    t.screen.restyle([], outer(light))
+    t.screen.restyle(layers(t.watches), outer(light))
     t.screen.anew()
     t.whole = true
 }

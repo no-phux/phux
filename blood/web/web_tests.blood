@@ -66,3 +66,17 @@ test "a tab that is closed does nothing more" {
     assert !hear(tab, b"\0\0\0\x01\xFF", SECOND)
     assert size(tab, 0) == 0
 }
+
+priv fn buttons(watches: bool) -> u64 {
+    let look = bphux.screen.Look.read(layers(watches), outer(false))
+    assert look.problem == ""
+    let n: u64 = 0
+    for w in look.left { if w.widget is .Button { .. } { n += 1 } }
+    for w in look.right { if w.widget is .Button { .. } { n += 1 } }
+    n
+}
+
+test "a guest is offered nothing that makes something" {
+    assert buttons(false) > 0
+    assert buttons(true) == 0
+}

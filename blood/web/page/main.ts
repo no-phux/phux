@@ -143,6 +143,13 @@ function start(aim: Aim, client: Client): void {
   function end(why: string): void {
     over = true;
     link.end();
+    // Which of these it was, a guest is not told.
+    if (aim.watches && why.startsWith("detached: "))
+      return say(
+        "There is nothing more to see: the link is over, or what it showed has ended.",
+        "Try again",
+        dial,
+      );
     say(
       why === ""
         ? "Detached. Everything on the computer goes on."
