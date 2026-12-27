@@ -173,7 +173,7 @@ The record is published as `phux.agent/v1` metadata. Authority is checked on
 every dispatch, not only admission: the kind catalog classifies each frame and
 the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
 and claims have a store of their own
-([organization](./organization.md#the-work-store),
+([organization](./organization.md#mail-and-claims),
 [substrate](./substrate.md)).
 
 ### Plan usage snapshots
