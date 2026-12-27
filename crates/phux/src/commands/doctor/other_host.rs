@@ -6,6 +6,7 @@
 use std::process::ExitCode;
 
 use super::checklist;
+use crate::commands::json_err::Refusal;
 use crate::commands::sh_quote;
 
 /// Exit 0 when the list came back (an item that is off is not a failure, as
@@ -46,16 +47,15 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
     )
 }
 
-/// For `host add`: what the new host says about its agent integrations when
-/// some are missing, then each fix as a command run from here. Best effort
-/// and bounded; `None` when they are fine or the host can't say.
-pub(crate) fn missing_agents(host: &str) -> Option<Vec<String>> {
-    let doc = crate::commands::two::checklist_of(host, ASK_TIMEOUT).ok()?;
-    agent_lines(host, &doc)
+/// For `host add`: what works on the new host. Bounded.
+pub(crate) fn checklist_for_add(host: &str) -> Result<serde_json::Value, Refusal> {
+    crate::commands::two::checklist_of(host, ASK_TIMEOUT)
 }
 
-/// The lines [`missing_agents`] prints for `host`'s checklist `doc`.
-fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
+/// What `host`'s checklist `doc` says about its agent integrations when some
+/// are missing, then each fix as a command run from here. `None` when they are
+/// fine.
+pub(crate) fn agent_lines(host: &str, doc: &serde_json::Value) -> Option<Vec<String>> {
     let row = doc["items"]
         .as_array()?
         .iter()
