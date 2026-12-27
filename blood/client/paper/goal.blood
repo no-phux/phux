@@ -49,17 +49,23 @@ priv fn deed(link: str) -> Option<(str, str)> {
     let rest = link[DO.len..]
     let cut = rest.find("?") ?? rest.len()
     let method = rest[..cut].clone()
-    if method.is_empty() || !std.bytes.of_str(method).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) { return .None }
+    if !is_method(method) { return .None }
+    .Some((method, args_of(if cut < rest.len() { rest[cut + 1..].clone() } else { "" })?))
+}
+
+priv fn is_method(name: str) -> bool { !name.is_empty() && std.bytes.of_str(name).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) }
+
+/// `task=3&why=late` as JSON. None when one of them has no name, or comes twice.
+priv fn args_of(asked: str) -> Option<str> {
     let args: Map<str, str> = Map.new()
-    let asked = if cut < rest.len() { rest[cut + 1..].clone() } else { "" }
+    if asked.is_empty() { return .Some(std.json.encode(args)) }
     for pair in std.text.split(asked, "&") {
-        if asked.is_empty() { break }
         let eq = pair.find("=") ?? { return .None }
         let name = bphux.state.unescaped(pair[..eq])?
         if name.is_empty() || args.contains(name) { return .None }
         args.insert(name, bphux.state.unescaped(pair[eq + 1..])?)
     }
-    .Some((method, std.json.encode(args)))
+    .Some(std.json.encode(args))
 }
 
 /// How a link is shown: the ink of its words, and whether it leads anywhere. In a quote stands what somebody else wrote.
