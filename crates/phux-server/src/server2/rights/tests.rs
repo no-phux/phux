@@ -20,6 +20,7 @@ use crate::state::OsKeys;
 mod clipboard;
 mod every;
 pub(in crate::server2) mod guest;
+mod links;
 mod looking;
 mod moves;
 mod stopped;
