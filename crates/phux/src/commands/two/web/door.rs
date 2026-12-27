@@ -5,19 +5,27 @@
 //! connect here. So a request has to name this door as its host, which keeps
 //! out a foreign name that leads here; phux itself takes the secret and this
 //! door's own origin as well.
+//!
+//! The server tells who asks by the process that connects, and it looks again
+//! each time. So each page waits until the server has said, on that very
+//! connection, that it is still who it was when this began.
 
 use std::io::{self, Cursor};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use bytes::Bytes;
 use futures_util::{Sink, SinkExt as _, Stream, StreamExt as _};
+use phux_client::blocks::Asker;
+use phux_protocol::v2::FromServer;
+use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::MAX_FRAME_LEN;
 use phux_protocol::wire::framing::{LENGTH_PREFIX_LEN, check_frame, frame_buffer};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::accept_hdr_async_with_config;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -43,6 +51,10 @@ const REPLACED: u16 = 4001;
 
 pub(super) struct Door {
     socket: PathBuf,
+    /// Who asked when this began.
+    asker: Asker,
+    /// The server took a page for somebody else.
+    is_another: Notify,
     /// `127.0.0.1:PORT`.
     host: String,
     secret: String,
@@ -56,6 +68,7 @@ pub(super) struct Door {
 impl Door {
     pub(super) fn new(
         socket: PathBuf,
+        asker: Asker,
         host: String,
         secret: String,
         page: Page,
@@ -63,6 +76,8 @@ impl Door {
     ) -> Arc<Self> {
         Arc::new(Self {
             socket,
+            asker,
+            is_another: Notify::new(),
             host,
             secret,
             page,
@@ -71,8 +86,15 @@ impl Door {
         })
     }
 
-    /// Serve until listening fails for good.
-    pub(super) async fn serve(self: Arc<Self>, listener: TcpListener) -> io::Error {
+    /// Serve until listening fails for good, or this is no longer who began it.
+    pub(super) async fn serve(self: Arc<Self>, listener: TcpListener) -> Ended {
+        tokio::select! {
+            why = Arc::clone(&self).listen(listener) => Ended::Listening(why),
+            () = self.is_another.notified() => Ended::Another,
+        }
+    }
+
+    async fn listen(self: Arc<Self>, listener: TcpListener) -> io::Error {
         let room = Arc::new(Semaphore::new(MOST));
         loop {
             let tcp = match listener.accept().await {
@@ -122,7 +144,13 @@ impl Door {
         } else {
             ""
         };
-        let more = format!("Content-Type: {}\r\n{packed}", file.kind);
+        // An address can name another server. This page shows phux of this
+        // door, and nothing that somebody else sends.
+        let more = format!(
+            "Content-Type: {}\r\n{packed}\
+             Content-Security-Policy: connect-src 'self' ws://{}\r\n",
+            file.kind, self.host
+        );
         answer(StatusCode::OK, &more, &file.bytes)
     }
 
@@ -183,11 +211,15 @@ impl Door {
         Ok(())
     }
 
-    /// The number of the page that came now. Those before it end.
-    fn next(&self) -> u64 {
-        // The file with the address has done its work.
+    /// The file with the address has done its work.
+    pub(super) fn close_way(&self) {
         let mut browser = self.browser.lock().unwrap_or_else(PoisonError::into_inner);
         drop(browser.take());
+    }
+
+    /// The number of the page that came now. Those before it end.
+    fn next(&self) -> u64 {
+        self.close_way();
         let mut mine = 0;
         self.shown.send_modify(|number| {
             *number += 1;
@@ -205,11 +237,48 @@ impl Door {
         let Ok(server) = UnixStream::connect(&self.socket).await else {
             return;
         };
-        let (from_server, to_server) = server.into_split();
+        let (mut from_server, mut to_server) = server.into_split();
+        match self
+            .greet(from_page, &mut to_server, &mut from_server, to_page)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) | Err(_) => return,
+        }
         tokio::select! {
             _ = shows(from_server, to_page) => {}
             _ = types(from_page, to_server) => {}
         }
+    }
+
+    /// Carry the page's first word and the server's answer. Nothing more of
+    /// the page goes to the server before the answer says who is asking.
+    async fn greet(
+        &self,
+        from_page: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
+        to_server: &mut OwnedWriteHalf,
+        from_server: &mut OwnedReadHalf,
+        to_page: &mut (impl Sink<Message, Error = Error> + Unpin),
+    ) -> Result<bool, Error> {
+        let Some(hello) = said(from_page).await? else {
+            return Ok(false);
+        };
+        to_server.write_all(&hello).await?;
+        let answer = shown(from_server).await?;
+        let is_welcome = match FromServer::decode(&answer) {
+            Ok(FromServer::Client(ToClient::HelloOk(hello))) => {
+                if Asker::new(hello.you.as_deref().map(|you| &**you)) != self.asker {
+                    self.is_another.notify_one();
+                    return Ok(false);
+                }
+                true
+            }
+            // The page says why it was not let in.
+            Ok(FromServer::Client(ToClient::Failed(_))) => false,
+            _ => return Ok(false),
+        };
+        to_page.send(Message::Binary(answer)).await?;
+        Ok(is_welcome)
     }
 
     /// Whether these are from a page of this door that knows the secret.
@@ -241,17 +310,46 @@ fn is_same(one: &[u8], other: &[u8]) -> bool {
     one.len() == other.len() && std::hint::black_box(one.iter().zip(other).fold(0, differs)) == 0
 }
 
+/// Why the door is no longer there.
+pub(super) enum Ended {
+    Listening(io::Error),
+    /// The server takes this process for somebody else than at the start.
+    Another,
+}
+
+/// The server's next frame.
+async fn shown(from: &mut OwnedReadHalf) -> io::Result<Bytes> {
+    let mut length = [0; LENGTH_PREFIX_LEN];
+    from.read_exact(&mut length).await?;
+    let mut frame = frame_buffer(length).map_err(io::Error::other)?;
+    from.read_exact(&mut frame[LENGTH_PREFIX_LEN..]).await?;
+    Ok(frame.freeze())
+}
+
+/// The page's next frame. `None` when it ends, or says what is none.
+async fn said(
+    from: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
+) -> Result<Option<Bytes>, Error> {
+    while let Some(said) = from.next().await {
+        match said? {
+            Message::Binary(frame) => {
+                check_frame(&frame).map_err(io::Error::other)?;
+                return Ok(Some(frame));
+            }
+            Message::Ping(_) | Message::Pong(_) => {}
+            Message::Text(_) | Message::Close(_) | Message::Frame(_) => break,
+        }
+    }
+    Ok(None)
+}
+
 /// One frame, one message.
 async fn shows(
     mut from: OwnedReadHalf,
     to: &mut (impl Sink<Message, Error = Error> + Unpin),
 ) -> Result<(), Error> {
     loop {
-        let mut length = [0; LENGTH_PREFIX_LEN];
-        from.read_exact(&mut length).await?;
-        let mut frame = frame_buffer(length).map_err(io::Error::other)?;
-        from.read_exact(&mut frame[LENGTH_PREFIX_LEN..]).await?;
-        to.send(Message::Binary(frame.freeze())).await?;
+        to.send(Message::Binary(shown(&mut from).await?)).await?;
     }
 }
 
@@ -259,15 +357,8 @@ async fn types(
     from: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
     mut to: OwnedWriteHalf,
 ) -> Result<(), Error> {
-    while let Some(said) = from.next().await {
-        match said? {
-            Message::Binary(frame) => {
-                check_frame(&frame).map_err(io::Error::other)?;
-                to.write_all(&frame).await?;
-            }
-            Message::Ping(_) | Message::Pong(_) => {}
-            Message::Text(_) | Message::Close(_) | Message::Frame(_) => break,
-        }
+    while let Some(frame) = said(from).await? {
+        to.write_all(&frame).await?;
     }
     Ok(())
 }

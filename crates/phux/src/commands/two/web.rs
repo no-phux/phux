@@ -4,7 +4,8 @@
 //! connection to the server of its own. The server tells who asks by the
 //! process that connects, so a page may do what whoever started this may do,
 //! and no more: started in a pane, it asks from that pane. That holds because
-//! this never leaves its terminal and never hands its connection on.
+//! this ends with its terminal, never hands its connection on, and the door
+//! looks again at each page.
 
 mod browser;
 mod door;
@@ -13,22 +14,37 @@ mod page;
 use std::io::{self, IsTerminal as _};
 use std::net::Ipv4Addr;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
 use phux_client::blocks::Asker;
 use phux_config::machine_policy::MachinePolicy;
+use rustix::termios::tcgetsid;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::sleep;
 
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::WebArgs;
 use browser::Browser;
-use door::Door;
+use door::{Door, Ended};
 use page::Page;
+
+/// How long the file for the browser stays when no page comes.
+const WAY_IN: Duration = Duration::from_secs(60);
+/// How often this looks whether its terminal is still there.
+const LOOKS: Duration = Duration::from_millis(500);
 
 pub(super) async fn run(two: Two, args: WebArgs) -> Done {
     may_run(
-        io::stdin().is_terminal() && io::stdout().is_terminal(),
+        has_terminal() && io::stdout().is_terminal(),
         MachinePolicy::read().websocket_origins().is_some(),
     )?;
+    // Before anybody can come in.
+    let ends = ends().map_err(|why| {
+        let why = format!("waiting for signals: {why}");
+        Refusal::new(codes::CLI_ERROR, why, "", EXIT_FAILURE)
+    })?;
     let page = Page::here().map_err(|why| {
         let hint = "a released phux has it; in a checkout, `bun tools/main.ts web-app build DIR` \
                     makes one, and PHUX_WEB_PAGE=DIR names it";
@@ -45,20 +61,64 @@ pub(super) async fn run(two: Two, args: WebArgs) -> Done {
 
     outln!("{address}");
     info!("whoever has this address can use phux as you, on this computer, until Ctrl-C");
-    let is_outside = matches!(two.link.asker(), Asker::NoBlock { .. });
+    let asker = two.link.asker().clone();
+    let is_outside = matches!(asker, Asker::NoBlock { .. });
     if !is_outside {
         info!("this runs in a pane, so the page can't agree to what only a person may");
     }
     let browser = (is_outside && !args.no_open)
         .then(|| Browser::open(&address))
         .flatten();
-    let door = Door::new(two.socket.clone(), host, secret, page, browser);
+    let door = Door::new(two.socket.clone(), asker, host, secret, page, browser);
     // The door makes connections of its own.
     drop(two);
-    tokio::select! {
-        why = door.serve(listener) => Err(no_port(args.port, &why)),
-        _ = tokio::signal::ctrl_c() => Ok(ExitCode::SUCCESS),
+    let way = Arc::clone(&door);
+    tokio::spawn(async move {
+        sleep(WAY_IN).await;
+        way.close_way();
+    });
+    let ended = tokio::select! {
+        ended = Arc::clone(&door).serve(listener) => Some(ended),
+        () = ends => None,
+    };
+    door.close_way();
+    match ended {
+        None => Ok(ExitCode::SUCCESS),
+        Some(Ended::Listening(why)) => Err(no_port(args.port, &why)),
+        Some(Ended::Another) => Err(Refusal::new(
+            codes::PERMISSION_DENIED,
+            "what started this has ended, so no page may act for it any more",
+            "run `phux web` again",
+            EXIT_FAILURE,
+        )),
     }
+}
+
+/// Whether this process session still has the terminal that is its input.
+/// It loses it when the shell ends, and when the terminal closes.
+fn has_terminal() -> bool {
+    tcgetsid(io::stdin()).is_ok()
+}
+
+/// Until somebody ends this, or its terminal is gone. A shell tells its
+/// background jobs nothing of that, so this looks.
+fn ends() -> io::Result<impl Future<Output = ()>> {
+    let mut hangup = signal(SignalKind::hangup())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let terminal = async {
+        while has_terminal() {
+            sleep(LOOKS).await;
+        }
+    };
+    Ok(async move {
+        tokio::select! {
+            _ = hangup.recv() => {}
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+            () = terminal => {}
+        }
+    })
 }
 
 /// Only a person at a terminal has it, and it ends with that terminal.
