@@ -45,11 +45,17 @@ pick one spelling.
 | `command` | pane | Argv; omit for a shell |
 | `exec` | pane | Close when `command` exits |
 | `integration` | pane | Named launch integration instead of `command`; not with `command`/`exec` |
+| `block` | pane | A block of another kind, by the name of its creator: `FLAVOR` or `CREATOR/FLAVOR`. Not with anything to run |
+| `options` | pane | What the creator of a `block` is told; its own defaults without |
 | `split` | pane | `{ target, direction, ratio? }` beside an earlier pane |
 | `cwd` | tab, pane | Absolute or checkout-relative; pane overrides tab |
 | `env` | top, tab, pane | Variables; inner add to outer; no `PHUX_*` |
 | `panes` | tab | Panes in order; empty/omitted means one shell |
-| `focus` | top | `"TAB.PANE"`; default first pane |
+| `focus` | top | `"TAB.PANE"`; checked, but phux 2.0 begins in the first pane |
+
+A pane is a terminal unless it says `block`: with a creator that shows web pages,
+`{ block = "page", options = { url = "http://localhost:3000" } }` puts the site
+beside its server.
 
 Arguments pass literally; use `sh -c` for expansion. A non-`exec` command
 exits into your shell. Unknown keys, bad ids, targets, ratios or directories,
@@ -64,8 +70,6 @@ phux project open site           # named project configured below
 
 Reopening a running session skips the recipe; edits apply to the next new
 session. `--json` prints the session and first pane without attaching.
-`--prefer-native` lets `integration` panes use native SDKs; raw commands stay
-terminal commands.
 
 ## Trust
 

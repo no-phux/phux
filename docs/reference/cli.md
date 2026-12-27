@@ -4613,6 +4613,7 @@ Commands:
   add     Add a task and print its number
   done    Say that a task is done, and prove it
   drop    Take a task off the list without doing it
+  import  Bring the tasks that phux 1.x kept on this computer
   new     Give a session a goal
   reopen  Open a task again that was done or dropped
   say     Say in one line how a task goes
@@ -4700,6 +4701,30 @@ Usage: phux mission drop <N>
 
 Arguments:
   <N>  The task's number.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission import`
+
+```text
+Bring the tasks that phux 1.x kept on this computer
+
+Each comes once, however often this is said. What phux 1.x kept stays where it
+is, unchanged.
+
+Usage: phux mission import [REPO]
+
+Arguments:
+  [REPO]  Only those of this repository, as phux 1.x named it:
+          `github.com/acme/web`.
 
 Flags:
   -h, --help               Print help
@@ -6088,16 +6113,13 @@ unapproved recipe must be approved at the terminal; without one, or with
 shell at the root. With `--json`, the session is built without attaching and its
 document printed.
 
-Usage: phux project open [--json] [--prefer-native] [TARGET]
+Usage: phux project open [--json] [TARGET]
 
 Arguments:
   [TARGET]  Project name or directory.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
-      --prefer-native  Use declared native SDK integrations when the trusted
-                       recipe names them explicitly; raw terminal commands
-                       remain terminal commands.
   -h, --help           Print help
 
 Global flags:

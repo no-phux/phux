@@ -56,11 +56,6 @@ pub(crate) enum ProjectAction {
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
-
-        /// Use declared native SDK integrations when the trusted recipe names
-        /// them explicitly; raw terminal commands remain terminal commands.
-        #[usage(long)]
-        prefer_native: bool,
     },
 
     /// List the `[[projects]]` catalog and whether each session is open

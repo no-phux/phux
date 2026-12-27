@@ -45,6 +45,7 @@ mod open_url;
 mod paste;
 mod place;
 pub(crate) mod play;
+pub(crate) mod project;
 mod rec;
 mod refusals;
 mod reopen;
@@ -64,6 +65,7 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
+pub(crate) use archive::share;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use attach::no_session;
@@ -247,6 +249,8 @@ const fn stays(command: &Command) -> bool {
             | Command::AgentStatsWorker { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
+            // Files of this computer, but for the session a checkout has.
+            | Command::Project(_)
             // None that runs is as good as one that was ended.
             | Command::Kill(KillArgs { server: true, .. })
             // Read or kept here.

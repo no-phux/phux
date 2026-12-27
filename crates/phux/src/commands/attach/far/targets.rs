@@ -5,7 +5,8 @@ use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, ResourceAction, SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
+    SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -66,6 +67,11 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             | TagAction::Add { target, json, .. }
             | TagAction::Rm { target, json, .. } => (Some(target), json.json),
         },
+        C::Project(args) => match &mut args.action {
+            ProjectAction::Link { session, json, .. }
+            | ProjectAction::Unlink { session, json, .. } => (Some(session), *json),
+            _ => (None, false),
+        },
         C::Agent(args) => of_agent(&mut args.action),
         _ => (None, false),
     };
@@ -89,6 +95,11 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
         C::Upload(args) => (&mut args.remote, args.json),
         C::Download(args) => (&mut args.remote, args.json),
         C::Cp(args) => (&mut args.remote, args.json),
+        C::Project(args) => match &mut args.action {
+            ProjectAction::Link { json, remote, .. }
+            | ProjectAction::Unlink { json, remote, .. } => (remote, *json),
+            _ => return None,
+        },
         C::Forward(args) => match &mut args.action {
             Some(
                 ForwardAction::Ls { json, remote } | ForwardAction::Close { json, remote, .. },

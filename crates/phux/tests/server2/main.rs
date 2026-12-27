@@ -81,6 +81,7 @@ mod place;
 mod played;
 mod plugins;
 mod preview;
+mod project;
 mod read;
 mod rec;
 mod relayed;

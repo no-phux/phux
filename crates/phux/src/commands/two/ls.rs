@@ -58,6 +58,8 @@ struct SessionRow {
     members: u32,
     empty: bool,
     lifetime: SessionLifetime,
+    /// What `phux project link` put it under.
+    project_link: Option<String>,
     attached: bool,
     attached_clients: usize,
     /// How many of its blocks wait for a person.
@@ -267,6 +269,7 @@ fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkErr
         members: line.blocks,
         empty: line.blocks == 0,
         lifetime: session.lifetime,
+        project_link: session.attrs.project_link,
         attached: clients > 0,
         attached_clients: clients,
         needs_you: line.needs_you,
