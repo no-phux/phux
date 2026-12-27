@@ -101,8 +101,8 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
 
     // It would take a server of any other name for one of 1.x.
     let own = std::path::Path::new("/run/s");
-    let refused = preflight_blob(&reads, own, &mut staged, PROBE_TIMEOUT).unwrap_err();
-    assert!(refused.to_string().contains("serves no socket but"));
+    let no = preflight_blob(&reads, own, &mut staged, PROBE_TIMEOUT).unwrap_err();
+    assert!(no.to_string().contains("serves no socket but"));
     let any_name = write_stub_phux(
         dir.path(),
         "#!/bin/sh\ncat >/dev/null\necho upgrade-blob-readable\necho upgrade-any-socket-name\n",

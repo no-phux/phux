@@ -394,11 +394,12 @@ fn an_agent_that_runs_goes_over_what_its_plugin_declares() -> Tested {
 
     let at = with(&server, "work", &[&claude(&server), "-c", "cat"]);
     phux(&server, &["ask", "--json", &at, "Go?"]).json();
-    let live = until("it is live", || {
-        Some(says()).filter(|agent| agent["runtime"]["asked"] == true)
+    phux(&server, &["agent", "report-state", &at, "working"]).ok();
+    let live = until("it works", || {
+        Some(says()).filter(|agent| agent["state"] == "working")
     });
     assert_eq!(live["source"], "runtime", "{live}");
-    assert_eq!(live["state"], "blocked", "{live}");
+    assert_eq!(live["runtime"]["asked"], true, "{live}");
     assert_eq!(live["runtime"]["terminal"], at.as_str(), "{live}");
     Ok(())
 }
