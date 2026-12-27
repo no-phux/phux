@@ -39,6 +39,15 @@ impl Thing {
             Self::Block(block) => CloseTarget::Block(block),
         }
     }
+
+    /// A key says by itself not what it is of, so a question does.
+    fn kind(&self, target: &str) -> &'static str {
+        match self {
+            Self::Tab(_) if target.starts_with('^') => "tab ",
+            Self::Session(_) if target.starts_with('^') => "session ",
+            _ => "",
+        }
+    }
 }
 
 impl Two {
@@ -216,7 +225,11 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     if let Err(code) = confirmed_for(
         json,
         args.yes,
-        &format!("kill {target}{}{several}", on_there()),
+        &format!(
+            "kill {}{target}{}{several}",
+            thing.kind(&target),
+            on_there()
+        ),
     ) {
         return Ok(code);
     }
@@ -273,7 +286,11 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         }
     }
     let thing = two.thing(target).await?;
-    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}{}", on_there())) {
+    if let Err(code) = confirmed_for(
+        json,
+        args.yes,
+        &format!("remove {}{target}{}", thing.kind(target), on_there()),
+    ) {
         return Ok(code);
     }
     let ends = two.view()?.takes_along(thing.close()).ends.len();

@@ -196,6 +196,42 @@ fn a_tab_without_a_name_is_meant_by_its_key() {
     assert_ne!(none.code, Some(0), "{none:?}");
 }
 
+/// Only that is ended which the key means, and a session with something in it
+/// is not removed.
+#[test]
+fn a_key_ends_a_tab_and_leaves_the_rest() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    let session = blocks(&server, "work")[0]["session"].clone();
+    let session = format!("^{}", session.as_str().unwrap());
+    let key = tab(&blocks(&server, "work"), &second);
+    let key = format!("^{}", key.as_str().unwrap());
+
+    let asked = phux(&server, &["kill", &key]);
+    assert!(asked.err.contains(&format!("kill tab {key}")), "{asked:?}");
+    let asked = phux(&server, &["kill", &session]);
+    let whole = format!("kill session {session}");
+    assert!(asked.err.contains(&whole), "{asked:?}");
+    assert_eq!(blocks(&server, "work").len(), 2);
+
+    done(&server, &["kill", "--yes", &key]);
+    let left = || Some(blocks(&server, "work")).filter(|left| left.len() == 1);
+    let left = until("one of them ends", left);
+    assert_eq!(
+        (&left[0]["at"], &left[0]["state"]),
+        (&first.into(), &"running".into())
+    );
+
+    let refused = phux(&server, &["rm", "--yes", &session]);
+    assert_ne!(refused.code, Some(0), "{refused:?}");
+    assert_eq!(blocks(&server, "work").len(), 1);
+    done(&server, &["kill", "--yes", &session]);
+    until("the session ends", || {
+        (!phux(&server, &["ls"]).out.contains("work")).then_some(())
+    });
+}
+
 #[test]
 fn a_block_has_the_size_it_was_given() {
     let server = Server::new();
