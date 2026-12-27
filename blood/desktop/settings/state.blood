@@ -233,7 +233,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "theme" => { s.pick = picked_theme(s, read); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "themes" } }) },
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "font" => open_fonts(mut s, mut out),
-        "scrollback" | "size" | "padding" => {},
+        "scrollback" | "size" | "padding" | "motion" => {},
         "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", if read.manner.bell { "false" } else { "true" })], mut out),
         "meta" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", if read.copy { "false" } else { "true" })], mut out),
@@ -246,7 +246,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
-        "keys" | "check-update" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named(rows[s.at]), on: .None }) },
+        "keys" | "check-update" | "channels" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named(rows[s.at]), on: .None }) },
         _ => {},
     }
 }
@@ -326,6 +326,7 @@ pub fn value_of(name: str, read: Read, mac: bool) -> str {
         else { "System" }
     } else if name == "font" { if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() } }
     else if name == "size" { "${read.size} pt" }
+    else if name == "motion" { SMOOTHING[level_of(read.manner.smoothing)].2.clone() }
     else if name == "cursor" { if read.cursor is .Bar { "Bar" } else if read.cursor is .Underline { "Underline" } else { "Block" } }
     else if name == "padding" { if read.manner.pad > 0.0 { "${read.manner.pad.round().to_i64()} pt" } else { "None" } }
     else if name == "scrollback" { "${read.scrollback} lines" }

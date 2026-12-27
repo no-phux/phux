@@ -1,6 +1,30 @@
 /// How a pane looks and behaves.
 namespace desk.settings
 
+test "motion smoothing steps through saved levels and applies each change" {
+    let s = loaded("", "# keep\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "motion" }) ?? 0
+    assert row > 0 && bounds(sheet(false), row).0 == 1
+    assert value_of("motion", read_now(s), false) == "Medium"
+    for (by, name) in [(-1i64, "Low"), (-1, "Off"), (1, "Low"), (1, "Medium"), (1, "High")] {
+        let out = desk.base.Out {}
+        update(mut s, f, .Adjust { row, by }, mut out)
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("# keep") && text.contains("motion-smoothing")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("motion", read, false) == name
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.smoothing == read.manner.smoothing })
+    }
+    let out = desk.base.Out {}
+    update(mut s, f, .Nudge { by: 1 }, mut out)
+    assert out.asks.is_empty()
+    let bad = read_of([], "motion-smoothing = false\n")
+    assert bad.manner.smoothing is .Medium && bad.fault.contains("motion-smoothing")
+}
+
 test "how a pane looks is read as the Rust app reads it, and a wrong number is named" {
     let r = read_of(alone("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n"), "")
     assert r.fonts == ["No Such", "Menlo"] && r.fault.is_empty()

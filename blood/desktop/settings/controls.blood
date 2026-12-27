@@ -57,7 +57,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         return
     }
     let ink = desk.base.words(desk.base.SMALL, f.look.text)
-    if name == "size" || name == "padding" || name == "scrollback" {
+    if name == "size" || name == "padding" || name == "scrollback" || name == "motion" {
         desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
         v.describe(0, "Decrease ${label(name)}")
         v.text("value", value, v.style(ink))
