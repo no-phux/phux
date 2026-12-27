@@ -6,7 +6,7 @@
 # by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
-# When `tip` fails, pin and result stay: a release must not wait for it. An issue and a mark on the commit tell.
+# When `tip` fails, pin and result stay, and no release waits. An issue and a mark on the commit tell.
 name: blood
 # The next run looks for one about a whole commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}

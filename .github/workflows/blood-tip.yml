@@ -242,6 +242,7 @@ jobs:
     needs: [tip, compilers]
     if: ${{ !cancelled() && needs.tip.outputs.waiting != 'true' && needs.tip.outputs.source != '' }}
     runs-on: ubuntu-24.04
+    continue-on-error: true
     timeout-minutes: 5
     permissions:
       statuses: write
