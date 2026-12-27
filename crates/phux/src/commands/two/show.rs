@@ -8,6 +8,10 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use phux_client::agent::document::V1;
+use phux_client::app::ShowDocument;
 use phux_client::blocks::{LinkError, same};
 use phux_client::tree::DocumentInput;
 use phux_client_core::blocks::{Opening, Request};
@@ -21,7 +25,7 @@ use sha2::{Digest as _, Sha256};
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::attach::far;
 use crate::commands::ls::local_hostname;
-use crate::commands::{ShowArgs, Source, format_named};
+use crate::commands::{SVG, ShowArgs, Source, format_named};
 
 /// How often a file that is followed is looked at.
 const LOOKS_EVERY: Duration = Duration::from_millis(300);
@@ -48,7 +52,7 @@ fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
 fn format_of(args: &ShowArgs, path: &Path, bytes: &[u8]) -> Result<&'static str, Refusal> {
     const TYPES: &str = "`--type` is md, html, text, json, svg, png, jpg, gif or webp";
     if let Some(said) = &args.kind {
-        let known = FORMATS.into_iter().chain([HTML]);
+        let known = FORMATS.into_iter().chain([HTML, SVG]);
         let whole = known.into_iter().find(|format| format == said);
         let why = || format!("there is no type {}", crate::output::quoted(said));
         return (whole.or_else(|| format_named(said))).ok_or_else(|| refused(why(), TYPES));
@@ -74,6 +78,14 @@ fn read_all(from: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// A page with nothing but this drawing. As a picture it runs none of its
+/// scripts.
+fn drawn(svg: &[u8]) -> Vec<u8> {
+    const PAGE: &str = "<!doctype html><title></title><body style='margin:0'>\
+        <img style='max-width:100%' src='data:image/svg+xml;base64,";
+    format!("{PAGE}{}'>", STANDARD.encode(svg)).into_bytes()
+}
+
 fn read(args: &ShowArgs, source: &Source) -> Result<Content, Refusal> {
     let broken = |why: std::io::Error| {
         let why = format!("{}: {why}", crate::output::quoted(&args.what));
@@ -97,6 +109,11 @@ fn read(args: &ShowArgs, source: &Source) -> Result<Content, Refusal> {
     if args.network && format != HTML {
         return Err(refused("`--network` is for HTML", "leave it out"));
     }
+    let (format, bytes) = if format == SVG {
+        (HTML, drawn(&bytes))
+    } else {
+        (format, bytes)
+    };
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned());
@@ -170,10 +187,12 @@ fn say(two: &Two, tile: &wire::Match, given: &Given, is_new: bool) {
         Given::Bytes(content) => content.bytes.len() <= KEPT_BYTES,
     };
     if two.json {
-        let shown = serde_json::json!({
-            "schema_version": 1, "target": at, "terminal_id": tile.alias.0,
-            "new": is_new, "kept_over_restart": is_kept,
-        });
+        let shown = ShowDocument {
+            schema_version: V1,
+            terminal_id: tile.alias.0,
+            new: is_new,
+            kept_over_restart: is_kept,
+        };
         let _ = crate::output::json(&shown);
         return;
     }

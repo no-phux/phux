@@ -48,10 +48,6 @@ fn each_tool_has_the_command_line_of_its_verb() -> Tested {
 fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tested {
     let mut refused = Vec::new();
     for spec in taken() {
-        if cli_inputs::verb(spec.name).is_empty() {
-            refused.push(spec.name.to_owned());
-            continue;
-        }
         let schema = (spec.schema)();
         for key in schema["inputSchema"]["properties"]
             .as_object()
@@ -83,7 +79,6 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
     assert_eq!(
         refused,
         [
-            "phux_documents",
             "phux_share_read line",
             "phux_share_read max_bytes",
             "phux_share_read max_lines",
@@ -144,11 +139,6 @@ async fn what_is_refused_here_starts_nothing() {
             "phux_tree_wait",
             json!({ "target": "@1", "until": "x", "timeout_secs": 0 }),
             "timeout_secs",
-        ),
-        (
-            "phux_documents",
-            json!({}),
-            "phux_documents does not work on a phux 2.0",
         ),
         (
             "phux_share_read",

@@ -22,11 +22,10 @@ pub const WRITE: &str = "write";
 /// Up to this much is kept with the block, and is there after a restart.
 pub const KEPT_BYTES: usize = phux_core::block::MAX_SAVED_BYTES;
 /// What a document may be.
-pub const FORMATS: [&str; 8] = [
+pub const FORMATS: [&str; 7] = [
     "text/markdown",
     "text/plain",
     "application/json",
-    "image/svg+xml",
     "image/png",
     "image/jpeg",
     "image/gif",
@@ -44,11 +43,6 @@ pub(crate) struct Options {
     pub(crate) name: String,
 }
 
-/// Whether text of this format can be read as one.
-fn is_text(format: &str) -> bool {
-    !format.starts_with("image/") || format.ends_with("+xml")
-}
-
 /// The content of a call, unless a document cannot be that.
 pub(crate) fn content(given: Opaque, formats: &[&str]) -> Result<Opaque, CallFailed> {
     let format = &*given.format;
@@ -60,7 +54,7 @@ pub(crate) fn content(given: Opaque, formats: &[&str]) -> Result<Opaque, CallFai
         let most = MAX_SNAPSHOT_BYTES / (1024 * 1024);
         return Err(refused(format!("that is more than {most} MiB")));
     }
-    if is_text(format) && std::str::from_utf8(&given.bytes).is_err() {
+    if !format.starts_with("image/") && std::str::from_utf8(&given.bytes).is_err() {
         return Err(refused(format!("that is no {format}: it is not UTF-8")));
     }
     Ok(given)

@@ -271,17 +271,10 @@ fn a_refusal_says_what_and_why() {
     let verb = cli::phux(&server, &["snapshot", "--json", "@99"]).refusal();
     let (code, _) = mcp.refuses("phux_snapshot", &json!({ "target": "@99" }));
     assert_eq!(code, verb.0);
-    for (tool, arguments) in [
-        ("phux_documents", json!({})),
-        (
-            "phux_share_read",
-            json!({ "name": "notes", "path": "a", "line": 1 }),
-        ),
-    ] {
-        let (code, words) = mcp.refuses(tool, &arguments);
-        assert_eq!(code, "unsupported_server", "{tool}: {words}");
-        assert!(words.contains("2.0 server yet"), "{tool}: {words}");
-    }
+    let line = json!({ "name": "notes", "path": "a", "line": 1 });
+    let (code, words) = mcp.refuses("phux_share_read", &line);
+    assert_eq!(code, "unsupported_server", "{words}");
+    assert!(words.contains("2.0 server yet"), "{words}");
 }
 
 /// An agent may type a password, and everybody can read `ps`.
@@ -336,6 +329,25 @@ fn a_tool_reaches_another_computer() {
     assert_eq!(mcp.does("phux_wait", &typed)["outcome"], "met");
     let read = mcp.does("phux_snapshot", &json!({ "target": "box/work" }));
     assert_eq!(read.get("resource_id"), None, "{read}");
+}
+
+/// An agent shows a person what it made, and then what became of it.
+#[test]
+fn an_agent_shows_a_file() {
+    let server = Server::new();
+    let mut mcp = Mcp::on(&server);
+    let at = shell(&mut mcp);
+    let plan = server.home.path().join("plan.md");
+    let show = json!({ "what": plan, "target": at });
+    std::fs::write(&plan, "# One").unwrap();
+    let first = mcp.does("phux_show", &show);
+    std::fs::write(&plan, "# Two").unwrap();
+    let again = mcp.does("phux_show", &show);
+    assert_eq!(first["resource_id"], again["resource_id"]);
+    assert_eq!(
+        (&first["new"], &again["new"]),
+        (&json!(true), &json!(false))
+    );
 }
 
 /// An agent opens a page, fills in what is there, and looks at it.

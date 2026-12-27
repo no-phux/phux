@@ -56,9 +56,6 @@ pub(crate) async fn call(
 ) -> Result<Value, ToolError> {
     cli_inputs::strict(args, &(spec.schema)())?;
     socket_arg(args)?;
-    if cli_inputs::verb(spec.name).is_empty() {
-        return Err(not_yet(spec.name));
-    }
     match spec.name {
         "phux_watch" => return watch(args, adapter).await,
         "phux_surface_snapshot" => return surface(args, adapter).await,

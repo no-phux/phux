@@ -8,7 +8,6 @@ import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-ag
 
 import { PhuxCli } from "../src/adapter.js";
 import {
-  PhuxDocumentsParams,
   PhuxListParams,
   PhuxSurfaceSnapshotParams,
   PhuxTreeSnapshotParams,
@@ -57,7 +56,7 @@ const text = (result: AgentToolResult<PhuxToolDetails>): string =>
   result.content[0]?.type === "text" ? result.content[0].text : "";
 
 test("resource tool schemas are strict and require exact document targets", () => {
-  for (const schema of [PhuxListParams, PhuxDocumentsParams, PhuxTreeSnapshotParams, PhuxTreeWaitParams, PhuxSurfaceSnapshotParams]) {
+  for (const schema of [PhuxListParams, PhuxTreeSnapshotParams, PhuxTreeWaitParams, PhuxSurfaceSnapshotParams]) {
     assert.equal((schema as { additionalProperties?: boolean }).additionalProperties, false);
   }
   assert.deepEqual((PhuxTreeWaitParams as { required?: string[] }).required, ["target", "until"]);
@@ -100,10 +99,6 @@ test("document tools call the CLI verbs and return the shared runtime's results"
     writeFileSync(out, PNG);
     return completed({ schema_version: 1, seq: 1, bytes: PNG.length, format: "png", width: 1, height: 1, content_type: null, out });
   });
-  const documents = await run("phux_documents", {});
-  assert.match(text(documents), /"id": "@2"[\s\S]*"control": "page"/);
-  assert.doesNotMatch(text(documents), /hologram|"id": "@1"/);
-
   const tree = await run("phux_tree_snapshot", { target: "@2" });
   assert.equal(text(tree), 'tree_snapshot target=@2 seq=2\n{"title":"hello"}');
   assert.equal(tree.details.operation, "tree_snapshot");

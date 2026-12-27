@@ -74,7 +74,7 @@ pub fn pane_refusal(spec: &AppSpec<'_>) -> Option<String> {
     })
 }
 
-/// One document as `phux_documents` lists it.
+/// One document that an app opened.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ListedDocument {
     /// Its resource id (`@N`).
@@ -119,15 +119,17 @@ fn control(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": ["string", "null"], "enum": ["page", "window", "display", null] })
 }
 
-/// `phux_documents`: the live document resources.
+/// `phux show`: the tile that shows it.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct DocumentListDocument<'a> {
+pub struct ShowDocument {
     /// Document version.
     pub schema_version: V1,
-    /// One entry per document.
-    pub documents: Vec<ListedDocument>,
-    /// Notices for hosts that did not answer, whose documents are missing.
-    pub unreachable: &'a [String],
+    /// The tile's number.
+    pub terminal_id: u32,
+    /// Whether the tile was opened for this, and not one that showed it before.
+    pub new: bool,
+    /// Whether the content is there after a restart of the server.
+    pub kept_over_restart: bool,
 }
 
 /// `phux_app_open`: the app's pane and the documents its helper opened.
@@ -145,7 +147,7 @@ pub struct AppOpenDocument {
     pub pane: String,
     /// The documents the app's helper opened under the pane within the
     /// wait; fewer than two when a producer failed or was slow, so list
-    /// again with `phux_documents`.
+    /// again with `phux_ls`.
     pub documents: Vec<ListedDocument>,
 }
 
@@ -180,5 +182,4 @@ mod tests {
         };
         assert_eq!(pane_refusal(&browser), None);
     }
-
 }

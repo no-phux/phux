@@ -8,10 +8,9 @@ import { callText, execution, headBoundedResult, registerPhuxTool, toolResult, t
 
 const STRICT = { additionalProperties: false } as const;
 const LOCAL_TIMEOUT = Type.Optional(Type.Integer({ minimum: 1, maximum: 86_405_000, description: "Local subprocess deadline in milliseconds; defaults to 10s for short calls or operation timeout + 5s" }));
-const DOCUMENT = Type.String({ minLength: 2, maxLength: 512, pattern: "^(?:[^/\\s]+/)?@[0-9]+$", description: "Exact @N or host/@N document id from phux_documents; not an alias or the parent pane" });
+const DOCUMENT = Type.String({ minLength: 2, maxLength: 512, pattern: "^(?:[^/\\s]+/)?@[0-9]+$", description: "Exact @N or host/@N document id from phux_ls; not an alias or the parent pane" });
 
 export const PhuxListParams = Type.Object({ local_timeout_ms: LOCAL_TIMEOUT }, STRICT);
-export const PhuxDocumentsParams = Type.Object({ local_timeout_ms: LOCAL_TIMEOUT }, STRICT);
 export const PhuxTreeSnapshotParams = Type.Object({ target: DOCUMENT, local_timeout_ms: LOCAL_TIMEOUT }, STRICT);
 export const PhuxTreeWaitParams = Type.Object({
   target: DOCUMENT,
@@ -49,7 +48,6 @@ export function registerPhuxListTool(pi: ExtensionAPI, cli: PhuxCli): void {
 /** The shared runtime's document reads, so Pi and MCP agents see the same trees and surfaces. */
 export function registerPhuxDocumentTools(pi: ExtensionAPI, cli: PhuxCli): void {
   const prompts: Record<string, { parameters: TSchema; promptSnippet: string }> = {
-    phux_documents: { parameters: PhuxDocumentsParams, promptSnippet: "List accessibility trees, pixel surfaces and typed documents" },
     phux_tree_snapshot: { parameters: PhuxTreeSnapshotParams, promptSnippet: "Read an application's accessibility tree" },
     phux_tree_wait: { parameters: PhuxTreeWaitParams, promptSnippet: "Wait for text in an accessibility tree" },
     phux_surface_snapshot: { parameters: PhuxSurfaceSnapshotParams, promptSnippet: "See a mirrored window, page or display as an image" },
@@ -61,7 +59,7 @@ export function registerPhuxDocumentTools(pi: ExtensionAPI, cli: PhuxCli): void 
       description: definition.description,
       ...prompts[definition.name]!,
       execute: (id, params, signal) => runShared(definition, id, params, signal),
-      renderCall: (args, theme) => callText(theme, definition.name === "phux_documents" ? "list documents" : `${verb} ${(args as { target: string }).target}`),
+      renderCall: (args, theme) => callText(theme, `${verb} ${(args as { target: string }).target}`),
     });
   }
 }

@@ -401,14 +401,11 @@ pub const TOOLS: &[Row] = &[
         "resource methods",
         Touches::Wire(&[RESOLVE]),
     ),
-    Row {
-        name: "phux_documents",
-        surface: Surface::AutomationOnly(
-            "the document-kind subset of `phux ls --json`'s `resources`, with each one's name",
-        ),
-        exec: Exec::InProcess,
-        touches: Touches::Wire(&[RESOLVE]),
-    },
+    cli(
+        "phux_show",
+        "show",
+        Touches::Wire(&[RESOLVE, "RESOURCE_CREATE", "GET_METADATA", METADATA_WRITE]),
+    ),
     cli("phux_tree_snapshot", "agent tree snapshot", ATTACH_DETACH),
     cli(
         "phux_tree_wait",

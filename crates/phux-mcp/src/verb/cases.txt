@@ -92,5 +92,7 @@ phux_share_rm {"name":"n","path":"p"}
     share rm --json -- n p
 phux_app_open {"name":"chrome","browser":true,"url":"http://x","headless":true}
     spawn --app chrome --browser http://x --headless --json
+phux_show {"what":"/a/plan.md","type":"md","network":true,"target":"@1"}
+    show --type md --network --target @1 --json -- /a/plan.md
 phux_app_close {"pane":"@1","confirm":true}
     kill --yes --json -- @1

@@ -42,8 +42,8 @@ that it is not.
 HTML that is shown has no network: only what is in the file is there, and the
 tile says which computers it asked for. `--network` lets it out, to `localhost`
 and to devices near the server as well. An address is a page of the web like any
-other. Both need [a browser](./creator-tiles.md#web-pages) where the server
-runs; texts and pictures need none.
+other. Both, and SVG, need [a browser](./creator-tiles.md#web-pages) where the
+server runs; texts and other pictures need none.
 
 ## Publish your own kind
 
