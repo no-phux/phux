@@ -64,7 +64,8 @@ fn left(server: &Server) -> Vec<String> {
     let home = server.home.path().to_string_lossy().into_owned();
     let is_phux = |line: &str| {
         let program = line.split_whitespace().nth(1);
-        program.is_some_and(|program| program.ends_with("phux"))
+        let name = program.and_then(|program| program.rsplit('/').next());
+        name.is_some_and(|name| name.starts_with("phux"))
     };
     let of_it = |line: &&str| line.contains(&home) && !is_phux(line);
     said.lines().filter(of_it).map(str::to_owned).collect()
