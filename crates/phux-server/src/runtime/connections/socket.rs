@@ -326,62 +326,66 @@ mod socket_security_tests {
         }
     }
 
-    fn mode_of(path: &Path) -> u32 {
-        std::fs::metadata(path).expect("metadata").mode() & 0o7777
+    fn mode_of(path: &Path) -> io::Result<u32> {
+        Ok(std::fs::metadata(path)?.mode() & 0o7777)
     }
 
-    fn dir_with_mode(path: &Path, mode: u32) {
-        std::fs::create_dir(path).expect("dir");
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("mode");
+    fn dir_with_mode(path: &Path, mode: u32) -> io::Result<()> {
+        std::fs::create_dir(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
     }
 
     /// A runtime directory an older phux made under a umask of 002 is made
     /// private, so a plain `phux` or `phux server` starts there.
     #[test]
-    fn a_group_writable_runtime_dir_of_ours_is_made_private() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn a_group_writable_runtime_dir_of_ours_is_made_private() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
         let runtime = root.path().join("phux");
-        dir_with_mode(&runtime, 0o775);
-        std::fs::write(runtime.join("spawn.lock"), b"").expect("our own leftover");
-        prepare_socket_dir_in(&runtime.join("phux.sock"), &runtime).expect("repaired");
-        assert_eq!(mode_of(&runtime), 0o700);
+        dir_with_mode(&runtime, 0o775)?;
+        std::fs::write(runtime.join("spawn.lock"), b"")?;
+        prepare_socket_dir_in(&runtime.join("phux.sock"), &runtime)?;
+        assert_eq!(mode_of(&runtime)?, 0o700);
         assert!(runtime.join("spawn.lock").exists());
+        Ok(())
     }
 
     /// The repair reaches no directory but the runtime one itself: not one
     /// `--socket` names, nor one a symlink in its place leads to.
     #[test]
-    fn only_the_runtime_dir_itself_is_repaired() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn only_the_runtime_dir_itself_is_repaired() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
         let runtime = root.path().join("phux");
         let other = root.path().join("shared");
-        dir_with_mode(&other, 0o775);
+        dir_with_mode(&other, 0o775)?;
         assert!(prepare_socket_dir_in(&other.join("phux.sock"), &runtime).is_err());
-        std::os::unix::fs::symlink(&other, &runtime).expect("symlink");
+        std::os::unix::fs::symlink(&other, &runtime)?;
         assert!(prepare_socket_dir_in(&runtime.join("phux.sock"), &runtime).is_err());
-        assert_eq!(mode_of(&other), 0o775);
+        assert_eq!(mode_of(&other)?, 0o775);
+        Ok(())
     }
 
     /// Another user's directory is refused with its mode as it was.
     #[test]
-    fn another_users_runtime_dir_is_not_repaired() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn another_users_runtime_dir_is_not_repaired() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
         let runtime = root.path().join("phux");
-        dir_with_mode(&runtime, 0o775);
+        dir_with_mode(&runtime, 0o775)?;
         let uid = rustix::process::geteuid().as_raw();
-        assert!(!make_private(&runtime, uid.wrapping_add(1)).expect("another owner"));
-        assert_eq!(mode_of(&runtime), 0o775);
+        assert!(!make_private(&runtime, uid.wrapping_add(1))?);
+        assert_eq!(mode_of(&runtime)?, 0o775);
+        Ok(())
     }
 
     /// An entry of another user's, a planted socket say, is found.
     #[test]
-    fn another_users_entry_is_found() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dir = std::os::fd::OwnedFd::from(std::fs::File::open(root.path()).expect("open"));
+    fn another_users_entry_is_found() -> Result<(), ServerError> {
+        let root = tempfile::tempdir()?;
+        let dir = std::os::fd::OwnedFd::from(std::fs::File::open(root.path())?);
         let uid = rustix::process::geteuid().as_raw();
-        assert!(holds_only(&dir, uid.wrapping_add(1)).expect("empty"));
-        std::fs::write(root.path().join("phux.sock"), b"").expect("entry");
-        assert!(holds_only(&dir, uid).expect("ours"));
-        assert!(!holds_only(&dir, uid.wrapping_add(1)).expect("theirs"));
+        assert!(holds_only(&dir, uid.wrapping_add(1))?);
+        std::fs::write(root.path().join("phux.sock"), b"")?;
+        assert!(holds_only(&dir, uid)?);
+        assert!(!holds_only(&dir, uid.wrapping_add(1))?);
+        Ok(())
     }
 }
