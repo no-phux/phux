@@ -57,7 +57,7 @@ pub struct Welcome {
     /// This client's number there.
     pub client: u32,
     /// Who it knows this person to be.
-    pub you: Option<wire::Attribution>,
+    pub you: Option<Arc<wire::Attribution>>,
     /// The version of the protocol.
     pub protocol: Version,
     /// The program's version, to show.

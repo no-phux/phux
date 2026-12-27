@@ -392,7 +392,7 @@ impl Two {
             return;
         };
         let at = block_ref(welcome.host, block);
-        pane.you = welcome.you.as_ref().and_then(paper::name_of);
+        pane.you = welcome.you.as_deref().and_then(paper::name_of);
         if let Some(message) = pane.fit(size, of, || self.computer.number(), at)
             && !self.computer.say(message)
         {

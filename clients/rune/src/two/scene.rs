@@ -282,7 +282,7 @@ impl Scene {
         self.stand_in.comes(Welcome {
             host: wire::HostKey::from_bytes(*HOST.as_bytes()),
             client: 7,
-            you: Some(paper::owner()),
+            you: Some(paper::owner().into()),
             protocol: phux_protocol::v2::VERSION,
             version: "2.0.0".to_owned(),
             old_too: false,

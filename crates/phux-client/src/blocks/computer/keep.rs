@@ -184,7 +184,7 @@ impl Keep {
         let welcome = Welcome {
             host: hello.host,
             client: hello.client,
-            you: hello.you.as_ref().map(|you| you.known.clone()),
+            you: hello.you.as_ref().map(|you| Arc::new(you.known.clone())),
             protocol: Version {
                 major: hello.major,
                 minor: hello.minor,
