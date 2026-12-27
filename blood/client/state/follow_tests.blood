@@ -50,3 +50,16 @@ test "Enter does what was chosen, also when the document changed before" {
     c.follow(PaneId.local(1), "phux:do/take?task=1")
     assert c.client.panes[i].chosen == 0 && gone_out(mut c).is_empty()
 }
+
+test "a button that has just come under the pointer is known by how long it is there" {
+    let c = shows_content(bphux.paper.OWN)?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.now_ns = 1000
+    newest(mut c, bphux.paper.OWN, 1, b"[One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n")?
+    c.now_ns = 2000
+    newest(mut c, bphux.paper.OWN, 2, b"[Drop](phux:do/drop) [One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n")?
+    std.test.assert_eq("since", [w.since_ns for w in c.client.panes[i].ways], [2000, 2000, 1000])
+    c.now_ns = 3000
+    newest(mut c, bphux.paper.OWN, 3, b"[Drop](phux:do/drop) [One](phux:do/take?task=1) 5 s ago\n\n[Two](phux:do/take?task=2)\n")?
+    std.test.assert_eq("the row changes, they stay", [w.since_ns for w in c.client.panes[i].ways], [2000, 2000, 1000])
+}

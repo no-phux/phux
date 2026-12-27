@@ -34,12 +34,41 @@ pub fn Core.draw_contents(mut c: Core) {
         if line && k is .Some(n) { c.contents[n].put_line(mut sheet, cols, rows) }
         c.client.panes[i].drawn = move now
         c.client.panes[i].printed_ns = c.now_ns
+        let was = c.client.panes[i].buttons()
         c.client.panes[i].replica.show(sheet.sent, cols, rows, line)
         c.client.panes[i].chosen = sheet.chosen
         c.client.panes[i].ways = std.mem.take(mut sheet.ways)
+        c.client.panes[i].dates(was, c.now_ns)
         c.client.panes[i].heads = std.mem.take(mut sheet.heads)
         c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
         c.touched = true
+    }
+}
+
+/// Where a button is on the screen, and which one of the ways it is.
+priv struct Spotted { way: u64, to: str, row: u64, col: u64, since_ns: u64 }
+
+priv fn Pane.buttons(p: Pane) -> Vec<Spotted> {
+    let out: Vec<Spotted> = []
+    let s: view vt.Terminal = p.replica.screen
+    let top = s.scrollback_len() - std.num.min(s.viewport_offset(), s.scrollback_len())
+    for k in 0..p.ways.len() {
+        let w = p.ways[k]
+        if w.row < top || w.row >= top + s.rows() || !(bphux.paper.goal_of(w.to) is .Do { .. }) { continue }
+        let row = w.row - top
+        let uri = "#${k + 1}"
+        for col in 0..s.cols() {
+            if s.hyperlink_at(row, col) is .Some(link) { if link.uri == uri { out.push(Spotted { way: k, to: w.to.clone(), row, col, since_ns: w.since_ns }); break } }
+        }
+    }
+    out
+}
+
+/// A button that stays where it was is as old as it was.
+priv fn Pane.dates(mut p: Pane, was: [Spotted], now_ns: u64) {
+    for b in p.buttons() {
+        let old = was.find_index({ o => o.to == b.to && o.row == b.row && o.col == b.col })
+        p.ways[b.way].since_ns = if old is .Some(k) { was[k].since_ns } else { now_ns }
     }
 }
 
