@@ -18,7 +18,7 @@ use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
 
 /// The page that shows what a link gives. `https://phux.sh/connect` is another
 /// one, for pairing a device, and the phone app takes its links.
-const PAGE: &str = "https://phux.sh/connect/2/";
+const PAGE: &str = "https://link.phux.computer/";
 
 fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
     Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
@@ -76,7 +76,7 @@ pub(super) async fn link(
         );
     }
     info!(
-        "their browser may ask whether phux.sh may reach devices on their network: without a yes \
+        "their browser may ask whether link.phux.computer may reach devices on their network: without a yes \
          it does not get here"
     );
     info!("whoever has this link sees {name} until {ends}, and can change nothing");
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn a_link_leads_to_the_page_that_shows_and_not_to_the_one_that_pairs() {
         let link = link_to("wss://box.test:7443", "5ec2e7");
-        let page = "https://phux.sh/connect/2/?url=wss://box.test:7443#token=5ec2e7";
+        let page = "https://link.phux.computer/?url=wss://box.test:7443#token=5ec2e7";
         assert_eq!(link, page);
         assert!(!is_connect_link(&link));
         assert!(!redact_uri(&link).contains("5ec2e7"));

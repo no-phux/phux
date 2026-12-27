@@ -33,7 +33,7 @@ A [machine policy](./machine-policy.md) that sets `websocket-origins` turns `phu
 
 A link opens the same page. The server says what it gives, and the page offers no more than that. A share link only looks: the server takes no typing from
 it, there is no keyboard, and the bar says `view only`. The secret stands behind the `#` of
-the link. A browser does not send that part to phux.sh, and the page takes it out of the address before it does anything else.
+the link. A browser does not send that part to the page's server, and the page takes it out of the address before it does anything else.
 
 An invitation (`phux chat invite`, `phux pair`) is no share link. A browser can't accept one yet: the page says so and leaves it
 unused.
@@ -41,7 +41,7 @@ unused.
 A browser connects only to a computer whose certificate it trusts. The one that phux makes for itself is not enough: put the
 server behind a name with a certificate, such as the one that Tailscale gives.
 
-Some browsers ask first whether phux.sh may reach devices on your network, and your computer can be one of them, also over
+Some browsers ask first whether link.phux.computer may reach devices on your network, and your computer can be one of them, also over
 Tailscale. Allow it, or there is no connection. The page says so when that was refused.
 
 ## Keys, touch and pictures

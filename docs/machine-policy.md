@@ -213,7 +213,7 @@ admits:
 
 ```toml
 websocket-origins = []                     # no web page may connect
-# websocket-origins = ["https://phux.sh"]  # only this one
+# websocket-origins = ["https://link.phux.computer"]  # only this one
 ```
 
 When set, loopback pages and `PHUX_WS_ALLOWED_ORIGINS` no longer count, and
