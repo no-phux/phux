@@ -21,6 +21,35 @@ pub fn process_executable(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
+/// The program of each process whose program the system tells.
+#[must_use]
+pub fn running_programs() -> Vec<PathBuf> {
+    pids().into_iter().filter_map(process_executable).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn pids() -> Vec<i32> {
+    // SAFETY: a null buffer asks only how many there are.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    // Some may start in between.
+    let mut pids = vec![0_i32; usize::try_from(count).unwrap_or(0) + 64];
+    let Ok(bytes) = i32::try_from(std::mem::size_of_val(pids.as_slice())) else {
+        return Vec::new();
+    };
+    // SAFETY: `pids` is writable for `bytes` bytes.
+    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(usize::try_from(count).unwrap_or(0));
+    pids
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pids() -> Vec<i32> {
+    let entries = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
 /// Whether `pid` runs an older image than the file now at `installed`,
 /// because `phux update` or a package manager replaced that file after the
 /// process started. `None` when either cannot be read.
