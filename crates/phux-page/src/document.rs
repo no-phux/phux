@@ -6,8 +6,8 @@
 
 use phux_core::block::{Opaque, Outcome};
 use phux_resource::creator::{
-    Activity, Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Start,
-    Status, Tag, status_line,
+    Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Start, Status,
+    Tag, status_line,
 };
 use phux_tile::{Order, Said, Voice, failed_at};
 use serde::{Deserialize, Serialize};
@@ -126,7 +126,6 @@ impl Document {
     fn tell_status(&self) {
         let status = Status {
             title: status_line(&self.name),
-            activity: Activity::Idle,
             ..Status::default()
         };
         self.voice.say(Said::Report(Report::BlockStatus(status)));
