@@ -39,7 +39,9 @@ pub(crate) fn keeper(idle_exit: Option<u64>) -> ExitCode {
         .map_or(KEEPER_IDLE_EXIT, Duration::from_secs);
     match phux_work::run_keeper(&endpoint(), idle) {
         Ok(KeeperExit::StoreFailed) => ExitCode::from(1),
-        Ok(KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale) => ExitCode::SUCCESS,
+        Ok(
+            KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale | KeeperExit::Gone,
+        ) => ExitCode::SUCCESS,
         Err(err) => {
             error!("{err}");
             ExitCode::from(1)
