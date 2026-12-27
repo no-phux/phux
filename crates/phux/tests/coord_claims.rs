@@ -488,3 +488,17 @@ fn a_wait_bound_to_stdin_ends_with_its_caller_and_takes_nothing() {
     let taken = cli.json("@730", &["mail", "wait", "--timeout", "0", "--json"], 0);
     assert_eq!(taken["mail"][0]["body"], "for the live waiter");
 }
+
+/// The keeper of a state folder that was deleted must not take what is said
+/// next, for nobody would read it again.
+#[test]
+fn a_claim_after_the_state_was_deleted_is_in_the_new_store() {
+    let mut cli = CliStore::new();
+    let state = cli.root.path().join("state/phux-lease-test");
+    std::fs::remove_dir_all(&state).unwrap();
+    let take = ["claim", "take", "/workspace/a", "--json"];
+    cli.json("@749", &take, 0);
+    assert!(phux_work::store_path(&state).exists());
+    assert_eq!(cli.json("@750", &take, 1)["claim"]["outcome"], "conflict");
+    assert!(cli.keeper.wait().unwrap().success(), "the first one left");
+}

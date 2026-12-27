@@ -40,7 +40,9 @@ pub(crate) fn keeper(idle_exit: Option<u64>) -> ExitCode {
     // Tasks of 1.x that were left open hold no keeper up.
     match phux_work::run_keeper_with(&endpoint(), idle, || {}, || false) {
         Ok(KeeperExit::StoreFailed) => ExitCode::from(1),
-        Ok(KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale) => ExitCode::SUCCESS,
+        Ok(
+            KeeperExit::Idle | KeeperExit::AlreadyRunning | KeeperExit::Stale | KeeperExit::Gone,
+        ) => ExitCode::SUCCESS,
         Err(err) => {
             error!("{err}");
             ExitCode::from(1)

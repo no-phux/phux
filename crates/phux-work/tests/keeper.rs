@@ -301,3 +301,47 @@ fn open_work_does_not_hold_a_keeper_whose_server_is_gone() {
         KeeperExit::Idle
     );
 }
+
+/// Ends by itself within this, long before it is idle.
+fn leaves(keeper: Keeper) -> KeeperExit {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !keeper.is_finished() {
+        assert!(Instant::now() < deadline, "the keeper stays");
+        thread::sleep(Duration::from_millis(20));
+    }
+    keeper.join().expect("join").expect("keeper")
+}
+
+/// A state folder that was deleted, as by an uninstall, comes back only with a
+/// store of its own.
+#[test]
+fn a_keeper_whose_store_is_gone_ends() {
+    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+    assert!(!endpoint.socket.exists(), "it takes its socket with it");
+    assert!(!endpoint.store.exists(), "and makes nothing anew");
+}
+
+/// As after the last logout, which empties the runtime folder: nobody reaches
+/// it any more, and it would keep the store from the next one.
+#[test]
+fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
+    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    std::fs::remove_file(&endpoint.socket).expect("remove");
+    std::fs::write(&endpoint.socket, "of another").expect("write");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+    assert!(endpoint.socket.exists(), "that one was not its own");
+    let next = run_keeper(&endpoint, Duration::from_millis(50));
+    assert_eq!(next.expect("the store is free"), KeeperExit::Idle);
+}
+
+/// What it would write is lost, so it carries nothing out.
+#[test]
+fn a_keeper_whose_store_is_gone_takes_no_request() {
+    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    let added = Client::new(endpoint, None).add(add("phux", "lost"));
+    assert!(added.is_err(), "{added:?}");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+}

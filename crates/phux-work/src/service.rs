@@ -6,7 +6,8 @@
 //! request waiting for mail is parked, not answered, until mail for its
 //! reader is sent, its deadline passes, or its client hangs up. It
 //! exits after `idle_exit` without a request, when a request comes from a
-//! different build, and after reporting a store that would not open.
+//! different build, when its store or socket is deleted, and after reporting a
+//! store that would not open.
 
 use std::fs;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
@@ -21,7 +22,9 @@ use crate::lock;
 use crate::store::{Store, lock_path, store_path};
 use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
 
+mod own;
 mod waiters;
+use own::{Own, PidFile, Socket};
 use waiters::Waiters;
 
 /// How long one connection may take to send its request or read its reply.
@@ -29,6 +32,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// The same for one a leaving keeper finds queued: a new keeper is waiting for
 /// the store.
 const QUEUED_TIMEOUT: Duration = Duration::from_millis(100);
+/// How often a keeper with nothing to do looks whether its files are there.
+const LOOKS_EVERY: Duration = Duration::from_secs(5);
 
 /// Where a host's store and its keeper's socket live.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +67,9 @@ pub enum KeeperExit {
     AlreadyRunning,
     /// A request came from another build; that build starts its own keeper.
     Stale,
+    /// Its store, lock or socket was deleted or replaced, so callers find
+    /// another or none.
+    Gone,
     /// The store would not open. The first caller got the error.
     StoreFailed,
 }
@@ -112,7 +120,8 @@ pub fn run_keeper_with(
         Err(err) => return Err(err.into()),
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    let socket = RemoveOnDrop(&endpoint.socket);
+    let own_socket = Own::at(&endpoint.socket)?;
+    let socket = Socket(&own_socket);
     {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
@@ -121,23 +130,27 @@ pub fn run_keeper_with(
         Ok(store) => store,
         Err(err) => {
             if let Event::Connection(stream) =
-                next_event(&listener, &Waiters::default(), idle_exit)?
+                next_event(&listener, &Waiters::default(), idle_exit, &[&own_socket])?
             {
                 refuse(&stream, Fault::from(err));
             }
             return Ok(KeeperExit::StoreFailed);
         }
     };
-    let pid = write_pid(endpoint);
+    let own_lock = Own::at(&lock_path(&endpoint.store))?;
+    let own_store = Own::at(&endpoint.store)?;
+    let own = [&own_lock, &own_store, &own_socket];
+    let pid = PidFile::write(&endpoint.store);
     on_serving();
     let mut waiters = Waiters::default();
     let (exit, mut turned_away) = loop {
-        match next_event(&listener, &waiters, idle_exit)? {
+        match next_event(&listener, &waiters, idle_exit, &own)? {
             Event::Connection(stream) => {
                 if serve(&stream, &mut store, &mut waiters) == Served::Stale {
                     break (KeeperExit::Stale, vec![stream]);
                 }
             }
+            Event::Gone => break (KeeperExit::Gone, Vec::new()),
             Event::HungUp(gone) => waiters.forget(&gone),
             Event::Deadline => waiters.expire(Instant::now(), &mut store),
             Event::Idle => {
@@ -153,8 +166,10 @@ pub fn run_keeper_with(
     // anyone is told. Of the requests already queued, this build's are carried
     // out, or two versions in use at once would hardly get anything done. The
     // others get the same answer, unread by the store, so asking again is safe.
+    // A store that is gone carries out nothing.
     drop(socket);
-    turned_away.extend(finish_queued(&listener, &mut store));
+    let lives = (exit != KeeperExit::Gone).then_some(&mut store);
+    turned_away.extend(finish_queued(&listener, lives));
     drop((listener, waiters, pid, store, lock));
     for stream in &turned_away {
         let _ = reply(stream, &stale());
@@ -166,7 +181,7 @@ pub fn run_keeper_with(
 /// connections to turn away, each with its request read off: unread bytes would
 /// make closing it drop the answer too. One whose request is not there in time
 /// is turned away as well, for nothing was done for it.
-fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> {
+fn finish_queued(listener: &UnixListener, mut store: Option<&mut Store>) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
         return Vec::new();
     }
@@ -176,6 +191,9 @@ fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> 
         .filter(|stream| {
             let read = read_within(stream, QUEUED_TIMEOUT);
             let Some(line) = read.ok().filter(|line| line.ends_with('\n')) else {
+                return true;
+            };
+            let Some(store) = store.as_deref_mut() else {
                 return true;
             };
             match decode(&line) {
@@ -355,11 +373,18 @@ enum Event {
     Deadline,
     /// `idle` passed with nothing parked and no connection.
     Idle,
+    /// A file that it serves by is no longer its own.
+    Gone,
 }
 
 /// Block until a connection, a parked client hanging up, the nearest
-/// waiter deadline, or, with nothing parked, `idle`.
-fn next_event(listener: &UnixListener, waiters: &Waiters, idle: Duration) -> Result<Event, Error> {
+/// waiter deadline, one of `own` being gone, or, with nothing parked, `idle`.
+fn next_event(
+    listener: &UnixListener,
+    waiters: &Waiters,
+    idle: Duration,
+    own: &[&Own],
+) -> Result<Event, Error> {
     let until = waiters
         .next_deadline()
         .unwrap_or_else(|| Instant::now() + idle);
@@ -379,7 +404,8 @@ fn next_event(listener: &UnixListener, waiters: &Waiters, idle: Duration) -> Res
                     .map(|stream| PollFd::new(stream, PollFlags::IN)),
             )
             .collect();
-        match rustix::event::poll(&mut fds, Some(&timespec(remaining))) {
+        match rustix::event::poll(&mut fds, Some(&timespec(remaining.min(LOOKS_EVERY)))) {
+            Ok(_) if !own.iter().all(|file| file.is_there()) => return Ok(Event::Gone),
             Ok(0) | Err(rustix::io::Errno::INTR) => continue,
             Ok(_) => {}
             Err(err) => return Err(io::Error::from(err).into()),
@@ -409,29 +435,6 @@ pub(crate) fn timespec(duration: Duration) -> Timespec {
     Timespec {
         tv_sec: i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
         tv_nsec: i64::from(duration.subsec_nanos()),
-    }
-}
-
-struct PidFile(PathBuf);
-
-impl Drop for PidFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn write_pid(endpoint: &Endpoint) -> Option<PidFile> {
-    let path = endpoint.store.parent()?.join("keeper.pid");
-    let pid = std::process::id().to_string();
-    fs::write(&path, pid).ok()?;
-    Some(PidFile(path))
-}
-
-struct RemoveOnDrop<'a>(&'a Path);
-
-impl Drop for RemoveOnDrop<'_> {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.0);
     }
 }
 
