@@ -239,8 +239,8 @@ priv fn parts_of(name: str) -> (str, str) {
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     match help {
-        .SignIn => desk.base.small_button(f, "sign", "Sign in", .Calm, mut v, .Sign { computer: computer.clone() }),
-        .TryNow => desk.base.small_button(f, "again", "Try now", .Calm, mut v, .Again { computer: computer.clone() }),
+        .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
+        .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
     }
 }
 

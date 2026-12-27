@@ -71,7 +71,7 @@ test "a computer says how it stands, and login is a button that does not say off
     let text = ""
     let login = ""
     for r in rows(f) { if r.depth == 0 { text.push("${r.text}|"); if r.help == .Some(.SignIn) { login = r.computer.clone() } } }
-    assert text == "This computer|soon · trying|away · not reached|lock · sign in|no · refused|"
+    assert text == "This computer|soon · connecting|away · not reached|lock · sign in|no · refused|"
     assert !text.contains("offline")
     assert login == "lock"
     let s = State {}
