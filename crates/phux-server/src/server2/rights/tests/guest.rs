@@ -33,9 +33,8 @@ use crate::state::OsKeys;
 
 pub(in crate::server2) type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// One line of text that shows what is typed into it, and the same as a whole
-/// screen of the machine would be: it takes the class for that. The verbs are
-/// what opening one takes.
+/// A line that echoes input and can take the control class of a whole display.
+/// The verbs say what a guest needs to open it.
 #[derive(Debug)]
 struct Line(Echo, &'static str, Option<ControlClass>, &'static [Verb]);
 
