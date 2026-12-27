@@ -186,8 +186,10 @@ priv fn Paper.place_cells(mut p: Paper, f: desk.base.Facts, x: Item, table: u32,
             // One that has no room at all is left out.
             if k < lines[c].len() && at < p.edge {
                 let line = lines[c][k]
+                let first = p.parts.len()
                 let blank = std.num.max(widths[c] - wide_in(all[c][line.0..line.1]), 0.0)
                 p.lay(all[c][line.0..line.1], at + match p.tables[table.to_u64()].aligns[c] { .Right => blank, .Center => blank / 2.0, .None | .Left => 0.0 })
+                for i in first..p.parts.len() { p.parts[i].column = c }
             }
             at += widths[c] + APART * prose(f)
         }

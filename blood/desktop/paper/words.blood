@@ -65,15 +65,19 @@ pub fn Paper.words_in(p: Paper, s: Span) -> str {
     let breaks: u64 = 0
     for r in p.rows {
         if r.from == r.to { if !out.is_empty() { breaks += 1 }; continue }
-        let end: Option<f32> = .None
+        let had: Option<Part> = .None
         for x in p.parts[r.from..r.to] {
             let (from, to) = (std.num.max(x.from, s.from), std.num.min(x.to, s.to))
             if from >= to { continue }
-            if end is .Some(e) { if x.at > e + 0.5 { out.push("\t") } } else { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
+            // A column of a table is a tab further, also after an empty cell.
+            let column = if had is .Some(h) { h.column } else if breaks == 0 { x.column } else { 0 }
+            if had is .None { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
+            for _ in column..x.column { out.push("\t") }
+            if had is .Some(h) { if h.column == x.column && x.at > h.at + h.wide + 0.5 && !out.ends_with(" ") { out.push(" ") } }
             out.push(p.text[from..to])
-            end = .Some(x.at + x.wide)
+            had = .Some(x)
         }
-        if end is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
+        if had is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
     }
     out
 }
