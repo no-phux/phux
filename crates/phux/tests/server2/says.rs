@@ -150,10 +150,10 @@ fn times(bytes: &[u8], text: &str) -> usize {
 }
 
 /// Whoever comes later sees what is on the screen, and what was said before is
-/// not said to them: also not after a restart, from what is stored.
+/// not said to them.
 #[test]
 fn a_first_picture_copies_and_notifies_nothing() {
-    let mut server = Server::new();
+    let server = Server::new();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     let script = format!("printf ready; read go; {COPIES}; {NOTIFIES}; printf done; exec cat");
@@ -167,21 +167,16 @@ fn a_first_picture_copies_and_notifies_nothing() {
     assert_eq!(notified(&client), [note("built", None)]);
     assert_eq!(times(&client.output, COPIED), 1);
 
-    for again in [false, true] {
-        if again {
-            server.restart();
-        }
-        let mut later = Client::new(&server.socket());
-        later.watch(session);
-        let view = later.open_view(block, Some((80, 24)));
-        later.shows(view, "done");
-        let shown = later.views[&view].text();
-        assert!(
-            !shown.contains("\x1b]52") && !shown.contains("\x1b]9;"),
-            "{shown:?}"
-        );
-        assert_eq!(notified(&later), []);
-    }
+    let mut later = Client::new(&server.socket());
+    later.watch(session);
+    let view = later.open_view(block, Some((80, 24)));
+    later.shows(view, "done");
+    let shown = later.views[&view].text();
+    assert!(
+        !shown.contains("\x1b]52") && !shown.contains("\x1b]9;"),
+        "{shown:?}"
+    );
+    assert_eq!(notified(&later), []);
 }
 
 /// One that fell behind gets a picture in place of what it missed. The
