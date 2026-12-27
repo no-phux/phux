@@ -39,6 +39,20 @@ fn dotted(version: Version) -> String {
     format!("{}.{}.{}", version.major, version.minor, version.patch)
 }
 
+/// Which phux was asked, for a person who asks while no server answers.
+pub(super) fn client_version() {
+    if crate::json_output_requested() {
+        return;
+    }
+    let client = env!("PHUX_VERSION_LABEL").to_owned();
+    for line in key_values(&[
+        ("Client version", client),
+        ("Client protocol", dotted(VERSION)),
+    ]) {
+        outln!("{line}");
+    }
+}
+
 pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
     let client = env!("PHUX_VERSION_LABEL");
     let (server, protocol) = (two.link.version(), two.link.protocol());
