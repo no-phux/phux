@@ -25,6 +25,7 @@ pub(crate) const INPUT_CONTRACTS: [&str; 23] = [
     "haptics-prepared-and-ordered", "reader-elements", "reader-actions",
 ];
 pub(crate) const GLASS_SIGNAL: &str = "sh.phux.rune.qualification.glass";
+pub(crate) const PASTE_SIGNAL: &str = "sh.phux.rune.qualification.paste";
 pub(crate) const TOP_BAR: [&str; 2] = ["phone-back", "phone-more"];
 pub(crate) const TOP_BAR_TWO: [&str; 2] = ["phone-back", "phone-inbox"];
 pub(crate) const DOCK: &str = "phone-session-new";

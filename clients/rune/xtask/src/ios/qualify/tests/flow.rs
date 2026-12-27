@@ -402,6 +402,31 @@ fn posts_the_signal_then_keeps_report_and_screenshot() {
 }
 
 #[test]
+fn a_paste_counts_only_with_its_question_and_both_results() {
+    let good = json!({"schema": 1, "line": "PASTE_ONE", "question": "Paste 2 lines?",
+        "lines": "PASTE_TWO"});
+    let paste = |written: Option<Value>| {
+        let mut fixture = running(move |argv, documents| {
+            let notify = is(argv, &["simctl", "spawn", UDID, "notifyutil"]);
+            if let (true, Some(written)) = (notify, &written) {
+                write(&documents.join("rune-paste.json"), written);
+            }
+            notify.then(super::ok)
+        });
+        let passed = fixture.lane.qualify_paste(42).is_ok();
+        assert_eq!(passed, fixture.out("ios-paste.png").exists());
+        passed
+    };
+    assert!(paste(Some(good.clone())));
+    assert!(!paste(None));
+    for field in ["line", "question", "lines"] {
+        let mut less = good.clone();
+        less[field] = Value::Null;
+        assert!(!paste(Some(less)), "{field}");
+    }
+}
+
+#[test]
 fn an_invalid_or_missing_glass_report_fails_before_the_screenshot() {
     let mut glass = super::scene::glass();
     glass["sessions"] = json!([]);
