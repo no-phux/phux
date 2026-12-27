@@ -81,17 +81,22 @@ fn every_verb_says_alike_that_something_is_not_there() {
     with(&server, "work", &["cat"]);
     for verb in [
         &["agent", "show", "--json", "nosuch"][..],
+        &["kill", "--json", "--yes", "@999"],
         &["kill", "--json", "--yes", "nosuch"],
+        &["lock", "--json", "nosuch:x"],
+        &["ls", "--json", "nosuch"],
         &["mv", "--json", "@999", "work"],
         &["paste", "--json", "nosuch", "x"],
         &["relaunch", "--json", "nosuch"],
         &["rename", "--json", "nosuch", "other"],
         &["resize", "--json", "nosuch", "80x24"],
+        &["restore", "--json", "nosuch"],
         &["rm", "--json", "--yes", "nosuch"],
         &["run", "--json", "nosuch", "true"],
         &["send-keys", "--json", "nosuch", "x"],
         &["snapshot", "--json", "nosuch"],
         &["tag", "add", "--json", "nosuch", "ci"],
+        &["unlock", "--json", "nosuch:x"],
         &["wait", "--json", "--until", "x", "nosuch"],
     ] {
         let said = phux(&server, verb);
