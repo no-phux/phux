@@ -108,7 +108,7 @@ impl Server {
         if left.is_empty() {
             return Vec::new();
         }
-        let paired = self.records.as_deref().and_then(paired);
+        let paired = self.registry.around().records.as_deref().and_then(paired);
         let mut may = Vec::new();
         for (device, left) in left {
             let left = serde_json::from_slice::<Left>(&left).ok();

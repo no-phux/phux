@@ -229,7 +229,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let payload = payload.ok_or_else(gone)?;
         let of = self.model.block(block).ok_or_else(gone)?;
         let (creator, flavor) = (of.made_by.creator.clone(), base_of(of).clone());
-        self.review(&creator, &flavor, payload.options, payload.saved)
+        let saved = payload.saved;
+        let saved = saved.filter(|_| !self.around.begins_as_made(block));
+        self.review(&creator, &flavor, payload.options, saved)
     }
 
     /// Use a method of a block.

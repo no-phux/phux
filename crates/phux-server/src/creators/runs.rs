@@ -68,7 +68,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 from,
             }),
             options: payload.options,
-            saved: payload.saved,
+            saved: payload
+                .saved
+                .filter(|_| !self.around.begins_as_made(at.block)),
             size: opening.size,
             hints: opening.hints,
             access,

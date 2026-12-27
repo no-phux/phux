@@ -23,7 +23,7 @@ pub(in crate::server2) mod guest;
 mod links;
 mod looking;
 mod moves;
-mod stopped;
+pub(in crate::server2) mod stopped;
 
 /// The verbs of a session but one, as a grant names them.
 fn all_but(lacks: Verb, session: SessionKey) -> String {

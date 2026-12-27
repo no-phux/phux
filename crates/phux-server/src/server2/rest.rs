@@ -1,6 +1,7 @@
 //! The rest of the server as the registry sees it: a queue of what happened.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use phux_core::block::{BlockKey, CreatorName, RunId};
 use phux_core::{InstanceId, ProcIdentity, Stamp};
@@ -8,7 +9,9 @@ use phux_resource::creator::{
     Access, Delivery, Flavor, Item, OutputSpec, Refused, RunAt, SnapshotValue, Tag,
 };
 
+use super::starters::Starter;
 use crate::creators::{Around, News, Snapshot};
+use crate::workload::ReloadingWorkloadRegistry;
 
 /// Something that happened, for [`super::host::Server::tell`].
 #[derive(Debug)]
@@ -32,6 +35,8 @@ pub(super) struct Rest {
     /// until the next one shows something, so that the last picture of what
     /// has ended can still be looked at.
     newest: BTreeMap<(BlockKey, Tag), (RunId, Snapshot)>,
+    /// Who is paired, when anybody can be.
+    pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
 }
 
 impl Rest {
@@ -41,7 +46,13 @@ impl Rest {
             heard: VecDeque::new(),
             streams: BTreeMap::new(),
             newest: BTreeMap::new(),
+            records: None,
         }
+    }
+
+    /// The key that starts this block, if somebody has one.
+    pub(super) fn starter_of(&self, block: BlockKey) -> Option<Starter> {
+        Starter::of(self.records.as_deref()?, block)
     }
 
     /// What an output shows now.
@@ -137,6 +148,10 @@ impl Around for Rest {
 
     fn access(&mut self, _: BlockKey, _: RunId) -> Option<Access> {
         None
+    }
+
+    fn begins_as_made(&self, block: BlockKey) -> bool {
+        self.starter_of(block).is_some()
     }
 
     /// Never: this server has seen no process that a program of its own names.

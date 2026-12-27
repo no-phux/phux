@@ -42,6 +42,7 @@ mod no_address;
 mod one_attach;
 mod runs_out;
 mod site;
+mod starters;
 
 fn leave_all(request_id: u32) -> FromClient {
     ask::DetachClients {

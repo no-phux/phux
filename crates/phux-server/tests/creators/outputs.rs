@@ -162,6 +162,10 @@ impl Around for Rest {
         Some(access)
     }
 
+    fn begins_as_made(&self, _: BlockKey) -> bool {
+        false
+    }
+
     fn has_seen(&self, proc: &ProcIdentity) -> bool {
         self.seen.contains(proc)
     }
