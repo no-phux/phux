@@ -180,5 +180,4 @@ mod tests {
         };
         assert_eq!(pane_refusal(&browser), None);
     }
-
 }

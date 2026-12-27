@@ -9,6 +9,7 @@
 //! - `host`: which page a line is for.
 //! - `folder`: what is kept on disk.
 //! - `page`: one page, from its browser's start to its end.
+//! - `document`: a text or a picture, which needs no browser.
 //! - `methods`: what can be asked of a page by name.
 //! - `address`: where a page may go.
 //! - `keys`: keys and the pointer, in the browser's words.
@@ -22,6 +23,7 @@
 mod address;
 mod browser;
 mod declare;
+mod document;
 mod door;
 mod folder;
 mod host;
@@ -32,6 +34,7 @@ mod page;
 mod tools;
 
 pub use browser::{Settings, is_browser};
-pub use declare::{CREATOR, FLAVOR, FORMAT, Options};
+pub use declare::{CREATOR, DOCUMENT, FLAVOR, FORMAT, Options};
+pub use document::{FORMATS, HTML, KEPT_BYTES, WRITE};
 pub use host::run;
-pub use open::opening;
+pub use open::{document, opening, showing};

@@ -72,7 +72,7 @@ fn args<T: DeserializeOwned>(call: &Call) -> Result<T, CallFailed> {
     serde_json::from_slice(bytes).map_err(|why| refused(why.to_string()))
 }
 
-const fn refused(why: String) -> CallFailed {
+pub(crate) const fn refused(why: String) -> CallFailed {
     CallFailed::Refused { why }
 }
 
@@ -80,7 +80,7 @@ const fn failed(why: String) -> CallFailed {
     CallFailed::Failed { why }
 }
 
-fn answer(value: &Value) -> Opaque {
+pub(crate) fn answer(value: &Value) -> Opaque {
     Opaque {
         format: FORMAT.into(),
         bytes: value.to_string().into_bytes().into(),

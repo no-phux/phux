@@ -33,6 +33,7 @@ pub mod ends;
 mod film;
 mod guest;
 mod moves;
+mod show;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.

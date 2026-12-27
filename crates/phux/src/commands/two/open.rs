@@ -27,6 +27,7 @@ use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
 /// How long somebody waits to hear that a program could not be started.
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
+const SAYS_WHY_WITHIN: Duration = Duration::from_secs(1);
 
 /// What `--json` answers for a block that was made. Its first fields are those
 /// of a 1.x server.
@@ -147,9 +148,25 @@ impl Two {
         run.is_some_and(|run| run.state == RunState::Starting)
     }
 
+    /// What a block says of itself, in words, once it did not start. That comes
+    /// a moment after the outcome.
+    async fn said_why(&mut self, block: BlockKey) -> Option<String> {
+        let words = async {
+            loop {
+                let view = self.link.mirror().view();
+                let status = view.and_then(|view| view.live_of(block)?.status.as_ref());
+                if let Some(note) = status.and_then(|status| status.note.clone()) {
+                    return Some(note);
+                }
+                self.link.next().await.ok()?;
+            }
+        };
+        tokio::time::timeout(SAYS_WHY_WITHIN, words).await.ok()?
+    }
+
     /// The JSON of a block that was made, unless its program did not start. A
     /// browser takes a moment to say so.
-    async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
+    pub(super) async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
         let mut row = self.row(found).await?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
         if self.starts(key) {
@@ -170,8 +187,11 @@ impl Two {
         let Some(Open::Known(Outcome::NotStarted { stage, errno })) = outcome else {
             return Ok(row);
         };
-        let why = errno.map(std::io::Error::from_raw_os_error);
-        let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
+        let why = match errno {
+            Some(errno) => std::io::Error::from_raw_os_error(*errno).to_string(),
+            None => stage.clone(),
+        };
+        let why = self.said_why(key).await.unwrap_or(why);
         let at = found.alias.0;
         Err(Refusal::new(
             codes::SPAWN_FAILED,
@@ -441,7 +461,7 @@ pub(super) async fn beside(
 /// The session for a block that is put beside nothing: the one that was named,
 /// else that of the block this was typed in, else the one a person was shown
 /// last, who looks there next.
-async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
+pub(super) async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
     let key = if let Some(name) = named {
         two.known_session(name).await?.session.key
     } else if let Some(own) = two.own_block().await? {

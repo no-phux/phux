@@ -1,5 +1,6 @@
 //! How a page begins: its browser, what is asked of it, and its address.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use phux_resource::creator::{Activity, Size, SizeUnit, Start, Status, status_line};
@@ -7,10 +8,11 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::film::{Outlet, Pace};
+use super::shown::{ALONE, HERE, NO_WAY, Shown};
 use super::{Order, Page, Place, TITLE, Voice};
 use crate::address::{EMPTY, FORBIDDEN, HELD, address};
 use crate::browser::{self, Program};
-use crate::declare::{JPEG, Options, PICTURE, PNG, SHARP};
+use crate::declare::{FORMAT, JPEG, Options, PICTURE, PNG, SHARP};
 use crate::keys::Pointer;
 use crate::tools::{Event, Tools};
 
@@ -22,6 +24,8 @@ const SIZE: Size = Size {
     cell: None,
     scale: None,
 };
+/// An address on this computer.
+const NEAR: &str = "http://127.0.0.1:50000/";
 /// The world of phux's own script, which the page's scripts do not see.
 const WORLD: &str = "phux";
 const SAYS_TITLE: &str = "(() => { if (self !== top) return; let was; \
@@ -40,13 +44,17 @@ pub(super) async fn begin(
     orders: mpsc::UnboundedSender<Order>,
 ) -> Result<Begun, String> {
     let options = Options::read(&start.options.bytes)?;
+    let shown = shown(start, &options);
     let url = match saved_url(start) {
         Some(url) => url,
+        None if shown.is_some() => HERE.to_owned(),
         None => address(&options.url)?,
     };
+    let is_alone = shown.as_ref().is_some_and(|shown| !shown.has_network);
+    let more = if is_alone { &ALONE[..] } else { &[] };
     let home = &place.home;
     std::fs::create_dir_all(home).map_err(|why| format!("no folder for its profile: {why}"))?;
-    let started = browser::start(&(place.browser)()?, home)?;
+    let started = browser::start(&(place.browser)()?, home, more)?;
     let (tools, events) = Tools::new(started.to, started.from);
     let gone = |_| browser::complaint(home);
     let list = tools
@@ -63,7 +71,10 @@ pub(super) async fn begin(
         .as_str()
         .ok_or("its page cannot be reached")?;
     tools.asks_page(session.to_owned());
-    hold(&tools).await?;
+    hold(&tools, is_alone).await?;
+    if let Some(shown) = &shown {
+        shown.begin(&tools).await?;
+    }
     let before = [
         ("Page.enable", json!({})),
         ("Inspector.enable", json!({})),
@@ -102,11 +113,12 @@ pub(super) async fn begin(
         pace: Pace::new(Instant::now()),
         target,
         status: Status {
-            title: status_line(&url),
-            note: status_line(&url),
+            title: status_line(shown.as_ref().map_or(&url, |shown| &shown.name)),
+            note: status_line(&shown.as_ref().map_or_else(|| url.clone(), Shown::note)),
             activity: Activity::Working,
             ..Status::default()
         },
+        shown,
         url: String::new(),
         saved: String::new(),
         is_broken: false,
@@ -120,7 +132,7 @@ pub(super) async fn begin(
 
 /// See that nothing in this browser goes anywhere but to the web. Its profile
 /// says so, and another browser, or an argument for it, may not care.
-async fn hold(tools: &Tools) -> Result<(), String> {
+async fn hold(tools: &Tools, is_alone: bool) -> Result<(), String> {
     // It is typed into though no window has the keyboard. Chromium 161 crashes
     // when a page goes somewhere before it has the focus.
     let focus = json!({"enabled": true});
@@ -133,14 +145,34 @@ async fn hold(tools: &Tools) -> Result<(), String> {
     if went["errorText"] != HELD {
         return Err("this browser does not keep pages to web addresses".to_owned());
     }
+    if is_alone {
+        let went = tools.ask("Page.navigate", json!({"url": NEAR})).await?;
+        if !NO_WAY.iter().any(|why| went["errorText"] == **why) {
+            return Err("this browser does not keep a page from the network".to_owned());
+        }
+    }
     let went = tools.ask("Page.navigate", json!({"url": EMPTY})).await?;
     went["errorText"]
         .as_str()
         .map_or(Ok(()), |why| Err(why.to_owned()))
 }
 
+/// What a page without an address shows, with the HTML of an earlier run.
+fn shown(start: &Start, options: &Options) -> Option<Shown> {
+    let saved = start.saved.as_ref();
+    let html = saved.filter(|saved| *saved.format != *FORMAT);
+    Some(Shown {
+        name: options.shown.clone()?,
+        html: html.map(|saved| saved.bytes.clone()).unwrap_or_default(),
+        has_network: options.network,
+        asked: BTreeSet::new(),
+    })
+}
+
 /// Where an earlier run of it was.
 fn saved_url(start: &Start) -> Option<String> {
-    let saved: Value = serde_json::from_slice(&start.saved.as_ref()?.bytes).ok()?;
+    let saved = start.saved.as_ref();
+    let saved = saved.filter(|saved| *saved.format == *FORMAT)?;
+    let saved: Value = serde_json::from_slice(&saved.bytes).ok()?;
     address(saved["url"].as_str()?).ok()
 }

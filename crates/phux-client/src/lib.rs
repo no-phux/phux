@@ -39,8 +39,8 @@ pub mod diagnostics;
 pub mod explain;
 pub mod hub_mail;
 pub mod kill;
-pub mod layout_ops;
 pub mod launch;
+pub mod layout_ops;
 /// Dedicated SDK-owned agent controller and publication transport.
 pub mod native_agent;
 pub mod org;

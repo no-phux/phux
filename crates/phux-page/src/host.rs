@@ -13,7 +13,8 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
 use crate::browser::Settings;
-use crate::declare::declaration;
+use crate::declare::{DOCUMENT, declaration};
+use crate::document;
 use crate::door::{Door, NoDoor};
 use crate::folder::Folder;
 use crate::page::{self, Key, Order, Place, Said, Voice};
@@ -357,11 +358,15 @@ impl Host {
             key,
             to: self.said.clone(),
         };
-        let place = Place {
-            home: self.folder.profile(key),
-            browser: self.browser.clone(),
-        };
-        tokio::task::spawn_local(page::run(start, place, voice, orders.clone(), told));
+        if start.flavor.as_str() == DOCUMENT {
+            tokio::task::spawn_local(document::run(start, voice, told));
+        } else {
+            let place = Place {
+                home: self.folder.profile(key),
+                browser: self.browser.clone(),
+            };
+            tokio::task::spawn_local(page::run(start, place, voice, orders.clone(), told));
+        }
         let pictures = BTreeMap::new();
         self.pages.insert(key, Held { orders, pictures });
     }

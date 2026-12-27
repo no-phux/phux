@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use crate::address::is_web;
 use crate::browser::Settings;
 use crate::declare::FORMAT;
+use crate::document::{HTML, WRITE, content, keep};
 use crate::folder;
 use crate::keys::{self, Pointer};
 use crate::methods;
@@ -24,9 +25,11 @@ use crate::tools::{Event, Tools};
 
 mod begin;
 mod film;
+mod shown;
 
 use begin::begin;
 use film::{Outlet, Pace};
+use shown::{HERE, Shown, is_here};
 
 /// Which page: its block and its run.
 pub(crate) type Key = (BlockKey, RunId);
@@ -112,6 +115,8 @@ struct Page {
     pace: Pace,
     /// The page's own target. All others are windows it opened.
     target: String,
+    /// It has no address, but was given.
+    shown: Option<Shown>,
     status: Status,
     url: String,
     /// The address that another run of it begins at.
@@ -285,6 +290,19 @@ impl Page {
         let about = event.about;
         match event.name.as_str() {
             "Page.screencastFrame" => self.filmed(&about),
+            "Fetch.requestPaused" => {
+                let is_page = about["resourceType"] == "Document" && self.is_whole(&about);
+                if let Some(shown) = &mut self.shown {
+                    shown.answer(&self.tools, &about, is_page);
+                    self.tell_asked();
+                }
+            }
+            "Network.webSocketCreated" => {
+                if let Some(shown) = &mut self.shown {
+                    shown.wants(about["url"].as_str().unwrap_or_default());
+                    self.tell_asked();
+                }
+            }
             "Target.targetCreated" | "Target.targetInfoChanged" => {
                 self.target_is(&about["targetInfo"]);
             }
@@ -340,7 +358,7 @@ impl Page {
                 }
                 url.clone_into(&mut self.url);
             }
-            if is_web(url) && self.saved != url {
+            if is_web(url) && !is_here(url) && self.saved != url {
                 url.clone_into(&mut self.saved);
                 let saved = Opaque {
                     format: FORMAT.into(),
@@ -348,7 +366,10 @@ impl Page {
                 };
                 self.voice.say(Said::Report(Report::BlockKeep { saved }));
             }
-            self.status.note = status_line(url);
+            self.status.note = match &self.shown {
+                Some(shown) if is_here(url) => status_line(&shown.note()),
+                _ => status_line(url),
+            };
             self.is_called(info["title"].as_str().unwrap_or_default());
             self.tell_status();
             return;
@@ -366,7 +387,13 @@ impl Page {
 
     /// One without a title is called by its address.
     fn is_called(&mut self, title: &str) {
-        let title = if title.is_empty() { &self.url } else { title };
+        // Without a title the browser says where it is.
+        let is_named = !title.is_empty() && !HERE.contains(title);
+        let title = match &self.shown {
+            _ if is_named => title,
+            Some(shown) if is_here(&self.url) => &shown.name,
+            _ => &self.url,
+        };
         self.status.title = status_line(title);
     }
 
@@ -377,6 +404,16 @@ impl Page {
             Activity::Idle
         };
         if std::mem::replace(&mut self.status.activity, activity) != activity {
+            self.tell_status();
+        }
+    }
+
+    /// Say what a page without network asked for, if that is new.
+    fn tell_asked(&mut self) {
+        let note = self.shown.as_ref().map(Shown::note).unwrap_or_default();
+        let note = status_line(&note);
+        if is_here(&self.url) && self.status.note != note {
+            self.status.note = note;
             self.tell_status();
         }
     }
@@ -425,7 +462,38 @@ impl Page {
         InputVerdict::Taken
     }
 
-    fn asked(&self, request: u64, call: Call) {
+    /// Show other HTML. One that has an address is not to show another's.
+    fn written(&mut self, given: Opaque) -> Result<Opaque, CallFailed> {
+        let Some(shown) = &mut self.shown else {
+            let why = "this page has an address: `navigate` takes it to another".to_owned();
+            return Err(CallFailed::Refused { why });
+        };
+        let given = content(given, &[HTML])?;
+        self.voice.say(keep(&given));
+        self.saved.clear();
+        shown.html = given.bytes;
+        shown.asked.clear();
+        if is_here(&self.url) {
+            // This one stays where it was scrolled to.
+            self.tools.say("Page.reload", &json!({}));
+        } else {
+            self.tools.say("Page.navigate", &json!({"url": HERE}));
+        }
+        Ok(methods::answer(&json!({})))
+    }
+
+    fn asked(&mut self, request: u64, call: Call) {
+        if call.method.as_str() == WRITE {
+            let answer = self.written(call.args);
+            return self.voice.say(Said::Answer(request, answer));
+        }
+        let is_alone = self.shown.as_ref().is_some_and(|shown| !shown.has_network);
+        if is_alone && call.method.as_str() == "navigate" {
+            let why = "this page is shown without network".to_owned();
+            return self
+                .voice
+                .say(Said::Answer(request, Err(CallFailed::Refused { why })));
+        }
         let (tools, voice, size) = (self.tools.clone(), self.voice.clone(), self.size);
         tokio::task::spawn_local(async move {
             let answer = methods::carry_out(&tools, &size, &call).await;

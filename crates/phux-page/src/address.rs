@@ -6,10 +6,10 @@
 //! the same rule in its profile ([`RULE`]).
 
 /// The rule as the browser's settings have it. It holds for every page, frame
-/// and new window. `*` alone leaves out `chrome:`. What a page makes itself,
+/// and new window. `*` alone leaves out `chrome:`. Calls from browser to browser
+/// take the way that everything else takes. What a page makes itself,
 /// as `blob:` and `srcdoc`, is that page still.
-pub(crate) const RULE: &str =
-    r#"{"policy":{"url_blocklist":["*","chrome://*"],"url_allowlist":["http://*","https://*"]}}"#;
+pub(crate) const RULE: &str = r#"{"policy":{"url_blocklist":["*","chrome://*"],"url_allowlist":["http://*","https://*"]},"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#;
 /// Where nothing with that rule goes.
 pub(crate) const FORBIDDEN: &str = "file:///";
 /// What the browser says then.
