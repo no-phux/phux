@@ -189,21 +189,3 @@ fn the_agent_verb_codes_live_in_the_single_closed_vocabulary() {
     assert_eq!(codes::INPUT_NOT_WRITTEN, "input_not_written");
     assert_eq!(codes::DELIVERY_UNKNOWN, "delivery_unknown");
 }
-
-/// The agent session family (`agent session open|close`, `agent emit`,
-/// `agent log`) spells its codes here, `snake_case`, so the Claude shim and
-/// the MCP adapter branch on one vocabulary.
-#[test]
-fn the_agent_session_codes_live_in_the_single_closed_vocabulary() {
-    assert_eq!(codes::UNSUPPORTED_SERVER, "unsupported_server");
-    assert_eq!(codes::NO_AGENT_SESSION, "no_agent_session");
-    assert_eq!(codes::AGENT_SESSION_AMBIGUOUS, "agent_session_ambiguous");
-    assert_eq!(codes::WRONG_RESOURCE_KIND, "wrong_resource_kind");
-    assert_eq!(codes::NOT_PRODUCER, "not_producer");
-    assert_eq!(codes::RECORD_INVALID, "record_invalid");
-    assert_eq!(codes::OVERFLOW, "overflow");
-    assert_eq!(codes::PARENT_NOT_FOUND, "parent_not_found");
-    assert_eq!(codes::PARENT_KIND_MISMATCH, "parent_kind_mismatch");
-    assert_eq!(codes::AGENT_SESSION_REFUSED, "agent_session_refused");
-    assert_eq!(codes::AGENT_WITHDRAWN, "agent_withdrawn");
-}

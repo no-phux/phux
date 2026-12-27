@@ -8,11 +8,6 @@
 //! choice both `phux kill` and MCP `phux_kill` call, so those surfaces
 //! cannot drift.
 
-mod selection;
-mod session;
-
-pub(crate) use session::kill_session;
-
 /// The `phux kill --json` document, which MCP `phux_kill` also returns with
 /// its own `killed`.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
