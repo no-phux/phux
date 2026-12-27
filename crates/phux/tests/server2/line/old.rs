@@ -212,3 +212,60 @@ fn a_program_that_is_none_of_1x_after_all_says_so() -> Tested {
     std::fs::remove_file(old)?;
     here.stops()
 }
+
+/// Only the two usual names say what is there. Any other is asked.
+#[test]
+fn a_socket_has_whatever_name_a_person_gives_it() -> Tested {
+    let here = Computer::new()?;
+    let own = here.own();
+    let own = own.to_str().ok_or("no text")?;
+    let at = |args: &[&str]| here.phux(&[&["--socket", own], args].concat());
+    let does = |args: &[&str]| -> Tested {
+        let said = at(args)?;
+        assert_eq!(said.code, Some(0), "{args:?}: {said:?}");
+        Ok(())
+    };
+    does(&["server", "--ensure"])?;
+    does(&["new", "--json", "-s", "work"])?;
+    let listed = at(&["ls", "--json"])?;
+    assert!(super::named(&listed.json(), "work"), "{listed:?}");
+    does(&["upgrade"])?;
+    does(&["send-keys", "work", "echo is-$((40+2))", "Enter"])?;
+    until("it goes on", || {
+        let shown = at(&["snapshot", "work"]).ok()?;
+        shown.out.contains("is-42").then_some(())
+    });
+    does(&["server", "stop", "--yes"])?;
+    assert!(UnixStream::connect(own).is_err());
+    // A verb that needs one starts it there.
+    does(&["new", "--json", "-s", "more"])?;
+    let listed = at(&["ls", "--json"])?;
+    assert!(super::named(&listed.json(), "work"), "{listed:?}");
+    does(&["server", "stop", "--yes"])
+}
+
+/// A 1.x server there is known by its answer, and none of 2.0 starts in its
+/// place or in the usual one of 1.x.
+#[test]
+fn a_1x_server_of_another_name_is_handed_over_to() -> Tested {
+    let here = Computer::new()?;
+    let (own, old) = (here.own(), here.old());
+    let own = own.to_str().ok_or("no text")?;
+    let old = old.to_str().ok_or("no text")?;
+    let starts = ["--socket", own, "server", "--ensure", "--no-seed"];
+    let started = here.in_1x(&starts).output()?;
+    assert!(started.status.success(), "{started:?}");
+    here.does(&["--socket", own, "new", "--json", "-s", "work"])?;
+    // Words that only 1.x knows.
+    let said = here.phux(&["--socket", own, "perf", "--json"])?;
+    assert!(said.json()["process"].is_object(), "{said:?}");
+    let said = here.phux(&["--socket", own, "server", "--ensure"])?;
+    assert_ne!(said.code, Some(0), "{said:?}");
+    assert!(said.err.contains("is not phux 2.0"), "{said:?}");
+    here.does(&["--socket", own, "server", "stop", "--yes"])?;
+    let said = here.phux(&["--socket", old, "server", "--ensure"])?;
+    assert_ne!(said.code, Some(0), "{said:?}");
+    assert!(said.err.contains("phux 1.x"), "{said:?}");
+    assert!(!here.old().exists());
+    Ok(())
+}

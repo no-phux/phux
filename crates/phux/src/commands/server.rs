@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_config::socket::{LINE_TWO_SOCKET, default_socket_path, is_line_two};
+use phux_client::blocks::Runs;
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_one};
 
 pub(super) mod ensure;
 pub(crate) mod permissions;
@@ -155,7 +156,7 @@ pub(crate) fn run_ensure(socket: Option<PathBuf>, json: bool, seed: bool) -> Exi
 }
 
 fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDisposition> {
-    of_two(socket_path).map_err(std::io::Error::other)?;
+    may_be_there(socket_path).map_err(std::io::Error::other)?;
     // Availability-only: the quiet path skips version reconciliation, so a
     // bundled CLI does not re-exec another installation's coordinator.
     crate::commands::two::started::ensured(socket_path, || {
@@ -167,15 +168,27 @@ fn ensure_accepting(socket_path: &Path, seed: bool) -> std::io::Result<EnsureDis
     })
 }
 
-/// Every client tells a server by the name of its socket.
-fn of_two(socket: &Path) -> Result<(), String> {
-    if is_line_two(socket) {
-        return Ok(());
+/// The one name that no 2.0 server has.
+fn not_of_1x(socket: &Path) -> Result<(), String> {
+    if is_line_one(socket) {
+        let at = socket.display();
+        return Err(format!(
+            "a socket called `{LINE_ONE_SOCKET}` is one of phux 1.x, and so {at} is"
+        ));
     }
-    Err(format!(
-        "the socket of a phux server is called `{LINE_TWO_SOCKET}`, and not as {}",
-        socket.display()
-    ))
+    Ok(())
+}
+
+/// Whether a 2.0 server is on `socket`, or may start there.
+fn may_be_there(socket: &Path) -> Result<(), String> {
+    not_of_1x(socket)?;
+    match Runs::at(socket) {
+        Runs::Other(pid) => Err(format!(
+            "something that is not phux 2.0 answers at {} (pid {pid})",
+            socket.display()
+        )),
+        Runs::Nothing | Runs::Two => Ok(()),
+    }
 }
 
 /// Run `phux server` as parsed. `--ensure` returned before tracing, in
@@ -207,7 +220,9 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         }
         None => {}
     }
-    if let Err(why) = socket.as_deref().map_or(Ok(()), of_two) {
+    let at = socket.clone().unwrap_or_else(default_socket_path);
+    // Nobody is asked who is there: after an upgrade that is this very process.
+    if let Err(why) = not_of_1x(&at) {
         error!("server: {why}");
         return ExitCode::FAILURE;
     }

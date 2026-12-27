@@ -27,9 +27,6 @@ pub(in crate::commands::worktree) fn run_open(
         if let Err(code) = attach::interactive_tty_preflight() {
             return code;
         }
-        if let Err(code) = attach::nested_attach_guard(&socket_path) {
-            return code;
-        }
     }
     let name = match session_to_open(&socket_path, &entry.path, derived) {
         Ok(name) => name,

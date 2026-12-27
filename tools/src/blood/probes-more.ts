@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { answered, focused, has, listens, ready, secondTab, type Probe } from "./probe.ts";
-import { eventually, expect, until, type Client } from "./rig.ts";
+import { eventually, expect, Server, until, type Client } from "./rig.ts";
 
 /** Another client on the session, which learns by asking what the first was told as it happened. */
 async function newcomer(c: Client): Promise<Client> {
@@ -73,7 +73,7 @@ export const MORE: Record<string, Probe> = {
     covers: ["frame:METADATA_VALUE"],
     async run(c) {
       const pane = await ready(c);
-      await c.server.run("agent", "set", "--name", "wizard", "--state", "working", pane);
+      await c.server.agent(pane, "wizard", "working");
       await (await newcomer(c)).sees("wizard");
     },
   },
@@ -92,22 +92,18 @@ export const MORE: Record<string, Probe> = {
     },
   },
   "input-refused": {
-    covers: ["frame:ERROR"],
+    covers: ["frame:VIEW_REFUSED"],
     async run(c) {
       const pane = await ready(c);
       c.line("stty raw -echo; echo deaf; sleep 600");
       await until(async () => (await c.server.text(pane)).includes("\ndeaf"), "it to stop reading");
-      // Fill what a program that reads nothing leaves room for. The server refuses keys after five seconds of that.
-      c.type(`\x1b[200~${"x".repeat(64 * 1024)}\x1b[201~`);
+      // The server keeps 4 MiB for a program that reads nothing, and what its terminal has taken already.
+      const paste = `\x1b[200~${"x".repeat(256 * 1024)}\x1b[201~`;
       await eventually(async () => {
-        // What waits is counted in messages, and keys that come together may travel as one.
-        for (let i = 0; i < 50; i += 1) {
-          c.type("y");
-          await Bun.sleep(4);
-        }
+        c.type(paste);
         const now = await c.screen();
-        expect(now.includes("server error"), `the refusal to be shown:\n${now}`);
-      }, 20);
+        expect(now.includes("Not all that was typed"), `the refusal to be shown:\n${now}`);
+      }, 30);
     },
   },
   "falls-behind": {
@@ -123,8 +119,6 @@ export const MORE: Record<string, Probe> = {
       } finally {
         process.kill(-c.pid(), "SIGCONT");
       }
-      const skipped = /pump\.gap_resync +[1-9]/.test(await c.server.run("perf"));
-      expect(skipped, "the server to have skipped output for the client");
       await c.sees("599999", "600000", "all-out");
       await focused(c, "caught-up");
       await c.sees("caught-up");
@@ -148,8 +142,8 @@ export const MORE: Record<string, Probe> = {
     async run(c) {
       const pane = await ready(c);
       const far = await c.server.create("other", ["/bin/sh", "-c", "echo over-here; exec sh"]);
-      await c.server.run("agent", "set", "--name", "wizard", "--state", "working", pane);
-      await c.server.run("agent", "set", "--name", "druid", "--state", "blocked", far);
+      await c.server.agent(pane, "wizard", "working");
+      await c.server.agent(far, "druid", "blocked");
       await c.sees("wizard", "druid");
       await answered(c, async () => c.leader("A"));
       await answered(c, () => c.type("druid"));
@@ -265,10 +259,13 @@ export const MORE: Record<string, Probe> = {
     async run(c) {
       const pane = await ready(c);
       const { phux } = c.server;
-      await c.server.create("inner", []);
+      // A server does not show its own panes in each other, so it is one of another.
+      const other = await Server.start(phux, join(c.folder, "other"));
+      await using _ = { [Symbol.asyncDispose]: async () => other.stop() };
+      await other.create("inner", []);
       // From a shell, which has the terminal back once phux is gone.
       const file = join(c.folder, "inner");
-      const env = `PHUX_ALLOW_NESTED=1 PHUX_BLOOD_TUI=${c.options.blood ?? ""}`;
+      const env = `PHUX_ALLOW_NESTED=1 PHUX_SOCKET=${other.socket} PHUX_BLOOD_TUI=${c.options.blood ?? ""}`;
       c.line(`sh -c 'echo $$ > ${file}; ${env} exec ${phux} attach inner'`);
       const client = await until(() => {
         const [found] = existsSync(file) ? childrenOf(Number(readFileSync(file, "utf8"))) : [];

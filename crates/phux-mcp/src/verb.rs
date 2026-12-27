@@ -11,7 +11,6 @@ use std::time::Duration;
 use phux_client::contract::codes;
 use phux_client::tree::Document;
 use phux_client::tree::replies::TreeWaitDocument;
-use phux_config::socket::{default_socket_path, is_line_two};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
@@ -28,13 +27,9 @@ const UNTIL_CANCELLED: Duration = Duration::MAX;
 /// How a verb exits when its `--timeout` is over: what it saw is the result.
 const TIMED_OUT: i32 = 124;
 
-/// Take the `outputSchema` from the tools that ask the server when it is a 2.0
-/// one: they are of the 1.x documents, and a client may refuse a result that is
-/// not what they say.
+/// Take the `outputSchema` from the tools that ask the server. They are of the
+/// 1.x documents, and a client may refuse a result that is not what they say.
 pub(crate) fn without_outputs(mut catalog: Value) -> Value {
-    if !is_line_two(&default_socket_path()) {
-        return catalog;
-    }
     for tool in catalog.as_array_mut().into_iter().flatten() {
         let row = tool["name"].as_str().and_then(tool_table::row);
         if row.is_some_and(|row| matches!(row.touches, Touches::Wire(_))) {

@@ -146,7 +146,10 @@ async fn read_record(
 ///
 /// # Errors
 /// Denied Global observation, malformed record, or transport failure.
-pub(crate) async fn get(conn: &mut Connection, id: ApprovalId) -> Result<Option<Approval>, ApprovalError> {
+pub(crate) async fn get(
+    conn: &mut Connection,
+    id: ApprovalId,
+) -> Result<Option<Approval>, ApprovalError> {
     read_record(conn, LIST_ID, id.record_key()).await
 }
 

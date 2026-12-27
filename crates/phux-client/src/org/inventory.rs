@@ -258,7 +258,9 @@ pub(crate) async fn fetch(
 /// # Errors
 ///
 /// Connection or organization-read errors.
-pub(crate) async fn fetch_from_socket(socket_path: &std::path::Path) -> Result<OrgInventory, OrgError> {
+pub(crate) async fn fetch_from_socket(
+    socket_path: &std::path::Path,
+) -> Result<OrgInventory, OrgError> {
     let mut conn = Connection::connect(socket_path)
         .await
         .map_err(OrgError::Attach)?;

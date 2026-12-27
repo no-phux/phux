@@ -8,25 +8,6 @@ use super::*;
 
 mod broken_link;
 
-/// Only a pane attaching to its own server is refused, and the override
-/// or a different socket lets it through.
-#[test]
-fn nested_attach_is_refused_only_against_the_panes_own_server() {
-    let own = Path::new("/tmp/phux-nested-test/phux.sock");
-    let other = Path::new("/tmp/phux-nested-test/other.sock");
-    assert!(is_nested_attach(own, true, Some(own), false));
-    assert!(!is_nested_attach(own, true, Some(own), true), "override");
-    assert!(
-        !is_nested_attach(other, true, Some(own), false),
-        "other server"
-    );
-    assert!(
-        !is_nested_attach(own, false, Some(own), false),
-        "not in a pane"
-    );
-    assert!(!is_nested_attach(own, true, None, false), "no pane socket");
-}
-
 /// The overlay hint fires only for a reachability failure on a
 /// non-loopback target — never for pin/auth failures (a host that
 /// answered) and never for loopback (no overlay involved).

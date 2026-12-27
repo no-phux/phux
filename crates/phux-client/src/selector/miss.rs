@@ -24,7 +24,11 @@ pub(crate) struct Miss {
 impl Miss {
     /// Look up in `snapshot` what `selector` got wrong.
     #[must_use]
-    pub(crate) fn new(selector: &Selector, snapshot: &SessionSnapshot, degradation: Degradation) -> Self {
+    pub(crate) fn new(
+        selector: &Selector,
+        snapshot: &SessionSnapshot,
+        degradation: Degradation,
+    ) -> Self {
         let why = degradation
             .is_complete()
             .then(|| why(selector, snapshot))

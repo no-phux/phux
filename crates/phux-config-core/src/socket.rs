@@ -16,7 +16,7 @@ mod line_two;
 mod path_len;
 mod shared_tmp;
 pub use denied::denied_remedy;
-pub use line_two::{DEFAULT_SOCKET, LINE_ONE_SOCKET, LINE_TWO_SOCKET, is_line_two};
+pub use line_two::{DEFAULT_SOCKET, LINE_ONE_SOCKET, LINE_TWO_SOCKET, is_line_one, is_line_two};
 /// What the socket of a server can be called.
 #[cfg(unix)]
 const BOTH: [&str; 2] = [LINE_ONE_SOCKET, LINE_TWO_SOCKET];

@@ -35,8 +35,8 @@ pub use requests::{RelaunchRequest, RmRequest};
 mod session_workflows;
 mod verbs;
 
+pub use inventory::KeyNames;
 pub(crate) use inventory::arrangement;
-pub use inventory::{KeyNames};
 pub(crate) use inventory::{KeyMatch, OrgInventory, fetch, fetch_from_socket};
 pub(crate) use session_workflows::session_inventory_for_receipt;
 pub(crate) use verbs::remove_resource;

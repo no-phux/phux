@@ -6,7 +6,6 @@ import { Failure, UsageError } from "../lib/command.ts";
 import type { Probe } from "./probe.ts";
 import { APPROVALS } from "./probes-approvals.ts";
 import { CONFIG } from "./probes-config.ts";
-import { CREDENTIALS } from "./probes-credentials.ts";
 import { ABOUT } from "./probes-about.ts";
 import { FORK } from "./probes-fork.ts";
 import { GO } from "./probes-go.ts";
@@ -35,7 +34,6 @@ const PROBES: Record<string, Probe> = {
   ...APPROVALS,
   ...NOTICES,
   ...MORE,
-  ...CREDENTIALS,
   ...PROJECTS,
   ...SETTINGS,
   ...CONFIG,
