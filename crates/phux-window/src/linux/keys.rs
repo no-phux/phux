@@ -92,7 +92,7 @@ const NAMED: [(PhysicalKey, Code, &str); 61] = [
 const CTRL: Code = 29;
 
 /// F13 through F24 are unused here and have physical keys in Chromium. It
-/// drops unknown codes (such as KEY_SETUP, 141) even with an XKB symbol.
+/// drops unknown codes (such as `KEY_SETUP`, 141) even with an XKB symbol.
 const SPARE: std::ops::RangeInclusive<Code> = 183..=194;
 
 /// What the keyboard is to do, in order.
