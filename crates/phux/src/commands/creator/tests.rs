@@ -37,3 +37,28 @@ async fn a_program_that_writes_outlives_the_server_until_that_is_judged() -> io:
     assert!(wait_within(&mut child, END_WITHIN).await);
     Ok(())
 }
+
+#[tokio::test]
+async fn why_the_server_refuses_is_heard_though_it_reads_no_more() -> io::Result<()> {
+    let (server, here) = UnixStream::pair()?;
+    let server = server.into_std()?;
+    let ears = server.try_clone()?;
+    let mut server = UnixStream::from_std(server)?;
+    let child = start(OsStr::new("yes"), &[])?;
+    let (last, mut ends) = (LastSaid::default(), Ends::new()?);
+    let refuses = async move {
+        // It writes without end, so its next line finds nobody.
+        server.read_u8().await?;
+        ears.shutdown(std::net::Shutdown::Read)?;
+        for _ in 0..1000 {
+            tokio::task::yield_now().await;
+        }
+        let why = b"{\"type\":\"creator_refused\",\"why\":[\"full\"]}\n";
+        server.write_all(why).await
+    };
+    let (end, said) = tokio::join!(run_program(child, here, &last, &mut ends), refuses);
+    said?;
+    assert!(matches!(end, ProgramEnd::ServerGone));
+    assert_eq!(last.refusal().as_deref(), Some("full"));
+    Ok(())
+}

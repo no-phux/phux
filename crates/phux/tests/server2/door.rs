@@ -30,8 +30,8 @@ impl Door {
     }
 
     pub fn send_line(&mut self, line: &str) {
-        self.send_bytes(line.as_bytes()).unwrap();
-        self.send_bytes(b"\n").unwrap();
+        // At once: a server that refuses at the first byte does not read on.
+        self.send_bytes(format!("{line}\n").as_bytes()).unwrap();
     }
 
     pub fn read_line(&mut self) -> std::io::Result<Vec<u8>> {
