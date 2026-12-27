@@ -155,8 +155,6 @@ export async function pointerCheck(
     own.type("echo clicked\r");
     await step("a click moves the focus", () => has(0, "clicked"));
     const before = cols(0);
-    // Before the drag: a 1.x server draws a pane of another size anew, and what was scrolled up to
-    // then is lost. A 2.0 server keeps it.
     for (let turns = 0; turns < 3; turns++) own.click([left + before + 8, 8], 64);
     await own.find("33");
     say("ok  the wheel scrolls the pane under it");
