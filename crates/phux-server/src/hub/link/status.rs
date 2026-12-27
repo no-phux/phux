@@ -1,6 +1,6 @@
 //! A link's refusals, its observable status, and its reconnect backoff.
 
-use super::{Arc, BTreeMap, Duration, LINK_STABLE_AFTER, Mutex, SatelliteHost};
+use super::{Duration, LINK_STABLE_AFTER};
 
 /// Why the planner refused to dial a satellite (fail closed, ADR-0038).
 /// A configuration error; never retried.
@@ -53,77 +53,6 @@ impl core::fmt::Display for LinkRefusal {
                 write!(f, "{endpoint}: malformed endpoint: {reason}")
             }
         }
-    }
-}
-
-/// Per-satellite connection state, published by the link supervisor.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LinkStatus {
-    /// Fail-closed refusal; never dialed until the registry entry changes.
-    Refused {
-        /// Human-readable refusal, from [`LinkRefusal`]'s `Display`.
-        reason: String,
-    },
-    /// A dial attempt is in flight.
-    Connecting {
-        /// 1-based attempt number since the last successful connection.
-        attempt: u32,
-    },
-    /// An `inbound://` satellite has not dialed in yet (ADR-0182).
-    Awaiting,
-    /// The link is established and authenticated.
-    Connected,
-    /// The satellite speaks another protocol major, so no retry can help.
-    /// Dialed again when someone asks for it, or after some minutes.
-    NeedsUpdating {
-        /// Which side is older, and how to update it.
-        reason: String,
-    },
-    /// The last attempt failed or the link dropped; redial after `retry_in`.
-    Backoff {
-        /// 1-based number of the attempt that just failed.
-        attempt: u32,
-        /// Delay before the next dial.
-        retry_in: Duration,
-        /// Why the attempt failed or the connection dropped.
-        last_error: String,
-    },
-}
-
-impl core::fmt::Display for LinkStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Refused { reason } => write!(f, "refused (fail closed): {reason}"),
-            Self::Connecting { attempt } => write!(f, "connecting (attempt {attempt})"),
-            Self::Awaiting => f.write_str("awaiting the satellite's inbound connection"),
-            Self::Connected => f.write_str("connected"),
-            Self::NeedsUpdating { reason } => f.write_str(reason),
-            Self::Backoff {
-                attempt,
-                retry_in,
-                last_error,
-            } => write!(
-                f,
-                "backoff {}ms after attempt {attempt}: {last_error}",
-                retry_in.as_millis()
-            ),
-        }
-    }
-}
-
-/// Shared per-satellite [`LinkStatus`] map; the mutex is never held across
-/// an await.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct HubLinkStatuses {
-    pub(super) inner: Arc<Mutex<BTreeMap<SatelliteHost, LinkStatus>>>,
-}
-
-impl HubLinkStatuses {
-    /// The current status for `host`, if its supervisor has reported yet.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn get(&self, host: &SatelliteHost) -> Option<LinkStatus> {
-        self.lock().get(host).cloned()
     }
 }
 

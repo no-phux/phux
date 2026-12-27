@@ -6,22 +6,6 @@
 //! clauses. Absent and unauthorized targets are refused identically. A Group
 //! here is a session; the opaque `GroupId(1)` resolves to the local host.
 
-use phux_core::ids::ResourceId as CoreResourceId;
-use phux_protocol::ids::ResourceId as WireResourceId;
-use phux_protocol::kinds::{
-    Classification, Exemption, Subject, Verb, Verbs, classify_command, classify_frame,
-};
-use phux_protocol::scope::{EffectiveScopeSet, Selector};
-use phux_protocol::wire::frame::{
-    AttachTarget, Command, FrameKind, Scope, decode_session_keep_empty,
-};
-
-use super::{Authority, ConnectionGrant, GroupPoint};
-use crate::state::{ClientId, ServerState};
-
-const OBSERVE: Verbs = Verbs::of(&[Verb::Observe]);
-const CREATE: Verbs = Verbs::of(&[Verb::Create]);
-const BIND: Verbs = Verbs::of(&[Verb::Bind]);
 include!("enforce/dispatch.rs");
 include!("enforce/subjects.rs");
 include!("enforce/resolve.rs");

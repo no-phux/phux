@@ -12,29 +12,6 @@
 //!
 //! [`Registry::children`]: phux_core::registry::Registry::children
 
-use phux_core::ids::ResourceId;
-use phux_protocol::wire::frame::CloseReason;
-
-use super::{CloseAttribution, ServerState};
-
-#[derive(Debug)]
-pub(super) struct PendingClose {
-    reason: CloseReason,
-    attribution: CloseAttribution,
-}
-
-impl ServerState {
-    /// The parent `child` named at spawn; the close path must resolve it
-    /// before the reap retires the binding.
-    #[must_use]
-    pub(crate) fn resource_parent(&self, child: ResourceId) -> Option<ResourceId> {
-        self.sessions
-            .registry
-            .resource(child)
-            .and_then(|resource| resource.parent)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use phux_core::ids::ResourceId;

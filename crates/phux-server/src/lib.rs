@@ -18,7 +18,7 @@ pub mod connector;
 // Unused until lane 3.2 runs the first kind on it.
 pub mod creators;
 pub mod daemon;
-pub mod delegation;
+pub(crate) mod delegation;
 pub mod edge2;
 pub mod server2;
 #[cfg(test)]
@@ -27,29 +27,28 @@ pub use phux_terminal_api::launch::LaunchCommand;
 pub mod health; // phux-zomb.6 (server start history: crash-loop is reportable)
 pub mod hooks;
 pub mod hub;
-pub mod id_bridge;
-pub mod keep_awake;
+pub(crate) mod id_bridge;
+pub(crate) mod keep_awake;
 pub(crate) mod kept_lines;
 mod legacy1;
 pub mod migrate;
 #[cfg(test)]
 mod model_walk;
-pub mod org_scale;
 pub mod org_store;
-pub mod org_wire;
+pub(crate) mod org_wire;
 pub mod owner_dir;
-pub mod perf;
+pub(crate) mod perf;
 /// Supervised `[[startup]]` sidecars declared by plugins.
-pub mod plugin_startup;
-pub mod policy;
+pub(crate) mod plugin_startup;
+pub(crate) mod policy;
 pub(crate) mod push;
-pub mod reconcile;
+pub(crate) mod reconcile;
 pub mod runtime;
 pub(crate) mod secure_file;
-pub mod share;
+pub(crate) mod share;
 pub(crate) mod ssh_agent;
 pub mod state;
-pub mod stream_diagnostics;
+pub(crate) mod stream_diagnostics;
 pub mod telemetry;
 pub use phux_resource::mailbox;
 
@@ -63,4 +62,3 @@ pub mod workload;
 pub use hub::{SatelliteSource, SatelliteTarget};
 pub(crate) use org_store::OrgStoreLocation;
 pub use runtime::{ServerEnv, ServerError};
-pub use state::configure_block_model;

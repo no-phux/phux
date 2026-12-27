@@ -52,7 +52,7 @@ const CLIENT: ClientId = ClientId(1);
 type Failure = Box<dyn std::error::Error>;
 
 /// One attached client typing into one pane.
-pub struct KeyPath {
+pub(crate) struct KeyPath {
     state: SharedState,
     pane: ResourceId,
     lane: StagedLane,
@@ -261,7 +261,7 @@ impl KeyPath {
     }
 
     /// The input lane's turn. Returns how many inputs it took.
-    pub fn run_lane(&mut self) -> usize {
+    pub(crate) fn run_lane(&mut self) -> usize {
         self.lane.serve()
     }
 
@@ -271,7 +271,7 @@ impl KeyPath {
     /// # Panics
     ///
     /// When the pump ended.
-    pub fn forward_output(&mut self) -> usize {
+    pub(crate) fn forward_output(&mut self) -> usize {
         let mut context = Context::from_waker(Waker::noop());
         assert!(
             matches!(self.pump.as_mut().poll(&mut context), Poll::Pending),

@@ -1,33 +1,5 @@
 //! Connection-bound, memory-only 1Password exchanges. No plaintext is retained here.
 
-use super::ClientId;
-use phux_protocol::credentials::{CredentialRequest, SecretValues};
-use std::collections::HashMap;
-use tokio::sync::oneshot;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    Waiting,
-    Ready,
-    Claimed,
-}
-
-#[derive(Debug)]
-struct Pending {
-    requester: ClientId,
-    provider: ClientId,
-    request: CredentialRequest,
-    phase: Phase,
-    deadline: tokio::time::Instant,
-    reply: oneshot::Sender<Option<SecretValues>>,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct CredentialBroker {
-    providers: HashMap<String, ClientId>,
-    pending: HashMap<String, Pending>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

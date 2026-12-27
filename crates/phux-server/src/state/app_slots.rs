@@ -5,41 +5,6 @@
 //! holds them by [`TypeId`] and only tells each one when a resource is
 //! reaped.
 
-use std::any::{Any, TypeId};
-use std::collections::HashMap;
-
-use super::ServerState;
-
-/// One app's state in [`ServerState`].
-pub(crate) trait AppSlot: Any + Send + std::fmt::Debug {}
-
-#[derive(Debug, Default)]
-pub(super) struct AppSlots(HashMap<TypeId, Box<dyn AppSlot>>);
-
-impl ServerState {
-    /// The app slot of type `T`; `None` until it is first written.
-    #[must_use]
-    pub(crate) fn app_slot<T: AppSlot>(&self) -> Option<&T> {
-        let slot: &dyn Any = self.app_slots.0.get(&TypeId::of::<T>())?.as_ref();
-        slot.downcast_ref()
-    }
-
-    /// The app slot of type `T`, created empty on first use.
-    #[allow(
-        clippy::expect_used,
-        reason = "the map is keyed by the type it stores, so the downcast cannot miss"
-    )]
-    pub(crate) fn app_slot_mut<T: AppSlot + Default>(&mut self) -> &mut T {
-        let slot: &mut dyn Any = self
-            .app_slots
-            .0
-            .entry(TypeId::of::<T>())
-            .or_insert_with(|| Box::<T>::default())
-            .as_mut();
-        slot.downcast_mut().expect("slot keyed by its own type")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,27 +5,6 @@
 //! `Local` scope into its own store under `Satellite { host, id }`. Every
 //! other key, and any already-satellite-tagged scope, is ignored.
 
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{RESOURCE_ASKED_KEY, Scope};
-
-use crate::state::ServerState;
-
-/// Byte the owning server stores while an ask is pending.
-pub(crate) const ASKED_PRESENT: &[u8] = b"1";
-
-/// Write or tombstone the asked flag for a terminal this server owns.
-///
-/// `asked` is the ladder after the mutation that just landed. Equal bytes
-/// suppress a broadcast, so a report that does not change the flag is quiet.
-pub(crate) fn publish_asked_flag(state: &mut ServerState, wire: &ResourceId, asked: bool) {
-    let scope = Scope::Resource(wire.clone());
-    if asked {
-        state.metadata_set(&scope, RESOURCE_ASKED_KEY, ASKED_PRESENT.to_vec());
-    } else {
-        state.metadata_delete(&scope, RESOURCE_ASKED_KEY);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

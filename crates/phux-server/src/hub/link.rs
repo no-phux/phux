@@ -19,7 +19,6 @@
 //! `LINK_KEEPALIVE_INTERVAL`/`LINK_IDLE_TIMEOUT` on every transport and writes
 //! by `LINK_SEND_TIMEOUT`.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -28,7 +27,6 @@ use phux_dial::{CertTrust, QuicDial, WsDial, WsTarget};
 use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ServerFeatureExtSet};
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::framing::FramingError;
-use tokio_util::sync::CancellationToken;
 use tracing::info;
 
 use super::{HubEntry, SatelliteTarget};
@@ -56,7 +54,7 @@ use plan::read_link_token;
 pub(crate) use plan::{DialSpec, plan_link, ssh_argv};
 pub(crate) use raw::{RawReader, RawWriter, dial_raw};
 pub use status::Backoff;
-pub(crate) use status::{HubLinkStatuses, LinkRefusal};
+pub(crate) use status::LinkRefusal;
 use writer::send_bounded;
 
 /// First redial delay after a failure or a lost connection; shared by every
@@ -118,21 +116,6 @@ pub(crate) trait LinkWriter {
     /// [`LINK_IDLE_TIMEOUT`]; QUIC and SSH are no-ops (their transports
     /// surface idle as a read error). `Err` tears the link down.
     async fn keepalive(&mut self) -> Result<(), String>;
-}
-
-/// The hub's running link supervisors, one cancel token per satellite, so a
-/// registry reload can start, stop, or redial one link without touching any
-/// other.
-#[derive(Debug)]
-pub(crate) struct HubLinks {
-    statuses: HubLinkStatuses,
-    relays: super::relay::HubRelays,
-    /// Parent of every link's token: server shutdown stops them all.
-    cancel: CancellationToken,
-    transport: NetLinkTransport,
-    links: BTreeMap<SatelliteHost, CancellationToken>,
-    /// Where the QUIC listener hands satellites that dial in (ADR-0182).
-    adopter: super::adopt::SatelliteAdopter,
 }
 
 /// A local task handle that aborts on drop (the stderr drainer).

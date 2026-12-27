@@ -15,8 +15,6 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_config::socket::LINE_ONE_SOCKET;
 use phux_core::{
@@ -216,50 +214,6 @@ pub trait OrgStore: Send + fmt::Debug {
 
     /// Where the store lives, for logs; `None` in memory.
     fn path(&self) -> Option<&Path>;
-}
-
-/// A store that keeps nothing. Commits succeed unless a test armed
-/// [`MemOrgStore::fail_commits`].
-#[derive(Debug, Clone, Default)]
-pub(crate) struct MemOrgStore {
-    fail: Arc<AtomicBool>,
-}
-
-impl MemOrgStore {
-    /// A handle that makes every later commit and import fail while set.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn fail_commits(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.fail)
-    }
-
-    fn check(&self) -> Result<(), StoreError> {
-        if self.fail.load(Ordering::Relaxed) {
-            Err(StoreError::Injected)
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl OrgStore for MemOrgStore {
-    fn load(&mut self) -> Result<Option<StoredOrg>, StoreError> {
-        Ok(None)
-    }
-
-    fn commit(&mut self, _: &Transition, _: u64, _: Stamp) -> Result<(), StoreError> {
-        self.check()
-    }
-
-    fn set_first_free(&mut self, _: FirstFree) {}
-
-    fn import(&mut self, _: &Org) -> Result<(), StoreError> {
-        self.check()
-    }
-
-    fn path(&self) -> Option<&Path> {
-        None
-    }
 }
 
 #[cfg(test)]

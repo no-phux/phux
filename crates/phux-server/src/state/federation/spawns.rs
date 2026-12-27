@@ -9,39 +9,6 @@
 //! kill's own token. Bounded (oldest first); an unknown resource refuses
 //! the kill, since vouching wrongly would kill someone's pane.
 
-use std::collections::{HashMap, VecDeque};
-
-use phux_protocol::ids::{SatelliteHost, ServerInstance};
-
-use crate::state::ClientId;
-
-/// A satellite resource, by host and satellite-local id.
-type Key = (SatelliteHost, u32);
-
-/// One remembered satellite spawn.
-#[derive(Debug, Clone, Copy)]
-struct Record {
-    /// Insertion order, to tell a live record from a stale queue entry.
-    seq: u64,
-    /// The hub consumer whose spawn created the resource.
-    spawner: ClientId,
-    /// The satellite's instance token the spawn reply was bound to; `None`
-    /// for an unbound spawn.
-    instance: Option<ServerInstance>,
-    /// Another hub consumer has attached or used it through this hub.
-    used_by_other: bool,
-}
-
-/// The hub's record of satellite spawns it relayed.
-#[derive(Debug, Default)]
-pub(super) struct SatelliteSpawnLedger {
-    records: HashMap<Key, Record>,
-    /// Keys in insertion order. Holds at most [`MAX_SATELLITE_SPAWNS`]
-    /// entries, so `records` never holds more.
-    order: VecDeque<(u64, Key)>,
-    next_seq: u64,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{MAX_SATELLITE_SPAWNS, SatelliteSpawnLedger};

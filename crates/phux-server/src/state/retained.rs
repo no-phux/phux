@@ -8,11 +8,6 @@
 //! shutdown, each of which cancels its engine token. The facet lives beside
 //! the descriptor under the same id.
 
-use std::collections::{HashMap, VecDeque};
-
-use phux_core::ids::ResourceId;
-use phux_protocol::wire::info::ExitFacet;
-
 /// The operator's retention settings (`defaults.retain-on-exit*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RetainPolicy {
@@ -37,19 +32,6 @@ impl Default for RetainPolicy {
             max_count: phux_config::DEFAULT_RETAIN_ON_EXIT_MAX,
         }
     }
-}
-
-/// Per-pane retention bookkeeping. Every entry is keyed by a registry id and
-/// forgotten by the reap that retires it.
-#[derive(Debug, Default)]
-pub(crate) struct RetainedTable {
-    /// Seconds each pane asked to be retained, resolved at spawn.
-    requested: HashMap<ResourceId, u32>,
-    /// The exit facet of every pane retained after its process exited.
-    exited: HashMap<ResourceId, ExitFacet>,
-    /// Retained panes not yet asked to leave, oldest first: the count
-    /// bound's eviction order.
-    order: VecDeque<ResourceId>,
 }
 
 #[cfg(test)]

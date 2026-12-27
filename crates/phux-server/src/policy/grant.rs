@@ -6,7 +6,7 @@ use std::time::Instant;
 use jiff::Timestamp;
 use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
-use phux_protocol::scope::{EffectiveScopeSet, ScopeError, Selector, TerminalScopeSet};
+use phux_protocol::scope::{EffectiveScopeSet, ScopeError, TerminalScopeSet};
 
 use super::{RegistryStamp, Revocation};
 
@@ -118,12 +118,6 @@ impl ConnectionGrant {
         self
     }
 
-    /// Whether this is a share link's view-only grant.
-    #[must_use]
-    pub(crate) const fn is_view_only(&self) -> bool {
-        self.view_only
-    }
-
     /// This grant, attributed to `principal`: a tailnet owner device's
     /// `tailnet:` credential, which names no registry record.
     #[must_use]
@@ -138,28 +132,6 @@ impl ConnectionGrant {
     pub const fn with_kind(mut self, kind: PrincipalKind) -> Self {
         self.kind = kind;
         self
-    }
-
-    /// A delegated credential's grant (ADR-0163): `granted` exercised by
-    /// `principal` on behalf of `on_behalf_of`, lapsing at `expires_at`.
-    /// It names no registry credential, so the revocation watcher judges
-    /// only its expiry; withdrawing the delegation revokes it directly.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::scoped`].
-    pub fn delegated(
-        granted: TerminalScopeSet,
-        principal: PrincipalId,
-        on_behalf_of: PrincipalId,
-        expires_at: Timestamp,
-    ) -> Result<Self, ScopeError> {
-        let mut grant = Self::scoped(granted, None)?;
-        grant.principal = principal;
-        grant.on_behalf_of = Some(on_behalf_of);
-        grant.expires_at = Some(expires_at);
-        grant.kind = PrincipalKind::Agent;
-        Ok(grant)
     }
 
     /// What kind of party the principal is.
@@ -218,60 +190,5 @@ pub(crate) fn principal_name(principal: &PrincipalId) -> &str {
         PrincipalId::Owner => "owner",
         PrincipalId::System => "system",
         PrincipalId::Credential(id) => id,
-    }
-}
-
-/// The persistent key of `session`'s record, as the wire spells it.
-fn session_key(
-    s: &crate::state::ServerState,
-    session: phux_core::ids::SessionId,
-) -> Option<phux_protocol::ids::SessionKey> {
-    s.registry()
-        .session_key(session)
-        .and_then(crate::org_wire::session_key)
-}
-
-/// A local Group (session) as a scope subject: its wire session id, which a
-/// `group:` selector names, and its record's persistent key, which a
-/// `session:` selector names.
-///
-/// The two are independent: a session gets its wire id lazily but its
-/// record key at creation, so a
-/// `session:` grant reaches it before anything has named it on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GroupPoint {
-    /// The wire session id; `None` until something interns one for it.
-    pub id: Option<u32>,
-    /// The session record's key; `None` only for a session with no record.
-    pub key: Option<phux_protocol::ids::SessionKey>,
-}
-
-impl GroupPoint {
-    /// The session `session` as it stands in `s`; `None` only when it has
-    /// neither a wire id nor a record.
-    #[must_use]
-    pub(crate) fn of(
-        s: &crate::state::ServerState,
-        session: phux_core::ids::SessionId,
-    ) -> Option<Self> {
-        let point = Self {
-            id: s
-                .idspace
-                .session_wire(session)
-                .map(phux_protocol::ids::SessionId::get),
-            key: session_key(s, session),
-        };
-        (point.id.is_some() || point.key.is_some()).then_some(point)
-    }
-
-    /// Whether the `group:` or `session:` selector `selector` names this
-    /// session; `false` for every other selector.
-    #[must_use]
-    pub(crate) fn is_in(self, selector: &Selector) -> bool {
-        match selector {
-            Selector::Group(id) => self.id == Some(*id),
-            Selector::Session(key) => self.key == Some(*key),
-            _ => false,
-        }
     }
 }

@@ -33,29 +33,11 @@ use phux_protocol::wire::frame::DetachReason;
 #[cfg(test)]
 use crate::auth::AuthenticatedCredential;
 
-pub use enforce::{Request, enforce};
 pub use engine::{PolicyEngine, ScopedPolicy};
+pub(crate) use grant::principal_name;
 pub use grant::{Authority, ConnectionGrant};
-pub(crate) use grant::{GroupPoint, principal_name};
-pub use hold::Admission;
 pub(crate) use posture::PostureError;
 pub(crate) use posture::{PolicyPosture, PostureInputs, ResumeFallback};
-
-/// The Terminals a batch command (`KILL_RESOURCES`, `CLOSE_TAB_RESOURCES`)
-/// names; the guard, holds, and withdrawal all read this list.
-#[must_use]
-pub(crate) fn batch_terminals(
-    command: &phux_protocol::wire::frame::Command,
-) -> &[phux_protocol::ids::ResourceId] {
-    use phux_protocol::wire::frame::Command;
-    match command {
-        Command::KillResources { ids, .. }
-        | Command::CloseTabResources { ids }
-        | Command::HoldClose { ids, .. }
-        | Command::ReopenClosed { ids } => ids,
-        _ => &[],
-    }
-}
 
 /// The tracing target every authorization decision logs under.
 pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
@@ -89,17 +71,6 @@ impl Revocation {
             Self::Expired => "authorization expired",
         }
     }
-}
-
-/// What a connection's writer owes the peer once its authority is gone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Goodbye {
-    /// `ERROR { PERMISSION_DENIED }`, then `DETACHED` with the revocation's
-    /// reason, then close.
-    Announce(Revocation),
-    /// Close with no frame: the connection never completed HELLO, so there
-    /// is no attach for a `DETACHED` to end (`docs/remote.md#managing-credentials`).
-    Silent,
 }
 
 /// The registry state a live scoped grant was last confirmed against.

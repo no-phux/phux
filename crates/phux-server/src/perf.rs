@@ -4,54 +4,13 @@
 //! Metric names are diagnostic, not a wire contract; see
 //! `docs/troubleshooting.md#lag`.
 
-use phux_perf::{Counter, Gauge, Histogram, Metric, Unit};
+use phux_perf::Counter;
 
 // --- pump: raw broadcast fanout -------------------------------------------
 
-/// `RESOURCE_OUTPUT` frames forwarded by broadcast pumps.
-pub(crate) static PUMP_FRAMES: Counter = Counter::new();
-/// Payload bytes those frames carried.
-pub(crate) static PUMP_BYTES: Counter = Counter::new();
-/// Payload bytes per forwarded frame.
-pub(crate) static PUMP_FRAME_BYTES: Histogram = Histogram::new();
-/// Broadcast receivers that lagged past the channel capacity and lost
-/// frames. Each one costs the client a full resync.
-pub(crate) static PUMP_LAGGED: Counter = Counter::new();
-/// In-band resyncs requested after a lag.
-pub(crate) static PUMP_GAP_RESYNC: Counter = Counter::new();
-/// Lagging streams switched to row diffs (`HELLO.LAG_SCREENS`).
-pub(crate) static PUMP_SCREENS: Counter = Counter::new();
-
 // --- wire: socket writes --------------------------------------------------
 
-/// Microseconds per coalesced socket write (write plus flush) to a client.
-pub(crate) static WIRE_WRITE: Histogram = Histogram::new();
-/// Bytes per coalesced socket write.
-pub(crate) static WIRE_WRITE_BYTES: Histogram = Histogram::new();
-/// Total bytes written to every client.
-pub(crate) static WIRE_BYTES_OUT: Counter = Counter::new();
-/// Microseconds encoding one admitted outbound frame, including negotiated
-/// compression. Excludes queue wait, generation-fenced drops and socket writes.
-pub(crate) static WIRE_ENCODE: Histogram = Histogram::new();
-/// Frames encoded per coalesced batch, even if later revoked or write-failed.
-pub(crate) static WIRE_BATCH_FRAMES: Histogram = Histogram::new();
-
 // --- control plane --------------------------------------------------------
-
-/// Microseconds per L2 `COMMAND` handled, all kinds.
-pub(crate) static CMD_HANDLE: Histogram = Histogram::new();
-/// Microseconds per session `ATTACH` handled.
-pub(crate) static ATTACH_HANDLE: Histogram = Histogram::new();
-/// Wall microseconds staging all panes for a non-deferred attach.
-///
-/// Includes consumer registration, actor queues/capture replies, capability
-/// adaptation and failed staging; excludes prepare, rollback and publication.
-pub(crate) static ATTACH_CAPTURE_WALL: Histogram = Histogram::new();
-/// Wall microseconds queueing `ATTACHED` through `ATTACH_READY`.
-///
-/// Includes mailbox backpressure, synchronous hook enqueue and closed-mailbox
-/// failures; excludes socket drain and native publication activation.
-pub(crate) static ATTACH_PUBLISH_WALL: Histogram = Histogram::new();
 
 // --- audit -----------------------------------------------------------------
 
@@ -60,39 +19,6 @@ pub(crate) static ATTACH_PUBLISH_WALL: Histogram = Histogram::new();
 pub(crate) static AUDIT_WRITE_FAILURES: Counter = Counter::new();
 
 // --- gauges, refreshed when a report is taken -----------------------------
-
-/// Connected clients.
-pub static CLIENTS: Gauge = Gauge::new();
-/// Live panes.
-pub static PANES: Gauge = Gauge::new();
-/// Sessions.
-pub static SESSIONS: Gauge = Gauge::new();
-/// `1` when the runtime thread got user-interactive scheduling.
-pub(crate) static SCHED_INTERACTIVE: Gauge = Gauge::new();
-
-/// The host's rows of the `GET_PERF` report, in render order.
-pub static TABLE: &[Metric] = &[
-    Metric::counter("pump.frames", Unit::Count, &PUMP_FRAMES),
-    Metric::counter("pump.bytes", Unit::Bytes, &PUMP_BYTES),
-    Metric::histogram("pump.frame.bytes", Unit::Bytes, &PUMP_FRAME_BYTES),
-    Metric::counter("pump.lagged", Unit::Count, &PUMP_LAGGED),
-    Metric::counter("pump.gap_resync", Unit::Count, &PUMP_GAP_RESYNC),
-    Metric::counter("pump.screens", Unit::Count, &PUMP_SCREENS),
-    Metric::histogram("wire.write", Unit::Micros, &WIRE_WRITE),
-    Metric::histogram("wire.write.bytes", Unit::Bytes, &WIRE_WRITE_BYTES),
-    Metric::counter("wire.bytes_out", Unit::Bytes, &WIRE_BYTES_OUT),
-    Metric::histogram("wire.encode", Unit::Micros, &WIRE_ENCODE),
-    Metric::histogram("wire.batch.frames", Unit::Count, &WIRE_BATCH_FRAMES),
-    Metric::histogram("cmd.handle", Unit::Micros, &CMD_HANDLE),
-    Metric::histogram("attach.handle", Unit::Micros, &ATTACH_HANDLE),
-    Metric::histogram("attach.capture_wall", Unit::Micros, &ATTACH_CAPTURE_WALL),
-    Metric::histogram("attach.publish_wall", Unit::Micros, &ATTACH_PUBLISH_WALL),
-    Metric::counter("audit.write_failures", Unit::Count, &AUDIT_WRITE_FAILURES),
-    Metric::gauge("proc.clients", Unit::Count, &CLIENTS),
-    Metric::gauge("proc.panes", Unit::Count, &PANES),
-    Metric::gauge("proc.sessions", Unit::Count, &SESSIONS),
-    Metric::gauge("proc.sched_interactive", Unit::Count, &SCHED_INTERACTIVE),
-];
 
 #[cfg(test)]
 mod tests {

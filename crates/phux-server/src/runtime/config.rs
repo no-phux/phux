@@ -3,8 +3,7 @@
 use crate::runtime::ServerEnv;
 use phux_config::socket::default_socket_path;
 use std::io;
-use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Configuration for [`crate::runtime::ServerRuntime`].
@@ -126,36 +125,6 @@ pub(crate) struct ServerConfig {
     pub plugin_startup: Option<Box<crate::plugin_startup::PluginStartupConfig>>,
 }
 
-/// The opt-in flags the running server applied.
-///
-/// Re-emitted on the resume argv so a graceful upgrade (ADR-0032) keeps the
-/// same surface. Taken from the builder fields, not argv; environment
-/// fallbacks (`PHUX_*_ADDR`) survive `execve` on their own.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct RuntimeFlags {
-    /// `--listen` address.
-    pub ws_addr: Option<SocketAddr>,
-    /// `--quic` address.
-    pub quic_addr: Option<SocketAddr>,
-    /// `--connect HOST:PORT`; `[[connector]]` entries are re-read from disk.
-    pub connect: Option<String>,
-    /// `--hub`; the satellite registry is re-read and re-validated. Also set
-    /// at upgrade time when a reload doorbell promoted the server to a hub.
-    pub hub: bool,
-    /// `--exit-after-idle`, rounded up to whole seconds (never 0), so a
-    /// resumed server is never more eager to exit than its predecessor.
-    pub exit_after_idle: Option<Duration>,
-    /// `--log-level`, carried through an in-place upgrade.
-    pub log_level: Option<tracing::level_filters::LevelFilter>,
-    /// Installed executable the next upgrade pins
-    /// (`PHUX_UPGRADE_SOURCE_EXE`). `Some` only on `--resume`: the variable
-    /// leaks into panes and must not steer an unrelated cold start.
-    pub upgrade_source_exe: Option<PathBuf>,
-    /// `--autosave PATH` (ADR-0150); a resumed server keeps saving, but
-    /// does not restore.
-    pub autosave: Option<PathBuf>,
-}
-
 impl ServerConfig {
     /// Build a config with `socket_path` resolved via [`default_socket_path`]
     /// and no pre-seeded session.
@@ -200,24 +169,6 @@ impl ServerConfig {
             plugin_startup: None,
         }
     }
-}
-
-/// Maximum byte length of a Unix-domain-socket path: `sun_path` (108 bytes on
-/// Linux, 104 elsewhere) minus the trailing NUL. Clients check the same one.
-pub(crate) const MAX_SOCKET_PATH_LEN: usize = phux_config::socket::MAX_SOCKET_PATH_LEN;
-
-/// Check that `path` fits in a `sockaddr_un`, so bind and connect fail with a
-/// readable [`ServerError::SocketPathTooLong`] instead of the kernel's
-/// opaque `SUN_LEN` error.
-pub fn validate_socket_path_len(path: &Path) -> Result<(), ServerError> {
-    let len = path.as_os_str().len();
-    if len > MAX_SOCKET_PATH_LEN {
-        return Err(ServerError::SocketPathTooLong {
-            path: path.to_path_buf(),
-            len,
-        });
-    }
-    Ok(())
 }
 
 /// Errors surfaced by [`crate::runtime::ServerRuntime`].

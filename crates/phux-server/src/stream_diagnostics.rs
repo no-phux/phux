@@ -67,53 +67,6 @@ pub enum ResyncReason {
     Other,
 }
 
-/// Latest READY observation for a stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub(crate) struct ReadySnapshot {
-    /// Bounded READY category.
-    pub kind: ReadyKind,
-    /// READY latency in microseconds.
-    pub latency_us: u64,
-}
-
-/// A serializable, point-in-time view of one registered stream.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct StreamSnapshot {
-    /// Fixed stream identity and lane.
-    pub context: StreamContext,
-    /// Whether the runtime currently considers the binding active.
-    pub active: bool,
-    /// Number of admitted ingress items still outstanding.
-    pub queue_items: u64,
-    /// Payload bytes represented by outstanding ingress tickets.
-    pub queue_bytes: u64,
-    /// Age of the oldest outstanding ingress item, in microseconds.
-    pub queue_oldest_age_us: Option<u64>,
-    /// Ingress items omitted because all metadata slots were occupied.
-    pub queue_overflow: u64,
-    /// Age of the oldest in-progress transport write, in microseconds.
-    pub write_in_progress_age_us: Option<u64>,
-    /// Duration of the most recently completed transport write.
-    pub write_last_duration_us: Option<u64>,
-    /// Maximum completed transport-write duration since the last reset.
-    pub write_max_duration_us: Option<u64>,
-    /// Writes omitted because every fixed write metadata slot was occupied.
-    pub write_overflow: u64,
-    /// Most recent READY latency, when one has been recorded.
-    pub ready: Option<ReadySnapshot>,
-    /// Most recent bounded resynchronization reason.
-    pub resync_reason: Option<ResyncReason>,
-}
-
-/// Bounded global diagnostic view returned to a reporting caller.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct StreamDiagnosticsSnapshot {
-    /// Registered streams, capped at `MAX_STREAMS`.
-    pub streams: Vec<StreamSnapshot>,
-    /// Registration attempts suppressed while all stream slots were occupied.
-    pub suppressed_streams: u64,
-}
-
 /// A fixed-cardinality registry.
 #[derive(Clone)]
 pub(crate) struct StreamDiagnostics {
@@ -257,20 +210,6 @@ impl StreamDiagnostics {
         }
     }
 
-    /// Snapshot at most 128 registered streams.
-    #[must_use]
-    pub(crate) fn snapshot(&self) -> StreamDiagnosticsSnapshot {
-        self.snapshot_at(Instant::now())
-    }
-
-    /// Clear interval observations without unregistering streams or
-    /// invalidating active queue tickets and write guards.
-    pub(crate) fn reset(&self) {
-        let mut registry = lock(&self.inner.state);
-        registry.retain_and_apply(TrackerInner::reset);
-        registry.suppressed_streams = 0;
-    }
-
     fn insert(&self, context: StreamContext) -> (StreamTracker, Option<RegistrationSlot>) {
         let mut registry = lock(&self.inner.state);
         registry.prune_dead();
@@ -296,16 +235,6 @@ impl StreamDiagnostics {
         registry.cursor = (index + 1) % MAX_STREAMS;
         drop(registry);
         (tracker, Some(RegistrationSlot { index, generation }))
-    }
-
-    fn snapshot_at(&self, now: Instant) -> StreamDiagnosticsSnapshot {
-        let mut registry = lock(&self.inner.state);
-        let mut streams = Vec::with_capacity(MAX_STREAMS);
-        registry.retain_and_apply(|tracker| streams.push(tracker.snapshot_at(now)));
-        StreamDiagnosticsSnapshot {
-            streams,
-            suppressed_streams: registry.suppressed_streams,
-        }
     }
 }
 
@@ -433,51 +362,6 @@ impl StreamTracker {
     }
 }
 
-impl TrackerInner {
-    fn snapshot_at(&self, now: Instant) -> StreamSnapshot {
-        let state = lock(&self.state);
-        let queue_oldest = state
-            .queue
-            .iter()
-            .flatten()
-            .map(|item| item.enqueued_at)
-            .min();
-        let write_oldest = state
-            .writes
-            .iter()
-            .flatten()
-            .map(|item| item.started_at)
-            .min();
-        StreamSnapshot {
-            context: self.context,
-            active: state.active,
-            queue_items: state.queue.iter().flatten().count() as u64,
-            queue_bytes: state.queue_bytes,
-            queue_oldest_age_us: queue_oldest.map(|started| elapsed_us(now, started)),
-            queue_overflow: state.queue_overflow,
-            write_in_progress_age_us: write_oldest.map(|started| elapsed_us(now, started)),
-            write_last_duration_us: state.write_last_duration.map(duration_us),
-            write_max_duration_us: state.write_max_duration.map(duration_us),
-            write_overflow: state.write_overflow,
-            ready: state.ready.map(|(kind, latency)| ReadySnapshot {
-                kind,
-                latency_us: duration_us(latency),
-            }),
-            resync_reason: state.resync_reason,
-        }
-    }
-
-    fn reset(&self) {
-        let mut state = lock(&self.state);
-        state.queue_overflow = 0;
-        state.write_last_duration = None;
-        state.write_max_duration = None;
-        state.write_overflow = 0;
-        state.ready = None;
-        state.resync_reason = None;
-    }
-}
-
 impl Drop for QueueTicket {
     fn drop(&mut self) {
         let (Some(tracker), Some(index)) = (self.tracker.upgrade(), self.slot) else {
@@ -536,29 +420,10 @@ pub fn register(context: StreamContext) -> StreamRegistration {
     global().register(context)
 }
 
-/// Snapshot the process-global registry for an additive `GET_PERF` field.
-#[must_use]
-pub fn snapshot() -> StreamDiagnosticsSnapshot {
-    global().snapshot()
-}
-
-/// Reset process-global interval observations without invalidating trackers.
-pub fn reset() {
-    global().reset();
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn elapsed_us(now: Instant, started: Instant) -> u64 {
-    duration_us(now.saturating_duration_since(started))
-}
-
-fn duration_us(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

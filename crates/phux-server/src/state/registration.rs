@@ -1,6 +1,5 @@
 use phux_core::ids::ResourceId;
 
-use super::ServerState;
 use crate::resource::ResourceKind;
 
 #[cfg(test)]
@@ -24,29 +23,4 @@ pub(crate) enum ResourceRegistrationError {
         /// Kind served by the proposed engine.
         actual: ResourceKind,
     },
-}
-
-impl ServerState {
-    /// Everything keyed on a live pane: handles, tokens, subscriptions, and
-    /// output pumps. Registering an engine checks its kind and interns its
-    /// wire id, so it goes through [`Self::register_resource_handle`].
-    #[must_use]
-    pub(crate) const fn resources(&self) -> &super::ResourceTable {
-        &self.resources
-    }
-
-    /// What input to `resource` controls, as its producer declared at spawn
-    /// with a [`ControlClass`](phux_protocol::wire::frame::ControlClass)
-    /// companion (`docs/resource-kinds.md#authority`); `None` when it
-    /// controls nothing.
-    #[must_use]
-    pub(crate) fn resource_control(
-        &self,
-        resource: ResourceId,
-    ) -> Option<phux_protocol::wire::frame::ControlClass> {
-        self.resources
-            .handle(resource)?
-            .companion::<phux_protocol::wire::frame::ControlClass>()
-            .copied()
-    }
 }

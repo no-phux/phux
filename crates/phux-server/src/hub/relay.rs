@@ -14,7 +14,7 @@
 //!, retained per subscriber until it lands so a delta never
 //! overtakes it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
@@ -283,8 +283,6 @@ pub mod routing;
 pub mod state;
 mod stream;
 mod withdrawal;
-
-pub(crate) use relays::*;
 
 #[cfg(test)]
 mod tests;

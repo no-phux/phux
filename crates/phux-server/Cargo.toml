@@ -14,11 +14,6 @@ authors.workspace = true
 workspace = true
 
 [features]
-# Builds the `#[ignore]`d `stress` storms. Only `just stress` runs them, so
-# the default test build skips compiling and linking that binary.
-stress = []
-# Builds the `#[ignore]`d `perf` wall-clock gates, which only `just e2e` runs.
-measure = []
 # `policy::testing::FnPolicy`, a scripted HELLO engine for other crates'
 # live-server tests. Never enabled by a runtime dependency.
 testing = []
@@ -146,11 +141,6 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 phux-dial = { workspace = true, features = ["relay", "testing"] }
 
 [[test]]
-name = "stress"
-path = "tests/stress/main.rs"
-required-features = ["stress"]
-
-[[test]]
 name = "creators"
 path = "tests/creators/main.rs"
 
@@ -162,18 +152,8 @@ path = "tests/store2/main.rs"
 name = "edge2"
 path = "tests/edge2/main.rs"
 
-[[test]]
-name = "perf"
-path = "tests/perf/main.rs"
-required-features = ["measure"]
-
 # Callgrind instruction counts for the hot paths. No Criterion feature:
-# `cargo bench -p phux-server --bench icount` builds this alone.
-[[bench]]
-name = "icount"
-harness = false
-
-# The same for a 2.0 server.
+# `cargo bench -p phux-server --bench icount2` builds this alone.
 [[bench]]
 name = "icount2"
 harness = false

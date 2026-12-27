@@ -13,19 +13,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use phux_config::KeepAwake;
-use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
 use serde::Serialize;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::state::SharedState;
-
 /// How often the ticker re-decides.
 const TICK: Duration = Duration::from_secs(15);
-
-/// Global metadata key of the keep-awake state ([`KeepAwake::STATUS_KEY`]).
-pub(crate) const STATUS_KEY: &str = KeepAwake::STATUS_KEY;
 
 /// Wakes the ticker when a client writes [`KeepAwake::MODE_KEY`].
 static NUDGE: Notify = Notify::const_new();
@@ -33,15 +27,6 @@ static NUDGE: Notify = Notify::const_new();
 /// Re-decide now rather than at the next tick.
 pub(crate) fn nudge() {
     NUDGE.notify_one();
-}
-
-/// The mode in force: a client's override at [`KeepAwake::MODE_KEY`], else
-/// the configured one.
-#[must_use]
-pub fn mode(configured: KeepAwake, stored: Option<&[u8]>) -> KeepAwake {
-    stored
-        .and_then(|bytes| serde_json::from_slice(bytes).ok())
-        .unwrap_or(configured)
 }
 
 /// The running inhibitor. Process-wide so [`release`] can stop it from the
@@ -152,33 +137,6 @@ pub(crate) struct Held {
     state: &'static str,
     working: usize,
     mode: KeepAwake,
-}
-
-impl Wants for SharedState {
-    fn wants(&self) -> (KeepAwake, usize) {
-        self.with(|s| {
-            let stored = s.metadata().get(&Scope::Global, KeepAwake::MODE_KEY);
-            let working = s
-                .metadata()
-                .resource_values(RESOURCE_AGENT_KEY)
-                .filter(|value| {
-                    phux_agent_session::state::stored_state(Some(value)).as_deref()
-                        == Some("working")
-                })
-                .count();
-            (mode(s.config().keep_awake, stored.as_deref()), working)
-        })
-    }
-
-    fn tell(&self, state: Option<Held>) {
-        let record = state.and_then(|held| serde_json::to_vec(&held).ok());
-        self.with_mut(|s| {
-            drop(match record {
-                Some(record) => s.metadata_set(&Scope::Global, STATUS_KEY, record),
-                None => s.metadata_delete(&Scope::Global, STATUS_KEY),
-            });
-        });
-    }
 }
 
 /// Start the ticker on the current `LocalSet`; on a platform with no
