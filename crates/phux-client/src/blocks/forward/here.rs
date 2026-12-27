@@ -110,6 +110,13 @@ impl Here {
     }
 }
 
+/// Listen anew where `ended` did. iOS takes the listeners of an app that it
+/// suspended; the page that was opened still calls that address. None while
+/// it listens yet, for then the address is not free.
+async fn again(ended: &TcpListener) -> Option<TcpListener> {
+    TcpListener::bind(ended.local_addr().ok()?).await.ok()
+}
+
 impl Ways {
     fn listed(&self) -> Remote {
         match &self.to {
@@ -122,7 +129,7 @@ impl Ways {
     }
 
     /// Take every connection. All that it carries ends with this.
-    async fn take_all(self, listener: TcpListener) {
+    async fn take_all(self, mut listener: TcpListener) {
         let mut carried = JoinSet::new();
         loop {
             let taken = listener.accept().await;
@@ -137,6 +144,10 @@ impl Ways {
                     carried.spawn(self.clone().take(stream));
                 }
                 Err(why) => {
+                    if let Some(another) = again(&listener).await {
+                        listener = another;
+                        continue;
+                    }
                     self.warn(&format!("a connection was not taken: {why}"));
                     tokio::time::sleep(AGAIN).await;
                 }
@@ -187,5 +198,42 @@ impl Ways {
         if last.as_deref() != Some(why) {
             (self.how.say)(format!("{}: {why}", self.listed()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Shutdown, TcpStream};
+    use std::os::fd::OwnedFd;
+
+    use super::*;
+
+    /// As iOS does it to an app that it suspended.
+    #[tokio::test]
+    async fn a_listener_that_the_system_took_is_there_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = listener.into_std().unwrap();
+        let taken = TcpStream::from(OwnedFd::from(listener.try_clone().unwrap()));
+        let listener = TcpListener::from_std(listener).unwrap();
+        let (_server, there) = watch::channel(None);
+        let how = How {
+            server: there,
+            waits: Duration::ZERO,
+            say: Arc::new(|why| panic!("{why}")),
+        };
+        let to = Reach::Tcp {
+            host: "localhost".to_owned(),
+            port: 1,
+        };
+        let here = Here::new(vec![listener], to, how).unwrap();
+        taken.shutdown(Shutdown::Both).unwrap();
+        let comes = async {
+            while tokio::net::TcpStream::connect(here.at).await.is_err() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), comes)
+            .await
+            .expect("it listens again");
     }
 }

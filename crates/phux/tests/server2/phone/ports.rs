@@ -14,7 +14,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::forward::LIST;
 use phux_protocol::v2::terminal::{PORTS, PORTS_JSON};
 
-use super::{Paired, Phone, Tested};
+use super::{Paired, Phone, Tested, lets_in};
 use crate::server::{SOON, until};
 
 /// Answers each connection with what it was asked.
@@ -115,5 +115,38 @@ fn a_block_says_what_listens_in_it() -> Tested {
     paired.here.stops()?;
     let mut server = paired.server;
     server.wait()?;
+    Ok(())
+}
+
+/// What was refused is tried again when somebody taps the link again, or the
+/// app comes back, and says so again when it is still refused.
+#[test]
+fn a_refused_port_is_tried_again() -> Tested {
+    let mut paired = Paired::new()?;
+    let (_, trust) = lets_in(
+        &paired.here,
+        "looks",
+        "inventory,observe@global",
+        &paired.pin,
+    );
+    paired.trust = trust;
+    let (wakes, waits) = channel();
+    let wake = Arc::new(move || wakes.send(()).unwrap_or_default());
+    let target = paired.target(&format!("quic://{}", paired.quic))?;
+    let ports = Ports::new(target, "phone", Tries::default(), wake)?;
+    let refused = || -> Tested {
+        waits.recv_timeout(SOON)?;
+        let said = ports.said();
+        assert!(matches!(&said[..], [Said::Failed(_)]), "{said:?}");
+        Ok(())
+    };
+    let here = ports.open(1, Port::Prefer)?;
+    refused()?;
+    assert_eq!(ports.open(1, Port::Prefer)?, here);
+    refused()?;
+    ports.moved();
+    refused()?;
+    paired.here.stops()?;
+    paired.server.wait()?;
     Ok(())
 }

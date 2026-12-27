@@ -7,8 +7,21 @@ use phux_client_runtime::Client;
 use phux_protocol::ids::SessionKey;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
-use super::Renaming;
 use crate::desk::{Desk, NoticeKind};
+
+/// What the rename sheet is renaming.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renaming {
+    Session(SessionKey),
+    Tab([u8; 16]),
+    /// Something of this computer over protocol 2, in this session.
+    #[cfg(feature = "line2")]
+    OnTwo(
+        phux_protocol::v2::HostKey,
+        phux_core::SessionKey,
+        phux_core::block::CloseTarget,
+    ),
+}
 
 /// What the rename sheet says under a tab's name.
 pub(crate) const RENAME_TAB_HINT: &str = "Leave the name empty to restore the default.";

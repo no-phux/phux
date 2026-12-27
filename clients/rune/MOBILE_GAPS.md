@@ -30,12 +30,6 @@ The computer picker still uses the desktop layout with larger touch targets.
 
 ## On a phux 2.0 computer
 
-What the phone does with a 1.x computer, and not yet with one that runs
-phux 2.0:
-
-- See the splits of a tab side by side. The phone shows one pane at a time;
-  a swipe sideways goes through them, with a small map of where they lie.
-
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
 linked. What you said waits half a minute for the computer. If the agent
 can't start, a notice keeps your words to copy. Closing the app loses them.

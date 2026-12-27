@@ -166,6 +166,8 @@ impl Ports {
         // The one with the same number first: a page may call it by that.
         let at = |wanted| ports.iter().find(|one| one.serves(port, wanted));
         if let Some(one) = at(Port::Same).or_else(|| at(wanted)) {
+            // Somebody wants it again: what kept it from the server may be over.
+            self.shared.changed.notify_one();
             return Ok(one.here.at);
         }
         let _runtime = self.runtime.enter();
@@ -218,6 +220,13 @@ impl Ports {
     /// The app came back, or the network is another one: make the way anew.
     pub fn moved(&self) {
         self.shared.moved.notify_one();
+    }
+}
+
+impl Drop for Ports {
+    /// Each port has a way to say what fails, which holds the list they are in.
+    fn drop(&mut self) {
+        self.shared.ports().clear();
     }
 }
 
@@ -309,14 +318,17 @@ impl Keep {
     }
 
     /// Say why, each reason once. What no wait mends is tried again when
-    /// somebody wants another port.
+    /// somebody wants a port, or the app came back.
     async fn failed(&self, why: Why, last: &mut Option<String>) {
         if last.as_ref() != Some(&why.words) {
             self.shared.say(Said::Failed(why.words.clone()));
             *last = Some(why.words);
         }
         if !why.heals {
-            self.shared.changed.notified().await;
+            tokio::select! {
+                () = self.shared.changed.notified() => {}
+                () = self.shared.moved.notified() => {}
+            }
             *last = None;
         }
     }

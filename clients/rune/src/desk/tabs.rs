@@ -22,7 +22,7 @@ mod create;
 mod hold;
 pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
-pub(crate) use rename::RENAME_TAB_HINT;
+pub(crate) use rename::{RENAME_TAB_HINT, Renaming};
 mod reopen;
 pub(crate) use reopen::UNDO;
 #[cfg(test)]
@@ -68,20 +68,6 @@ impl Tab {
 
 /// Why a close of a locked tab did nothing.
 const LOCKED: &str = "This tab is locked. Unlock it to close it.";
-
-/// What the rename sheet is renaming.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Renaming {
-    Session(SessionKey),
-    Tab([u8; 16]),
-    /// Something of this computer over protocol 2, in this session.
-    #[cfg(feature = "line2")]
-    OnTwo(
-        phux_protocol::v2::HostKey,
-        phux_core::SessionKey,
-        phux_core::block::CloseTarget,
-    ),
-}
 
 #[derive(Default, Debug)]
 pub struct Tabs {
