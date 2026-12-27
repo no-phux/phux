@@ -12,9 +12,9 @@ use crate::actor::Verb;
 use crate::block::layout::{LayoutNode, Stack};
 use crate::block::model::Model;
 use crate::block::names::TagName;
-use crate::block::open::Kept;
+use crate::block::open::{Kept, Open};
 use crate::block::party::Reach;
-use crate::block::record::{Block, Chosen, Detached};
+use crate::block::record::{Block, Chosen, Detached, Notices};
 use crate::block::request::Op;
 use crate::block::rule::{Record, Rule};
 use crate::block::run::CloseTarget;
@@ -134,6 +134,7 @@ changed! {
         place: Place = |b: &Block| (b.session, b.detached.clone());
         name: Option<String> = |b: &Block| b.name.clone();
         tags: BTreeSet<TagName> = |b: &Block| b.tags.clone();
+        notices: Open<Notices> = |b: &Block| b.notices.clone();
         reach: Reach = |b: &Block| b.reach;
         chosen: Kept<Chosen> = |b: &Block| b.chosen.clone();
     }
@@ -168,6 +169,7 @@ const fn can_undo(op: &Op) -> bool {
             | Op::SetFront { .. }
             | Op::BlockRename { .. }
             | Op::BlockTag { .. }
+            | Op::BlockNotices { .. }
             | Op::SetReach { .. }
             | Op::Undo { .. }
     )
@@ -375,12 +377,17 @@ impl Work<'_> {
             self.may(Verb::Organize, session)?;
             self.not_closing(CloseTarget::Session(before.0))?;
         }
+        if change.notices.is_some() {
+            let session = self.block(key)?.session;
+            self.may(Verb::Organize, Record::Session(session))?;
+        }
         let mut block = self.block_mut(key)?;
         if let Some(Pair { before, .. }) = change.place {
             (block.session, block.detached) = before;
         }
         set(change.name, &mut block.name);
         set(change.tags, &mut block.tags);
+        set(change.notices, &mut block.notices);
         set(change.reach, &mut block.reach);
         set(change.chosen, &mut block.chosen);
         Ok(())

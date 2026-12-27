@@ -13,7 +13,7 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
 | Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
 | Adapters | `phux-lua`, `phux-mcp`, `phux-producer` |
 | Composition | `phux` |
@@ -32,8 +32,8 @@ layers, with higher crates allowed as dev dependencies for integration tests.
   defaults; `phux-design` supplies theme tokens; `phux-plugin` defines plugin
   action contracts.
 - `phux-dial` dials remote transports; `phux-beneath` owns filesystem path
-  primitives; `phux-git` wraps Git; `phux-work` is the SQLite work store;
-  `phux-coordinator` is the durable coordination event authority.
+  primitives; `phux-git` wraps Git; `phux-work` is the SQLite store
+  of mail and claims.
 - `phux-agent-rules` defines detection manifests; `phux-usage` collects plan
   usage; `phux-perf` records timing; `phux-frozen` and `phux-wire-fixtures` supply test data;
   `phux-creator-kit` checks any creator against the contract in

@@ -2,11 +2,13 @@ use std::fs;
 use std::path::Path;
 
 use phux_config::{RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust};
-use phux_core::{ProgramResume, ResumeToken, TerminalLaunch};
+use phux_core::block::Opaque;
+use phux_core::{LaunchSpec, ProgramResume, ResumeToken, TerminalLaunch};
 use phux_protocol::v2::terminal::Conversation;
 use tempfile::TempDir;
 
 use super::{Saved, Ways, folder, is_shell, then_shell};
+use crate::server2::terminal::as_made;
 
 const AGENT: &str = r#"schema_version = 1
 id = "acme"
@@ -232,6 +234,38 @@ fn a_program_that_is_listed_is_tried_once_and_leaves_the_shell() -> std::io::Res
     };
     let (go, _) = next(&root, &restore, &shell, &says(other));
     assert_eq!(go.argv, shell.argv);
+    Ok(())
+}
+
+/// One that was converted has in its options what its last run left.
+#[test]
+fn as_it_was_made_it_has_nothing_of_a_run() -> Result<(), Box<dyn std::error::Error>> {
+    let options = |launch: &TerminalLaunch| -> serde_json::Result<Opaque> {
+        let bytes = serde_json::to_vec(&LaunchSpec::Terminal(launch.clone()))?;
+        Ok(Opaque {
+            format: crate::server2::terminal::OPTIONS.into(),
+            bytes: bytes.into(),
+        })
+    };
+    let made = runs(&["make", "all"]);
+    let left = TerminalLaunch {
+        last_cwd: Some("/usr".into()),
+        resume: Some(ResumeToken {
+            app: "ed".to_owned(),
+            token: "x".to_owned(),
+        }),
+        ..made.clone()
+    };
+    assert_eq!(folder(&left, &Saved::default()), Some("/usr".into()));
+    let clean = as_made(options(&left)?);
+    assert_eq!(clean, options(&made)?);
+    // One without either, and that of something else, stay to the byte.
+    assert_eq!(as_made(clean.clone()), clean);
+    let other = Opaque {
+        format: "page/1".into(),
+        ..options(&left)?
+    };
+    assert_eq!(as_made(other.clone()), other);
     Ok(())
 }
 

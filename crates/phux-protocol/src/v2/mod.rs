@@ -108,7 +108,7 @@ pub use party::{
 };
 pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
-    OnEnd, Why,
+    Notices, OnEnd, Why,
 };
 pub use request::{Apart, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{

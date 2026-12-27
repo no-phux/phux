@@ -243,7 +243,37 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
   }
 });
 
-test("a downloaded phux never runs in a job that has Apple's keys", () => {
+test("a phux with the same Rust is taken in the place of compiling, and all else is done to it again", () => {
+  const build = workflow("build-cli.yml");
+  for (const name of ["build", "mac"]) {
+    const all = steps(job(build, name));
+    const at = (what: string): number => {
+      const found = all.flatMap((step, n) => (run(step).includes(what) ? [n] : []));
+      expect([name, what, found.length > 0]).toEqual([name, what, true]);
+      return found[0] ?? -1;
+    };
+    const taking = at("blood-same-rust take");
+    expect(all[taking]?.["if"]).toBe(
+      "inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
+    );
+    const compiling = at("build-release-binaries.sh");
+    expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
+    // It is kept as it was compiled: before Apple's signature, and only when it was compiled here.
+    const kept = all[at("blood-same-rust keep")];
+    expect(kept?.["if"]).toBe("steps.same.outcome == 'success' && steps.same.outputs.run == ''");
+    const after = ["check-binary-portability.sh", "pack-release.sh", "blood-packed"];
+    if (name === "mac") after.unshift("blood-carried take", "sign-macos-desktop.sh --binaries");
+    const order = [taking, compiling, at("blood-same-rust keep"), ...after.map(at)];
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    // Nothing that comes after asks where phux is from.
+    for (const step of all.slice(at(after[0] ?? ""))) {
+      expect(JSON.stringify(step)).not.toMatch(/SAME_RUST|steps\.same/);
+    }
+  }
+});
+
+// One that this run compiled or took does: the packer asks it, and an attach is tried with it.
+test("a published phux never runs in a job that has Apple's keys", () => {
   const build = workflow("build-cli.yml");
   const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
     steps(lane)

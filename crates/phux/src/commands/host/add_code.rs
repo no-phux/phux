@@ -43,7 +43,7 @@ pub(super) fn run_add_from_code(raw_name: &str, link: &str, opts: &AddOpts) -> E
 }
 
 /// The link itself, or `-` for one read from stdin.
-fn read_link(arg: &str) -> Result<String, String> {
+pub(crate) fn read_link(arg: &str) -> Result<String, String> {
     if arg != "-" {
         return Ok(arg.to_owned());
     }
@@ -52,7 +52,7 @@ fn read_link(arg: &str) -> Result<String, String> {
     std::io::stdin()
         .take(limit)
         .read_to_string(&mut link)
-        .map_err(|err| format!("--code -: could not read the link from stdin: {err}"))?;
+        .map_err(|err| format!("could not read the link from stdin: {err}"))?;
     // The parser refuses an oversized link without echoing it.
     Ok(link.trim_end_matches(['\n', '\r']).to_owned())
 }

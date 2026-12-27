@@ -205,6 +205,18 @@ pub(crate) enum NoteLevelArg {
     Error,
 }
 
+/// A pane's `phux notify-mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[usage(ignore_case)]
+pub(crate) enum NotifyModeArg {
+    /// Notifications as configured.
+    On,
+    /// Marks and counts only: no toast, sound, or system notification.
+    UnreadOnly,
+    /// Like `unread-only`, and left out of counts such as the Dock's.
+    Off,
+}
+
 /// What follows a command that no server has. It is refused in words, whatever
 /// it was given.
 #[derive(Debug, usage::Args)]

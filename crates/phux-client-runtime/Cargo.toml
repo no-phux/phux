@@ -25,7 +25,7 @@ engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-co
 iroh = ["phux-dial/iroh", "dep:iroh"]
 
 [dependencies]
-# The `[[remote]]` registry and `[organize]` are read through the CLI's own
+# The `[[remote]]` registry is read through the CLI's own
 # schema and layer merge, so an entry means one thing to the CLI and to
 # every embedder. The client-neutral crate only: the TUI's schema, defaults
 # and widgets in phux-config stay out of every embedder's build.

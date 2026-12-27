@@ -308,9 +308,13 @@ impl<K: Kind> Host<K> {
                 self.order((block, run), Order::Stop(Stop::Now));
             }
             ToCreator::ReviewStart { request, saved, .. } => {
+                let summary = StartSummary {
+                    note: self.kind.note(&saved),
+                    ..StartSummary::default()
+                };
                 let review = Review {
                     options: saved,
-                    summary: StartSummary::default(),
+                    summary,
                     needs_owner: false,
                 };
                 let answer = Ok(review).into();

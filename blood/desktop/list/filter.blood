@@ -49,7 +49,7 @@ priv fn filter_control(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         if !s.filtering { return }
         let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
         let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
-        v.field("field", "Filter", s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: STRIP }, style: v.style(field) }) { move text => .Filter { text } }
+        v.field("field", desk.base.hinted("Filter"), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: STRIP }, style: v.style(field) }) { move text => .Filter { text } }
         v.on_key(.Escape, ui.Mods {}, .ToggleFilter)
         v.on_key(.Enter, ui.Mods {}, .VisitMatch)
         v.on_input { move e => desk.base.left(f, e) }

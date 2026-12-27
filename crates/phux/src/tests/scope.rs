@@ -312,3 +312,45 @@ fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
     let command = cli.command.as_ref().expect("a verb");
     assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
 }
+
+#[test]
+fn project_link_and_unlink_parse_their_target_and_remote() {
+    use crate::commands::ProjectAction;
+    let line = "phux project link notes phux --json --remote me@mini";
+    let command = parse(line).ok().and_then(|cli| cli.command);
+    let Some(command) = &command else {
+        panic!("{line} does not parse");
+    };
+    let Command::Project(crate::commands::ProjectArgs {
+        action:
+            ProjectAction::Link {
+                session,
+                name,
+                json,
+                remote,
+            },
+    }) = command
+    else {
+        panic!("{command:?}");
+    };
+    assert_eq!(
+        (session.as_str(), name.as_str(), *json),
+        ("notes", "phux", true)
+    );
+    assert_eq!(remote.remote.as_deref(), Some("me@mini"));
+    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+
+    let line = "phux project unlink notes --socket /tmp/x";
+    let command = parse(line).ok().and_then(|cli| cli.command);
+    let Some(command) = &command else {
+        panic!("{line} does not parse");
+    };
+    assert!(matches!(
+        command,
+        Command::Project(crate::commands::ProjectArgs {
+            action: ProjectAction::Unlink { session, json: false, .. }
+        }) if session == "notes"
+    ));
+    assert!(crate::commands::socketless_verb(command).is_none());
+    crate::parse_cli(["phux", "project", "link", "notes"]).expect_err("link needs a NAME");
+}

@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{
     Apart, Block, BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack,
-    NewTab, OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
+    NewTab, Notices, OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName,
+    Why,
 };
 use phux_core::{Attrs, OperationId, Revision, SessionKey, SessionLifetime};
 use sha2::{Digest as _, Sha256};
@@ -335,6 +336,12 @@ impl Request {
     #[must_use]
     pub const fn tag(block: BlockKey, add: BTreeSet<TagName>, remove: BTreeSet<TagName>) -> Self {
         Self::plain(Op::BlockTag { block, add, remove })
+    }
+
+    /// Change what a person hears of a block.
+    #[must_use]
+    pub const fn notices(block: BlockKey, notices: Notices) -> Self {
+        Self::plain(Op::BlockNotices { block, notices })
     }
 
     /// Name a tab, or clear its name. Never send a title that was made up for

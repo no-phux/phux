@@ -38,6 +38,18 @@ pub(crate) struct Tools {
     session: RefCell<Option<String>>,
 }
 
+/// Somebody waits for this answer.
+struct Waits<'a> {
+    of: &'a Tools,
+    id: u64,
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.of.waits.borrow_mut().remove(&self.id);
+    }
+}
+
 const GONE: &str = "the browser is gone";
 
 impl Tools {
@@ -84,10 +96,11 @@ impl Tools {
         self.begins.notified().await;
     }
 
-    /// Ask, and wait for the answer.
+    /// Ask, and wait for the answer. Whoever gives up waiting leaves nothing.
     pub(crate) async fn ask(&self, method: &str, params: Value) -> Answer {
         let (send, answer) = oneshot::channel();
         let id = self.say(method, &params);
+        let _waits = Waits { of: self, id };
         if !self.is_gone.get() {
             self.waits.borrow_mut().insert(id, send);
         }
@@ -159,7 +172,24 @@ async fn listen(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+
+    #[tokio::test]
+    async fn an_ask_that_is_given_up_leaves_nothing() {
+        let here = tokio::task::LocalSet::new();
+        let left = here.run_until(async {
+            let (_browser, us) = tokio::io::duplex(1024);
+            let (from, to) = tokio::io::split(us);
+            let (tools, _events) = Tools::new(to, from);
+            let asks = tools.ask("Page.captureScreenshot", json!({}));
+            let answer = tokio::time::timeout(Duration::from_millis(10), asks).await;
+            assert!(answer.is_err());
+            tools.waits.borrow().len()
+        });
+        assert_eq!(left.await, 0);
+    }
 
     /// A method is carried out beside what counts the browser's time, which
     /// may wait for nothing else then.

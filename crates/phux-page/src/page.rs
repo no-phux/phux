@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::address::is_web;
 use crate::browser::Settings;
-use crate::declare::{DOCUMENT, FORMAT, declaration};
+use crate::declare::{DOCUMENT, FORMAT, Options, declaration};
 use crate::document::{self, HTML, WRITE, content, keep};
 use crate::keys::{self, Pointer};
 use crate::methods;
@@ -49,6 +49,10 @@ impl Kind for Pages {
 
     fn declaration(&self) -> Value {
         declaration()
+    }
+
+    fn note(&self, options: &Opaque) -> Option<String> {
+        Options::read(&options.bytes).ok()?.note()
     }
 
     fn begin(

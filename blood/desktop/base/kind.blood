@@ -1,0 +1,40 @@
+/// The picture of what a tile is.
+namespace desk.base
+
+priv fn path(mut p: ui.canvas.Ctx, at: ui.canvas.Pt, scale: f32, pen: ui.canvas.StrokeStyle, points: [(f32, f32)]) {
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        p.line(ui.canvas.Pt.new(at.x + a.0 * scale, at.y + a.1 * scale), ui.canvas.Pt.new(at.x + b.0 * scale, at.y + b.1 * scale), pen)
+    }
+}
+
+/// Draws it in a square of 16 points times `scale`. What nobody here knows is a plain tile.
+pub fn kind_mark(mut p: ui.canvas.Ctx, kind: bphux.state.Shown, at: ui.canvas.Pt, scale: f32, ink: ui.Color) {
+    let pen = ui.canvas.StrokeStyle { width: 1.5, ink }
+    let outline: [(f32, f32); 5] = [(1.5, 2.5), (14.5, 2.5), (14.5, 13.5), (1.5, 13.5), (1.5, 2.5)]
+    match kind {
+        .Terminal => {
+            path(mut p, at, scale, pen, [(1.5, 3.5), (6.0, 8.0), (1.5, 12.5)])
+            path(mut p, at, scale, pen, [(8.0, 12.5), (14.5, 12.5)])
+        },
+        .Page => {
+            path(mut p, at, scale, pen, outline)
+            path(mut p, at, scale, pen, [(1.5, 6.0), (14.5, 6.0)])
+        },
+        .Picture => {
+            path(mut p, at, scale, pen, outline)
+            path(mut p, at, scale, pen, [(1.5, 12.0), (6.0, 7.0), (9.5, 11.0), (11.5, 9.0), (14.5, 12.0)])
+        },
+        .Paper => {
+            path(mut p, at, scale, pen, [(3.0, 1.5), (13.0, 1.5), (13.0, 14.5), (3.0, 14.5), (3.0, 1.5)])
+            for y in [5.5f32, 8.5] { path(mut p, at, scale, pen, [(5.5, y), (10.5, y)]) }
+        },
+        .Talk => path(mut p, at, scale, pen, [(1.5, 2.5), (14.5, 2.5), (14.5, 11.0), (8.5, 11.0), (5.0, 14.5), (5.0, 11.0), (1.5, 11.0), (1.5, 2.5)]),
+        .Folder => path(mut p, at, scale, pen, [(1.5, 13.5), (1.5, 3.0), (6.0, 3.0), (7.5, 5.0), (14.5, 5.0), (14.5, 13.5), (1.5, 13.5)]),
+        .Window => {
+            path(mut p, at, scale, pen, outline)
+            path(mut p, at, scale, pen, [(8.0, 13.5), (8.0, 8.0), (14.5, 8.0)])
+        },
+        .Unknown => path(mut p, at, scale, pen, [(2.5, 2.5), (13.5, 2.5), (13.5, 13.5), (2.5, 13.5), (2.5, 2.5)]),
+    }
+}

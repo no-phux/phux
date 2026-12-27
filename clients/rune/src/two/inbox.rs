@@ -8,7 +8,7 @@ use std::fmt;
 use phux_client::blocks::{Became, Computer, Once, same};
 use phux_client_core::blocks::{Ask, AskForm, AskReply, SessionView, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, Open};
+use phux_core::block::{Block, BlockKey, Open};
 use phux_protocol::v2 as wire;
 use rune::TextEdit;
 
@@ -121,13 +121,16 @@ fn in_session(view: &SessionView) -> Vec<Waiting> {
         who: title(view, block),
         ask,
     };
+    let counts = |block| view.block(block).is_none_or(Block::is_counted);
     let asked: Vec<_> = questions(view)
         .into_iter()
+        .filter(|question| counts(question.block))
         .map(|question| of(question.block, Some(question.ask.clone())))
         .collect();
     let silent = rows(view)
         .into_iter()
-        .filter(|row| row.needs_you && !asked.iter().any(|asked| asked.block == row.block));
+        .filter(|row| row.needs_you && counts(row.block))
+        .filter(|row| !asked.iter().any(|asked| asked.block == row.block));
     let silent: Vec<_> = silent.map(|row| of(row.block, None)).collect();
     asked.into_iter().chain(silent).collect()
 }

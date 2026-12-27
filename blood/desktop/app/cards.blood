@@ -16,7 +16,7 @@ priv fn Window.card_wide(w: Window) -> f32 {
     if w.beside_find() { std.num.min(w.list_w, w.facts.window.w / 2.0).floor() - 2.0 * SIDE } else { std.num.max(std.num.min(w.room().w - 2.0 * EDGE, WIDEST), 1.0) }
 }
 
-/// Everything that is to be said now, what matters most first.
+/// Everything that is to be said beside the panes, what matters most first.
 pub fn Window.cards_now(w: Window) -> Vec<desk.base.Card> {
     let f: view desk.base.Facts = w.facts
     let wide = w.card_wide()
@@ -27,6 +27,7 @@ pub fn Window.cards_now(w: Window) -> Vec<desk.base.Card> {
         if f.frames[i].has_card() { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) }
     }
     if f.sign is .None && f.plugin_card is .Some(c) { out.push(desk.base.Card { of: .Plugin, high: desk.plugins.card_high(f, c, wide) }) }
+    if w.aside && w.beside_find() && w.said_size(ui.Size { w: wide, h: NOTE_H }) is .Some(size) { out.push(desk.base.Card { of: .Said, high: size.h }) }
     out
 }
 
@@ -74,7 +75,7 @@ priv fn next_note(f: desk.base.Facts) -> Option<u64> {
 
 /// Use the visible layout even while waiting for a split to settle. A pane
 /// spanning several rows can be last on screen without being last in the tree.
-priv fn toast_room(w: Window) -> ui.Rect {
+priv fn below_right(w: Window) -> ui.Rect {
     let f: view desk.base.Facts = w.facts
     let width = w.room().w
     let area = ui.Rect.new(0.0, 0.0, width, f.window.h)
@@ -102,27 +103,37 @@ priv fn toast_room(w: Window) -> ui.Rect {
     ui.Rect.new(left, inner.y, wide, end - inner.y)
 }
 
+/// The highest that a note is.
+priv const NOTE_H: f32 = 3.0 * desk.base.TOAST_H
+/// The least that its words have beside its buttons.
+priv const NOTE_WORDS: f32 = 60.0
+
 priv fn toasts(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let note = next_note(f)
     let undo = desk.make.says_undo(w.areas.make, f) is .Some(_)
     if note is .None && !undo { return }
-    let room = toast_room(w)
-    if room.h < desk.base.TOAST_H || room.w < 116.0 { return }
+    let room = if w.aside { beside_text(w) } else { below_right(w) }
+    if room.h < HEAD || room.w < LEAST_SAID { return }
     let pad = ui.Insets { left: room.x, top: room.y, right: f.window.w - room.right(), bottom: f.window.h - room.bottom() }
-    let high = std.num.min(room.h - if undo { desk.base.TOAST_H + desk.base.CARD_GAP } else { 0.0 }, 3.0 * desk.base.TOAST_H)
+    let high = std.num.min(room.h - if undo { desk.base.TOAST_H + desk.base.CARD_GAP } else { 0.0 }, NOTE_H)
     v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
-        if note is .Some(i) && high >= desk.base.TOAST_H { note_toast(f, f.frames[i], ui.Size { w: room.w, h: high }, mut v) }
-        if undo { v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, room.w, mut v)) }
+        if note is .Some(i) && high >= HEAD { note_toast(f, f.frames[i], ui.Size { w: room.w, h: high }, mut v) }
+        if undo { v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, ui.Size { w: room.w, h: room.h }, mut v)) }
     }
 }
 
+priv fn note_text(f: desk.base.Facts, x: desk.base.Frame) -> str {
+    let text = x.note.clone() ?? ""
+    if f.frames.len() > 1 { "${x.place()}: ${text}" } else { text }
+}
+
+priv fn note_actions(x: desk.base.Frame) -> f32 { if x.offer is .Some(_) { 100.0 } else { 38.0 } }
+
 priv fn note_toast(f: desk.base.Facts, x: desk.base.Frame, room: ui.Size, mut v: ui.View<Msg>) {
-    let text = x.note.clone() ?? { return }
-    if f.frames.len() > 1 { text = "${x.place()}: ${text}" }
-    let actions: f32 = if x.offer is .Some(_) { 100.0 } else { 38.0 }
-    if room.w < actions + 60.0 && room.h < desk.base.TOAST_H + 26.0 { return }
-    desk.base.toast(f, "note", text, actions, room, mut v) { mut v =>
+    let actions = note_actions(x)
+    if room.w < actions + NOTE_WORDS && room.h < desk.base.TOAST_H + 26.0 { return }
+    desk.base.toast(f, "note", note_text(f, x), actions, room, mut v) { mut v =>
         if x.offer is .Some(name) { desk.base.toast_action(f, "offer", "Show", mut v, .Run { name: name.clone() }) }
         desk.base.toast_action(f, "away", "OK", mut v, .Dismiss { line: x.line })
     }

@@ -38,8 +38,11 @@ function blood(): Map<string, string[]> {
   return named(Object.fromEntries(code) as Record<string, string>);
 }
 
+// All of it is read once, and no test waits for that.
+const RUST = rust();
+
 test("one place names the socket", () => {
-  const all = [...rust().keys(), ...blood().keys()].filter((path) => !TEXT.includes(path));
+  const all = [...RUST.keys(), ...blood().keys()].filter((path) => !TEXT.includes(path));
   expect(all.sort()).toEqual([HOME]);
 });
 
@@ -47,6 +50,5 @@ test("the help names the socket that is used", () => {
   const source = read(HOME);
   const [, constant] = /DEFAULT_SOCKET: &str = (\w+);/.exec(source) ?? [];
   const [, name = ""] = new RegExp(`${constant}: &str = "([^"]+)"`).exec(source) ?? [];
-  const found = rust();
-  for (const path of TEXT) expect(new Set(found.get(path))).toEqual(new Set([name]));
+  for (const path of TEXT) expect(new Set(RUST.get(path))).toEqual(new Set([name]));
 });

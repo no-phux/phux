@@ -204,11 +204,14 @@ test "a server that refuses the version ends the client, and says so" {
     let old = Core.new(80, 24, [])
     old.apply(bphux.ERROR, refusal)?
     old.apply(bphux.DETACHED, frame([(1, num(5, 1))]))?
-    assert old.other_version && !(old.client.connection is .Ended { .. })
+    assert old.other_version is .Some(.Older) && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
     new.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
     new.apply(bphux.ERROR, refusal)?
-    assert new.other_version
+    assert new.other_version is .Some(.Older)
+    for (said, newer) in [("server requires 1.x", false), ("server requires 2.x", false), ("server requires 12.x; update", true), ("server requires more.x", false)] {
+        assert (other_version(said) is .Newer) == newer
+    }
 }
 
 test "a computer that cannot be reached now has not ended the session" {

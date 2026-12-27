@@ -1,18 +1,16 @@
 # phux chat from Rex
 
-The Rex action opens a named phux chat in a new terminal window. It runs
-`phux chat run` on the Rex session's host so the receiving agent gets the
-conversation record. Install phux and the agent's phux integration on that
-host, and join or invite the chat there first.
+The Rex action opens a [chat](../../docs/chat.md) in a new terminal window, as
+`phux attach NAME` does. Make the chat with `phux chat new`, or join one with
+`phux chat join`, on the Rex session's host first.
 
 From a Rex session, run the action directly from a phux checkout:
 
 ```sh
 rex do integrations/rex/phux_chat.lua --action phux_chat chat=buddy
-rex do integrations/rex/phux_chat.lua --action phux_chat chat=buddy agent=pi
 ```
 
-The default agent is [Codex](../codex/README.md). To install the action,
+To install the action,
 copy `phux_chat.lua` beside Rex's `init.lua` and add
 `require("phux_chat")` to `init.lua`. Run `rex config check`, then
 `rex config reload` to make `rex do phux_chat chat=buddy` available.

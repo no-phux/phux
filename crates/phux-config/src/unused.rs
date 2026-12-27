@@ -43,7 +43,7 @@ const COLOR: &str = "the terminal UI draws no colour for it";
 const HOST_COLOR: &str =
     "the terminal UI draws no colour for it; `phux host ls --json` still names it";
 const HOSTS: &str = "the sidebar asks no command for other computers";
-const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves one";
+const JUDGE: &str = "`phux organize` sorts by repository alone, and asks nobody";
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[
@@ -85,10 +85,6 @@ pub const UNUSED: &[Unused] = &[
     row("host.color", HOST_COLOR),
     row("remote[].color", HOST_COLOR),
     row("satellites[].color", HOST_COLOR),
-    row(
-        "projects",
-        "`phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder",
-    ),
     row("organize", JUDGE),
     row("share", "`phux share` is not in phux 2.0 yet"),
     row("voice", "nothing there turns speech into text"),

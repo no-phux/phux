@@ -117,6 +117,7 @@ fn prepared(
         error!("server: {}: {why}", socket.display());
         ExitCode::FAILURE
     })?;
+    let chats = super::chats::chats(&dir);
     let config = Config::of(&theirs, dir, engine);
     let start = Start {
         first: first(args, &config.settings.shell)?,
@@ -127,6 +128,7 @@ fn prepared(
     };
     Ok(Config {
         programs: programs(),
+        creators: vec![chats],
         interpreter: Some(crate::TERMINAL_BROWSER),
         start,
         listen,

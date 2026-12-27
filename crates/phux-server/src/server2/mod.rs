@@ -79,6 +79,7 @@ mod first;
 #[cfg(test)]
 mod fixture;
 mod forwards;
+mod guests;
 pub(crate) mod handover;
 mod hooks;
 mod host;
@@ -110,6 +111,7 @@ mod shown;
 mod sizes;
 mod socket;
 mod start;
+mod starters;
 mod tell;
 mod terminal;
 mod typing;
@@ -359,7 +361,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    link(&entry, config.uplinks, address.path(), &*policy);
+    link(
+        &entry,
+        config.uplinks,
+        address.path(),
+        &*policy,
+        &config.dir,
+    );
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
@@ -410,10 +418,16 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
 /// Connect to the computers that are to reach this one, as the person's config
 /// says.
-fn link(entry: &Entry, uplinks: Option<UplinkSource>, socket: &Path, policy: &dyn PolicyEngine) {
+fn link(
+    entry: &Entry,
+    uplinks: Option<UplinkSource>,
+    socket: &Path,
+    policy: &dyn PolicyEngine,
+    dir: &Path,
+) {
     let links = Links::start(&entry.ways, uplinks, socket);
     entry.host.with(|server, _| {
-        server.records = policy.workload_registry();
+        server.reads_who_is_paired(policy.workload_registry(), dir);
         server.links = Some(links);
     });
 }

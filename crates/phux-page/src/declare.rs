@@ -1,6 +1,6 @@
 //! What this creator says of itself.
 
-use phux_resource::creator::CONTRACT;
+use phux_resource::creator::{CONTRACT, status_line};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -41,6 +41,15 @@ pub struct Options {
 }
 
 impl Options {
+    /// What a person should know before a page with these opens.
+    pub(crate) fn note(self) -> Option<String> {
+        match self.shown {
+            Some(name) if self.network => status_line(&format!("with network: {name}")),
+            Some(name) => status_line(&name),
+            None => Some(self.url).filter(|url| !url.is_empty()),
+        }
+    }
+
     /// Read what somebody asked for. Whoever may open a page must not thereby
     /// run a program, so it cannot name one.
     pub(crate) fn read(options: &[u8]) -> Result<Self, String> {
@@ -226,6 +235,16 @@ mod tests {
             assert!(why.contains("`[defaults] browser`"), "{said}: {why}");
         }
         assert!(read(r#"{"program": "sh"}"#).is_err());
+    }
+
+    #[test]
+    fn who_lets_a_page_open_reads_what_it_is() {
+        let note = |said: &str| Options::read(said.as_bytes()).ok()?.note();
+        assert_eq!(note(r#"{"url": "a.b"}"#).as_deref(), Some("a.b"));
+        assert_eq!(note(r#"{"shown": "report"}"#).as_deref(), Some("report"));
+        let open = note(r#"{"shown": "report", "network": true}"#);
+        assert_eq!(open.as_deref(), Some("with network: report"));
+        assert_eq!(note("{}"), None);
     }
 
     #[test]

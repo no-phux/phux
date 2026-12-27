@@ -9,7 +9,8 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
-import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
+import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
+import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -20,6 +21,7 @@ import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { twoCheck } from "./live-two.ts";
+import { twoChatCheck } from "./live-two-chat.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
@@ -102,7 +104,7 @@ export const commands: Record<string, Command> = {
         client: required(client, "CLIENT"),
         server: required(server, "PHUX2-SERVER"),
       };
-      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
+      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, twoChatCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -160,14 +162,30 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT | keep TARGET",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
-    run([action, target, phux, client]) {
+    usage: "take TARGET PHUX CLIENT | keep TARGET | tests CPU FILE [TARGETS E2E]",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    run([action, target, phux, client = "", e2e]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
+      if (action === "tests") return takeTests(cpu, required(phux, "FILE"), client, e2e === "true");
       if (action === "take")
         return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
-      throw new UsageError("take or keep");
+      throw new UsageError("take, keep or tests");
+    },
+  },
+  "blood-test-archive": {
+    summary: "Fail unless an archive of compiled tests has every program that is to run (CI).",
+    usage: "FILE TARGETS E2E",
+    run([file, targets = "", e2e]) {
+      return checkArchive(required(file, "FILE"), targets, e2e === "true");
+    },
+  },
+  "blood-compiler": {
+    summary: "Take the Blood compiler that an earlier run kept (CI).",
+    usage: "NAME FILE [--trial]",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/BLOOD, or from a push to BLOOD in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    run([name, file, trial]) {
+      return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
   },
   "blood-carried": {
@@ -227,12 +245,13 @@ export const commands: Record<string, Command> = {
   "blood-echo": {
     summary:
       "Time typed letters until they are drawn, and count frames, for one phux or several in turn",
-    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] BEFORE AFTER",
+    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] [--beside PHUX] BEFORE AFTER",
     help:
       "A side is PHUX, which attaches with the client that it carries, or PHUX=CLIENT. All must be\n" +
       "release builds. The sides are open at once and get a letter in turn. --gate has BEFORE twice, to\n" +
       "learn how much it differs from itself, and fails when AFTER is slower. --late has AFTER answer so\n" +
-      "much later, which must fail: that is how to tell that the gate sees it.",
+      "much later, which must fail: that is how to tell that the gate sees it.\n" +
+      "The numbers of --beside are shown, and decide nothing.",
     async run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -240,6 +259,7 @@ export const commands: Record<string, Command> = {
         options: {
           gate: { type: "boolean", default: false },
           late: { type: "string" },
+          beside: { type: "string" },
           rounds: { type: "string", default: "3" },
           letters: { type: "string", default: "200" },
         },
@@ -257,7 +277,8 @@ export const commands: Record<string, Command> = {
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
       const slow = { ...parseSide(required(after, "AFTER")), late: Number(values.late ?? 0) };
       const was = parseSide(required(before, "BEFORE"));
-      return (await echoGate(was, slow, { rounds, letters }, say)) ? 1 : 0;
+      const beside = values.beside === undefined ? undefined : parseSide(values.beside);
+      return (await echoGate(was, slow, { rounds, letters, beside }, say)) ? 1 : 0;
     },
   },
   "blood-exits": {

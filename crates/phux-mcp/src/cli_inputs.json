@@ -765,6 +765,7 @@
       "target"
     ],
     "properties": {
+      "after": {},
       "approve-raw": {},
       "target": {}
     }

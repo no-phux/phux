@@ -3,6 +3,7 @@
 
 use phux_client::blocks::{Became, Once, State};
 use phux_client_core::blocks::{Activity, AskForm, AskOption};
+use phux_core::block::Notices;
 use phux_protocol::v2::client::{FromClient, Hold};
 use phux_protocol::v2::host::{APPROVALS, AWAY};
 use rune::{Runtime, TouchPhase};
@@ -363,6 +364,28 @@ fn one_tap_answers_a_question_once() {
         .iter()
         .filter(|(_, once)| matches!(once, Once::Answer { .. }));
     assert_eq!(answers.count(), 1);
+}
+
+#[test]
+fn what_is_muted_waits_for_nobody_and_says_that_it_is() {
+    let mut phone = Phone::showing(BUILD);
+    let agent = phone.scene.agent;
+    phone.scene.asks(choice(false));
+    let waits = format!("phone-two-waits-{agent}");
+    for (how, counted, word) in [
+        (Notices::On, true, ""),
+        (Notices::UnreadOnly, true, "Unread only"),
+        (Notices::Off, false, "Muted"),
+    ] {
+        phone.scene.notices(agent, how);
+        phone.turn();
+        let two = phone.rt.state.two().unwrap();
+        assert_eq!(two.needs_you() == 1, counted, "{how:?}");
+        phone.does(Desk::open_phone_sessions);
+        assert_eq!(phone.has(&waits), counted, "{how:?}");
+        assert!(phone.text().contains(word), "{how:?}");
+        phone.does(Desk::close_phone_sessions_picked);
+    }
 }
 
 #[test]

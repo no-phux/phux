@@ -135,6 +135,12 @@ pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) -> 
     }
 }
 
+/// What the system may hold for a client that is slow, of which it takes twice
+/// that. A letter can't go before what is in there. Linux would hold 208 KiB,
+/// and macOS has 8.
+#[cfg(target_os = "linux")]
+const SENDS: usize = 32 * 1024;
+
 /// Reads whole messages off the socket.
 pub(super) struct Reader {
     from: OwnedReadHalf,
@@ -210,6 +216,10 @@ pub(super) async fn serve(entry: Entry, identity: ConnectionIdentity, stream: Un
             door::full(to).await;
         }
         return;
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::net::sockopt::set_socket_send_buffer_size(to.as_ref(), SENDS) {
+        tracing::debug!(%error, "a client's letters may wait longer");
     }
     serve_client(entry, identity, reader, UdsWriter::from(to), deadline).await;
 }

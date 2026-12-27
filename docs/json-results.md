@@ -6,10 +6,10 @@ nav: JSON results
 
 # JSON results
 
-Read JSON from agents, mail, claims, plugins and Lua.
+Read JSON from agents, mail, claims, missions, plugins and Lua.
 
 For sessions and panes, see [CLI results](./cli-results.md).
-For layout, repositories, recordings and setup, see [Workspace results](./workspace-results.md).
+For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
 For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
@@ -22,7 +22,8 @@ and these exceptions before decoding stdout:
   its reason; stderr repeats them one per line. See
   [Workspace results](./workspace-results.md#resources-and-layout).
 
-`service install`, `config init` and `theme set` print one success document:
+`service install`, `config init`, `theme set` and `project trust` print one
+success document:
 
 ```json
 {"schema_version":1,"command":"config init","ok":true,"lines":["wrote /home/me/.config/phux/config.toml"]}
@@ -66,6 +67,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |
 | `agent emit` | `resource`, `type`, `seq?`, `ts_ms?` (Unix ms). |
 | `notify` | `terminal`, `note`. |
+| `notify-mode` | `terminals[]`, `mode` (`on`, `unread-only`, `off`). |
 | `seen` | `terminals[]`. |
 | `agent log` without `--follow` | `resource`, `records[]`; `parent?`, `provider?`, `native_id?`. |
 | [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness?`. `--no-wait` sets `readiness?` to null and omits `state` and `shell_check`. |
@@ -176,3 +178,24 @@ These `--json` documents carry `schema_version: 1` and `schema: "phux.coord/v1"`
 
 Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
 (Unix seconds). Keep the original `fence` for renewal.
+
+## Missions
+
+These carry `schema_version: 2`. `mission` and `mission new` return `missions[]`,
+each with `session`, `session_id`, `goal`, `tasks[]` and `unread[]`, the numbers
+of tasks that this phux can't read. With `--watch` there is
+one such document a line, for each change. All other verbs return one `task`.
+
+| Field of a task | Meaning |
+| --- | --- |
+| `task` | Its number in the mission. Never used again for another. |
+| `title`, `brief` | What was asked for. |
+| `state` | `open`, `starting`, `running`, `working`, `asks_you`, `idle`, `says_done`, `stopped`, `away`, `done` or `dropped` ([missions](./organization.md#missions)). |
+| `line` | What the board says of it. |
+| `question` | What its block asks, or null. |
+| `block` | The block that does it, as in `phux ls WHERE --json`, or null. |
+| `said[]` | `at`, `by` and `text`; the newest 50. |
+| `done` | `at`, `note`, `by` (the block it was typed in, or absent) and `proof` (`command[]`, `ms`, `folder`, `commit`, `clean`), or null. No `proof`: nothing was checked. |
+| `dropped` | When it was taken off the list, or null. |
+
+Times are milliseconds since 1970.

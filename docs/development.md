@@ -279,8 +279,11 @@ other platforms' counts are not comparable. To accept a new baseline, run
 it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
 
-A letter typed next to the last phux 1.x is timed in `build-cli.yml`, before a
-build of the blood channel is published. For two release builds by hand:
+How soon a typed letter is drawn is compared in `build-cli.yml` with one named
+build, `.config/typing-phux.json`, before a build of the blood channel is
+published. That name is moved by hand, and only to a build that is as fast or
+faster on Intel and on AMD. The numbers of the last 1.x are printed beside it.
+For two release builds by hand:
 `bun tools/main.ts blood-echo --gate BEFORE AFTER`. It fails when the middle
 letter takes 1 ms longer to be drawn, or the slowest of twenty 5 ms longer
 while nothing else runs, and always allows as much as BEFORE differs from
