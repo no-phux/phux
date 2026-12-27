@@ -37,6 +37,7 @@ mod cli_watch;
 mod client;
 mod clipboard;
 mod colors;
+mod copies;
 mod creators;
 mod cut;
 mod damage;
