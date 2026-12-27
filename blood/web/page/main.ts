@@ -2,6 +2,7 @@
 // keyboard and a canvas.
 import { aimOf, type Aim } from "./address.ts";
 import { DARK, LIGHT, Painter, rowsIn } from "./draw.ts";
+import { letIn, tabOf } from "./guest.ts";
 import { Link, type Line } from "./link.ts";
 import { ELSEWHERE, ENDED, GREETED, load, MORE, WATCHES, type Client } from "./module.ts";
 import { Pictures } from "./pictures.ts";
@@ -11,7 +12,8 @@ import { toldIn } from "./told.ts";
 import { typing } from "./typing.ts";
 
 // Before anything else: the secret stays in no address, no history and no bookmark.
-const aim = aimOf(location.href);
+const tab = tabOf();
+const aim = aimOf(location.href, tab);
 history.replaceState(null, "", location.pathname + location.search);
 
 const LETTERS = 14;
@@ -90,6 +92,7 @@ function start(aim: Aim, client: Client): void {
 
   const line: Line = {
     opened() {
+      letIn(aim, tab);
       if (greeted) client.again();
       greeted = true;
       over = false;
@@ -114,7 +117,8 @@ function start(aim: Aim, client: Client): void {
     },
     refused() {
       over = true;
-      const tell = (local?: PermissionState) => say(whyNot(local), "Try again", dial);
+      const tell = (local?: PermissionState) =>
+        say(whyNot(local, aim.ticket !== ""), "Try again", dial);
       mayReachLocal().then(tell, () => tell());
     },
   };
@@ -122,7 +126,7 @@ function start(aim: Aim, client: Client): void {
   let greeted = false;
   /** One that is over stays so until the new connection stands, and says so when there is none. */
   function dial(): void {
-    link = new Link(aim.url, aim.secret, greeted && !over, line);
+    link = new Link(aim, greeted && !over, line);
   }
 
   function round(): void {
@@ -257,7 +261,15 @@ else {
     load(new URL("phux.wasm", import.meta.url)),
     document.fonts.load('14px "Paper Mono"'),
   ]).then(
-    ([client]) => start(aim, client),
+    ([client]) => {
+      if (aim.ticket === "") return start(aim, client);
+      // A program that looks at links must not use up this one, so it takes a person.
+      say(
+        `You are invited to phux on ${new URL(aim.url).host}. The link works once, and then for this tab until you close it.`,
+        "Come in",
+        () => start(aim, client),
+      );
+    },
     () => say("phux could not be loaded.", "Try again", () => location.reload()),
   );
 }

@@ -1,19 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { aimOf } from "./address.ts";
 import { rowsIn } from "./draw.ts";
+import { carriers, letIn } from "./guest.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
 import { whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 
 const SECRET = "0123456789abcdef".repeat(4);
+const tab = (kept = new Map<string, string>()) => ({
+  getItem: (name: string) => kept.get(name) ?? null,
+  setItem: (name: string, value: string) => void kept.set(name, value),
+});
 const link = (url: string) =>
-  aimOf(`https://phux.sh/connect?url=${encodeURIComponent(url)}#token=${SECRET}`);
+  aimOf(`https://link.phux.computer/?url=${encodeURIComponent(url)}#token=${SECRET}`, tab());
 
 describe("the address", () => {
   test("a link says that it is one, and its secret is in no address that is dialed", () => {
     expect(link("wss://box.example:8787")).toEqual({
       url: "wss://box.example:8787/",
       secret: SECRET,
+      ticket: "",
       session: "",
       watches: false,
       shared: true,
@@ -21,8 +27,8 @@ describe("the address", () => {
   });
   test("an invitation is not tried, and says where it can be used", () => {
     const invitation = `https://phux.sh/connect?url=wss://box.example&name=plan#enroll=abc&token=${SECRET}`;
-    expect(aimOf(invitation)).toContain("phux chat join");
-    expect(aimOf(invitation)).not.toContain(SECRET);
+    expect(aimOf(invitation, tab())).toContain("phux chat join");
+    expect(aimOf(invitation, tab())).not.toContain(SECRET);
   });
   test("nothing unencrypted goes to another computer", () => {
     for (const url of [
@@ -36,16 +42,61 @@ describe("the address", () => {
     expect(link("ws://127.0.0.1:9")).toMatchObject({ url: "ws://127.0.0.1:9/" });
   });
   test("without an address it is the server that the page is from, if that is this computer", () => {
-    expect(aimOf(`http://127.0.0.1:9/#token=${SECRET}`)).toMatchObject({
+    expect(aimOf(`http://127.0.0.1:9/#token=${SECRET}`, tab())).toMatchObject({
       url: "ws://127.0.0.1:9/ws",
       watches: false,
       shared: false,
     });
-    expect(aimOf(`https://phux.sh/connect#token=${SECRET}`)).toBeString();
+    expect(aimOf(`https://phux.sh/connect#token=${SECRET}`, tab())).toBeString();
   });
   test("a secret that is cut short, or in the open part, is none", () => {
-    expect(aimOf(`http://127.0.0.1:9/#token=${SECRET.slice(1)}`)).toBeString();
-    expect(aimOf(`http://127.0.0.1:9/?token=${SECRET}`)).toBeString();
+    expect(aimOf(`http://127.0.0.1:9/#token=${SECRET.slice(1)}`, tab())).toBeString();
+    expect(aimOf(`http://127.0.0.1:9/?token=${SECRET}`, tab())).toBeString();
+  });
+});
+
+describe("a guest", () => {
+  const TICKET = "fedcba9876543210".repeat(4);
+  const HOST = "https://link.phux.computer/?url=wss://box.example";
+  const invited = (from: ReturnType<typeof tab>, address = `${HOST}#ticket=${TICKET}`) => {
+    const aim = aimOf(address, from);
+    if (typeof aim === "string") throw new Error(aim);
+    return aim;
+  };
+  test("hands in the ticket with a secret of its own, until it is let in", () => {
+    const [here, aim] = [tab(), invited(tab())];
+    expect(aim).toMatchObject({ ticket: TICKET, shared: true, watches: false });
+    expect(aim.secret).toMatch(/^[0-9a-f]{64}$/);
+    const both = ["phux.v1", `phux.ticket.${TICKET}`, `phux.bearer.${aim.secret}`];
+    // The answer may be lost, and then the same two are tried again.
+    expect([carriers(aim), carriers(aim)]).toEqual([both, both]);
+    letIn(aim, here);
+    expect(carriers(aim)).toEqual(["phux.v1", `phux.bearer.${aim.secret}`]);
+  });
+  test("comes in again after a reload, in this tab and to this computer alone", () => {
+    const [here, aim] = [tab(), invited(tab())];
+    // Nothing is kept of a ticket that was not taken.
+    expect(aimOf(HOST, here)).toBeString();
+    letIn(aim, here);
+    expect(invited(here, HOST)).toMatchObject({ secret: aim.secret, ticket: "" });
+    expect(aimOf(HOST, tab())).toBeString();
+    expect(aimOf(HOST.replace("box", "other"), here)).toBeString();
+    // Another link says itself what lets in.
+    expect(invited(here, `${HOST}#token=${SECRET}`).secret).toBe(SECRET);
+    expect(invited(here).secret).not.toBe(aim.secret);
+  });
+  test("what another link gives is not kept", () => {
+    const kept = new Map<string, string>();
+    letIn(invited(tab(), `${HOST}#token=${SECRET}`), tab(kept));
+    expect(kept.size).toBe(0);
+  });
+  test("is not let in where other pages could read the secret, nor with half a ticket", () => {
+    for (const host of ["phux.sh/connect/2", "docs.phux.sh"])
+      expect(aimOf(`https://${host}/?url=wss://box.example#ticket=${TICKET}`, tab())).toContain(
+        "link.phux.computer",
+      );
+    expect(aimOf(`${HOST}#ticket=${TICKET.slice(1)}`, tab())).toBeString();
+    expect(aimOf(`https://link.phux.computer/#ticket=${TICKET}`, tab())).toBeString();
   });
 });
 
@@ -125,12 +176,14 @@ test("pictures stand where the cursor was put, and a question for the clipboard 
 
 test("who the browser keeps from their own network is told what to allow", () => {
   for (const local of ["denied", "prompt"] as const) {
-    expect(whyNot(local)).toContain("devices on your network");
-    expect(whyNot(local)).toContain("allow it");
+    expect(whyNot(local, false)).toContain("devices on your network");
+    expect(whyNot(local, false)).toContain("allow it");
   }
   // One that never asks, or has the yes.
   for (const local of [undefined, "granted"] as const)
-    expect(whyNot(local)).not.toContain("your network");
+    expect(whyNot(local, false)).not.toContain("your network");
   for (const local of ["denied", "prompt", "granted", undefined] as const)
-    expect(whyNot(local)).toMatch(/the link may be over, the computer may be off/i);
+    expect(whyNot(local, false)).toMatch(/the link may be over, the computer may be off/i);
+  expect(whyNot(undefined, true)).toContain("works once");
+  expect(whyNot(undefined, false)).not.toContain("once");
 });
