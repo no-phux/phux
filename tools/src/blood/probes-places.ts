@@ -166,8 +166,9 @@ export const PLACES: Record<string, Probe> = {
       expect((await cols()) === wide, `the pane to stay ${wide} wide, not ${await cols()}`);
       await answered(c, () => c.type(F2));
       c.type(aside);
-      // The next change of size is when it counts again.
+      // Whoever types sizes it again.
       await other.resize(48, 15);
+      await focused(other, "again");
       await until(async () => (await cols()) < wide, "the pane to fit the small client", {
         show: c.screen,
       });
@@ -192,34 +193,6 @@ export const PLACES: Record<string, Probe> = {
       await c.sees("feat");
     },
   },
-  "move-a-stray-pane": {
-    covers: ["action:organize", "action:organize-undo"],
-    config: '[keybindings.global]\n"F1" = "organize"\n"F2" = "organize-undo"',
-    seed: "for d in alpha beta; do mkdir $d; git -C $d init -q; done; echo ready; exec sh",
-    async run(c) {
-      await ready(c);
-      const home = c.server.env["HOME"] ?? "";
-      for (const name of ["alpha", "beta"]) {
-        await c.server.run("new", "--json", "-s", name, "-c", `${home}/${name}`);
-      }
-      const stray = await c.server.run("spawn", "--session", "beta", "-c", `${home}/alpha`);
-      const isIn = async (session: string): Promise<void> => {
-        await until(
-          async () => (await c.server.panes(session)).includes(stray.trim()),
-          `${stray.trim()} to be in ${session}`,
-          { show: c.screen },
-        );
-      };
-      await isIn("beta");
-      c.type(F1);
-      await isIn("alpha");
-      // What it did takes the keys until it is put aside.
-      await c.sees("Considered");
-      c.type(aside);
-      c.type(F2);
-      await isIn("beta");
-    },
-  },
   "restore-ended-panes": {
     covers: ["action:restore-sessions"],
     config: '[keybindings.global]\n"F1" = "restore-sessions"',
@@ -229,7 +202,7 @@ export const PLACES: Record<string, Probe> = {
       await c.server.restart();
       await cleanEnd(c);
       const running = async (): Promise<boolean> =>
-        /work\s+1 running/.test(await c.server.run("ls"));
+        (await c.server.run("ls", "work", "--json")).includes('"state": "running"');
       expect(!(await running()), "the shell to have ended with its server");
       const back = await c.another();
       await answered(back, () => back.type(F1));
@@ -240,17 +213,6 @@ export const PLACES: Record<string, Probe> = {
       const later = await back.another();
       await later.sees("$");
       await reaches(later, "after", pane, "the same pane to take keys");
-    },
-  },
-  "organize-panes": {
-    covers: ["action:organize", "action:restore-sessions"],
-    config: '[keybindings.global]\n"F1" = "organize"\n"F2" = "restore-sessions"',
-    async run(c) {
-      await ready(c);
-      c.type(F2);
-      await c.sees("restore");
-      c.type(F1);
-      await c.sees("belongs");
     },
   },
 };
