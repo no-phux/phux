@@ -71,27 +71,36 @@ impl TerminalActor {
     fn pack_a_page(&self) -> bool {
         let _timer = crate::perf::HISTORY_PACK.timer();
         let mut canonical = self.terminal.borrow_mut();
-        if matches!(&*canonical, CanonicalTerminal::Filling(_)) {
-            canonical.fill_a_part();
-            return true;
-        }
         let Some(terminal) = canonical.try_terminal_mut() else {
             return false;
         };
-        match terminal.compress(CompressionMode::Incremental) {
+        let has_more = match terminal.compress(CompressionMode::Incremental) {
             Ok(result) => result == CompressionResult::Pending,
             Err(error) => {
                 tracing::warn!(%error, "history not packed");
                 false
             }
+        };
+        let CanonicalTerminal::Filling(filling) = &mut *canonical else {
+            return has_more;
+        };
+        // What is here is packed before more is taken in: after an upgrade every pane takes in its
+        // history at the same time, and open it is many times as large.
+        if !has_more || filling.has_waited() {
+            canonical.fill_a_part();
         }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use phux_config_core::limits::ScrollbackLimits;
+    use phux_terminal_api::handoff::EngineState;
+
     use super::*;
     use crate::actor::test_support::on_local;
+    use crate::actor::tests_lifecycle::leave::stored;
 
     type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -115,6 +124,24 @@ mod tests {
         Ok(actor.synthesize_with_scrollback(Some(u32::MAX))?.scrollback)
     }
 
+    /// The pane as the next server has it at first.
+    fn goes_on(old: &TerminalActor) -> Tested<TerminalActor> {
+        let copy = (old.terminal.borrow_mut().try_terminal_mut())
+            .and_then(crate::actor::goes_on::whole)
+            .ok_or("no copy")?;
+        let state = EngineState {
+            whole: Some(stored(&copy)?),
+            ..EngineState::default()
+        };
+        let mut actor = pane(0)?;
+        actor.go_on_from(&state, ScrollbackLimits::default())?;
+        Ok(actor)
+    }
+
+    fn is_filling(actor: &TerminalActor) -> bool {
+        matches!(&*actor.terminal.borrow(), CanonicalTerminal::Filling(_))
+    }
+
     #[tokio::test(flavor = "current_thread", start_paused = true)]
     async fn history_is_packed_once_output_settles_and_reads_the_same() -> Tested {
         on_local!(async {
@@ -131,6 +158,46 @@ mod tests {
             assert!(after * 4 < before, "{before} to {after}");
             assert_eq!(replay(&actor)?, text);
             assert!(actor.packing_at().is_none(), "no timer at rest");
+            Ok(())
+        })
+        .await
+    }
+
+    /// Every pane does this at once after an upgrade, so what one holds on the way counts as often as
+    /// there are panes.
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn history_is_packed_while_it_is_taken_in() -> Tested {
+        on_local!(async {
+            let old = pane(9_000)?;
+            let (open, text) = (held(&old)?, replay(&old)?);
+            let mut actor = goes_on(&old)?;
+            let mut most = 0;
+            while let Some(at) = actor.packing_at() {
+                tokio::time::sleep_until(at).await;
+                actor.service_packing();
+                most = most.max(held(&actor)?);
+            }
+            assert!(most * 4 < open, "{most} of {open}");
+            assert_eq!(replay(&actor)?, text);
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn a_pane_that_never_stops_printing_takes_in_all_of_its_history() -> Tested {
+        on_local!(async {
+            let mut actor = goes_on(&pane(9_000)?)?;
+            let mut turns = 0;
+            while is_filling(&actor) && turns < 200 {
+                for line in 0..500 {
+                    actor.feed_for_test(format!("\x1b[3{}mflood {line}\r\n", line % 8).as_bytes());
+                }
+                tokio::time::sleep_until(actor.packing_at().ok_or("no turn")?).await;
+                actor.service_packing();
+                turns += 1;
+            }
+            assert!(!is_filling(&actor), "after {turns} turns");
             Ok(())
         })
         .await
