@@ -117,6 +117,8 @@ rcgen = { version = "0.14", default-features = false, features = ["x509-parser"]
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
 # A registry fixture file for the resolution tests.
 tempfile.workspace = true
+# The relay that a phone is enrolled through.
+phux-dial = { workspace = true, features = ["relay"] }
 # The released 1.x server the end-to-end tests attach to.
 phux-old-server.workspace = true
 # Frame builders for the fed-frame tests.
