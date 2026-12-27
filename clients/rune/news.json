@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-27",
+    "title": "Scroll the onboarding themes with a mouse wheel",
+    "body": "In 0.1.108."
+  },
+  {
     "date": "2026-12-26",
     "title": "Name agent tabs and split panes after their task",
     "body": "In 0.1.107."
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Draw keys ahead on a slow phone link, never at a password prompt",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Talk to phux from the ios action button with a default host and folder",
     "body": "In 0.1.100."
   }
 ]
