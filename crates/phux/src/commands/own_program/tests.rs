@@ -126,6 +126,7 @@ upload @1 a
 version
 wait @1
 watch
+web
 whoami
 workload authority --init
 worktree list";

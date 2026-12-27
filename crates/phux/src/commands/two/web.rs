@@ -197,11 +197,12 @@ mod tests {
     }
 
     #[test]
-    fn each_secret_is_new_and_whole() {
-        let (one, other) = (secret().unwrap(), secret().unwrap());
+    fn each_secret_is_new_and_whole() -> Result<(), Refusal> {
+        let (one, other) = (secret()?, secret()?);
         assert_ne!(one, other);
         assert_eq!(one.len(), 64);
         assert!(one.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        Ok(())
     }
 
     #[test]

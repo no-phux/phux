@@ -159,7 +159,7 @@ impl Door {
     async fn show(&self, tcp: TcpStream, head: Vec<u8>) -> io::Result<()> {
         let (hears, says) = tcp.into_split();
         let stream = tokio::io::join(Cursor::new(head).chain(hears), says);
-        #[allow(
+        #[expect(
             clippy::result_large_err,
             reason = "tungstenite fixes the type of a refusal"
         )]

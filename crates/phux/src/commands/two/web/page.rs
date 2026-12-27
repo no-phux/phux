@@ -38,13 +38,15 @@ pub(super) struct File {
     pub(super) bytes: Cow<'static, [u8]>,
 }
 
+const MODULE: &str = "application/wasm";
+
 /// What is asked for, the file that it is, and its type. Nothing else is given
 /// out.
 const FILES: [(&str, &str, &str); 5] = [
     ("/", "index.html", "text/html; charset=utf-8"),
     ("/phux.css", "phux.css", "text/css; charset=utf-8"),
     ("/phux.js", "phux.js", "text/javascript; charset=utf-8"),
-    ("/phux.wasm", "phux.wasm.gz", "application/wasm"),
+    ("/phux.wasm", "phux.wasm.gz", MODULE),
     (
         "/PaperMono-Regular.woff2",
         "PaperMono-Regular.woff2",
@@ -80,7 +82,7 @@ impl Page {
         };
         Some(File {
             kind,
-            is_packed: name.ends_with(".gz"),
+            is_packed: *kind == MODULE,
             bytes,
         })
     }

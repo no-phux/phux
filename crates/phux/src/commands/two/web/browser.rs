@@ -74,16 +74,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_way_there_is_a_file_that_only_its_owner_reads() {
-        let directory = tempfile::tempdir().unwrap();
+    fn the_way_there_is_a_file_that_only_its_owner_reads() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
         let file = directory.path().join("web.html");
-        write(&file, "http://127.0.0.1:9/#token=00").unwrap();
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        write(&file, "http://127.0.0.1:9/#token=00")?;
+        let mode = std::fs::metadata(&file)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
-        let text = std::fs::read_to_string(&file).unwrap();
+        let text = std::fs::read_to_string(&file)?;
         assert!(text.contains("url=http://127.0.0.1:9/#token=00\""));
         drop(Browser { file: file.clone() });
         assert!(!file.exists());
+        Ok(())
     }
 
     #[test]
