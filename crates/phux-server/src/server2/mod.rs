@@ -142,6 +142,7 @@ use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Store};
 use crate::plugin_startup::{PluginStartupConfig, config_from};
+use crate::policy::PolicyEngine;
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
@@ -358,11 +359,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    let links = Links::start(&entry.ways, config.uplinks, address.path());
-    host.with(|server, _| {
-        server.records = policy.workload_registry();
-        server.links = Some(links);
-    });
+    link(&entry, config.uplinks, address.path(), &*policy);
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
@@ -409,6 +406,16 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+/// Connect to the computers that are to reach this one, as the person's config
+/// says.
+fn link(entry: &Entry, uplinks: Option<UplinkSource>, socket: &Path, policy: &dyn PolicyEngine) {
+    let links = Links::start(&entry.ways, uplinks, socket);
+    entry.host.with(|server, _| {
+        server.records = policy.workload_registry();
+        server.links = Some(links);
+    });
 }
 
 async fn end_plugins(beside: Option<Beside>) {
