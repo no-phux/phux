@@ -127,7 +127,7 @@ test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
   // The build and the upgrade after it, for each of the caller's two shards.
-  expect(legs.map((leg) => leg.runsOn)).toEqual(Array(4).fill("xcode-27"));
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 
