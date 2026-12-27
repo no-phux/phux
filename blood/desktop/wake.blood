@@ -3,29 +3,37 @@ namespace desk
 
 priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wake ?? t, t)) }
 
+priv fn consider(mut wake: Option<u64>, due: Option<u64>) {
+    if due is .Some(t) { wake = sooner(wake, t) }
+}
+
 /// When the next turn is due although nothing happens, but for the connections, which see to that themselves.
 pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
-    if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.minute is .Some(t) { wake = sooner(wake, t) }
-    if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
-    for l in a.lines { if l.server.preview_wake() is .Some(t) { wake = sooner(wake, t) } }
-    if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.quick_wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.panes.wake() is .Some(t) { wake = sooner(wake, t) }
+    consider(mut wake, a.between_wake())
+    consider(mut wake, a.minute)
+    consider(mut wake, a.shares_wake())
+    for l in a.lines { consider(mut wake, l.server.preview_wake()) }
+    consider(mut wake, a.early_wake())
+    consider(mut wake, a.late_wake())
+    consider(mut wake, a.quick_wake())
+    consider(mut wake, a.panes.wake())
+    consider(mut wake, a.updates.wake())
+    consider(mut wake, a.lua.wake())
+    consider(mut wake, a.widgets.wake())
+    tui_deadlines(mut wake, a, now)
+    wake
+}
+
+priv fn tui_deadlines(mut wake: Option<u64>, a: desk.app.App, now: u64) {
     for w in a.windows {
         if w.tui is .Some(t) {
             if t.fading_until > 0 { wake = sooner(wake, t.fading_until) }
             if !t.actions.is_empty() { wake = .Some(now) }
-            if t.view.next_tick_deadline_ns(now) is .Some(at) { wake = sooner(wake, at) }
+            consider(mut wake, t.view.next_tick_deadline_ns(now))
         }
     }
-    if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
-    if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
-    wake
 }
 
 /// The files that end the wait when something comes.

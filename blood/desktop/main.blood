@@ -145,10 +145,10 @@ pub fn main() -> u8 needs { Io } {
             schedule(mut r, mut a, mut pace, changed, scripted, now)
             due = if soon { .Some(now) } else { wake_of(edge, a, now) }
             let wake = due
-            for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
-            if pace.wake() is .Some(t) { wake = sooner(wake, t) }
+            for l in a.lines { consider(mut wake, l.wake()) }
+            consider(mut wake, pace.wake())
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
-            if alone.wake() is .Some(t) { wake = sooner(wake, t) }
+            consider(mut wake, alone.wake())
             let open = open_files(a, system, alone.watch())
             if attached is .Some(p) {
                 if p.1.wait_handle().as_raw_fd() is .Some(fd) { open.push(fd) }
