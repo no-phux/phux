@@ -6,7 +6,10 @@ use super::DetectedState;
 use super::tick::{Look, Seen};
 
 /// An agent that was not busy for so long, and then is, has gone on. One that
-/// is sooner may be telling late what it did before the hook.
+/// is sooner may be telling late what it did before the hook. An agent that
+/// still waits for a person, while other work of it makes its title busy after
+/// so long, is shown as working: nothing it says tells the two apart, and one
+/// that works on would otherwise wait forever.
 const NEWS_AFTER: Duration = Duration::from_secs(3);
 
 /// Typing, an answer, the next hook, a rule for its screen and the end of the
