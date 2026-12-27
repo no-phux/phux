@@ -117,5 +117,5 @@ did, what you expected and what happened. Or ask on
 ## Looking for something?
 
 - [Server logs](./reference/cli.md#phux-logs)
-- [Commands of phux 1.x that are gone](./compatibility.md#commands-of-phux-1x)
+- [Commands of phux 1.x that are gone](./from-1x.md#commands-that-are-gone)
 - <a id="downgrading"></a>[Go back to an older phux](./install-options.md#downgrading)
