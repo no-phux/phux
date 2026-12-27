@@ -61,6 +61,8 @@ pub linear struct Ui {
     priv meant: Option<Vec<bphux.state.Meant>> = .None,
     /// Something typed since then went nowhere.
     priv missed: bool = false,
+    /// When to ask next whether a newer phux is out. None until the session is there.
+    priv newer_at: Option<u64> = .None,
     /// The person was looking at the terminal the last time round.
     priv looking: bool = true,
 }

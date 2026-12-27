@@ -222,6 +222,11 @@ pub(crate) struct UpdateOpts {
     #[usage(long, hide)]
     pub(crate) after: bool,
 
+    /// Say in one line that a newer phux is out, if anybody may look and it
+    /// was not said before. The terminal UI asks this.
+    #[usage(long, hide)]
+    pub(crate) notice: bool,
+
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -303,6 +308,14 @@ impl Plan {
             .as_ref()
             .map_or(&self.target, |latest| &latest.build)
             .tag()
+    }
+
+    /// The target as people read it.
+    pub(super) fn target_label(&self) -> String {
+        let version = self
+            .restored_version
+            .or_else(|| self.vouched().map(|entry| entry.version));
+        super::outcome::published_label(&self.target, version)
     }
 
     /// The commit at the head of next or blood, when following it.

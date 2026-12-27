@@ -115,7 +115,14 @@ pub struct Close { pub key: Key, pub target: Target, pub until: u64 = 0 }
 
 /// A block that is no longer in the session.
 @derive(Eq, Show)
-pub struct Left { pub block: Key, pub name: str = "", pub at: u64 = 0, pub why: str = "" }
+pub struct Left {
+    pub block: Key,
+    pub name: str = "",
+    pub at: u64 = 0,
+    pub why: str = "",
+    /// How its run ended, when that is why. The server says no more of that run.
+    pub run: Option<Run> = .None,
+}
 
 /// One whole read of a session.
 pub struct Read {

@@ -134,8 +134,12 @@ impl Heard {
     }
 
     fn gone(&mut self, block: BlockKey, why: Option<&Open<LeftWhy>>) -> Option<HookEvent> {
-        // It comes to another session as it was, and may have come already.
-        if matches!(why, Some(Open::Known(LeftWhy::Moved { .. }))) {
+        if let Some(Open::Known(LeftWhy::Moved { to })) = why {
+            // It comes there as it was, and may have come already. The end of
+            // the session it left is not its end.
+            if let Some((block, to)) = self.blocks.get_mut(&block).zip(*to) {
+                block.session = to;
+            }
             return None;
         }
         let was = self.blocks.remove(&block)?;
@@ -292,6 +296,10 @@ mod tests {
                 .hear(Some(HERE), &gone(LeftWhy::Moved { to: None }))
                 .is_empty()
         );
+        let to = Some(SessionKey::from_bytes([9; 16]));
+        for change in [gone(LeftWhy::Moved { to }), Change::SessionGone] {
+            assert!(heard.hear(Some(HERE), &change).is_empty());
+        }
         let closed = heard.hear(Some(HERE), &gone(LeftWhy::Closed));
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0].name, "pane-exit");
