@@ -75,6 +75,9 @@ priv fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && p.stopped
 /// Also where the mouse moves with nothing held.
 priv fn wants_moves(p: bphux.state.Pane) -> bool { wants_mouse(p) && (p.takes || p.replica.screen.modes().mouse_tracking == .Any) }
 
+/// Shows what a right press offers, but not to who only watches: the server refuses them most of it.
+priv fn Input.offer(mut i: Input, c: bphux.state.Client, move menu: bphux.state.Action) { if !c.watches { i.out.push(move menu) } }
+
 pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, now_ns: u64) {
     let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
     if i.drag is .Session { name, moved } { i.drag_session(c, s, m, name.clone(), moved); return }
@@ -97,16 +100,16 @@ pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, 
             if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
         },
         .Session { name } if m.kind is .Down && m.button == B_LEFT => { i.drag = .Session { name: name.clone(), moved: false } },
-        .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.out.push(session_actions_of(c, name)),
+        .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.offer(c, session_actions_of(c, name)),
         .Tab { index } if m.kind is .Down && m.button == B_RIGHT => {
             if index >= c.tabs.len() { return }
             i.out.push(.SelectTab { index })
-            i.out.push(tab_actions(c, index, i.map))
+            i.offer(c, tab_actions(c, index, i.map))
         },
         _ => {
             if !(m.kind is .Down) { return }
             if m.button == B_LEFT { i.choose(c, hit) }
-            if m.button == B_RIGHT && !bphux.screen.holds(s.area(c), m.col, m.row) { i.out.push(chrome_actions(c, i.map)) }
+            if m.button == B_RIGHT && !bphux.screen.holds(s.area(c), m.col, m.row) { i.offer(c, chrome_actions(c, i.map)) }
         },
     }
 }
@@ -156,7 +159,7 @@ priv fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.Pan
     }
     if m.button == B_RIGHT {
         if c.copy is .Some(_) { i.leave_in_place(p) }
-        i.out.push(pane_menu(c, .Some(pane.clone()), i.map))
+        i.offer(c, pane_menu(c, .Some(pane.clone()), i.map))
         return
     }
     if m.button != B_LEFT || !p.replica.drawable() { return }

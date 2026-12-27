@@ -313,12 +313,14 @@ Install the [platform packages](./development.md#platform-packages), then:
 git clone https://github.com/no-phux/phux && cd phux
 export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
 bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
+export PHUX_WEB_PAGE="$PWD/target/blood/web"
+bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
 cargo install --locked --path crates/phux
 ```
 
 The terminal UI is a program that `phux` carries. Without
 `PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
-`phux attach` can't, and says so.
+`phux attach` can't, and says so. `PHUX_WEB_PAGE` is the same for the page of `phux web`.
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
 Debug builds and binaries under `target/` default to `dev`. Check the

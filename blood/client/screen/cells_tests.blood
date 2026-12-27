@@ -1,0 +1,79 @@
+/// One who draws cells has the same screen as one who draws nothing but the newest frame.
+namespace bphux.screen
+
+/// What a page keeps: each cell as its text and its look.
+priv struct Page { cols: u64 = 0, cells: Vec<(str, [u32; 4])> = [], cursor: u64 = 0 }
+
+priv fn Page.take(mut p: Page, bytes: [u8]) {
+    if bytes.len() == 0 { return }
+    let at: u64 = 0
+    let (cols, rows, cursor, _, count) = (word(bytes, mut at), word(bytes, mut at), word(bytes, mut at), word(bytes, mut at), word(bytes, mut at))
+    if p.cols != cols || p.cells.len() != cols * rows { p.cols = cols; p.cells = Vec.filled<(str, [u32; 4])>(cols * rows, ("", [0, 0, 0, 0])) }
+    p.cursor = cursor
+    let texts = texts_in(bytes, at + count * (1 + cols * CELL) * 4)
+    for _ in 0..count {
+        let y = word(bytes, mut at)
+        for x in 0..cols {
+            let glyph = word(bytes, mut at).to_u32()
+            let look: [u32; 4] = [0, 0, 0, 0]
+            for i in 0..4 { look[i] = word(bytes, mut at).to_u32() }
+            p.cells[y * cols + x] = (if glyph & CLUSTER != 0 { texts[(glyph ^ CLUSTER).to_u64()].clone() } else { "$glyph" }, look)
+        }
+    }
+}
+
+priv fn word(bytes: [u8], mut at: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..4 { n |= bytes[at + i].to_u64() << (i * 8).to_u32() }
+    at += 4
+    n
+}
+
+priv fn texts_in(bytes: [u8], from: u64) -> Vec<str> {
+    let at = from
+    let out: Vec<str> = []
+    for _ in 0..word(bytes, mut at) {
+        let n = word(bytes, mut at)
+        out.push(std.text.from_utf8_lossy(bytes[at..at + n]))
+        at += n
+    }
+    out
+}
+
+priv fn shown_in(mut p: Page, mut s: Screen, c: bphux.state.Client, whole: bool) -> u64 {
+    let (cells, pictures) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    s.show(c, whole, NOON, mut cells, mut pictures)
+    p.take(cells)
+    cells.len()
+}
+
+test "rows of cells come to the same screen as a frame drawn from nothing" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(80, 12)
+    let page = Page {}
+    let _ = shown_in(mut page, mut s, c, true)
+    let n: u64 = 7
+    for step in 0..1500 {
+        n = (n * 1103515245 + 12345) % 2147483648
+        let small = n / 4096 % 10 > 0
+        if small { c.panes[n / 512 % 2].replica.screen.feed_str(SMALL[n / 2048 % 16]) } else { happen(mut c, n / 64) }
+        if step % 97 == 0 { c.cols = 60 + n / 256 % 40; c.rows = 9 + n / 128 % 8 }
+        for p in 0..2 { c.panes[p].scroll = c.panes[p].replica.screen.viewport_offset() }
+        if step % 25 == 0 { c.overlay = .None; c.active = 0 }
+        let _ = shown_in(mut page, mut s, c, !small || step % 25 == 0 || step % 97 == 0)
+        let anew = Page {}
+        let _ = shown_in(mut anew, mut Screen.new([], Outer {}), c, true)
+        assert page.cols == anew.cols && page.cursor == anew.cursor && page.cells == anew.cells
+    }
+}
+
+test "a letter sends its row, and nothing new sends nothing" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(80, 12)
+    let page = Page {}
+    for _ in 0..2 { let _ = shown_in(mut page, mut s, c, true) }
+    assert shown_in(mut page, mut s, c, true) == 0
+    c.panes[1].replica.screen.feed_str("x")
+    assert shown_in(mut page, mut s, c, false) < 2 * (80 * CELL * 4 + 64)
+    assert shown_in(mut page, mut s, c, false) == 0
+}

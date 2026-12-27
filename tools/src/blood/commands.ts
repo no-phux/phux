@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { pageCheck, webBuild } from "./web-app.ts";
+import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
@@ -8,7 +10,7 @@ import { deskRun } from "./desk-run.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { put, take } from "./carried.ts";
+import { isCarried, put, take } from "./carried.ts";
 import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
@@ -45,6 +47,17 @@ export const commands: Record<string, Command> = {
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;
       return lint(filesToJudge(), "Quick");
+    },
+  },
+  "web-app": {
+    summary: "Build the client for a browser (blood/web)",
+    usage: "build DIRECTORY | check | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    run(args) {
+      if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
+      if (args[0] === "try") return webTry(required(args[1], "PHUX"));
+      const code = desk(args, "web");
+      return code === 0 && args[0] === "check" ? pageCheck() : code;
     },
   },
   "blood-lint": {
@@ -162,14 +175,20 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", e2e]) {
+    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    run([action, target, phux, client = "", last]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
-      if (action === "tests") return takeTests(cpu, required(phux, "FILE"), client, e2e === "true");
+      if (action === "tests")
+        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
       if (action === "take")
-        return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
+        return takePhux(
+          cpu,
+          required(phux, "PHUX"),
+          required(client, "CLIENT"),
+          required(last, "PAGE"),
+        );
       throw new UsageError("take, keep or tests");
     },
   },
@@ -189,11 +208,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client out of a built phux to sign it, or put it back",
-    usage: "take|put PHUX FILE",
-    run([verb, phux, file]) {
+    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
+    usage: "take|put client|page PHUX FILE",
+    run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      return (verb === "take" ? take : put)(required(phux, "PHUX"), required(file, "FILE"));
+      if (!isCarried(what)) throw new UsageError("client or page");
+      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {

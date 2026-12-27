@@ -145,7 +145,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
                 They can change or go without notice. `PHUX_BLOOD_TUI` names \
-                the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired \
+                the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the \
+                directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[
@@ -167,6 +168,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_RENDER_PROF",
             "PHUX_REQUIRE_PAIRED",
             "PHUX_TTY_READINESS",
+            "PHUX_WEB_PAGE",
             "PHUX_WORKLOAD_MTLS",
             "PHUX_WORK_IDLE_EXIT_SECS",
             "PHUX_WSL_DISTRO",

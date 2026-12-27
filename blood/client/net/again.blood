@@ -23,7 +23,13 @@ pub fn raise() -> bphux.state.Errand {
 /// The client of the next connection, with what of `old` outlives one: what the person saw and set,
 /// and the panes as they were last shown.
 pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
-    let core = fresh(old.client.cols, old.client.rows)
+    let new = fresh(old.client.cols, old.client.rows)
+    carried(move new, mut old, move two, role)
+}
+
+/// The same for one that has a clock and random bytes of its own.
+pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role: u8) -> bphux.state.Core {
+    let core = move new
     core.client.sidebar = old.client.sidebar
     core.client.sidebar_from = old.client.sidebar_from
     core.client.linked = std.mem.take(mut old.client.linked)

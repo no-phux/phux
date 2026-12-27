@@ -84,6 +84,7 @@ Machines:
   cp            Copy one file between hosts
   forward       Forward ports or your ssh-agent to or from the server
   policy        Show what this machine's administrator turned off
+  web           Show phux in a browser on this computer
   download      Download a file from a server or another computer
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
@@ -8378,6 +8379,38 @@ Examples:
     $ phux watch --until asked --timeout 120 reviewer
 
     $ phux watch --all --json | jq -c 'select(.event == "asked")'
+```
+
+## `phux web`
+
+```text
+Show phux in a browser on this computer
+
+Prints an address and opens it, until Ctrl-C. Only this computer can reach it,
+and only with the secret in the address, which is new each time. One page is
+open at a time: another one takes its place. The page may do what this command
+may do.
+
+Run in a pane, it opens nothing: click the address.
+
+Usage: phux web [--port <PORT>] [--no-open] [SESSION]
+
+Arguments:
+  [SESSION]  The session to show.
+
+Flags:
+      --port <PORT>    The port, in place of any free one.
+      --no-open        Print the address and open nothing.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux web
+
+    $ phux web work --port 8080
 ```
 
 ## `phux whoami`

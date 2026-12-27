@@ -63,6 +63,14 @@ if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
 fi
 bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" "$PHUX_BLOOD_CLIENT"
 export PHUX_BLOOD_CLIENT
+# The page of `phux web` rides along in the same way. An engine built elsewhere brings it too, and it is the same
+# for every system. Xcode's clang makes no WebAssembly, so on a Mac it has to come from there.
+PHUX_WEB_PAGE="${PHUX_WEB_PAGE:-$GHOSTTY_DIR/web}"
+if [[ ! -f $PHUX_WEB_PAGE/phux.page ]]; then
+  PHUX_WEB_PAGE="$PWD/target/blood/web"
+  bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" web-app build "$PHUX_WEB_PAGE"
+fi
+export PHUX_WEB_PAGE
 phux_info "release CPU baseline: target=$target rust=$rust_cpu engine=$(basename "$GHOSTTY_DIR")"
 receipt=target/release/.phux-cpu-baseline
 rm -f -- "$receipt"

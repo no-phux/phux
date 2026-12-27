@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::CLIENT_ENV;
+use crate::commands::carried::Carried;
 
 /// The client to attach with.
 pub(super) enum Client {
@@ -45,7 +46,7 @@ pub(super) async fn chosen() -> Result<Client, String> {
         return Ok(Client::Named(path));
     }
     // Signing changes it after the build, so the compiler must not know what is in it.
-    let carried = own::Carried::read(std::hint::black_box(CARRIED))
+    let carried = Carried::read(std::hint::black_box(CARRIED))
         .ok_or_else(|| "this build does not hold it whole".to_owned())?;
     let kept = phux_config::instance::state_dir().join("blood-ui");
     match own::ready(&kept, &carried).await {
@@ -81,30 +82,11 @@ mod own {
     use std::process::{ExitStatus, Stdio};
     use std::time::Duration;
 
+    use crate::commands::carried::Carried;
+
     /// How long the client may take to say its version.
     const PATIENCE: Duration = Duration::from_secs(5);
     const NAME: &str = "bphux-";
-
-    /// The client in this executable. Another build's has another `id`.
-    pub(super) struct Carried {
-        pub(super) id: u64,
-        pub(super) bytes: &'static [u8],
-    }
-
-    impl Carried {
-        /// What `crates/phux/build.rs` laid out, or tools/src/blood/carried.ts after it.
-        pub(super) fn read(carried: &'static [u8]) -> Option<Self> {
-            let (numbers, place) = carried.get(32..)?.split_at_checked(24)?;
-            let mut numbers = numbers
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .map(|number| u64::from_le_bytes(*number));
-            let id = numbers.next()?;
-            let bytes = place.get(..usize::try_from(numbers.next()?).ok()?)?;
-            (!bytes.is_empty()).then_some(Self { id, bytes })
-        }
-    }
 
     /// Beside the client: what [`seen`] said of the file that was last found
     /// to be the carried one.
@@ -225,23 +207,6 @@ mod own {
             id: 2,
             bytes: b"#!/bin/sh\nexit 0\n",
         };
-
-        #[test]
-        fn a_carried_client_ends_where_its_place_begins_to_be_empty() {
-            let of = |length: u64| {
-                let mut carried = vec![b'-'; 32];
-                for number in [7, length, 5] {
-                    carried.extend(number.to_le_bytes());
-                }
-                carried.extend(b"run\0\0");
-                Carried::read(carried.leak()).map(|client| (client.id, client.bytes))
-            };
-            assert_eq!(of(3), Some((7, &b"run"[..])));
-            assert_eq!(of(0), None);
-            assert_eq!(of(6), None);
-            assert_eq!(of(u64::MAX), None);
-            assert!(Carried::read(&[0; 40]).is_none());
-        }
 
         #[tokio::test]
         async fn a_client_is_written_once_and_replaces_an_earlier_one() -> Tested {

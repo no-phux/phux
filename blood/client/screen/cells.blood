@@ -1,0 +1,51 @@
+/// The other way to write a frame: as cells, for one who draws them itself, such as a page in a browser.
+/// All numbers are 32 bits, little endian.
+namespace bphux.screen
+
+/// The numbers of a cell: its glyph, the colors of the text, of what is behind it and of the line under it, and its
+/// marks with the kind of that line above them.
+pub const CELL: u64 = 5
+
+/// Brings one who draws cells up to date with `c`, as `draw` does for a terminal. Pictures go to `pictures`, by Kitty's
+/// protocol. Unless `whole`, only programs printed.
+pub fn Screen.show(mut s: Screen, c: bphux.state.Client, whole: bool, local_secs: i64, mut cells: std.bytes.Bytes, mut pictures: std.bytes.Bytes) {
+    if !whole { if s.few_rows(c) is .Some(few) {
+        if !few.ys.is_empty() || s.next.cursor != s.shown.cursor { cell_rows(s.next, few.ys, mut cells) }
+        s.keep_rows(few)
+        return
+    } }
+    s.compose(c, local_secs)
+    s.shape_cursor()
+    let ys = s.other_rows()
+    if !ys.is_empty() || s.next.cursor != s.shown.cursor { cell_rows(s.next, ys, mut cells) }
+    if s.fresh { s.pictures.forget() }
+    s.fresh = false
+    s.pictures.settle(c, mut pictures)
+    std.mem.swap(mut s.shown, mut s.next)
+}
+
+/// Everything is drawn again, by one who has nothing yet.
+pub fn Screen.anew(mut s: Screen) { s.fresh = true }
+
+/// Appends these rows: columns, rows, the cursor's place counted from 1 or 0 for none, its shape, how many rows follow, and
+/// each as its number and its cells. Then the texts that the glyphs marked `CLUSTER` count: how many, and each with its
+/// length.
+priv fn cell_rows(f: Frame, ys: [u64], mut out: std.bytes.Bytes) {
+    let (place, shape): (u64, u8) = match f.cursor { .Some(at) => (at.y * f.cols + at.x + 1, at.code), .None => (0, 0) }
+    for n in [f.cols, f.rows, place, shape.to_u64(), ys.len()] { out.push_u32_le(n.to_u32()) }
+    let texts: Vec<str> = []
+    for y in ys {
+        out.push_u32_le(y.to_u32())
+        for cell in f.cells[y * f.cols..(y + 1) * f.cols] {
+            let glyph = cell.glyph
+            if glyph & CLUSTER != 0 {
+                texts.push(f.clusters[(glyph ^ CLUSTER).to_u64()].clone())
+                glyph = CLUSTER | (texts.len() - 1).to_u32()
+            }
+            let look = cell.style
+            for n in [glyph, look.fg.raw(), look.bg.raw(), look.underline_color.raw(), look.attrs.to_u32() | (look.underline.to_u64().to_u32() << 16)] { out.push_u32_le(n) }
+        }
+    }
+    out.push_u32_le(texts.len().to_u32())
+    for t in texts { out.push_u32_le(t.len().to_u32()); out.push_str(t) }
+}
