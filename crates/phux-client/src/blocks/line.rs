@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use bytes::BytesMut;
+use phux_client_core::other_major::server_major;
 use phux_client_runtime::connection::{Way, WayError, phase};
-use phux_client_runtime::session::{Session, control_caps};
 use phux_client_runtime::{Target, Transport};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
@@ -16,6 +16,7 @@ use phux_protocol::wire::frame::{DetachReason, ErrorCode};
 use tokio::net::UnixStream;
 
 use super::link::LinkError;
+use crate::attach::connection;
 
 /// One connection that was greeted.
 #[derive(Debug)]
@@ -83,8 +84,10 @@ impl Line {
                 phase("hello_accepted");
                 Ok(Self { way, hello })
             }
-            // Only a 1.x server says so to this one.
             ToClient::Failed(no) if no.code == ErrorCode::VersionIncompatible => {
+                if server_major(&no.message) > Some(wire::VERSION.major) {
+                    return Err(LinkError::Newer);
+                }
                 phase("answered_old");
                 Err(LinkError::Old)
             }
@@ -105,19 +108,19 @@ impl Line {
     }
 }
 
-/// Whether a 1.x server answers there. Over QUIC one hangs up before its
-/// refusal of a 2.0 client is out, so it is asked in its own words. Nowhere
-/// else: another way may ask the person to sign in once more.
+/// Whether a 1.x server answers there.
 async fn is_old(target: &Target, name: &str, within: Duration) -> bool {
     if !matches!(target.transport, Transport::Quic(_) | Transport::Iroh(_)) {
         return false;
     }
     let asks = Box::pin(async {
-        let dial = target.plan().await.ok()?;
-        let session = Session::connect(&dial, name.to_owned(), control_caps());
-        session.await.ok()
+        match target.plan().await {
+            Ok(dial) => connection::is_old(&dial, name, within).await,
+            Err(_) => false,
+        }
     });
-    matches!(tokio::time::timeout(within, asks).await, Ok(Some(_)))
+    // To look its name up takes time too.
+    tokio::time::timeout(within, asks).await.unwrap_or(false)
 }
 
 async fn local(socket: &Path) -> Result<Way, LinkError> {

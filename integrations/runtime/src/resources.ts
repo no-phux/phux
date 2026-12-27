@@ -92,8 +92,9 @@ export interface SurfaceFacts {
 export interface ResourceWaitFields {
   readonly resource: string;
   readonly outcome: "exited" | "gone" | "timed_out";
-  readonly cursor: string | null;
-  readonly evidence_lost: boolean;
+  /** A 2.0 server has neither: the same wait again answers. */
+  readonly cursor?: string | null;
+  readonly evidence_lost?: boolean;
 }
 
 const SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
@@ -224,7 +225,7 @@ export function parseResourceWaitResult(value: unknown): ResourceWaitFields & Re
     ...root,
     resource: string(root.resource, "$.resource"),
     outcome: oneOf(root.outcome, "$.outcome", ["exited", "gone", "timed_out"] as const),
-    cursor: nullableString(root.cursor, "$.cursor"),
-    evidence_lost: boolean(root.evidence_lost, "$.evidence_lost"),
+    ...(root.cursor === undefined ? {} : { cursor: nullableString(root.cursor, "$.cursor") }),
+    ...(root.evidence_lost === undefined ? {} : { evidence_lost: boolean(root.evidence_lost, "$.evidence_lost") }),
   };
 }

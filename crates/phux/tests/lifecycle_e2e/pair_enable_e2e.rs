@@ -123,7 +123,6 @@ fn server_with_unbound_listener(prefix: &str) -> Restarted {
     assert_eq!(code, 0, "upgrade should ack: {stderr}");
     let report = listeners::listener_report(&server.socket);
     let slot = report
-        .listeners
         .iter()
         .find(|slot| slot.transport == listeners::RemoteListenerTransport::Quic)
         .unwrap_or_else(|| panic!("no quic slot in {report:?}"));

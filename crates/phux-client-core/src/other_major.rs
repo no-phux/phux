@@ -31,7 +31,8 @@ pub fn older_side(message: &str) -> Older {
 
 /// The major in `server requires 2.x`, which every server's refusal has said
 /// since 0.9.
-fn server_major(message: &str) -> Option<u16> {
+#[must_use]
+pub fn server_major(message: &str) -> Option<u16> {
     let (_, version) = message.split_once("server requires ")?;
     let (major, _) = version.split_once('.')?;
     major.parse().ok()

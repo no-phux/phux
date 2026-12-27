@@ -191,27 +191,27 @@ test("new machine parsers reject incompatible versions and malformed event paylo
   }), /exactly 2 entries/);
 });
 
-test("spatial parsers require canonical operations, fields, directions, and ratios", () => {
-  assert.equal(parseInsertPaneResult({
-    schema_version: 1, operation: "insert-pane", session_id: 1,
-    target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
-  }).new_terminal_id, 4);
-  assert.equal(parseMovePaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    source_terminal_id: 4, target_terminal_id: 3, direction: "horizontal", ratio: 0.6,
-  }).source_terminal_id, 4);
-  assert.equal(parseSwapPaneResult({
-    schema_version: 1, operation: "swap-pane", session_id: 1,
-    first_terminal_id: 3, second_terminal_id: 4,
-  }).second_terminal_id, 4);
-  assert.throws(() => parseInsertPaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
-  }), SchemaValidationError);
-  assert.throws(() => parseMovePaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    source_terminal_id: 4, target_terminal_id: 3, direction: "diagonal", ratio: 1,
-  }), SchemaValidationError);
+test("a pane that was placed reads the same from a 1.x and a 2.0 server", () => {
+  const insert = { schema_version: 1, operation: "insert-pane", target_terminal_id: 3, new_terminal_id: 4 };
+  const move = { schema_version: 1, operation: "move-pane", source_terminal_id: 4, target_terminal_id: 3 };
+  const swap = { schema_version: 1, operation: "swap-pane", first_terminal_id: 3, second_terminal_id: 4 };
+  const old = { session_id: 1, direction: "vertical", ratio: 0.4 };
+  const blocks = { target_block: "aaaa", new_block: "bbbb" };
+  for (const more of [old, blocks]) {
+    assert.deepEqual(parseInsertPaneResult({ ...insert, ...more }), insert);
+    assert.deepEqual(parseMovePaneResult({ ...move, ...more }), move);
+    assert.deepEqual(parseSwapPaneResult({ ...swap, ...more }), swap);
+  }
+  assert.throws(() => parseInsertPaneResult(move), SchemaValidationError);
+  assert.throws(() => parseMovePaneResult({ ...move, source_terminal_id: "4" }), SchemaValidationError);
+});
+
+test("a wait on a 2.0 server has no cursor, and a watch there may tell of more", () => {
+  const waited = parseResourceWaitResult({ schema_version: 1, resource: "@7", outcome: "exited", exit: { status: 0, signal: null } });
+  assert.deepEqual([waited.outcome, "cursor" in waited, "evidence_lost" in waited], ["exited", false, false]);
+  const asked = { event: "asked", terminal: "@1", id: "q", question: "Go on?", suggestions: [] };
+  assert.deepEqual(parseWatchEvent(asked), { ...asked, elapsed_seconds: null });
+  assert.deepEqual(parseWatchEvent({ event: "exited", terminal: "@1", exit_code: 3 }), { event: "unknown", terminal: "@1", name: "exited" });
 });
 
 test("agent prompt, agent wait, resource wait and status refuse a version past 1", () => {

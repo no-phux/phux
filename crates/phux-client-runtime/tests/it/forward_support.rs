@@ -10,7 +10,7 @@ use phux_client_runtime::control::{ControlOptions, Event, Status, forward};
 use phux_client_runtime::local_forward::{EnsureError, LocalForwards, Port, Report};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
-use phux_server_testkit::eventually;
+use phux_old_server::eventually;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

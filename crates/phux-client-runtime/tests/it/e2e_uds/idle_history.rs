@@ -7,17 +7,19 @@ use phux_protocol::ids::{BootstrapId, SessionId, StreamId, WindowId};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 async fn bootstrap(socket: &mut UnixStream, terminal: &ResourceId) {
-    recv_until(socket, |_, frame| {
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::Hello { .. }).then_some(())
     })
-    .await;
+    .await
+    .unwrap();
     let hello = phux_wire_fixtures::HelloOk::new([1; 16], ServerCapabilities::new());
-    send_frame(socket, &hello.build()).await;
-    let attach_id = recv_until(socket, |_, frame| match frame {
+    send_frame(socket, &hello.build()).await.unwrap();
+    let attach_id = recv_until(socket, |frame| match frame {
         FrameKind::Attach { attach_id, .. } => Some(attach_id),
         _ => None,
     })
-    .await;
+    .await
+    .unwrap();
     let window = WindowId::new(1);
     let snapshot = SessionSnapshot::new(SessionId::new(1), window, terminal.clone())
         .with_resources(vec![ResourceInfo::new(terminal.clone(), window, 20, 4)]);
@@ -25,7 +27,8 @@ async fn bootstrap(socket: &mut UnixStream, terminal: &ResourceId) {
         socket,
         &phux_wire_fixtures::attached(attach_id, snapshot, 1),
     )
-    .await;
+    .await
+    .unwrap();
     let options = phux_wire_fixtures::BootstrapOptions {
         history_cursor: Some(b"older".to_vec()),
         ..phux_wire_fixtures::BootstrapOptions::default()
@@ -34,14 +37,17 @@ async fn bootstrap(socket: &mut UnixStream, terminal: &ResourceId) {
     for frame in
         phux_wire_fixtures::bootstrap_frames_with(terminal, [1, 1], [20, 4], payload, options)
     {
-        send_frame(socket, &frame).await;
+        send_frame(socket, &frame).await.unwrap();
     }
-    send_frame(socket, &FrameKind::AttachReady { attach_id }).await;
+    send_frame(socket, &FrameKind::AttachReady { attach_id })
+        .await
+        .unwrap();
     // This subscription is emitted at attach release, after the bootstrap ACK.
-    recv_until(socket, |_, frame| {
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::SubscribeEvents { .. }).then_some(())
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 /// A runtime client attached to a fake server on a raw socket: terminal 1,
@@ -72,12 +78,16 @@ async fn clear_prefetch(socket: &mut UnixStream, terminal: &ResourceId) {
             required_rows: 1,
         },
     )
-    .await;
-    send_frame(socket, &FrameKind::Ping { nonce: 42 }).await;
-    recv_until(socket, |_, frame| {
+    .await
+    .unwrap();
+    send_frame(socket, &FrameKind::Ping { nonce: 42 })
+        .await
+        .unwrap();
+    recv_until(socket, |frame| {
         matches!(frame, FrameKind::Pong { nonce: 42 }).then_some(())
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 #[test]
@@ -113,7 +123,7 @@ fn synchronized_output_watchdog_publishes_and_wakes_an_idle_driver() {
         client.set_listener(wakes.clone());
         let _ = client.take_events();
         let held = phux_wire_fixtures::output(&terminal, 1, b"\x1b[?2026h\x1b[2J\x1b[Hwaiting");
-        send_frame(&mut socket, &held).await;
+        send_frame(&mut socket, &held).await.unwrap();
         wait_for_event(&client, "held output", |event| {
             matches!(event, Event::TerminalChanged { .. }).then_some(())
         })
@@ -132,7 +142,8 @@ fn synchronized_output_watchdog_publishes_and_wakes_an_idle_driver() {
             matches!(event, Event::TerminalChanged { terminal_id } if terminal_id == &terminal)
         }));
         client.close();
-    });
+    })
+    .unwrap();
 }
 
 #[test]
@@ -153,7 +164,9 @@ fn a_guess_nobody_echoes_is_erased_by_an_idle_driver() {
         // an `x` on both first.
         client.predict_text(&terminal, "x".to_owned()).unwrap();
         client.with_control(|control| control.predict_view_text(view, "x").unwrap());
-        send_frame(&mut socket, &phux_wire_fixtures::output(&terminal, 1, b"x")).await;
+        send_frame(&mut socket, &phux_wire_fixtures::output(&terminal, 1, b"x"))
+            .await
+            .unwrap();
         tokio::time::timeout(
             Duration::from_secs(3),
             wait_until("echo", || {
@@ -187,7 +200,8 @@ fn a_guess_nobody_echoes_is_erased_by_an_idle_driver() {
         .await
         .expect("the deadline lane must erase unanswered guesses");
         client.close();
-    });
+    })
+    .unwrap();
 }
 
 #[test]
@@ -225,7 +239,7 @@ fn view_scroll_and_pin_wake_an_idle_connected_driver_for_history() {
             }
             let received = tokio::time::timeout(
                 Duration::from_secs(2),
-                recv_until(&mut socket, |_, frame| match frame {
+                recv_until(&mut socket, |frame| match frame {
                     FrameKind::HistoryRequest {
                         terminal_id,
                         cursor,
@@ -238,9 +252,11 @@ fn view_scroll_and_pin_wake_an_idle_connected_driver_for_history() {
             .unwrap_or_else(|error| {
                 panic!("idle driver must send history immediately (pin={pin}): {error}")
             });
+            let received = received.unwrap();
             assert_eq!(received.0, terminal);
             assert_eq!(received.1.as_ref(), b"older");
             client.close();
         }
-    });
+    })
+    .unwrap();
 }

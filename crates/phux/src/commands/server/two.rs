@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client::blocks::{Link, terminal};
+use phux_client::blocks::terminal;
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
@@ -21,7 +21,9 @@ use super::run::{
 };
 use super::{restore, startup};
 use crate::commands::ServerArgs;
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::service::SERVICE_MANAGED_ENV;
+use crate::exit_codes::EXIT_FAILURE;
 
 /// Be the server until it is to end.
 pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -108,6 +110,7 @@ fn prepared(
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
     startup::pane_env(&theirs.defaults.env);
     log_startup(&socket);
+    say_unused();
 
     let engine = Arc::new(phux_terminal::TerminalEngine);
     let dir = dir_of(&socket).map_err(|why| {
@@ -131,6 +134,20 @@ fn prepared(
         again: Some(again),
         ..config
     })
+}
+
+/// Name the settings that this server does nothing with, once.
+fn say_unused() {
+    let Ok(keys) = phux_config::unused::set_now() else {
+        return;
+    };
+    if !keys.is_empty() {
+        tracing::warn!(
+            "config.toml sets what a 2.0 server does nothing with: {}. `phux config check` says \
+             what to do instead",
+            keys.join(", ")
+        );
+    }
 }
 
 /// The creators that phux can be itself, and what it is started with for that.
@@ -199,18 +216,23 @@ fn first(args: &ServerArgs, shell: &str) -> Result<Option<(Op, Vec<Opaque>)>, Ex
     Ok(Some(first.into_parts()))
 }
 
-/// Ask the server on `socket` to end, as the system would. `None` when nobody
-/// knows which process it is.
-pub(crate) async fn ask_to_end(socket: &Path) -> Option<()> {
-    end(&crate::commands::two::connect(socket).await.ok()?)
-}
-
-/// The same of the server at the other end of `link`.
-pub(crate) fn end(link: &Link) -> Option<()> {
+/// Ask the server on `socket` to end, as the system would.
+pub(crate) async fn ask_to_end(socket: &Path) -> Result<(), Refusal> {
     use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
 
-    let pid = nix::unistd::Pid::from_raw(link.server_pid()?);
-    kill(pid, Signal::SIGTERM).ok()
+    let link = crate::commands::two::connect(socket).await?;
+    let asked = link
+        .server_pid()
+        .and_then(|pid| kill(Pid::from_raw(pid), Signal::SIGTERM).ok());
+    asked.ok_or_else(|| {
+        Refusal::new(
+            codes::CLI_ERROR,
+            "the server can't be ended from here: its process is not known, or another user's",
+            "`phux status` says which process it is",
+            EXIT_FAILURE,
+        )
+    })
 }
 
 /// Tell the server on `socket` that it is started again after its end, so that

@@ -1,22 +1,19 @@
 //! Dialing: a loopback attach, pinned authorities, path changes, redials,
 //! and an unpinned routable target failing closed.
 
-use super::servers::QuicServer;
+use super::servers::{QuicServer, quic};
 use super::*;
+use phux_old_server::Result;
 
 /// ADR-0153 for the phone: a leaf-pinned client attaches by its leaf and
 /// learns nothing; pinned, a different CA is refused by name and
 /// never attaches, and the right one attaches.
 #[test]
-fn a_pinned_phone_attaches_and_a_swapped_authority_is_refused() {
-    let server = QuicServer::start_with(true);
-    let leaf = phux_server::transport::tls::cert_fingerprint(&server.cert()).expect("leaf");
-    let authority = phux_server::transport::tls::presented_authority(&server.cert())
-        .expect("chain")
-        .expect("issued by the workload CA");
-    let endpoint = format!("quic://{}", server.addr);
+fn a_pinned_phone_attaches_and_a_swapped_authority_is_refused() -> Result<()> {
+    let server = QuicServer::start()?;
+    let authority = server.pairing.authority.clone();
 
-    let leaf_only = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
+    let leaf_only = server.phone_pinning(None);
     leaf_only.connect().expect("connect");
     leaf_only.attach_session(SESSION.to_owned());
     wait_for(&leaf_only, |remote| remote.status() == WireStatus::Attached);
@@ -27,8 +24,7 @@ fn a_pinned_phone_attaches_and_a_swapped_authority_is_refused() {
     );
     leaf_only.stop_connection();
 
-    let swapped = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
-    swapped.set_authority_pin(Some(format!("sha256:{}", "0".repeat(64))));
+    let swapped = server.phone_pinning(Some(format!("sha256:{}", "0".repeat(64))));
     swapped.connect().expect("the runtime owns the failure");
     wait_for(&swapped, |remote| {
         remote
@@ -43,20 +39,20 @@ fn a_pinned_phone_attaches_and_a_swapped_authority_is_refused() {
     assert_ne!(swapped.status(), WireStatus::Attached);
     swapped.stop_connection();
 
-    let pinned = RemoteClient::new(endpoint, 80, 24, Some(leaf), None);
-    pinned.set_authority_pin(Some(authority));
+    let pinned = server.phone();
     pinned.connect().expect("connect");
     pinned.attach_session(SESSION.to_owned());
     wait_for(&pinned, |remote| remote.status() == WireStatus::Attached);
     pinned.stop_connection();
+    Ok(())
 }
 
 /// A path change migrates the QUIC connection: the next round trip lands on
 /// the same incarnation, with no redial.
 #[test]
-fn a_path_change_keeps_the_incarnation_over_a_fresh_socket() {
-    let server = QuicServer::start();
-    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, None, None);
+fn a_path_change_keeps_the_incarnation_over_a_fresh_socket() -> Result<()> {
+    let server = QuicServer::start()?;
+    let remote = server.phone();
     remote.connect().expect("connect");
     remote.attach_session(SESSION.to_owned());
     let mut seen = Vec::new();
@@ -74,6 +70,7 @@ fn a_path_change_keeps_the_incarnation_over_a_fresh_socket() {
     assert_eq!(after.connection_epoch, epoch, "no redial: {seen:?}");
     assert_eq!(after.status, WireStatus::Attached);
     remote.stop_connection();
+    Ok(())
 }
 
 #[test]
@@ -91,9 +88,9 @@ fn unpinned_routable_quic_fails_closed() {
 }
 
 #[test]
-fn a_redial_publishes_a_new_incarnation_with_the_same_ids() {
-    let server = QuicServer::start();
-    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, None, None);
+fn a_redial_publishes_a_new_incarnation_with_the_same_ids() -> Result<()> {
+    let server = QuicServer::start()?;
+    let remote = server.phone();
     remote.connect().expect("connect");
     remote.attach_session(SESSION.to_owned());
     let attached = |publication: &WirePublication| {
@@ -130,17 +127,19 @@ fn a_redial_publishes_a_new_incarnation_with_the_same_ids() {
     };
     assert_eq!(ids(&first), ids(&second));
     remote.stop_connection();
+    Ok(())
 }
 
 /// A machine never paired is trusted on first contact only on the tailnet:
 /// the probe refuses a loopback server before any handshake.
 #[test]
-fn the_tailnet_authority_probe_refuses_an_address_off_the_tailnet() {
-    let server = QuicServer::start_with(true);
-    let error = super::super::endpoint::tailnet_authority(format!("quic://{}", server.addr))
+fn the_tailnet_authority_probe_refuses_an_address_off_the_tailnet() -> Result<()> {
+    let server = QuicServer::start()?;
+    let error = super::super::endpoint::tailnet_authority(quic(&server.pairing))
         .expect_err("loopback is not the tailnet");
     assert!(
         format!("{error:?}").contains("not on your tailnet"),
         "{error:?}"
     );
+    Ok(())
 }

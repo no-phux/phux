@@ -26,8 +26,10 @@ type Met<T> = Result<Result<T, LinkError>, Elapsed>;
 pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Link, Refusal> {
     let ensure = || {
         ensure_server_unseeded(socket, json).map_err(|why| {
-            let message = format!("the server at {} did not start: {why}", socket.display());
-            Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
+            let message = format!("no server at {}: {why}", socket.display());
+            let mut refusal = Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE);
+            refusal.err.auto_start_error = Some(why.to_string());
+            refusal
         })
     };
     let within = answers_within();
@@ -49,7 +51,9 @@ pub(crate) fn ensured(
     let greet = || greet(&runtime, socket, ENSURED_WITHIN);
     let (how, met) = outlive(ensure, greet, || is_there(socket))?;
     match met {
-        Ok(Err(why)) if why.is_lost() => Err(io::Error::other(why)),
+        Ok(Err(why)) if why.is_lost() || matches!(why, LinkError::Newer) => {
+            Err(io::Error::other(why))
+        }
         _ => Ok(how),
     }
 }

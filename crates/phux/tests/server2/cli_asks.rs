@@ -269,3 +269,30 @@ fn agents_are_listed_and_named() {
     let shown = phux(&server, &["agent", "show", "--json", &at]).json();
     assert_eq!(shown["agents"][0]["address"], "%critic");
 }
+
+/// `phux pick` in a block shows its choice to whoever looks. It is made there:
+/// nothing is typed for a program that is no agent.
+#[test]
+fn a_choice_is_seen_from_elsewhere_and_made_in_its_block() {
+    let server = Server::new();
+    let phux_at = built("phux");
+    let picks = |prompt, items| format!("'{}' pick --prompt {prompt} {items}", phux_at.display());
+    let script = format!(
+        "printf 'alpha\\nbeta\\n' | {}; echo ended $?; {}; echo ended $?; exec cat",
+        picks("Which", ""),
+        picks("Again", "gamma")
+    );
+    let at = with(&server, "work", &["sh", "-c", &script]);
+    asks_in(&server, &at);
+    let asked = open_in(&server, &at);
+    assert_eq!(asked["question"], "Which", "{asked}");
+    assert_eq!(asked["suggestions"], serde_json::json!(["alpha", "beta"]));
+    phux(&server, &["send-keys", &at, "2", "Enter"]).ok();
+    shows(&server, &at, "beta\nended 0");
+    until("the next one", || {
+        (open_in(&server, &at)["question"] == "Again").then_some(())
+    });
+    phux(&server, &["send-keys", &at, "Escape"]).ok();
+    shows(&server, &at, "ended 1");
+    assert!(open_in(&server, &at).is_null());
+}

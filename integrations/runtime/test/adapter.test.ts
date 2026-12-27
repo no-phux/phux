@@ -175,7 +175,7 @@ test("spatial methods emit exact canonical argv and parse versioned results", as
           schema_version: 1, operation: "insert-pane", session_id: 5,
           target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
         }));
-        case "move-pane": return completed(JSON.stringify({
+        case "mv": return completed(JSON.stringify({
           schema_version: 1, operation: "move-pane", session_id: 5,
           source_terminal_id: 4, target_terminal_id: 3, direction: "horizontal", ratio: 0.6,
         }));
@@ -194,7 +194,7 @@ test("spatial methods emit exact canonical argv and parse versioned results", as
 
   assert.deepEqual(requests.map((request) => request.args), [
     ["insert-pane", "--json", "--split", "vertical", "--ratio", "0.4", "--socket", "/tmp/shared.sock", "@3", "@4"],
-    ["move-pane", "--json", "--split", "horizontal", "--ratio", "0.6", "--socket", "/tmp/shared.sock", "@4", "@3"],
+    ["mv", "--json", "--split", "horizontal", "--ratio", "0.6", "--socket", "/tmp/shared.sock", "@4", "@3"],
     ["swap-pane", "--json", "--socket", "/tmp/shared.sock", "@3", "@4"],
   ]);
   await assert.rejects(cli.swapPane("@3", "@3"), /distinct/);
@@ -326,4 +326,20 @@ test("probe reports compatible versions and rejects versions below the package m
   const result = await new PhuxCli({ runner: missing }).probe();
   assert.equal(result.available, false);
   assert.match(result.reason ?? "", /install phux/);
+});
+
+test("tags read the same from the table that phux prints and from an older phux", async () => {
+  for (const stdout of ["PANE  TAGS\n@3    build ci\n", "@3\tbuild ci\n"]) {
+    const cli = new PhuxCli({ runner: async () => completed(stdout) });
+    assert.deepEqual(await cli.tag("ls", "@3"), [{ terminal: "@3", tagsText: "build ci" }]);
+  }
+  const none = new PhuxCli({ runner: async () => completed("PANE\n@3\n") });
+  assert.deepEqual(await none.tag("rm", "@3", ["ci"]), [{ terminal: "@3", tagsText: "" }]);
+});
+
+test("a signal that phux would ask a person about says yes for them", async () => {
+  const sent: string[] = [];
+  const cli = new PhuxCli({ runner: async (request) => { sent.push(request.args.join(" ")); return completed(""); } });
+  for (const signal of ["interrupt", "freeze"] as const) await cli.signal("@3", signal);
+  assert.deepEqual(sent, ["signal --yes @3 interrupt", "signal @3 freeze"]);
 });

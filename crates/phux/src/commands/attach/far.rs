@@ -17,8 +17,9 @@ use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
-use phux_client_runtime::{Target, session::Session};
-use phux_config::socket::default_socket_path;
+use phux_client_runtime::{Target, Transport, session::Session};
+use phux_config::socket::{default_socket_path, is_line_two};
+use phux_dial::TlsClientIdentity;
 use tokio::sync::oneshot;
 
 use super::bridge::Bridge;
@@ -32,6 +33,8 @@ mod ends;
 mod failed;
 mod here;
 mod linked;
+#[cfg(feature = "line2")]
+mod old;
 mod targets;
 mod ways;
 
@@ -47,6 +50,8 @@ pub(super) use failed::{none_runs, tried};
 use here::is_number;
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
+#[cfg(feature = "line2")]
+pub(crate) use old::is_old;
 #[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
@@ -91,6 +96,11 @@ impl Far {
         ends: Ends,
         no_server: NoServer,
     ) -> Result<Self, Refusal> {
+        if linked(computer).is_none()
+            && let Some(entry) = remote::find(computer)
+        {
+            entry.warn_if_renewal_due();
+        }
         let (ready, opened) = mpsc::sync_channel(1);
         let (done, over) = oneshot::channel();
         let name = computer.to_owned();
@@ -175,12 +185,25 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
-    Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+    // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
+    let is_two = is_line_two(&default_socket_path());
+    Bridge::open(&dial, first, is_two).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
 pub(crate) fn target(computer: &str) -> Result<Target, String> {
-    linked(computer).map_or_else(|| Target::resolve(computer, None), Ok)
+    if let Some(linked) = linked(computer) {
+        return Ok(linked);
+    }
+    let mut target = Target::resolve(computer, None)?;
+    // One without a certificate of its own is shown that of the environment.
+    if matches!(target.transport, Transport::Quic(_) | Transport::Ws(_))
+        && target.client_identity == TlsClientIdentity::None
+    {
+        target.client_identity =
+            phux_dial::tls::client_identity_from_env().map_err(|why| why.to_string())?;
+    }
+    Ok(target)
 }
 
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.

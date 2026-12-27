@@ -28,6 +28,7 @@ use crate::person::configure;
 use crate::server::{built, tell, until};
 
 mod meanwhile;
+mod off;
 mod pages;
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -431,12 +432,14 @@ fn a_command_runs_again_only_when_a_person_says_so() -> Tested {
     Ok(())
 }
 
-/// It says how in a signed report, as `phux` tells it to in its environment.
+/// It says how, and in which folder, in a signed report, as `phux` tells it to
+/// in its environment.
 const EDITOR: &str = r#"#!/bin/sh
 echo "ed $1" >> "$HOME/ran"
 [ "$1" = done ] && exit 0
+mkdir "$HOME/there"
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
-body=$(printf 'pid=%s:time=%s:argv=%s,%s' "$$" "$(date +%s)" "$(b64 "$0")" "$(b64 "$2")")
+body=$(printf 'pid=%s:time=%s:cwd=%s:argv=%s,%s' "$$" "$(date +%s)" "$(b64 "$HOME/there")" "$(b64 "$0")" "$(b64 "$2")")
 mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
 printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
 echo "it is open"
@@ -498,9 +501,9 @@ fn a_program_that_said_how_is_tried_once_in_its_shell() -> Tested {
     });
     home.again(libc::SIGKILL)?;
     home.ran(&["ed new", "ed done"]);
-    // It is over, and its shell is there.
-    types(&home, "echo $((40+2))");
-    shows(&home, "42");
+    // It is over, and its shell is where it was.
+    types(&home, "echo \"<${PWD##*/}>\"");
+    shows(&home, "<there>");
     home.again(libc::SIGKILL)?;
     types(&home, "echo $((41+2))");
     shows(&home, "43");

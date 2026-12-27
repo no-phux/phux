@@ -142,6 +142,42 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `voice.timeout-secs` | unset — 30. Seconds before the transcriber is killed and the request refused |
 | `voice.transcriber` | unset — `TRANSCRIBE` is refused with a remedy. An argv; `{path}` is replaced by the uploaded clip's path and stdout is the transcript |
 
+## What a 2.0 server does nothing with
+
+A phux 2.0 server and its terminal UI load these and do nothing with them. `phux config check`, `phux config set` and the server's log name those that you set.
+
+| Key | Instead |
+|---|---|
+| `defaults.term` | every pane begins with `TERM=xterm-256color`; the startup file of your shell can set another |
+| `defaults.cwd-inheritance` | a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another |
+| `defaults.fixed-cwd` | `phux spawn --cwd` and `phux new --cwd` name a folder |
+| `defaults.attach-session` | `phux` opens the session that you saw last; `phux attach NAME` opens another |
+| `defaults.window-size` | whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours |
+| `defaults.retain-on-exit` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-secs` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-max-secs` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-max` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.event-journal-entries` | the server has its own limit |
+| `defaults.event-journal-bytes` | the server has its own limit |
+| `limits.metadata-value-bytes` | the server has its own limit |
+| `sidebar.hosts` | the sidebar asks no command for other computers |
+| `sidebar.hosts-provider` | the sidebar asks no command for other computers |
+| `sidebar.hosts-refresh-secs` | the sidebar asks no command for other computers |
+| `sidebar.view` | the sidebar has one view |
+| `sidebar.views` | the sidebar has one view |
+| `sessions` | the terminal UI draws no colour for it |
+| `host.color` | the terminal UI draws no colour for it |
+| `remote[].color` | the terminal UI draws no colour for it |
+| `satellites[].color` | the terminal UI draws no colour for it |
+| `projects` | `phux project` does not run there; `phux new --cwd` begins a session in a folder |
+| `organize` | `phux organize` does not run there; `phux mv` moves a pane |
+| `share` | `phux share` does not run there |
+| `voice` | nothing there turns speech into text |
+| `mirrors` | nothing there mirrors a display or a window |
+| `producers` | none is started; `phux spawn -- COMMAND` runs one, but does not start it again |
+| `labs.block-model` | 2.0 is what it tried out |
+| `labs.resync-logs` | the 2.0 server logs no such thing |
+
 ## The annotated default config
 
 The base layer embedded in the binary (the files under `crates/phux-config/src/default/`, joined in order), verbatim. `phux config init` writes a fully-commented projection of it, and `phux config show --default` prints it.

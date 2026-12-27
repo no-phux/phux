@@ -345,10 +345,6 @@ branch on `error.code`
 `phux status --json`, `phux ls --all --json` and `phux doctor --json` print
 their document even when no server runs.
 
-Exit codes are in [the reference](./reference/exit-codes.md). One trap:
-`phux agent answer` exiting 3 (`answer_delivery_unknown`) means part of the
-answer may have arrived. Read the pane; never resend.
-
 Other ways in:
 
 - **MCP:** register `phux mcp` as a stdio server; `phux mcp --schema` lists
@@ -375,7 +371,9 @@ from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 
 ## On a 2.0 server
 
-The socket of a 2.0 server ends in `phux2.sock`. A script written for 1.x runs
+On the `blood` channel `phux` starts a 2.0 server. Its socket is called
+`phux2.sock`; one called `phux.sock` belongs to a 1.x server, which `--socket`
+and `PHUX_SOCKET` still reach. A script written for 1.x runs
 there as it is, but for these. A flag that a command does not take there is
 refused by name with `unsupported_server`, exit 2.
 
@@ -396,7 +394,8 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `share`, `mission start` | Not there yet |
+| `share`, `mission start`, `project`, `organize`, `chat`, `credentials`, `fleet`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
+| [terminal-browser](./client-options.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and

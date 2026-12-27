@@ -115,11 +115,8 @@ pub(super) async fn dispatch_local(
         } => super::super::ephemeral_listener::handle_open_listener(
             state,
             client_id,
-            super::super::ephemeral_listener::OpenRequest {
-                transport,
-                port_range,
-                linger_secs,
-            },
+            transport,
+            (port_range, linger_secs),
             input_lane,
             root_token,
         ),

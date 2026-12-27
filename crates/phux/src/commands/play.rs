@@ -22,6 +22,8 @@ use phux_record::cast::{CastEvent, CastHeader, EventCode, read_cast};
 use phux_record::playback::{Speed, due_at, pass_duration};
 use phux_record::timeline::clamp_idle;
 
+#[cfg(feature = "line2")]
+use crate::commands::two;
 use crate::commands::{SpawnSplit, cli_runtime, resize::parse_geometry};
 
 /// Written between loop passes: DECSTR, leave the alternate screen, erase
@@ -152,12 +154,26 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
         }
     };
 
+    let plays = writer_argv(&exe, &file, &socket_path, args);
+    #[cfg(feature = "line2")]
+    if let Some(pane) = two::play::opens(
+        &socket_path,
+        plays.clone(),
+        args.target,
+        (args.split, args.ratio),
+    ) {
+        return pane.map_or_else(
+            |code| code,
+            |pane| report(&ResourceId::local(pane), &file, &loaded, args),
+        );
+    }
+
     let request_id = 1_u32;
     let frame = FrameKind::SpawnResource {
         request_id,
         // v0.1 servers expose the single default group.
         group: phux_protocol::ids::GroupId::new(1),
-        command: Some(writer_argv(&exe, &file, &socket_path, args)),
+        command: Some(plays),
         // No cwd: the writer reads one absolute file and writes to its own
         // stdout. It has nothing to resolve against a directory.
         cwd: None,
@@ -349,13 +365,8 @@ fn play_pass(
             // A recorded resize is replayed (later bytes were painted at that size)
             // unless `--no-fit` pinned the grid.
             EventCode::Resize if !args.no_fit => {
-                if let (Some(pane), Ok(geometry)) = (pane, parse_geometry(&event.data)) {
-                    let _ = rt.block_on(phux_client::resize::resize_to(
-                        socket,
-                        pane,
-                        geometry.cols,
-                        geometry.rows,
-                    ));
+                if let Ok(geometry) = parse_geometry(&event.data) {
+                    let _ = sized(rt, socket, pane, (geometry.cols, geometry.rows));
                 }
             }
             // `i` (input) is never replayed into the PTY; `m` and `x` do not paint.
@@ -381,20 +392,16 @@ fn fit(
     pane: Option<&ResourceId>,
     header: &CastHeader,
 ) {
-    let (Some(pane), Some(cols), Some(rows)) = (
-        pane,
-        NonZeroU16::new(header.cols),
-        NonZeroU16::new(header.rows),
-    ) else {
+    let (Some(cols), Some(rows)) = (NonZeroU16::new(header.cols), NonZeroU16::new(header.rows))
+    else {
         return;
     };
-    let Ok(outcome) = rt.block_on(phux_client::resize::resize_to(socket, pane, cols, rows)) else {
+    let Some((have_cols, have_rows)) = sized(rt, socket, pane, (cols, rows)) else {
         return;
     };
-    if outcome.held() {
+    if (have_cols, have_rows) == (header.cols.into(), header.rows.into()) {
         return;
     }
-    let (have_cols, have_rows) = outcome.applied;
     // One line into the pane before anything paints (recordings usually clear
     // first), with an explicit CRLF because `OPOST` is already off.
     crate::output::bytes_now(
@@ -407,6 +414,23 @@ fn fit(
         )
         .as_bytes(),
     );
+}
+
+/// Ask for that size, and give what this pane has then. `None` outside of a
+/// pane, or when nobody answers.
+fn sized(
+    rt: &tokio::runtime::Runtime,
+    socket: &Path,
+    pane: Option<&ResourceId>,
+    (cols, rows): (NonZeroU16, NonZeroU16),
+) -> Option<(u32, u32)> {
+    #[cfg(feature = "line2")]
+    if let Some(size) = two::play::sizes(socket, (cols.get(), rows.get())) {
+        return size.ok();
+    }
+    let sized = phux_client::resize::resize_to(socket, pane?, cols, rows);
+    let (cols, rows) = rt.block_on(sized).ok()?.applied;
+    Some((cols.into(), rows.into()))
 }
 
 /// Stop the tty's line discipline from editing the recording: clear `OPOST`

@@ -1,0 +1,152 @@
+//! Much at once: clients that come and go, sizes, blocks, and output that no
+//! honest program prints. Each time something asked for afterwards comes.
+
+use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::block::{BlockKey, CloseTarget, OnEnd};
+
+use crate::client::Client;
+use crate::life::{command, made, session, sh};
+use crate::server::{Server, until};
+
+/// A block of the session `work` in which this runs.
+fn runs(client: &mut Client, script: &str) -> BlockKey {
+    let session = session(client, "work");
+    let opening = command(&["/bin/sh", "-c", script]);
+    made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))))
+}
+
+#[test]
+fn clients_come_and_go_while_it_prints() {
+    let server = Server::new();
+    let mut first = Client::new(&server.socket());
+    let script = "i=0; while :; do i=$((i+1)); echo \"tick-$i\"; sleep 0.01; done";
+    let block = runs(&mut first, script);
+    let view = first.open_view(block, Some((80, 24)));
+    for round in 0..4 {
+        let mut all: Vec<_> = (0..9).map(|_| Client::new(&server.socket())).collect();
+        for client in &mut all {
+            let view = client.open_view(block, Some((80, 24)));
+            client.shows(view, "tick-");
+        }
+        // They leave in another order than they came.
+        all.rotate_left(round);
+        drop(all);
+    }
+    let had = first.views[&view].last;
+    first.until("more of it", |first| first.views[&view].last > had);
+    until("the others are gone", || {
+        (first.host_view().clients.len() == 1).then_some(())
+    });
+}
+
+/// Whoever comes while the program ends hears of it.
+#[test]
+fn clients_that_come_while_it_ends_hear_so() {
+    let server = Server::new();
+    let mut first = Client::new(&server.socket());
+    let work = session(&mut first, "work");
+    for _ in 0..8 {
+        let mut opening = command(&["/bin/sh", "-c", "read -r line"]);
+        opening.block.on_end = OnEnd::Keep;
+        let open = Request::open_tab(work, None, &OpenTab::of(opening));
+        let block = made(&first.done(&open));
+        let view = first.open_view(block, Some((80, 24)));
+        let mut late = Client::new(&server.socket());
+        first.type_in(view, "\n");
+        let view = late.open_view(block, Some((80, 24)));
+        late.until("its end", |late| late.views[&view].end.is_some());
+    }
+}
+
+#[test]
+fn the_last_of_many_sizes_is_the_one() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let block = runs(&mut client, "while :; do stty size; sleep 0.02; done");
+    let view = client.open_view(block, Some((200, 60)));
+    client.shows(view, "60 200");
+    // One that has no cell is refused, and the others count.
+    for size in [(100, 30), (0, 0), (1, 1), (1, 200), (200, 1), (1000, 1000)] {
+        client.resize(view, size.0, size.1);
+    }
+    let (mut width, mut height) = (200_u32, 60_u32);
+    while width > 1 || height > 1 {
+        width = width.saturating_sub(7).max(1);
+        height = height.saturating_sub(3).max(1);
+        client.resize(view, width, height);
+    }
+    for _ in 0..20 {
+        for (width, height) in [(1, 1), (4, 2), (1, 3), (2, 1)] {
+            client.resize(view, width, height);
+        }
+    }
+    client.resize(view, 128, 42);
+    client.shows(view, "42 128");
+    assert_eq!(client.refused.len(), 1, "{:?}", client.refused);
+}
+
+#[test]
+fn many_blocks_are_opened_and_closed_at_once() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let blocks: Vec<_> = std::thread::scope(|all| {
+        let opens = |()| {
+            all.spawn(|| {
+                let mut client = Client::new(&server.socket());
+                let open = Request::open_tab(session, None, &OpenTab::of(sh()));
+                made(&client.done(&open))
+            })
+        };
+        let all = [(); 24].map(opens);
+        all.map(|one| one.join().unwrap()).into()
+    });
+    assert_eq!(client.session_view().blocks.len(), 24);
+    std::thread::scope(|all| {
+        // Each twice, of which one may come too late.
+        for block in blocks.iter().chain(&blocks) {
+            all.spawn(|| {
+                let mut client = Client::new(&server.socket());
+                let close = Request::close(CloseTarget::Block(*block), 0);
+                let operation = phux_core::OperationId::from_bytes(crate::client::rand_bytes());
+                drop(client.apply(operation, &close));
+            });
+        }
+    });
+    client.until("all are gone", |client| {
+        let view = client.mirror.view();
+        view.is_some_and(|view| view.blocks().next().is_none())
+    });
+}
+
+/// Two megabytes without the end of a line, bytes that mean nothing, pages
+/// that are turned quickly, and letters of many parts.
+#[test]
+fn nothing_that_is_printed_stops_it() {
+    let floods = [
+        "yes X | head -c 2000000 | tr -d '\\n'",
+        "for i in $(seq 200); do printf '\\001\\002\\007\\010\\013\\014\\016\\017\\033\\033[\\033]'; \
+         done; printf '\\033\\\\\\033[0m'",
+        "for i in $(seq 100); do printf '\\033[?1049hthere%d\\033[?1049lhere%d\\r\\n' $i $i; done",
+        "for i in $(seq 150); do printf '\\344\\275\\240\\345\\245\\275e\\314\\201e\\314\\200'; \
+         printf '\\360\\237\\221\\250\\342\\200\\215\\360\\237\\221\\251\\342\\200\\215\\360\\237\\221\\247'; done",
+    ];
+    let server = Server::new();
+    for (n, flood) in floods.iter().enumerate() {
+        let mut client = Client::new(&server.socket());
+        let opening = command(&[
+            "/bin/sh",
+            "-c",
+            &format!("read -r go; {flood}; echo; echo all of it; cat"),
+        ]);
+        let work = session(&mut client, &format!("work-{n}"));
+        let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+        let view = client.open_view(block, Some((80, 24)));
+        client.type_in(view, "\n");
+        client.shows(view, "all of it");
+        // Who comes now gets a picture of it.
+        let mut late = Client::new(&server.socket());
+        let view = late.open_view(block, Some((80, 24)));
+        late.shows(view, "all of it");
+    }
+}

@@ -52,11 +52,9 @@ url = "2"
 uniffi = "0.32"
 
 [dev-dependencies]
-# The live QUIC and relay tests run the real server and relay.
-phux-server.workspace = true
-phux-server-testkit.workspace = true
+# The live QUIC tests dial a released 1.x server, some through this tree's relay.
+phux-old-server.workspace = true
 phux-dial = { workspace = true, features = ["relay"] }
-phux-config.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 # Test-only signers and publication seams.

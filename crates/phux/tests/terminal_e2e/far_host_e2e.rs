@@ -30,8 +30,17 @@ pub(crate) struct Far {
 }
 
 impl Far {
-    pub(crate) fn start(prefix: &str) -> Self {
-        let spawn = common::ServerGuard::builder(prefix)
+    fn start(prefix: &str) -> Self {
+        Self::starts(common::ServerGuard::builder(prefix))
+    }
+
+    /// One that runs 2.0.
+    pub(crate) fn two(prefix: &str) -> Self {
+        Self::starts(common::ServerGuard::builder(prefix).two())
+    }
+
+    fn starts(spawn: common::ServerSpawn) -> Self {
+        let spawn = spawn
             .seed_command("exec /bin/sh")
             .env("PHUX_WS_SECURE", "1")
             .isolated_home();

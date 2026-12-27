@@ -29,6 +29,7 @@ use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
 use super::links::Links;
+use super::listeners::Outside;
 use super::makers::Makers;
 use super::plugins::Plugins;
 use super::rest::Rest;
@@ -110,7 +111,9 @@ pub(super) struct Server {
     /// Whether the owner's own tailnet devices come in without a record, once
     /// that is known.
     pub(super) tailnet_owner: Option<bool>,
-    /// Where others come in, and what became of each listener.
+    /// How others come in, unless the config is wrong.
+    pub(super) outside: Option<Outside>,
+    /// Where they do, and what became of each listener.
     pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
@@ -178,6 +181,7 @@ impl Host {
                 at: PathBuf::new(),
                 records: None,
                 tailnet_owner: None,
+                outside: None,
                 reached_at: ListenerReport::default(),
                 door,
                 returns: None,
