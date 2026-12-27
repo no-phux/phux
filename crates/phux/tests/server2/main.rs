@@ -27,6 +27,7 @@ mod ask_wait;
 mod asks;
 mod audited;
 mod box_there;
+mod busy;
 mod came;
 mod care;
 mod cli;
@@ -78,6 +79,7 @@ mod says;
 mod scripts;
 mod server;
 mod sessions;
+mod shared_home;
 mod shown;
 mod signals;
 #[cfg(target_os = "linux")]
