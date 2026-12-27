@@ -29,6 +29,8 @@ permissions:
 concurrency:
   group: next-${{ github.ref_name == 'BLOOD' && 'blood' || 'next' }}
   cancel-in-progress: false
+  # A turn never takes the place of a publish that waits.
+  queue: max
 
 jobs:
   # Only one of the two scheduled runs of a window does anything: the later of them sees the earlier.
