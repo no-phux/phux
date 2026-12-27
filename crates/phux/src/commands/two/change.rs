@@ -322,7 +322,12 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         let refusal = Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE);
         return Err(refusal);
     }
-    two.done(&Request::close_if_empty(thing.close())).await?;
+    if let Err(mut why) = two.done(&Request::close_if_empty(thing.close())).await {
+        if why.err.cause_code() == Some("still_running") {
+            why.err.remedy = two.ends_what_runs(&thing, target);
+        }
+        return Err(why);
+    }
     if json {
         return Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1,
@@ -332,6 +337,23 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     }
     outln!("removed {}{}", quoted(target), on_there());
     Ok(ExitCode::SUCCESS)
+}
+
+impl Two {
+    /// The command that ends what `rm` leaves alone, and what stays then.
+    fn ends_what_runs(&self, thing: &Thing, target: &str) -> String {
+        let kill = phux_core::escape_command(&["phux", "kill", target].map(str::to_owned));
+        let block = match thing {
+            Thing::Block(key) => self.view().ok().and_then(|view| view.block(*key)),
+            _ => None,
+        };
+        let made_by = block.map(|block| block.made_by.creator.as_str());
+        if made_by == Some(phux_share::CREATOR) {
+            format!("`{kill}` ends the share; the folder on disk stays as it is")
+        } else {
+            format!("`{kill}` ends it")
+        }
+    }
 }
 
 /// Make the clients leave that show a session, or all that show any.

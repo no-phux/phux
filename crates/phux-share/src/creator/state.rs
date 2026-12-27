@@ -260,7 +260,8 @@ impl State {
         if let Some(had) = had.rev().find(|one| one.operation == asked.operation) {
             if had.request != asked.request {
                 return Err(No::new(
-                    "nothing was done: this idempotency key was used for another request",
+                    "nothing was done: this idempotency key was used for another request, or by \
+                     somebody else",
                 ));
             }
             return json(&had.done);
