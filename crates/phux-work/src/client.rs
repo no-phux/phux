@@ -32,9 +32,10 @@ use lifeline::Patience;
 
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
-/// How long a call keeps asking while keepers of another build turn it away. A
-/// keeper that says so has done nothing, so asking again is always safe, and
-/// two phux versions in use at once take turns with the store.
+/// How long a call keeps asking after a keeper turned it away, within the time
+/// that the whole call has. A keeper that says so has done nothing, so asking
+/// again is always safe, and two phux versions in use at once take turns with
+/// the store.
 const OTHER_BUILD_BUDGET: Duration = Duration::from_secs(10);
 const PAUSE_START: Duration = Duration::from_millis(5);
 const PAUSE_CAP: Duration = Duration::from_millis(100);
@@ -158,10 +159,10 @@ impl Client {
 
     /// One request, whose reply may take as long as `patience` allows.
     fn call_within(&self, request: Request, patience: Patience<'_>) -> Result<Response, Error> {
-        let line = encode_request(request)?;
         match &self.route {
-            Route::Local(local) => local.call_within(&line, patience),
+            Route::Local(local) => local.call_within(request, patience),
             Route::Remote(remote) => {
+                let line = encode_request(&request)?;
                 let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
                 let response = serde_json::from_str(&reply)
                     .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
@@ -229,8 +230,10 @@ impl Local {
         Ok(())
     }
 
-    fn call_within(&self, line: &str, patience: Patience<'_>) -> Result<Response, Error> {
-        let started = Instant::now();
+    fn call_within(&self, mut request: Request, patience: Patience<'_>) -> Result<Response, Error> {
+        let began = Instant::now();
+        // When this began to look for a keeper: anew after each that leaves.
+        let mut since = began;
         let mut pause = PAUSE_START;
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
@@ -246,10 +249,15 @@ impl Local {
                 // mean a different thing, so ask neither and connect again.
                 Ok((_, None)) if other_build.is_some() => {}
                 Ok((stream, socket)) => {
-                    match self.compatible_exchange(&stream, line, patience) {
+                    let asked = Instant::now();
+                    match self.compatible_exchange(&stream, &encode_request(&request)?, patience) {
                         Ok(response) => return Ok(response),
                         // That keeper exits after saying so; start this build's.
                         Err(Failed::Stale(build)) => {
+                            // A wait may have been parked for long, and has
+                            // only the rest of its time left.
+                            request.has_waited(asked.elapsed());
+                            since = Instant::now();
                             other_build = Some(build);
                             keeper = None;
                             spawns = 0;
@@ -275,14 +283,17 @@ impl Local {
                     )));
                 }
             }
-            let elapsed = started.elapsed();
-            let budget = other_build
-                .as_ref()
-                .map_or(CONNECT_BUDGET, |_| OTHER_BUILD_BUDGET);
-            if elapsed >= budget {
+            let left = if other_build.is_none() {
+                CONNECT_BUDGET.saturating_sub(since.elapsed())
+            } else {
+                OTHER_BUILD_BUDGET
+                    .saturating_sub(since.elapsed())
+                    .min(patience.reply.saturating_sub(began.elapsed()))
+            };
+            if left.is_zero() {
                 return Err(other_build.map_or(Error::Busy, |keeper| Error::OtherBuild { keeper }));
             }
-            std::thread::sleep(part_of(pause).min(budget.saturating_sub(elapsed)));
+            std::thread::sleep(part_of(pause).min(left));
             pause = (pause * 2).min(PAUSE_CAP);
         }
     }
@@ -325,7 +336,7 @@ fn socket_unavailable(err: &std::io::Error) -> bool {
     )
 }
 
-fn encode_request(request: Request) -> Result<String, Error> {
+fn encode_request(request: &Request) -> Result<String, Error> {
     let mut line = serde_json::to_string(&Envelope {
         build: BUILD.to_owned(),
         request,
