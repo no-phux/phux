@@ -73,6 +73,16 @@ describe("a guest", () => {
     letIn(aim, here);
     expect(carriers(aim)).toEqual(["phux.v1", `phux.bearer.${aim.secret}`]);
   });
+  test("keeps the connection when the tab has no room for its secret", () => {
+    const here = tab();
+    const aim = invited(here);
+    here.setItem = () => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    };
+    letIn(aim, here);
+    expect(carriers(aim)).toEqual(["phux.v1", `phux.bearer.${aim.secret}`]);
+    expect(aimOf(HOST, here)).toBeString();
+  });
   test("comes in again after a reload, in this tab and to this computer alone", () => {
     const [here, aim] = [tab(), invited(tab())];
     // Nothing is kept of a ticket that was not taken.

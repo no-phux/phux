@@ -38,7 +38,7 @@ the link. A browser does not send that part to the page's server, and the page t
 An invitation for a browser (`phux chat invite plan Ana --browser`, `phux pair --only plan --browser`) lets in one person,
 once. What they may do there: [Guests in a browser](./security.md#guests-in-a-browser). The page asks before it uses it up: press **Come in**. Then it is good
 for that tab, also after a reload, until you close the tab or the invitation ends. A tab that you duplicate is the same
-guest.
+guest. If the browser can't save the secret, reloading ends your access. Ask for a new invitation to come back.
 
 Any other invitation is for a computer or a phone with phux. The page says so and leaves
 it unused.

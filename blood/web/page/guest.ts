@@ -31,7 +31,11 @@ export function newSecret(): string {
 export function letIn(pass: Pass, tab: Tab): void {
   if (pass.ticket === "") return;
   pass.ticket = "";
-  tab.setItem(KEPT + pass.url, pass.secret);
+  try {
+    tab.setItem(KEPT + pass.url, pass.secret);
+  } catch {
+    // A full tab can still reconnect from memory until the page reloads.
+  }
 }
 
 export function keptFor(url: string, tab: Tab): string {
