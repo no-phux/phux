@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use phux_config::instance::state_dir_as_found;
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
 use phux_server::migrate::Error;
 use phux_server::migrate::preview::{Failure, Outcome, Places, Preview, Private, standing};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -65,9 +65,13 @@ fn look(from: Option<PathBuf>, socket: Option<PathBuf>) -> Result<Preview, Refus
         .map_err(|why| refusal(&why, &backups))
 }
 
-/// Where the server on `socket` keeps its things, by the variables it goes by.
+/// Where the 1.x server on `socket`, or beside a 2.0 one there, keeps its
+/// things, by the variables it goes by.
 fn places(socket: Option<PathBuf>) -> Places {
-    let socket = socket.unwrap_or_else(default_socket_path);
+    let mut socket = socket.unwrap_or_else(default_socket_path);
+    if is_line_two(&socket) {
+        socket.set_file_name(LINE_ONE_SOCKET);
+    }
     let mut places = Places::of(&state_dir_as_found(), &socket);
     let moved = |name| std::env::var_os(name).filter(|path| !path.is_empty());
     if let Some(tokens) = moved("PHUX_WS_TOKENS") {
