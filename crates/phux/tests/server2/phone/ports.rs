@@ -4,11 +4,13 @@ use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use phux_client::blocks::Tries;
 use phux_client::blocks::forward::{Ports, Said};
 use phux_client::ports::PortsRecord;
 use phux_client_runtime::local_forward::Port;
+use phux_client_runtime::reconnect::Ladder;
 use phux_protocol::forward::ForwardListener;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::forward::LIST;
@@ -119,7 +121,8 @@ fn a_block_says_what_listens_in_it() -> Tested {
 }
 
 /// What was refused is tried again when somebody taps the link again, or the
-/// app comes back, and says so again when it is still refused.
+/// app comes back, and says so again when it is still refused. That
+/// is at once, though its own tries here are an hour apart.
 #[test]
 fn a_refused_port_is_tried_again() -> Tested {
     let mut paired = Paired::new()?;
@@ -133,7 +136,16 @@ fn a_refused_port_is_tried_again() -> Tested {
     let (wakes, waits) = channel();
     let wake = Arc::new(move || wakes.send(()).unwrap_or_default());
     let target = paired.target(&format!("quic://{}", paired.quic))?;
-    let ports = Ports::new(target, "phone", Tries::default(), wake)?;
+    let hour = Duration::from_secs(3600);
+    let ladder = Ladder {
+        floor: hour,
+        ceiling: hour,
+    };
+    let tries = Tries {
+        ladder,
+        ..Tries::default()
+    };
+    let ports = Ports::new(target, "phone", tries, wake)?;
     let refused = || -> Tested {
         waits.recv_timeout(SOON)?;
         let said = ports.said();
@@ -145,6 +157,8 @@ fn a_refused_port_is_tried_again() -> Tested {
     assert_eq!(ports.open(1, Port::Prefer)?, here);
     refused()?;
     ports.moved();
+    refused()?;
+    assert_eq!(ports.open(1, Port::Prefer)?, here);
     refused()?;
     paired.here.stops()?;
     paired.server.wait()?;

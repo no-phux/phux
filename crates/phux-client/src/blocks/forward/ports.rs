@@ -286,9 +286,16 @@ impl Keep {
             if since.elapsed() >= WAS_UP {
                 wait = Duration::ZERO;
             }
-            match why {
-                None => last = None,
+            let is_asked = match why {
+                None => {
+                    last = None;
+                    false
+                }
                 Some(why) => self.failed(why, &mut last).await,
+            };
+            if is_asked {
+                wait = Duration::ZERO;
+                continue;
             }
             tokio::select! {
                 () = sleep(wait) => {}
@@ -318,19 +325,22 @@ impl Keep {
     }
 
     /// Say why, each reason once. What no wait mends is tried again when
-    /// somebody wants a port, or the app came back.
-    async fn failed(&self, why: Why, last: &mut Option<String>) {
+    /// somebody wants a port, or the app came back. True when
+    /// that is so, and a person waits for the answer.
+    async fn failed(&self, why: Why, last: &mut Option<String>) -> bool {
         if last.as_ref() != Some(&why.words) {
             self.shared.say(Said::Failed(why.words.clone()));
             *last = Some(why.words);
         }
-        if !why.heals {
-            tokio::select! {
-                () = self.shared.changed.notified() => {}
-                () = self.shared.moved.notified() => {}
-            }
-            *last = None;
+        if why.heals {
+            return false;
         }
+        tokio::select! {
+            () = self.shared.changed.notified() => {}
+            () = self.shared.moved.notified() => {}
+        }
+        *last = None;
+        true
     }
 
     /// Until the connection is gone, or no port is left. Why, if the server
