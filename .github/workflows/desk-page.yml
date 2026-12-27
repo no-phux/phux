@@ -1,6 +1,5 @@
-# A page of a real Chrome in the desktop app, through `phux agent page mirror`: a link, a field, the wheel and
-# giving it back (blood/desktop/scripts/page). By hand, or when the code between the two changes. The picture is
-# an artifact.
+# A page of a real Chrome as a tile of the desktop app: a link, a field, the wheel and going to an address
+# (blood/desktop/scripts/page). By hand, or when the code between the two changes. The picture is an artifact.
 name: desk-page
 
 on:
