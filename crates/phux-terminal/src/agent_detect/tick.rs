@@ -6,29 +6,34 @@ use std::time::Instant;
 use tracing::trace;
 
 use super::rules::Evaluation;
-use super::{
-    AgentDetector, AgentReport, DetectOutcome, DetectedState, Held, regions, startup_grace,
-};
+use super::{AgentDetector, AgentReport, DetectOutcome, DetectedState, regions, startup_grace};
 
 /// What one look at the terminal says of its agent.
-struct Look {
-    state: DetectedState,
+pub(super) struct Look {
+    pub(super) state: DetectedState,
     visible_idle: bool,
-    /// A rule said it: an idle one is not the fail-safe idle, which
-    /// `screen_may_publish` treats differently.
-    matched: bool,
-    /// That rule read what is said beside the screen.
-    is_aside: bool,
+    pub(super) seen: Seen,
+}
+
+/// Where a look has its state from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seen {
+    /// The scan was skipped, so the last one holds.
+    Again,
+    /// No rule matched.
+    Nothing,
+    /// A rule for the screen.
+    Screen,
+    /// A rule for what is said beside the screen.
+    Aside,
 }
 
 impl Look {
-    /// The scan was skipped, so the last one holds. That is no fresh match.
     const fn again(state: DetectedState) -> Self {
         Self {
             state,
             visible_idle: false,
-            matched: false,
-            is_aside: false,
+            seen: Seen::Again,
         }
     }
 
@@ -37,9 +42,18 @@ impl Look {
         Self {
             state: evaluation.state.unwrap_or(DetectedState::Idle),
             visible_idle: evaluation.visible_idle,
-            matched: evaluation.state.is_some(),
-            is_aside: evaluation.is_aside,
+            seen: match evaluation.state {
+                None => Seen::Nothing,
+                Some(_) if evaluation.is_aside => Seen::Aside,
+                Some(_) => Seen::Screen,
+            },
         }
+    }
+
+    /// An idle that a rule said is not the fail-safe idle, which
+    /// `screen_may_publish` treats differently.
+    const fn is_matched(&self) -> bool {
+        matches!(self.seen, Seen::Screen | Seen::Aside)
     }
 }
 
@@ -146,10 +160,9 @@ impl AgentDetector {
         };
 
         // 3b. What a hook said may outlast this.
-        if !self.held.ends_with(look.matched, look.is_aside) {
+        if !self.held.ends_with(&look, now) {
             return self.stay();
         }
-        self.held = Held::No;
 
         // 4. Asymmetric hysteresis.
         let derived = look.state;
@@ -169,11 +182,11 @@ impl AgentDetector {
         //     not publish `working`/`blocked`/`done`, and its `idle` only per
         //     `screen_may_publish`. `published` is not advanced by a
         //     suppressed write.
-        if live_session && !self.screen_may_publish(derived, look.matched) {
+        if live_session && !self.screen_may_publish(derived, look.is_matched()) {
             trace!(
                 %kind,
                 ?derived,
-                look.matched,
+                seen = ?look.seen,
                 stream = ?self.stream_state,
                 "agent-detect: a live agent session outranks the screen; not publishing",
             );

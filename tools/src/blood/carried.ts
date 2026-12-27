@@ -37,13 +37,16 @@ export function take(phux: string, file: string): number {
   return 0;
 }
 
-/** Make the program FILE the client that PHUX carries. phux's own signature does not hold after it. */
-export function put(phux: string, file: string): number {
+/**
+ * Make the program FILE the client that PHUX carries, with SPARE bytes or more left in its place. phux's own
+ * signature does not hold after it.
+ */
+export function put(phux: string, file: string, spare = 0): number {
   const program = readFileSync(phux);
   const { at, room } = placeIn(program);
   const client = readFileSync(file);
-  if (client.length === 0 || client.length > room) {
-    throw new Failure(`${file} has ${client.length} bytes, and phux has room for ${room}`);
+  if (client.length === 0 || client.length + spare > room) {
+    throw new Failure(`${file} has ${client.length} bytes, and phux has room for ${room - spare}`);
   }
   createHash("sha256").update(client).digest().copy(program, at, 0, 8);
   program.writeBigUInt64LE(BigInt(client.length), at + 8);

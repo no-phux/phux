@@ -269,7 +269,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         // The terminal took all of it, which is all that every terminal tells.
         if !ui.owes() && !ui.look.screen.pictures.busy() { core.contents_shown() }
         send(server, mut core, mut ui.typing, mut tx)
-        if core.other_version { return .Over { why: "the server does not speak this version of phux's protocol" } }
+        if core.other_version is .Some(_) { return .Over { why: "the server does not speak this version of phux's protocol" } }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }
         if core.takes_leave() is .Some(to) {
             if ui.hand_off(to.0, to.1) { return .Over { why: "" } }

@@ -459,7 +459,7 @@ mod construction;
 mod pty;
 
 #[path = "tests_lifecycle_leave.rs"]
-mod leave;
+pub(super) mod leave;
 
 #[path = "tests_lifecycle_termination.rs"]
 mod termination;
