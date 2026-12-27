@@ -1,0 +1,214 @@
+//! A 1.x server that still runs, which this phux leaves alone and hands
+//! whoever names it over to.
+
+use std::io::Write as _;
+use std::os::unix::net::UnixStream;
+use std::process::Stdio;
+
+use serde_json::json;
+
+use super::{Computer, Tested};
+use crate::mcp::Mcp;
+use crate::server::{SOON, built, until};
+
+/// Its programs go on, the person hears of them, and only the person ends
+/// them.
+#[test]
+fn a_1x_server_is_left_alone_and_named() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    let counts = "i=0; while :; do i=$((i+1)); echo $i > count; sleep 0.05; done";
+    here.starts_1x()?;
+    here.does(&["--socket", old, "new", "--json", "-s", "old"])?;
+    here.does(&["--socket", old, "send-keys", "old", counts, "Enter"])?;
+    let count = || -> Option<u32> {
+        let text = std::fs::read_to_string(here.home.path().join("count"));
+        text.ok()?.trim().parse().ok()
+    };
+    let first = until("it counts", count);
+
+    // Before there is one of 2.0 they are not to think that all is gone.
+    let said = here.phux(&["ls"])?;
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains("1 pane in 1 session"), "{said:?}");
+    assert!(said.err.contains(&format!("phux --socket {old} ls")));
+    let said = here.phux(&["update", "--after"])?;
+    assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
+    assert!(said.out.contains(&format!("phux --socket {old} attach")));
+    assert!(said.out.contains("phux channel stable"), "{said:?}");
+
+    here.does(&["server", "--ensure"])?;
+    let said = here.phux(&["update", "--after"])?.out;
+    assert!(said.contains("the 2.0 server that you have"), "{said}");
+    assert!(!said.contains("Only in phux 1.x"), "it has it all: {said}");
+    let said = here.phux(&["ls"])?;
+    assert!(
+        said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),
+        "{said:?}"
+    );
+    assert!(
+        said.err
+            .contains(&format!("phux --socket {old} server stop"))
+    );
+    let said = here.phux(&["status"])?.out;
+    assert!(said.contains("Sessions:  1\n"), "{said}");
+    let listed = here.phux(&["status", "--json"])?.json();
+    assert_eq!(listed["old_server"]["socket"], old);
+    assert_eq!(listed["old_server"]["panes"], 1);
+    here.stops()?;
+    here.does(&["server", "--ensure"])?;
+    until("it still counts", || count().filter(|now| *now > first + 5));
+
+    here.does(&["--socket", old, "server", "stop", "--yes"])?;
+    let listed = here.phux(&["status", "--json"])?.json();
+    assert!(listed["old_server"].is_null(), "{listed}");
+    assert!(here.phux(&["ls"])?.err.is_empty());
+    Ok(())
+}
+
+/// An update puts another file in the place of the one that it runs.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_1x_server_is_reached_after_two_updates() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    let bin = here.home.path().join("bin");
+    std::fs::create_dir(&bin)?;
+    let installed = bin.join("phux");
+    std::fs::copy(phux_old_server::program().unwrap(), &installed)?;
+    let mut starts = here.runs_1x(&installed, &["server", "--ensure", "--no-seed"]);
+    assert!(starts.status()?.success());
+    let tools = crate::runner::manifest_dir().join("../../packaging/phux-mcp");
+    std::fs::copy(tools, bin.join("phux-mcp"))?;
+    for _ in 0..2 {
+        let next = bin.join("next");
+        std::fs::copy(built("phux"), &next)?;
+        std::fs::rename(&next, &installed)?;
+    }
+    here.does(&["--socket", old, "new", "--json", "-s", "work"])?;
+    // From a pane of the 2.0 server, whose number a pane of the old one has too.
+    here.does(&["server", "--ensure"])?;
+    let new = here.socket();
+    let pane = [
+        ("PHUX_SOCKET", new.to_str().ok_or("no text")?),
+        ("PHUX_TERMINAL_ID", "1"),
+    ];
+    let mut person = here.at_a_terminal_with(&pane, "attach", &["--socket", old, "work"]);
+    person.await_painted(&["work"], SOON);
+    person.send(b"echo is-$((40+2))\r");
+    person.await_painted(&["is-42"], SOON);
+    person.send(b"\x01d");
+    assert!(person.wait_exit(SOON).success(), "{}", person.painted());
+    // By words that only 1.x knows, wherever the socket stands.
+    for args in [
+        ["--socket", old, "perf", "--json"],
+        ["perf", "--json", "--socket", old],
+    ] {
+        let said = here.phux(&args)?;
+        assert!(said.json()["process"].is_object(), "{said:?}");
+    }
+    // This program was two files, and the other one is gone.
+    for program in ["phux", "phux-mcp"] {
+        let mut tools = here.runs_1x(&bin.join(program), &[][..]);
+        if program == "phux" {
+            tools.arg("mcp");
+        }
+        let said = tools.output()?;
+        let why = String::from_utf8_lossy(&said.stderr);
+        assert_eq!(said.status.code(), Some(1), "{program}: {why}");
+        assert!(why.contains("went with the update"), "{program}: {why}");
+    }
+    let said = here.phux(&["--socket", old, "server", "stop", "--yes", "--json"])?;
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert!(UnixStream::connect(old).is_err());
+    here.stops()
+}
+
+/// What stays with this phux does so when it can't be read, and no released 1.x
+/// is told anything on standard input.
+#[test]
+fn some_words_are_not_handed_to_a_1x_server() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    here.starts_1x()?;
+    for args in [&["host", "add", "box", "--of-1x"][..], &["plugin", "of-1x"]] {
+        let said = here.phux(&[&["--socket", old], args].concat())?;
+        assert_eq!(said.code, Some(2), "{said:?}");
+        assert!(!said.err.contains("1.x server"), "{said:?}");
+    }
+    let mut asks = here.command(&[phux_mcp::words::ON_STDIN]);
+    let mut asks = asks
+        .env("PHUX_SOCKET", old)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    asks.stdin
+        .take()
+        .ok_or("no input")?
+        .write_all(b"[\"ls\"]\n")?;
+    let said = asks.wait_with_output()?;
+    let why = String::from_utf8_lossy(&said.stderr);
+    assert_eq!(said.status.code(), Some(1), "{why}");
+    assert!(why.contains("these tools do not reach it"), "{why}");
+    here.does(&["--socket", old, "server", "stop", "--yes"])
+}
+
+/// Its release is still there whole, as its tools are a program of their own.
+#[test]
+fn the_tools_in_a_pane_of_a_1x_server_are_its_own() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    here.starts_1x()?;
+    let at = old.to_str().ok_or("no text")?;
+    here.does(&["--socket", at, "new", "--json", "-s", "work"])?;
+    let mut tools = Mcp::at(here.home.path(), &old);
+    let listed = tools.does("phux_ls", &json!({}));
+    assert_eq!(listed["sessions"][0]["windows"], 1, "{listed}");
+    tools.does(
+        "phux_paste",
+        &json!({ "target": "work", "text": "two\nlines" }),
+    );
+    drop(tools);
+    here.does(&["--socket", at, "server", "stop", "--yes"])
+}
+
+/// Who sits in a pane of it is told so, as before.
+#[test]
+fn a_pane_of_a_1x_server_is_still_known_as_one() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    here.starts_1x()?;
+    here.does(&["--socket", old, "new", "--json", "-s", "work"])?;
+    let pane = [("PHUX_SOCKET", old), ("PHUX_TERMINAL_ID", "1")];
+    let mut person = here.at_a_terminal_with(&pane, "attach", &["work"]);
+    person.await_painted(&["one of this server's own panes"], SOON);
+    assert!(!person.wait_exit(SOON).success());
+    here.does(&["--socket", old, "server", "stop", "--yes"])
+}
+
+/// Else it would start itself without end.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_that_is_none_of_1x_after_all_says_so() -> Tested {
+    let here = Computer::new()?;
+    let (old, two) = (here.old(), here.socket());
+    let copy = here.home.path().join("phux");
+    std::fs::copy(built("phux"), &copy)?;
+    let two = two.to_str().ok_or("no text")?;
+    let mut starts = here.runs_1x(&copy, &["--socket", two, "server", "--ensure"]);
+    assert!(starts.status()?.success());
+    // A link by path would be followed to its name.
+    std::fs::hard_link(two, &old)?;
+    let old = old.to_str().ok_or("no text")?;
+    for args in [&["ls"][..], &["server", "stop", "--yes"]] {
+        let said = here.phux(&[&["--socket", old], args].concat())?;
+        assert_eq!(said.code, Some(1), "{said:?}");
+        assert!(said.err.contains("is not phux 1.x"), "{said:?}");
+    }
+    std::fs::remove_file(old)?;
+    here.stops()
+}

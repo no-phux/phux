@@ -1,35 +1,44 @@
 // The released phux 1.x that the tests of the iPhone app's 1.x client start: this tree has no 1.x
 // server any more. crates/phux-old-server looks for it at the same place.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
-import { place, sha256, step } from "./blood.ts";
+import { sha256, step } from "./blood.ts";
 import { sh } from "./shell.ts";
 
 const REPO = "no-phux/phux";
 export const PIN = ".config/old-phux.json";
 
+/** What the release has: its tools are a program of their own. */
+const PROGRAMS = ["phux", "phux-mcp"] as const;
+type Sums = Readonly<Record<"archive" | (typeof PROGRAMS)[number], string>>;
+
 export interface OldPhux {
   readonly version: string;
-  /** The digests of the release's archive and of the program in it, by target. */
-  readonly archives: Readonly<Record<string, { archive: string; phux: string }>>;
+  /** The digests of the release's archive and of the programs in it, by target. */
+  readonly archives: Readonly<Record<string, Sums>>;
 }
 
 export function parseOldPhux(text: string): OldPhux {
   const root = table(JSON.parse(text));
   const version = str(root["version"]) ?? "";
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Failure(`${PIN}: version must be X.Y.Z`);
-  const archives: Record<string, { archive: string; phux: string }> = {};
+  const archives: Record<string, Sums> = {};
   for (const [target, sums] of Object.entries(table(root["archives"]))) {
-    const [archive, phux] = ["archive", "phux"].map((name) => str(table(sums)[name]) ?? "");
-    for (const sum of [archive, phux]) {
-      if (!/^[0-9a-f]{64}$/.test(sum ?? "")) throw new Failure(`${PIN}: bad digest for ${target}`);
-    }
-    archives[target] = { archive: archive ?? "", phux: phux ?? "" };
+    const digest = (name: string): string => {
+      const sum = str(table(sums)[name]) ?? "";
+      if (!/^[0-9a-f]{64}$/.test(sum)) throw new Failure(`${PIN}: bad digest for ${target}`);
+      return sum;
+    };
+    archives[target] = {
+      archive: digest("archive"),
+      phux: digest("phux"),
+      "phux-mcp": digest("phux-mcp"),
+    };
   }
   return { version, archives };
 }
@@ -59,11 +68,14 @@ export function oldPhux(
   const old = join(cache, "phux/old");
   const dest = join(old, `${pin.version}-${host}`);
   const program = join(dest, "phux");
-  if (existsSync(program)) {
-    if (sha256(program) === sums.phux) return program;
-    throw new Failure(`${program} is not the pinned phux; remove ${dest} and run this again`);
-  }
-  mkdirSync(old, { recursive: true });
+  const missing = PROGRAMS.filter((name) => {
+    const there = join(dest, name);
+    if (!existsSync(there)) return true;
+    if (sha256(there) === sums[name]) return false;
+    throw new Failure(`${there} is not the pinned one; remove ${dest} and run this again`);
+  });
+  if (missing.length === 0) return program;
+  mkdirSync(dest, { recursive: true });
   const stage = mkdtempSync(join(old, ".download."));
   try {
     const name = `phux-v${pin.version}-${host}`;
@@ -72,13 +84,13 @@ export function oldPhux(
     download(pin.version, archive, stage);
     if (sha256(join(stage, archive)) !== sums.archive)
       throw new Failure(`${archive}: checksum mismatch`);
-    step(["tar", "-xzf", archive, `${name}/phux`], stage);
-    const ready = join(stage, "ready");
-    mkdirSync(ready);
-    copyFileSync(join(stage, name, "phux"), join(ready, "phux"));
-    if (sha256(join(ready, "phux")) !== sums.phux)
-      throw new Failure(`the phux in ${archive} is not the pinned one`);
-    place(ready, dest, "phux");
+    step(["tar", "-xzf", archive, ...missing.map((file) => `${name}/${file}`)], stage);
+    for (const file of missing) {
+      const unpacked = join(stage, name, file);
+      if (sha256(unpacked) !== sums[file])
+        throw new Failure(`the ${file} in ${archive} is not the pinned one`);
+      renameSync(unpacked, join(dest, file));
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
