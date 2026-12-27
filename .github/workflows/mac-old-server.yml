@@ -1,0 +1,34 @@
+# Throwaway: one script of the app, on a Mac, with the released builds of run 52099602045. Never lands.
+name: mac-old-server
+on:
+  push:
+    branches: [bloodtui/mac-old-server]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Run old-server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/kit" "$RUNNER_TEMP/app"
+          for one in cli desk; do
+            gh run download 52099602045 -R "$GITHUB_REPOSITORY" --name "$one-aarch64-apple-darwin" --dir "$RUNNER_TEMP/$one"
+          done
+          tar -xzf "$RUNNER_TEMP"/cli/*.tar.gz -C "$RUNNER_TEMP/kit" --strip-components 1
+          tar -xzf "$RUNNER_TEMP"/desk/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+          export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
+          "$PHUX" --version
+          bun tools/main.ts desk run --jobs 1 --out "$RUNNER_TEMP/proof" blood/desktop/scripts/old-server.desk || bad=1
+          cat "$RUNNER_TEMP"/proof/old-server/log | head -80
+          exit "${bad:-0}"
