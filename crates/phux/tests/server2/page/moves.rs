@@ -39,6 +39,19 @@ fn shown(client: &mut Client) -> Option<usize> {
     Some(newest.body.len())
 }
 
+/// Until a picture of such a size was shown. Several may have come before anybody
+/// looked, and a page that stands still sends no more after them.
+fn until_shown(client: &mut Client, so: impl Fn(usize) -> bool) {
+    loop {
+        while let Some(size) = shown(client) {
+            if so(size) {
+                return;
+            }
+        }
+        client.hear();
+    }
+}
+
 /// The sizes of what comes for so long.
 fn plays(client: &mut Client, lasts: Duration) -> Vec<usize> {
     let end = Instant::now() + lasts;
@@ -69,20 +82,15 @@ fn beside(client: &mut Client, shell: StreamId, times: std::ops::Range<u32>) -> 
 
 /// How long it takes until a key to the page is seen in a picture of it.
 pub fn seen(client: &mut Client, page: StreamId) -> Duration {
+    client.newest.retain(|newest| newest.stream == page);
     // One that was just opened takes no key yet.
-    while shown(client).is_none_or(|size| size < WHITE) {
-        client.hear();
-    }
+    until_shown(client, |size| size >= WHITE);
     let mut took: Vec<_> = (0..10)
         .map(|n| {
             let began = Instant::now();
             key(client, page, PhysicalKey::X, ModSet::empty(), Some("x"));
-            loop {
-                client.hear();
-                if shown(client).is_some_and(|size| (size < WHITE) == (n % 2 == 0)) {
-                    break began.elapsed();
-                }
-            }
+            until_shown(client, |size| (size < WHITE) == (n % 2 == 0));
+            began.elapsed()
         })
         .collect();
     middle(&mut took)
