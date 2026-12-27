@@ -216,7 +216,7 @@ jobs:
           rustup toolchain install "$channel" --profile minimal
 
       # Without a change to Rust, the phux that a green run on one of BLOOD's commits compiled is taken: as it was
-      # before Apple's signature. What follows is done to it here again.
+      # before Apple's signature, and never a signed one. What follows is done to it here again.
       - &same
         name: Take the phux of a commit on BLOOD with the same Rust
         id: same
@@ -236,7 +236,7 @@ jobs:
         with:
           shared-key: release-deps
           cache-targets: "false"
-          # A branch's own copy serves no other, and takes the Mac 24 s.
+          # A branch's own copy would serve only a second run on that branch, and takes the Mac 24 s.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - &compile
@@ -329,18 +329,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      # Next to one named build. After the upload, so that a slow phux can be timed by hand. 1.x decides nothing.
+      # Next to one named build, on the same machine. After the upload, so that a slow phux can be timed by hand.
+      # A landing takes what a candidate has passed here.
       - name: Compare how soon a typed letter is seen
         if: >-
           inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
           hashFiles('tools/src/blood/echo.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          named="$(bun tools/main.ts old-phux --typing)"
-          beside=()
-          if old="$(bun tools/main.ts old-phux)"; then beside=(--beside "$old"); fi
-          bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "${beside[@]}" "$named" target/release/phux
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 target/release/phux
 
   # Waits for no engine: it needs one of its own, and Macs are the slowest.
   mac:

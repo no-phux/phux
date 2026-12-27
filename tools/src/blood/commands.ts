@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { required, UsageError, type Command } from "../lib/command.ts";
+import { describe, required, UsageError, type Command } from "../lib/command.ts";
 import { pageCheck, webBuild } from "./web-app.ts";
 import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
@@ -27,12 +27,24 @@ import { twoChatCheck } from "./live-two-chat.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
+import { oldPhux, readPin, TYPING_PIN } from "../dev/old-phux.ts";
+import { status } from "../lib/output.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+
+/** It decides nothing, so nothing fails when it can no longer be had. */
+function lastOneX(): string | undefined {
+  try {
+    return oldPhux();
+  } catch (error) {
+    status("warn", `without the last 1.x: ${describe(error)}`);
+    return undefined;
+  }
+}
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -265,13 +277,14 @@ export const commands: Record<string, Command> = {
   "blood-echo": {
     summary:
       "Time typed letters until they are drawn, and count frames, for one phux or several in turn",
-    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] [--beside PHUX] BEFORE AFTER",
+    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] [--beside PHUX] [BEFORE] AFTER",
     help:
       "A side is PHUX, which attaches with the client that it carries, or PHUX=CLIENT. All must be\n" +
       "release builds. The sides are open at once and get a letter in turn. --gate has BEFORE twice, to\n" +
       "learn how much it differs from itself, and fails when AFTER is slower. --late has AFTER answer so\n" +
       "much later, which must fail: that is how to tell that the gate sees it.\n" +
-      "The numbers of --beside are shown, and decide nothing.",
+      "The numbers of --beside are shown, and decide nothing. Without BEFORE it is the build that\n" +
+      `${TYPING_PIN} names, with the last 1.x beside it as long as that can be had.`,
     async run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -293,11 +306,13 @@ export const commands: Record<string, Command> = {
         await echoCheck(positionals, rounds, letters, say);
         return 0;
       }
-      const [before, after, ...rest] = positionals;
+      const after = parseSide(required(positionals.pop(), "AFTER"));
+      const [before = oldPhux(readPin(TYPING_PIN)), ...rest] = positionals;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const slow = { ...parseSide(required(after, "AFTER")), late: Number(values.late ?? 0) };
-      const was = parseSide(required(before, "BEFORE"));
-      const beside = values.beside === undefined ? undefined : parseSide(values.beside);
+      const slow = { ...after, late: Number(values.late ?? 0) };
+      const was = parseSide(before);
+      const other = values.beside ?? (positionals.length === 0 ? lastOneX() : undefined);
+      const beside = other === undefined ? undefined : parseSide(other);
       return (await echoGate(was, slow, { rounds, letters, beside }, say)) ? 1 : 0;
     },
   },
