@@ -156,7 +156,7 @@ priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     }
     // Of all sessions: what asks elsewhere is as much for this person.
     let n = c.waiting.len()
-    for p in c.panes { if (p.ask is .Some(_) && p.ended is .None) || pane_state(p) == .Some(.NeedsYou) { n += 1 } }
+    for p in c.panes { if !p.notices.counts() { continue }; if (p.ask is .Some(_) && p.ended is .None) || pane_state(p) == .Some(.NeedsYou) { n += 1 } }
     if n > 0 { k.waiting = " ${look.theme.mark(.NeedsYou)}${n} " }
     let reserve: u64 = 0
     if !k.key.is_empty() {

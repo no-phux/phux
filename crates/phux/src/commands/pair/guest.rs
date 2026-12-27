@@ -1,10 +1,13 @@
 //! `phux pair --only BLOCK`: a link for one person and one block.
 
-use std::path::Path;
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_protocol::v2::host::Reviewed;
 use phux_server::workload::WorkloadPaths;
 use phux_server::workload::tickets::{self, Guest, GuestState, Invite, May, MintedTicket};
+use serde_json::{Value, json};
 use usage::ValueEnum;
 
 use super::format_rfc3339;
@@ -15,6 +18,7 @@ use crate::commands::two;
 pub(crate) enum MayArg {
     Look,
     Type,
+    Start,
 }
 
 impl From<MayArg> for May {
@@ -22,8 +26,18 @@ impl From<MayArg> for May {
         match may {
             MayArg::Look => Self::Look,
             MayArg::Type => Self::Type,
+            MayArg::Start => Self::Start,
         }
     }
+}
+
+/// Whom to invite, and what they start.
+#[derive(Debug)]
+pub(super) struct Whom {
+    invite: Invite,
+    socket: PathBuf,
+    /// Read once the link is made. From then on nobody else changes it.
+    starts: OnceCell<Reviewed>,
 }
 
 /// Whom to invite to the block that `only` means now, on the server at `socket`.
@@ -32,26 +46,51 @@ pub(super) fn invite(
     may: MayArg,
     name: Option<String>,
     socket: &Path,
-) -> Result<Invite, ExitCode> {
-    let (block, called) = two::guests_block(only, socket)?;
-    Ok(Invite {
-        host: block.host,
-        block: block.block,
-        called,
-        may: may.into(),
-        name,
+) -> Result<Whom, ExitCode> {
+    let (block, called) = two::guests_block(only, may == MayArg::Start, socket)?;
+    Ok(Whom {
+        invite: Invite {
+            host: block.host,
+            block: block.block,
+            called,
+            may: may.into(),
+            name,
+        },
+        socket: socket.to_owned(),
+        starts: OnceCell::new(),
     })
 }
 
-/// Mint the ticket of a guest, whose credential lasts until `until` or a year.
-pub(super) fn mint(whom: &Invite, until: Option<jiff::Timestamp>) -> Result<MintedTicket, String> {
+/// How long a key that starts things lasts, if nobody says. It is used by
+/// programs, which nobody watches.
+const STARTS_FOR_SECONDS: i64 = 30 * 24 * 60 * 60;
+
+/// Mint the ticket of a guest, whose credential lasts until `until` or a year,
+/// or a month if it starts things. There is none for what can't be shown.
+pub(super) fn mint(whom: &Whom, until: Option<jiff::Timestamp>) -> Result<MintedTicket, String> {
     let now = jiff::Timestamp::now().as_second();
-    let seconds = until.map_or(tickets::DEFAULT_CREDENTIAL_SECONDS, |until| {
-        until.as_second().saturating_sub(now)
-    });
+    let unsaid = match whom.invite.may {
+        May::Look | May::Type => tickets::DEFAULT_CREDENTIAL_SECONDS,
+        May::Start => STARTS_FOR_SECONDS,
+    };
+    let seconds = until.map_or(unsaid, |until| until.as_second().saturating_sub(now));
     let registry = WorkloadPaths::from_env().registry;
-    tickets::invite(&registry, whom, seconds, tickets::DEFAULT_TICKET_SECONDS)
-        .map_err(|why| why.to_string())
+    let ticket = tickets::DEFAULT_TICKET_SECONDS;
+    let ticket = tickets::invite(&registry, &whom.invite, seconds, ticket);
+    let ticket = ticket.map_err(|why| why.to_string())?;
+    if whom.invite.may == May::Start {
+        match two::what_starts(whom.invite.block, &whom.socket) {
+            Ok(read) => drop(whom.starts.set(read)),
+            Err(why) => {
+                let called = &whom.invite.called;
+                tickets::end_guest(&registry, &ticket.id).map_err(|why| why.to_string())?;
+                return Err(format!(
+                    "no link, as it can't be shown what {called} runs: {why}"
+                ));
+            }
+        }
+    }
+    Ok(ticket)
 }
 
 /// The link with this ticket has that token.
@@ -60,11 +99,35 @@ pub(super) fn came_with(ticket: &MintedTicket, bearer: &str) -> Result<(), Strin
     tickets::guest_came_with(&registry, &ticket.id, bearer).map_err(|why| why.to_string())
 }
 
+/// What the link lets them do, for `--json`.
+pub(super) fn document(whom: &Whom) -> Value {
+    let Invite {
+        block, called, may, ..
+    } = &whom.invite;
+    let mut document = json!({ "block": block, "called": called, "may": may.as_str() });
+    if let Some(read) = whom.starts.get() {
+        document["runs"] = json!({
+            "argv": read.argv,
+            "directory": read.directory,
+            "env_names": read.env_names,
+            "note": read.note,
+        });
+    }
+    document
+}
+
+/// What they start, in lines for a person.
+pub(super) fn runs(whom: &Whom) -> Vec<String> {
+    whom.starts.get().map_or_else(Vec::new, two::what_it_runs)
+}
+
 /// What the link lets them do, in words.
-pub(super) fn opens(whom: &Invite) -> String {
+pub(super) fn opens(whom: &Whom) -> String {
+    let whom = &whom.invite;
     let does = match whom.may {
         May::Look => "see it",
         May::Type => "see it and type into it, as you do",
+        May::Start => "see it and start again what is in it now, and nothing else",
     };
     format!("only {}: whoever pairs may {does}", whom.called)
 }
@@ -101,7 +164,7 @@ pub(super) fn list(guests: &[Guest]) {
     }
     outln!();
     outln!(
-        "{:<12}  {:<24}  {:<24}  {:<4}  STATUS",
+        "{:<12}  {:<24}  {:<24}  {:<5}  STATUS",
         "GUEST",
         "NAME",
         "BLOCK",
@@ -113,7 +176,7 @@ pub(super) fn list(guests: &[Guest]) {
             GuestState::Expired | GuestState::Revoked => String::new(),
         };
         outln!(
-            "{:<12}  {:<24}  {:<24}  {:<4}  {}{until}",
+            "{:<12}  {:<24}  {:<24}  {:<5}  {}{until}",
             guest.id,
             guest.name,
             guest.called,

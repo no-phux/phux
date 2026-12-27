@@ -25,9 +25,11 @@ Sessions:
   kill          Kill a session, tab, pane, or the server
   rm            Remove a stopped pane, or delete an empty session
   detach        Detach clients from a session
-  rename        Rename a session or a pane
+  rename        Rename a session, a tab or a pane
   restore       Relaunch every pane a server restart ended
+  project       Open a project session from a trusted recipe [aliases: p]
   relaunch      Start a stopped pane again
+  organize      Put each tab in the session of its repository
   worktree      Manage git worktrees and their bound sessions
   archive       Export sessions to an archive file, or import one
 
@@ -61,6 +63,7 @@ Agents:
   ask           Report that an agent is waiting on a human
   signal        Send a signal to a pane's process group
   chat          Words between people and agents
+  mission       See who does what for one goal, and what is done
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
@@ -68,6 +71,7 @@ Agents:
   give          Give back input control taken with `take`
   pick          Offer a list in the attached client and print the choice
   notify        Post a note for a pane, shown as a toast
+  notify-mode   Mute or unmute a pane's notifications
   seen          Mark a pane seen on every client
   approve       Approve a held action
   deny          Deny a held action
@@ -1465,7 +1469,7 @@ Global flags:
 Examples:
     $ phux ask --wait --suggest yes --suggest no . "Deploy?"
 
-    $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
+    $ phux ask @7 --id deploy --suggest Yes --suggest No "Deploy?"
 
     $ phux ask @3 --json "Need approval"
 
@@ -3162,7 +3166,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux give work:1.0
+    $ phux give @7
 
     $ phux give --json @7
 
@@ -3663,7 +3667,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux insert-pane work:1.0 @9
+    $ phux insert-pane @7 @9
 
     $ phux insert-pane --split vertical --ratio 0.3 @7 @9
 ```
@@ -3673,10 +3677,10 @@ Examples:
 ```text
 Kill a session, tab, pane, or the server
 
-`TARGET` uses the selector grammar (`phux help targets`): `name`, `name:N`,
-`name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`. A selector naming a whole
-session ends every pane in it and deletes the session; any other kills the panes
-it resolves to. `--server` stops the server process instead (local socket only).
+`TARGET` uses the selector grammar (`phux help targets`): `name`, `name:TAB`,
+`@N`, `%name`, `^key`, `#tag`, `.`. A selector naming a whole session ends every
+pane in it and deletes the session; any other kills the panes it resolves to.
+`--server` stops the server process instead (local socket only).
 
 Usage: phux kill [FLAGS] [TARGET]
 
@@ -3705,7 +3709,7 @@ Global flags:
       --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
-    $ phux kill work:1.0
+    $ phux kill work:logs
 
     $ phux kill --yes work
 
@@ -3764,7 +3768,7 @@ Examples:
 
     $ phux launch codex -- --model o3
 
-    $ phux launch --target work:1.0 --split vertical codex
+    $ phux launch --target @7 --split vertical codex
 ```
 
 ## `phux lock`
@@ -3772,14 +3776,14 @@ Examples:
 ```text
 Lock a tab against closing
 
-`TAB` is `SESSION:N` (0-based) or `SESSION:NAME`. A locked tab refuses every
-close, from any client, until `phux unlock`. Killing the whole session still
-ends it.
+`TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it. A locked tab refuses
+every close, from any client, until `phux unlock`. Killing the whole session
+still ends it.
 
 Usage: phux lock [--json] [--remote <HOST>] <TAB>
 
 Arguments:
-  <TAB>  The tab: `SESSION:N` or `SESSION:NAME`.
+  <TAB>  The tab: `SESSION:NAME`, a key, or a pane in it.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -3791,7 +3795,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux lock work:1
+    $ phux lock @7
 
     $ phux lock work:editor
 ```
@@ -4346,6 +4350,282 @@ Examples:
     $ phux migrate --agent codex --source tmux
 ```
 
+## `phux mission`
+
+```text
+See who does what for one goal, and what is done
+
+A mission is a session with a goal and a list of tasks. What each agent does is
+read from its block at that moment, so nobody keeps it up to date. Without a
+subcommand it shows the mission of this session, or all there are. The tasks go
+when the session is killed, and `phux kill` names them first.
+
+Exit status: 0 success; 1 refused, or a check that failed; 2 the command line
+was refused.
+
+Usage: phux mission [FLAGS] [SUBCOMMAND]
+
+Commands:
+  add     Add a task and print its number
+  done    Say that a task is done, and prove it
+  drop    Take a task off the list without doing it
+  import  Bring the tasks that phux 1.x kept on this computer
+  new     Give a session a goal
+  reopen  Open a task again that was done or dropped
+  say     Say in one line how a task goes
+  show    Show a task: its brief, what was said, and its proof
+  start   Start an agent in a new tab and give it a task
+  take    Say that a block does a task
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+  -w, --watch              Keep showing it as it changes, until Ctrl-C. With
+                           `--json`, one document a line.
+      --json               Print JSON instead of text (`phux help json`).
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+
+Examples:
+    $ phux mission new "Ship the login page"
+
+    $ phux mission add "fix the redirect" -m "It loses the query."
+
+    $ phux mission start 1 claude-code
+
+    $ phux mission done -- just test
+```
+
+## `phux mission add`
+
+```text
+Add a task and print its number
+
+Usage: phux mission add [-m --brief <TEXT>] <TITLE>
+
+Arguments:
+  <TITLE>  One line that names it.
+
+Flags:
+  -m, --brief <TEXT>       The brief: all that whoever does it has to know. `-`
+                           reads it from stdin.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission done`
+
+```text
+Say that a task is done, and prove it
+
+Runs the command after `--` here. The task is done only if it ends with 0, and
+keeps the command, how long it took and the commit it ran on, and the block it
+was typed in. phux waits as long as it takes. Without a command it is done and
+not checked.
+
+Usage: phux mission done [-t --task <N>] [-m --note <TEXT>] [CHECK]…
+
+Arguments:
+  [CHECK]…  The check to run, after `--`.
+
+Flags:
+  -t, --task <N>           The task's number. Default: the one that this block
+                           does.
+  -m, --note <TEXT>        One line about it.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission drop`
+
+```text
+Take a task off the list without doing it
+
+Usage: phux mission drop <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission import`
+
+```text
+Bring the tasks that phux 1.x kept on this computer
+
+Each comes once, however often this is said. What phux 1.x kept stays where it
+is, unchanged.
+
+Usage: phux mission import [REPO]
+
+Arguments:
+  [REPO]  Only those of this repository, as phux 1.x named it:
+          `github.com/acme/web`.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission new`
+
+```text
+Give a session a goal
+
+Said again it changes the goal and keeps the tasks. The session stays from then
+on when its last block closes.
+
+Usage: phux mission new <GOAL>
+
+Arguments:
+  <GOAL>  What all of it is for.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission reopen`
+
+```text
+Open a task again that was done or dropped
+
+Usage: phux mission reopen <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission say`
+
+```text
+Say in one line how a task goes
+
+Usage: phux mission say [-t --task <N>] <TEXT>
+
+Arguments:
+  <TEXT>  What works now, and what is next.
+
+Flags:
+  -t, --task <N>           The task's number. Default: the one that this block
+                           does.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission show`
+
+```text
+Show a task: its brief, what was said, and its proof
+
+Usage: phux mission show <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission start`
+
+```text
+Start an agent in a new tab and give it a task
+
+The agent is told to read the task with `phux mission show`; the brief is never
+on a command line.
+
+Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
+
+Arguments:
+  <N>            The task's number.
+  <INTEGRATION>  Integration to launch (from `phux launch --list`).
+  [EXTRA]…       More arguments for the agent, after `--`. What it is told comes
+                 after them.
+
+Flags:
+  -c, --cwd <DIR>          The folder it works in. Default: the current one.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission take`
+
+```text
+Say that a block does a task
+
+Usage: phux mission take [--block <TARGET>] <N>
+
+Arguments:
+  <N>  The task's number.
+
+Flags:
+      --block <TARGET>     That block. Default: the one this is typed in.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+      --json               Print JSON instead of text (`phux help json`).
+```
+
 ## `phux mv`
 
 ```text
@@ -4379,7 +4659,7 @@ Global flags:
 Examples:
     $ phux mv @7 review
 
-    $ phux mv --split vertical @7 work:0.1
+    $ phux mv --split vertical @7 @9
 ```
 
 ## `phux new`
@@ -4474,6 +4754,39 @@ Examples:
     $ phux notify --level error "build failed" "3 errors in src/lib.rs"
 
     $ phux notify --id deploy "deploy 90%"
+```
+
+## `phux notify-mode`
+
+```text
+Mute or unmute a pane's notifications
+
+`unread-only` keeps the pane's marks and counts but raises no toast, sound or
+system notification, and tells no phone that is away. `off` also leaves it out
+of counts. `on` restores notifications. It is for every client and stays over
+restarts; `phux ls` shows it. A session, tab or tag target sets every pane it
+holds now. An approval that waits for you is always told; a question that the
+program asks in its pane is muted with it.
+
+Usage: phux notify-mode [--json] <TARGET> <MODE>
+
+Arguments:
+  <TARGET>  The pane, or the session, tab or tag whose panes to set.
+  <MODE>    The mode.
+            [possible values: on, unread-only, off]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux notify-mode @4 off
+
+    $ phux notify-mode '#watchers' on
 ```
 
 ## `phux omarchy`
@@ -4650,6 +4963,41 @@ Examples:
     $ phux open-url http://localhost:3000
 ```
 
+## `phux organize`
+
+```text
+Put each tab in the session of its repository
+
+Sorts by the repository that the folders of a tab's panes are in, whatever runs
+in them, and makes a session for one that has none yet. A tab moves whole, with
+its splits, to where most of its panes belong; when no session has the most, it
+stays. A pane with no folder, outside a repository, or on another computer
+counts for staying. Every program keeps running, and nothing is sent off this
+computer. `--undo` takes the last run back, for a day.
+
+Usage: phux organize [FLAGS] [SESSION]
+
+Arguments:
+  [SESSION]  Move only the tabs of this session.
+
+Flags:
+  -n, --dry-run        Print what would move, and why, and change nothing.
+      --undo           Take the last run back.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux organize --dry-run
+
+    $ phux organize work
+
+    $ phux organize --undo
+```
+
 ## `phux pair`
 
 ```text
@@ -4737,9 +5085,11 @@ Flags:
                              until the block is closed. `phux pair ls` lists
                              them.
       --may <WHAT>           What they may do there: `look`, or also `type`.
-                             Nobody who was invited answers a question that the
-                             block asks.
-                             [possible values: look, type]
+                             `start` is for a program on another computer: it
+                             sees the block and starts again what is in it now,
+                             for 30 days without `--expires`. Nobody who was
+                             invited answers a question that the block asks.
+                             [possible values: look, type, start]
                              (default: look)
       --as <NAME>            What others read of who they are. It is shown as
                              `NAME (guest)`.
@@ -4759,6 +5109,8 @@ Examples:
     $ phux pair --reusable --name studio
 
     $ phux pair --only plan --may type --as Ana
+
+    $ phux pair --only @7 --may start --as nightly
 
     $ phux pair ls
 ```
@@ -5049,7 +5401,7 @@ Global flags:
 Examples:
     $ phux play demo.cast
 
-    $ phux play --speed 2 demo.cast work:1.0
+    $ phux play --speed 2 demo.cast @7
 
     $ phux play --loop --idle-limit 0.5 --json demo.cast
 ```
@@ -5464,6 +5816,221 @@ Examples:
     $ phux policy show --explain --transport ws --host build.corp.example
 ```
 
+## `phux project`
+
+```text
+Open a project session from a trusted recipe
+
+A project is a checkout. `open` attaches to its session, building it first from
+the checkout's `.phux/project.toml` recipe when it is not running. A recipe runs
+only after its exact bytes are approved on this machine (`trust`); a live
+session's recipe is never rerun. `[[projects]]` entries in config.toml name
+checkouts.
+
+Usage: phux project <SUBCOMMAND>
+
+Commands:
+  init     Write a starter `.phux/project.toml` into a checkout
+  link     Link a session into a named project, on any machine
+  list     List the `[[projects]]` catalog and whether each session is open
+           [aliases: ls]
+  open     Attach to a project's session, building it from its recipe if absent
+  status   Report whether a recipe is approved: exit 0 trusted, 1 untrusted or
+           absent, 2 undeterminable
+  trust    Validate a recipe and approve its exact bytes on this machine
+  unlink   Clear a session's project link; it sorts by its repository again
+  untrust  Withdraw this machine's approval of a recipe
+  help     Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux project open
+
+    $ phux project open api
+
+    $ phux project trust
+
+    $ phux project list
+```
+
+## `phux project init`
+
+```text
+Write a starter `.phux/project.toml` into a checkout
+
+Refuses to overwrite an existing recipe. The starter is approved as written;
+editing it makes it untrusted until `phux project trust`.
+
+Usage: phux project init [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Project name or directory (default: the current one).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project link`
+
+```text
+Link a session into a named project, on any machine
+
+The link is stored on the server that owns SESSION and files sessions under
+their project name across hosts, outranking the session's git repository.
+Relinking replaces the link.
+
+Usage: phux project link [--json] [--remote <HOST>] <SESSION> <NAME>
+
+Arguments:
+  <SESSION>  Session name or key (`^ab23cd`).
+  <NAME>     Project name (at most 256 bytes, no control characters).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+      --remote <HOST>  Use the server on another machine (`phux help remote`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project list`
+
+```text
+List the `[[projects]]` catalog and whether each session is open
+
+Usage: phux project list [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project open`
+
+```text
+Attach to a project's session, building it from its recipe if absent
+
+TARGET is a `[[projects]]` name or a directory (default: the current one). An
+unapproved recipe must be approved at the terminal; without one, or with
+`--json`, it is refused (exit 2) until `phux project trust`. No recipe opens one
+shell at the root. With `--json`, the session is built without attaching and its
+document printed.
+
+Usage: phux project open [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Project name or directory.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project status`
+
+```text
+Report whether a recipe is approved: exit 0 trusted, 1 untrusted or absent, 2
+undeterminable
+
+Usage: phux project status [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Project name or directory (default: the current one).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project trust`
+
+```text
+Validate a recipe and approve its exact bytes on this machine
+
+The approval covers every worktree of the same repository and ends the moment
+one byte of the recipe changes.
+
+Usage: phux project trust [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Project name or directory (default: the current one).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project unlink`
+
+```text
+Clear a session's project link; it sorts by its repository again
+
+Only the link is cleared, never the free-text project a recipe or archive
+recorded.
+
+Usage: phux project unlink [--json] [--remote <HOST>] <SESSION>
+
+Arguments:
+  <SESSION>  Session name or key (`^ab23cd`).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+      --remote <HOST>  Use the server on another machine (`phux help remote`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux project untrust`
+
+```text
+Withdraw this machine's approval of a recipe
+
+Usage: phux project untrust [--json] [TARGET]
+
+Arguments:
+  [TARGET]  Project name or directory (default: the current one).
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux rec`
 
 ```text
@@ -5533,7 +6100,7 @@ Global flags:
 Examples:
     $ phux rec -o demo.gif
 
-    $ phux rec -o demo.cast --duration 30 work:1.0
+    $ phux rec -o demo.cast --duration 30 @7
 
     $ phux rec --composited --size 1920x1080 -o demo.cast work
 
@@ -5569,7 +6136,7 @@ archived raw command requires `--approve-raw`: print its exact recipe and
 explicitly confirm it on the local owner socket. Never replaces a running or
 uncertain execution.
 
-Usage: phux relaunch [--approve-raw] [--json] <TARGET>
+Usage: phux relaunch [FLAGS] <TARGET>
 
 Arguments:
   <TARGET>  The pane to start again.
@@ -5578,6 +6145,9 @@ Flags:
       --approve-raw    Review the complete raw archived recipe and explicitly
                        approve this one operation interactively. Local owner
                        only; never implied by --json.
+      --after <RUN>    Start it only if its last run is still this one, the
+                       `run` of `--json`. Whoever got no answer can ask again:
+                       nothing is started twice.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -5588,7 +6158,9 @@ Global flags:
 Examples:
     $ phux relaunch @7
 
-    $ phux relaunch --approve-raw ^3f9a2c
+    $ phux relaunch --approve-raw ^3fga2c
+
+    $ phux relaunch build/@7 --after 3 --json
 
 See also: `phux restore` relaunches every pane a server restart ended.
 ```
@@ -5721,16 +6293,17 @@ Global flags:
 ## `phux rename`
 
 ```text
-Rename a session or a pane
+Rename a session, a tab or a pane
 
-`TARGET` is a session name, or a pane selector (`@N`, `name:N.M`, a key
-`^ab23cd`) whose label to set. An unknown `TARGET`, or a session `NEW_NAME`
-already in use, is an error.
+`TARGET` is a session name, a tab as `SESSION:NAME`, a pane (`@N`), or the key
+of any of them (`^ab23cd`). `phux ls --json SESSION` has the key of a tab that
+has no name yet, as `place.tab` of what is in it. An unknown `TARGET`, or a
+session `NEW_NAME` already in use, is an error.
 
 Usage: phux rename [--json] [--remote <HOST>] <TARGET> <NEW_NAME>
 
 Arguments:
-  <TARGET>    Current session name, or a pane selector.
+  <TARGET>    Session name, tab, pane or key.
   <NEW_NAME>  New name.
 
 Flags:
@@ -6052,8 +6625,8 @@ See also: `phux relaunch` starts one stopped pane.
 ```text
 Remove a stopped pane, or delete an empty session
 
-`TARGET` is a pane selector (`@N`, `name:N.M`, a key `^ab23cd`) whose process
-has ended, or a session name with no panes. A pane that still runs, or a session
+`TARGET` is a pane selector (`@N`, `%name`, a key `^ab23cd`) whose process has
+ended, or a session name with no panes. A pane that still runs, or a session
 that still has panes, is refused: stop it with `phux kill` first.
 
 Usage: phux rm [--yes] [--json] <TARGET>
@@ -6117,7 +6690,7 @@ Global flags:
 Examples:
     $ phux run build "cargo test"
 
-    $ phux run --timeout 30 work:1.0 "cargo test"
+    $ phux run --timeout 30 @7 "cargo test"
 ```
 
 ## `phux runtime-info`
@@ -6255,7 +6828,7 @@ Global flags:
 Examples:
     $ phux send-keys demo "echo hi" Enter
 
-    $ phux send-keys work:1.0 C-c
+    $ phux send-keys @7 C-c
 
     $ phux send-keys --when-quiet 2 --timeout 5m @7 "run the tests" Enter
 ```
@@ -6814,7 +7387,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux slot add --to work:0.0 @9
+    $ phux slot add --to @7 @9
 
     $ phux slot next
 
@@ -6984,7 +7557,7 @@ Examples:
 
     $ phux snapshot --since-agent --tail 200 @7
 
-    $ phux snapshot --json work:1.0
+    $ phux snapshot --json @7
 ```
 
 ## `phux spawn`
@@ -7059,7 +7632,7 @@ Examples:
 
     $ phux spawn --session work -- htop
 
-    $ phux spawn --target work:1.0 --split vertical -- npm run dev
+    $ phux spawn --target @7 --split vertical -- npm run dev
 
     $ phux spawn --json -c /tmp
 ```
@@ -7115,8 +7688,6 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux swap-pane work:0.0 work:0.1
-
     $ phux swap-pane @7 @9
 ```
 
@@ -7240,7 +7811,7 @@ Global flags:
       --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
-    $ phux take --ttl 10m work:1.0
+    $ phux take --ttl 10m @7
 
     $ phux take --ttl 300 @7
 
@@ -7508,12 +8079,12 @@ Global flags:
 ```text
 Unlock a tab so it can be closed again
 
-`TAB` is `SESSION:N` (0-based) or `SESSION:NAME`, as for `phux lock`.
+`TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it, as for `phux lock`.
 
 Usage: phux unlock [--json] [--remote <HOST>] <TAB>
 
 Arguments:
-  <TAB>  The tab: `SESSION:N` or `SESSION:NAME`.
+  <TAB>  The tab: `SESSION:NAME`, a key, or a pane in it.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -7525,7 +8096,7 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
-    $ phux unlock work:1
+    $ phux unlock @7
 
     $ phux unlock work:editor
 ```
@@ -7656,7 +8227,7 @@ Global flags:
 Examples:
     $ phux upload @7 ./screenshot.png
 
-    $ phux upload --json work:1.0 notes.md
+    $ phux upload --json @7 notes.md
 
 See also: `phux download` fetches a file from the server, and `phux cp` copies
 one between machines.
@@ -7802,7 +8373,7 @@ Global flags:
 Examples:
     $ phux watch build
 
-    $ phux watch --json work:1.0
+    $ phux watch --json @7
 
     $ phux watch --until asked --timeout 120 reviewer
 

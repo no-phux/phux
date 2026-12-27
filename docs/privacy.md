@@ -14,7 +14,7 @@ panes, including coding agents, manage their own connections.
 ```text
 By default:     update checks → GitHub releases · sidebar hosts you added
                 apt/dnf repository (only if the installer added it)
-Opt-in:         usage plugin → agent vendor APIs · organize → TypeSafe Jev
+Opt-in:         usage plugin → agent vendor APIs
                 iroh → n0 relays · phone push → gateway → Apple
                 relays/hubs/SSH · plugin and theme Git installs · Tailscale CLI
 Never on its own: phux.sh

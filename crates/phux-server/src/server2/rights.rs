@@ -234,6 +234,24 @@ fn names(selector: &Selector, class: ControlClass, on: On<'_>) -> bool {
     }
 }
 
+/// Whether this gives `create` on that very block and not on where it is.
+fn starts(clause: &EffectiveClause, block: BlockKey) -> bool {
+    let names_it =
+        matches!(&clause.ceiling, Selector::Resource(key) if key.as_bytes() == block.as_bytes());
+    names_it && clause.verbs.contains(Verb::Create)
+}
+
+/// Whether somebody got this grant to start that very block.
+pub(super) fn is_key_to(grant: &ConnectionGrant, block: BlockKey) -> bool {
+    match &grant.authority {
+        Authority::Owner => false,
+        Authority::Scoped { effective, .. } => effective
+            .clauses()
+            .iter()
+            .any(|clause| starts(clause, block)),
+    }
+}
+
 /// Whether this is the grant of a device the owner paired for themselves.
 fn is_owners(grant: &ConnectionGrant, clauses: &[EffectiveClause]) -> bool {
     let is_whole = |clause: &EffectiveClause| {
@@ -328,6 +346,12 @@ impl Rights {
     /// Whether a change of the records can't take anything from it.
     pub(super) fn is_owners(&self) -> bool {
         self.scope.is_owners
+    }
+
+    /// Whether the owner let it start that very block.
+    pub(super) fn is_key_to(&self, block: BlockKey) -> bool {
+        let mut clauses = self.scope.clauses.iter().flatten();
+        clauses.any(|clause| starts(clause, block))
     }
 
     /// Whether this is a device from when a pairing gave less.

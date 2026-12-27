@@ -88,6 +88,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "url-picker",
     "copy-pane-id",
     "copy-pane-link",
+    "notify-mode",
     "copy-text",
     "answer-pick",
     "popup",

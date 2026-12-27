@@ -4,7 +4,7 @@ use std::error::Error;
 use std::net::{TcpListener, UdpSocket};
 use std::process::Child;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::devices::dials;
 use crate::line::Computer;
@@ -241,6 +241,143 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
     until("the guest's end", || {
         (host.guest(&ids[1]).ok()?["status"] == "revoked").then_some(())
     });
+    Ok(())
+}
+
+/// Another computer starts what the owner left in one block, as often as it
+/// likes, and has nothing else.
+#[test]
+fn a_key_starts_what_the_owner_left_in_a_block() -> Tested {
+    let host = Host::new()?;
+    let ran = host.here.home.path().join("ran");
+    let script = format!(
+        "pwd >> {0}; echo work-$((40+2)); cd /; exit 3",
+        ran.display()
+    );
+    let spawn = [
+        "spawn", "--json", "--retain", "--", "/bin/sh", "-c", &script,
+    ];
+    let made = host.here.phux(&spawn)?;
+    assert_eq!(made.code, Some(0), "{made:?}");
+    let at = made.json()["block"]["at"]
+        .as_str()
+        .ok_or("no id")?
+        .to_owned();
+    let runs = || std::fs::read_to_string(&ran).unwrap_or_default();
+    let ran_times = |times: usize| {
+        until("so many runs", || {
+            let all = runs();
+            let all: Vec<_> = all.lines().collect();
+            assert!(all.len() <= times, "{all:?}");
+            assert!(all.iter().all(|folder| *folder == all[0]), "{all:?}");
+            (all.len() == times).then_some(())
+        });
+    };
+    ran_times(1);
+
+    let gone = host
+        .here
+        .phux(&["pair", "--only", "@1", "--may", "start"])?;
+    assert_ne!(gone.code, Some(0));
+    assert!(gone.err.contains("--retain"), "{gone:?}");
+    let pair = host.invites(&[&at, "--may", "start", "--as", "nightly"]);
+    assert_eq!(pair["only"]["may"], "start", "{pair}");
+    // Whoever hands it out reads what that is.
+    let shown = &pair["only"]["runs"];
+    assert_eq!(shown["argv"], json!(["/bin/sh", "-c", script]), "{pair}");
+    let folder = shown["directory"].as_str().ok_or("no folder")?;
+    assert_eq!(runs().lines().next(), Some(folder), "{pair}");
+    let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
+    let far = Computer::new()?;
+    far.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    assert_eq!(host.guest(id)?["may"], "start");
+
+    let there = format!("box/{at}");
+    let starts = |more: &[&str]| far.phux(&[&["relaunch", "--json", &there][..], more].concat());
+    let first = starts(&[])?;
+    assert_eq!(first.code, Some(0), "{first:?}");
+    ran_times(2);
+    let run = first.json()["run"].as_u64().ok_or("no run")?;
+    assert_eq!(run, 2, "{first:?}");
+    let run = run.to_string();
+    // It sees how that went.
+    let waited = far.phux(&["resource", "wait", "--json", "--timeout", "20", &there])?;
+    assert_eq!(waited.code, Some(0), "{waited:?}");
+    assert_eq!(waited.json()["exit"]["status"], 3, "{waited:?}");
+    let seen = far.phux(&["snapshot", &there])?;
+    assert!(seen.out.contains("work-42"), "{seen:?}");
+
+    // Who asks for the same run twice gets it once.
+    let next = starts(&["--after", &run])?;
+    assert_eq!(next.code, Some(0), "{next:?}");
+    ran_times(3);
+    let again = starts(&["--after", &run])?;
+    assert_ne!(again.code, Some(0), "{again:?}");
+    assert!(again.err.contains("ran_since"), "{again:?}");
+
+    for args in [
+        &["send-keys", &there, "x"][..],
+        &["snapshot", "box/@1"],
+        &["relaunch", "box/@1"],
+        &["kill", "--yes", &there],
+        &["spawn", "--json", "--remote", "box", "--", "/bin/true"],
+        &["new", "--json", "-s", "more", "--remote", "box"],
+    ] {
+        let said = far.phux(args)?;
+        assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
+        assert!(!said.err.contains("Usage:"), "{args:?}: {said:?}");
+    }
+    host.here.does(&["pair", "revoke", id])?;
+    let ended = starts(&[])?;
+    assert_ne!(ended.code, Some(0), "{ended:?}");
+    ran_times(3);
+    Ok(())
+}
+
+/// A page is started by a key like anything else. This one finds no browser.
+#[test]
+fn a_key_starts_a_page() -> Tested {
+    let host = Host::new()?;
+    let config = host.here.home.path().join(".config/phux/config.toml");
+    let policy = std::fs::read_to_string(&config)?;
+    let browser = "[defaults]\nbrowser = [\"/no/such/browser\"]\n";
+    std::fs::write(&config, format!("{browser}\n{policy}"))?;
+    let address = "http://a.invalid/";
+    let opens = [
+        "spawn",
+        "--retain",
+        "--session",
+        "plan",
+        "--app",
+        "chrome",
+        "--browser",
+        address,
+    ];
+    let said = host.here.phux(&opens)?;
+    assert!(said.err.contains("did not start: browser"), "{said:?}");
+    let state = |at: Option<&str>| -> Tested<Value> {
+        let listed = host.here.phux(&["ls", "--json"])?.json();
+        let mut blocks = listed["blocks"].as_array().ok_or("no blocks")?.iter();
+        let page =
+            blocks.find(|one| at.map_or(one["creator"] == "sh.phux.page", |at| one["at"] == at));
+        Ok(page.ok_or("no page")?.clone())
+    };
+    let page = state(None)?;
+    let at = page["at"].as_str().ok_or("no id")?;
+    let pair = host.invites(&[at, "--may", "start"]);
+    assert_eq!(pair["only"]["runs"]["note"], address, "{pair}");
+    let far = Computer::new()?;
+    far.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    let there = format!("box/{at}");
+    for run in 2..4 {
+        let again = until("it is over", || {
+            let said = far.phux(&["relaunch", "--json", &there]).ok()?;
+            (!said.err.contains("still_running")).then_some(said)
+        });
+        assert_eq!(again.json()["run"], run, "{again:?}");
+    }
+    let no = far.phux(&["relaunch", "box/@1"])?;
+    assert_ne!(no.code, Some(0), "{no:?}");
     Ok(())
 }
 

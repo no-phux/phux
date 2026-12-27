@@ -109,6 +109,7 @@ mod shown;
 mod sizes;
 mod socket;
 mod start;
+mod starters;
 mod tell;
 mod terminal;
 mod typing;

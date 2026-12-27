@@ -99,6 +99,7 @@ pub struct Pane {
     /// Someone searches it or selects all of it, and so wants every older row.
     pub searched: bool = false,
     pub bell: bool = false,
+    pub notices: bphux.two.Notices = .On,
     /// Its program reads a password: the terminal does not show what is typed.
     pub password: bool = false,
     /// What a program in it is asking the person.
@@ -296,6 +297,7 @@ pub enum Action {
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },
     NamePane { pane: PaneId, name: str },
+    TellOf { pane: PaneId, notices: bphux.two.Notices },
     /// Takes a pane out of the layout. Its program goes on.
     HidePane { pane: PaneId },
     /// Gives every pane of the session that no tab holds a tab of its own.

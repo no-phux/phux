@@ -77,6 +77,18 @@ test "what passes within the second or is looked at meanwhile is not told" {
     assert n.wake() is .None
 }
 
+test "a muted pane is never told, also when it is muted within the second" {
+    let s = Settings {}
+    let n = at_work(s)
+    n.look([Watched { told: false, ..w(1, .Waits) }], true, s, 5 * S)
+    assert n.wake() is .None
+    n.look([w(1, .Working)], true, s, 5 * S + 5)
+    n.look([w(1, .Waits)], true, s, 5 * S + 6)
+    assert n.wake() is .Some(_)
+    n.look([Watched { told: false, ..w(1, .Waits) }], true, s, 5 * S + 7)
+    assert n.wake() is .None
+}
+
 test "several are told as one, and one pane at most every ten seconds" {
     let s = Settings {}
     let n = at_work(s)

@@ -39,13 +39,18 @@ mod launch;
 mod look;
 pub(crate) mod ls;
 mod migrate;
+mod mission;
 mod named;
+mod notices;
 mod old;
 mod open;
 mod open_url;
+mod organize;
 mod paste;
+mod pieces;
 mod place;
 pub(crate) mod play;
+pub(crate) mod project;
 mod rec;
 mod refusals;
 mod reopen;
@@ -65,16 +70,18 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
+pub(crate) use archive::share;
 pub(crate) use refusals::only_in_one;
 use refusals::{
     LIST, no_agent_command, no_command, no_execution, no_tree_command, not_yet, without,
 };
 
+pub(crate) use again::what_it_runs;
 pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
-pub(crate) use guests::guests_block;
+pub(crate) use guests::{guests_block, what_starts};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
@@ -248,6 +255,8 @@ const fn stays(command: &Command) -> bool {
             | Command::Keeper { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
+            // Files of this computer, but for the session a checkout has.
+            | Command::Project(_)
             // None that runs is as good as one that was ended.
             | Command::Kill(KillArgs { server: true, .. })
             // Read or kept here.
@@ -456,6 +465,7 @@ async fn with_files(two: Two, command: Command) -> Done {
         Command::Download(args) => download::run(two, args).await,
         Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
+        Command::Organize(args) => organize::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => Box::pin(in_a_block(two, other)).await,
     }
@@ -490,6 +500,8 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Clipboard(args) => clipboard::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
+        Command::NotifyMode(args) => notices::run(two, args).await,
+        Command::Mission(args) => mission::run(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,

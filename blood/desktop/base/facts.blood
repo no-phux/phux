@@ -197,6 +197,7 @@ pub struct PaneRow {
     pub asks: bool = false,
     /// Worked out once, so a row does not guess.
     pub mark: Mark = .Quiet,
+    pub notices: bphux.two.Notices = .On,
     /// For how long that has been so, once it is a minute or more, and when the app saw it begin.
     pub lasts: str = "",
     /// The whole folder it is in. It tells twins apart.
@@ -247,6 +248,8 @@ pub struct Waiting {
     pub asked: str = "",
     pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
+    /// The person wants to find it here, and no notice of it.
+    pub silent: bool = false,
 }
 
 /// The folder that a pane in view is in, or nothing.

@@ -69,15 +69,9 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
-        Command::Fleet(_) => ("fleet", ""),
-        Command::Mission(_) => ("mission", ""),
-        Command::NotifyMode(_) => (
-            "notify-mode",
-            "`phux config set notifications.mode off` is for all blocks at once",
-        ),
-        Command::Organize(_) => (
-            "organize",
-            "`phux mv --help` says how to move one block to another session",
+        Command::Fleet(_) => (
+            "fleet",
+            "`phux pair --only BLOCK --may start` lets another computer start one command here",
         ),
         Command::Pane(_) => (
             "pane",
@@ -87,10 +81,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Process(_) => (
             "process",
             "`phux spawn --help` says how to run a program in a block",
-        ),
-        Command::Project(_) => (
-            "project",
-            "`phux new --help` says how to begin a session in a folder",
         ),
         Command::Share(_) => ("share", ""),
         Command::Terminal(_) => ("terminal", ONCE),

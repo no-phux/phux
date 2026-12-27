@@ -17,16 +17,27 @@ These commands of phux 1.x say so and do nothing. New versions are being made.
 | Command | Was for |
 | --- | --- |
 | `phux share` | A folder that agents both use, and links to watch a session in a browser |
-| `phux project` | Opening a checkout with its layout. For its worktrees there is `phux worktree list --json` |
-| `phux mission` | A list of tasks, each started with its own agent |
-| `phux fleet` | Signed counts and signed work between machines |
-| `phux organize` | Putting every pane in the session of its repository. `phux mv` moves one |
+| `phux fleet` | Signed counts and signed work between machines. [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose |
 | `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
 
 The web client is not there either. What these kept on disk stays where it is,
 untouched, for the new versions. Until then `phux channel stable` goes back to
 phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
+
+## Missions and projects of phux 1.x
+
+[Missions](./organization.md#missions) and [projects](./projects.md) are made
+anew. `phux mission import` brings the tasks that 1.x kept on this computer, and
+leaves them there too. Projects say [what is other there](./projects.md#from-phux-1x).
+Of missions, these did not come along:
+
+| phux 1.x | phux 2.0 |
+| --- | --- |
+| A keeper that started the next task by itself, up to a limit | `phux mission start N`, by a person or an agent |
+| A worktree for each task | `phux worktree new BRANCH`, then `mission start N -c FOLDER` |
+| Stored states, revisions and operation ids of a task | What its block does is read from the block |
+| `.phux/mission.toml`, `mission edit` | The words of a task stay as they were added; `drop` it and add another |
 
 ## A newer client, an older server
 

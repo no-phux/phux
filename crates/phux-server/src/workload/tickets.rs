@@ -29,7 +29,7 @@ pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, requi
 use guests::GuestPart;
 pub use guests::{
     Guest, GuestState, Invite, May, Newcomer, end_guest, end_guests, guest_came_with, guests,
-    guests_path, invite,
+    guests_path, invite, starter_of,
 };
 
 /// File name beside the workload registry.

@@ -1,5 +1,6 @@
 //! The connection of a script, and the session that it read last.
 
+use std::io::ErrorKind::{ConnectionRefused, NotFound};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -236,6 +237,9 @@ pub(super) fn refused(why: &LinkError) -> ApiError {
         },
         LinkError::NotOne(NotOne { candidates, .. }) if candidates.is_empty() => "not_found",
         LinkError::NotOne(_) => "bad_request",
+        LinkError::Io(why) if matches!(why.kind(), NotFound | ConnectionRefused) => {
+            return ApiError::new("no_server", "no phux server is running");
+        }
         _ => return internal(format!("phux server: {why}")),
     };
     ApiError::new(code, why.to_string())

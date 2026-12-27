@@ -132,6 +132,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".config/zig-toolchain.json": [...SHARED, "rune"],
   // The released phux 1.x that the old client's tests start.
   ".config/old-phux.json": ["phux"],
+  // build-cli.yml alone times a letter against it.
+  ".config/typing-phux.json": [],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],

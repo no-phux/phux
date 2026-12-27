@@ -269,7 +269,7 @@ fn failure(err: &phux_work::Error) -> ToolError {
         Error::UnsupportedSchema { .. } => (
             "mission_unsupported_schema",
             1,
-            "this binary reads mission schema version 2 only",
+            "a newer phux wrote this store; `phux update` gets the newest",
         ),
         Error::Busy => ("mission_busy", 1, retry),
         Error::OtherBuild { .. } => (
@@ -282,11 +282,7 @@ fn failure(err: &phux_work::Error) -> ToolError {
             1,
             "the write may have committed; reconcile before retrying. For mail, keep operation_id and identical arguments in the same work store; never blindly use a fresh durable id. Check keeper.log beside the work store",
         ),
-        Error::InvalidAlias(_)
-        | Error::InvalidOperationId(_)
-        | Error::InvalidRepo(_)
-        | Error::InvalidText { .. }
-        | Error::EmptyEdit => (
+        Error::InvalidOperationId(_) | Error::InvalidText { .. } => (
             "usage_error",
             2,
             "run `phux mail --help` or `phux claim --help` for usage",

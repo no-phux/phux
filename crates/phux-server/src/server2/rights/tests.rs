@@ -24,7 +24,8 @@ pub(in crate::server2) mod guest;
 mod links;
 mod looking;
 mod moves;
-mod stopped;
+mod notices;
+pub(in crate::server2) mod stopped;
 mod unnamed;
 
 /// The verbs of a session but one, as a grant names them.

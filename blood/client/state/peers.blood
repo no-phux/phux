@@ -10,6 +10,7 @@ pub struct Peer {
     /// What it asked the person, or empty.
     pub question: str = "",
     pub seen: bool = false,
+    pub notices: bphux.two.Notices = .On,
 }
 
 pub fn Core.count_peers(mut c: Core) {
@@ -25,7 +26,7 @@ pub fn Core.count_peers(mut c: Core) {
             if at[n] != Option.Some(s.id) { continue }
             let asks = !p.question.is_empty()
             if p.name.is_empty() && !asks { continue }
-            if asks || p.state == "blocked" {
+            if !p.notices.counts() {} else if asks || p.state == "blocked" {
                 s.blocked += 1
                 c.client.waiting.push((p.pane.clone(), s.name.clone()))
             } else if p.state == "done" && !p.seen { s.finished += 1 }
@@ -34,7 +35,7 @@ pub fn Core.count_peers(mut c: Core) {
             let name = if p.name.is_empty() { p.question.clone() } else if given { names[n].0.clone() } else { p.name.clone() }
             c.client.far_agents.push(FarAgent {
                 pane: p.pane.clone(), session: s.name.clone(), session_id: s.id,
-                name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen,
+                name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen, notices: p.notices,
                 title: if given { "" } else { names[n].1.clone() },
             })
         }

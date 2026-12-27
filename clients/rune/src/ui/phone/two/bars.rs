@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionView, card, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TabKey};
+use phux_core::block::{Block, BlockKey, TabKey};
 use phux_design::State;
 use rune::{El, col, el, row, text};
 
@@ -225,6 +225,7 @@ fn tab_chips(view: &SessionView, own: &Own) -> Vec<(TabKey, Chip)> {
     let shown = own.focused(view).and_then(|block| view.tab_of(block));
     let chip = |tab: TabKey| {
         let marks = rows.iter().filter(|row| row.tab == Some(tab));
+        let marks = marks.filter(|row| view.block(row.block).is_none_or(Block::is_counted));
         Chip {
             key: format!("phone-two-tab-{tab}"),
             label: own.tab_title(view, tab),

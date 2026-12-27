@@ -11,6 +11,7 @@ use super::layout::Share;
 use super::names::TagName;
 use super::open::Open;
 use super::party::{Reach, Role};
+use super::record::Notices;
 use super::run::{CloseTarget, Outcome};
 use crate::activation::{ProcIdentity, SessionLifetime};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, Revision, RunId, SessionKey, TabKey};
@@ -225,6 +226,14 @@ pub enum Op {
         /// Tags to take off. One that is not there is no change.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         remove: BTreeSet<TagName>,
+    },
+    /// Change what a person hears of a block. Whoever may arrange nothing
+    /// but this block may not.
+    BlockNotices {
+        /// The block.
+        block: BlockKey,
+        /// What is heard now.
+        notices: Notices,
     },
     /// Change who may see that a block exists.
     SetReach {

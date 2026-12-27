@@ -22,7 +22,7 @@ impl Server {
         records: Option<Arc<ReloadingWorkloadRegistry>>,
         dir: &Path,
     ) {
-        self.records = records;
+        self.registry.around_mut().records = records;
         self.end_left_guests(dir);
     }
 
@@ -48,7 +48,7 @@ impl Server {
     }
 
     fn end_former_guests(&self, dir: &Path) {
-        let Some(records) = &self.records else {
+        let Some(records) = &self.registry.around().records else {
             return;
         };
         let (registry, file) = (records.path().to_owned(), dir.join(FILE));
@@ -61,7 +61,7 @@ impl Server {
     }
 
     fn end_guests_where(&self, is_gone: impl Fn(BlockKey) -> bool + Send + 'static) {
-        let Some(records) = &self.records else {
+        let Some(records) = &self.registry.around().records else {
             return;
         };
         let registry = records.path().to_owned();

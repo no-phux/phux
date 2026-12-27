@@ -496,11 +496,7 @@ fn add_pins_to_document(
         document["enrollment_expires_at"] = serde_json::json!(ticket.expires_at);
     }
     if let Some(whom) = output.guest {
-        document["only"] = serde_json::json!({
-            "block": whom.block,
-            "called": whom.called,
-            "may": whom.may.as_str(),
-        });
+        document["only"] = guest::document(whom);
     }
 }
 
@@ -532,7 +528,7 @@ struct LinkOutput<'a> {
     /// `--confirm`: hold the claim until the person approves its code.
     confirm: bool,
     /// `--only`: who is invited, and to which block.
-    guest: Option<&'a phux_server::workload::tickets::Invite>,
+    guest: Option<&'a guest::Whom>,
 }
 
 /// Mint a credential that reaches this server through a relay route, and

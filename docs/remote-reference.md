@@ -139,6 +139,41 @@ A link that nobody used yet does not work there.
 Whoever may type into a terminal has your shell, and whoever may type into a web
 page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
 
+### Letting another computer start one command
+
+You choose the command and leave it in a block. The other computer gets a key
+that starts this block and shows how it went, and nothing else:
+
+```sh
+# here
+phux spawn --retain -c ~/src/api -- make nightly       # prints its id, such as @7
+phux pair --only @7 --may start --as nightly           # a link, good once
+
+# there
+phux host add box --code LINK
+phux relaunch box/@7
+phux resource wait box/@7
+phux snapshot box/@7
+```
+
+- `phux pair` shows with the link what it starts: the command, its folder and the
+  names of its variables, or the address of a page. `--json` has it in
+  `only.runs`. Read it before you hand the link on.
+- The key can't bring a command, a folder or variables of its own, type, or see
+  another block. It lasts 30 days, or as long as `--expires` says.
+- While somebody has such a key, or a link for one, only you change what the
+  block runs, at a terminal outside of phux. Each run begins in the folder that
+  you chose, not where the last one ended.
+- The command can still read what it finds there. A script in a folder that
+  others write to is theirs to change.
+- A script that may ask twice says after which run: `phux relaunch --json
+  --after 3 box/@7` starts it only if run 3 was the last. `--json` prints the
+  `run` it started.
+- `phux pair revoke t-ID` ends the key at once.
+
+Between your own computers you need none of this: `phux host add` lets each do
+everything on the other.
+
 ## Relays
 
 When neither machine can reach the other, run a relay both can reach:

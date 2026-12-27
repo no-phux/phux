@@ -216,6 +216,7 @@ pub(crate) enum ForwardAction {
     example = "phux pair",
     example = "phux pair --reusable --name studio",
     example = "phux pair --only plan --may type --as Ana",
+    example = "phux pair --only @7 --may start --as nightly",
     example = "phux pair ls"
 )]
 pub(crate) struct PairArgs {
@@ -328,8 +329,10 @@ pub(crate) struct PairArgs {
     )]
     pub(crate) only: Option<String>,
 
-    /// What they may do there: `look`, or also `type`. Nobody who was
-    /// invited answers a question that the block asks.
+    /// What they may do there: `look`, or also `type`. `start` is for a
+    /// program on another computer: it sees the block and starts again what
+    /// is in it now, for 30 days without `--expires`. Nobody who was invited
+    /// answers a question that the block asks.
     #[usage(
         long,
         value_enum,

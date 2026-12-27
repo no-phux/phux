@@ -82,6 +82,17 @@ pub(crate) fn hosts<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candida
         .collect()
 }
 
+/// `[[projects]]` names from the config, described by their checkout. A
+/// directory is the other spelling; the shell's file completion is not
+/// offered beside these.
+pub(crate) fn projects<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
+    phux_config::loader::load()
+        .map_or_else(|_| Vec::new(), |config| config.projects)
+        .into_iter()
+        .map(|entry| Candidate::described(entry.name, entry.path.display().to_string()))
+        .collect()
+}
+
 /// Theme names from the installed and plugin-provided catalog.
 pub(crate) fn themes<P: ?Sized>(_args: &P, _ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
     super::theme::catalog_names()

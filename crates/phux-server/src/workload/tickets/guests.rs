@@ -39,6 +39,8 @@ pub enum May {
     Look,
     /// Also type into it, and use what it offers to who types.
     Type,
+    /// See it, and start what the owner left in it once that has ended.
+    Start,
 }
 
 impl May {
@@ -48,6 +50,7 @@ impl May {
         let verbs = match self {
             Self::Look => "observe",
             Self::Type => "observe,input",
+            Self::Start => "create,observe",
         };
         format!("{verbs}@resource:{block}")
     }
@@ -58,6 +61,7 @@ impl May {
         match self {
             Self::Look => "look",
             Self::Type => "type",
+            Self::Start => "start",
         }
     }
 
@@ -65,6 +69,7 @@ impl May {
     const fn principal(self) -> EnrolledFor {
         match self {
             Self::Look | Self::Type => EnrolledFor::Human,
+            Self::Start => EnrolledFor::Automation,
         }
     }
 }
@@ -413,6 +418,21 @@ pub fn guests(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
         })
     });
     Ok(guests.collect())
+}
+
+/// Who may start `block` by a link, also one that was not used yet: the owner
+/// made it for what is in there now.
+///
+/// # Errors
+///
+/// A store failure.
+pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, WorkloadError> {
+    let starts = |guest: &Guest| {
+        guest.block == block
+            && guest.may == May::Start
+            && matches!(guest.state, GuestState::Invited | GuestState::Active)
+    };
+    Ok(guests(registry)?.into_iter().find(starts))
 }
 
 /// Whoever has a credential that lets them in is active, also when their ticket
