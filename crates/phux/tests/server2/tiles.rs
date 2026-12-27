@@ -99,6 +99,7 @@ impl Here {
                 only_looks: None,
                 up: None,
                 answers: None,
+                scale: None,
                 asked_by: None,
             };
             open.into()

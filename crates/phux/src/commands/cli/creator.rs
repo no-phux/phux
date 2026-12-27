@@ -23,6 +23,12 @@ pub(crate) enum CreatorAction {
         #[usage(value_name = "PROGRAM", trailing_var_arg, required)]
         program: Vec<std::ffi::OsString>,
     },
+    /// Hold the browser pages of the server, each in a browser of its own
+    ///
+    /// Opening a page starts this. It goes on while there is a page, also when
+    /// the server is upgraded, and ends a minute after the last one was closed.
+    /// To end it sooner, close the pages. When it ends, so do their browsers.
+    Page,
 }
 
 #[cfg(test)]

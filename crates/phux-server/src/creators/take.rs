@@ -6,7 +6,7 @@ use phux_core::block::{
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
     AnswerVerdict, Flavor, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore,
-    ToCreator,
+    ToCreator, status_line,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -225,11 +225,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 operation,
                 verdict,
             } => {
-                self.about(id, *at)?;
+                let holds = self.about(id, *at);
                 if !self.waits.is_asked(id, *operation) {
+                    holds?;
                     return Err(Failed::Not("it was not sent that answer".to_owned()));
                 }
-                if *verdict == AnswerVerdict::Taken
+                if holds.is_ok()
+                    && *verdict == AnswerVerdict::Taken
                     && let Some(live) = self.live.get_mut(&at.block)
                     && live.settle(ask)
                 {
@@ -289,6 +291,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             block: at.block,
             run: at.run,
             outcome: failed.outcome(),
+            why: status_line(&failed.why),
         };
         self.report(id, op, Beside::default(), now)?;
         self.waits.started(id, at, Err(failed.clone()));
@@ -332,6 +335,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         report: &Report,
         now: Stamp,
     ) -> Result<(), Failed> {
+        // A program can end of what was typed into it, before this is said.
+        if let Report::InputTaken { operation, verdict } = report
+            && self.waits.judged(id, *operation, verdict.clone())
+        {
+            return Ok(());
+        }
         let RunAt { block, run, .. } = at;
         if self.is_told(id, at) {
             match report {
@@ -348,11 +357,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.about(id, at)?;
         match report {
             Report::BlockEnded { outcome } => {
-                let outcome = known(outcome);
+                let outcome = if self.leaves.contains(&(block, run)) {
+                    Outcome::Unobserved
+                } else {
+                    known(outcome)
+                };
                 let op = Op::RunEnded {
                     block,
                     run,
                     outcome,
+                    why: None,
                 };
                 self.report(id, op, Beside::default(), now)
             }
@@ -419,10 +433,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 });
                 Ok(())
             }
-            Report::InputTaken { operation, verdict } => {
-                if self.waits.judged(id, *operation, verdict.clone()) {
-                    return Ok(());
-                }
+            Report::InputTaken { .. } => {
                 Err(Failed::Not("nobody asks about that input".to_owned()))
             }
         }

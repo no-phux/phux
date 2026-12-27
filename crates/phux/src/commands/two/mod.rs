@@ -26,6 +26,7 @@ mod clipboard;
 mod cp;
 mod declared;
 mod doctor;
+mod document;
 mod download;
 mod enter;
 mod fork;

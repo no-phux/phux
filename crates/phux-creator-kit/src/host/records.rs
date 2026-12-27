@@ -188,6 +188,7 @@ impl Records {
             outcome: None,
             proc: None,
             stop: None,
+            why: None,
         };
         let block = Block {
             key,

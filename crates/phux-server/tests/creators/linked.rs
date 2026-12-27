@@ -50,7 +50,7 @@ pub(crate) fn hold(
     linked
 }
 
-fn text(body: &'static str) -> Input {
+pub(crate) fn text(body: &'static str) -> Input {
     Input {
         format: tag("text/plain"),
         body: Body::from(body),

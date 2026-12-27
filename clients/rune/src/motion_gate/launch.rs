@@ -14,13 +14,12 @@ use phux_client_runtime::{Client, Runtime};
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
-use rune::Env;
 use rune::motion_gate::{AllowRow, Job, Recording, Run};
 
 use super::{HZ, SIZE, Stage, cell, film, times};
 use crate::desk::Desk;
 use crate::launch::Resolved;
-use crate::test_support::{SCALE, live, scene::SCREEN};
+use crate::test_support::scene::SCREEN;
 use crate::wire_fixture::{answer, bootstrap, hello, outbound, request};
 
 pub(super) fn cells() -> Vec<(String, Job)> {
@@ -120,7 +119,7 @@ fn launched(client: &Arc<Client>) -> Stage {
             .checked_sub(Duration::from_secs(3600))
             .unwrap(),
     );
-    let rt = live::live(desk, SIZE, Env::new(true, SCALE));
+    let rt = super::window(desk, SIZE);
     let mut run = Run::new(rt, HZ);
     let film = film::Film::start(&mut run);
     let meter = film.is_none().then(|| times::Meter::start(&mut run));

@@ -5,7 +5,7 @@ use phux_core::block::{
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
-    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator,
+    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator, status_line,
 };
 
 use super::ask::Wait;
@@ -40,6 +40,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     block: key,
                     run,
                     outcome,
+                    why: status_line(&failed.why),
                 };
                 drop(self.change(&Caller::server(), op, &[], Beside::default(), now));
                 self.waits.started(id, at, Err(failed));
@@ -89,7 +90,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return resumed.map(|_| ());
         }
         let answer = resumed.as_ref().map_or(RunAnswer::Over, Clone::clone);
+        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, ToCreator::RunAnswered { at, answer });
+        if is_kept {
+            self.around.news(super::News::Resumed(at));
+        }
         self.answered(at.block);
         self.deliver_stops(id);
         resumed.map(|_| ())
@@ -391,6 +396,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             block,
             run,
             outcome,
+            why: None,
         });
         self.change(&Caller::server(), op, &[], Beside::default(), now)?;
         if let Some(stop) = self

@@ -70,17 +70,6 @@ test("push and pull_request resolve to the same paths", () => {
   }
 });
 
-test("a merge group diffs its queue commit against the group's base", () => {
-  const earlier = commitFiles({ "docs/development.md": "fixture\n" });
-  const queued = commitFiles({ "clients/rune/src/main.rs": "fixture\n" }, "HEAD");
-  const event = { merge_group: { base_sha: base, head_sha: queued } };
-  expect(run("merge_group", event)).toEqual({
-    kind: "paths",
-    paths: ["clients/rune/src/main.rs", "docs/development.md"],
-  });
-  expect(run("merge_group", { merge_group: { base_sha: earlier } }).kind).toBe("full");
-});
-
 test("a pull request diffs from the merge base, not the advanced base branch", () => {
   const head = commitFiles({ "docs/development.md": "fixture\n" });
   const advanced = commitFiles({ "new-product/unrelated.xyz": "fixture\n" });
@@ -101,7 +90,6 @@ test("unknown history, unrepresentable paths and explicit events request full va
     ["push", { before: "--help", after: base }],
     ["push", { before: base, after: commitFiles({ "docs/line\nbreak.md": "fixture\n" }) }],
     ["pull_request", {}],
-    ["merge_group", {}],
     ["push", []],
   ];
   for (const [name, event] of cases) expect(run(name, event).kind).toBe("full");
@@ -158,9 +146,6 @@ test("PR2406's root and OpenCode release metadata requests no compile lane", () 
   expect(
     run("pull_request", { pull_request: { base: { sha: before }, head: { sha: head } } }),
   ).toEqual({ kind: "release-metadata" });
-  expect(run("merge_group", { merge_group: { base_sha: before, head_sha: head } })).toEqual({
-    kind: "release-metadata",
-  });
   for (const path of [
     "crates/phux/src/main.rs",
     "crates/phux-protocol/src/wire.rs",

@@ -10,7 +10,7 @@ default-members = ["crates/phux"]
 exclude = ["clients", ".claude"]
 
 [workspace.package]
-version = "0.192.0"
+version = "0.192.4"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -65,6 +65,7 @@ phux-agent-rules = { path = "crates/phux-agent-rules" }
 phux-agent-host = { path = "crates/phux-agent-host" }
 phux-agent-session = { path = "crates/phux-agent-session" }
 phux-server = { path = "crates/phux-server" }
+phux-page = { path = "crates/phux-page" }
 phux-resource = { path = "crates/phux-resource" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }
 phux-terminal-api = { path = "crates/phux-terminal-api" }

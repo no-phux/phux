@@ -24,6 +24,34 @@ test "a stalled probe cannot keep a flood readable without a pause" {
     assert s.watch() is .None && s.wake(1000) == .Some(6000)
 }
 
+test "a try that is asked for while another is under way follows it at once, and may start a server" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--"
+        l.server.tries = 6
+        l.server.starts = true
+        l.server.try_now()
+        assert l.server.stands is .Trying
+        // The way is open, and only then it is known that no server runs there.
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.shut_door()
+        l.server.fd = std.os.into_raw(move ours)
+        let _ = l.server.greet(mut l.core)
+        l.server.try_now()
+        l.server.unheard = true
+        l.server.rx.push_str("lost no server there\n")
+        assert l.server.late_word(mut l.core)
+        std.os.close_quiet(move theirs)
+        assert l.server.stands is .Trying && l.server.wake(l.core.now_ns) == .Some(l.core.now_ns)
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "no server there")
+        assert l.server.stands is .Lost
+        l.server.close()
+    } }
+}
+
 test "a line that begins with 2.0 greets with it, and asks for its session at once" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let (ours, theirs) = std.os.unix_pair_nonblocking()?

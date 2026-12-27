@@ -52,7 +52,7 @@ runs:
       with:
         shared-key: ${{ inputs.cache-key }}-${{ steps.web-cache.outputs.flake }}
         workspaces: ${{ inputs.workspaces }}
-        # PRs and merge groups restore only. A queue receipt can skip the main
+        # PRs restore only. A PR's exact-tree receipt can skip the main
         # web jobs entirely, so the nightly warm explicitly opts into saves.
         save-if: ${{ github.repository == 'no-phux/phux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.record-main-cache == 'true')) }}
         cache-on-failure: "true"

@@ -160,3 +160,13 @@ test "in such a pane a drag takes the rows under the mouse, and past the edge th
     r.send(sgr(0, at.x, at.y, false))
     std.test.assert_eq("past the edge", r.clip(), "line 0\nline 1\nline 2")
 }
+
+test "a tile that is no terminal and takes input has the pointer too, held or not" {
+    let r = Rig.new("")
+    r.core.client.panes[1].takes = true
+    let at = r.at(2)
+    r.send("${sgr(0, at.x + 3, at.y + 2, true)}${sgr(0, at.x + 3, at.y + 2, false)}${sgr(35, at.x + 4, at.y + 2, true)}${sgr(65, at.x + 4, at.y + 2, true)}")
+    let m = r.mice()
+    assert [x.kind for x in m] == [bphux.state.MouseKind.Down, .Up, .Move, .Down]
+    assert m[3].button == B_WHEEL_DOWN && r.clip() == ""
+}

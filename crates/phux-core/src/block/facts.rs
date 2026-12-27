@@ -64,7 +64,8 @@ pub enum EndsWith {
     /// It runs in the server's hands. After a restart, its process is
     /// checked.
     Server,
-    /// It ends when its creator's process does.
+    /// It is in its creator's hands, and ends with that. A server that stops
+    /// for good has its creator end it.
     Creator,
     /// It lives elsewhere. After a restart it stays running until its
     /// creator reports.

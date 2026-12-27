@@ -51,6 +51,14 @@ impl Model {
             .map(|open| (open.block, open.run.id))
     }
 
+    /// Every run here that ends when a server stops for good. What lives
+    /// elsewhere goes on.
+    pub fn ends_with_server(&self) -> impl Iterator<Item = (BlockKey, RunId)> {
+        self.open_runs()
+            .filter(|open| open.here && open.ends_with != EndsWith::Itself)
+            .map(|open| (open.block, open.run.id))
+    }
+
     /// Whether nobody said yet that this run ended. Its block may be gone.
     #[must_use]
     pub fn is_open(&self, block: BlockKey, run: RunId) -> bool {

@@ -132,11 +132,13 @@ impl Lane {
     /// The independent journey pipeline. The terminal lane is untouched; the
     /// parent pane is an ordinary capture process.
     pub(crate) fn opencode_pipeline(&mut self) -> Result<()> {
+        // OpenCode's first request sets up its state. Beside a simulator that
+        // has just booted it has taken more than its 30 seconds.
+        self.start_opencode()?;
+        self.create_opencode_session()?;
         // Boot before pairing or staging the live service's readiness proof.
         self.create_simulator()?;
-        self.start_opencode()?;
         let configuration = self.start_server()?;
-        self.create_opencode_session()?;
         self.bind_parent_sink()?;
         let readiness = self.stage_opencode_readiness()?;
         let before = self.parent_input()?;

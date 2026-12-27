@@ -180,6 +180,7 @@ impl Who {
             only_looks: None,
             up: None,
             answers: None,
+            scale: None,
             asked_by: None,
         };
         ready.room.hear(seat, &framed(open));
@@ -238,6 +239,7 @@ fn setup_picture(who: Who) -> Ready {
                 height: 24,
                 cell: None,
             },
+            scale: None,
         });
         if width == 90 {
             ready.goes_with(36, 133 * WATCHERS);

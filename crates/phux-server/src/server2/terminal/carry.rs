@@ -27,7 +27,7 @@ use super::copies::{Copies, Place};
 use super::last::{Last, Saved};
 use super::left::{self, Left};
 use super::question::Question;
-use super::run::{Before, Run, Told};
+use super::run::{Before, Prompted, Run, Told};
 use super::signals::{Sent, Signals};
 use super::start::{Reports, launch};
 use super::{Terminals, lock, typing};
@@ -62,6 +62,8 @@ pub(super) struct Head {
     status: Status,
     #[serde(default)]
     detail: Detail,
+    #[serde(default)]
+    prompted: Prompted,
     #[serde(default)]
     question: Question,
     #[serde(flatten)]
@@ -247,6 +249,7 @@ pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, R
     let head = Head {
         status: told.status,
         detail: told.detail,
+        prompted: told.prompted,
         question: lock(&run.question).clone(),
         last: told.last.now().clone(),
         secret: token.map(|token| token.as_str().to_owned()),
@@ -312,7 +315,7 @@ impl Terminals {
             detail: head.detail,
             last: Last::goes_on(Saved::of(resume.start.saved.as_ref()), head.last),
             says: None,
-            prompted: false,
+            prompted: head.prompted,
         };
         let question = head.question.goes_on();
         let run = Run::begin(
@@ -329,12 +332,14 @@ impl Terminals {
             },
         );
         let run = run.map_err(failed)?;
+        run.still();
         if head.cell.is_some() {
             let size = Size {
                 width: head.cols.into(),
                 height: head.rows.into(),
                 unit: SizeUnit::Cells,
                 cell: head.cell,
+                scale: None,
             };
             if let Err(why) = run.resize(size) {
                 tracing::warn!(%why, "a terminal that goes on does not take its size");

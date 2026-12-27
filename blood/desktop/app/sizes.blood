@@ -32,3 +32,9 @@ priv fn App.goes_before(a: App, k: u64, j: u64, w: u64, i: u64) -> bool {
     if a.windows[k].id == a.keyed_win { return true }
     a.windows[w].id != a.keyed_win && k < w
 }
+
+/// How many pixels a cell of a window takes, as a program is told and as a tile that is no terminal is drawn.
+pub fn App.size_cells(mut a: App, n: u64, m: ui.terminal.CellMetrics, scale: f32) {
+    a.lines[n].core.cell = .Some(((m.cell_w * scale).round().to_u64(), (m.cell_h * scale).round().to_u64()))
+    a.lines[n].core.display = .Some(bphux.two.Display { cell: (m.cell_w * scale, m.cell_h * scale), dense: (scale * 100.0).round().to_u64(), foot: desk.pages.FOOT * scale })
+}

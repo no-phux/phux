@@ -126,6 +126,7 @@ impl Two {
             only_looks: Some(true),
             up: None,
             answers: None,
+            scale: None,
             asked_by: None,
         };
         self.link.send(open).await?;

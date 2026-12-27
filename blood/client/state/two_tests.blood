@@ -191,7 +191,7 @@ test "a tile whose program was gone before anybody looked is no terminal, and sa
     assert c.client.panes[i].is_content && c.contents[k].gone && c.client.panes[i].replica.text().contains("Its program is gone.")
     c.view_over(block, "nothing is left", .Nothing)
     assert c.client.notices.is_empty()
-    c.shows(block, "text/plain", false)
+    c.shows(block, "text/plain", .Nothing)
     assert !c.contents[k].gone
 }
 

@@ -93,6 +93,8 @@ priv fn picture(bytes: [u8], cols: u64, rows: u64, cell: (u64, u64)) -> Option<s
 pub fn Core.use_content(mut c: Core, pane: PaneId, a: Action) -> bool {
     let .Some(i) = c.pane_at(pane) else { return false }
     if !c.client.panes[i].is_content { return false }
+    // On 2.0 a key is one, whatever it is for.
+    if c.two is .Some(_) && c.client.panes[i].takes { return false }
     let takes = match c.content_at(pane) { .Some(k) => c.contents[k].takes && !c.contents[k].gone, .None => false }
     match a {
         .Paste { text } => if takes { c.drive(pane, .Paste { text: std.text.from_utf8_lossy(text) }) } else { c.takes_nothing(i) },
@@ -135,7 +137,7 @@ priv fn turned(k: Key, rows: u64) -> Option<vt.ScrollTarget> {
 }
 
 /// A view on a 2.0 server is open: what comes is `format`.
-pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, lost: bool) {
+pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, takes: bphux.two.Takes) {
     let .Some(i) = c.pane_of(block) else { return }
     let id = c.client.panes[i].id.clone()
     let other = format != bphux.two.VT
@@ -149,13 +151,23 @@ pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, lost: bool) {
         .Some(k) => { c.contents[k].format = format.clone(); c.contents[k].gone = false },
         .None => c.contents.push(Content { id, format: format.clone(), name: c.client.panes[i].title.clone(), sent: std.bytes.Bytes.new() }),
     }
-    if lost { c.takes_nothing(i) }
+    c.client.panes[i].takes = takes is .Events
+    if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].takes = takes is .Events; c.contents[k].gone = false }
+    if takes is .Lost { c.takes_nothing(i) }
+}
+
+/// What it is called now, and what it says beside that.
+pub fn Core.content_says(mut c: Core, i: u64, note: str) {
+    let p: view Pane = c.client.panes[i]
+    let .Some(n) = c.content_at(p.id) else { return }
+    c.contents[n].name = one_line(if p.title.is_empty() { p.program_title } else { p.title })
+    c.contents[n].note = one_line(note)
 }
 
 /// Its program is not there. It is a tile all the same, and no terminal, and what was seen of it stays.
 pub fn Core.shows_nothing(mut c: Core, block: bphux.two.Key) {
     let .Some(i) = c.pane_of(block) else { return }
-    if c.content_at(c.client.panes[i].id) is .None { c.shows(block, "", false) }
+    if c.content_at(c.client.panes[i].id) is .None { c.shows(block, "", .Nothing) }
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].gone = true }
 }
 

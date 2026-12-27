@@ -13,7 +13,7 @@ use phux_resource::creator::{Declaration, Refused, RunAt, Stop, ToCore, ToCreato
 
 use super::ask::Waits;
 use super::conn::Credit;
-use super::live::Live;
+use super::live::{Live, why};
 use super::pace::Pace;
 use super::port::Linked;
 use super::said::Said;
@@ -130,6 +130,8 @@ pub struct Registry<K, A> {
     pub(super) answering: Option<BlockKey>,
     /// Stops that wait for that answer, or for the start before them.
     pub(super) late_stops: BTreeMap<BlockKey, Effect>,
+    /// Runs that end because the server does.
+    pub(super) leaves: BTreeSet<(BlockKey, RunId)>,
     /// Where programs reach the ssh keys that clients lend, if they may.
     pub(super) ssh_agent: Option<PathBuf>,
     /// How many ids of its own each creator has used.
@@ -176,7 +178,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     pub fn new(
         model: Model,
         keep: K,
-        around: A,
+        mut around: A,
         server: InstanceId,
         keys: Box<dyn FreshKeys>,
     ) -> Result<Self, Failed> {
@@ -185,6 +187,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let mut ids: BTreeMap<CreatorName, usize> = BTreeMap::new();
         for external in model.clone().into_rows().externals {
             *ids.entry(external.creator).or_default() += 1;
+        }
+        // All else that a block says, its creator says again.
+        for block in model.blocks().filter(|block| why(block).is_some()) {
+            around.news(News::Live(block.key));
         }
         Ok(Self {
             model,
@@ -208,6 +214,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             saved,
             answering: None,
             late_stops: BTreeMap::new(),
+            leaves: BTreeSet::new(),
             ssh_agent: None,
             ids,
         })
