@@ -141,10 +141,6 @@ pub(crate) fn page() -> Page {
            `0600`, at most 256 KiB, oldest first out. `phux report new` and \
            `report-bug` take its last lines along, and those of the other logs, \
            without the text that a crash message quotes.\n\
-         - Routine full-queue terminal resyncs stay at debug level. To see them \
-           in the server log, run `phux config labs set resync-logs on` then \
-           `phux config reload`. Repeat with `off` to quiet them without a restart. \
-           Dropped broadcasts and unanswered resyncs still warn.\n\
          - `onboarding.json` records only the versioned first-use journey \
            stage. `onboarding.lock` serializes delivery within that profile. \
            State is best-effort: missing state starts the guidance, while \
