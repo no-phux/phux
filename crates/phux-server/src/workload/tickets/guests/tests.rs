@@ -66,7 +66,7 @@ fn a_link_that_starts_a_block_counts_before_it_is_used() -> Tested {
     place.invites(PLAN, None)?;
     assert_eq!(starter(PLAN)?, None, "who types does not start it");
     let whom = Invite {
-        host:HERE,
+        host: HERE,
         block: PLAN,
         called: "plan (@7)".to_owned(),
         may: May::Start,
