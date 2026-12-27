@@ -270,3 +270,46 @@ fn document_intents(client: &Client) -> Vec<phux_protocol::wire::frame::Document
         })
         .collect()
 }
+
+/// On a phone a tap on a screen that takes input brings the keyboard, and
+/// its keys type into the screen, not the terminal behind it.
+#[test]
+fn a_phone_types_into_a_controlled_surface() {
+    use crate::desk::phone::{Phone, Soft};
+    use phux_protocol::wire::frame::{DocumentInput, DocumentKey};
+    let (client, mut rt) = controlled_fixture();
+    let mut phone = Phone::default();
+    phone.keyboard = false;
+    rt.state.phone = Some(phone);
+    outbound(&client);
+    assert!(!rt.state.phone_keyboard_visible());
+    rt.update(|d, tx| {
+        d.document_press(&id(1), [250.0, 75.0, 400.0, 100.0]);
+        d.soft(&Soft::Char('h'), tx);
+        d.soft(&Soft::Key(Key::Backspace), tx);
+        // The system keyboard commits text, and Return as a newline.
+        assert!(d.document_text("hi"));
+        assert!(d.document_text("\n"));
+    });
+    assert!(
+        rt.state.phone_keyboard_visible(),
+        "a tap brings the keyboard"
+    );
+    step(&mut rt);
+    let typed = |t: &str| DocumentInput::Type { text: t.into() };
+    let key = |key| DocumentInput::Key { key };
+    let sent = document_intents(&client);
+    assert!(
+        matches!(sent.first(), Some(DocumentInput::Click { .. })),
+        "{sent:?}"
+    );
+    assert_eq!(
+        sent[1..],
+        [
+            typed("h"),
+            key(DocumentKey::Backspace),
+            typed("hi"),
+            key(DocumentKey::Enter)
+        ]
+    );
+}

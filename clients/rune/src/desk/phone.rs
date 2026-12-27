@@ -308,6 +308,9 @@ impl Desk {
         if super::native_input::accessory(self, soft, tx) {
             return;
         }
+        if self.document_soft(soft) {
+            return;
+        }
         // Chrome owns drawn keys too, as it owns physical/native keys.
         // Consume one-shot latches; never defer a blocked chord to the PTY.
         if tx.focused().is_some() {
@@ -379,10 +382,9 @@ impl Desk {
     }
 
     /// Keep the terminal's keyboard preference when visiting a viewless
-    /// resource, but don't mount its keyboard over that resource.
+    /// resource, but don't mount it over one that takes no typing.
     fn terminal_keyboard_requested(&self) -> bool {
-        self.phone.as_ref().is_some_and(|phone| phone.keyboard)
-            && !self.shown_resource().is_some_and(|id| self.is_document(id))
+        self.phone.as_ref().is_some_and(|phone| phone.keyboard) && !self.shows_untypable_document()
     }
 
     /// Whether a keyboard or the composer has the phone's attention: the
