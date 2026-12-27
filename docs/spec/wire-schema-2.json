@@ -1897,7 +1897,7 @@
     },
     {
       "answer": "FLAVORS",
-      "doc": "Asks what a flavor name means on the host that will run it. A guest hears only of what made a block they see, and of what they may open.",
+      "doc": "Asks what a flavor name means on the host that will run it.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -1948,7 +1948,7 @@
     },
     {
       "answer": "CREATORS",
-      "doc": "Reads what can make blocks. A guest hears only of what made a block they see, and of what they may open.",
+      "doc": "Reads what can make blocks.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -4260,7 +4260,7 @@
       "type_byte": "0xd9"
     },
     {
-      "doc": "What a flavor name means.",
+      "doc": "What a flavor name means. A guest hears only of what made a block they see, and of what they may open.",
       "fields": [
         {
           "doc": "The request.",
@@ -4296,7 +4296,7 @@
       "type_byte": "0xda"
     },
     {
-      "doc": "What can make blocks.",
+      "doc": "What can make blocks. A guest hears only of what made a block they see, and of what they may open.",
       "fields": [
         {
           "doc": "The request.",
