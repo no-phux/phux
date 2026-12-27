@@ -27,9 +27,11 @@ use crate::blocks::SessionView;
 use crate::engine::ClipboardText;
 use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
 
+mod chosen;
 mod copied;
 mod picture;
 
+pub use chosen::Letter;
 pub use picture::Picture;
 
 /// Most input kept for a view that is not open yet.

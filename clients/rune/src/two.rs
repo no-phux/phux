@@ -8,7 +8,7 @@
 //! [`Computer`] keeps the connection in the background. [`Two::poll`] takes
 //! what it says, once for each turn of the app, and never waits.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use phux_client::blocks::{Computer, News, Once, State};
 use phux_client_core::blocks::{HostView, Own, Request, SessionView};
@@ -19,10 +19,13 @@ use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose}
 use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
+pub(crate) mod changes;
+mod files;
 pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;
 
+use changes::{Closed, Going};
 use given::What;
 use inbox::Answers;
 use pane::Pane;
@@ -37,10 +40,15 @@ pub(crate) struct Two {
     own: Own,
     /// A block to go to once its session is here.
     wish: Option<BlockKey>,
+    /// Something new that this phone goes to.
+    going: Option<Going>,
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
     /// What was given and is not known to be done.
     owed: BTreeMap<wire::OperationId, What>,
+    /// Files on their way, and the request with a piece of the first.
+    files: VecDeque<files::File>,
+    piece: Option<u32>,
     /// What the server was last told is on this screen.
     said: Option<Showing>,
     /// How many panes there were, to tell one's frames from another's.
@@ -65,6 +73,10 @@ pub(crate) struct Turn {
     pub(crate) moved: bool,
     /// What did not work, in the words for a person.
     pub(crate) refused: Vec<String>,
+    /// This phone came to something new that it asked for.
+    pub(crate) arrived: bool,
+    /// Something closes, which can be taken back.
+    pub(crate) closed: Option<Closed>,
 }
 
 impl Two {
@@ -75,9 +87,12 @@ impl Two {
             session: None,
             own: Own::new(None),
             wish: None,
+            going: None,
             pane: None,
             answers: Answers::default(),
             owed: BTreeMap::new(),
+            files: VecDeque::new(),
+            piece: None,
             said: None,
             panes: 0,
             seen: true,
@@ -95,6 +110,8 @@ impl Two {
             turn.changed = true;
             self.hear(news, &mut turn);
         }
+        self.give_up_files("", &mut turn.refused);
+        turn.changed |= !turn.refused.is_empty();
         if turn.changed {
             self.settle(&mut turn);
         }
@@ -113,10 +130,12 @@ impl Two {
                 self.came += 1;
                 self.said = None;
                 self.leave_view();
+                self.push_file_again();
             }
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
             News::Became { operation, how } => {
+                self.follow(operation, &how, turn);
                 if let Some(words) = self.became(operation, &how, "")
                     && !turn.refused.contains(&words)
                 {
@@ -131,12 +150,19 @@ impl Two {
     fn leave_view(&mut self) {
         if let Some(pane) = &mut self.pane {
             pane.shown.leave();
+            pane.claimed &= pane.has_our_size();
         }
     }
 
     fn said_to_us(&mut self, message: &ToClient, turn: &mut Turn) {
         let taken = self.pane.as_mut().is_some_and(|pane| pane.hear(message));
+        if taken && matches!(message, ToClient::ViewOpened(_)) {
+            self.claim_again();
+        }
         if taken {
+            return;
+        }
+        if self.hear_file(message, "", &mut turn.refused) {
             return;
         }
         match message {
@@ -154,6 +180,7 @@ impl Two {
 
     /// Follow the records: which session, which block.
     fn settle(&mut self, turn: &mut Turn) {
+        turn.arrived |= self.arrive();
         self.choose_session();
         let Some(session) = self.session else {
             turn.moved = self.pane.take().is_some();
@@ -198,8 +225,15 @@ impl Two {
         }
     }
 
+    /// Go to a session that the person chose.
+    pub(crate) fn pick_session(&mut self, session: SessionKey) -> Turn {
+        self.going = None;
+        self.show_session(session);
+        self.settled()
+    }
+
     /// Go to a session. Its blocks come with its records.
-    pub(crate) fn show_session(&mut self, session: SessionKey) {
+    fn show_session(&mut self, session: SessionKey) {
         if self.session == Some(session) {
             return;
         }
@@ -215,6 +249,7 @@ impl Two {
 
     /// Go to a block, in whichever session it is.
     pub(crate) fn show_block(&mut self, session: SessionKey, block: BlockKey) -> Turn {
+        self.going = None;
         self.show_session(session);
         self.wish = Some(block);
         self.settled()
@@ -222,6 +257,7 @@ impl Two {
 
     /// Go to a tab of the session on screen, as it was left.
     pub(crate) fn show_tab(&mut self, tab: TabKey) -> Turn {
+        self.going = None;
         let own = &mut self.own;
         if let Some(session) = self.session {
             self.computer.records(|records| {
@@ -329,6 +365,14 @@ impl Two {
         pane.claimed = take;
         let block = pane.block;
         self.claim(block, if take { Hold::Take } else { Hold::Release });
+    }
+
+    /// A view that was opened again has no claim yet. The person did not give
+    /// theirs back, and nobody else had the size when the connection broke.
+    fn claim_again(&self) {
+        if let Some(pane) = self.pane.as_ref().filter(|pane| pane.claimed) {
+            self.claim(pane.block, Hold::Take);
+        }
     }
 
     fn claim(&self, block: BlockKey, claim: Hold) {
