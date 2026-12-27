@@ -44,7 +44,7 @@ pub(super) fn client_version() {
     if crate::json_output_requested() {
         return;
     }
-    let client = env!("PHUX_VERSION_LABEL").to_owned();
+    let client = phux_config::build_name::label().to_owned();
     for line in key_values(&[
         ("Client version", client),
         ("Client protocol", dotted(VERSION)),

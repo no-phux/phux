@@ -15,11 +15,13 @@ import { basename, dirname, join } from "node:path";
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
-import { api } from "../lib/github.ts";
+import { api, type Api } from "../lib/github.ts";
 import { capture, captureBytes } from "../lib/process.ts";
+import { ROOT } from "../lib/repo.ts";
+import { list, str, table } from "../lib/value.ts";
 import { nameBuild } from "../release/build-name.ts";
+import { pick, refusal } from "./built.ts";
 import { put } from "./carried.ts";
-import { find, onBlood, toolchain } from "./deps.ts";
 
 /**
  * What cargo does not see. All else counts, so that a new folder makes a build too many and never one too few.
@@ -36,6 +38,17 @@ export function keyOf(tree: string, others: readonly string[]): string {
     .slice(0, 32);
 }
 
+/** What compiles here: each says its version. */
+function toolchain(): string[] {
+  const tools = [
+    ["rustc", "-vV"],
+    ["cc", "--version"],
+    ["uname", "-sm"],
+  ];
+  if (process.platform === "darwin") tools.push(["xcrun", "--show-sdk-version"]);
+  return tools.map((tool) => capture(tool));
+}
+
 function artifact(target: string): string {
   const engine = basename(process.env["GHOSTTY_DIR"] ?? "");
   if (!engine.startsWith("engine-")) throw new Failure(`GHOSTTY_DIR names no engine: ${engine}`);
@@ -47,6 +60,41 @@ function artifact(target: string): string {
 export function keep(target: string): number {
   writeOutputs({ name: artifact(target) });
   return 0;
+}
+
+/** The newest package run whose commit is on BLOOD and that left NAME. */
+export function find(
+  name: string,
+  github: Api,
+  landed: (sha: string) => string | undefined,
+): { run: string; zip: string; digest: string } | undefined {
+  const repository = `repos/${process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux"}/actions`;
+  const query = `${repository}/artifacts?name=${name}&per_page=100`;
+  for (const each of list(table(github.json(query))["artifacts"])) {
+    const id = String(table(table(each)["workflow_run"])["id"]);
+    const run = table(github.json(`${repository}/runs/${id}`));
+    const sha = str(run["head_sha"]) ?? "";
+    const tree = landed(sha);
+    const why = tree === undefined ? "its commit is not on BLOOD" : refusal(run, sha, tree);
+    if (why !== undefined) {
+      console.error(`run ${id}: ${why}`);
+      continue;
+    }
+    const { id: zip, digest } = pick([each], name, run);
+    return { run: id, zip: `${repository}/artifacts/${zip}/zip`, digest };
+  }
+  return undefined;
+}
+
+/** The tree of SHA if BLOOD, as it was fetched last, has that commit. */
+function onBlood(sha: string): string | undefined {
+  if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
+  try {
+    git(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/BLOOD"], ROOT);
+    return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
+  } catch {
+    return undefined;
+  }
 }
 
 function fetched(zip: string, digest: string, into: string): void {
