@@ -2,6 +2,7 @@
 //! where one can go, and its pages. What a command does to the app itself is
 //! the same for both versions.
 
+use phux_client::blocks::forward::Ports;
 use phux_client_core::blocks::{SessionLine, rows, title};
 use phux_client_runtime::local_forward::Open;
 use phux_core::SessionKey;
@@ -62,12 +63,12 @@ impl Two {
             let lines = host.sessions().into_iter();
             let others =
                 lines.filter(|line| is_listed(host, line) && Some(line.session.key) != here);
-            Some(others.map(session_item).collect())
+            Some(others.map(session_item).collect::<Vec<_>>())
         });
         let blocks: Vec<Item> = blocks.unwrap_or_default();
         blocks
             .into_iter()
-            .chain(sessions.unwrap_or_else(Vec::new))
+            .chain(sessions.unwrap_or_default())
             .collect()
     }
 }
@@ -90,8 +91,7 @@ impl OnPhone {
             kind: "page",
             target: Target::Page(port),
         };
-        let running = self.ports.as_ref().map(|ports| ports.list());
-        let running = running.unwrap_or_default();
+        let running = self.ports.as_ref().map_or_default(Ports::list);
         let stops = running.iter().map(|forward| Item {
             title: format!(
                 "Forwarding localhost:{} → {}:{}",

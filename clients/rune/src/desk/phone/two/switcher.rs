@@ -110,7 +110,7 @@ impl Desk {
             None => on.two.end_peek(),
         }
         let front = at.and_then(|key| on.two.front_of(key));
-        let caption = front.map(|(_, title)| title).unwrap_or_default();
+        let caption = front.map_or_default(|(_, title)| title);
         let screens = on.two.take_screens();
         let came = !screens.is_empty();
         for (session, json) in screens {

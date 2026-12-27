@@ -29,7 +29,7 @@ impl OnPhone {
 
     /// What there is to tell of its ports.
     fn hear_ports(&self) -> Vec<(NoticeKind, String)> {
-        let said = self.ports.as_ref().map(Ports::said).unwrap_or_default();
+        let said = self.ports.as_ref().map_or_default(Ports::said);
         let name = &self.two.name;
         let words = said.into_iter().map(|said| match said {
             Said::Failed(why) => (
