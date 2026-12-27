@@ -1,4 +1,4 @@
-/// When a paste must be confirmed (crates/phux-tui/src/attach/paste_safety.rs).
+/// When a paste must be confirmed.
 namespace bphux.input
 
 priv fn has_end_mark(text: [u8]) -> bool {

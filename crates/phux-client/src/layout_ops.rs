@@ -11,7 +11,7 @@
 //! There is deliberately no headless focus mutation (ADR-0049). Use a
 //! dedicated, unsubscribed connection.
 
-use phux_protocol::ids::{ArrangementKey, AuthorityId, GroupId, ResourceId, Revision};
+use phux_protocol::ids::{ArrangementKey, AuthorityId, ResourceId, Revision};
 use phux_protocol::wire::frame::{ArrangementValue, ResourceRecord};
 use thiserror::Error;
 
@@ -51,9 +51,6 @@ impl From<MutationError> for LayoutOpsError {
         }
     }
 }
-
-/// The one Group that `Scope::Group` metadata lands in.
-pub const DEFAULT_LAYOUT_GROUP_ID: GroupId = crate::layout::LAYOUT_METADATA_GROUP;
 
 /// Errors from pure mutations and arrangement requests.
 #[derive(Debug, Error)]

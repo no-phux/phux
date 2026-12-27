@@ -129,7 +129,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         about: "One phux process sets these for another: an upgrade handoff, a service \
                 manager's unit, an ssh bridge. Setting one by hand is not supported.",
         names: &[
-            "PHUX_ALT_SCREEN_HANDOFF",
             "PHUX_ASKPASS",
             "PHUX_MCP_PID",
             "PHUX_MISSION_CHILD",
@@ -146,15 +145,14 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             phux_resource::handoff_env::PRIVACY_AT_START_ENV,
             "PHUX_UPGRADE_SNAPSHOT_DIR",
             "PHUX_UPGRADE_SOURCE_EXE",
-            "PHUX_VISITS",
             "PHUX_WAY",
         ],
     },
     EnvGroup {
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
-                They can change or go without notice. `PHUX_BLOOD_TUI` does nothing unless \
-                phux was built with its `blood-tui` feature. `PHUX_WORKLOAD_MTLS` is retired \
+                They can change or go without notice. `PHUX_BLOOD_TUI` names \
+                the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[

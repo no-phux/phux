@@ -221,7 +221,7 @@ pub const RESOURCE_PANE_OCCUPANT_KEY: &str = "phux.pane-occupant/v1";
 /// and `platform` are the sender's own `HELLO` words and `route` the whoami
 /// `auth_route` word, so the record is a hint and never an authentication
 /// fact. `client_name` stays free-form. phux's own programs send
-/// `phux-tui/<version>`, `phux-cli/<version>`, or `phux-mcp/<version>`;
+/// `bphux/<version>`, `phux-cli/<version>`, or `phux-mcp/<version>`;
 /// split on the last `/`, the same parse as the older `phux-client/<version>`.
 /// Clients must not set or delete it.
 pub const RESOURCE_CONTROLLER_KEY: &str = "phux.controller/v1";

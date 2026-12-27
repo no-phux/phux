@@ -2,5 +2,5 @@ id = "phux-terminal"
 name = "Phux"
 version = "1.0.0"
 contract = "1.20"
-description = "Open one Phux resource in an OpenCode terminal tab."
+description = "Open a phux session in an OpenCode terminal tab."
 capabilities = ["terminal"]

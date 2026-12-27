@@ -12,7 +12,7 @@
 //!   a libghostty cell style into a [`phux_core::screen::CellStyle`].
 //! - **`render-pool`**: `render_pool`, the pooled libghostty render trio,
 //!   with no kitty graphics and no png.
-//! - **`kitty`**: enables `render-pool`, then adds `sgr`, `kitty_replay`, and
+//! - **`kitty`**: enables `render-pool`, then adds `kitty_replay` and
 //!   the GHOSTSNP `snapshot` codec, over libghostty's kitty-graphics and png.
 
 #![forbid(unsafe_code)]
@@ -27,8 +27,6 @@ pub mod input;
 pub mod kitty_replay;
 #[cfg(feature = "render-pool")]
 pub mod render_pool;
-#[cfg(feature = "kitty")]
-pub mod sgr;
 #[cfg(feature = "kitty")]
 pub mod snapshot;
 

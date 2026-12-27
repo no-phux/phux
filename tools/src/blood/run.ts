@@ -78,11 +78,7 @@ async function drive(
   }
 }
 
-/**
- * A phux built without `blood-tui` ignores the client it is given and attaches
- * with its own UI, which passes everything. A client that is not there tells
- * the two apart, and must be refused without harm to the terminal.
- */
+/** A client that is not there is refused without harm to the terminal. */
 async function handsOver(phux: string, glass: Server, folder: string): Promise<void> {
   const server = await Server.start(phux, join(folder, "hands-over"));
   try {
@@ -95,9 +91,7 @@ async function handsOver(phux: string, glass: Server, folder: string): Promise<v
     );
     const screen = (await client.screen()).replaceAll("\n", "");
     if (end === true || !screen.includes("no-such-client")) {
-      throw new Failure(
-        `${phux} does not attach with the Blood client; build it with --features blood-tui`,
-      );
+      throw new Failure(`${phux} does not attach with the client it is given: ${screen}`);
     }
     if (end.status !== 1 || !end.cooked)
       throw new Failure(`a missing client ended badly: ${screen}`);

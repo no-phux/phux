@@ -31,7 +31,7 @@ allow-pairing = false     # `phux pair` mints nothing
 allow-relay = false       # no relay tunnel
 allow-forwarding = false  # no `phux forward`
 allow-share = false       # disable file sharing; keep revocation available
-allow-update-check = false # the terminal UI never looks for a newer phux
+allow-update-check = false # the desktop app never looks for a newer phux
 managed-by = "Example IT" # named in every refusal
 min-version = "1.0.0"     # an older phux locks everything
 ```
@@ -70,7 +70,7 @@ Keep the hyphens in key names. Omitted switches below default to `true`.
 | `allow-remote` | Boolean | Controls remote access, including pairing and relay. |
 | `allow-pairing`, `allow-relay`, `allow-forwarding` | Boolean | Lock individual features with `false`. |
 | `allow-share` | Boolean | Controls sharing independently of `allow-remote`. Inspect with `--transport share`. |
-| `allow-update-check` | Boolean | `false` suppresses the terminal UI's background release check and notice. `allow-remote` has no effect on this check. |
+| `allow-update-check` | Boolean | `false` suppresses the desktop app's background release check and notice. `allow-remote` has no effect on this check. |
 | `managed-by` | String | Optional administrator label. The file wins if both supply one. |
 | `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
 | `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |

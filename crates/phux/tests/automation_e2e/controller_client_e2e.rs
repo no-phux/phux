@@ -150,7 +150,7 @@ fn watch_json_distinguishes_tui_cli_and_mcp() {
 
     let mut tui = PtyAttach::start(&server.socket, &[SESSION], (80, 24), &[]);
     wait_until_attached(&server);
-    let tui_at = wait_for_product(&watch, &mut names, "phux-tui", 0, || tui.send(b"x"));
+    let tui_at = wait_for_product(&watch, &mut names, "bphux", 0, || tui.send(b"x"));
 
     let cli_at = wait_for_product(&watch, &mut names, "phux-cli", tui_at + 1, || {
         send_keys(&server);
@@ -167,13 +167,14 @@ fn watch_json_distinguishes_tui_cli_and_mcp() {
             panic!("client_name is not name/version: {name}");
         };
         assert!(!product.is_empty(), "{name}");
-        assert_eq!(ver, version, "{name}");
+        // The terminal client says no version of phux.
+        assert!(product == "bphux" || ver == version, "{name}");
     }
     let products: Vec<&str> = names
         .iter()
         .filter_map(|name| name.rsplit_once('/').map(|(product, _)| product))
         .collect();
-    assert!(products.contains(&"phux-tui"), "{names:?}");
+    assert!(products.contains(&"bphux"), "{names:?}");
     assert!(products.contains(&"phux-cli"), "{names:?}");
     assert!(products.contains(&"phux-mcp"), "{names:?}");
 }

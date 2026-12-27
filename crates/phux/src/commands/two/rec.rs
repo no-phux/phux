@@ -1,5 +1,5 @@
-//! `phux rec` on a 2.0 server: what a block that writes for a terminal shows, or a whole session as a client
-//! draws it. Whoever records only looks, so no size changes for it.
+//! `phux rec` on a 2.0 server: what a block that writes for a terminal shows, or a whole session in
+//! one picture. Whoever records only looks, so no size changes for it.
 
 use std::time::Duration;
 
@@ -12,14 +12,15 @@ use phux_core::block::{BlockKey, Outcome};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 use phux_protocol::v2::terminal::{SCREEN, VT, screen_of};
-use phux_record::MarkInbox;
-use phux_tui::attach::driver::blocks::Film;
+use phux_record::{Cells, MarkInbox, cells_for_pixels, parse_pixel_size};
 use tokio::time::{Instant, MissedTickBehavior, interval};
 
-use super::view::{Seen, View, undrawn};
+use super::film::Film;
+use super::view::{Seen, View};
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::RecArgs;
 use crate::commands::rec::{self, Counter, Plan};
+use crate::output::quoted;
 
 /// How often a recording looks for marks.
 const MARKS: Duration = Duration::from_millis(100);
@@ -40,10 +41,7 @@ pub(super) async fn run(two: Two, args: RecArgs) -> Done {
     };
     let target = args.target.as_deref();
     let source = if args.composited {
-        let size = match rec::composite_cells(args.size.as_deref(), json) {
-            Ok(size) => size,
-            Err(said) => return Ok(said),
-        };
+        let size = cells_of(args.size.as_deref())?;
         let film = two.film(target, size).await?;
         Source::Session {
             film: Box::new(film),
@@ -73,13 +71,13 @@ enum Source {
     Session {
         film: Box<Film>,
         /// Until its first frame.
-        size: Option<(u16, u16)>,
+        size: Option<Cells>,
     },
 }
 
 enum Heard {
     /// The screen from here on, and how large it is.
-    Picture((u16, u16), Vec<u8>),
+    Picture(Cells, Vec<u8>),
     Output(Bytes),
     /// It ended or was closed, with this status if it is known.
     Ended(Option<i32>),
@@ -105,7 +103,7 @@ impl Source {
                 Err(why) => Err(why.into()),
             },
             Self::Session { film, size } => {
-                let frame = film.next().await.map_err(|why| undrawn(&why))?;
+                let frame = film.next().await?;
                 Ok(match (frame, size.take()) {
                     (Some(frame), Some(size)) => Heard::Picture(size, frame),
                     (Some(frame), None) => Heard::Output(frame.into()),
@@ -116,7 +114,20 @@ impl Source {
     }
 }
 
-fn cells(size: &wire::Size) -> Option<(u16, u16)> {
+/// The grid for `--size`, in pixels of the face a recording is drawn with.
+fn cells_of(size: Option<&str>) -> Result<Cells, Refusal> {
+    let Some(text) = size else {
+        return Ok(cells_for_pixels(1920, 1080));
+    };
+    let (width, height) = parse_pixel_size(text).ok_or_else(|| {
+        let message = format!("--size {} is not WIDTHxHEIGHT pixels", quoted(text));
+        let remedy = "pass a size such as 1920x1080; both numbers must be greater than 0";
+        Refusal::new(codes::IO, message, remedy, EXIT_USAGE)
+    })?;
+    Ok(cells_for_pixels(width, height))
+}
+
+fn cells(size: &wire::Size) -> Option<Cells> {
     Some((size.width.try_into().ok()?, size.height.try_into().ok()?))
 }
 

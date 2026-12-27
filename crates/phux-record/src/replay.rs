@@ -9,11 +9,10 @@
 //!    dirty bit, or a recording that opens on a settled screen renders
 //!    nothing.
 //!
-//! The cell projection here is a knowing third copy of the one in
-//! `phux-tui`'s `attach/render.rs` and `phux-server`'s `grid/synthesizer.rs`;
-//! sharing it would force `phux-core` onto `libghostty-vt`.
-//! `crates/phux/tests/conformance/cell_projection_conformance.rs` holds the
-//! three to cell-for-cell agreement. Change one, change all three.
+//! The cell projection here is a knowing copy of the one in `phux-server`'s
+//! `grid/synthesizer.rs`; sharing it would force `phux-core` onto
+//! `libghostty-vt`. `crates/phux/tests/conformance/cell_projection_conformance.rs`
+//! holds the two to cell-for-cell agreement. Change one, change both.
 
 use libghostty_vt::Terminal as GhosttyTerminal;
 use libghostty_vt::color::Rgb as RgbColor;
@@ -49,8 +48,16 @@ pub struct Sampled {
 pub struct Replayer {
     /// Never handed out; see rule 1 in the module docs.
     term: GhosttyTerminal<'static>,
+    sampler: Sampler,
+}
+
+/// Samples a terminal that somebody else feeds. Rule 1 in the module docs
+/// holds for it too: it must be that terminal's only observer.
+#[derive(Debug)]
+pub struct Sampler {
     pool: RenderPool<'static>,
-    sampled_once: bool,
+    /// The terminal that was sampled last, by its number.
+    sampled: Option<u128>,
     /// The cursor as of the last emitted frame: a `DECTCEM` toggle changes
     /// the frame without dirtying a cell.
     last_cursor: Option<CursorState>,
@@ -69,12 +76,8 @@ impl Replayer {
             .map_err(|err| replay_err("terminal construction", &err))?;
         term.set_scrollback_max_lines(Some(0))
             .map_err(|err| replay_err("terminal construction", &err))?;
-        Ok(Self {
-            term,
-            pool: RenderPool::new().map_err(|err| replay_err("render pool", &err))?,
-            sampled_once: false,
-            last_cursor: None,
-        })
+        let sampler = Sampler::new()?;
+        Ok(Self { term, sampler })
     }
 
     /// Feed captured bytes into the emulator. Infallible: malformed input is
@@ -95,21 +98,61 @@ impl Replayer {
     /// The first call never returns `None`, and a cursor change counts as a
     /// change even when libghostty reports the grid clean.
     pub fn sample(&mut self) -> Result<Option<Sampled>, RecordError> {
-        let first = !self.sampled_once;
+        self.sampler.sample(&self.term, POOL_GENERATION)
+    }
+
+    /// The terminal's own colour table. Reads through the same render state
+    /// as `sample`; pending dirty state survives until a sample clears it.
+    pub(crate) fn theme(&mut self) -> Result<Theme, RecordError> {
+        let RenderWalk { snapshot, .. } = self
+            .sampler
+            .pool
+            .begin(&self.term, POOL_GENERATION)
+            .map_err(|err| replay_err("snapshot", &err))?;
+        let colors = snapshot
+            .colors()
+            .map_err(|err| replay_err("colors", &err))?;
+        Ok(Theme {
+            fg: rgb(colors.foreground),
+            bg: rgb(colors.background),
+            palette: colors.palette.map(rgb),
+        })
+    }
+}
+
+impl Sampler {
+    /// One that has sampled nothing yet.
+    pub fn new() -> Result<Self, RecordError> {
+        Ok(Self {
+            pool: RenderPool::new().map_err(|err| replay_err("render pool", &err))?,
+            sampled: None,
+            last_cursor: None,
+        })
+    }
+
+    /// Sample `term`, or `None` when nothing in it changed since the last
+    /// call. `number` tells it from every other terminal, and one with a new
+    /// number is always sampled.
+    pub fn sample(
+        &mut self,
+        term: &GhosttyTerminal<'static>,
+        number: u128,
+    ) -> Result<Option<Sampled>, RecordError> {
+        let first = self.sampled != Some(number);
         let RenderWalk {
             snapshot,
             rows,
             cells,
         } = self
             .pool
-            .begin(&self.term, POOL_GENERATION)
+            .begin(term, number)
             .map_err(|err| replay_err("snapshot", &err))?;
         let view = read_view(&snapshot)?;
         let cursor_changed = view.cursor != self.last_cursor;
         if !first && !cursor_changed && matches!(view.dirty, Dirty::Clean) {
             return Ok(None);
         }
-        self.sampled_once = true;
+        self.sampled = Some(number);
 
         let mut frame = RenderedFrame::blank(view.cols, view.rows);
 
@@ -140,23 +183,6 @@ impl Replayer {
             // A partial dirty that touched no row falls back to whole-canvas.
             dirty_rows: if whole_canvas { None } else { band },
         }))
-    }
-
-    /// The terminal's own colour table. Reads through the same render state
-    /// as `sample`; pending dirty state survives until a sample clears it.
-    pub(crate) fn theme(&mut self) -> Result<Theme, RecordError> {
-        let RenderWalk { snapshot, .. } = self
-            .pool
-            .begin(&self.term, POOL_GENERATION)
-            .map_err(|err| replay_err("snapshot", &err))?;
-        let colors = snapshot
-            .colors()
-            .map_err(|err| replay_err("colors", &err))?;
-        Ok(Theme {
-            fg: rgb(colors.foreground),
-            bg: rgb(colors.background),
-            palette: colors.palette.map(rgb),
-        })
     }
 }
 

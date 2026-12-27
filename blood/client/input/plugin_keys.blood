@@ -1,6 +1,5 @@
 /// Keys that plugins ask for: after the prefix (crates/phux-config/src/plugin/actions.rs,
-/// merge_plugin_bindings), and one chord for everywhere
-/// (crates/phux-tui/src/attach/plugin_catalog/shortcuts.rs). The config wins over them, and an earlier
+/// merge_plugin_bindings), and one chord for everywhere. The config wins over them, and an earlier
 /// plugin over a later one.
 namespace bphux.input
 

@@ -1,5 +1,5 @@
 /// The status bar: tabs on the left, the session and clock on the right, and the chips that lie
-/// over its right end. Its rules are `crates/phux-tui/src/render/chrome/status_bar`'s.
+/// over its right end.
 namespace bphux.screen
 
 /// What is under a cell of the terminal, for the mouse.

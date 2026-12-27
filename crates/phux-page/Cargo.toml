@@ -19,7 +19,7 @@ line2 = ["phux-client/line2", "phux-protocol/line2"]
 
 [dependencies]
 phux-core.workspace = true
-phux-client = { path = "../phux-client", default-features = false }
+phux-client.workspace = true
 phux-client-core.workspace = true
 phux-protocol.workspace = true
 phux-resource.workspace = true

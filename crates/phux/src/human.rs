@@ -3,6 +3,9 @@
 //! per line. Every listing verb renders through these so `ls`, `status`,
 //! `doctor`, `perf` and the rest line up the same way.
 
+use phux_protocol::text::is_bidi_control;
+use unicode_width::UnicodeWidthChar as _;
+
 /// Two spaces between columns, and between a label and its value.
 const GUTTER: &str = "  ";
 
@@ -212,7 +215,7 @@ pub(crate) fn print_key_values<L: AsRef<str>, V: AsRef<str>>(fields: &[(L, V)]) 
 /// rewrite the listing around it.
 pub(crate) fn printable(text: &str) -> String {
     text.chars()
-        .filter(|ch| !ch.is_control() && !phux_tui::render::is_bidi_control(*ch))
+        .filter(|ch| !ch.is_control() && !is_bidi_control(*ch))
         .collect()
 }
 
@@ -234,15 +237,15 @@ pub(crate) fn name_cell(name: &str) -> String {
 /// The cells `text` advances a terminal, ignoring SGR escape sequences
 /// (a coloured status mark) and anything unprintable.
 fn width(text: &str) -> usize {
-    use phux_tui::render::chrome::status_bar::widgets::{cell_width, display_width};
-    if !text.contains('\x1b') {
-        return display_width(text);
-    }
+    let cell = |ch: char| match ch.width() {
+        Some(cells) if !is_bidi_control(ch) => cells,
+        _ => 0,
+    };
     let mut columns = 0;
     let mut chars = text.chars();
     while let Some(ch) = chars.next() {
         if ch != '\x1b' {
-            columns += cell_width(ch).unwrap_or(0);
+            columns += cell(ch);
         } else if chars.next() == Some('[') {
             // CSI: ESC [ parameters final-byte.
             let _ = chars.by_ref().find(|c| ('\x40'..='\x7e').contains(c));

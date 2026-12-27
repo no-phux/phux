@@ -1,10 +1,12 @@
 // Keep frozen fixtures frozen.
 //
-// Each file under crates/*/tests/fixtures/frozen/ and
-// crates/phux-server/tests/fixtures/upgrade-blob/ is something a released image
+// Each file under a frozen/ folder of fixtures (crates/*/tests/fixtures/ and
+// blood/client/net/golden/) and crates/phux-server/tests/fixtures/upgrade-blob/
+// is something a released image
 // wrote and a later one must read. They are the only proof that a rename is
 // safe, and a sweeping rename would otherwise rewrite the proof along with the
-// code. Add a fixture; never edit, move, or delete one (crates/phux-frozen).
+// code. Add a fixture; never edit or delete one (crates/phux-frozen). One moves,
+// byte for byte, only with the code that reads it.
 //
 // The diff is from the merge base with origin/main to the working tree, so it
 // needs origin/main fetched with history (the guards job checks out with
@@ -27,6 +29,10 @@ const STORED = [
   "crates/phux-server/src/org_store/v1/receipts.rs",
   "crates/phux-server/src/org_store/v1/records.rs",
 ];
+const FROZEN = [
+  ":(glob)crates/*/tests/fixtures/frozen/**",
+  ":(glob)blood/client/net/golden/frozen/**",
+];
 const FIELD = /^\s*(?:pub(?:\([a-z]+\))?\s+)?([a-z_][a-z0-9_]*):\s.*,\s*$/;
 
 function mergeBase(base: string, cwd: string): string {
@@ -35,6 +41,11 @@ function mergeBase(base: string, cwd: string): string {
   } catch {
     throw new Error(`frozen-fixtures: no merge base with ${base}, so nothing was checked`);
   }
+}
+
+// The format and the number of a fixture, whichever folder holds it.
+function inFrozen(path: string): string {
+  return path.slice(path.lastIndexOf("/frozen/") + 1);
 }
 
 function frozenFailures(base: string, cwd: string): string[] {
@@ -47,17 +58,28 @@ function frozenFailures(base: string, cwd: string): string[] {
       "--diff-filter=MDT",
       from,
       "--",
-      ":(glob)crates/*/tests/fixtures/frozen/**",
+      ...FROZEN,
       "crates/phux-server/tests/fixtures/upgrade-blob",
     ],
     cwd,
   )
     .split("\n")
     .filter(Boolean);
-  const edited = changed.map(
-    (path) =>
-      `${path}: frozen fixture changed; restore it and freeze the new shape in a new fixture (crates/phux-frozen)`,
+  const kept = new Set(
+    git(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...FROZEN], cwd)
+      .split("\n")
+      .filter((path) => path !== "" && existsSync(join(cwd, path)))
+      .map((path) => `${inFrozen(path)}\n${readFileSync(join(cwd, path), "utf8")}`),
   );
+  const moved = (path: string) =>
+    !existsSync(join(cwd, path)) &&
+    kept.has(`${inFrozen(path)}\n${git(["show", `${from}:${path}`], cwd)}`);
+  const edited = changed
+    .filter((path) => !moved(path))
+    .map(
+      (path) =>
+        `${path}: frozen fixture changed; restore it and freeze the new shape in a new fixture (crates/phux-frozen)`,
+    );
   return [...edited, ...droppedFields(from, cwd)];
 }
 
@@ -130,6 +152,14 @@ test("an edited fixture or a bare persisted-field rename is refused", () => {
       "crates/phux-config/tests/fixtures/frozen/v1.toml",
       "crates/phux-server/tests/fixtures/upgrade-blob/0001.json",
     ]);
+    git(["checkout", "--quiet", "--", "crates"], root);
+    // Its reader is in Blood now: the same bytes there are the same proof.
+    rmSync(join(root, "crates/phux-config/tests/fixtures/frozen/v1.toml"));
+    write("blood/client/net/golden/frozen/v1.toml", "a = 3\n");
+    expect(frozenFailures("main", root)).toHaveLength(1);
+    write("blood/client/net/golden/frozen/v1.toml", "a = 1\n");
+    expect(frozenFailures("main", root)).toEqual([]);
+    rmSync(join(root, "blood"), { recursive: true });
     git(["checkout", "--quiet", "--", "crates"], root);
 
     blob(
