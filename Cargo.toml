@@ -62,6 +62,7 @@ phux-vt = { path = "crates/phux-vt" }
 phux-core = { path = "crates/phux-core" }
 phux-agent-rules = { path = "crates/phux-agent-rules" }
 phux-agent-session = { path = "crates/phux-agent-session" }
+phux-chat = { path = "crates/phux-chat" }
 phux-page = { path = "crates/phux-page" }
 phux-resource = { path = "crates/phux-resource" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }

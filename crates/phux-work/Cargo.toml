@@ -1,6 +1,6 @@
 [package]
 name = "phux-work"
-description = "Durable work store and its keeper: objectives, runs, bindings, signals, and an append-only event log, written only by one keeper per host."
+description = "Mail between agents and claims on paths, written by one keeper per host."
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -12,11 +12,8 @@ authors.workspace = true
 [lints]
 workspace = true
 
-[features]
-
 [dependencies]
 jiff.workspace = true
-phux-protocol.workspace = true
 getrandom = "0.4"
 # `flock` for the exclusive writer lock and `poll` for the keeper's idle exit.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event"] }

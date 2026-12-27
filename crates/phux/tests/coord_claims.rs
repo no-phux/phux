@@ -98,9 +98,15 @@ impl Drop for CliStore {
     reason = "validate legacy wire fields without executing legacy mutations"
 )]
 enum LegacyRequest {
-    List(phux_work::ListFilter),
+    List {
+        repo: Option<String>,
+        archived: bool,
+    },
     TakeClaim(phux_work::TakeClaim),
-    ReleaseClaim { holder: String, paths: Vec<String> },
+    ReleaseClaim {
+        holder: String,
+        paths: Vec<String>,
+    },
 }
 
 struct LegacyCli {

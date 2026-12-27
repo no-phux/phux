@@ -14,22 +14,19 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use phux_work::{
-    AddObjective, Client, Endpoint, Error, KeeperExit, ListFilter, ObjectiveState, OperationId,
-    StateEdit, run_keeper,
-};
+use phux_work::{Client, Endpoint, Error, KeeperExit, OperationId, ReadMail, SendMail, run_keeper};
 
 fn endpoint(root: &Path) -> Endpoint {
     Endpoint::new(&root.join("state"), &root.join("run"))
 }
 
-fn add(repo: &str, title: &str) -> AddObjective {
-    AddObjective {
-        repo: repo.to_owned(),
-        title: title.to_owned(),
-        description: String::new(),
+fn mail(body: &str) -> SendMail {
+    SendMail {
+        thread: "tests".to_owned(),
+        from: "tester".to_owned(),
+        to: vec!["@7".to_owned()],
+        body: body.to_owned(),
         operation_id: OperationId::generate().expect("id"),
-        actor: "tester".to_owned(),
     }
 }
 
@@ -62,21 +59,24 @@ fn concurrent_callers_share_one_keeper_and_lose_nothing() {
     let callers: Vec<_> = (0..16)
         .map(|index| {
             let client = Client::new(endpoint.clone(), None);
-            thread::spawn(move || client.add(add("phux", &format!("task-{index}"))))
+            thread::spawn(move || client.send_mail(mail(&format!("{index}"))))
         })
         .collect();
     for caller in callers {
-        caller.join().expect("join").expect("add");
+        caller.join().expect("join").expect("send");
     }
     let client = Client::new(endpoint.clone(), None);
-    let tasks = client
-        .list(ListFilter {
-            repo: Some("phux".to_owned()),
-            archived: false,
+    let all = client
+        .read_mail(ReadMail {
+            reader: "@7".to_owned(),
+            thread: None,
+            all: true,
+            mark_read: false,
+            limit: 0,
         })
-        .expect("list");
-    let numbers: BTreeSet<_> = tasks.iter().map(|task| task.alias.number).collect();
-    assert_eq!(numbers, (1..=16).collect());
+        .expect("read");
+    let said: BTreeSet<_> = all.into_iter().map(|mail| mail.body).collect();
+    assert_eq!(said, (0..16).map(|index| index.to_string()).collect());
 
     assert_eq!(
         keeper.join().expect("join").expect("keeper"),
@@ -132,7 +132,7 @@ fn a_leaving_keeper_takes_no_more_requests_and_drops_none() {
         let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(60));
         let mut other = UnixStream::connect(&endpoint.socket).expect("connect");
         let mut queued = UnixStream::connect(&endpoint.socket).expect("connect");
-        let request = r#"{"build":"BUILD","request":{"op":"open_runs"}}"#;
+        let request = r#"{"build":"BUILD","request":{"op":"claims"}}"#;
         for (stream, build) in [(&mut queued, "yet another"), (&mut other, "another")] {
             writeln!(stream, "{}", request.replace("BUILD", build)).expect("send");
         }
@@ -205,101 +205,11 @@ fn fenced_leases_cross_the_keeper_without_losing_mutation_preconditions() {
 }
 
 #[test]
-fn the_keeper_stays_up_while_work_is_open_and_exits_once_it_is_not() {
-    let idle = Duration::from_millis(300);
-    let (_root, endpoint, keeper) = start_keeper(idle);
-    let client = Client::new(endpoint.clone(), None);
-    let added = client.add(add("phux", "open")).expect("add");
-    client
-        .record_state(StateEdit {
-            alias: added.objective.alias.clone(),
-            state: ObjectiveState::Working,
-            expected_revision: added.objective.revision,
-            operation_id: OperationId::generate().expect("id"),
-            actor: "tester".to_owned(),
-            event_kind: None,
-        })
-        .expect("working");
-    thread::sleep(idle + Duration::from_millis(200));
-    assert!(
-        endpoint.socket.exists(),
-        "a working task keeps the keeper up"
-    );
-    assert_eq!(
-        client
-            .show(added.objective.alias.clone())
-            .expect("show")
-            .state,
-        ObjectiveState::Working
-    );
-    let shown = client.show(added.objective.alias).expect("show");
-    client
-        .record_state(StateEdit {
-            alias: shown.alias,
-            state: ObjectiveState::DoneUnchecked,
-            expected_revision: shown.revision,
-            operation_id: OperationId::generate().expect("id"),
-            actor: "tester".to_owned(),
-            event_kind: Some("done_unchecked".to_owned()),
-        })
-        .expect("done");
-    assert_eq!(
-        keeper.join().expect("join").expect("keeper"),
-        KeeperExit::Idle
-    );
-}
-
-#[test]
 fn without_a_launcher_a_missing_keeper_is_an_error() {
     let root = tempfile::tempdir().expect("tempdir");
     let client = Client::new(endpoint(root.path()), None);
-    let result = client.list(ListFilter {
-        repo: None,
-        archived: false,
-    });
+    let result = client.claims(phux_work::ClaimFilter::default());
     assert!(matches!(result, Err(Error::Keeper(_))), "{result:?}");
-}
-
-#[test]
-fn open_work_does_not_hold_a_keeper_whose_server_is_gone() {
-    let root = tempfile::tempdir().expect("tempdir");
-    let endpoint = endpoint(root.path());
-    let server_alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let keeper = {
-        let endpoint = endpoint.clone();
-        let alive = server_alive.clone();
-        thread::spawn(move || {
-            phux_work::run_keeper_with(
-                &endpoint,
-                Duration::from_millis(200),
-                || {},
-                move || alive.load(std::sync::atomic::Ordering::SeqCst),
-            )
-        })
-    };
-    wait_for_socket(&endpoint);
-    let client = Client::new(endpoint, None);
-    let added = client.add(add("phux", "open")).expect("add");
-    client
-        .record_state(StateEdit {
-            alias: added.objective.alias,
-            state: ObjectiveState::Working,
-            expected_revision: added.objective.revision,
-            operation_id: OperationId::generate().expect("id"),
-            actor: "tester".to_owned(),
-            event_kind: None,
-        })
-        .expect("working");
-    thread::sleep(Duration::from_millis(400));
-    assert!(
-        !keeper.is_finished(),
-        "open work holds a keeper while the server lives"
-    );
-    server_alive.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(
-        keeper.join().expect("join").expect("keeper"),
-        KeeperExit::Idle
-    );
 }
 
 /// Ends by itself within this, long before it is idle.
@@ -317,7 +227,7 @@ fn leaves(keeper: Keeper) -> KeeperExit {
 fn start_and_lose_the_store() -> (tempfile::TempDir, Endpoint, Keeper) {
     let (root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
     let client = Client::new(endpoint.clone(), None);
-    client.add(add("phux", "before")).expect("add");
+    client.send_mail(mail("before")).expect("send");
     std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
     (root, endpoint, keeper)
 }
@@ -338,7 +248,7 @@ fn a_keeper_whose_store_is_gone_ends() {
 fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
     let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
     let client = Client::new(endpoint.clone(), None);
-    client.add(add("phux", "before")).expect("add");
+    client.send_mail(mail("before")).expect("send");
     std::fs::remove_file(&endpoint.socket).expect("remove");
     std::fs::write(&endpoint.socket, "of another").expect("write");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
@@ -351,8 +261,8 @@ fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
 #[test]
 fn a_keeper_whose_store_is_gone_takes_no_request() {
     let (_root, endpoint, keeper) = start_and_lose_the_store();
-    let added = Client::new(endpoint, None).add(add("phux", "lost"));
-    assert!(added.is_err(), "{added:?}");
+    let sent = Client::new(endpoint, None).send_mail(mail("lost"));
+    assert!(sent.is_err(), "{sent:?}");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
 }
 
@@ -362,7 +272,7 @@ fn a_keeper_whose_store_is_gone_takes_no_request() {
 fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
     let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
     let client = Client::new(endpoint.clone(), None);
-    client.add(add("phux", "before")).expect("add");
+    client.send_mail(mail("before")).expect("send");
     let mut stream = UnixStream::connect(&endpoint.socket).expect("connect");
     writeln!(stream, "nonsense").expect("send");
     let refused: serde_json::Value = serde_json::from_reader(BufReader::new(stream)).expect("json");
@@ -370,11 +280,7 @@ fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
     let mut slow = UnixStream::connect(&endpoint.socket).expect("connect");
     thread::sleep(Duration::from_millis(300));
     std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
-    writeln!(
-        slow,
-        r#"{{"build":"{build}","request":{{"op":"open_runs"}}}}"#
-    )
-    .expect("send");
+    writeln!(slow, r#"{{"build":"{build}","request":{{"op":"claims"}}}}"#).expect("send");
     let mut answer = String::new();
     BufReader::new(&slow).read_line(&mut answer).expect("read");
     assert!(answer.contains("stale"), "{answer}");

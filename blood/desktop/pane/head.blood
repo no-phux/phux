@@ -59,7 +59,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
-        if show && fits > 0.0 { tools(f, t, fits, here, mut v) }
+        if show && fits > 0.0 { tools(f, t, fits, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
     v.describe_label("Pane header")
@@ -86,6 +86,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
 
 /// What comes and goes by itself. It stands before the buttons, which stay at the end, and has the `left` that they leave.
 priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: bool, left: f32, mut v: ui.View<Msg>) {
+    if !t.notices.tells() { v.text("muted", t.notices.word(), v.style(small(f.look.quiet))) }
     if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
     if t.copying is .Some(copying) {
         v.text("copying", ui.tokens.fit(copying, (std.num.max(left, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))
@@ -119,7 +120,7 @@ priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w
 priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { lasting_take(f, t) > 0.0 || t.below > 0 }
 
 /// About how wide the buttons are that stay when they are not pressed, with the gaps between them.
-priv fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
+pub fn lasting_take(f: desk.base.Facts, t: desk.base.Tile) -> f32 {
     let wide: f32 = 0.0
     if waits(f, t) { wide += 66.0 }
     if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 } else { 67.0 } }
@@ -139,7 +140,7 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
 priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
     v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>
-        if width >= 40.0 { v.canvas_static("prompt", ui.Size { w: 16.0, h: 16.0 }) { mut p => prompt(mut p, ink) } }
+        if width >= 40.0 { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
         let letters = if width >= 40.0 { width - 22.0 } else { width }
         v.text("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), v.style(small(ink)))
     }

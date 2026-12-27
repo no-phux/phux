@@ -76,30 +76,10 @@ pub enum KeeperExit {
 
 /// Serve `endpoint` until one of the [`KeeperExit`] conditions.
 ///
-/// `on_serving` runs once the socket is bound and the store is open, before
-/// the accept loop. The keeper stays up past `idle_exit` while any objective
-/// is `working` or `queued`.
-///
 /// # Errors
 ///
 /// The lock, socket, or poll failed before or while serving.
 pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit, Error> {
-    run_keeper_with(endpoint, idle_exit, || {}, || true)
-}
-
-/// [`run_keeper`] with a hook invoked once this process is the keeper, and
-/// `server_alive`, asked at each idle deadline: open work holds the keeper
-/// only while the server it projects for is still there.
-///
-/// # Errors
-///
-/// The lock, socket, or poll failed before or while serving.
-pub fn run_keeper_with(
-    endpoint: &Endpoint,
-    idle_exit: Duration,
-    on_serving: impl FnOnce() + Send,
-    server_alive: impl Fn() -> bool,
-) -> Result<KeeperExit, Error> {
     if let Some(parent) = nonempty_parent(&endpoint.store) {
         fs::create_dir_all(parent)?;
         lock::set_private_dir(parent)?;
@@ -125,7 +105,7 @@ pub fn run_keeper_with(
         Err(err) => return Err(err.into()),
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    let own_socket = Own::at(&endpoint.socket)?;
+    let own_socket = Own::at(&endpoint.socket);
     let socket = Socket(&own_socket);
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -143,15 +123,11 @@ pub fn run_keeper_with(
             return Ok(KeeperExit::StoreFailed);
         }
     };
-    let own_store = Own::at(&endpoint.store)?;
+    let own_store = Own::at(&endpoint.store);
     let own = [&own_lock, &own_store, &own_socket];
     // Without the socket, what is written is still kept.
     let is_kept = || own_lock.is_there() && own_store.is_there();
-    if !is_kept() {
-        return Ok(KeeperExit::Gone);
-    }
     let pid = PidFile::write(&endpoint.store);
-    on_serving();
     let mut waiters = Waiters::default();
     let (exit, mut turned_away) = loop {
         match next_event(&listener, &waiters, idle_exit, &own)? {
@@ -163,12 +139,7 @@ pub fn run_keeper_with(
             Event::Gone => break (KeeperExit::Gone, Vec::new()),
             Event::HungUp(gone) => waiters.forget(&gone),
             Event::Deadline => waiters.expire(Instant::now(), &mut store),
-            Event::Idle => {
-                if store.has_open_work().unwrap_or(true) && server_alive() {
-                    continue;
-                }
-                break (KeeperExit::Idle, Vec::new());
-            }
+            Event::Idle => break (KeeperExit::Idle, Vec::new()),
         }
     };
     // Whoever hears that this keeper is leaving comes straight back, and must
@@ -367,23 +338,6 @@ fn refuse(stream: &UnixStream, fault: Fault) {
 
 fn handle(store: &mut Store, request: Request) -> Response {
     let result = match request {
-        Request::Add(request) => store.add(request).map(Response::Applied),
-        Request::List(filter) => store.list(&filter).map(Response::Objectives),
-        Request::Show { alias } => store.show(&alias).map(Response::Objective),
-        Request::Edit(request) => store.edit(request).map(Response::Applied),
-        Request::Archive(request) => store.archive(request).map(Response::Applied),
-        Request::Restore(request) => store.restore(request).map(Response::Applied),
-        Request::RecordState(request) => store.record_state(request).map(Response::Applied),
-        Request::RaiseSignal(request) => store.raise_signal(request).map(Response::Applied),
-        Request::Signals { alias } => store.signals(&alias).map(Response::Signals),
-        Request::PlanStart(request) => store.plan_start(&request).map(Response::StartPlan),
-        Request::ReplayStart(request) => store.replay_start(&request).map(Response::StartReplay),
-        Request::CommitStart(request) => store.commit_start(request).map(Response::StartApplied),
-        Request::OpenRuns => store.open_runs().map(Response::OpenRuns),
-        Request::LaunchQueued(request) => store.launch_queued(request).map(Response::StartApplied),
-        Request::ReplayLaunch { operation_id } => store
-            .replay_launch(&operation_id)
-            .map(Response::StartReplay),
         Request::SendMail(request) => store.send_mail(&request).map(Response::Sent),
         Request::ReadMail(request) => store.read_mail(&request).map(Response::Mail),
         Request::AckMail(request) => store.ack_mail(&request).map(Response::Acked),
@@ -495,7 +449,7 @@ mod compatibility_tests {
     #[test]
     fn matching_version_duplicate_fields_are_rejected_before_dispatch() {
         let line = format!(
-            r#"{{"build":"{BUILD}","request":{{"op":"list","repo":null,"archived":false,"archived":true}}}}"#
+            r#"{{"build":"{BUILD}","request":{{"op":"claims","path":null,"holder":null,"holder":"@7"}}}}"#
         );
         let Decoded::Rejected(response) = decode(&line) else {
             panic!("duplicate fields reached dispatch");

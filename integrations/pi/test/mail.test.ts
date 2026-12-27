@@ -40,8 +40,6 @@ async function settle(): Promise<void> {
 for (const env of [
   { PHUX_TERMINAL_ID: "749" },
   { PHUX_AGENT_ADDRESS: "ordinary-address" },
-  { PHUX_CHAT_RECORD: "/private/chat record" },
-  { PHUX_CHAT_RECORD: "/private/chat record", PHUX_AGENT_ADDRESS: "claim-holder" },
 ]) {
   test(`mail reaches the conversation as a follow-up for ${JSON.stringify(env)}`, async () => {
     const pi = fakePi();

@@ -7,12 +7,13 @@ use phux_client::blocks::{LinkError, same};
 use phux_client::pane_requests::TagAction as Performed;
 use phux_client_core::blocks::Request;
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TagName};
+use phux_core::block::{Block, TagName};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::Target;
 
 use super::aim::read;
+use super::change::Thing;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 
 pub(super) async fn run(mut two: Two, args: crate::commands::TagArgs) -> Done {
@@ -50,67 +51,34 @@ pub(super) async fn run(mut two: Two, args: crate::commands::TagArgs) -> Done {
 
 /// Every block the words name: a tag's matches, a session's blocks, a tab's,
 /// or the one block.
-async fn set(two: &mut Two, target: &str) -> Result<Vec<wire::Match>, Refusal> {
-    let said = read(target)?;
-    match &said.target {
-        Target::Tag(_) => two.tagged(target).await,
-        Target::Named(name) => {
-            if let Some(session) = two.session(name.as_str()).await? {
-                return in_session(two, &session).await;
-            }
-            Ok(vec![two.block(target).await?])
-        }
-        Target::Tab(session, tab) => {
-            let session = two.known_session(session.as_str()).await?;
-            let tab_key = two.tab_called(&session, tab.as_str()).await?;
-            let all = in_session(two, &session).await?;
-            let view = two.view()?;
-            let held: Vec<_> = view
-                .tab(tab_key)
-                .map_or_default(|tab| tab.layout.blocks().collect());
-            let in_tab = |one: &wire::Match| {
-                let key = BlockKey::from_bytes(*one.block.block.as_bytes());
-                held.contains(&key)
-            };
-            let found: Vec<_> = all.into_iter().filter(in_tab).collect();
-            if found.is_empty() {
-                let message = format!("there is nothing in `{target}`");
-                return Err(Refusal::new(
-                    codes::NO_SUCH_TARGET,
-                    message,
-                    "",
-                    EXIT_FAILURE,
-                ));
-            }
-            Ok(found)
-        }
-        _ => Ok(vec![two.block(target).await?]),
+pub(super) async fn set(two: &mut Two, target: &str) -> Result<Vec<wire::Match>, Refusal> {
+    if matches!(read(target)?.target, Target::Tag(_)) {
+        return two.tagged(target).await;
     }
-}
-
-async fn in_session(
-    two: &mut Two,
-    session: &super::aim::SessionLine,
-) -> Result<Vec<wire::Match>, Refusal> {
-    two.watch(session).await?;
-    let blocks: Vec<_> = two.view()?.blocks().cloned().collect();
-    let mut all = Vec::new();
-    for block in &blocks {
-        all.push(found(two, block)?);
-    }
+    let tab = match two.thing(target).await? {
+        Thing::Session(_) => None,
+        Thing::Tab(tab) => Some(tab),
+        Thing::Block(_) => return Ok(vec![two.block(target).await?]),
+    };
+    let view = two.view()?;
+    let held: Option<BTreeSet<_>> = tab.map(|tab| {
+        view.tab(tab)
+            .map_or_default(|tab| tab.layout.blocks().collect())
+    });
+    let is_meant = |block: &&Block| held.as_ref().is_none_or(|held| held.contains(&block.key));
+    let meant = view.blocks().filter(is_meant);
+    let all: Vec<_> = meant
+        .map(|block| found(two, block))
+        .collect::<Result<_, _>>()?;
     if all.is_empty() {
-        let message = format!("there is nothing in `{}`", session.session.name);
-        return Err(Refusal::new(
-            codes::NO_SUCH_TARGET,
-            message,
-            "",
-            EXIT_FAILURE,
-        ));
+        let message = format!("there is nothing in `{target}`");
+        let code = codes::NO_SUCH_TARGET;
+        return Err(Refusal::new(code, message, "", EXIT_FAILURE));
     }
     Ok(all)
 }
 
-fn found(two: &Two, block: &phux_core::block::Block) -> Result<wire::Match, Refusal> {
+fn found(two: &Two, block: &Block) -> Result<wire::Match, Refusal> {
     let reference = two.link.block(block.key)?;
     let found = wire::Match {
         block: reference,

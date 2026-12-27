@@ -14,20 +14,20 @@ dofile("integrations/rex/phux_chat.lua")
 assert(action.name == "phux_chat")
 assert(request == nil, "loading must not open a window")
 
-local function check(chat, agent, expected_agent)
-  assert(action.run({}, { chat = chat, agent = agent }) == result)
+local function check(chat)
+  assert(action.run({}, { chat = chat }) == result)
   assert(request.window_label == "phux chat: " .. chat)
   local block = request.layout.block
   assert(block.flavor == "com.superlogical.terminal.shell")
-  local expected = { "phux", "chat", "run", chat, "--", expected_agent }
+  local expected = { "phux", "attach", chat }
   assert(#block.options.command == #expected)
   for i, argument in ipairs(expected) do
     assert(block.options.command[i] == argument)
   end
 end
 
-check("buddy", nil, "codex")
-check("project-chat", "/path with spaces/pi", "/path with spaces/pi")
+check("buddy")
+check("project chat")
 
 rex.session.new_window = function() return nil, "no session" end
 local ok, err = pcall(action.run, {}, { chat = "buddy" })

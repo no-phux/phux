@@ -9,22 +9,23 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub(super) struct Own {
     path: PathBuf,
-    file: (u64, u64),
+    /// None when it was gone at once.
+    file: Option<(u64, u64)>,
 }
 
 impl Own {
-    pub(super) fn at(path: &Path) -> io::Result<Self> {
-        Ok(Self {
+    pub(super) fn at(path: &Path) -> Self {
+        Self {
             path: path.to_owned(),
-            file: file_at(path)?,
-        })
+            file: file_at(path).ok(),
+        }
     }
 
     /// The one that is open here, which another may have replaced already.
     pub(super) fn open(path: &Path, file: &fs::File) -> io::Result<Self> {
         Ok(Self {
             path: path.to_owned(),
-            file: number(&file.metadata()?),
+            file: Some(number(&file.metadata()?)),
         })
     }
 
@@ -32,7 +33,7 @@ impl Own {
     /// be looked at now counts as there.
     pub(super) fn is_there(&self) -> bool {
         match file_at(&self.path) {
-            Ok(file) => file == self.file,
+            Ok(file) => Some(file) == self.file,
             Err(err) => !matches!(
                 err.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::NotADirectory

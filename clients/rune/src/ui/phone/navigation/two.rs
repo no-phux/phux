@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, CloseTarget, TabKey};
+use phux_core::block::{Block, BlockKey, CloseTarget, TabKey};
 use rune::{El, col, row, text};
 
 use super::{Desk, Look, card as surface, control, grid, icons, note};
@@ -223,7 +223,7 @@ fn block_lines(view: &SessionView, own: &Own) -> Vec<(Row, Line, String)> {
             let line = Line {
                 key: format!("phone-two-block-row-{}", row.block),
                 title: title(view, row.block),
-                detail: detail(&card, ask),
+                detail: with_silence(detail(&card, ask), view.block(row.block)),
                 mark: mark_of(&card.state, row.needs_you, row.finished_unseen),
                 current: shown == Some(row.block),
                 identity: Some(identity(view, &row)),
@@ -242,6 +242,15 @@ fn detail(card: &phux_client_core::blocks::Card, ask: Option<&str>) -> String {
     match &card.note {
         Some(note) if !note.is_empty() => format!("{words} · {note}"),
         _ => words,
+    }
+}
+
+/// Where somebody silenced it, that is said, so that nobody wonders.
+fn with_silence(detail: String, block: Option<&Block>) -> String {
+    match block {
+        Some(block) if !block.is_counted() => format!("{detail} · Muted"),
+        Some(block) if !block.is_told() => format!("{detail} · Unread only"),
+        _ => detail,
     }
 }
 

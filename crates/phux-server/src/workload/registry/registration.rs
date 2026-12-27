@@ -6,11 +6,28 @@ use jiff::Timestamp;
 
 use super::{RegisteredCredential, RegistryFile, RegistryRecord, Revocation, WorkloadRegistry};
 use crate::secure_file;
+use crate::workload::tickets::Newcomer;
 use crate::workload::{
     CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id,
     is_canonical_credential_id, validate::share_scopes, validate_expiry, validate_satellite_name,
-    validate_scopes, validate_share_expiry,
+    validate_scopes, validate_share_expiry, validate_subject,
 };
+
+/// Whom a credential is recorded for.
+#[derive(Debug, Clone, Copy, Default)]
+struct Whose<'a> {
+    principal: Option<EnrolledFor>,
+    subject: Option<&'a str>,
+}
+
+impl From<Option<EnrolledFor>> for Whose<'_> {
+    fn from(principal: Option<EnrolledFor>) -> Self {
+        Self {
+            principal,
+            subject: None,
+        }
+    }
+}
 
 impl WorkloadRegistry {
     /// Register a public key with a closed scope ceiling and persist the
@@ -62,7 +79,7 @@ impl WorkloadRegistry {
             public_key,
             kind,
             expires_at,
-            enrolled_for,
+            enrolled_for.into(),
             |registry, now| {
                 replaces
                     .and_then(|old| {
@@ -76,6 +93,27 @@ impl WorkloadRegistry {
         )
     }
 
+    /// Register `public_key` for a guest, who has `scopes` and nothing else.
+    pub(crate) fn register_guest(
+        path: &Path,
+        public_key: &[u8],
+        scopes: Vec<String>,
+        expires_at: i64,
+        guest: &Newcomer,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        validate_scopes(&scopes)?;
+        validate_expiry(expires_at)?;
+        validate_subject(&guest.subject)?;
+        let kind = CredentialKind::Terminal { ceiling: scopes };
+        let whose = Whose {
+            principal: Some(guest.principal),
+            subject: Some(&guest.subject),
+        };
+        Self::insert(path, public_key, kind, Some(expires_at), whose, |_, _| {
+            false
+        })
+    }
+
     /// Under the registry lock, add a record of `kind` for `public_key`,
     /// which must be non-empty and not yet enrolled. `revoke` first retires
     /// what the record replaces and says whether it retired anything.
@@ -84,7 +122,7 @@ impl WorkloadRegistry {
         public_key: &[u8],
         kind: CredentialKind,
         expires_at: Option<i64>,
-        recorded_for: Option<EnrolledFor>,
+        whose: Whose<'_>,
         revoke: impl FnOnce(&mut Self, i64) -> bool,
     ) -> Result<RegisteredCredential, WorkloadError> {
         if public_key.is_empty() {
@@ -109,8 +147,8 @@ impl WorkloadRegistry {
                 kind,
                 expires_at,
                 revoked_at: None,
-                recorded_for,
-                subject: None,
+                recorded_for: whose.principal,
+                subject: whose.subject.map(str::to_owned),
                 managed: None,
             });
             registry.commit(path, held)?;
@@ -147,7 +185,7 @@ impl WorkloadRegistry {
             public_key,
             kind,
             Some(expires_at),
-            automation,
+            automation.into(),
             |registry, now| registry.revoke_satellite_records(name, now) > 0,
         )
     }
@@ -207,7 +245,14 @@ impl WorkloadRegistry {
     ) -> Result<RegisteredCredential, WorkloadError> {
         let kind = CredentialKind::Share { scopes };
         let automation = Some(EnrolledFor::Automation);
-        Self::insert(path, public_key, kind, expires_at, automation, |_, _| false)
+        Self::insert(
+            path,
+            public_key,
+            kind,
+            expires_at,
+            automation.into(),
+            |_, _| false,
+        )
     }
 
     fn revoke_satellite_records(&mut self, name: &str, now: i64) -> usize {

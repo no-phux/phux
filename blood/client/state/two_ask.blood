@@ -189,6 +189,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .Reopen { panes } => c.reopen_two(panes),
         .KeepAwake { mode } => c.call_host_two("host.keep_awake", bphux.two.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
+        .TellOf { pane, notices } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.tell_of(key, notices)) } },
         .PaneToTab { pane } | .ShowPane { pane } => {
             if a is .ShowPane { .. } && c.focus_pane(pane) { return true }
             if c.block_of(pane) is .Some(k) { c.expect_tabs(1); c.ask_two(bphux.two.place_in_tab(k, s)) }

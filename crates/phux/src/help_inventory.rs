@@ -12,6 +12,7 @@ pub(crate) mod completers;
 mod durations;
 mod json_inventory;
 mod pages;
+mod targets;
 
 /// Concatenate the long help of every command in the tree (root + all
 /// subcommands), plain text, so id leaks anywhere in the surface are visible
@@ -70,14 +71,12 @@ const GROUPS: &[&str] = &[
 const ROOT_PAGE_MAX: usize = 12;
 
 /// What only a server of phux 1.x does. Each says so and is not listed.
-const REFUSED: [&str; 13] = [
+const REFUSED: [&str; 11] = [
     "api",
-    "chat",
     "credentials",
     "fleet",
     "mission",
     "notify-mode",
-    "organize",
     "pane",
     "perf",
     "process",
@@ -453,13 +452,13 @@ fn help_topics_render_their_sources() {
 
     let targets = crate::help_topic("targets").expect("targets topic");
     for sigil in [
-        "name:T.P",
+        "name:TAB",
         "^key",
         "@N",
         "#tag",
-        "%agent",
+        "%name",
         "host/@N",
-        "`=` is reserved",
+        "`=` is refused",
     ] {
         assert!(targets.contains(sigil), "targets topic lost {sigil}");
     }
@@ -474,72 +473,6 @@ fn help_topics_render_their_sources() {
 /// The remedy every skill-drift failure names.
 const SKILL_REMEDY: &str = "document it in .agents/skills/using-phux/SKILL.md (the file \
      `phux skill` prints, compiled into the binary by include_str!)";
-
-/// The token the skill must use to teach the selector form `selector` is.
-///
-/// Deliberately an exhaustive match with **no wildcard arm**: adding a variant
-/// to `Selector` (a new sigil) fails to compile here, which is the point — a
-/// grammar the skill does not teach is a grammar an agent cannot type. Keep
-/// the tokens as they appear in the skill's selector table.
-fn taught_selector_token(selector: &phux_client::selector::Selector) -> &'static str {
-    use phux_client::selector::Selector;
-
-    match selector {
-        Selector::Current => "`.`",
-        Selector::Session(_) => "`name`",
-        Selector::Group(..) => "`name:W`",
-        Selector::Pane(..) => "`name:W.P`",
-        Selector::ResourceId(_) => "@N",
-        Selector::SatelliteResourceId { .. } => "host/@N",
-        Selector::Tag(_) => "#tag",
-        Selector::Agent(_) => "%name",
-        Selector::Key(_) => "`^key`",
-    }
-}
-
-/// Every selector form the parser accepts is taught in the compiled skill,
-/// and the one form it deliberately refuses is explained rather than omitted.
-///
-/// The probes go through the real parser, so a sigil that is added to the
-/// grammar starts failing this test the moment it parses — no second list to
-/// keep in step. `=` parses to an error on purpose (it means the attached
-/// TUI's focus history, which a headless caller does not have); an agent that
-/// meets that refusal with no explanation retries it, so the skill must name
-/// it too.
-#[test]
-fn skill_teaches_every_selector_sigil_the_parser_accepts() {
-    let skill = crate::skill::render(crate::skill::SkillScope::Quick);
-    for probe in [
-        "@7",
-        "edge/@7",
-        ".",
-        "work",
-        "work:1",
-        "work:1.0",
-        "#build",
-        "%reviewer",
-        "^ab23cd",
-    ] {
-        let Ok(selector) = phux_client::selector::parse(probe) else {
-            continue;
-        };
-        let token = taught_selector_token(&selector);
-        assert!(
-            skill.contains(token),
-            "the parser accepts the selector `{probe}` but the compiled agent \
-             skill never teaches {token}; {SKILL_REMEDY}"
-        );
-    }
-
-    assert!(
-        phux_client::selector::parse("=").is_err(),
-        "`=` is refused for headless callers; if that changed, teach it"
-    );
-    assert!(
-        skill.contains("`=`"),
-        "the compiled agent skill must explain why `=` is refused; {SKILL_REMEDY}"
-    );
-}
 
 /// The load-bearing rules the skill exists to carry, pinned by name.
 ///

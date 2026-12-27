@@ -46,6 +46,14 @@ refused.
   changed by the time of the yes, nothing is done.
 - An upgrade of the server refuses all that waits. Ask again after it.
 
+## One block
+
+A grant on `resource:KEY` is for that block and says nothing of the rest. Who has
+`input` by it alone types into the block and uses what it offers to who types.
+They answer none of its questions: that takes `input` on its session, on this
+computer or on everything. `phux pair --only` [gives such a
+grant](./remote-reference.md#inviting-somebody-to-one-block).
+
 ## A page reaches the network
 
 Whoever may type in a page, or open one, reaches from it what the computer that

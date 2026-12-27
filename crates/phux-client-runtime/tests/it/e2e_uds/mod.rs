@@ -37,8 +37,6 @@ mod scoped_live;
 mod screens_live;
 mod websocket;
 
-mod organize_live;
-
 /// Wall-clock poll for a predicate that has no delivery signal of its own
 /// (topology, input eligibility). [`DEADLINE`] is still the failure bound.
 async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {

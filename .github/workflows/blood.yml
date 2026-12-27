@@ -184,7 +184,7 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: check
-      - run: nix develop -c just blood-lint
+      - run: nix develop -c just blood-lint deny rust-lint-builds
 
   # phux's tests with the engine, compiled once. main's cache is for arm64.
   test-build:

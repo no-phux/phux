@@ -46,3 +46,12 @@ test "a code goes when its time is over, and one that comes after its page was c
     heard(mut s, f, .Due { what: "phone-late aa11" }, mut out)
     assert s.phones.code is .None && phone_rows(s, "phone-code")[0].title == "Make Another"
 }
+
+test "a device was here at the time of this computer" {
+    let d = Device { id: "aa11", seen: "2026-12-25T03:11:44Z" }
+    std.test.assert_eq("unknown", when(d), "was here 2026-12-25 at 03:11 UTC")
+    d.zone = .Some(-7 * 3600)
+    std.test.assert_eq("west", when(d), "was here 2026-12-24 at 20:11")
+    d.zone = .Some(5 * 3600 + 1800)
+    std.test.assert_eq("east", when(d), "was here 2026-12-25 at 08:41")
+}

@@ -15,7 +15,7 @@ use super::keys::{BlockKey, BlockRef, HostKey, OperationId, Revision, RunId, Ses
 use super::layout::{LayoutNode, Share, Side};
 use super::names::{ExternalId, FlavorRef, TagName};
 use super::party::{Reach, Role};
-use super::record::{OnEnd, Why};
+use super::record::{Notices, OnEnd, Why};
 use super::run::CloseTarget;
 use super::session::{Attrs, SessionLifetime};
 
@@ -323,6 +323,14 @@ pub enum Op {
         /// Tags to take off. One that is not there is no change.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         remove: BTreeSet<TagName>,
+    },
+    /// Change what a person hears of a block. Whoever may arrange nothing
+    /// but this block may not.
+    BlockNotices {
+        /// The block.
+        block: BlockKey,
+        /// What is heard now.
+        notices: Notices,
     },
     /// Change who may see that a block exists.
     SetReach {

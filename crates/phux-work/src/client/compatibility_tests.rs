@@ -1,6 +1,7 @@
 //! Upgrade handling against legacy keepers.
 
 use super::*;
+use crate::{ClaimFilter, ReadMail, SendMail};
 use std::io::{BufRead as _, BufReader, Write as _};
 
 #[test]
@@ -17,11 +18,7 @@ fn a_versioned_error_never_triggers_a_probe() {
     });
     let reply = serde_json::to_string(&fault).unwrap() + "\n";
     std::io::Write::write_all(&mut peer, reply.as_bytes()).unwrap();
-    let line = encode_request(&Request::List(ListFilter {
-        repo: None,
-        archived: false,
-    }))
-    .unwrap();
+    let line = encode_request(&Request::Claims(ClaimFilter::default())).unwrap();
     // The endpoint has no listener. Any compatibility probe would fail,
     // rather than returning this unchanged parser error.
     let response = client.compatible_exchange(&stream, &line, prompt());
@@ -123,6 +120,26 @@ fn nor_when_the_leaving_keepers_socket_was_never_known() -> Tested {
     stored_once_by_the_new_keeper(&[Socket::Changes, Socket::Goes])
 }
 
+/// Send one message, and find it once.
+fn stored_once(client: &Client) -> Tested {
+    client.send_mail(SendMail {
+        thread: "tests".into(),
+        from: "tester".into(),
+        to: vec!["@7".into()],
+        body: "once".into(),
+        operation_id: crate::id::OperationId::generate()?,
+    })?;
+    let mail = client.read_mail(ReadMail {
+        reader: "@7".into(),
+        thread: None,
+        all: true,
+        mark_read: false,
+        limit: 0,
+    })?;
+    assert_eq!(mail.len(), 1);
+    Ok(())
+}
+
 fn stored_once_by_the_new_keeper(socket: &'static [Socket]) -> Tested {
     SOCKET.set(socket);
     let dir = tempfile::tempdir()?;
@@ -135,18 +152,7 @@ fn stored_once_by_the_new_keeper(socket: &'static [Socket]) -> Tested {
         log: None,
     };
     let client = Client::new(endpoint.clone(), Some(launcher));
-    client.add(AddObjective {
-        repo: "r".into(),
-        title: "once".into(),
-        description: String::new(),
-        operation_id: crate::id::OperationId::generate()?,
-        actor: "tester".into(),
-    })?;
-    let listed = client.list(ListFilter {
-        repo: None,
-        archived: false,
-    })?;
-    assert_eq!(listed.len(), 1);
+    stored_once(&client)?;
     send_away(&endpoint)?;
     keeper.join().map_err(|_| "the keeper panicked")?
 }
@@ -159,7 +165,7 @@ fn any_other_keepers_silence_is_still_an_error() -> Tested {
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let listener = std::os::unix::net::UnixListener::bind(&endpoint.socket)?;
     let keeper = std::thread::spawn(move || listener.accept().map(drop));
-    let listed = Client::new(endpoint, None).open_runs();
+    let listed = Client::new(endpoint, None).claims(ClaimFilter::default());
     assert!(matches!(listed, Err(Error::Keeper(_))), "{listed:?}");
     keeper.join().map_err(|_| "the keeper panicked")??;
     Ok(())
@@ -174,18 +180,7 @@ fn a_call_outlasts_several_keepers_of_another_build() -> Tested {
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let keepers = other_builds(endpoint.clone(), Some(6))?;
     let client = Client::new(endpoint.clone(), None);
-    client.add(AddObjective {
-        repo: "phux".into(),
-        title: "once".into(),
-        description: String::new(),
-        operation_id: crate::id::OperationId::generate()?,
-        actor: "tester".into(),
-    })?;
-    let listed = client.list(ListFilter {
-        repo: None,
-        archived: false,
-    })?;
-    assert_eq!(listed.len(), 1);
+    stored_once(&client)?;
     send_away(&endpoint)?;
     keepers.join().map_err(|_| "the keeper panicked")?
 }
@@ -198,7 +193,7 @@ fn giving_up_on_another_build_says_nothing_was_written() -> Tested {
     let dir = tempfile::tempdir()?;
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let _keepers = other_builds(endpoint.clone(), None)?;
-    let failed = Client::new(endpoint, None).open_runs();
+    let failed = Client::new(endpoint, None).claims(ClaimFilter::default());
     let Err(error) = failed else {
         return Err("no keeper of this build ever ran".into());
     };
@@ -244,12 +239,12 @@ fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
     // Accepted first, and read until its line is there: the next one waits.
     let mut other = connect_when_up(&endpoint)?;
     let mut own = connect_when_up(&endpoint)?;
-    own.write_all(encode_request(&Request::OpenRuns)?.as_bytes())?;
-    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"open_runs\"}}\n")?;
+    own.write_all(encode_request(&Request::Claims(ClaimFilter::default()))?.as_bytes())?;
+    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"claims\"}}\n")?;
     let mut answer = String::new();
     BufReader::new(&own).read_line(&mut answer)?;
     let answer: Response = serde_json::from_str(&answer)?;
-    assert!(matches!(answer, Response::OpenRuns(_)), "{answer:?}");
+    assert!(matches!(answer, Response::Claims(_)), "{answer:?}");
     let mut told = String::new();
     BufReader::new(&other).read_line(&mut told)?;
     assert!(told.contains("stale"), "{told}");
@@ -270,10 +265,10 @@ fn a_caller_too_slow_for_a_leaving_keeper_is_told_to_ask_again() -> Tested {
     let mut other = connect_when_up(&endpoint)?;
     let silent = connect_when_up(&endpoint)?;
     let mut halfway = connect_when_up(&endpoint)?;
-    let line = encode_request(&Request::OpenRuns)?;
+    let line = encode_request(&Request::Claims(ClaimFilter::default()))?;
     let (start, rest) = line.as_bytes().split_at(10);
     halfway.write_all(start)?;
-    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"open_runs\"}}\n")?;
+    other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"claims\"}}\n")?;
     keeper.join().map_err(|_| "the keeper panicked")??;
     for (stream, line) in [
         (&silent, line.as_str()),

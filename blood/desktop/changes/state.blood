@@ -207,9 +207,8 @@ pub fn State.draws(s: State) -> bool { s.page.paper is .Some(_) && s.shows is .D
 pub fn State.rows(s: State) -> u64 { if s.shows is .Drawn && s.page.paper is .Some(p) { p.rows.len() } else { s.page.sheet.rows.len() } }
 
 pub fn State.fit(mut s: State, f: desk.base.Facts) -> bool {
-    let drawn = ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64()
     if s.draws() && std.mem.take(mut s.page.paper) is .Some(p) {
-        let again = p.fit(drawn)
+        let again = p.fit(f, dock(f).w)
         s.page.paper = .Some(move p)
         return again
     }
@@ -229,6 +228,7 @@ priv fn turn_over(mut s: State, f: desk.base.Facts) {
     if s.page.paper is .None { return }
     let line = s.line()
     s.shows = if s.shows is .Drawn { .Source } else { .Drawn }
+    s.rest = 0.0
     let _ = s.fit(f)
     s.page.top = std.num.min(s.row_of(line), last_top(s, f))
 }
@@ -281,7 +281,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Erase => seek(mut s, f, shorter(s.query), mut out),
         .Step { by } => pick(mut s, f, shift(s.picked, by, 1, s.count()), mut out),
         .Files { dy } => { let by = s.turned(dy, FILE); s.files_top = shift(s.files_top, by, files_shown(s, f), s.count()) },
-        .Scroll { dy } => { let by = s.turned(dy, f.cell.h); s.scroll(f, by) },
+        .Scroll { dy } => if s.draws() { s.turn_page(f, dy) } else { let by = s.turned(dy, f.cell.h); s.scroll(f, by) },
         .Page { way } => { let n = std.num.max(rows_shown(s, f), 2).to_i64() - 1; s.scroll(f, if way is .On { n } else { -n }) },
         .End { way } => { s.page.top = if way is .On { last_top(s, f) } else { 0 } },
         .Hunk { way } => if s.page.sheet.hunk(s.page.top, way) is .Some(row) { s.page.top = std.num.min(row, last_top(s, f)) },
@@ -334,7 +334,14 @@ priv fn shift(from: u64, by: i64, fit: u64, n: u64) -> u64 {
     if by < 0 { std.num.min(from - std.num.min(from, (-by).to_u64()), last) } else { std.num.min(from + by.to_u64(), last) }
 }
 
-priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.page.top = shift(s.page.top, by, rows_shown(s, f), s.rows()) }
+priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) { s.page.top = shift(s.page.top, by, 0, last_top(s, f)) }
+
+priv fn State.turn_page(mut s: State, f: desk.base.Facts, dy: f32) {
+    let rest = s.rest
+    let top = if s.page.paper is .Some(p) { p.turned(s.page.top, mut rest, dy) } else { return }
+    s.rest = rest
+    s.page.top = std.num.min(top, last_top(s, f))
+}
 
 /// Whole rows of `high` points, and what is left for the next turn of the wheel.
 priv fn State.turned(mut s: State, dy: f32, high: f32) -> i64 {
@@ -385,12 +392,18 @@ pub fn files_shown(s: State, f: desk.base.Facts) -> u64 {
     std.num.min(s.count(), most)
 }
 
-/// The rows that fit below the files, the line that names the one in view and what there is to say about it.
-pub fn rows_shown(s: State, f: desk.base.Facts) -> u64 {
+/// What is left below the files, the line that names the one in view and what there is to say about it.
+pub fn high_shown(s: State, f: desk.base.Facts) -> f32 {
     let bars: f32 = if s.doc is .Some(_) { HEAD } else { 2.0 * HEAD }
     let note: f32 = if s.page.note.is_empty() { 0.0 } else { HEAD }
-    let left = dock(f).h - bars - note - FOOT - files_shown(s, f).to_f32() * FILE
-    std.num.max((left / std.num.max(f.cell.h, 1.0)).to_u64(), 1)
+    dock(f).h - bars - note - FOOT - files_shown(s, f).to_f32() * FILE
+}
+
+/// The rows that fit there.
+pub fn rows_shown(s: State, f: desk.base.Facts) -> u64 {
+    let high = high_shown(s, f)
+    if s.draws() && s.page.paper is .Some(p) { return p.shown(s.page.top, high) }
+    std.num.max((high / std.num.max(f.cell.h, 1.0)).to_u64(), 1)
 }
 
 priv fn dock(f: desk.base.Facts) -> ui.Rect { f.dock ?? ui.Rect.new(0.0, 0.0, 480.0, 600.0) }
@@ -403,6 +416,7 @@ priv fn columns(s: State, f: desk.base.Facts) -> u64 {
 }
 
 priv fn last_top(s: State, f: desk.base.Facts) -> u64 {
+    if s.draws() && s.page.paper is .Some(p) { return p.last_top(high_shown(s, f)) }
     let (n, fit) = (s.rows(), rows_shown(s, f))
     if n > fit { n - fit } else { 0 }
 }

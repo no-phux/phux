@@ -11,8 +11,8 @@ use phux_client_core::blocks::{
 };
 use phux_core::block::{
     BlockKey, Caller, CloseTarget, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
-    Given, HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow,
-    Why, apply,
+    Given, HostKey, Model, NewBlock, Notices, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side,
+    StartNow, Why, apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
@@ -199,6 +199,11 @@ impl Scene {
         self.tell();
     }
 
+    pub(crate) fn notices(&mut self, block: BlockKey, notices: Notices) {
+        self.apply(Op::BlockNotices { block, notices });
+        self.tell();
+    }
+
     fn apply(&mut self, op: Op) -> phux_core::block::Reply {
         self.clock += 1;
         let generation = CreatorGeneration(3);
@@ -298,8 +303,8 @@ impl Scene {
                 host: HOST,
                 session: session.clone(),
                 blocks: blocks.len().try_into().unwrap(),
-                needs_you: count(&blocks, |live| !live.asks.is_empty()),
-                unseen: count(&blocks, Live::finished_unseen),
+                needs_you: count(&blocks, |read| !read.live.asks.is_empty()),
+                unseen: count(&blocks, |read| read.live.finished_unseen()),
                 shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
             }
         });
@@ -554,8 +559,10 @@ impl Scene {
     }
 }
 
-fn count(blocks: &[BlockRead], is: impl Fn(&Live) -> bool) -> u32 {
-    let count = blocks.iter().filter(|read| is(&read.live)).count();
+/// As the server does it: one that is muted isn't in them.
+fn count(blocks: &[BlockRead], is: impl Fn(&BlockRead) -> bool) -> u32 {
+    let counted = blocks.iter().filter(|read| read.block.is_counted());
+    let count = counted.filter(|read| is(read)).count();
     count.try_into().unwrap()
 }
 
