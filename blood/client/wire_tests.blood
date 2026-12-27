@@ -1,19 +1,6 @@
-/// Golden bytes were recorded from phux 0.187.0's own TUI talking to a phux server.
 namespace bphux
 
 priv fn hex(b: std.bytes.Bytes) -> str { std.enc.hex_str(b) }
-
-test "typed letters match phux's own client byte for byte" {
-    let out = std.bytes.Bytes.new()
-    type_text(mut out, [0, 0, 0, 0, 2], "aB\r")
-    assert hex(out) == "00000024100104050000000002020418000000010000001400000000000100000001610100000061000000241001040500000000020204180000000100000015000100010001000000014201000000620000001b10010405000000000202040f000000010000003a00000000000000"
-}
-
-test "attach matches phux's own client byte for byte" {
-    let out = std.bytes.Bytes.new()
-    attach(mut out, "blood", 0, 0, 1)
-    assert hex(out) == "000000290201040a0100000005626c6f6f64020406000000000000030401010404040000400005040400000001"
-}
 
 test "a field after unknown fields is found, a truncated one is not" {
     let body = [9u8, 4, 1, 7, 2, 4, 2, 1, 44]
@@ -23,7 +10,7 @@ test "a field after unknown fields is found, a truncated one is not" {
 
 test "frame_len never claims bytes that have not arrived" (seed: u64, mut t: std.Tape) {
     let out = std.bytes.Bytes.new()
-    attach(mut out, "s", 80, 24, 7)
+    ping(mut out, 7)
     let cut = t.pick(out.len())
     assert frame_len(out.view_of()[0..cut], 0)? is .None
     assert frame_len(out, 0)? is .Some(n) && n == out.len() - 4

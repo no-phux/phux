@@ -39,7 +39,7 @@ pub fn Core.choose_due(mut c: Core) {
     if index >= c.client.tabs.len() { c.coming = .Some(move w); return }
     let typed = std.mem.take(mut c.ahead)
     c.select_two(index)
-    if typed is .Some(t) { for a in t.typed { let _ = c.act_two(a) } }
+    if typed is .Some(t) { for a in t.typed { c.act_two(a) } }
 }
 
 pub fn Core.is_opening(c: Core) -> bool { if c.two is .Some(l) { l.opening is .Some(_) } else { false } }

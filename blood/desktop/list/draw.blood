@@ -172,7 +172,6 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
         if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
-        if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         if r.join != .Alone { joined(f, r.join, mut v) }
         // What runs stands out from the folder it runs in.
         let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
@@ -216,7 +215,7 @@ priv fn joined(f: desk.base.Facts, join: Join, mut v: ui.View<Msg>) {
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
     ui.Style {
         pad: ui.Insets { left: 1.0 + 12.0 * std.num.max(r.depth, 1).to_f32() - if r.join is .Alone { 0.0 } else { JOIN + GAP }, top: 0.0, right: 8.0, bottom: 0.0 },
-        radius: desk.base.ROUND, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
+        radius: desk.base.ROUND, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
         opacity: if r.dim { 0.6 } else { 1.0 },
     }
 }
@@ -237,6 +236,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Lost | .Ended | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Ended | .Working => f.look.quiet,
     }
 }

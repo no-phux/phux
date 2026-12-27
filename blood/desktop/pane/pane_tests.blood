@@ -277,20 +277,6 @@ test "who went to the oldest line is there after the pane was sent anew, until t
     }
 }
 
-test "who goes to the end before the older lines are back stays there" {
-    let panes = Panes.new()
-    let core = looking_back(mut panes)
-    sent_anew(mut core, "five\r\nsix\r\nseven\r\neight", 2)
-    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
-    // As it is while the server still has older lines.
-    panes.all[0].lost = .Some(Hold { gen: core.client.panes[0].replica.gen, back: 2, put: 0, rows: ever(core.client.panes[0].replica.screen) })
-    core.scroll_pane(0, .Bottom)
-    let all = pane_with(EIGHT, 2)
-    std.mem.swap(mut core.client.panes[0].replica, mut all.replica)
-    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 3)
-    assert core.client.panes[0].replica.screen.viewport_offset() == 0
-}
-
 test "who looked back is there again after several terminals in a row, one of them drawn half" {
     let panes = Panes.new()
     let core = looking_back(mut panes)
@@ -316,17 +302,6 @@ test "a selected word is still the same one when the pane loses the empty rows b
     let low = pane_with("two\r\na\r\ntwo\r\nb", 2)
     let _ = panes.look_at(on(), mut low, false, 1.0, 0)
     assert low.replica.screen.selection() is .Some(s) && s.anchor.abs_row == 2
-}
-
-test "a view that was put back is let go once the person scrolls, not when lines come" {
-    let new = pane_with("five\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 2)
-    new.replica.screen.scroll(.Top)
-    let put = Hold { gen: new.replica.gen, back: 9, put: 2, rows: 6 }
-    assert !put.scrolled(new.replica.screen)
-    new.replica.screen.feed(std.bytes.of_str("\r\neleven"))
-    assert new.replica.screen.viewport_offset() == 3 && !put.scrolled(new.replica.screen)
-    new.replica.screen.scroll(.Bottom)
-    assert put.scrolled(new.replica.screen)
 }
 
 test "a search finds what comes with the older lines, and shows it" {

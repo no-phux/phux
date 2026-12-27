@@ -123,7 +123,6 @@ pub enum Ask {
     Checkout { on: PaneRef, of: bphux.state.CheckoutAsk, turn: u64 },
     /// What the person does with a page that a program publishes, and that someone else may go on with it.
     Drive { on: PaneRef, input: bphux.state.PageInput },
-    HandBack { on: PaneRef },
     /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
     /// does closing the finder.
     Search { text: str },
@@ -134,9 +133,6 @@ pub enum Ask {
     Answer { text: str },
     /// Ends the sign-in that is going on.
     EndSignIn,
-    /// Runs the command of a pane that did not come back, or drops it. `key` is its lasting name.
-    StartLost { computer: str, key: str },
-    DismissLost { computer: str, key: str },
     /// Tries to reach a computer again, now.
     /// `starts` when a person goes to that very computer.
     Connect { computer: str, starts: bool },

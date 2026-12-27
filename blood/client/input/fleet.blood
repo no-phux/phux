@@ -20,7 +20,7 @@ priv fn far_state(a: bphux.state.FarAgent) -> bphux.screen.State {
 
 priv fn listed_words(parts: Vec<str>) -> str { std.text.join([p.clone() for p in parts if !p.is_empty()], " · ") }
 
-priv fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) || p.urgent }
+priv fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) }
 
 /// Opens on the first pane that waits for the person.
 priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {

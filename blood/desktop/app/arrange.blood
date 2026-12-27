@@ -108,8 +108,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     a.size_cells(n, m, scale)
     let tiling = if a.lines[n].core.client.tab() is .Some(t) { bphux.screen.tile_tab(t, bphux.screen.Areas { content }, cols, rows) } else { return out }
     let spots = [bphux.state.Spot { pane: t.pane.clone(), rect: t.rect } for t in tiling.tiles]
-    // What another window sizes is told again when that is this one's to do.
-    if gives { a.lines[n].core.fit(spots) } else { a.lines[n].core.size_again() }
+    if gives { a.lines[n].core.fit(spots) }
     // What is left of a cell goes to both sides, on whole pixels. Below the last row it cannot be seen, and
     // the first rows of all frames are level.
     grid.x = ((body.x + (body.w - grid.x_of(cols)) / 2.0) * scale).floor() / scale

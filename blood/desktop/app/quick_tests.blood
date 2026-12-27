@@ -15,10 +15,11 @@ priv fn on_session(mut a: App, name: str, all: [str]) {
     for e in std.mem.take(mut a.effects) {
         let .Dial { n, computer, target, .. } = e else { continue }
         let l = desk.line.Line.with(n, computer, "", target.clone(), bphux.state.Core.new(80, 24, [1, 2]))
-        l.core.client.session.name = name.clone()
-        l.core.client.sessions = [bphux.state.SessionRow { id: 1, name: x.clone() } for x in all]
+        l.core.serves(name, [1])
+        // It knew the list before it went to one of them.
+        l.core.lists_sessions(all)
         a.lines.push(move l)
-        attached(mut a, a.lines.len() - 1, [1])
+        let _ = a.settle()
     }
 }
 

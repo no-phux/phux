@@ -86,4 +86,4 @@ priv fn App.dial_as(mut a: App, computer: str, move target: bphux.Target, starts
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.
-pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "", pub asked: Option<(bphux.state.PaneId, u64)> = .None }
+pub struct Reach { pub line: u32, pub computer: str, pub url: str, pub port: Option<u16> = .None, pub endpoint: str = "" }

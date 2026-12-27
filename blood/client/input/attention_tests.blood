@@ -42,14 +42,15 @@ test "a place that is gone is said and forgotten" {
     r.asks(3, "two", [])
     r.send("\x01q\x1b")
     r.wait(100)
-    r.core.client.tabs[0].root = leaf(2)
-    r.core.client.tabs[0].focus = pid(2)
+    r.goes_to("one", [[2], [3]])
     r.send(F1)
     std.test.assert_eq("said ${r.said()}", r.said(), "@1 is gone")
 }
 
 pub fn Rig.marks(mut r: Rig, n: u32, mark: bphux.state.UnseenMark, since: u64) {
-    r.core.client.unseen.push(bphux.state.Unseen { pane: pid(n), session: "one", mark, since_ns: since })
+    r.core.now_ns = since
+    r.core.unseen_is(n, .Some(mark))
+    r.still_asks()
 }
 
 /// Goes to the next one and looks at it, which takes its mark.
@@ -57,17 +58,15 @@ pub fn Rig.unseen(mut r: Rig) -> u32 {
     r.input.next_unseen(r.core.client)
     r.wait(0)
     let at = if focus_of(r.core.client) is .Some(p) { p } else { pid(0) }
-    r.core.client.unseen.retain { u => u.pane != at }
+    r.core.unseen_is(at.id, .None)
+    r.still_asks()
     at.id
 }
 
 /// Eight tabs of a pane each, the last in view.
 pub fn Rig.tabs() -> Rig {
-    let r = Rig.new("")
-    r.core.client.tabs.clear()
-    for n in 1..9u8 { r.core.client.tabs.push(bphux.state.Tab { id: [n], root: leaf(n), focus: pid(n.to_u32()) }) }
-    for n in 4..9u32 { r.core.client.panes.push(bphux.state.Pane { id: pid(n), replica: bphux.Replica.new(24, 80) }) }
-    r.core.client.active = 7
+    let r = Rig.in_tabs("", [[n] for n in 1..9u64])
+    r.core.act(.SelectTab { index: 7 })
     r
 }
 
@@ -93,6 +92,7 @@ test "next-unseen starts over from a pane it did not land on" {
     r.marks(3, .Output, 2)
     assert r.unseen() == 1 && r.unseen() == 2
     r.core.act(.SelectTab { index: 7 })
+    r.still_asks()
     assert r.unseen() == 1 && r.unseen() == 3 && r.unseen() == 1
 }
 
@@ -110,18 +110,14 @@ test "next-attention goes to another session only when nothing asks in this one"
     r.send("\x01q")
     assert r.core.client.focus() == .Some(pid(3)) && !r.did.any({ a => a is .SwitchSession { .. } })
     r.send("\r")
+    r.asked.clear()
     r.core.client.panes[2].ask = .None
     r.send("\x01q")
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
 
 /// Pane 20 of the session "two" comes on screen, as after a switch.
-priv fn Rig.comes(mut r: Rig) {
-    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
-    r.core.client.panes.push(bphux.state.Pane { id: pid(20), replica: bphux.Replica.new(24, 80) })
-    r.core.client.tabs = [bphux.state.Tab { id: [9], root: leaf(20), focus: pid(20) }]
-    r.core.client.active = 0
-}
+priv fn Rig.comes(mut r: Rig) { r.goes_to("two", [[20]]) }
 
 test "a question in another session is asked on arrival, and what was typed on the way answers it" {
     let r = Rig.new("")
@@ -131,7 +127,7 @@ test "a question in another session is asked on arrival, and what was typed on t
     r.comes()
     r.wait(50)
     assert r.typed().is_empty() && r.core.client.overlay is .None
-    r.core.client.panes[3].ask = .Some(bphux.state.Question { id: "q", text: "Go?", answers: ["yes", "no"] })
+    r.core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?", answers: ["yes", "no"] })
     r.wait(50)
     std.test.assert_eq("answer ${r.answered()}", r.answered(), "@20 q no")
     assert r.typed().is_empty()
@@ -159,14 +155,4 @@ test "what was typed for a question that is not there reaches no program, and Es
     r.wait(800)
     r.send("\x01q1\x03z")
     std.test.assert_eq("typed ${r.typed()}", r.typed(), "z")
-}
-
-test "a pane whose agent says it is urgent is waiting too" {
-    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
-    r.core.client.panes[2].urgent = true
-    r.send("\x01q")
-    assert r.core.client.focus() == .Some(pid(3)) && r.core.client.overlay is .None
-    r.send(F1)
-    assert r.core.client.focus() == .Some(pid(1))
-    assert r.unseen() == 3
 }

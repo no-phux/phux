@@ -237,7 +237,6 @@ pub fn App.visit(mut a: App, w: u64, computer: str, session: str, place: Option<
     let line: u32 = if free is .Some(n) { a.lines[n].id.n } else { a.dial(computer, .Name { name: session.clone() }) }
     if free is .Some(n) {
         if place is .Some(to) { a.lines[n].go(to) }
-        a.lines[n].core.size_again()
     } else if place is .Some(to) { a.goals.push((line, to.clone())) }
     a.put_frame(w, line, put)
 }
@@ -300,7 +299,7 @@ priv fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef) {
     let sibling = a.sibling(n, on.pane)
     if sibling is .Some(other) {
         a.lines[n].core.act(.PaneToTab { pane: on.pane.clone() })
-        a.lines[n].core.go_to_pane(other)
+        a.lines[n].core.act(.FocusPane { pane: other })
     } else if a.windows[w].frames.len() > 1 {
         if a.windows[w].frames.find_index({ h => h.line == on.line.n }) is .Some(i) { a.drop_frame(w, i) }
     } else if !a.go_back(w) { return }
@@ -363,7 +362,7 @@ pub fn App.still_in(a: App, p: Past) -> Option<str> {
     for l in a.lines {
         if l.computer != p.computer || !l.core.placed || l.server.left { continue }
         if l.core.session_with(p.pane) is .Some(s) { return .Some(s) }
-        if l.core.knows_all() || l.core.client.session.name == p.session { return .None }
+        if l.core.client.session.name == p.session { return .None }
     }
     if a.lines.any({ l => l.server.left && l.is_to(p.computer, p.session) }) { .None } else { .Some(p.session.clone()) }
 }

@@ -13,9 +13,6 @@ pub enum Start {
     Looks,
 }
 
-/// The first session of a 1.x server that does not choose a name for it.
-pub const FIRST: str = "main"
-
 /// Goes out with the hello, whose answer it does not need: that saves a far server's line a round trip.
 pub fn Link.begin(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     if l.everywhere && l.start is .Joins | .Begins { .. } { l.enter(mut out); return }

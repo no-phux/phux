@@ -15,7 +15,8 @@ pub struct Line {
     pub offer: Option<str> = .None,
     /// Where to go once it is attached.
     priv goal: Option<desk.base.Place> = .None,
-    pub runs: Vec<Run> = [],
+    /// The run in each pane, as the server names it. An upgrade in place keeps it.
+    pub runs: Vec<(Vec<u8>, u64)> = [],
     pub last: Option<Keyed> = .None,
     /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
     pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
@@ -33,9 +34,6 @@ pub struct Line {
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
 pub struct Keyed { pub pane: str, pub run: Option<(Vec<u8>, u64)> }
-
-/// One run of the program in a pane, as the server names it. An upgrade in place keeps it.
-pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activation: u64, pub name: str = "", pub key: str = "" }
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
@@ -88,7 +86,7 @@ pub fn Line.back_to_last(mut l: Line) {
     if !l.core.placed { return }
     let .Some(k) = l.last else { return }
     if k.pane == l.lasting_focus() { return }
-    if l.core.called(k.pane) is .Some(p) { l.core.go_to_pane(p) }
+    if l.core.called(k.pane) is .Some(p) { l.core.act(.FocusPane { pane: p }) }
 }
 
 /// Says once that a computer does not answer what was typed: long before the connection to it is given up. It is
@@ -115,18 +113,12 @@ pub fn Line.keep_failures(mut l: Line) -> bool {
 pub fn Line.look_for_new(mut l: Line) {
     let n: u64 = 0
     for p in l.core.client.panes {
-        let .Some((instance, activation)) = l.core.run_of(p.id) else { continue }
-        let run = Run { pane: p.id.clone(), instance, activation, key: l.core.key_name(p.id) }
-        match l.runs.find_index({ r => r.pane == p.id || !r.key.is_empty() && r.key == run.key }) {
-            .Some(i) => if l.runs[i].instance != run.instance || l.runs[i].activation != run.activation {
-                n += 1
-                l.runs[i] = move run
-            },
+        let .Some(run) = l.core.run_of(p.id) else { continue }
+        match l.runs.find_index({ r => r.0 == run.0 }) {
+            .Some(i) => if l.runs[i].1 != run.1 { n += 1; l.runs[i].1 = run.1 },
             .None => l.runs.push(move run),
         }
     }
-    // One that is not there is gone, unless the server has not said yet what it has, or is starting it again.
-    if !l.core.members.is_empty() { l.runs.retain { r => l.core.client.pane(r.pane) is .Some(_) || l.core.still_has(r.key) } }
     if n > 0 { l.say(started_again(n)) }
 }
 
@@ -137,7 +129,7 @@ priv fn started_again(n: u64) -> str {
 /// Whether it shows that session.
 pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.session() == session }
 
-/// The session of a 2.0 server for what no session was named for.
+/// The session that takes what is opened without one.
 pub fn Line.intake(l: Line) -> Option<str> {
     let .Some(two) = l.core.two else { return .None }
     for s in two.sessions.lines { if s.key == two.sessions.intake { return .Some(s.name.clone()) } }
@@ -147,10 +139,9 @@ pub fn Line.intake(l: Line) -> Option<str> {
 /// It shows its session, and what is sent now gets there.
 pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
 
-/// Nothing is left to show of its session. A server that was started anew answers before it has started its
-/// programs again, and what is about to come back is waited for.
+/// Nothing is left to show of its session.
 pub fn Line.is_over(l: Line) -> bool {
-    l.server.left || l.core.placed && l.core.client.tabs.is_empty() && !l.runs.any({ r => l.core.brings_back(r.key) })
+    l.server.left || l.core.placed && l.core.client.tabs.is_empty()
 }
 
 /// It asked for whatever is open on its computer, and nothing was.
@@ -204,7 +195,7 @@ pub fn Line.go(mut l: Line, to: desk.base.Place) {
     if !l.core.placed { l.goal = .Some(to.clone()); return }
     if to.tab is .Some(index) { l.core.act(.SelectTab { index }) }
     if to.pane is .Some(p) {
-        if l.core.hidden().any({ h => h.0 == p }) { l.core.act(.ShowPane { pane: p.clone() }) } else { l.core.go_to_pane(p) }
+        if l.core.hidden().any({ h => h.0 == p }) { l.core.act(.ShowPane { pane: p.clone() }) } else { l.core.act(.FocusPane { pane: p.clone() }) }
     }
 }
 

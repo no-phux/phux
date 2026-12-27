@@ -49,9 +49,8 @@ priv fn App.place_of(a: App, n: u64, pane: bphux.state.PaneId) -> How { .Beside 
 
 pub fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let n = a.line(on.line) ?? { return }
-    let back = undo && a.lines[n].core.can_reopen()
-    if back { a.remember(w, n, on.pane, .Closed); a.gone.push(a.lines[n].core.key_name(on.pane)) }
-    a.lines[n].core.act(.ClosePanes { panes: [on.pane.clone()], undo: back })
+    if undo { a.remember(w, n, on.pane, .Closed); a.gone.push(a.lines[n].core.key_name(on.pane)) }
+    a.lines[n].core.act(.ClosePanes { panes: [on.pane.clone()], undo })
     a.go_on_from(w, on)
 }
 
@@ -122,7 +121,7 @@ priv fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.b
     if sibling is .Some(other) {
         a.remember(w, from, on.pane, a.place_of(from, on.pane))
         a.lines[from].core.act(.PaneToTab { pane: on.pane.clone() })
-        a.lines[from].core.go_to_pane(other)
+        a.lines[from].core.act(.FocusPane { pane: other })
         let computer = a.lines[from].computer.clone()
         let session = a.lines[from].core.client.session.name.clone()
         line = a.dial(computer, .Name { name: session })

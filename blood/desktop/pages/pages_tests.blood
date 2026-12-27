@@ -2,15 +2,15 @@ namespace desk.pages
 
 priv fn at(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id } } }
 
-/// Pane 1 has a document and a page, pane 2 a document, and pane 3 nothing.
+/// Three tiles of other tabs: a document, a page and a text.
 priv fn facts() -> desk.base.Facts {
     let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
     f.focus = .Some(at(1))
     f.dock = .Some(ui.Rect.new(0.0, 0.0, 640.0, 792.0))
     f.shares = [
-        desk.base.Share { on: at(11), parent: .Some(at(1)), picture: false, media: "text/markdown" },
-        desk.base.Share { on: at(12), parent: .Some(at(1)), picture: true, takes: true },
-        desk.base.Share { on: at(21), parent: .Some(at(2)), picture: false, media: "text/plain" },
+        desk.base.Share { on: at(11), picture: false, media: "text/markdown" },
+        desk.base.Share { on: at(12), picture: true, takes: true },
+        desk.base.Share { on: at(21), picture: false, media: "text/plain" },
     ]
     f
 }
@@ -29,23 +29,28 @@ priv fn does(mut s: State, f: desk.base.Facts, move m: Msg) -> Vec<bphux.state.P
     all
 }
 
-test "the panel follows the pane with the keyboard, and stays beside one that publishes nothing" {
+test "the panel shows what is no tile here, until it is gone" {
     let f = facts()
     let s = opened(f)
-    assert s.on == .Some(at(12))
-    f.focus = .Some(at(2))
+    assert s.on == .Some(at(11))
+    f.shares.remove(0) ?? { return }
     look(mut s, f)
-    assert s.on == .Some(at(21))
-    f.focus = .Some(at(3))
-    look(mut s, f)
-    assert s.on == .Some(at(21))
+    assert s.on == .Some(at(12)) && s.pages.len() == 1
     f.shares.clear()
     look(mut s, f)
-    assert s.on is .None
+    assert s.on is .None && s.pages.is_empty()
+}
+
+test "escape closes the panel, and the app keeps its own keys" {
+    assert page_key(.Escape, ui.Mods {}, false) is .Some(.Close)
+    assert page_key(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }, false) is .None
+    assert page_key(.Char { ch: 'v' }, ui.Mods { cmd: true }, true) is .Some(.Paste)
+    assert page_key(.Char { ch: 'c' }, ui.Mods { ctrl: true }, true) is .None
 }
 
 test "a click lands where the page shows it, and a longer way is a drag" {
     let f = facts()
+    f.shares.remove(0) ?? { return }
     let s = opened(f)
     let size = fitted(room(f), 1280, 800)
     assert size == ui.Size { w: 640.0, h: 400.0 } && fitted(room(f), 100, 50) == ui.Size { w: 100.0, h: 50.0 }
@@ -55,14 +60,6 @@ test "a click lands where the page shows it, and a longer way is a drag" {
     assert does(mut s, f, .Lift { x: 40.0, y: -3.0, scale: 2.0 }) == [.Drag { x: 20, y: 20, to_x: 80, to_y: 0 }]
     // A button that went down elsewhere does nothing here.
     assert does(mut s, f, .Lift { x: 40.0, y: 10.0, scale: 2.0 }).is_empty()
-}
-
-test "escape is the page's only while the person uses it, and the app keeps its own keys" {
-    assert page_key(.Escape, ui.Mods {}, false, false) is .Some(.Close)
-    assert page_key(.Escape, ui.Mods {}, false, true) is .Some(.Use { input: .Key { key: .Escape } })
-    assert page_key(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }, false, true) is .None
-    assert page_key(.Char { ch: 'v' }, ui.Mods { cmd: true }, true, true) is .Some(.Paste)
-    assert page_key(.Char { ch: 'c' }, ui.Mods { ctrl: true }, true, true) is .None
 }
 
 test "a newer document stays where the person reads, and only its own is taken" {
@@ -77,27 +74,6 @@ test "a newer document stays where the person reads, and only its own is taken" 
     heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${long}- more\n") }, mut out)
     heard(mut s, f, .Published { on: at(21), version: 9, media: "text/plain", text: .Some("other") }, mut out)
     assert s.pages.len() == 1 && s.pages[0].version == 2 && s.pages[0].reader.top == 50 && s.pages[0].reader.raw.ends_with("more\n")
-}
-
-test "each page keeps its own place, also while another one is shown" {
-    let f = facts()
-    f.shares[1].picture = false
-    let s = opened(f)
-    let out = desk.base.Out {}
-    let long = std.text.join(["line" for _ in 0..200], "\n")
-    for id in [11u32, 12] { heard(mut s, f, .Published { on: at(id), version: 1, media: "text/plain", text: .Some(long.clone()) }, mut out) }
-    let _ = does(mut s, f, .Next)
-    heard(mut s, f, .Published { on: at(12), version: 1, media: "text/plain", text: .Some(long) }, mut out)
-    let first = s.on.clone()
-    let _ = does(mut s, f, .Read(.Scroll { rows: 50 }))
-    let _ = does(mut s, f, .Next)
-    assert s.on != first && s.page() is .Some(p) && p.reader.top == 0
-    let _ = does(mut s, f, .Next)
-    assert s.on == first && s.page() is .Some(p) && p.reader.top == 50
-    // One that is gone takes its place with it.
-    f.shares.clear()
-    look(mut s, f)
-    assert s.pages.is_empty() && s.on is .None
 }
 
 /// The document of pane 1 stands among the panes, 400 points wide.

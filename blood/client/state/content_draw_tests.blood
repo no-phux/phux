@@ -138,71 +138,7 @@ test "a kind that nobody heard of is a pane with a name" {
     assert gone_out(mut c).any({ f => f.0 == bphux.two.APPLY })
 }
 
-/// A frame of the first stream of pane 4.
-priv fn tells(mut c: Core, kind: u8, part: [u8]) fails { std.Malformed } {
-    let b = std.bytes.Bytes.new()
-    bphux.put_field(mut b, 1, bphux.pane_bytes(at(4)))
-    for n in [2u64, 3] { bphux.put_field(mut b, n, [1]) }
-    if !part.is_empty() { bphux.put_field(mut b, 5, part) }
-    c.apply(kind, b)?
-}
-
-test "a document in a tab of 1.x is attached to look, and is no terminal" {
-    let c = Core.new(80, 24, [])
-    c.client.connection = .Attached
-    let m = member(4)
-    m.kind = 4
-    c.members.push(m)
-    c.doc = Doc { groups: [DocGroup { id: id16(100), root: one(4) }] }
-    c.place()
-    assert c.client.panes.len() == 1 && c.client.panes[0].is_content
-    let s = bphux.Snapshot {}
-    s.panes.push(bphux.SnapPane { id: at(4), kind: 4, title: "the plan", parent: .Some(at(1)) })
-    c.learn_contents(s)
-    c.fit([Spot { pane: at(4), rect: Rect { w: 30, h: 4 } }])
-    c.settle()
-    assert c.contents[0].watched && c.client.panes[0].program_title == "the plan"
-    tells(mut c, bphux.BOOTSTRAP_BEGIN, b"")?
-    tells(mut c, bphux.BOOTSTRAP_CHUNK, b"\x0atext/plainhello")?
-    tells(mut c, bphux.BOOTSTRAP_READY, b"")?
-    c.settle()
-    assert c.client.panes[0].replica.text().starts_with("hello") && c.hidden().is_empty()
-    c.out.clear()
-    // It has the keyboard. The server is not told, as only a terminal takes that. This one cannot bring back what is closed.
-    c.told = .None
-    c.settle()
-    assert c.told == .Some(at(4)) && c.out.is_empty() && c.ends(c.client.panes[0]) == "the plan"
-    c.can.reopen = true
-    assert c.ends(c.client.panes[0]).is_empty()
-    c.act(.SendKey { key: Key { code: 20, text: "a" } })
-    assert c.out.is_empty() && c.client.notices.len() == 1
-    // The person looks elsewhere and comes back. It is asked for again, and stays until that comes.
-    let tabs = std.mem.take(mut c.client.tabs)
-    c.settle()
-    assert !c.contents[0].watched && c.client.panes[0].replica.text().starts_with("hello")
-    c.client.tabs = move tabs
-    c.settle()
-    assert c.contents[0].watched && c.client.panes[0].replica.text().starts_with("hello")
-}
-
-test "who only watches uses no page, and still turns those of a text" {
-    let c = Core.new(80, 24, [])
-    c.client.connection = .Attached
-    c.role = bphux.VIEWER
-    let m = member(4)
-    m.kind = 4
-    c.members.push(m)
-    c.doc = Doc { groups: [DocGroup { id: id16(100), root: one(4) }] }
-    c.place()
-    let s = bphux.Snapshot {}
-    s.panes.push(bphux.SnapPane { id: at(4), kind: 4, parent: .Some(at(1)) })
-    c.learn_contents(s)
-    c.contents[0].takes = true
-    c.out.clear()
-    c.act(.SendKey { key: Key { code: 20, text: "a" } })
-    c.act(.Paste { text: b"abc".to_vec() })
-    assert c.out.is_empty() && c.client.notices.any({ n => n.text.starts_with("You only watch") })
-
+test "who only watches still turns the pages of a text" {
     let c = shows_content("text/plain")?
     newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n")?
     c.role = bphux.VIEWER
@@ -226,13 +162,6 @@ test "who takes the panes does not take the keyboard of one that has none" {
         c.apply(bphux.two.VIEW_OPENED, frame(opened))?
         assert gone_out(mut c).any({ f => f.0 == bphux.two.LEASE_CLAIM }) == claims
     }
-}
-
-test "Caps Lock does not keep a letter from a page" {
-    let letter = Key { code: 20, text: "A", mods: bphux.input.CAPS_LOCK | bphux.input.SHIFT }
-    assert page_input(letter) is .Some(.Type { text }) && text == "A"
-    letter.mods = bphux.input.CTRL
-    assert page_input(letter) is .None
 }
 
 test "a picture stays while its server is away" {
