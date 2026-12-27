@@ -10,6 +10,7 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
+import { keep as keepDeps, take as takeDeps } from "./deps.ts";
 import { liveCheck, Server } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -160,6 +161,17 @@ export const commands: Record<string, Command> = {
       const known = products.filter((each) => each === "cli" || each === "desk");
       if (known.length === 0 || known.length < products.length) throw new UsageError("cli or desk");
       return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
+    },
+  },
+  "blood-deps": {
+    summary: "Hand what a candidate compiled of crates.io to the next one (CI).",
+    usage: "take TARGET TARGET-DIR | keep TARGET TARGET-DIR INTO",
+    help: "take fills an empty TARGET-DIR from the newest green package run whose commit is on origin/BLOOD, if lock file, compiler and flags are the same. Output `run` names it, and is empty when all is to be compiled. keep packs it into the folder INTO; output `name` is what the artifact has to be called.",
+    run([action, target, from, into]) {
+      const [cpu, dir] = [required(target, "TARGET"), required(from, "TARGET-DIR")];
+      if (action === "take") return takeDeps(cpu, dir);
+      if (action === "keep") return keepDeps(cpu, dir, required(into, "INTO"));
+      throw new UsageError("take or keep");
     },
   },
   "blood-carried": {
