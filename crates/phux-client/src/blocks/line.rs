@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bytes::BytesMut;
+use phux_client_core::other_major::server_major;
 use phux_client_runtime::connection::{Way, WayError, phase};
 use phux_client_runtime::session::{Session, control_caps};
 use phux_client_runtime::{Target, Transport};
@@ -83,8 +84,10 @@ impl Line {
                 phase("hello_accepted");
                 Ok(Self { way, hello })
             }
-            // Only a 1.x server says so to this one.
             ToClient::Failed(no) if no.code == ErrorCode::VersionIncompatible => {
+                if server_major(&no.message) > Some(wire::VERSION.major) {
+                    return Err(LinkError::Newer);
+                }
                 phase("answered_old");
                 Err(LinkError::Old)
             }
