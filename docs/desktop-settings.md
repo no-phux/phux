@@ -70,12 +70,15 @@ until it reads; box-drawing, block and Powerline glyphs keep their colours.
 Increase Contrast raises the floor to at least 4.5. Any `cursor-style` other
 than `"program"` overrides the program. Ligature features are dropped.
 
-The app also offers every Ghostty theme file (no extension or `.ghostty`),
-iTerm preset (`.itermcolors`) and OpenCode theme (`.json`) in a `themes`
-folder beside `config.toml` (`~/.config/phux/themes/`), named after the
-file; pick one by name or set `theme = "file:<name>"`. An OpenCode file
-drawing both modes is `<name>` and `<name>-light`. The folder is reread as
-files save, so a theme follows its file within a second.
+Your own themes are files in a `themes` folder beside `config.toml`
+(`~/.config/phux/themes/`): Ghostty's (no extension or `.ghostty`), iTerm's
+(`.itermcolors`) and OpenCode's (`.json`). They stand in Settings, Color
+schemes, by the name of the file; in `desktop.toml` it is
+`theme = "file:<name>"`. An OpenCode file with both modes is `<name>` and
+`<name>-light`. A theme follows its file within a second of a save. A file
+that can't be read is listed with the reason: it needs a background, a text
+colour and the six hues. The terminal client takes the same files:
+`[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
 
 `quick-terminal` shows a `quick` session over the front app;
 `phux attach quick` reaches it. `ssh-agent` supplies the agent to an app

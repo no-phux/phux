@@ -142,7 +142,7 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
     let end = std.num.min(first + count, n)
     desk.base.rows(f, first, end, .Some(picked(s)), mut v) { i, mut v =>
         let (title, value) = choice(s, f, what, i)
-        if what == "themes" { theme_row(f, theme_at(s, i, f.system), title, value, i, mut v) }
+        if what == "themes" && i < s.themes.len() { theme_row(f, theme_at(s, i, f.system), title, value, i, mut v) }
         else { desk.base.row(f, i, title, [(value, f.look.quiet)], Msg.Pick { row: i }, mut v) }
     }
     if what == "old" { desk.base.hint(f, "The old files are as they were.", [], mut v) }
@@ -174,7 +174,12 @@ priv fn typography_preview(f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    if picked(s) >= s.themes.len() { return }
+    if picked(s) >= s.themes.len() {
+        let all = unread_themes(s)
+        let at = picked(s) - s.themes.len()
+        if at < all.len() { v.col("unread", ui.Box { h: .Fixed { pt: SAMPLE }, justify: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0) }) }) { mut v => v.text("why", "${all[at].0} can't be read: ${all[at].1}.", v.style(desk.base.words(desk.base.BODY, f.look.warn))) } }
+        return
+    }
     let t = theme_at(s, picked(s), f.system)
     let bg = swatch(t.bg)
     let fg = swatch(t.fg)

@@ -1,0 +1,43 @@
+namespace bphux.screen
+
+priv const HUES: str = "palette = 0=#101010\npalette=1=#ff0000\npalette = 2=00ff00\npalette = 3=#ff0\npalette = 4=#0000ff\npalette = 5=#ff00ff\npalette = 6=#00ffff\npalette = 15=#fefefe\n"
+
+test "a Ghostty file is a theme, and one that lacks a colour says which" {
+    let .Ok(all) = palettes("mine", "# a note\nbackground = 101010\nforeground = \"#e0e0e0\"\ncursor-color = #abcdef\nfont-size = 14\n${HUES}") else { assert false; return }
+    let p = all[0].1
+    assert all.len() == 1 && p.dark && p.bg == Rgb.hex(0x101010) && p.fg == Rgb.hex(0xE0E0E0) && p.cursor == .Some(Rgb.hex(0xABCDEF))
+    assert p.ansi[2] == Rgb.hex(0x00FF00) && p.ansi[3] == Rgb.hex(0xFFFF00) && p.ansi[15] == Rgb.hex(0xFEFEFE)
+    assert palettes("x", "background = #101010\nforeground = #e0e0e0\npalette = 1=red\n") is .Err(why) && why == "it has no red, green, yellow, blue, magenta, cyan"
+    assert palettes("x.ghostty", "font-size = 14") is .Err(why) && why == "it has no colours"
+}
+
+priv fn colour(name: str, r: str, g: str, b: str, space: str) -> str {
+    "<key>${name}</key>\n<dict>\n<key>Alpha Component</key>\n<real>1</real>\n<key>Blue Component</key><real>${b}</real><key>Color Space</key><string>${space}</string><key>Green Component</key><real>${g}</real><key>Red Component</key><real>${r}</real></dict>\n"
+}
+
+test "an iTerm preset is a theme, in its own colour space" {
+    let text = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>${colour("Background Color", "0", "0.16862745", "0.21176471", "sRGB")}${colour("Foreground Color", "1", "1", "1", "P3")}"
+    for i in 1..7 { text = "${text}${colour("Ansi ${i} Color", "1", "0", "0", if i == 1 { "P3" } else { "sRGB" })}" }
+    let .Ok(all) = palettes("a.itermcolors", "${text}</dict></plist>") else { assert false; return }
+    let p = all[0].1
+    assert p.bg == Rgb.hex(0x002B36) && p.fg == Rgb.hex(0xFFFFFF) && p.ansi[1] == Rgb.hex(0xFF0000) && p.ansi[2] == Rgb.hex(0xFF0000)
+    assert palettes("a.itermcolors", "<plist>") is .Err(_)
+}
+
+test "an OpenCode file with both modes is two themes" {
+    let both = "{\"defs\":{\"ink\":\"#e0e0e0\",\"night\":\"#101010\"},\"theme\":{\"primary\":{\"dark\":\"#ffc799\",\"light\":\"#b36b00\"},\"error\":\"#ff8080\",\"success\":\"#99ffe4\",\"warning\":\"primary\",\"info\":\"#80b0ff\",\"secondary\":\"#c080ff\",\"accent\":\"#80e0e0\",\"text\":{\"dark\":\"ink\",\"light\":\"#101010\"},\"background\":{\"dark\":\"night\",\"light\":\"#ffffff\"}}}"
+    let .Ok(all) = palettes("dusk.json", both) else { assert false; return }
+    assert all.len() == 2 && all[0].0.is_empty() && all[1].0 == "-light"
+    assert all[0].1.dark && !all[1].1.dark && all[0].1.fg == Rgb.hex(0xE0E0E0) && all[1].1.bg == Rgb.hex(0xFFFFFF)
+    assert all[0].1.ansi[3] == Rgb.hex(0xFFC799) && all[1].1.accent == Rgb.hex(0xB36B00)
+    let app = "{\"dark\":{\"seeds\":{\"neutral\":\"#101010\",\"primary\":\"#ffc799\",\"error\":\"#ff8080\",\"success\":\"#99ffe4\",\"warning\":\"#ffc799\",\"info\":\"#80b0ff\"}}}"
+    assert palettes("app.json", app) is .Ok(one) && one.len() == 1 && one[0].1.fg == Rgb.hex(0xFFFFFF)
+    // A name that leads to itself ends.
+    assert palettes("x.json", "{\"theme\":{\"text\":\"text\"}}") is .Err(_)
+    assert palettes("x.json", "nothing") is .Err(why) && why == "it is not JSON"
+}
+
+test "what a folder of themes has" {
+    for name in ["Nord", "a b.ghostty", "x.itermcolors", "x.json"] { assert is_theme_file(name) }
+    for name in [".DS_Store", "readme.txt", "old~", "colors.toml"] { assert !is_theme_file(name) }
+}

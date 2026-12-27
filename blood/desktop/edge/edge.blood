@@ -76,6 +76,8 @@ pub struct Watched {
     priv stamp: Option<str> = .None,
     /// The files under a config at the last look, and what was wrong with them. None for every other file.
     priv under: Option<(Vec<bphux.input.Layer>, Vec<str>)> = .None,
+    /// It is a folder, and the files in it count.
+    priv folder: bool = false,
 }
 
 priv const WATCH_NS: u64 = 1000000000
@@ -119,13 +121,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Reach { to } => e.reach(mut a, to, now_ns),
             .Exec { to, args, cwd, tell, within_ns } => e.start_for(within_ns ?? LIMIT_NS, to, args, cwd, tell, now_ns, mut out),
             .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
-            .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
+            .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(if path.starts_with("~/") { "${std.sys.Env.var("HOME") ?? ""}${path[1..]}" } else { path }, to.what) }),
             .Save { to, path, edits } => {
                 let (text, fault) = commit(path, edits)
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
             .Watch { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone() }); e.looked = 0 },
             .WatchConfig { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone(), under: .Some(([], [])) }); e.looked = 0 },
+            .WatchThemes { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone(), folder: true }); e.looked = 0 },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
             .Notice { note } => e.notice(note),
             .Withdraw { id } => e.withdraw(id),
@@ -273,10 +276,11 @@ priv fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event
                 out.push(.Heard { to: f.to.clone(), news: .Under { layers, problems } })
             }
         }
-        let now = stamp_of(f.path)
+        let names = if f.folder { themes_in(f.path) } else { [] }
+        let now = if f.folder { std.text.join(["${x}\n${stamp_of("${f.path}/${x}")}" for x in names], "\n") } else { stamp_of(f.path) }
         if f.stamp == .Some(now.clone()) { continue }
         f.stamp = .Some(now)
-        out.push(.Heard { to: f.to.clone(), news: read_file(f.path, f.to.what) })
+        out.push(.Heard { to: f.to.clone(), news: if f.folder { read_folder(f.path, names, f.to.what) } else { read_file(f.path, f.to.what) } })
     }
 }
 

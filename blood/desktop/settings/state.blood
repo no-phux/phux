@@ -26,6 +26,8 @@ pub struct State {
     /// The theme the picker is on. Moving it does not change the window.
     pub pick: u64 = 0,
     pub themes: Vec<Theme> = [],
+    /// The files in the themes folder that make none, and why. None while the folder was not read.
+    pub unread: Option<Vec<(str, str)>> = .None,
     /// The fonts to pick from.
     pub fonts: Vec<str> = [],
     pub watching: bool = false,
@@ -307,6 +309,7 @@ priv fn State.amiss(s: State) -> str {
     if s.config.how is .Broken { why } { return why.clone() }
     if s.own.how is .Broken { why } { return why.clone() }
     if !s.astray.is_empty() { return s.astray.clone() }
+    if theme_lost(s) is .Some(why) { return why }
     if s.config.unsaved.is_empty() { s.own.unsaved.clone() } else { s.config.unsaved.clone() }
 }
 
