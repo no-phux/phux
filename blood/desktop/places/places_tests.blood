@@ -42,6 +42,29 @@ test "a typed address is the first row, and phux is asked to set it up once" {
     assert out.asks.count({ a => a is .Exec { .. } }) == 1
     heard(mut s, f, .Ran { what: "added", status: .Some(1), out: "", err: "phux: error: cannot find me@mini\nhint: x" }, mut out)
     assert s.said == "cannot find me@mini" && s.doing.is_empty() && s.typed == "me@mini"
+    assert out.asks[1] is .Computers
+    heard(mut s, f, ran("added", true, "", ""), mut out)
+    assert s.typed.is_empty() && out.asks[2] is .Computers
+}
+
+test "doctor can report broken checks even when it exits with an error" {
+    let s = State { doing: "Checking" }
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    heard(mut s, f, ran("checked", false, "{\"checks\":[{\"name\":\"disk\",\"status\":\"fail\"}]}", "broken"), mut out)
+    assert s.doing.is_empty() && !s.failed && s.findings[0].bad
+    heard(mut s, f, ran("checked", false, "", "error: unavailable"), mut out)
+    assert s.findings.is_empty() && s.failed && s.said == "unavailable"
+}
+
+test "restoring sessions leaves a pending install alone and a failed install keeps its error" {
+    let s = State { doing: "Installing" }
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    heard(mut s, f, ran("restored", true, "", ""), mut out)
+    assert s.doing == "Installing" && out.asks.is_empty()
+    heard(mut s, f, ran("install", false, "{\"desktop\":{\"result\":\"updated\"}}", "error: stopped"), mut out)
+    assert s.doing.is_empty() && s.failed && s.said == "stopped" && s.update is .Unknown
 }
 
 test "what is no address is not handed to phux" {

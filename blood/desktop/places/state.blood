@@ -234,35 +234,69 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 /// What became of a program or a file that this area asked for.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
-        .Ran { what: "signed", status, err, .. } => s.signed(status == .Some(0), err, mut out),
+        .Ran { what, status, out: said, err } => s.ran(f, what, status == .Some(0), said, err, mut out),
         .Loaded { what, text, .. } => { s.hear_sign_in(what, text ?? ""); if what == "asked" || what == "unasked" { s.keys_go(f, mut out) } },
-        .Shut { what: "pair" } => s.offer = .None,
-        .Shut { what: "phone-code" } => s.phones.code = .None,
+        .Shut { what } => s.shut(what, mut out),
         .Due { what } if what.starts_with("phone-late ") => s.code_late(what[11..].clone()),
         .Due { what: "phones-again" } => s.watch_phones(mut out),
-        .Ran { what: "phones", out: said, .. } => s.heard_devices(f, said, mut out),
-        .Shut { what } => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
-        .Ran { what: "restored", status, out: said, err } => {
-            let text = if status == .Some(0) { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
-            if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text: "On this computer: ${if text.is_empty() { "there is nothing to restore" } else { text }}" }) }
-        },
-        .Ran { what, status, err, .. } if what.starts_with("links ") => {
-            let app = what[6..]
-            if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text: if status == .Some(0) { "phux links open ${app} from now on" } else { why_failed(err) } }) }
-        },
-        .Ran { what, status, out: said, err } => {
-            s.doing = ""
-            if what == "checked" { s.findings = findings_of(said); s.notified = phones_of(said) }
-            let ok = status == .Some(0) || what == "checked" && !s.findings.is_empty()
-            if !ok { s.say(why_failed(err)) }
-            if what == "added" || what == "changed" { if ok && what == "added" { s.typed = "" }; out.asks.push(.Computers) }
-            if what == "check" && ok { s.checked_version(said) }
-            if what == "phone-code" { s.coded(f, ok, said, err, mut out) }
-            if what == "phone-gone" && ok { list_devices(mut out) }
-            if what == "paired" && ok { s.paired(f, mut out) }
-            if what == "install" { s.installed(ok, said) }
-        },
         .Due { .. } | .Copied { .. } | .Saved { .. } | .Under { .. } | .Checkout { .. } | .Published { .. } | .AtLogin { .. } => {},
+    }
+}
+
+priv fn State.shut(mut s: State, what: str, mut out: desk.base.Out) {
+    match what {
+        "pair" => s.offer = .None,
+        "phone-code" => s.phones.code = .None,
+        _ => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
+    }
+}
+
+/// Only commands begun by start_telling own the panel's progress message.
+priv fn State.ran(mut s: State, f: desk.base.Facts, what: str, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    match what {
+        "signed" => s.signed(ok, err, mut out),
+        "phones" => s.heard_devices(f, said, mut out),
+        "restored" => say_at_focus(f, restore_message(ok, said, err), mut out),
+        _ if what.starts_with("links ") => say_at_focus(f, if ok { "phux links open ${what[6..]} from now on" } else { why_failed(err) }, mut out),
+        _ => s.finished(f, what, ok, said, err, mut out),
+    }
+}
+
+priv fn say_at_focus(f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
+    if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text }) }
+}
+
+priv fn restore_message(ok: bool, said: str, err: str) -> str {
+    let text = if ok { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
+    "On this computer: ${if text.is_empty() { "there is nothing to restore" } else { text }}"
+}
+
+priv fn State.finished(mut s: State, f: desk.base.Facts, what: str, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    s.doing = ""
+    if what == "checked" {
+        s.findings = findings_of(said)
+        s.notified = phones_of(said)
+        // Doctor exits with 1 when it finds a problem.
+        if !s.findings.is_empty() { return }
+    }
+    if !ok { s.say(why_failed(err)) }
+    match what {
+        "added" | "changed" => {
+            if ok && what == "added" { s.typed = "" }
+            out.asks.push(.Computers)
+        },
+        "phone-code" => s.coded(f, ok, said, err, mut out),
+        _ => if ok { s.succeeded(f, what, said, mut out) },
+    }
+}
+
+priv fn State.succeeded(mut s: State, f: desk.base.Facts, what: str, said: str, mut out: desk.base.Out) {
+    match what {
+        "check" => s.checked_version(said),
+        "install" => s.installed(said),
+        "phone-gone" => list_devices(mut out),
+        "paired" => s.paired(f, mut out),
+        _ => {},
     }
 }
 
@@ -318,8 +352,7 @@ pub fn checked(said: str) -> Update {
 }
 
 /// phux itself is new at once. The app is the old one until it is opened again.
-priv fn State.installed(mut s: State, ok: bool, said: str) {
-    if !ok { return }
+priv fn State.installed(mut s: State, said: str) {
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     // update_available describes the plan before installation. `to` is what actually landed.
     if cli_only(v) {
