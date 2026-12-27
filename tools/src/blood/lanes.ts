@@ -45,8 +45,10 @@ const WINDOWS = [
 ];
 /** What a new machine is set up with, and Neovim's plugin, which is tried there. */
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
-/** What a push may hold and still have its app out before the whole list is over. */
-const APP_ONLY = ["blood/desktop/**", "docs/**", "**/*.md"];
+/** Values alone. The app has a copy of its own of them, and phux's tests try them. */
+const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
+/** What a push may hold and still have its app out before the whole list is over. The old app is in none of it. */
+const APP_ONLY = ["blood/desktop/**", "clients/rune/**", "docs/**", "**/*.md", ...COLOURS];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
@@ -99,7 +101,9 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const browser = all || needed.has("web") || paths.includes(BROWSER);
-  const rune = all || needed.has("rune");
+  // The old app is compiled with new colours by the clock.
+  const shapes = paths?.filter((path) => !matchesAny(path, COLOURS)) ?? [];
+  const rune = all || new Classifier().classify(shapes).needed.has("rune");
   const isWhole = paths === undefined || paths.includes(REST);
   const rest = Object.entries({
     ffi:
@@ -132,8 +136,9 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
 }
 
 /**
- * Whether the app may be out as soon as it has passed itself, with the phux that is out: nothing but the app
- * has changed since BASE, the last green commit, and no push after that came to a red end.
+ * Whether the app may be out as soon as it has passed itself, with the phux that is out: nothing but the app has
+ * changed since BASE, the last green commit, or what is in neither the app nor how phux works, and no push after
+ * that came to a red end.
  */
 export function isQuick(paths: readonly string[], runs: readonly unknown[], base: string): boolean {
   const later = runs.map(table).filter((run) => run["event"] === "push");
@@ -180,7 +185,7 @@ export function greens(runs: readonly unknown[]): string[] {
 
 /** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
 function lastGreen(branch: string): { on: string; base: string; runs: unknown[] } | undefined {
-  for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
+  for (const name of new Set([branch, "BLOOD"])) {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
     const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
     const runs = ghLines([...query, ...fields]);
