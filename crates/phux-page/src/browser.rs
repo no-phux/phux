@@ -28,8 +28,8 @@ pub(crate) struct Browser {
 const TO_3_AND_4: &str = r#"exec "$@" 3<&0 4>&1 0</dev/null 1>&2"#;
 
 /// Start the browser that `command` names, or the one that is found, with a
-/// profile of its own in `home`.
-pub(crate) fn start(command: &[String], home: &Path) -> Result<Browser, String> {
+/// profile of its own in `home` and `more` arguments.
+pub(crate) fn start(command: &[String], home: &Path, more: &[&str]) -> Result<Browser, String> {
     let (name, args) = command
         .split_first()
         .map_or(("", &[][..]), |(name, args)| (name.as_str(), args));
@@ -46,6 +46,7 @@ pub(crate) fn start(command: &[String], home: &Path) -> Result<Browser, String> 
         .args(args)
         // The last word on each is ours.
         .args(arguments(home))
+        .args(more)
         .arg("about:blank")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -182,7 +183,7 @@ mod tests {
         let made = std::process::Command::new("mkfifo").arg(&pipe).status()?;
         assert!(made.success());
         let command = ["/bin/sh".to_owned(), there.to_string_lossy().into_owned()];
-        let mut browser = start(&command, dir.path())?;
+        let mut browser = start(&command, dir.path(), &[])?;
         let mut held = tokio::fs::File::open(pipe).await?;
         let mut up = [0; 3];
         held.read_exact(&mut up).await?;

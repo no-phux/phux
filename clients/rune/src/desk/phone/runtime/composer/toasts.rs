@@ -174,7 +174,7 @@ fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer(
         words[1] + words[3] - 8.0,
     );
     crate::mobile::touch(&mut rt, 1, TouchPhase::Started, x, bottom, 3.0);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
+    assert!(rt.state.phone.touch.is_none());
     crate::mobile::touch(&mut rt, 1, TouchPhase::Moved, x, top, 3.1);
     settle_ticks(&mut rt);
     let text = rt
@@ -228,7 +228,7 @@ fn phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue() {
     let (client, mut rt) = arrange((320.0, 340.0), false, true);
     let mut bridge = Bridge::default();
     let draft = bridge.snapshot(&rt).text;
-    let keyboard = rt.state.phone.as_ref().unwrap().keyboard;
+    let keyboard = rt.state.phone.keyboard;
     rt.update(|d, _| {
         d.say(NoticeKind::Info, "Earlier notice");
         d.say(NoticeKind::Error, WARNING);
@@ -246,7 +246,7 @@ fn phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue() {
     );
     let owner = rt.state.composer_owner().unwrap();
     assert_eq!(rt.state.composer_draft(&owner).unwrap().edit.text, draft);
-    assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+    assert_eq!(rt.state.phone.keyboard, keyboard);
     complete(&rt, "toast-close");
     no_terminal_input(&client);
 }
@@ -331,7 +331,7 @@ fn phone_toast_empty_region_does_not_capture_the_terminal_below_a_short_notice()
     assert!(y < stage[1] + stage[3]);
     crate::mobile::touch(&mut rt, 1, TouchPhase::Started, x, y, 3.0);
     settle_ticks(&mut rt);
-    assert!(rt.state.phone.as_ref().unwrap().touch.is_some());
+    assert!(rt.state.phone.touch.is_some());
     crate::mobile::touch(&mut rt, 1, TouchPhase::Cancelled, x, y, 3.1);
 }
 

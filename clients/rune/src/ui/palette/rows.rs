@@ -62,23 +62,19 @@ impl Rows<'_> {
         let detail = self.shown_detail(item, session.is_some() && status.is_some());
         let agents = session.and_then(|s| self.agent_cluster(s, index));
         let mark = self.mark(item, picked, session);
-        let row = ListRow::new(
-            element_keys::palette_row(index),
-            title,
-            Rhythm::TouchGrouped,
-        )
-        .title_key(element_keys::palette_title(index))
-        .matched(spans)
-        .role("option")
-        .label(match status {
-            Some((word, _)) => format!("{}, {word}", item.title),
-            None => item.title.clone(),
-        })
-        .description(self.spoken_detail(item))
-        .leading(g.mark_cell(format!("palette-mark-{index}"), mark))
-        .selected(picked)
-        .slides("palette-selection")
-        .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx));
+        let row = ListRow::new(element_keys::palette_row(index), title, Rhythm::Grouped)
+            .title_key(element_keys::palette_title(index))
+            .matched(spans)
+            .role("option")
+            .label(match status {
+                Some((word, _)) => format!("{}, {word}", item.title),
+                None => item.title.clone(),
+            })
+            .description(self.spoken_detail(item))
+            .leading(g.mark_cell(format!("palette-mark-{index}"), mark))
+            .selected(picked)
+            .slides("palette-selection")
+            .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx));
         // A tab's terminals sit under its heading: their marks in its
         // title's column.
         let row = if item.kind == "pane" {

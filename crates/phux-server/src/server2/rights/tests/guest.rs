@@ -24,7 +24,7 @@ use super::super::super::client::{Out, Written};
 use super::super::super::fixture::a_host;
 use super::super::super::host::{Host, owner};
 use super::super::super::listeners::Who;
-use crate::creators::{ConnId, Linked as Connected};
+use crate::creators::{ConnId, Linked as Connected, Said};
 
 use super::super::*;
 use crate::audit::AuditActor;
@@ -106,6 +106,8 @@ pub(in crate::server2) struct Place {
     pub(in crate::server2) theirs: SessionKey,
     /// What each creator says comes in through its own.
     pub(in crate::server2) pumps: Vec<JoinHandle<()>>,
+    /// What [`LINE`] says.
+    line: Option<(ConnId, Said)>,
     _dir: tempfile::TempDir,
 }
 
@@ -164,12 +166,14 @@ impl Place {
             ours: nothing,
             theirs: nothing,
             pumps: Vec::new(),
+            line: None,
             _dir: dir,
         };
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
             let line = Line(Echo::default(), name, class, &[Verb::Create]);
-            let pump = place.hold(name, Arc::new(line)).await?;
+            let (id, said, pump) = place.link(name, Arc::new(line)).await?;
             place.pumps.push(pump);
+            place.line.get_or_insert((id, said));
         }
         let mut owner = place.join(&ConnectionGrant::owner());
         for (name, at) in [("ours", 0), ("theirs", 1)] {
@@ -189,7 +193,15 @@ impl Place {
         name: &str,
         creator: Arc<dyn Creator>,
     ) -> Tested<JoinHandle<()>> {
-        Ok(self.link(name, creator).await?.1)
+        Ok(self.link(name, creator).await?.2)
+    }
+
+    /// Nothing that [`LINE`] says is heard any more, until this is called.
+    pub(in crate::server2) fn holds_back(&self) -> Tested<impl FnOnce() + use<>> {
+        let (id, said) = self.line.clone().ok_or("no line")?;
+        self.pumps.first().ok_or("no pump")?.abort();
+        let host = self.host.clone();
+        Ok(move || drop(tokio::task::spawn_local(host.pump(id, said))))
     }
 
     /// One more line that is called that. The owner can be asked whether
@@ -203,19 +215,19 @@ impl Place {
         &self,
         name: &str,
         creator: Arc<dyn Creator>,
-    ) -> Tested<(ConnId, JoinHandle<()>)> {
+    ) -> Tested<(ConnId, Said, JoinHandle<()>)> {
         let name = name.parse()?;
         let (linked, said) = Connected::new(creator, BTreeMap::new(), None);
         let id = self.host.with(|server, _| {
             let registry = &mut server.registry;
             registry.connect_built_in(&name, linked, said.clone())
         });
-        let pump = tokio::task::spawn_local(self.host.clone().pump(id, said));
+        let pump = tokio::task::spawn_local(self.host.clone().pump(id, said.clone()));
         let is_here = |server: &Server| server.registry.declared_by(&name).is_some();
         while !self.host.with(|server, _| is_here(server)) {
             tokio::task::yield_now().await;
         }
-        Ok((id, pump))
+        Ok((id, said, pump))
     }
 
     pub(in crate::server2) fn join(&self, grant: &ConnectionGrant) -> Guest {
@@ -244,7 +256,9 @@ impl Place {
             grant: grant.clone(),
             bearer: None,
             caller,
+            has_left: false,
             actor: AuditActor::server(),
+            link: None,
         };
         let id = self.host.with(|server, _| server.join(hello, who, out));
         let host = self.host.clone();

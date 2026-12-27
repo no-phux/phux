@@ -66,14 +66,13 @@ fn the_theme_carries_the_minimum_only_when_on() {
     assert_ne!(on.key(), ink.key(), "the grid repaints when it changes");
 }
 
-/// The cursor is the caret's, drawn over the grid: choosing its shape or
-/// text colour rebuilds no grid row.
+/// The cursor is the caret's, drawn over the grid: choosing its shape
+/// rebuilds no grid row.
 #[test]
 fn cursor_choices_leave_the_grid_key_alone() {
     let ink = Ink::plain(Selection::system());
     let cursor = Ink {
         cursor_style: Some(CursorStyle::Bar),
-        cursor_text: Some(0x12_3456),
         ..ink
     };
     assert_eq!(cursor.key(), ink.key());

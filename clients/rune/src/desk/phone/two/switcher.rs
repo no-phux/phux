@@ -6,7 +6,6 @@ use phux_core::SessionKey;
 use phux_protocol::ids::ResourceId;
 
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::desk::phone::previews::{Picture, Preview, PreviewKey, screen};
 use crate::desk::phone::switcher::{Pick, Previewed};
 use crate::two::Two;
@@ -39,7 +38,7 @@ impl Desk {
     /// The session that the switcher is at. `None` once it is gone.
     fn peeked_on_two(&self) -> Option<(SessionKey, Previewed, usize, usize)> {
         let two = self.two()?;
-        let (pick, index, len) = self.phone.as_ref()?.switcher.as_ref()?.at()?;
+        let (pick, index, len) = self.phone.switcher.as_ref()?.at()?;
         let mut sessions = two.sessions().into_iter();
         let (key, name) =
             sessions.find(|(key, _)| key_of(two, *key).as_ref() == Some(&pick.key))?;
@@ -67,7 +66,7 @@ impl Desk {
                 live: true,
             });
         }
-        let kept = key_of(two, key).and_then(|key| self.phone.as_ref()?.previews.get(&key));
+        let kept = key_of(two, key).and_then(|key| self.phone.previews.get(&key));
         match kept {
             Some(preview) => Picture::Shown {
                 preview: preview.clone(),
@@ -101,7 +100,7 @@ impl Desk {
     /// of it came.
     pub(super) fn poll_switcher_of_two(&mut self) -> bool {
         let at = self.peeked_on_two().map(|(key, ..)| key);
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return false;
         };
         let here = on.two.session();
@@ -116,10 +115,7 @@ impl Desk {
         for (session, json) in screens {
             self.keep_screen_of_two(session, &json);
         }
-        let page = self
-            .phone
-            .as_mut()
-            .and_then(|phone| phone.switcher.as_mut());
+        let page = self.phone.switcher.as_mut();
         let is_new = page.is_some_and(|page| {
             let was = std::mem::replace(&mut page.caption, caption);
             was != page.caption

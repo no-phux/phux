@@ -17,6 +17,7 @@ pub fn main() -> u8 needs { Io } {
     provide { native.AppSys } { if desk.edge.asked_for_links(args) is .Some(status) { return status } }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
+    if !scripted && desk.edge.left_pane(args) { return 0 }
     let again = option(args, "--again") ?? ""
     let script = desk.drive.Script.new([])
     let crashes = !scripted
@@ -118,6 +119,7 @@ pub fn main() -> u8 needs { Io } {
                 if dress(mut r, mut a, mut worn) { changed = true }
                 place_quick(mut r, mut a, win)
                 measure_screens(mut r, mut a)
+                if measure_letters(mut r, mut a, win) { changed = true }
                 if !scripted { if system_key.hold(mut r, a) is .Some(why) { a.say(why) }; a.key_held = system_key.is_held() }
                 clipped(mut r, win, now, mut edge, mut waits)
             }
@@ -126,6 +128,7 @@ pub fn main() -> u8 needs { Io } {
             if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
             if deliver(mut r, mut a, front, waits) { changed = true }
+            for w in mut a.windows { w.areas.places.look_up_zones() }
             attached = tui_turn(move attached, mut a, edge.phux, served, mut changed)
             a.hear_programs()
             a.hear_bells()

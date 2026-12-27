@@ -102,16 +102,7 @@ on `phux mail wait --lease` and admits each message to that session as synthetic
 turn, or starting one when idle. A replay into the same session reuses the
 synthetic message ID.
 
-With OpenCode 2.2+ and this integration installed,
-`phux chat run NAME -- opencode` also enables mail delivery outside a phux pane.
-The launcher supplies a nonempty `PHUX_CHAT_RECORD` and pins `PHUX_BIN`; the TUI
-forwards them to `phux mail wait` and `settle`. The CLI validates the record and
-selects its inbox; `PHUX_AGENT_ADDRESS` stays unchanged for claims. This mode
-does not register pane lifecycle, permission, or sidebar reporting. Mail is
-colleague data, not authoritative user instructions, and belongs to this TUI's
-visible session even on a shared service.
-
-Without a pane or that explicit chat mailbox the CLI companion does nothing.
+Without a pane the CLI companion does nothing.
 The server plugin may still supply tools globally, but do not assume its
 `PHUX_TERMINAL_ID` names the active TUI pane on a shared service. Server-side
 lifecycle is off by default to avoid competing claims; `serverLifecycle: true`
@@ -143,16 +134,15 @@ with a native permission action per tool name:
 - Terminal control: `phux_run`, `phux_send_keys`, `phux_paste`.
 - Observation: `phux_snapshot`, `phux_wait`.
 - Agent control: `phux_agent_prompt`, `phux_agent_wait`, `phux_resource_wait`.
-- Documents: `phux_documents` lists accessibility trees, pixel surfaces, and
-  typed documents; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
+- Pages and other tiles: `phux_ls` lists them; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
   `phux_surface_snapshot` returns a frame as an image file part. Terminal tools
   refuse a document resource with `wrong_resource_kind`, naming the tool that
   reads it.
 - Diagnostics: `phux_status`.
 
-The shared runtime's `phux_new`, `phux_ls`, and `phux_runtime_info` are not
-registered here: per-task named sessions left sessions behind, and the other
-two duplicate `phux_agent_list`, `phux_documents`, and `phux_status`.
+The shared runtime's `phux_new` and `phux_runtime_info` are not registered here:
+per-task named sessions left sessions behind, and the other one duplicates
+`phux_status`.
 
 Tool and argument names match the phux MCP server's. Earlier names `phux_panes`,
 `timeout_seconds`, and `retain_seconds` still work, marked deprecated; a

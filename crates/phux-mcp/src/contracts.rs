@@ -162,6 +162,7 @@ pub(crate) fn output_schemas() -> Value {
     workspace_outputs::workspace_schemas(&mut schemas, &resource_id);
     workspace_outputs::pane_schemas(&mut schemas, &resource_id);
     schemas.insert("phux_git".into(), crate::git_tool::output_schema());
+    schemas.extend(crate::share_tools::output_schemas());
     schemas.insert(
         "phux_agent_questions".into(),
         phux_protocol::native_agent::questions::current_questions_schema(),
@@ -233,10 +234,7 @@ enum LaunchOutput {
 /// `phux_kill`'s for `phux_app_close`, which kills the app's pane.
 fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
     for (name, schema) in [
-        (
-            "phux_documents",
-            typed::<app::DocumentListDocument<'static>>(),
-        ),
+        ("phux_show", typed::<app::ShowDocument>()),
         ("phux_tree_snapshot", typed::<tree::TreeSnapshotDocument>()),
         ("phux_tree_wait", typed::<tree::TreeWaitDocument>()),
         (
@@ -259,7 +257,9 @@ fn document_schemas(schemas: &mut Map<String, Value>, resource_id: &Value) {
         schemas.insert(format!("phux_document_{name}"), schema);
     }
     // `result_document` adds it: the reply names the pane's `terminal_id`.
-    schemas["phux_app_open"]["properties"]["resource_id"] = resource_id.clone();
+    for name in ["phux_app_open", "phux_show"] {
+        schemas[name]["properties"]["resource_id"] = resource_id.clone();
+    }
     let kill = schemas["phux_kill"].clone();
     schemas.insert("phux_app_close".into(), kill);
 }

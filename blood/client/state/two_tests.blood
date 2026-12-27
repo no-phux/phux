@@ -57,6 +57,11 @@ priv fn greeted(mut c: Core) fails { std.Malformed } {
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
 }
 
+test "only a connection that said that it looks is one that watches" {
+    assert met_as(bphux.VIEWER)?.client.watches
+    for role in [0u8, bphux.TAKE] { assert !met_as(role)?.client.watches }
+}
+
 /// Both panes are drawn, and the view of the first is open on stream 9.
 priv fn open_first(mut c: Core) fails { std.Malformed } {
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
@@ -204,11 +209,14 @@ test "a server that refuses the version ends the client, and says so" {
     let old = Core.new(80, 24, [])
     old.apply(bphux.ERROR, refusal)?
     old.apply(bphux.DETACHED, frame([(1, num(5, 1))]))?
-    assert old.other_version && !(old.client.connection is .Ended { .. })
+    assert old.other_version is .Some(.Older) && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
     new.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
     new.apply(bphux.ERROR, refusal)?
-    assert new.other_version
+    assert new.other_version is .Some(.Older)
+    for (said, newer) in [("server requires 1.x", false), ("server requires 2.x", false), ("server requires 12.x; update", true), ("server requires more.x", false)] {
+        assert (other_version(said) is .Newer) == newer
+    }
 }
 
 test "a computer that cannot be reached now has not ended the session" {

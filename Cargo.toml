@@ -62,7 +62,9 @@ phux-vt = { path = "crates/phux-vt" }
 phux-core = { path = "crates/phux-core" }
 phux-agent-rules = { path = "crates/phux-agent-rules" }
 phux-agent-session = { path = "crates/phux-agent-session" }
+phux-chat = { path = "crates/phux-chat" }
 phux-page = { path = "crates/phux-page" }
+phux-share = { path = "crates/phux-share" }
 phux-tile = { path = "crates/phux-tile" }
 phux-window = { path = "crates/phux-window" }
 phux-resource = { path = "crates/phux-resource" }
@@ -105,7 +107,6 @@ tracing-appender = "0.2"
 # One CLI spec supplies parsing, help, completions, and generated docs.
 usage = { package = "usage-rs", version = "7.1", features = ["completions", "validation"] }
 bytes = "1"
-slotmap = "1"
 proptest = "1"
 insta = "1"
 tempfile = "3"

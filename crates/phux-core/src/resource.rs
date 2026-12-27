@@ -1,9 +1,6 @@
-//! Resources: the persistent [`Resource`] record and the live
-//! [`ResourceDescriptor`] the server serves.
+//! Resources: the persistent [`Resource`] record.
 //!
-//! A resource is an identified thing with a kind and a lifecycle. The
-//! record carries organization and execution facts; the descriptor carries
-//! live, kind-specific facets keyed by the in-memory [`ResourceId`] handle.
+//! A resource is an identified thing with a kind and a lifecycle.
 
 use std::path::PathBuf;
 
@@ -13,9 +10,7 @@ use crate::program_resume::ProgramResume;
 
 use crate::activation::{Activation, ExitPolicy};
 use crate::actor::Actor;
-use crate::ids::ResourceId;
 use crate::keys::{OperationId, ResourceKey, Revision, SessionKey};
-use crate::terminal::TerminalFacet;
 
 /// What kind of thing a resource is.
 ///
@@ -348,58 +343,6 @@ pub struct Resource {
     pub activation: Option<Activation>,
     /// Bumps on every committed change to this record.
     pub revision: Revision,
-}
-
-/// The [`ResourceKind::AgentSession`] facet: which harness the conversation
-/// belongs to and what it is doing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentFacet {
-    /// Harness that produces the conversation's records.
-    pub provider: String,
-    /// The provider's own opaque conversation id, when it has one.
-    pub native_id: Option<String>,
-    /// Derived activity state, when the stream has established one.
-    pub state: Option<String>,
-}
-
-/// Live descriptor for a resource the server serves. Exactly the facet
-/// named by `kind` is populated (`Terminal`: `terminal`; `AgentSession`:
-/// `agent`); the registry upholds that shape.
-#[derive(Debug, Clone)]
-pub struct ResourceDescriptor {
-    /// The in-memory handle issued by the registry.
-    pub id: ResourceId,
-    /// The record this descriptor serves.
-    pub key: ResourceKey,
-    /// Which facet this resource carries.
-    pub kind: ResourceKind,
-    /// The live handle of the resource it is bound to
-    /// ([`Org::bound_to`](crate::Org::bound_to)), when it is bound to one.
-    pub parent: Option<ResourceId>,
-    /// Terminal facet, present iff `kind == Terminal`.
-    pub terminal: Option<TerminalFacet>,
-    /// Agent facet, present iff `kind == AgentSession`.
-    pub agent: Option<AgentFacet>,
-}
-
-impl ResourceDescriptor {
-    /// Borrow the Terminal facet, or `None` for another kind.
-    #[must_use]
-    pub const fn terminal(&self) -> Option<&TerminalFacet> {
-        self.terminal.as_ref()
-    }
-
-    /// Mutably borrow the Terminal facet, or `None` for another kind.
-    #[must_use]
-    pub const fn terminal_mut(&mut self) -> Option<&mut TerminalFacet> {
-        self.terminal.as_mut()
-    }
-
-    /// Borrow the agent facet, or `None` for another kind.
-    #[must_use]
-    pub const fn agent(&self) -> Option<&AgentFacet> {
-        self.agent.as_ref()
-    }
 }
 
 #[cfg(test)]

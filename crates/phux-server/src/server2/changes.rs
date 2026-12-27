@@ -28,10 +28,13 @@ impl Server {
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         // One sent before gets its first answer.
         let is_new = self.registry.model().receipt(operation).is_none();
-        match Again::of(&ask).filter(|_| is_new) {
-            Some(again) => self.run_again(client, ask, again, now),
-            None => self.apply_with(client, ask, None, now),
+        if is_new {
+            if let Some(again) = Again::of(&ask) {
+                return self.run_again(client, ask, again, now);
+            }
+            self.may_bring(client, &ask)?;
         }
+        self.apply_with(client, ask, None, now)
     }
 
     /// Carry it out. `runs` is what a block that is started again runs, if its
@@ -97,9 +100,10 @@ impl Server {
         }
         let viewer = one.viewer();
         let held = Cell::new(false);
+        let records = self.registry.around().records.clone();
         let others = Others {
             here: &self.clients,
-            records: self.records.as_deref(),
+            records: records.as_deref(),
             known: &self.known,
             paired: OnceCell::new(),
         };

@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, BlockRef, CreatorName, Detached, EndsWith, Extra, Facts,
-    FlavorRef, Home, Kept, OnEnd, Reach, Rows, RunId, Session, Tab, TabKey, Why,
+    FlavorRef, Home, Kept, OnEnd, Open, Reach, Rows, RunId, Session, Tab, TabKey, Why,
 };
 use phux_core::{
     ActivationId, ExitPolicy, LaunchSpec, Org, Resource, ResourceKey, ResourceKind, SessionKey,
@@ -110,6 +110,7 @@ impl Reader<'_> {
             made_by: made_by(old),
             name: old.name.as_deref().and_then(name),
             tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: Some(detached(why(old.kind))),
             bound_to: self.org.bound_to(old).map(block_key),
             runs_in: runs_in.map(|key| BlockRef {

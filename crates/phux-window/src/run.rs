@@ -2,12 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use phux_resource::creator::Start;
+use phux_core::block::Opaque;
+use phux_resource::creator::{Start, status_line};
 use phux_tile::{Kind, Order, Voice, tidy};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::declare::declaration;
+use crate::declare::{Options, declaration};
 use crate::desk;
 
 /// Hold the programs with windows of the server at `socket` until none is left.
@@ -36,6 +37,14 @@ impl Kind for Windows {
 
     fn declaration(&self) -> Value {
         declaration()
+    }
+
+    fn note(&self, options: &Opaque) -> Option<String> {
+        // Everyone in the session reads it. What the program is given may be
+        // for nobody else.
+        let Options { argv, .. } = serde_json::from_slice(&options.bytes).ok()?;
+        let name = Path::new(argv.first()?).file_name()?;
+        status_line(&name.to_string_lossy())
     }
 
     fn begin(

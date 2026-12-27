@@ -13,6 +13,7 @@ Use separate OS accounts when programs must be isolated from each other.
 | --- | --- |
 | Your own device | [Pair it](./remote-reference.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
+| Somebody who is to look, in a browser | A [share link](#share-links); it ends by itself. |
 | Managed devices | Check `phux policy --json` on a [pilot machine](./enterprise-security.md). |
 
 Review [outbound connections](./privacy.md) and test [network plugins](./network-plugins.md)
@@ -28,9 +29,10 @@ Every enrolled credential carries a scope ceiling: one or more
 `<verb>[,<verb>...]@<selector>` grants. Verbs and selectors are listed under
 [`phux workload add-key`](./reference/cli.md#phux-workload-add-key).
 `phux host add` and `phux pair` enroll a device with full control. Anything
-narrower is minted by hand on the serving host with `phux workload add-key`,
-from a certificate signing request the client generated; input containing a
-private key is refused.
+narrower is minted on the serving host: for one block with
+[`phux pair --only`](./remote-reference.md#inviting-somebody-to-one-block), and for
+all else by hand with `phux workload add-key`, from a certificate signing request
+the client generated; input containing a private key is refused.
 
 ```sh
 phux workload authority --init     # create the CA once; prints the pinned fingerprint
@@ -78,6 +80,19 @@ certificate per runner. The client still needs a pairing token
 scopes and `--expires-in`. Require `replaced: true` in the output: an unknown
 id is accepted with `replaced: false` and revokes nothing. The predecessor and
 its live connections end at once, with no overlap.
+
+## Share links
+
+`phux share link` makes a [link](./remote-reference.md#share-links) that shows one
+session, or one block and nothing beside it: `inventory,observe` on one
+`session:KEY` or one `resource:KEY`, and it always ends. Its holder sees all of a
+session, also what is opened or shared there later. Of a block they see all that it
+has, with its whole history, and the names of its session and tab. They can't type,
+resize, close or open anything.
+
+Only the WebSocket listener takes such a link. It ends when its time is over, with
+`phux pair revoke ID`, and with the block: when that is closed and can't be brought
+back. Open views end then too. A phux from before 2.0 refuses a link to a block.
 
 ## Web pages
 

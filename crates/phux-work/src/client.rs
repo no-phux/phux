@@ -1,5 +1,4 @@
-//! The work API every surface uses: the CLI, Lead, the board, MCP, and later
-//! the desktop. A [`Client`] sends each call to the store's keeper and starts
+//! What the CLI and MCP use. A [`Client`] sends each call to the store's keeper and starts
 //! one when none answers, or hands it to an [`Exchange`] that carries it to a
 //! keeper on another host.
 
@@ -12,13 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::error::Error;
-use crate::id::Alias;
 use crate::service::Endpoint;
-use crate::start::{LaunchQueued, OpenRun, StartApplied, StartPlan, StartRequest};
-use crate::store::{
-    AddObjective, Applied, EditObjective, ListFilter, Objective, RaiseSignal, RevisionEdit, Signal,
-    StateEdit,
-};
 use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.
@@ -39,9 +32,10 @@ use lifeline::Patience;
 
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
-/// How long a call keeps asking while keepers of another build turn it away. A
-/// keeper that says so has done nothing, so asking again is always safe, and
-/// two phux versions in use at once take turns with the store.
+/// How long a call keeps asking after a keeper turned it away, within the time
+/// that the whole call has. A keeper that says so has done nothing, so asking
+/// again is always safe, and two phux versions in use at once take turns with
+/// the store.
 const OTHER_BUILD_BUDGET: Duration = Duration::from_secs(10);
 const PAUSE_START: Duration = Duration::from_millis(5);
 const PAUSE_CAP: Duration = Duration::from_millis(100);
@@ -159,117 +153,16 @@ impl Client {
         matches!(self.route, Route::Remote(_))
     }
 
-    /// Insert an objective. See [`crate::Store::add`].
-    ///
-    /// # Errors
-    ///
-    /// The store's errors, [`Error::Busy`] when no keeper answers in time,
-    /// and [`Error::Keeper`] when the exchange breaks.
-    pub fn add(&self, request: AddObjective) -> Result<Applied, Error> {
-        reply!(self.call(Request::Add(request))?, Applied)
-    }
-
-    /// Objectives matching `filter`.
-    pub fn list(&self, filter: ListFilter) -> Result<Vec<Objective>, Error> {
-        reply!(self.call(Request::List(filter))?, Objectives)
-    }
-
-    /// One objective.
-    pub fn show(&self, alias: Alias) -> Result<Objective, Error> {
-        reply!(self.call(Request::Show { alias })?, Objective)
-    }
-
-    /// Change a title or description.
-    pub fn edit(&self, request: EditObjective) -> Result<Applied, Error> {
-        reply!(self.call(Request::Edit(request))?, Applied)
-    }
-
-    /// Archive an objective.
-    pub fn archive(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::Archive(request))?, Applied)
-    }
-
-    /// Restore an archived objective.
-    pub fn restore(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::Restore(request))?, Applied)
-    }
-
-    /// Write an objective's state.
-    pub fn record_state(&self, request: StateEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::RecordState(request))?, Applied)
-    }
-
-    /// Record a signal on an objective.
-    pub fn raise_signal(&self, request: RaiseSignal) -> Result<Applied, Error> {
-        reply!(self.call(Request::RaiseSignal(request))?, Applied)
-    }
-
-    /// An objective's signals.
-    pub fn signals(&self, alias: Alias) -> Result<Vec<Signal>, Error> {
-        reply!(self.call(Request::Signals { alias })?, Signals)
-    }
-
-    /// Whether `request` would launch or queue. Does not write.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus the start refusals.
-    pub fn plan_start(&self, request: &StartRequest) -> Result<StartPlan, Error> {
-        reply!(self.call(Request::PlanStart(request.clone()))?, StartPlan)
-    }
-
-    /// The stored start when `request` repeats an admitted operation.
-    pub fn replay_start(&self, request: &StartRequest) -> Result<Option<StartApplied>, Error> {
-        reply!(
-            self.call(Request::ReplayStart(request.clone()))?,
-            StartReplay
-        )
-    }
-
-    /// Insert the run and, when `request.launch` is set, its binding.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus [`Error::AtCapacity`].
-    pub fn commit_start(&self, request: StartRequest) -> Result<StartApplied, Error> {
-        reply!(self.call(Request::CommitStart(request))?, StartApplied)
-    }
-
-    /// Live runs, oldest first.
-    pub fn open_runs(&self) -> Result<Vec<OpenRun>, Error> {
-        reply!(self.call(Request::OpenRuns)?, OpenRuns)
-    }
-
-    /// Admit a queued run. See [`crate::Store::launch_queued`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus [`Error::AtCapacity`].
-    pub fn launch_queued(&self, request: LaunchQueued) -> Result<StartApplied, Error> {
-        reply!(self.call(Request::LaunchQueued(request))?, StartApplied)
-    }
-
-    /// The stored promotion when `operation_id` was already admitted.
-    pub fn replay_launch(
-        &self,
-        operation_id: crate::id::OperationId,
-    ) -> Result<Option<StartApplied>, Error> {
-        reply!(
-            self.call(Request::ReplayLaunch { operation_id })?,
-            StartReplay
-        )
-    }
-
     fn call(&self, request: Request) -> Result<Response, Error> {
         self.call_within(request, prompt())
     }
 
     /// One request, whose reply may take as long as `patience` allows.
     fn call_within(&self, request: Request, patience: Patience<'_>) -> Result<Response, Error> {
-        let line = encode_request(request)?;
         match &self.route {
-            Route::Local(local) => local.call_within(&line, patience),
+            Route::Local(local) => local.call_within(request, patience),
             Route::Remote(remote) => {
+                let line = encode_request(&request)?;
                 let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
                 let response = serde_json::from_str(&reply)
                     .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
@@ -278,6 +171,9 @@ impl Client {
         }
     }
 }
+
+/// The v1 List request: every keeper that ever was can read it.
+const PROBE: &str = r#"{"build":"BUILD","request":{"op":"list","repo":null,"archived":false}}"#;
 
 impl Local {
     /// A legacy parser can reject a new operation before checking compatibility.
@@ -299,10 +195,7 @@ impl Local {
         if !legacy_rejection {
             return classify_reply(response);
         }
-        let probe = encode_request(Request::List(ListFilter {
-            repo: None,
-            archived: false,
-        }))?;
+        let probe = format!("{}\n", PROBE.replace("BUILD", BUILD));
         let probe_stream = UnixStream::connect(&self.endpoint.socket)
             .map_err(|err| Error::Keeper(format!("legacy compatibility probe: {err}")))?;
         match exchange(&probe_stream, &probe, prompt())? {
@@ -337,8 +230,10 @@ impl Local {
         Ok(())
     }
 
-    fn call_within(&self, line: &str, patience: Patience<'_>) -> Result<Response, Error> {
-        let started = Instant::now();
+    fn call_within(&self, mut request: Request, patience: Patience<'_>) -> Result<Response, Error> {
+        let began = Instant::now();
+        // When this began to look for a keeper: anew after each that leaves.
+        let mut since = began;
         let mut pause = PAUSE_START;
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
@@ -354,10 +249,15 @@ impl Local {
                 // mean a different thing, so ask neither and connect again.
                 Ok((_, None)) if other_build.is_some() => {}
                 Ok((stream, socket)) => {
-                    match self.compatible_exchange(&stream, line, patience) {
+                    let asked = Instant::now();
+                    match self.compatible_exchange(&stream, &encode_request(&request)?, patience) {
                         Ok(response) => return Ok(response),
                         // That keeper exits after saying so; start this build's.
                         Err(Failed::Stale(build)) => {
+                            // A wait may have been parked for long, and has
+                            // only the rest of its time left.
+                            request.has_waited(asked.elapsed());
+                            since = Instant::now();
                             other_build = Some(build);
                             keeper = None;
                             spawns = 0;
@@ -383,14 +283,17 @@ impl Local {
                     )));
                 }
             }
-            let elapsed = started.elapsed();
-            let budget = other_build
-                .as_ref()
-                .map_or(CONNECT_BUDGET, |_| OTHER_BUILD_BUDGET);
-            if elapsed >= budget {
+            let left = if other_build.is_none() {
+                CONNECT_BUDGET.saturating_sub(since.elapsed())
+            } else {
+                OTHER_BUILD_BUDGET
+                    .saturating_sub(since.elapsed())
+                    .min(patience.reply.saturating_sub(began.elapsed()))
+            };
+            if left.is_zero() {
                 return Err(other_build.map_or(Error::Busy, |keeper| Error::OtherBuild { keeper }));
             }
-            std::thread::sleep(part_of(pause).min(budget.saturating_sub(elapsed)));
+            std::thread::sleep(part_of(pause).min(left));
             pause = (pause * 2).min(PAUSE_CAP);
         }
     }
@@ -433,7 +336,7 @@ fn socket_unavailable(err: &std::io::Error) -> bool {
     )
 }
 
-fn encode_request(request: Request) -> Result<String, Error> {
+fn encode_request(request: &Request) -> Result<String, Error> {
     let mut line = serde_json::to_string(&Envelope {
         build: BUILD.to_owned(),
         request,

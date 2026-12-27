@@ -1,13 +1,10 @@
-//! Programs with windows: what the MCP tools `phux_app_open`, `phux_app_close`
-//! and `phux_documents` take and answer.
+//! What the MCP tools `phux_app_open` and `phux_app_close` take, and what
+//! `phux_show` answers.
 
-use phux_protocol::wire::frame::ControlClass;
-use phux_protocol::wire::info::ResourceInfo;
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::document::V1;
-use crate::selector::format_terminal_id;
 
 /// `phux_app_open`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -43,59 +40,15 @@ pub struct AppCloseRequest {
     pub socket: Option<String>,
 }
 
-/// One document as `phux_documents` lists it.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct ListedDocument {
-    /// Its resource id (`@N`).
-    pub id: String,
-    /// Its resource kind.
-    #[schemars(schema_with = "document_kind")]
-    pub kind: &'static str,
-    /// The pane it sits under.
-    pub parent: Option<String>,
-    /// Its name.
-    pub name: Option<String>,
-    /// `connected`, or `gone` once the process feeding it disconnected.
-    #[schemars(schema_with = "producer")]
-    pub producer: Option<&'static str>,
-    /// What input to it controls: `page`, `window` or `display`.
-    #[schemars(schema_with = "control")]
-    pub control: Option<&'static str>,
-}
-
-impl From<&ResourceInfo> for ListedDocument {
-    fn from(info: &ResourceInfo) -> Self {
-        Self {
-            id: format_terminal_id(&info.id),
-            kind: crate::resource::kind_name(info.kind),
-            parent: info.parent.as_ref().map(format_terminal_id),
-            name: info.title.clone(),
-            producer: crate::resource::producer_name(info),
-            control: info.control.map(ControlClass::name),
-        }
-    }
-}
-
-fn document_kind(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["accessibility_tree", "pixel_surface", "document"] })
-}
-
-fn producer(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": ["connected", "gone", null] })
-}
-
-fn control(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": ["page", "window", "display", null] })
-}
-
-/// `phux_documents`: the live document resources.
+/// `phux show`: the tile that shows it.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct DocumentListDocument<'a> {
+pub struct ShowDocument {
     /// Document version.
     pub schema_version: V1,
-    /// One entry per document.
-    pub documents: Vec<ListedDocument>,
-    /// Notices for hosts that did not answer, whose documents are missing.
-    pub unreachable: &'a [String],
+    /// The tile's number.
+    pub terminal_id: u32,
+    /// Whether the tile was opened for this, and not one that showed it before.
+    pub new: bool,
+    /// Whether the content is there after a restart of the server.
+    pub kept_over_restart: bool,
 }
-

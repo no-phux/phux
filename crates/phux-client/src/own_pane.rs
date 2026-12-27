@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use crate::spawn::{TERMINAL_ID_ENV, parse_terminal_id, same_socket};
+use crate::spawn::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, parse_terminal_id, same_socket};
 
 mod caller;
 mod check;
@@ -113,12 +113,15 @@ impl OwnPane {
 
 /// The pane of the server at `socket` this process runs in.
 ///
-/// A pane of another server, by `PHUX_SOCKET`, is [`OwnPane::None`]: its id
-/// means nothing here. Blocks for at most two seconds, and works inside or outside an async runtime.
+/// A pane of another server is [`OwnPane::None`]: its id means nothing
+/// here. Blocks for at most two seconds, and works inside or outside an async
+/// runtime.
 #[must_use]
 pub fn resolve(socket: &Path) -> OwnPane {
     let raw = std::env::var(TERMINAL_ID_ENV).ok();
-    let env_socket = std::env::var_os("PHUX_SOCKET");
+    let env_socket = std::env::var_os(TERMINAL_SERVER_ENV);
+    // An older server gives the number alone.
+    let env_socket = env_socket.or_else(|| std::env::var_os("PHUX_SOCKET"));
     let env_socket = env_socket.as_deref().map(Path::new);
     let Some(claimed) = claim(raw.as_deref(), env_socket, socket) else {
         return OwnPane::None;
@@ -135,7 +138,7 @@ pub fn resolve(socket: &Path) -> OwnPane {
     check::run(socket, id)
 }
 
-/// The pane the environment names, unless `PHUX_SOCKET` puts it on another
+/// The pane the environment names, unless `env_socket` puts it on another
 /// server than the one at `socket`.
 fn claim<'a>(raw: Option<&'a str>, env_socket: Option<&Path>, socket: &Path) -> Option<&'a str> {
     let here = env_socket

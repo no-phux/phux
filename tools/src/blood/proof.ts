@@ -10,9 +10,9 @@ import { git } from "../lib/git.ts";
 import { api, gh } from "../lib/github.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
-import type { Lanes } from "./lanes.ts";
+import { PARTIAL, type Lanes } from "./lanes.ts";
 
-const WORKFLOW = ".github/workflows/blood.yml";
+export const WORKFLOW = ".github/workflows/blood.yml";
 /** The jobs of blood.yml that a lane consists of. */
 const JOBS = {
   pool: ["tests"],
@@ -78,6 +78,11 @@ export function without(needed: Lanes, proofs: readonly Proof[]): Lanes {
   return { ...left, e2e: left.e2e && (left.pool || left.pool_x86) };
 }
 
+/** What RUN built may be published. With chosen jobs it may have had any branch's compiler (blood-engine). */
+export function enginesOf(run: unknown, engines: unknown): unknown {
+  return str(table(run)["display_title"])?.startsWith(PARTIAL) === false ? engines : {};
+}
+
 /** Of the runs on the files of SHA. Without an answer there are none. */
 export function proofs(sha: string): Proof[] {
   const work = mkdtempSync(join(tmpdir(), "phux-proof."));
@@ -88,10 +93,11 @@ export function proofs(sha: string): Proof[] {
     return list(found["artifacts"]).flatMap((each) => {
       const run = String(table(table(each)["workflow_run"])["id"]);
       if (table(each)["expired"] !== false || !/^\d+$/.test(run)) return [];
-      if (!counts(api.json(`${repository()}/actions/runs/${run}`), tree)) return [];
+      const ran = api.json(`${repository()}/actions/runs/${run}`);
+      if (!counts(ran, tree)) return [];
       gh(["run", "download", run, "-R", repository().slice(6), "-n", name, "-D", join(work, run)]);
       const said = table(JSON.parse(readFileSync(join(work, run, "proof.json"), "utf8")));
-      return [{ run, needs: said["needs"], engines: said["engines"] }];
+      return [{ run, needs: said["needs"], engines: enginesOf(ran, said["engines"]) }];
     });
   } catch (error) {
     console.error(`nothing counts as proven: ${describe(error)}`);

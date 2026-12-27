@@ -24,6 +24,8 @@ pub struct Page {
     /// Why there is no text.
     pub note: str = "",
     pub reader: desk.paper.Reader = desk.paper.Reader.new(),
+    /// What stood on its line last. Who types there is at the end.
+    priv typed: str = "",
 }
 
 pub struct State {
@@ -82,12 +84,23 @@ priv fn State.look_at_tiles(mut s: State, f: desk.base.Facts) {
         s.add(t.pane)
         let i = s.index(t.pane) ?? { continue }
         s.pages[i].tile = true
-        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - if has_words(share) { FOOT } else { 0.0 }, 1.0) }
+        let foot = (if has_words(share) { FOOT } else { 0.0 }) + (if typing(f, share, t.at.w, t.at.h) is .Some(line) { line.high(f) } else { 0.0 })
+        s.pages[i].room = ui.Size { w: t.at.w, h: std.num.max(t.at.h - foot, 1.0) }
+        s.pages[i].reader.follows = share.line is .Some(_)
         s.pages[i].fit(f)
+        s.pages[i].goes_on(f, share)
     } } }
 }
 
 priv fn Page.fit(mut p: Page, f: desk.base.Facts) { p.reader.fit(f, p.room) }
+
+/// Someone types, so the end comes into view.
+priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
+    let text = if x.line is .Some((text, _)) { text.clone() } else { "" }
+    if text == p.typed { return }
+    p.typed = text
+    let _ = desk.paper.update(mut p.reader, f, p.room, .End { last: .Bottom }, mut desk.base.Out {})
+}
 
 priv fn State.is_tile(s: State, on: desk.base.PaneRef) -> bool { s.pages.any({ p => p.tile && p.on == on }) }
 
@@ -101,14 +114,14 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
-        .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, media, text) } },
+        .Published { on, version, media, text, you } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, bphux.paper.By.format(media, you), media, text) } },
         _ => {},
     }
 }
 
-priv fn Page.read(mut p: Page, f: desk.base.Facts, media: str, text: Option<str>) {
+priv fn Page.read(mut p: Page, f: desk.base.Facts, by: Option<bphux.paper.By>, media: str, text: Option<str>) {
     p.note = if text is .Some(t) { if t.is_empty() { "This document is empty." } else { "" } } else { "This document has no text to show (${bphux.state.one_line(media)})." }
-    p.reader.set(f, p.room, text ?? "", media.lower().starts_with("text/markdown"))
+    p.reader.set(f, p.room, text ?? "", by)
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg: Msg, mut out: desk.base.Out) {
@@ -182,11 +195,15 @@ pub fn State.selected(s: State, f: desk.base.Facts, on: desk.base.PaneRef, here:
 /// no use for is said by the pane.
 pub fn key(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.paper.Reading> {
     let on = f.focus.clone()?
-    if !s.is_tile(on) || (f.share(on)?).picture { return .None }
+    let x = f.share(on)?
+    if !s.is_tile(on) || x.picture { return .None }
     match e.kind {
+        // On a line that has something these are for the line.
+        .Text { .. } if x.line is .Some(_) => .None,
+        .Key { key: .Home | .End, .. } if (if x.line is .Some((text, _)) { !text.is_empty() } else { false }) => .None,
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            if f.takes(chord) { .None } else { desk.paper.key(f, key, e.mods) }
+            if f.takes(chord) { .None } else { s.page_of(on)?.reader.key(f, key, e.mods) }
         },
         .Text { text } => desk.paper.letter(text),
         _ => .None,
@@ -204,11 +221,12 @@ priv fn apply(on: desk.base.PaneRef, move input: bphux.state.PageInput, mut out:
     out.asks.push(.Drive { on: on.clone(), input })
 }
 
-/// To a file beside the pane that shows it, or anywhere else after a question.
+/// To a file beside the pane that shows it, or to what the block is asked, or out of the document.
 priv fn follow(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk.base.Out) {
     let cwd = if f.tile(on) is .Some(t) { t.cwd.clone() } else { "" }
-    let (name, key, value) = if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { ("view-file", "file", path) } else { ("ask-link", "url", to.clone()) }
-    out.asks.push(.Run { act: bphux.input.Named { name, args: [toml.Entry { key, value: .Str(value) }] }, on: .Some(on.clone()) })
+    if bphux.paper.goal_of(to) is .Do { method, args } { apply(on, .Do { method, args }, mut out) }
+    else if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { out.asks.push(.Run { act: bphux.input.Named { name: "view-file", args: [toml.Entry { key: "file", value: .Str(path) }] }, on: .Some(on.clone()) }) }
+    else { desk.paper.leave(f, on, to, mut out) }
 }
 
 /// The row of words below one that can be used.

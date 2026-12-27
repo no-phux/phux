@@ -156,9 +156,7 @@ impl Desk {
     /// speed, and repeating while it rests out from where it landed.
     pub fn pad_drag(&mut self, phase: Phase, dx: f32, dy: f32, tx: &mut Tx) {
         let now = tx.clock();
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         if phase == Phase::Down {
             phone.pad = Some(Pad::down(now));
         }
@@ -190,7 +188,7 @@ impl Desk {
     /// A poll: the repeats a resting finger has come due for.
     pub(super) fn pad_tick(&mut self, tx: &mut Tx) {
         let now = tx.clock();
-        let Some(pad) = self.phone.as_mut().and_then(|p| p.pad.as_mut()) else {
+        let Some(pad) = self.phone.pad.as_mut() else {
             return;
         };
         let (due, wake) = pad.tick(now);
@@ -212,7 +210,7 @@ impl Desk {
             }
         }
         if any {
-            self.phone_feedback(Feedback::Step, tx);
+            Feedback::Step.play(tx);
         }
     }
 }

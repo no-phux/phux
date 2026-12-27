@@ -54,7 +54,7 @@ pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { 
 
 /// Which one it is about is said where there are several.
 priv fn message(f: desk.base.Facts, x: desk.base.Frame) -> Vec<desk.base.Words> {
-    let out = [desk.base.Words { key: "text", text: x.notice.clone() ?? "", ink: f.look.warn }]
+    let out = [desk.base.Words { key: "text", text: x.notice.clone() ?? "", ink: x.notice_ink(f.look) }]
     if f.frames.len() > 1 { out.push(desk.base.Words { key: "of", text: x.place(), ink: f.look.quiet }) }
     out
 }
@@ -66,7 +66,7 @@ priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
         let look = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, ..desk.base.raised(f) })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(ALONE, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
-            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(desk.base.SMALL, f.look.warn))) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(desk.base.SMALL, x.notice_ink(f.look)))) }
             helps(f, x, mut v)
         }
     }
@@ -75,7 +75,7 @@ priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<
 /// What is said in the row of the names, where there is room for it.
 priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
     v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: 10.0, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(f.look.ground) }) }) { mut v =>
-        v.text("text", says, v.style(small(f.look.warn)))
+        v.text("text", says, v.style(small(x.notice_ink(f.look))))
         helps(f, x, mut v)
     }
 }

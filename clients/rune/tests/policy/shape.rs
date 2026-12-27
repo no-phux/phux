@@ -14,7 +14,7 @@ use rust::{fields, production, tokens};
 const DESK_FIELDS: usize = 49;
 
 /// Fields of `Connection` (src/desk/connection.rs), `cfg`-gated ones included.
-const CONNECTION_FIELDS: usize = 58;
+const CONNECTION_FIELDS: usize = 57;
 
 /// Times production code outside `src/features/` names one feature module
 /// in a path (`features::opencode`, `use crate::features::{changes, ..}`,

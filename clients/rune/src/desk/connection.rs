@@ -104,8 +104,7 @@ pub struct Connection {
     pub layout: Option<LayoutNode>,
     /// Retained views of panes besides the focused one.
     pub others: HashMap<ResourceId, Option<ViewId>>,
-    /// The shown tab's zoomed pane.
-    pub zoomed: Option<ResourceId>,
+
     /// This window's committed divider geometry and uncommitted gesture.
     pub(super) divider: super::layout::geometry::Geometry,
     /// Spawns waiting for their original session's arrangement.
@@ -316,8 +315,8 @@ impl Desk {
     /// The latest explicit view choice: where the person asked the window to
     /// go, as distinct from what a server later lists there.
     #[cfg(feature = "opencode-view")]
-    pub(crate) fn view_choice(&self) -> (u64, u64) {
-        let page = self.phone.as_ref().map_or(0, |p| p.navigation_choice);
+    pub(crate) const fn view_choice(&self) -> (u64, u64) {
+        let page = self.phone.navigation_choice;
         (self.connection.view_choice, page)
     }
 }

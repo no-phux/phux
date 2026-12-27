@@ -11,11 +11,8 @@ set -u
 
 [ "$#" -eq 1 ] || exit 2
 [ "${PHUX_AGENT_REPORTING:-1}" != 0 ] || exit 0
-# The CLI validates a native chat's private record and selects its inbox.
-# An ordinary address is not pane authority; lifecycle still needs a real pane.
-if [ -z "${PHUX_TERMINAL_ID:-}" ]; then
-  [ -n "${PHUX_CHAT_RECORD:-}" ] || exit 0
-fi
+# An ordinary address is not pane authority.
+[ -n "${PHUX_TERMINAL_ID:-}" ] || exit 0
 
 # A server that hangs is asked once a minute: see `phux-hook.sh`.
 export PHUX_TIMEOUT="${PHUX_TIMEOUT:-1}"

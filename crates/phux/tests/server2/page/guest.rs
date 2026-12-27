@@ -336,3 +336,50 @@ fn a_page_never_leaves_the_web() -> Tested {
     assert!(!tree.contains(line), "{tree}");
     Ok(())
 }
+
+/// A document reaches nothing, so it is not only for whom `page` is named. HTML
+/// is a page.
+#[test]
+fn a_document_is_for_whoever_may_open_and_type() -> Tested {
+    let mut host = Host::new(&no_browser())?;
+    let on = format!("@session:{}", host.session);
+    let document = phux_page::document("plan")?;
+    let open = Request::open_tab(host.session, None, &OpenTab::of(document));
+    let write = |client: &mut Client, block, format: &str, text: &str| {
+        let block = at(client, block);
+        client.ask(|request_id| {
+            let write = BlockCall {
+                request_id,
+                caller: None,
+                to: Box::new(Target::Block(block)),
+                method: phux_page::WRITE.to_owned(),
+                args: wire::Opaque::new(format, text.as_bytes().to_vec()),
+                operation: same(&OperationId::from_bytes(rand_bytes())),
+                confirm: None,
+                within_ms: None,
+                asked_by: None,
+            };
+            write.into()
+        })
+    };
+    let made_it = until("a document", || {
+        let operation = OperationId::from_bytes(rand_bytes());
+        let applied = host.owner.apply(operation, &open);
+        applied.ok().map(|applied| made(&applied))
+    });
+    host.owner.until("it is there", |client| {
+        state(client, made_it) == Some(RunState::Running)
+    });
+    let mut looker = host.device("looks", &[&format!("inventory,observe{on}")]);
+    is_refused("write", &write(&mut looker, made_it, "text/plain", "a"));
+
+    let mut guest = host.guest("writes", &format!("input{on}"));
+    write(&mut guest, made_it, "text/markdown", "# a").map_err(|no| format!("{no:?}"))?;
+    let no = write(&mut guest, made_it, "text/html", "<p>a");
+    assert!(format!("{no:?}").contains("cannot show"), "{no:?}");
+    guest
+        .apply(OperationId::from_bytes(rand_bytes()), &open)
+        .map_err(|no| format!("{no:?}"))?;
+    is_refused("open HTML", &host.opens(&mut guest, &json!({"shown": "a"})));
+    Ok(())
+}

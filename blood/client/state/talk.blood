@@ -1,6 +1,5 @@
 /// The dialogue with a plugin's action, `stdio-v1`: JSON lines, one request at a time, and a reply to
-/// each. Shapes and bounds are those of `crates/phux-plugin/src/wire.rs`. No I/O; whoever runs the
-/// action feeds it what the action printed, and carries out what it asks.
+/// each. No I/O; whoever runs the action feeds it what the action printed, and carries out what it asks.
 namespace bphux.state
 
 priv const MOST_FRAME: u64 = 65536

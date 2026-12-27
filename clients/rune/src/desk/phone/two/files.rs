@@ -3,7 +3,6 @@
 
 use rune::ClipboardContent;
 
-use crate::desk::phone::Phone;
 use crate::desk::phone::attach::ANSWERABLE;
 use crate::desk::{Desk, NoticeKind};
 use crate::two::given::{GONE, Place};
@@ -26,23 +25,23 @@ impl Desk {
 
     /// Keep where the answer to the next request goes.
     pub(super) fn note_pick(&mut self, place: Place) {
-        let (Some(native), Some(phone)) = (&mut self.native, &mut self.phone) else {
+        let Some(native) = &mut self.native else {
             return;
         };
         native.attachments += 1;
-        let picks = &mut phone.two.given.picks;
+        let picks = &mut self.phone.two.given.picks;
         picks.truncate(ANSWERABLE - 1);
         picks.push_front((native.attachments, place));
     }
 
     pub(crate) fn newest_pick(&self) -> Option<u64> {
-        let picks = &self.phone.as_ref()?.two.given.picks;
+        let picks = &self.phone.two.given.picks;
         picks.front().map(|(id, _)| *id)
     }
 
     /// Where the answer to this request goes. Several may follow one.
     pub(crate) fn place_picked_for(&self, id: u64) -> Option<Place> {
-        let mut picks = self.phone.as_ref()?.two.given.picks.iter();
+        let mut picks = self.phone.two.given.picks.iter();
         let found = picks.find(|(other, _)| *other == id);
         found.map(|(_, place)| place.clone())
     }
@@ -61,7 +60,7 @@ impl Desk {
 
     /// Send it to the computer of `place`, and its path into the program.
     pub(crate) fn send_file_to_place(&mut self, place: Place, extension: &str, data: Vec<u8>) {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let Some(on) = on.filter(|on| on.two.has(&place)) else {
             return self.say(NoticeKind::Error, format!("Not sent: {GONE}"));
         };
@@ -71,7 +70,7 @@ impl Desk {
 
     /// That is over with the last one.
     pub(super) fn end_sending(&mut self) {
-        let on = self.phone.as_ref().and_then(Phone::two);
+        let on = self.phone.two();
         if on.is_some_and(|on| !on.two.sends_files()) {
             self.dismiss_notices(|notice| notice.text == SENDING);
         }

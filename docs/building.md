@@ -37,9 +37,8 @@ original-target paste, and client notifications. Path queries cannot supply a
 new target, cwd, or route; it cannot pass a client ID, socket, replacement
 target, or general RPC to acquire another caller's scope. Unsupported,
 refused, stale, and unknown-delivery results are never success or automatic
-retry. [`wire.rs`](../crates/phux-plugin/src/wire.rs) is the normative shape;
-[`session.rs`](../crates/phux-plugin/src/session.rs) has Rust channels, so
-Python or shell packages need no Rust SDK. See the [external
+retry. [`talk.blood`](../blood/client/state/talk.blood) has the shapes and
+bounds. Python or shell packages need no SDK. See the [external
 picker](../examples/plugins/external-picker/README.md) and [agent
 sidecar](../examples/plugins/agent-sidecar/README.md) for standalone packages,
 durable `PHUX_PLUGIN_STATE`, per-invocation `PHUX_PLUGIN_INVOCATION` couriers,

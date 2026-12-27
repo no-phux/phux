@@ -19,9 +19,10 @@ pub(in crate::ui) fn swipeable(
     p: &Tokens,
 ) -> El {
     use crate::desk::phone::dismiss::Way;
-    let Some(phone) = desk.phone.as_ref().filter(|_| desk.swipes(away)) else {
+    if !desk.swipes(away) {
         return page;
-    };
+    }
+    let phone = &desk.phone;
     let spring = p.motion.drawer.enter;
     let page = page.live_offset(phone.dismiss.shift.smooth(spring));
     match away.way() {
@@ -40,8 +41,9 @@ pub(in crate::ui) fn lifts_with_swipe(
     away: crate::desk::phone::dismiss::Away,
     p: &Tokens,
 ) -> El {
-    match desk.phone.as_ref().filter(|_| desk.swipes(away)) {
-        Some(phone) => e.live_opacity(phone.dismiss.shown.smooth(p.motion.drawer.enter)),
-        None => e,
+    if desk.swipes(away) {
+        e.live_opacity(desk.phone.dismiss.shown.smooth(p.motion.drawer.enter))
+    } else {
+        e
     }
 }

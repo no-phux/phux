@@ -2,8 +2,7 @@
 //! that [`crate::apply::apply`] produces against it.
 //!
 //! The server owns persistence: it commits a transition to its store, then
-//! calls [`Org::commit`] (through [`crate::Registry::commit`]) to mirror it
-//! in memory, then publishes the transition's events.
+//! calls [`Org::commit`] to mirror it in memory, then publishes the transition's events.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

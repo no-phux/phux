@@ -42,8 +42,7 @@ impl Phone {
 
 /// How many computers were left that still owe something.
 fn left(phone: &Phone) -> usize {
-    let phone = phone.rt.state.phone.as_ref();
-    phone.map_or(0, |phone| phone.two.given.left.len())
+    phone.rt.state.phone.two.given.left.len()
 }
 
 /// A paste of the person's own, which a server takes with its lines.
@@ -232,7 +231,7 @@ fn a_file_for_a_computer_that_stays_away_is_given_up_and_said() {
     let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(121);
     for still in [1, 0] {
         phone.does(|desk| {
-            let given = &mut desk.phone.as_mut().unwrap().two.given;
+            let given = &mut desk.phone.two.given;
             given.left[0].sent_file_at(long_ago);
         });
         let why = "the computer did not come back in time";

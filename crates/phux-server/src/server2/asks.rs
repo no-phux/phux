@@ -385,7 +385,7 @@ impl Server {
             one.streams = stream.get();
         }
         self.looks(&view, true);
-        self.views.all.insert(id, view);
+        self.add_view(id, view);
         if let Some(size) = size {
             self.sized(key, id, size);
         }

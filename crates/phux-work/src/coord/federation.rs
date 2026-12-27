@@ -103,10 +103,6 @@ impl Gateway {
             Request::RenewClaim(renew) => self.renew_claim(renew),
             Request::ReleaseClaim(release) => self.release_claim(release),
             Request::Claims(filter) => self.list_claims(filter),
-            _ => Err(Error::invalid_text(
-                "request",
-                "is not mail or a claim, the only calls a satellite makes on its hub",
-            )),
         }
     }
 

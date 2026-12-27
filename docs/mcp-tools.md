@@ -74,6 +74,7 @@ request can still fail if a pane closes or a question changes.
 | `phux_watch` | Set `timeout_secs` even with `max_events`. A quiet feed may never reach the count. The count is checked after each event. |
 | `phux_snapshot` | Omit `scrollback` and `tail` for the viewport. `cells: true` excludes `unwrap: true` and `format`. |
 | `phux_send_keys`, `phux_paste` | `timeout` requires `when_quiet`. Send at least one key. |
+| `phux_share_write` | Give `base` for a file that is there, or `if_absent: true` for a new one. See [two who write at once](./share.md#two-who-write-at-once). |
 
 **Confirm the target first.** Killing a pane, sending `interrupt`, `terminate`
 or `kill`, and approving a held action require `confirm: true`.
@@ -104,16 +105,14 @@ phux mcp --schema | jq '.[] | select(.name == "phux_plugin_action") | .inputSche
 
 ## Document and app results
 
-`phux_app_open` opens a [desktop app](./private-displays.md), or with
-`url` a web page. Its `resource_id` is what the tools below take, and
-`phux_app_close` as its `pane`.
+`phux_show` makes a tile of a file or an address, and gives its `resource_id`.
+Showing the same again keeps the tile. See [what can be
+shown](./resource-kinds.md#show-a-file-or-a-page).
 
-```text
-phux_documents
-  ├─ accessibility_tree → phux_tree_snapshot or phux_tree_wait
-  ├─ pixel_surface      → phux_surface_snapshot
-  └─ document           → inspect its kind and available methods
-```
+`phux_app_open` opens a [desktop app](./private-displays.md), or with `url` a
+web page. Its `resource_id` is what `phux_app_close` takes as its `pane`.
+`phux_ls` lists every tile. Read a page or an app with `phux_tree_snapshot`,
+`phux_tree_wait` and `phux_surface_snapshot`.
 
 Before publication, a tree has `seq: 0` and `document: null`. A wait
 returns the tree only for `matched`; `closed` and `timed_out` are normal
@@ -126,7 +125,7 @@ See [document and page fields](./json-results.md#document-and-page-results).
 and defaults to `area: "unstaged"`. `log` accepts a path filter. `show`
 needs `sha` (4–64 hex digits).
 
-The [CLI result](./workspace-results.md#repositories) and foreground tool result contain
+The [CLI result](./workspace-results.md#projects-and-repositories) and foreground tool result contain
 `schema_version: 1`, `terminal_id` (selector string) and `answer`.
 For `show`, read `commit`; for `pr`, read `pull_request`.
 

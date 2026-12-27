@@ -18,7 +18,6 @@ struct View {
     size: (u32, u32),
     editing: Option<(u32, u32)>,
     scale: u32,
-    phone: bool,
 }
 
 // Full logical phone surfaces at 1×, then UIKit-safe-area-shaped surfaces at
@@ -30,45 +29,24 @@ const PHONES: [View; 4] = [
         size: (393, 852),
         editing: None,
         scale: 1,
-        phone: true,
     },
     View {
         name: "small",
         size: (320, 568),
         editing: None,
         scale: 1,
-        phone: true,
     },
     View {
         name: "native",
         size: (393, 759),
         editing: Some((393, 480)),
         scale: 2,
-        phone: true,
     },
     View {
         name: "native-small",
         size: (320, 478),
         editing: Some((320, 340)),
         scale: 2,
-        phone: true,
-    },
-];
-
-const DESKTOPS: [View; 2] = [
-    View {
-        name: "desktop",
-        size: (1100, 720),
-        editing: None,
-        scale: 1,
-        phone: false,
-    },
-    View {
-        name: "desktop-min",
-        size: (640, 360),
-        editing: None,
-        scale: 1,
-        phone: false,
     },
 ];
 
@@ -101,8 +79,8 @@ fn scene(view: View, stress: bool, large: bool, light: bool) -> (Arc<Client>, Ru
     rt.set_viewport((view.size.0 as f32, view.size.1 as f32), view.scale as f32);
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
-        d.phone = view.phone.then(crate::desk::phone::Phone::default);
-        d.native = view.phone.then(crate::mobile::Platform::test);
+        d.phone.keyboard = true;
+        d.native = Some(crate::mobile::Platform::test());
         d.settings.theme = crate::theme::find(if light { "phux-light" } else { "phux" });
         d.set_accessibility(
             false,
@@ -131,7 +109,7 @@ fn scene(view: View, stress: bool, large: bool, light: bool) -> (Arc<Client>, Ru
 }
 
 /// Require complete visible bounds, not merely a 44-point fragment.
-fn whole(rt: &Runtime<Desk>, key: &str, phone: bool) {
+fn whole(rt: &Runtime<Desk>, key: &str) {
     let e = crate::ui::element(rt, key);
     for (full, visible) in e.rect.into_iter().zip(e.visible) {
         assert!(
@@ -142,26 +120,24 @@ fn whole(rt: &Runtime<Desk>, key: &str, phone: bool) {
         );
     }
     inside(e.rect, [0.0, 0.0, rt.viewport().0, rt.viewport().1]);
-    if phone {
-        let [_, _, w, h] = e.rect;
-        assert!(w >= 44.0 && h >= 44.0, "{key}: full touch target");
-        assert_touch_target(rt, key, e.visible);
-    }
+    let [_, _, w, h] = e.rect;
+    assert!(w >= 44.0 && h >= 44.0, "{key}: full touch target");
+    assert_touch_target(rt, key, e.visible);
 }
 
-fn show(rt: &mut Runtime<Desk>, part: Widget<'_>, phone: bool) -> String {
+fn show(rt: &mut Runtime<Desk>, part: Widget<'_>) -> String {
     let key = key(rt, part);
     rt.update(|_, tx| {
         tx.scroll_into_view(&key);
         tx.instant();
     });
     settle_animations(rt);
-    whole(rt, &key, phone);
+    whole(rt, &key);
     key
 }
 
 fn activate(rt: &mut Runtime<Desk>, part: Widget<'_>) {
-    let key = show(rt, part, true);
+    let key = show(rt, part);
     press_visible(rt, &key, TouchPhase::Ended);
 }
 
@@ -175,8 +151,8 @@ fn select(rt: &mut Runtime<Desk>, stress: bool) {
 }
 
 fn edit(rt: &mut Runtime<Desk>, view: View) {
-    let keyboard = rt.state.phone.as_ref().map(|phone| phone.keyboard);
-    let note = show(rt, NOTE_KEY, view.phone);
+    let keyboard = rt.state.phone.keyboard;
+    let note = show(rt, NOTE_KEY);
     assert!(rt.accessibility_action(&note, rune::a11y::Action::Focus, None));
     settle_animations(rt);
     if let Some(size) = view.editing {
@@ -184,20 +160,17 @@ fn edit(rt: &mut Runtime<Desk>, view: View) {
     }
     rt.ime(rune::Ime::Commit(NOTE.into()));
     settle_animations(rt);
-    let note = show(rt, NOTE_KEY, view.phone);
+    let note = show(rt, NOTE_KEY);
     assert!(crate::ui::element(rt, &note).focused);
     assert_eq!(draft(&rt.state).text("note"), NOTE);
-    if view.phone {
-        let snapshot = crate::desk::native_input::Bridge::default().snapshot(rt);
-        assert_eq!(snapshot.kind, "field");
-        assert!(snapshot.wanted, "ACP field owns the native keyboard");
-        assert_eq!(snapshot.text, NOTE);
-        assert_eq!(
-            rt.state.phone.as_ref().map(|phone| phone.keyboard),
-            keyboard,
-            "terminal preference unchanged"
-        );
-    }
+    let snapshot = crate::desk::native_input::Bridge::default().snapshot(rt);
+    assert_eq!(snapshot.kind, "field");
+    assert!(snapshot.wanted, "ACP field owns the native keyboard");
+    assert_eq!(snapshot.text, NOTE);
+    assert_eq!(
+        rt.state.phone.keyboard, keyboard,
+        "terminal preference unchanged"
+    );
 }
 
 /// Bring the note heading to the reading edge independently of editor focus.
@@ -258,7 +231,7 @@ fn heading(rt: &mut Runtime<Desk>) {
 
 fn cancelled_draft_actions(view: View, keyboard: bool) {
     let (client, mut rt) = scene(view, false, true, false);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+    rt.update(|d, _| d.phone.keyboard = keyboard);
     settle_animations(&mut rt);
     let original = owner(&rt.state).clone();
     activate(&mut rt, Widget::Choice("mode", "\"fast\""));
@@ -279,7 +252,7 @@ fn cancelled_draft_actions(view: View, keyboard: bool) {
         .collect();
     assert_eq!(labels, ["Submit response", "Cancel request"]);
     for key in [SUBMIT_KEY, CANCEL_KEY] {
-        let target = show(&mut rt, key, true);
+        let target = show(&mut rt, key);
         press_visible(&mut rt, &target, TouchPhase::Cancelled);
         assert_eq!(owner(&rt.state), &original);
         assert_eq!(draft(&rt.state).text("note"), NOTE);
@@ -287,7 +260,7 @@ fn cancelled_draft_actions(view: View, keyboard: bool) {
         assert!(rt.state.inbox.open);
         assert!(rt.state.inbox.questions.pending.is_empty());
         assert!(rt.state.inbox.questions.error.is_empty());
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         assert_no_input(&client);
     }
 }

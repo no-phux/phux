@@ -17,12 +17,19 @@ use phux_server::server2::{
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
+use crate::person::configure;
+
 /// Longer than anything here takes on a busy machine.
 pub const SOON: Duration = Duration::from_secs(30);
 
 /// Try until it gives something.
-pub fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + SOON;
+pub fn until<T>(what: &str, look: impl FnMut() -> Option<T>) -> T {
+    until_within(SOON, what, look)
+}
+
+/// The same for what takes longer.
+pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + most;
     loop {
         if let Some(found) = look() {
             return found;
@@ -39,12 +46,17 @@ pub fn built(name: &str) -> OsString {
     binary.expect("cargo says where it built it")
 }
 
-/// The program, with a home of its own and nothing of whoever runs the test.
-pub fn program(home: &Path, dir: &Path) -> Command {
-    program_at(&built("phux2-server"), home, dir)
+/// The settings of a server that starts nothing again by itself.
+pub const STAYS_ENDED: &str = "[restore]\non-start = false\n";
+/// Where the server of a test has its socket, in its home.
+const AT: &str = "two";
+
+/// The server, with a home of its own and nothing of whoever runs the test.
+pub fn program(home: &Path) -> Command {
+    program_at(&built("phux"), home)
 }
 
-fn program_at(at: &OsStr, home: &Path, dir: &Path) -> Command {
+fn program_at(at: &OsStr, home: &Path) -> Command {
     let mut command = Command::new(at);
     command
         .env_clear()
@@ -61,8 +73,9 @@ fn program_at(at: &OsStr, home: &Path, dir: &Path) -> Command {
         // As if it were started in a pane of a 1.x phux.
         .env("PHUX_SOCKET", "/nowhere/phux.sock")
         .current_dir(home)
-        .arg("--dir")
-        .arg(dir)
+        .arg("--socket")
+        .arg(home.join(AT).join(SOCKET))
+        .args(["server", "--no-seed"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -70,8 +83,8 @@ fn program_at(at: &OsStr, home: &Path, dir: &Path) -> Command {
 }
 
 /// Its answer when it is not to start.
-pub fn refused(home: &Path, dir: &Path) -> String {
-    let mut child = program(home, dir).spawn().unwrap();
+pub fn refused(home: &Path) -> String {
+    let mut child = program(home).spawn().unwrap();
     let end = Instant::now() + SOON;
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -81,7 +94,7 @@ pub fn refused(home: &Path, dir: &Path) -> String {
             // Not to outlive the test.
             child.kill().unwrap();
             child.wait().unwrap();
-            panic!("it serves in {}", dir.display());
+            panic!("it serves in {}", home.display());
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -112,6 +125,13 @@ impl Server {
         Self { home, child }
     }
 
+    /// One that starts nothing again by itself.
+    pub fn that_waits() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        configure(home.path(), STAYS_ENDED).unwrap();
+        Self::at(home)
+    }
+
     /// One that runs a program of its own.
     pub fn run_by(home: TempDir, program: &Path) -> Self {
         let child = Self::start(home.path(), Some(program));
@@ -119,20 +139,28 @@ impl Server {
     }
 
     fn start(home: &Path, by: Option<&Path>) -> Child {
-        let dir = home.join("two");
-        drop(std::fs::remove_file(dir.join(SOCKET)));
-        let built = built("phux2-server");
+        let socket = home.join(AT).join(SOCKET);
+        drop(std::fs::remove_file(&socket));
+        let built = built("phux");
         let by = by.map_or(built.as_os_str(), Path::as_os_str);
         std::fs::create_dir_all(home.join("tmp")).unwrap();
-        let mut command = program_at(by, home, &dir);
+        let mut command = program_at(by, home);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
         // The file is there a moment before anyone listens.
-        until("a socket", || UnixStream::connect(dir.join(SOCKET)).ok());
+        until("a socket", || UnixStream::connect(&socket).ok());
         child
     }
 
+    /// Where it keeps everything: in the state of its profile, which is
+    /// another one for a released phux.
     pub fn dir(&self) -> PathBuf {
-        self.home.path().join("two")
+        let state = self.home.path().join(".local/state");
+        let all = std::fs::read_dir(state).unwrap().flatten();
+        let sockets = all.filter_map(|one| std::fs::read_dir(one.path().join("sockets")).ok());
+        let mut dirs = sockets.flatten().map(|one| one.unwrap().path());
+        let (dir, another) = (dirs.next().unwrap(), dirs.next());
+        assert!(another.is_none(), "{another:?}");
+        dir
     }
 
     /// Where the program that makes such tiles has its files.
@@ -146,7 +174,7 @@ impl Server {
     }
 
     pub fn socket(&self) -> PathBuf {
-        self.dir().join(SOCKET)
+        self.home.path().join(AT).join(SOCKET)
     }
 
     /// End it as the system would.
@@ -258,6 +286,7 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         settings: Settings::fixed(&theirs),
         creators: Vec::new(),
         programs: Programs::new(),
+        interpreter: None,
         judges_within: JUDGES_WITHIN,
         plugins: None,
         linked: SatelliteSource::new(|| Ok(Vec::new())),

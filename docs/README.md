@@ -38,12 +38,14 @@ Change the keys, the colours and what happens when.
 
 - [Settings file](./config.md): change one thing and reload
 - [Phux Blood](./blood-desktop.md): the new desktop app, on the blood channel
+- [In a browser](./browser.md): the same sessions in a tab, and what a link opens
 - [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
 - [Coming from the old desktop app](./move-desktop.md): what comes along
 - [Keys](./keys.md): bind your own
 - [Themes](./themes.md): pick one or write one
 - [Status bar and sidebar](./status-bar.md): show what you care about
 - [Screens, colours and icons](./client-options.md): several screens, one session
+- [Projects](./projects.md): open a project with its layout
 - [Hooks](./hooks.md): run something when something happens
 - [Built-in plugins](./builtin-plugins.md): switch on what ships with phux
 - [Write a plugin](./plugins.md): add commands, panes and themes
@@ -61,15 +63,15 @@ Drive terminals and agents from your own code.
 - [Run a command in a pane](https://docs.phux.sh/pane-command): get its output and exit code
 - [Arrange panes](https://docs.phux.sh/arrange-panes): split, move and swap from a script
 - [Scripting](./scripting.md): type, wait, read, watch
-- [Name a session or pane](./targets.md): `@7`, `api:0`, `%reviewer`
+- [Name a session or pane](./targets.md): `@7`, `api:logs`, `%reviewer`
 - [Durable terminals](./durable-terminals.md): safe to retry from a program
 - [MCP for agents](https://docs.phux.sh/terminal-mcp): give any agent a terminal
 - [MCP tools](./mcp-tools.md): what each tool accepts
 - [ACP sessions](./acp.md): run an agent without its screen
 - [Pane and session results](./cli-results.md): JSON fields
-- [Workspace results](./workspace-results.md): JSON fields for layout, repositories and setup
+- [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
 - [Host results](./host-results.md): JSON fields for diagnostics, services and access
-- [Agent and plugin results](./json-results.md): JSON fields
+- [Agent, mission and plugin results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
 ## Machines and access
@@ -79,6 +81,7 @@ Connect computers and decide who gets in.
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
+- [Shared files](./share.md): a folder that people and agents work in together
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work

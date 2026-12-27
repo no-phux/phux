@@ -133,7 +133,7 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
         .role("radiogroup")
         .label(format!("Colour for {name}"));
     // Align the choices' touch targets with the host's colour control.
-    group = group.px(Rhythm::list(true).metrics(t).pl);
+    group = group.px(Rhythm::List.metrics(t).pl);
     // A scaled swatch must fit inside its own touch target, not its neighbours'.
     let side = grown(t.ty.caption, s.icon_gap)
         .max(s.touch_min)
@@ -200,7 +200,7 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
 /// another line on a narrow phone, not a smaller label or a target
 /// clipped beyond the sheet.
 fn row_shell(key: String, name: &str, current: bool) -> ListRow {
-    let row = ListRow::new(key, name, Rhythm::list(true))
+    let row = ListRow::new(key, name, Rhythm::List)
         .machine()
         .selected(current);
     row.wrapping()
@@ -442,7 +442,7 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
             .w_full()
             .pt(s.s3)
             .pb(s.s1)
-            .child(heading(Level::Section, title, true, t))
+            .child(heading(Level::Section, title, t))
     };
     if !list.peers.is_empty() {
         body = body.child(head("On your tailnet"));

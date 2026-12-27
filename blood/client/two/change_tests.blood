@@ -13,6 +13,7 @@ test "changes are written as the server reads them" {
     assert close(.Tab { key: a }).op == "{\"close\":{\"target\":{\"tab\":\"${x}\"},\"undo_for_ms\":0,\"only_if_empty\":false,\"force\":false}}"
     assert rename(.Block { key: a }, "n").op == "{\"block_rename\":{\"block\":\"${x}\",\"name\":\"n\"}}"
     assert rename(.Tab { key: a }, "").op == "{\"tab_rename\":{\"tab\":\"${x}\"}}"
+    assert tell_of(a, .UnreadOnly).op == "{\"block_notices\":{\"block\":\"${x}\",\"notices\":\"unread_only\"}}"
     assert lock_tab(a, true).op == "{\"tab_lock\":{\"tab\":\"${x}\",\"locked\":true}}"
     assert move_tab(a, b, 2).op == "{\"tab_move\":{\"tab\":\"${x}\",\"to\":\"${y}\",\"index\":2}}"
     assert move_session(a, .Some(b)).op == "{\"session_move\":{\"session\":\"${x}\",\"before\":\"${y}\"}}"

@@ -32,7 +32,7 @@ fn batched_frames(
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         d.settings.theme = theme;
-        d.phone.as_mut().unwrap().keyboard = size.1 < 500;
+        d.phone.keyboard = size.1 < 500;
         tx.instant();
     });
     run_frames(&mut rt, 90);
@@ -61,7 +61,7 @@ fn batched_frames(
                     "reduced_motion": reduced, "native_sized_keyboard_viewport": size.1 < 500,
                     "batch_travel_points": [20.0, 240.0],
                     "sessions_open": rt.state.phone_page() == Some(Page::Sessions),
-                    "pull": rt.state.phone.as_ref().unwrap().swipe.pull,
+                    "pull": rt.state.phone.swipe.pull,
                 }))
                 .unwrap(),
             )
@@ -90,7 +90,7 @@ fn frames(gpu: &rune::render::Gpu, theme: Option<&'static crate::theme::Theme>, 
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         d.settings.theme = theme;
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         tx.instant();
     });
     run_frames(&mut rt, 90);

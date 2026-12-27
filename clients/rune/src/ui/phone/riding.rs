@@ -54,9 +54,10 @@ pub(super) fn room(
 /// A keyboard the system lowers while the terminal still asks for one is
 /// noted, for the terminal's wish to follow ([`Desk::phone_keyboard_dismissed`]).
 pub(super) fn follow_system_keyboard(desk: &Desk, cx: &Cx<Desk>) {
-    let Some(phone) = desk.phone.as_ref().filter(|_| desk.rune_hosted()) else {
+    if !desk.rune_hosted() {
         return;
-    };
+    }
+    let phone = &desk.phone;
     let was_up = phone.ride.inset() > 0.0;
     let target = cx.keyboard_inset_target();
     phone.ride.follow(target, cx.keyboard_inset());

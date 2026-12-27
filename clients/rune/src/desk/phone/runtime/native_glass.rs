@@ -191,7 +191,7 @@ fn the_system_keyboard_owns_return_while_it_shows() {
     let (_client, mut rt) = native();
     for keyboard in [true, false] {
         rt.update(move |d, tx| {
-            d.phone.as_mut().unwrap().keyboard = keyboard;
+            d.phone.keyboard = keyboard;
             tx.instant();
         });
         settle_ticks(&mut rt);
@@ -206,7 +206,7 @@ fn the_system_keyboard_owns_return_while_it_shows() {
 fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
     let (_client, mut rt) = native();
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().keyboard = true;
+        d.phone.keyboard = true;
         tx.instant();
     });
     settle_ticks(&mut rt);

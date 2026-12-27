@@ -177,7 +177,7 @@ fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
     rt.update(|d, _| {
-        d.phone.as_mut().expect("a phone").query.text = "git".to_owned();
+        d.phone.query.text = "git".to_owned();
     });
     settle(&mut rt);
     assert!(
@@ -187,7 +187,7 @@ fn a_phone_search_only_shows_the_action_when_it_asks_for_opencode() {
     assert!(rt.find("opencode-launch-status").is_none());
 
     rt.update(|d, _| {
-        d.phone.as_mut().expect("a phone").query.text = "opencode".to_owned();
+        d.phone.query.text = "opencode".to_owned();
     });
     settle(&mut rt);
     assert!(rt.find("opencode-new-session").is_some());
@@ -281,7 +281,7 @@ fn a_phone_deep_target_is_two_lines_with_a_body_size_touch_action() {
     );
 
     // The keyboard and the largest type keep the compact status and target.
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     assert_eq!(status.description.as_deref(), Some(full.as_str()));
@@ -389,7 +389,7 @@ fn a_phone_unbroken_leaf_stays_inside_the_sheet() {
     assert!(!status.text_cut, "wraps anywhere: {status:?}");
     assert!(status.rect[2] <= 393.0, "{status:?}");
 
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     let status = crate::ui::element(&rt, "opencode-launch-status");
     assert!(!status.text_cut, "keyboard: {status:?}");

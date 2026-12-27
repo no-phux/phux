@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::cli::phux_command;
+use crate::server::STAYS_ENDED;
 use crate::server::{in_this_thread, plain, runs};
 
 /// What it says of itself is larger than any line may be.
@@ -117,6 +118,8 @@ fn a_page_that_ended_runs_again_when_its_program_is_gone() {
     let mut here = Here::new();
     let page = here.open("one");
     says(&mut here.client, page, "empty");
+    let stays = format!("{STAYS_ENDED}{}", shown_by_chrome());
+    configure(here.server.home.path(), &stays).unwrap();
     for by_command in [false, true] {
         here.end();
         here.server.again();
@@ -197,12 +200,12 @@ fn a_page_opens_on_another_computer() {
         .unwrap();
     let err = String::from_utf8(said.stderr).unwrap();
     // What makes pages was there, and found no browser.
-    assert!(err.contains("did not start: browser"), "{err}");
+    assert!(err.contains("there is no /no/such/browser"), "{err}");
     assert!(server.beside("pages").exists());
 }
 
 /// The programs that this server is the parent of, with what `ps` says of each.
-fn children(server: u32) -> Vec<(u32, String)> {
+pub fn children(server: u32) -> Vec<(u32, String)> {
     let said = Command::new("ps")
         .args(["-axo", "pid=,ppid=,stat=,args="])
         .output()

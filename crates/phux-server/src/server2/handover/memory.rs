@@ -4,7 +4,8 @@
 
 use phux_config::KeepAwake;
 use phux_core::Stamp;
-use phux_core::block::CreatorName;
+use phux_core::block::{BlockKey, CreatorName};
+use phux_resource::creator::Size;
 use serde::{Deserialize, Serialize};
 
 use super::file::Typed;
@@ -29,6 +30,8 @@ pub(super) struct Memory {
     awake: Option<KeepAwake>,
     /// Creators that the server started, whose parent it stays.
     makers: Vec<(CreatorName, u32)>,
+    /// What each block goes back to once nobody shows it.
+    sizes: Vec<(BlockKey, Size)>,
 }
 
 impl Server {
@@ -48,6 +51,7 @@ impl Server {
             leases: self.leases.for_a_while().collect(),
             awake: self.awake.asked,
             makers: self.makers_there(),
+            sizes: self.sizes.kept().collect(),
         }
     }
 
@@ -59,6 +63,7 @@ impl Server {
         for (creator, pid) in memory.makers {
             self.started(creator, pid);
         }
+        self.sizes.remember(memory.sizes);
         for held in memory.leases {
             self.hold_again(held, now);
         }

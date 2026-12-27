@@ -55,6 +55,13 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_agent_emit` | `phux agent emit` | CLI | no | yes |
 | `phux_agent_log` | `phux agent log` | CLI | no | no |
 | `phux_mail_send` | `phux mail send` | in-process | no | no |
+| `phux_share_ls` | `phux share ls` | CLI | yes | no |
+| `phux_share_read` | `phux share read` | CLI | yes | no |
+| `phux_share_write` | `phux share write` | CLI | no | yes |
+| `phux_share_edit` | `phux share edit` | CLI | no | yes |
+| `phux_share_grep` | `phux share grep` | CLI | yes | no |
+| `phux_share_changes` | `phux share changes` | CLI | yes | no |
+| `phux_share_rm` | `phux share rm` | CLI | no | yes |
 | `phux_mail_read` | `phux mail read` | in-process | no | no |
 | `phux_mail_ack` | `phux mail ack` | in-process | no | no |
 | `phux_claim_take` | `phux claim take` | in-process | no | no |
@@ -67,7 +74,7 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_resource_show` | `phux resource show` | in-process | yes | no |
 | `phux_resource_wait` | `phux resource wait` | in-process | yes | no |
 | `phux_resource_methods` | `phux resource methods` | in-process | yes | no |
-| `phux_documents` | none (automation only) | in-process | yes | no |
+| `phux_show` | `phux show` | in-process | no | no |
 | `phux_tree_snapshot` | `phux agent tree snapshot` | in-process | no | no |
 | `phux_tree_wait` | `phux agent tree follow` | in-process | no | no |
 | `phux_surface_snapshot` | `phux agent surface snapshot` | in-process | no | no |
@@ -99,6 +106,13 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 - `phux_agent_session_close`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
 - `phux_agent_emit`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
 - `phux_agent_log`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
+- `phux_share_ls`: the server's share answers the verb, which prints the document.
+- `phux_share_read`: the server's share answers the verb, which prints the document.
+- `phux_share_write`: the server's share answers the verb, which prints the document.
+- `phux_share_edit`: the server's share answers the verb, which prints the document.
+- `phux_share_grep`: the server's share answers the verb, which prints the document.
+- `phux_share_changes`: the server's share answers the verb, which prints the document.
+- `phux_share_rm`: the server's share answers the verb, which prints the document.
 - `phux_status`: the status document (peer-credential pid, service state, log paths) is assembled by the CLI command.
 - `phux_doctor`: the health checks are the CLI's; a second copy could disagree with `phux doctor`.
 
@@ -106,7 +120,6 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 
 - `phux_operation_status`: observe an adapter-scoped mutation without blocking on approval.
 - `phux_plugin_profile`: lists the profiles configured plugin manifests declare; `phux plugin list` and `phux config plugins` list the manifests, not their profiles.
-- `phux_documents`: the document-kind subset of `phux ls --json`'s `resources`, with each one's name.
 
 ## CLI verbs without a tool
 

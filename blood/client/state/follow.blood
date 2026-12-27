@@ -1,0 +1,67 @@
+/// The ways out of a document that a pane shows: chosen with Tab, followed with Enter or a click.
+namespace bphux.state
+
+/// Where the person is on the way to, for whoever knows how to go there. `turn` counts, so that each is gone once.
+@derive(Eq)
+pub struct Heading { pub pane: PaneId, pub session: str, pub turn: u64 }
+
+/// Takes Tab and Enter. False for any other key, and where there is no way out.
+pub fn Core.steps_through(mut c: Core, i: u64, key: Key) -> bool {
+    let n = c.client.panes[i].ways.len()
+    if n == 0 { return false }
+    let at = c.client.panes[i].chosen
+    if key.code == bphux.KEY_ENTER && at > 0 { c.follow(c.client.panes[i].id.clone(), c.client.panes[i].ways[at - 1].to.clone()); return true }
+    if key.code != bphux.input.K_TAB { return false }
+    let back = key.mods & bphux.input.SHIFT != 0
+    c.client.panes[i].chosen = if back { if at <= 1 { n } else { at - 1 } } else { at % n + 1 }
+    c.brings_into_view(i, c.client.panes[i].ways[c.client.panes[i].chosen - 1].row)
+    true
+}
+
+/// Turns the pages so far that a row can be read.
+priv fn Core.brings_into_view(mut c: Core, i: u64, row: u64) {
+    let r = c.client.panes[i].replica.place()
+    if row >= r.top && row < r.top + r.rows.len() { return }
+    c.shows_from(i, row.saturating_sub(r.rows.len() / 3))
+}
+
+priv fn Core.shows_from(mut c: Core, i: u64, row: u64) {
+    c.scroll_pane(i, .Top)
+    c.scroll_pane(i, .Delta(-(row.to_i64())))
+}
+
+/// `to` is what was chosen or pressed. When the document has no such link any more nothing happens.
+pub fn Core.follow(mut c: Core, pane: PaneId, to: str) {
+    let i = c.pane_at(pane) ?? { return }
+    if !c.client.panes[i].ways.any({ w => w.to == to }) { return }
+    match bphux.paper.goal_of(to) {
+        .Row { name } => match c.client.panes[i].heads.find_index({ h => h.0 == name }) {
+            .Some(k) => c.shows_from(i, c.client.panes[i].heads[k].1),
+            .None => c.say(.Info, "There is no such heading"),
+        },
+        .Place { address } => c.goes_to(pane, address),
+        .Do { method, args } => c.drive(pane, .Do { method, args }),
+        // It may be anywhere, and nothing is opened without a question.
+        .Out { url } => c.say(.Info, "This leads to ${one_line(url)}"),
+    }
+}
+
+/// `address` as the computer says it that the document `from` is on.
+priv fn Core.goes_to(mut c: Core, from: PaneId, address: str) {
+    let .Some(named) = pane_named(address) else {
+        if c.client.sessions.any({ s => s.name == address }) { c.act(.SwitchSession { name: address.clone() }) } else { c.say(.Warning, "There is no session ${one_line(address)}") }
+        return
+    }
+    let to = PaneId { id: named.id, host: if named.host.is_empty() { from.host.clone() } else { named.host.clone() } }
+    if c.focus_pane(to) { return }
+    let session = c.session_of(to) ?? { c.say(.Warning, "There is no pane ${to.address()}"); return }
+    let turn = if c.client.heading is .Some(h) { h.turn + 1 } else { 1 }
+    c.client.heading = .Some(Heading { pane: to, session, turn })
+}
+
+/// What a tile answered to the person, where they look.
+pub fn Core.tile_says(mut c: Core, id: PaneId, text: str) {
+    if c.content_at(id) is .Some(k) { c.contents[k].says = text.clone() }
+    // The app has a row for it at the foot of the tile.
+    if !(c.kind is .App) { c.say(.Warning, text) }
+}

@@ -13,10 +13,10 @@ Try a familiar task in phux while your existing workspace keeps running.
 | If you use… | Try this in phux |
 | --- | --- |
 | tmux sessions and splits | Create a session with `phux new work`, then use [tabs and panes](./getting-started.md#the-prefix). |
-| Zellij layouts | Open the same panes from a script with [`phux new` and `phux spawn`](./scripting.md). |
+| Zellij layouts | Describe the commands and splits in a [project recipe](./projects.md). Review the commands before trusting it. |
 | Ghostty as your terminal | Run `phux` inside it. Import a [theme](./themes.md) separately from key bindings. |
 | Rex Lua configuration | Point phux at your [init.lua](./lua.md#point-phux-at-the-file) and inspect `phux lua keymap`. |
-| Herdr workspaces or cmux tabs | Give each piece of work a session and see its agents with `phux agent list`. |
+| Herdr workspaces or cmux tabs | Organize sessions by [project](./projects.md#grouping-sessions) and inspect agent state with `phux agent list`. |
 | One's agent inbox on your phone | [Pair the phone](./clients.md#phones) with the computer that runs your agents. Their questions arrive in the Inbox; phux has no account or telemetry ([privacy](./privacy.md)). |
 | OpenCode (Rune) | Use the [phux plugin](../integrations/opencode-rune/README.md) to see agents in the OpenCode app. The phux [desktop app](./clients.md#desktop) is a separate client for phux sessions. |
 

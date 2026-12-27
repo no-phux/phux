@@ -17,7 +17,7 @@ fn phone(size: (f32, f32), light: bool) -> (std::sync::Arc<Client>, Runtime<Desk
     rt.set_viewport(size, 2.0);
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
-        d.phone = Some(Phone::default());
+        d.phone.keyboard = true;
         d.native = Some(crate::mobile::Platform::test());
         if light {
             d.settings.theme = crate::theme::find("phux-light");
@@ -61,7 +61,7 @@ fn open_composer_from_canvas(rt: &mut Runtime<Desk>) {
 fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     let (_client, mut rt) = phone((320.0, 568.0), false);
     let mut bridge = Bridge::default();
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
+    rt.update(|d, _| d.phone.keyboard = false);
     settle_ticks(&mut rt);
     let stage = element(&rt, "phone-stage").rect;
     assert!(rt.find("phone-composer").is_none());

@@ -8,7 +8,7 @@ use super::{Desk, Look, Page};
 use crate::desk::phone::dismiss::Away;
 use crate::ui::Cover;
 use crate::ui::phone::motion;
-use crate::ui::tokens::{GlassSurface, Tokens};
+use crate::ui::tokens::Tokens;
 
 /// The page in the layer that comes and goes: it enters and leaves the way
 /// it is swiped away and follows a finger swiping it. Sessions drifts in
@@ -95,9 +95,7 @@ pub(super) fn drawer(desk: &Desk, sheet: El, page: Page, p: &Look) -> El {
     if page != Page::Sessions {
         return glass(sheet, p);
     }
-    let Some(phone) = desk.phone.as_ref() else {
-        return sheet;
-    };
+    let phone = &desk.phone;
     let follow = &phone.follow;
     let spring = p.motion.drawer.enter;
     // The list trails the frost, so it reads once the glass has come up
@@ -117,7 +115,7 @@ pub(super) fn drawer(desk: &Desk, sheet: El, page: Page, p: &Look) -> El {
 /// sibling under the list, never inside a layer that fades as one, which
 /// would flatten what it blurs.
 pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
     let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     if page != Page::Sessions {
@@ -126,7 +124,6 @@ pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     let p = &crate::ui::phone::page_look(desk);
     let frost = p.glass_panel(
         el().key("phone-drawer-frost").cover(),
-        GlassSurface::PhoneBar,
         p.glass_tint_layer(),
         p.roles.layer.ground,
     );
@@ -190,10 +187,5 @@ pub(in crate::ui) fn page_header(leading: Option<El>, title: El, close: El, p: &
 }
 
 fn glass(panel: El, p: &Look) -> El {
-    p.glass_panel(
-        panel,
-        GlassSurface::PhoneBar,
-        p.glass_tint_layer(),
-        p.roles.layer.ground,
-    )
+    p.glass_panel(panel, p.glass_tint_layer(), p.roles.layer.ground)
 }

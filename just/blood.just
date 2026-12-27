@@ -19,10 +19,29 @@ blood-tui-build: worktree-claim
     "$blood" pkg fetch
     "$blood" build bphux.main --release -o "{{justfile_directory()}}/target/blood/bphux"
 
+# The page that `phux web` gives out, in the browser that CHROME names. PHUX_WEB_PAGE names a built one.
+[group('test')]
+[doc('Check phux web in Chromium, on a server of its own.')]
+web-check: worktree-claim && (worktree-verify "web-check")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
+      cargo build --locked -p phux --bin phux
+    fi
+    if [[ -z "${PHUX_WEB_PAGE:-}" ]]; then
+      export PHUX_WEB_PAGE="{{justfile_directory()}}/target/blood/web"
+      bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
+    fi
+    try=(bun tools/main.ts web-app try target/debug/phux)
+    if [[ -n "${CHROME:-}" ]]; then exec "${try[@]}"; fi
+    # The one page that it opens is ours, and Ubuntu lets no browser make a sandbox.
+    if [[ -n "${CI:-}" ]]; then export CHROME_ARGS=--no-sandbox; fi
+    nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" "$@"' web-check "${try[@]}"
+
 # phux's programs from a `just test-archive` archive, which has them for its tests.
 [private]
 blood-unpack:
-    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux target/debug/phux2-server
+    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux
 
 # Clippy also as phux is built alone, with only the features that it asks for itself.
 [private]
@@ -66,9 +85,7 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       # As the channel ships it.
-      cargo build --locked -p phux \
-        --bin phux --bin phux2-server
+      cargo build --locked -p phux
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
-    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
-      target/debug/phux2-server
+    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux

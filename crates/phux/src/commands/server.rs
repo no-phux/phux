@@ -6,6 +6,7 @@ use std::time::Duration;
 use phux_client::blocks::Runs;
 use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_one};
 
+mod chats;
 pub(super) mod ensure;
 pub(crate) mod permissions;
 mod restart;
@@ -21,7 +22,6 @@ pub(crate) use permissions::{PrivacyService, run as run_permissions};
 pub(crate) use restart::start as run_start;
 pub use spawn::AUTO_SPAWN_IDLE_ENV;
 pub(crate) use spawn::{ensure_server_for_bootstrap, ensure_server_unseeded};
-pub use two::programs;
 
 /// How long the auto-spawn path waits for a fresh server to accept. Bind is
 /// sub-ms on a healthy system, but startup first waits up to 3s for the

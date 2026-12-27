@@ -21,10 +21,7 @@ fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
         );
     }
     assert_flush_grid(rt, viewport);
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().stage,
-        [viewport[2], viewport[3]]
-    );
+    assert_eq!(rt.state.phone.stage, [viewport[2], viewport[3]]);
     let grid_top = rt.state.connection.origins[&id(1)][1];
     let last_row_bottom = grid_top + f32::from(rows) * rt.state.metrics().cell_h;
     assert!(
@@ -57,10 +54,10 @@ fn assert_flush_grid(rt: &rune::Runtime<Desk>, [x, y, w, h]: [f32; 4]) {
 fn phone_sizes_keep_the_last_prompt_visible_with_and_without_the_keyboard() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
         for keyboard in [true, false] {
-            let (client, mut rt) = fixture(true);
+            let (client, mut rt) = fixture();
             rt.poll = Some(Desk::poll);
             rt.set_viewport(size, 2.0);
-            rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+            rt.update(|d, _| d.phone.keyboard = keyboard);
             settle_springs(&mut rt);
             let ((cols, rows), _) = rt.state.connection.fitted[&id(1)];
             assert_viewport(&rt, rows);
@@ -93,7 +90,7 @@ fn phone_sizes_keep_the_last_prompt_visible_with_and_without_the_keyboard() {
 
 #[test]
 fn a_single_terminal_keeps_more_and_gives_its_whole_stage_to_the_terminal() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
     show_tabs(&mut rt);
     tap(&mut rt, "phone-tab-1", 1.0);
@@ -128,14 +125,14 @@ fn every_proposed_column_is_drawn_whole_at_iphone_sizes() {
         .flat_map(|(size, safe)| [HostKind::Native, HostKind::Rune].map(|h| (size, safe, h)))
     {
         for (keyboard, composer) in cases {
-            let (client, mut rt) = fixture(true);
+            let (client, mut rt) = fixture();
             rt.poll = Some(Desk::poll);
             rt.set_viewport(size, 3.0);
             rt.set_safe_area(safe);
             rt.update(|d, tx| {
                 let target = phux_client_runtime::Target::uds("/tmp/not-used");
                 d.native = Some(Platform::new(target, host));
-                d.phone.as_mut().unwrap().keyboard = keyboard;
+                d.phone.keyboard = keyboard;
                 if composer {
                     d.toggle_composer(tx);
                 }

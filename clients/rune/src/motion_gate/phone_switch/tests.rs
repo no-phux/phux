@@ -14,7 +14,7 @@ fn page_next(s: &mut Switch) {
 }
 
 fn covered(s: &Switch) -> Option<crate::desk::phone::swipe::Covered> {
-    desk(s).phone.as_ref()?.swipe.switch.covered.clone()
+    desk(s).phone.swipe.switch.covered.clone()
 }
 
 /// Whether the top bar's second line names `session`.
@@ -52,7 +52,7 @@ fn a_paged_session_on_its_way_is_not_landed_until_its_first_frame() {
     assert!(d.switch_pending(), "the next session is asked for");
     assert_eq!(d.shown_resource(), Some(&ResourceId::local(1)));
     assert_eq!(d.page_key(), before, "the page is the terminal drawn");
-    assert!(d.phone.as_ref().unwrap().swipe.leaving.is_some());
+    assert!(d.phone.swipe.leaving.is_some());
     let stand_in = covered(&s).expect("the session paged to stands in");
     assert_eq!(stand_in.name, "website");
     assert!(!stand_in.cue, "no cue for a moment");
@@ -237,7 +237,7 @@ fn a_switch_never_answered_falls_through_and_keeps_input_off_the_hidden_terminal
     s.play(GIVE_UP);
     let d = desk(&s);
     assert!(covered(&s).is_none(), "the switch fell through");
-    assert!(d.phone.as_ref().unwrap().swipe.leaving.is_none());
+    assert!(d.phone.swipe.leaving.is_none());
     assert_eq!(d.shown_resource(), Some(&one));
     assert!(d.phone_touches(&one));
     s.play(0.6);

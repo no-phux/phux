@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use crate::cli_tools::typed_schema;
 
-const LOOP: &str = "Loop: phux_documents to find the surface and its `control`, phux_surface_snapshot to see it, act, then snapshot again to confirm.";
-const AUTHORITY: &str = "Needs a document whose `control` (from phux_documents) is page, window or display, and the owner socket or an `input@<control>` grant. Not read-only, and destructive: input can do anything the page or desktop allows.";
+const LOOP: &str = "Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm.";
+const AUTHORITY: &str = "Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows.";
 
 /// One input tool's entry: the request `T`'s arguments and the shared
 /// loop and authority guidance.

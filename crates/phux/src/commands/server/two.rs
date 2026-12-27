@@ -12,6 +12,7 @@ use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
+use phux_resource::creator::Creator;
 use phux_server::ServerEnv;
 use phux_server::server2::{Again, Config, Listen, Programs, Start, dir_of, until_signal};
 use phux_server::transport::iroh::{IrohListen, relay_urls};
@@ -117,6 +118,7 @@ fn prepared(
         error!("server: {}: {why}", socket.display());
         ExitCode::FAILURE
     })?;
+    let chats = super::chats::chats(&dir);
     let config = Config::of(&theirs, dir, engine);
     let start = Start {
         first: first(args, &config.settings.shell)?,
@@ -127,6 +129,8 @@ fn prepared(
     };
     Ok(Config {
         programs: programs(),
+        creators: creators(policy, chats),
+        interpreter: Some(crate::terminal_browser::TERMINAL_BROWSER),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
@@ -150,9 +154,19 @@ fn say_unused() {
     }
 }
 
+/// The creators that are part of the server. An administrator can say that
+/// nothing is shared from here.
+fn creators(policy: &MachinePolicy, chats: Arc<dyn Creator>) -> Vec<Arc<dyn Creator>> {
+    let mut all = vec![chats];
+    match policy.share() {
+        Ok(()) => all.push(Arc::new(phux_share::Shares::default())),
+        Err(why) => tracing::info!("nothing is shared: {why}"),
+    }
+    all
+}
+
 /// The creators that phux can be itself, and what it is started with for that.
-#[must_use]
-pub fn programs() -> Programs {
+fn programs() -> Programs {
     let own = [
         (phux_page::CREATOR, "page"),
         (phux_window::CREATOR, "window"),

@@ -99,6 +99,7 @@ impl<'a> Work<'a> {
             Op::Swap { a, b } => self.swap(*a, *b),
             Op::BlockRename { .. }
             | Op::BlockTag { .. }
+            | Op::BlockNotices { .. }
             | Op::SetReach { .. }
             | Op::SetActsFor { .. }
             | Op::Rebind { .. }

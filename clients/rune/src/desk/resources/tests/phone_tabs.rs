@@ -232,7 +232,7 @@ fn native_two_tabs() -> (Arc<Client>, Runtime<Desk>) {
 #[test]
 fn a_hardware_keyboard_keeps_the_tab_chips_up() {
     let (_client, mut rt) = native_two_tabs();
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     crate::mobile::set_hardware_keyboard(&mut rt, true);
     step(&mut rt);
     assert!(

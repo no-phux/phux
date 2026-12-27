@@ -1,7 +1,7 @@
 //! What is true and not stored: who is told, and what a person has not seen.
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, OnEnd, Op, PlaceAt, Reach};
+use phux_core::block::{BlockKey, Notices, OnEnd, Op, PlaceAt, Reach};
 use phux_protocol::v2::{BlockView, Change, Open, Unseen, UnseenWhat};
 use phux_server::edge2::{News, Viewer};
 
@@ -219,6 +219,32 @@ fn what_a_creator_says_first_is_not_a_finish() {
     one.host.ask(again).unwrap();
     let _ = one.says("done", 9);
     assert_eq!(one.row(&PERSON).finished.unwrap().0, 3);
+}
+
+/// The lists count what is not `off`. A phone that is away is called by less:
+/// a new number there is news too.
+#[test]
+fn a_silent_block_is_counted_by_how_silent_it_is() {
+    let mut one = one(Reach::Granted);
+    let block = one.block;
+    for (notices, listed, calls, works) in [
+        (Notices::On, 1, 1, 1),
+        (Notices::UnreadOnly, 1, 0, 1),
+        (Notices::Off, 0, 0, 0),
+    ] {
+        one.host.ask(Op::BlockNotices { block, notices }).unwrap();
+        let _ = one.says("needs_you", 1);
+        let called = one.host.live.call(&one.host.model);
+        assert_eq!(
+            (one.count(&PERSON).0, called),
+            (listed, calls),
+            "{notices:?}"
+        );
+        let _ = one.says("working", 2);
+        let host = &one.host;
+        assert_eq!(host.live.counted_working(&host.model), works, "{notices:?}");
+        assert_eq!(host.live.working(), 1, "it keeps the computer awake");
+    }
 }
 
 /// Someone who may not see a block only counts.

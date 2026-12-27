@@ -69,6 +69,8 @@ pub fn Server.late_word(mut s: Server, mut core: bphux.state.Core) -> bool needs
 
 priv fn first_break(b: [u8]) -> Option<u64> { for i in 0..b.len { if b[i] == 10 { return .Some(i) } }; .None }
 
+priv const APP_TOO_OLD: str = "this phux is too old"
+
 priv fn too_old(host: str) -> str { "phux on ${host} is too old" }
 
 /// What a phux says of a command that a later one has.
@@ -98,7 +100,7 @@ pub fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.S
 pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { Io } {
     if s.door < 0 { return }
     if s.starts && !s.untold && said.contains(NO_START) { s.untold = true; let _ = s.again(mut core); return }
-    if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, "this phux is too old"); return }
+    if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, APP_TOO_OLD); return }
     let _ = s.no_way(mut core, .Lost, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
 }
 

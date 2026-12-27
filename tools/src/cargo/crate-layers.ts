@@ -13,7 +13,6 @@ const LAYERS = [
       "phux-beneath",
       "phux-config",
       "phux-config-core",
-      "phux-coordinator",
       "phux-creator-kit",
       "phux-design",
       "phux-dial",

@@ -35,9 +35,7 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     row()
         .key("phone-top")
         .on_layout(|d: &mut Desk, r| {
-            if let Some(phone) = d.phone.as_mut() {
-                phone.top_bar_h = r[3];
-            }
+            d.phone.top_bar_h = r[3];
         })
         .w_full()
         .px(s.s3)

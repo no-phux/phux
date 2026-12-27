@@ -196,6 +196,13 @@ impl Views {
 }
 
 impl Server {
+    pub(super) fn add_view(&mut self, id: ViewId, view: View) {
+        if let Some(client) = self.clients.get(&id.0) {
+            client.out.shows(id.1, view.block);
+        }
+        self.views.all.insert(id, view);
+    }
+
     /// Something came out of a run, for everyone who watches it.
     pub(super) fn put_out(&mut self, at: RunAt, output: &Tag, item: &Item) {
         for id in self.views.of_block(at.block, Some(at.run)) {
@@ -238,7 +245,7 @@ impl Server {
                 }
             }
             State::Follows(last) if seq <= *last => {}
-            State::Follows(_) if client.out.is_behind() => view.state = State::Behind,
+            State::Follows(_) if client.out.is_behind(id.1) => view.state = State::Behind,
             State::Follows(last) if seq == *last + 1 && body.len() <= client.chunk => {
                 *last = seq;
                 client.out.say(Output {
@@ -271,7 +278,7 @@ impl Server {
         // them, its view would show no key until they are through.
         let is_small = cut.body.len() <= client.chunk;
         let waits = if is_small {
-            client.out.is_behind()
+            client.out.is_behind(id.1)
         } else {
             client.out.is_full()
         };

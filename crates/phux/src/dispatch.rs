@@ -54,6 +54,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Kill(args) if args.server => {
             commands::kill::kill_server(args.remote.remote.is_some(), socket)
         }
+        Command::Project(args) => commands::project::run_project(&args.action, socket.as_deref()),
         Command::Launch(args) => commands::launch::run(args),
         Command::Rec(args) => commands::rec::run(args),
         Command::Play(args) => commands::play::run(args, socket),
@@ -93,6 +94,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         // Returned above, before process-global setup.
         Command::Mcp(..) => ExitCode::FAILURE,
         Command::Skill(args) => skill::dispatch(args.action, args.scope, socket),
+        Command::Chat(args) => commands::chat::run(args, socket),
         Command::Mail(args) => commands::coord::mail(args),
         Command::Claim(args) => commands::coord::claim(args),
         Command::Worktree(args) => commands::worktree::run(args, socket),

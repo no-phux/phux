@@ -14,7 +14,7 @@ use crate::ui::{Level, ListRow, Rhythm, Rule, grown, heading, pressable};
 /// Rows share the page surface, with inset rules between neighbors.
 pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
     let mut group = col().w_full();
-    let rule = if t.touch() && !t.increased_contrast && !t.forced {
+    let rule = if !t.increased_contrast && !t.forced {
         Rule::Muted
     } else {
         Rule::Strong
@@ -57,8 +57,7 @@ where
         .build(t.controls(!toggle.enabled))
         .focusable(false)
         .a11y_hidden();
-    let phone = t.touch();
-    ListRow::new(toggle.key, toggle.title, Rhythm::form(phone))
+    ListRow::new(toggle.key, toggle.title, Rhythm::Form)
         .detail(toggle.detail, t)
         .description(toggle.detail)
         .role("switch")
@@ -122,25 +121,15 @@ struct Stepper {
     limit: fn(&mut Desk, bool),
 }
 
-/// A stepper: − value +, with tabular figures, over its help. The phone
-/// uses flat buttons with their own touch targets; desktop keeps the shared
-/// control outline.
+/// A stepper: − value +, with tabular figures, over its help: flat
+/// buttons with their own touch targets, outlined where contrast asks.
 fn step_controls(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
-    let phone = t.touch();
-    let (button_w, button_h, glyph_font) = if phone {
-        (
-            s.touch_min,
-            grown(t.ty.lead, s.s2).max(s.touch_min),
-            t.ty.lead,
-        )
-    } else {
-        (t.icon.button.md, s.row_h, t.ty.label)
-    };
+    let button_h = grown(t.ty.lead, s.s2).max(s.touch_min);
     let button = |glyph: &'static str, name: String, key: String, by: i32| {
         let step = spec.step;
         let control = pressable(key, t)
-            .size(button_w, button_h)
+            .size(s.touch_min, button_h)
             .focusable(true)
             .radius(t.radius.full)
             .center()
@@ -148,7 +137,7 @@ fn step_controls(t: &Tokens, spec: &Stepper) -> El {
             .on_press(move |d: &mut Desk| step(d, by))
             .child(
                 text(glyph)
-                    .font(glyph_font)
+                    .font(t.ty.lead)
                     .color(t.roles.text.text.paint())
                     .a11y_hidden(),
             );
@@ -157,11 +146,7 @@ fn step_controls(t: &Tokens, spec: &Stepper) -> El {
     let lower = spec.title.to_lowercase();
     let value = el().min_w(t.icon.button.lg).center().child(
         text(spec.shown.clone())
-            .font(if phone {
-                secondary(t).figures()
-            } else {
-                t.ty.caption.figures()
-            })
+            .font(secondary(t).figures())
             .color(t.roles.text.text.paint())
             .a11y_hidden(),
     );
@@ -180,7 +165,7 @@ fn step_controls(t: &Tokens, spec: &Stepper) -> El {
             format!("{}-bigger", spec.key),
             1,
         ));
-    if phone && !t.increased_contrast && !t.forced {
+    if !t.increased_contrast && !t.forced {
         controls
     } else {
         controls
@@ -192,7 +177,6 @@ fn step_controls(t: &Tokens, spec: &Stepper) -> El {
 
 fn stepper(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
-    let phone = t.touch();
     let (step, limit) = (spec.step, spec.limit);
     let controls = step_controls(t, spec);
     let title = text(spec.title)
@@ -202,50 +186,31 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
         .min_w(0.0)
         .wrap();
     // Reserve the preferred label width so the controls wrap as a unit.
-    let title = if phone {
-        title
-            .w(super::GEOMETRY.phone_title_min * t.type_scale)
-            .shrink()
-    } else {
-        title
-    };
+    let title = title
+        .w(super::GEOMETRY.phone_title_min * t.type_scale)
+        .shrink();
     let detail = text(spec.detail)
         .font(secondary(t))
         .color(t.roles.text.dim.paint())
         .wrap()
         .min_w(0.0)
         .a11y_hidden();
-    let body = if phone {
-        let top = row()
-            .w_full()
-            .flex_wrap()
-            .justify_between()
-            .items_center()
-            .gap(s.s2)
-            .child(title)
-            .child(controls);
-        col().w_full().gap(s.s0_5).child(top).child(detail.w_full())
-    } else {
-        let words = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(s.s0_5)
-            .child(title.w_full())
-            .child(detail.w_full());
-        row()
-            .w_full()
-            .gap(s.s3)
-            .items_center()
-            .child(words)
-            .child(controls)
-    };
+    let top = row()
+        .w_full()
+        .flex_wrap()
+        .justify_between()
+        .items_center()
+        .gap(s.s2)
+        .child(title)
+        .child(controls);
+    let body = col().w_full().gap(s.s0_5).child(top).child(detail.w_full());
     let row = col()
         .key(format!("{}-size", spec.key))
         .w_full()
         .min_w(0.0)
         .min_h(s.touch_min)
         .px(s.s4)
-        .py(if phone { s.s2 } else { s.s3 })
+        .py(s.s2)
         .label(spec.title)
         .description(spec.detail)
         .focusable(true)
@@ -287,7 +252,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
         .key("settings-preview")
         .w_full()
         .gap(s.s2)
-        .child(heading(Level::Group, "Preview", t.touch(), t).px(s.s4))
+        .child(heading(Level::Group, "Preview", t).px(s.s4))
         .child(
             col()
                 .w_full()
@@ -365,7 +330,7 @@ pub(super) fn terminal_preview(desk: &Desk, detail: &'static str, t: &Tokens) ->
         )
         // Keep the first control within reach on small phones at AX5.
         // The preview's accessible description remains available at all sizes.
-        .children((!t.touch() || !t.large_text()).then(|| {
+        .children((!t.large_text()).then(|| {
             text(detail)
                 .font(secondary(t))
                 .color(t.roles.text.dim.paint())

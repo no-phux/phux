@@ -45,9 +45,9 @@ fn scroller_keys_still_reach_the_terminal() {
 
 #[test]
 fn scroller_keys_in_settings_edit_the_field_without_typing_behind_it() {
-    for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
+    for size in [(640.0, 360.0), (393.0, 852.0)] {
         let (client, mut rt) = crate::test_support::input_fixture();
-        rt.state.phone = phone.then(crate::desk::phone::Phone::default);
+        rt.state.phone.keyboard = true;
         rt.set_viewport(size, 2.0);
         rt.update(|d, tx| {
             tx.instant();
@@ -83,7 +83,7 @@ fn scroller_keys_in_settings_edit_the_field_without_typing_behind_it() {
                     FrameKind::decode(&bytes).unwrap().0,
                     FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
                 ),
-                "settings keys reached the terminal, phone={phone}"
+                "settings keys reached the terminal"
             );
         }
     }

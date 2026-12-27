@@ -1,13 +1,13 @@
 //! Settings' actual integrated type scaling, not the unscaled isolated sheet.
 use super::*;
 
-/// Every form the integrated type-scaling frames cover: phone, window
+/// Every form the integrated type-scaling frames cover: window
 /// size in points, pixel scale and file tag.
-pub(super) const FORMS: [(bool, (u32, u32), u32, &str); 4] = [
-    (true, (393, 852), 1, "phone"),
-    (true, (320, 568), 1, "small"),
-    (true, (393, 480), 2, "native"),
-    (true, (320, 340), 2, "native-small"),
+pub(super) const FORMS: [((u32, u32), u32, &str); 4] = [
+    ((393, 852), 1, "phone"),
+    ((320, 568), 1, "small"),
+    ((393, 480), 2, "native"),
+    ((320, 340), 2, "native-small"),
 ];
 
 /// Dark and large, in the order the frames are exported.
@@ -23,16 +23,15 @@ pub(super) fn look(dark: bool, large: bool) -> String {
 /// The real window on `category` at an integrated text size.
 pub(super) fn scene(
     category: Category,
-    phone: bool,
     size: (u32, u32),
     scale: u32,
     large: bool,
     dark: bool,
 ) -> Runtime<Desk> {
-    let mut desk = crate::test_support::settings_window().with_phone(phone);
+    let mut desk = crate::test_support::settings_window();
     desk.settings.theme = crate::theme::find(if dark { "phux-dark" } else { "phux-light" });
     desk.settings_category(category);
-    if phone && scale == 2 {
+    if scale == 2 {
         desk.native = Some(crate::mobile::Platform::test());
     }
     if large {
@@ -54,9 +53,9 @@ pub(super) fn scene(
 #[test]
 fn settings_size_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, scale, tag) in FORMS {
+    for (size, scale, tag) in FORMS {
         for (dark, large) in LOOKS {
-            let mut rt = scene(Category::Terminal, phone, size, scale, large, dark);
+            let mut rt = scene(Category::Terminal, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("size-{tag}-{}", look(dark, large));
             let mut camera = Camera::new(gpu, pixels, name);
@@ -74,7 +73,7 @@ fn settings_size_visual_review_frames() {
 fn phone_size_controls_keep_their_full_targets_inside_the_card_at_ax5() {
     for size in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for dark in [true, false] {
-            let mut rt = scene(Category::Terminal, true, size, 2, true, dark);
+            let mut rt = scene(Category::Terminal, size, 2, true, dark);
             for font in [8.0, 32.0] {
                 rt.update(|d, _| d.settings.font_size = font);
                 rt.frame(1.0);
@@ -134,7 +133,7 @@ fn assert_inside_card(rect: [f32; 4], width: u32, name: &str) {
 #[test]
 fn phone_text_size_controls_step_and_keep_adjustable_semantics() {
     for size in [(393, 480), (320, 340)] {
-        let mut rt = scene(Category::Terminal, true, size, 2, true, true);
+        let mut rt = scene(Category::Terminal, size, 2, true, true);
         let original = rt.state.settings.font_size;
         reveal(&mut rt, "text-bigger");
         let [x, y, w, h] = rect(&rt, "text-bigger");
@@ -163,7 +162,7 @@ fn phone_text_size_controls_step_and_keep_adjustable_semantics() {
 #[test]
 fn tab_reveals_phone_size_buttons_without_a_manual_scroll_request() {
     for size in [(393, 480), (320, 340)] {
-        let mut rt = scene(Category::Terminal, true, size, 2, true, true);
+        let mut rt = scene(Category::Terminal, size, 2, true, true);
         // Search leads the page: Tab forward moves straight into the first
         // interactive Terminal setting (Text size) and its buttons, revealing
         // them below the preview without a manual scroll request.

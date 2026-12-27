@@ -11,6 +11,7 @@ test("codex hands phux every variable that says which pane it is in", () => {
   for (const name of [
     "PHUX_AGENT_ADDRESS",
     "PHUX_TERMINAL_ID",
+    "PHUX_TERMINAL_SERVER",
     "PHUX_SOCKET",
     "TMUX",
     "TMUX_PANE",

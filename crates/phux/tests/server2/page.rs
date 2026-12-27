@@ -32,7 +32,8 @@ use crate::server::{Server, built, until};
 pub mod ends;
 mod film;
 pub mod guest;
-mod moves;
+pub mod moves;
+mod show;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.
@@ -64,6 +65,10 @@ fn answer(mut stream: std::net::TcpStream) {
         () if is_for("long") => ends::LONG,
         () if is_for("frames") => guest::FRAMES,
         () if is_for("inner") => guest::INNER,
+        () if is_for("bare") => "<!doctype html><p>nothing",
+        () if is_for("asks") => {
+            "<!doctype html><script>document.title = 'asked ' + location.search</script>"
+        }
         () => FORM,
     };
     let length = page.len();
@@ -575,11 +580,18 @@ fn the_command_line_has_pages_by_the_same_words() {
     let other = spawn("chromium", &[]).json();
     let other = format!("@{}", other["terminal_id"]);
     let waits = [
-        "agent", "tree", "follow", &other, "--until", "nowhere", "--json",
+        "agent",
+        "tree",
+        "follow",
+        &other,
+        "--until",
+        "nowhere",
+        "--json",
+        "--timeout",
+        "60",
     ];
     let over = std::thread::scope(|scope| {
         let over = scope.spawn(|| phux(&server, &waits));
-        // Once it reads, the page is there.
         until("the page", || {
             let tree = phux(&server, &["agent", "tree", "snapshot", &other, "--json"]).json();
             tree["document"]

@@ -6,6 +6,7 @@
 //! page's own. Neither the server nor a client knows a word about pages.
 //!
 //! - `page`: one page, from its browser's start to its end.
+//! - `document`: a text or a picture, which needs no browser.
 //! - `methods`: what can be asked of a page by name.
 //! - `address`: where a page may go.
 //! - `keys`: keys and the pointer, in the browser's words.
@@ -19,6 +20,7 @@
 mod address;
 mod browser;
 mod declare;
+mod document;
 mod keys;
 mod methods;
 mod open;
@@ -26,6 +28,7 @@ mod page;
 mod tools;
 
 pub use browser::{Settings, is_browser};
-pub use declare::{CREATOR, FLAVOR, FORMAT, Options};
-pub use open::opening;
+pub use declare::{CREATOR, DOCUMENT, FLAVOR, FORMAT, Options};
+pub use document::{FORMATS, HTML, HTML_ALONE, KEPT_BYTES, WRITE};
+pub use open::{document, opening, showing};
 pub use page::run;

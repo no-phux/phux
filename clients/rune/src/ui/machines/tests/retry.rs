@@ -15,10 +15,10 @@ const SIZES: [((u32, u32), bool); 4] = [
     reason = "one flag per axis of the review matrix"
 )]
 fn fixture(size: (u32, u32), native: bool, dark: bool, large: bool, remote: bool) -> Runtime<Desk> {
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.machines.open = true;
     desk.settings.theme = crate::theme::find(if dark { "phux-dark" } else { "phux-light" });
-    desk.phone.as_mut().unwrap().keyboard = false;
+    desk.phone.keyboard = false;
     if native {
         desk.native = Some(crate::mobile::Platform::test());
     }
@@ -194,8 +194,7 @@ fn retry_activations(remote: bool) {
         rt.set_viewport((320.0, 340.0), 2.0);
         rt.set_system_reduced_motion(true);
         rt.update(|d, _| {
-            d.phone = Some(crate::desk::phone::Phone::default());
-            d.phone.as_mut().unwrap().keyboard = false;
+            d.phone.keyboard = false;
             d.native = Some(crate::mobile::Platform::test());
             d.machines.open = true;
             if remote {
@@ -250,7 +249,7 @@ fn retry_activations(remote: bool) {
         assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
         assert_eq!(rt.state.machines.field.text, "draft@computer");
         assert!(rt.state.machines.open);
-        assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+        assert!(!rt.state.phone.keyboard);
         for bytes in client.take_outbound() {
             use phux_protocol::wire::frame::FrameKind;
             assert!(

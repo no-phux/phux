@@ -43,6 +43,7 @@ mod parse_hints;
 mod refdocs;
 mod refusals;
 mod skill;
+mod terminal_browser;
 
 #[cfg(test)]
 mod help_inventory;
@@ -52,7 +53,6 @@ mod help_inventory;
 /// literal of its own (see `AutoSpawnedServer::IDLE_BACKSTOP`).
 pub use commands::server::AUTO_SPAWN_IDLE_ENV;
 pub use commands::server::ENSURE_TIMEOUT_ENV;
-pub use commands::server::programs;
 
 /// Record this build's source checkout `distros/` directory, searched last
 /// for a bundled `--distro`. The binary passes it so no checkout path keys
@@ -440,7 +440,7 @@ fn run_cli() -> ExitCode {
     dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
-#[cfg(test)]
+/// The command that a line of words asks for.
 pub(crate) fn parse_cli<I, S>(args: I) -> Result<Cli, String>
 where
     I: IntoIterator<Item = S>,

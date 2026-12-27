@@ -143,14 +143,6 @@ export const MCP_INPUTS = {
       "type": "array"
     }
   },
-  "phux_documents": {
-    "socket": {
-      "description": "Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.",
-      "maxLength": 4096,
-      "minLength": 1,
-      "type": "string"
-    }
-  },
   "phux_ls": {
     "process": {
       "description": "Add each terminal's `process` object to its `resources` row, as `phux ls --json --process`: the child, the foreground process group, cwd, prompt state, and exit. Costs one read per pane. Default false.",

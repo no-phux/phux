@@ -63,9 +63,7 @@ pub fn touch(
     seconds: f64,
 ) {
     // A drag timed by its touch's own stamp, not by when a frame ran.
-    if let Some(phone) = rt.state.phone.as_mut() {
-        phone.stamps.record([x, y], seconds);
-    }
+    rt.state.phone.stamps.record([x, y], seconds);
     crate::desk::phone::dismiss::touch(rt, id, phase, x, y, seconds);
 }
 
@@ -337,12 +335,12 @@ pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32,
 /// notices are drawn on the keyboard's real edge each frame.
 pub fn keyboard(rt: &mut rune::Runtime<State>, target: f32, presented: f32) {
     rt.update_if(|state, tx| {
-        let inset = |state: &State| state.phone.as_ref().map(|phone| phone.ride.inset());
+        let inset = |state: &State| state.phone.ride.inset();
         let before = inset(state);
         if !state.phone_keyboard(target, presented) {
             return false;
         }
-        if inset(state) == before {
+        if (inset(state) - before).abs() < f32::EPSILON {
             // Landed under the screen: the bar it rode down on fades out.
             tx.animated();
         } else {

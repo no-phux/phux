@@ -63,7 +63,7 @@ fn search_frames(
         });
         rt.key(crate::keys::plain(Key::Text(query.into())));
         settle_for_snapshot(&mut rt);
-        assert_eq!(rt.state.phone.as_ref().unwrap().query.text, query);
+        assert_eq!(rt.state.phone.query.text, query);
         renderer.paint(
             &mut rt,
             (size.0 * 2, size.1 * 2),
@@ -75,7 +75,7 @@ fn search_frames(
     }
     rt.key(crate::keys::plain(Key::Enter));
     settle_for_snapshot(&mut rt);
-    assert!(!rt.state.phone.as_ref().unwrap().query.focused);
+    assert!(!rt.state.phone.query.focused);
     renderer.paint(
         &mut rt,
         (size.0 * 2, size.1 * 2),

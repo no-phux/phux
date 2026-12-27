@@ -109,6 +109,9 @@ const fn residue(
     }
 }
 
+/// Why the tools of `phux share` run it.
+const IS_ITS_VERB: &str = "the server's share answers the verb, which prints the document";
+
 /// Every tool in the catalog.
 pub const TOOLS: &[Row] = &[
     Row {
@@ -348,6 +351,23 @@ pub const TOOLS: &[Row] = &[
     ),
     residue("phux_agent_log", "agent log", AGENT_SESSION, ATTACH_DETACH),
     cli("phux_mail_send", "mail send", Touches::LocalWrite),
+    residue("phux_share_ls", "share ls", IS_ITS_VERB, READ_SCREEN),
+    residue("phux_share_read", "share read", IS_ITS_VERB, READ_SCREEN),
+    residue(
+        "phux_share_write",
+        "share write",
+        IS_ITS_VERB,
+        TERMINAL_INPUT,
+    ),
+    residue("phux_share_edit", "share edit", IS_ITS_VERB, TERMINAL_INPUT),
+    residue("phux_share_grep", "share grep", IS_ITS_VERB, READ_SCREEN),
+    residue(
+        "phux_share_changes",
+        "share changes",
+        IS_ITS_VERB,
+        READ_SCREEN,
+    ),
+    residue("phux_share_rm", "share rm", IS_ITS_VERB, TERMINAL_INPUT),
     cli("phux_mail_read", "mail read", Touches::LocalWrite),
     cli("phux_mail_ack", "mail ack", Touches::LocalWrite),
     cli("phux_claim_take", "claim take", Touches::LocalWrite),
@@ -383,14 +403,11 @@ pub const TOOLS: &[Row] = &[
         "resource methods",
         Touches::Wire(&[RESOLVE]),
     ),
-    Row {
-        name: "phux_documents",
-        surface: Surface::AutomationOnly(
-            "the document-kind subset of `phux ls --json`'s `resources`, with each one's name",
-        ),
-        exec: Exec::InProcess,
-        touches: Touches::Wire(&[RESOLVE]),
-    },
+    cli(
+        "phux_show",
+        "show",
+        Touches::Wire(&[RESOLVE, "RESOURCE_CREATE", "GET_METADATA", METADATA_WRITE]),
+    ),
     cli("phux_tree_snapshot", "agent tree snapshot", ATTACH_DETACH),
     cli(
         "phux_tree_wait",

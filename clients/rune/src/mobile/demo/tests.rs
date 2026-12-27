@@ -15,7 +15,7 @@ fn demo() -> rune::Runtime<crate::Desk> {
         phux_client_runtime::Target::uds("/nonexistent"),
         HostKind::Rune,
     ));
-    let desk = super::open(desk.with_phone(true));
+    let desk = super::open(desk);
     let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| d.listen(Arc::new(|| {})));

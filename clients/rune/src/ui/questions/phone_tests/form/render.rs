@@ -1,4 +1,4 @@
-//! 152 explicitly inventoried form frames; no production geometry expectations.
+//! 136 explicitly inventoried form frames; no production geometry expectations.
 use super::*;
 use crate::num;
 
@@ -53,30 +53,17 @@ fn phone_frames(
     }
     edit(&mut rt, view);
     count += capture.frame(&mut rt, view.scale, "field-focus");
-    show(&mut rt, SUBMIT_KEY, true);
+    show(&mut rt, SUBMIT_KEY);
     if view.editing.is_some() {
         count += capture.frame(&mut rt, view.scale, "submit-revealed");
     }
-    show(&mut rt, CANCEL_KEY, true);
+    show(&mut rt, CANCEL_KEY);
     count += capture.frame(&mut rt, view.scale, "final-action");
     if stress && view.editing.is_some() {
         heading(&mut rt);
         count += capture.frame(&mut rt, view.scale, "field-heading");
     }
     assert_eq!(draft(&rt.state).text("note"), NOTE);
-    assert!(rt.state.inbox.questions.pending.is_empty());
-    assert_no_input(&client);
-    count
-}
-
-fn desktop_frames(gpu: &rune::render::Gpu, view: View, stress: bool, light: bool) -> usize {
-    let (client, mut rt) = scene(view, stress, false, light);
-    let mut capture = Capture::new(gpu, view, stress, false, light);
-    let mut count = capture.frame(&mut rt, 1, "top");
-    edit(&mut rt, view);
-    show(&mut rt, SUBMIT_KEY, false);
-    show(&mut rt, CANCEL_KEY, false);
-    count += capture.frame(&mut rt, 1, "final-action");
     assert!(rt.state.inbox.questions.pending.is_empty());
     assert_no_input(&client);
     count
@@ -109,7 +96,7 @@ fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec
     settle_animations(&mut rt);
     for part in [SUBMIT_KEY, CANCEL_KEY] {
         let before = rt.state.inbox.questions.error.clone();
-        let key = show(&mut rt, part, true);
+        let key = show(&mut rt, part);
         press_visible(&mut rt, &key, TouchPhase::Ended);
         if !rt.state.inbox.questions.error.is_empty() {
             let theme = if light { "light" } else { "dark" };
@@ -173,9 +160,6 @@ fn acp_form_visual_review_frames() {
                     count += phone_frames(gpu, view, stress, large, light);
                 }
             }
-            for view in DESKTOPS {
-                count += desktop_frames(gpu, view, stress, light);
-            }
         }
         for view in [PHONES[2], PHONES[3]] {
             count += held_frame(gpu, view, light, &mut errors);
@@ -183,12 +167,12 @@ fn acp_form_visual_review_frames() {
         }
     }
     assert_eq!(
-        count, 152,
+        count, 136,
         "keep test_support/review/inventory.rs (`acp_form`) matched"
     );
     assert!(
         errors.is_empty(),
-        "all 152 frames retained, but held controls changed errors (NOT a visual pass):\n{}",
+        "all 136 frames retained, but held controls changed errors (NOT a visual pass):\n{}",
         errors.join("\n")
     );
 }

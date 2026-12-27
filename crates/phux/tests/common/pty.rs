@@ -243,6 +243,11 @@ impl PtyAttach {
         self.transcript.lock().expect("transcript lock").clone()
     }
 
+    /// Only what comes from now on counts, and is kept.
+    pub fn forget(&self) {
+        self.transcript.lock().expect("transcript lock").clear();
+    }
+
     pub fn painted(&self) -> String {
         strip_terminal_controls(&self.transcript.lock().expect("transcript lock"))
     }

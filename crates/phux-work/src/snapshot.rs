@@ -150,7 +150,7 @@ fn check_label(label: &str) -> io::Result<()> {
 
 /// Read-only also keeps SQLite from checkpointing a WAL store when this is
 /// the last connection to close.
-fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
     conn.busy_timeout(Duration::from_secs(5))?;

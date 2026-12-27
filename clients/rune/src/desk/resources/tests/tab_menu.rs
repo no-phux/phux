@@ -207,7 +207,7 @@ fn a_conversation_on_the_phone_keeps_its_terminals_tab_active() {
     arrangement.active = 0;
     let (client, mut rt) = fixture(&records(), &arrangement);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         let topology = d.connection.topology.as_mut().unwrap();
         let session_id = topology.pane(&id(2)).unwrap().session_id;
         topology.agent_sessions.push(AgentSessionDescriptor {

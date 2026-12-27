@@ -103,6 +103,20 @@ test "a view is opened once, follows its size, and is closed when it is not draw
     assert kinds(sent(mut out)) == [VIEW_CLOSE]
 }
 
+test "that a view did not open is no news when nobody wants it any more" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, _, right) = linked(mut out)
+    l.fit(mut out, right, 40, 23)
+    let asked = sent(mut out)
+    h.close(right)
+    let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.trim(mut out)
+    let no = std.bytes.Bytes.new()
+    bphux.put_field(mut no, 1, bphux.field(asked[asked.len() - 1].1, 1) ?? b"")
+    bphux.put_field(mut no, 3, b"that block does not exist")
+    assert l.hear(mut out, SEED, bphux.ERROR, no)? is .Nothing
+}
+
 test "a view that is over is asked for again only with another run" {
     let out = std.bytes.Bytes.new()
     let (l, h, left, _) = linked(mut out)

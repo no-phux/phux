@@ -17,3 +17,34 @@ pub fn pane_named(text: str) -> Option<PaneId> {
     if at < 2 || text.byte(at - 1) != '/' { return .None }
     .Some(PaneId { id: id.to_u32(), host: text[..at - 1].clone() })
 }
+
+/// With `%41` read as `A`. None when that is not text, or has a control character.
+pub fn unescaped(text: str) -> Option<str> {
+    let said = ""
+    std.enc.push_percent_decode_lossy(mut said, text)
+    for c in said.chars() { if c < ' ' || c == '\u{7F}' || c == '\u{FFFD}' { return .None } }
+    .Some(said)
+}
+
+/// The address in a link. None when it has none.
+pub fn linked_address(link: str) -> Option<str> {
+    if !link.starts_with("phux://") { return .None }
+    let rest = link["phux://".len..]
+    let cut = rest.find("/") ?? { return .None }
+    let said = unescaped(rest[cut + 1..])?
+    let end: u64 = said.len
+    while end > 0 && said.byte(end - 1) == '/' { end -= 1 }
+    let to = said[..end]
+    let pane = pane_named(to) is .Some(_)
+    match rest[..cut] {
+        "pane" => if pane { .Some(to.clone()) } else { .None },
+        "session" => if pane || to.is_empty() { .None } else { .Some(to.clone()) },
+        // An older link, which counts tabs from 1.
+        "tab" => {
+            let slash = to.rfind("/") ?? { return .None }
+            let n = std.num.parse_u64(to[slash + 1..]) ?? { return .None }
+            if n == 0 || slash == 0 { .None } else { .Some("${to[..slash]}:${n - 1}") }
+        },
+        _ => .None,
+    }
+}

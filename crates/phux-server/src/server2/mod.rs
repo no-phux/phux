@@ -51,6 +51,7 @@
 //! [`Registry`]: crate::creators::Registry
 //! [`Registry::apply_for`]: crate::creators::Registry::apply_for
 //! [`Registry::listen`]: crate::creators::Registry::listen
+//! [`TerminalEngineFactory`]: phux_terminal_api::TerminalEngineFactory
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
@@ -71,6 +72,7 @@ mod client;
 mod clipboard;
 mod closing;
 mod computers;
+mod config;
 mod copies;
 mod data;
 mod declared;
@@ -79,9 +81,11 @@ mod first;
 #[cfg(test)]
 mod fixture;
 mod forwards;
+mod guests;
 pub(crate) mod handover;
 mod hooks;
 mod host;
+mod interpreter;
 mod keep;
 mod keys;
 mod lease;
@@ -108,6 +112,7 @@ mod shown;
 mod sizes;
 mod socket;
 mod start;
+mod starters;
 mod tell;
 mod terminal;
 mod typing;
@@ -118,29 +123,24 @@ mod withdraw;
 mod within;
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_config::loader;
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
 use phux_core::{FreshKeys as _, Stamp};
 use phux_resource::creator::Creator;
-use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::audit::{AuditReads, Recording, run_summary_flush_task};
+use crate::audit::{Recording, run_summary_flush_task};
 use crate::creators::{Linked as Connected, Registry};
-use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Store};
-use crate::plugin_startup::{PluginStartupConfig, config_from};
-use crate::runtime::ServerEnv;
+use crate::policy::PolicyEngine;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use crate::telemetry::run_log_rotation_task;
@@ -160,92 +160,19 @@ use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
 pub use came::{Came, is_begun, newer, restore_old, session_names};
+pub use config::Config;
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
+pub use interpreter::{Interpreter, Speaks};
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
-pub use place::{SOCKET, dir_of, dir_seen};
+pub use place::{SOCKET, dir_of};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
-
-/// What a 2.0 server is started with.
-#[derive(Debug)]
-pub struct Config {
-    /// Its own directory, for the store and the socket. Made when it is not
-    /// there.
-    pub dir: PathBuf,
-    /// What the host is called.
-    pub name: String,
-    /// What draws terminals.
-    pub engine: Arc<dyn TerminalEngineFactory>,
-    /// What the person's config says.
-    pub settings: Settings,
-    /// More creators that are built into it, beside those of terminals and of
-    /// agents' sessions.
-    pub creators: Vec<Arc<dyn Creator>>,
-    /// Those that this program is when it is started for them.
-    pub programs: Programs,
-    /// How long a creator gets to judge an answer before its sender hears
-    /// that nobody knows.
-    pub judges_within: Duration,
-    /// Reads which computers are linked, each time one is asked for.
-    pub linked: SatelliteSource,
-    /// Reads which computers this one connects to for them to reach it.
-    pub uplinks: Option<UplinkSource>,
-    /// The program that reaches those behind ssh.
-    pub ssh: OsString,
-    /// What runs beside it: scripts of plugins, and commands on an event.
-    pub plugins: Option<PluginStartupConfig>,
-    /// Where others can come in.
-    pub listen: Listen,
-    /// Ends the server.
-    pub stop: CancellationToken,
-    /// How the program that takes its place is started. Without it, nothing
-    /// does.
-    pub again: Option<Again>,
-    /// What it does that another does not.
-    pub start: Start,
-    /// How the audit log keeps what the owner only reads.
-    pub audit_reads: AuditReads,
-}
-
-impl Config {
-    /// A server in `dir` that does what the person's config says, alone.
-    #[must_use]
-    pub fn of(
-        theirs: &phux_config::Config,
-        dir: PathBuf,
-        engine: Arc<dyn TerminalEngineFactory>,
-    ) -> Self {
-        let mut plugins = config_from(&loader::config_path(), &theirs.plugins, &dir);
-        plugins.profile = phux_config::instance::state_dir();
-        Self {
-            dir,
-            name: phux_config::instance::local_host_name(),
-            engine,
-            settings: Settings::of(theirs),
-            creators: Vec::new(),
-            programs: Programs::new(),
-            judges_within: JUDGES_WITHIN,
-            linked: SatelliteSource::new(|| {
-                let config = loader::load().map_err(|why| why.to_string())?;
-                Ok(config.satellites)
-            }),
-            uplinks: None,
-            ssh: ServerEnv::from_process().ssh_program(),
-            plugins: Some(plugins),
-            listen: Listen::default(),
-            stop: CancellationToken::new(),
-            again: None,
-            start: Start::default(),
-            audit_reads: theirs.audit.reads,
-        }
-    }
-}
 
 /// Why the server did not start, or stopped.
 #[derive(Debug, Error)]
@@ -253,14 +180,6 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
-    /// The person's config is broken.
-    #[error("the config {} can't be used: {why}", path.display())]
-    Config {
-        /// Where it is.
-        path: PathBuf,
-        /// What is wrong with it.
-        why: phux_config::ConfigError,
-    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -312,14 +231,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     makers::lives_at(&host, address.path(), config.programs);
     offer_agent(&host, address.path(), &config.stop);
+    // Before anything runs that is to know of it.
+    let interpreter = config.interpreter;
+    let interpreter = interpreter.and_then(|one| one.listen(address.path()));
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
     let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
-    let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
-    let others = others.into_iter();
-    let others = others.map(|creator| hold(&host, creator, before.as_mut()));
-    let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
-    creators.push(first);
+    let (creators, pumps) = hold_all(&host, terminals.clone(), others, before.as_mut());
     host.with(|server, _| server.say_who_is_away());
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
@@ -349,11 +267,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    let links = Links::start(&entry.ways, config.uplinks, address.path());
-    host.with(|server, _| {
-        server.records = policy.workload_registry();
-        server.links = Some(links);
-    });
+    link(&entry, config.uplinks, &address, &*policy, &config.dir);
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
@@ -362,6 +276,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let outside = listening.map(|listening| {
         tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
     });
+    let speaks = interpreter.map(|one| tokio::task::spawn_local(one.accept(entry.clone())));
     let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
     let upgrade = config.again.as_ref().map(|again| Upgrade {
         host: &host,
@@ -377,9 +292,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     // From here on a program that ends because the server does has not ended
     // for its block.
-    for task in [accept, watch, wakes, pump, stops, sums]
+    for task in [accept, watch, wakes, stops, sums]
         .into_iter()
-        .chain(others)
+        .chain(speaks)
+        .chain(pumps)
     {
         task.abort();
     }
@@ -398,6 +314,22 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+/// Connect to the computers that are to reach this one, as the person's config
+/// says.
+fn link(
+    entry: &Entry,
+    uplinks: Option<UplinkSource>,
+    address: &Address,
+    policy: &dyn PolicyEngine,
+    dir: &Path,
+) {
+    let links = Links::start(&entry.ways, uplinks, address.path());
+    entry.host.with(|server, _| {
+        server.reads_who_is_paired(policy.workload_registry(), dir);
+        server.links = Some(links);
+    });
 }
 
 async fn end_plugins(beside: Option<Beside>) {
@@ -477,6 +409,18 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
 /// A creator that is built in.
 type Held = (CreatorName, Connected);
 
+/// Take all of them, the terminals first.
+fn hold_all(
+    host: &Host,
+    terminals: Arc<dyn Creator>,
+    others: Vec<Arc<dyn Creator>>,
+    mut before: Option<&mut Before>,
+) -> (Vec<Held>, Vec<JoinHandle<()>>) {
+    let all = std::iter::once(terminals).chain(others);
+    all.map(|creator| hold(host, creator, before.as_deref_mut()))
+        .unzip()
+}
+
 /// Take one, with what it had in the server process before, and all it says
 /// until it is over.
 fn hold(
@@ -506,41 +450,6 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
         }
         opened => opened,
     }
-}
-
-/// Be the server process: serve on this thread until the system asks it to
-/// end, and say what goes wrong on stderr.
-///
-/// It follows the person's config, and like 1.x it does not start with a broken
-/// one.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn run(
-    dir: PathBuf,
-    name: String,
-    engine: Arc<dyn TerminalEngineFactory>,
-    again: Again,
-    programs: Programs,
-) -> Result<(), Error> {
-    // Only fails when there is one already, which is then as good.
-    drop(
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(tracing::Level::INFO)
-            .try_init(),
-    );
-    let theirs = loader::load().map_err(|why| Error::Config {
-        path: loader::config_path(),
-        why,
-    })?;
-    until_signal(Config {
-        name,
-        programs,
-        again: Some(again),
-        ..Config::of(&theirs, dir, engine)
-    })
 }
 
 /// Serve on this thread until the system asks it to end.

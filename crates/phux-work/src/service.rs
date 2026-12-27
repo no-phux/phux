@@ -6,7 +6,8 @@
 //! request waiting for mail is parked, not answered, until mail for its
 //! reader is sent, its deadline passes, or its client hangs up. It
 //! exits after `idle_exit` without a request, when a request comes from a
-//! different build, and after reporting a store that would not open.
+//! different build, when its store or socket is deleted, and after reporting a
+//! store that would not open.
 
 use std::fs;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
@@ -21,7 +22,9 @@ use crate::lock;
 use crate::store::{Store, lock_path, store_path};
 use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
 
+mod own;
 mod waiters;
+use own::{Own, PidFile, Socket};
 use waiters::Waiters;
 
 /// How long one connection may take to send its request or read its reply.
@@ -29,6 +32,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// The same for one a leaving keeper finds queued: a new keeper is waiting for
 /// the store.
 const QUEUED_TIMEOUT: Duration = Duration::from_millis(100);
+/// How often a keeper with nothing to do looks whether its files are there.
+const LOOKS_EVERY: Duration = Duration::from_secs(5);
 
 /// Where a host's store and its keeper's socket live.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,36 +67,19 @@ pub enum KeeperExit {
     AlreadyRunning,
     /// A request came from another build; that build starts its own keeper.
     Stale,
+    /// Its store, lock or socket was deleted or replaced, so callers find
+    /// another or none.
+    Gone,
     /// The store would not open. The first caller got the error.
     StoreFailed,
 }
 
 /// Serve `endpoint` until one of the [`KeeperExit`] conditions.
 ///
-/// `on_serving` runs once the socket is bound and the store is open, before
-/// the accept loop. The keeper stays up past `idle_exit` while any objective
-/// is `working` or `queued`.
-///
 /// # Errors
 ///
 /// The lock, socket, or poll failed before or while serving.
 pub fn run_keeper(endpoint: &Endpoint, idle_exit: Duration) -> Result<KeeperExit, Error> {
-    run_keeper_with(endpoint, idle_exit, || {}, || true)
-}
-
-/// [`run_keeper`] with a hook invoked once this process is the keeper, and
-/// `server_alive`, asked at each idle deadline: open work holds the keeper
-/// only while the server it projects for is still there.
-///
-/// # Errors
-///
-/// The lock, socket, or poll failed before or while serving.
-pub fn run_keeper_with(
-    endpoint: &Endpoint,
-    idle_exit: Duration,
-    on_serving: impl FnOnce() + Send,
-    server_alive: impl Fn() -> bool,
-) -> Result<KeeperExit, Error> {
     if let Some(parent) = nonempty_parent(&endpoint.store) {
         fs::create_dir_all(parent)?;
         lock::set_private_dir(parent)?;
@@ -101,8 +89,13 @@ pub fn run_keeper_with(
         Err(Error::Busy) => return Ok(KeeperExit::AlreadyRunning),
         Err(err) => return Err(err),
     };
+    let own_lock = Own::open(&lock_path(&endpoint.store), lock.file())?;
     if let Some(parent) = nonempty_parent(&endpoint.socket) {
         fs::create_dir_all(parent)?;
+    }
+    // Another keeper may have the path of a lock that was deleted meanwhile.
+    if !own_lock.is_there() {
+        return Ok(KeeperExit::Gone);
     }
     // The lock means no other keeper serves this store, so a socket here is
     // left over from one that died.
@@ -112,7 +105,8 @@ pub fn run_keeper_with(
         Err(err) => return Err(err.into()),
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    let socket = RemoveOnDrop(&endpoint.socket);
+    let own_socket = Own::at(&endpoint.socket);
+    let socket = Socket(&own_socket);
     {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
@@ -120,32 +114,32 @@ pub fn run_keeper_with(
     let mut store = match Store::open_held(&endpoint.store) {
         Ok(store) => store,
         Err(err) => {
+            let own = [&own_lock, &own_socket];
             if let Event::Connection(stream) =
-                next_event(&listener, &Waiters::default(), idle_exit)?
+                next_event(&listener, &Waiters::default(), idle_exit, &own)?
             {
                 refuse(&stream, Fault::from(err));
             }
             return Ok(KeeperExit::StoreFailed);
         }
     };
-    let pid = write_pid(endpoint);
-    on_serving();
+    let own_store = Own::at(&endpoint.store);
+    let own = [&own_lock, &own_store, &own_socket];
+    // Without the socket, what is written is still kept.
+    let is_kept = || own_lock.is_there() && own_store.is_there();
+    let pid = PidFile::write(&endpoint.store);
     let mut waiters = Waiters::default();
     let (exit, mut turned_away) = loop {
-        match next_event(&listener, &waiters, idle_exit)? {
-            Event::Connection(stream) => {
-                if serve(&stream, &mut store, &mut waiters) == Served::Stale {
-                    break (KeeperExit::Stale, vec![stream]);
-                }
-            }
+        match next_event(&listener, &waiters, idle_exit, &own)? {
+            Event::Connection(stream) => match serve(&stream, &mut store, &mut waiters, &is_kept) {
+                Served::Answered => {}
+                Served::Stale => break (KeeperExit::Stale, vec![stream]),
+                Served::Lost => break (KeeperExit::Gone, vec![stream]),
+            },
+            Event::Gone => break (KeeperExit::Gone, Vec::new()),
             Event::HungUp(gone) => waiters.forget(&gone),
             Event::Deadline => waiters.expire(Instant::now(), &mut store),
-            Event::Idle => {
-                if store.has_open_work().unwrap_or(true) && server_alive() {
-                    continue;
-                }
-                break (KeeperExit::Idle, Vec::new());
-            }
+            Event::Idle => break (KeeperExit::Idle, Vec::new()),
         }
     };
     // Whoever hears that this keeper is leaving comes straight back, and must
@@ -153,9 +147,16 @@ pub fn run_keeper_with(
     // anyone is told. Of the requests already queued, this build's are carried
     // out, or two versions in use at once would hardly get anything done. The
     // others get the same answer, unread by the store, so asking again is safe.
+    // A store that is gone carries out nothing, and its waits go to the next
+    // keeper. Those of two builds would only send each other's keeper away.
     drop(socket);
-    turned_away.extend(finish_queued(&listener, &mut store));
-    drop((listener, waiters, pid, store, lock));
+    let is_gone = exit == KeeperExit::Gone;
+    let lives = (!is_gone).then_some(&mut store);
+    turned_away.extend(finish_queued(&listener, lives, &is_kept));
+    if is_gone {
+        turned_away.extend(waiters.into_streams());
+    }
+    drop((listener, pid, store, lock));
     for stream in &turned_away {
         let _ = reply(stream, &stale());
     }
@@ -166,7 +167,11 @@ pub fn run_keeper_with(
 /// connections to turn away, each with its request read off: unread bytes would
 /// make closing it drop the answer too. One whose request is not there in time
 /// is turned away as well, for nothing was done for it.
-fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> {
+fn finish_queued(
+    listener: &UnixListener,
+    mut store: Option<&mut Store>,
+    is_kept: &impl Fn() -> bool,
+) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
         return Vec::new();
     }
@@ -178,12 +183,19 @@ fn finish_queued(listener: &UnixListener, store: &mut Store) -> Vec<UnixStream> 
             let Some(line) = read.ok().filter(|line| line.ends_with('\n')) else {
                 return true;
             };
+            let Some(store) = store.as_deref_mut() else {
+                return true;
+            };
             match decode(&line) {
                 // A wait would have to be parked here.
                 Decoded::Stale
                 | Decoded::Request(Request::WaitMail(_) | Request::WaitLeasedMail { .. }) => true,
                 Decoded::Request(request) => {
-                    let _ = reply(stream, &handle(store, request));
+                    let response = handle(store, request);
+                    if !is_kept() {
+                        return true;
+                    }
+                    let _ = reply(stream, &response);
                     false
                 }
                 Decoded::Rejected(response) => {
@@ -207,11 +219,18 @@ enum Served {
     Answered,
     /// From another build: this keeper leaves, and answers as it does.
     Stale,
+    /// What it carried out went with a store that was deleted meanwhile.
+    Lost,
 }
 
 /// Answer one connection, or park it when it waits for mail. A client that
 /// hangs up or times out costs only its own request.
-fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Served {
+fn serve(
+    stream: &UnixStream,
+    store: &mut Store,
+    waiters: &mut Waiters,
+    is_kept: &impl Fn() -> bool,
+) -> Served {
     let Ok(line) = read_request(stream) else {
         return Served::Answered;
     };
@@ -228,13 +247,20 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
         Request::WaitLeasedMail { wait, receipt } => {
             waiters.admit(stream, wait, Some(receipt), store);
         }
-        // Both can leave mail to take: a new message, or a released take.
-        request @ (Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)) => {
-            let _ = reply(stream, &handle(store, request));
-            waiters.wake(store);
-        }
-        other => {
-            let _ = reply(stream, &handle(store, other));
+        request => {
+            // A new message or a released take can leave mail to take.
+            let wakes = matches!(
+                request,
+                Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)
+            );
+            let response = handle(store, request);
+            if !is_kept() {
+                return Served::Lost;
+            }
+            let _ = reply(stream, &response);
+            if wakes {
+                waiters.wake(store);
+            }
         }
     }
     Served::Answered
@@ -312,23 +338,6 @@ fn refuse(stream: &UnixStream, fault: Fault) {
 
 fn handle(store: &mut Store, request: Request) -> Response {
     let result = match request {
-        Request::Add(request) => store.add(request).map(Response::Applied),
-        Request::List(filter) => store.list(&filter).map(Response::Objectives),
-        Request::Show { alias } => store.show(&alias).map(Response::Objective),
-        Request::Edit(request) => store.edit(request).map(Response::Applied),
-        Request::Archive(request) => store.archive(request).map(Response::Applied),
-        Request::Restore(request) => store.restore(request).map(Response::Applied),
-        Request::RecordState(request) => store.record_state(request).map(Response::Applied),
-        Request::RaiseSignal(request) => store.raise_signal(request).map(Response::Applied),
-        Request::Signals { alias } => store.signals(&alias).map(Response::Signals),
-        Request::PlanStart(request) => store.plan_start(&request).map(Response::StartPlan),
-        Request::ReplayStart(request) => store.replay_start(&request).map(Response::StartReplay),
-        Request::CommitStart(request) => store.commit_start(request).map(Response::StartApplied),
-        Request::OpenRuns => store.open_runs().map(Response::OpenRuns),
-        Request::LaunchQueued(request) => store.launch_queued(request).map(Response::StartApplied),
-        Request::ReplayLaunch { operation_id } => store
-            .replay_launch(&operation_id)
-            .map(Response::StartReplay),
         Request::SendMail(request) => store.send_mail(&request).map(Response::Sent),
         Request::ReadMail(request) => store.read_mail(&request).map(Response::Mail),
         Request::AckMail(request) => store.ack_mail(&request).map(Response::Acked),
@@ -355,11 +364,18 @@ enum Event {
     Deadline,
     /// `idle` passed with nothing parked and no connection.
     Idle,
+    /// A file that it serves by is no longer its own.
+    Gone,
 }
 
 /// Block until a connection, a parked client hanging up, the nearest
-/// waiter deadline, or, with nothing parked, `idle`.
-fn next_event(listener: &UnixListener, waiters: &Waiters, idle: Duration) -> Result<Event, Error> {
+/// waiter deadline, one of `own` being gone, or, with nothing parked, `idle`.
+fn next_event(
+    listener: &UnixListener,
+    waiters: &Waiters,
+    idle: Duration,
+    own: &[&Own],
+) -> Result<Event, Error> {
     let until = waiters
         .next_deadline()
         .unwrap_or_else(|| Instant::now() + idle);
@@ -379,7 +395,8 @@ fn next_event(listener: &UnixListener, waiters: &Waiters, idle: Duration) -> Res
                     .map(|stream| PollFd::new(stream, PollFlags::IN)),
             )
             .collect();
-        match rustix::event::poll(&mut fds, Some(&timespec(remaining))) {
+        match rustix::event::poll(&mut fds, Some(&timespec(remaining.min(LOOKS_EVERY)))) {
+            Ok(_) if !own.iter().all(|file| file.is_there()) => return Ok(Event::Gone),
             Ok(0) | Err(rustix::io::Errno::INTR) => continue,
             Ok(_) => {}
             Err(err) => return Err(io::Error::from(err).into()),
@@ -412,29 +429,6 @@ pub(crate) fn timespec(duration: Duration) -> Timespec {
     }
 }
 
-struct PidFile(PathBuf);
-
-impl Drop for PidFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn write_pid(endpoint: &Endpoint) -> Option<PidFile> {
-    let path = endpoint.store.parent()?.join("keeper.pid");
-    let pid = std::process::id().to_string();
-    fs::write(&path, pid).ok()?;
-    Some(PidFile(path))
-}
-
-struct RemoveOnDrop<'a>(&'a Path);
-
-impl Drop for RemoveOnDrop<'_> {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.0);
-    }
-}
-
 fn nonempty_parent(path: &Path) -> Option<&Path> {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -455,7 +449,7 @@ mod compatibility_tests {
     #[test]
     fn matching_version_duplicate_fields_are_rejected_before_dispatch() {
         let line = format!(
-            r#"{{"build":"{BUILD}","request":{{"op":"list","repo":null,"archived":false,"archived":true}}}}"#
+            r#"{{"build":"{BUILD}","request":{{"op":"claims","path":null,"holder":null,"holder":"@7"}}}}"#
         );
         let Decoded::Rejected(response) = decode(&line) else {
             panic!("duplicate fields reached dispatch");

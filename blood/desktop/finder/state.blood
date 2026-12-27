@@ -388,10 +388,12 @@ priv fn in_window(f: desk.base.Facts, name: str) -> bool {
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     if !in_window(f, c.name) { return false }
     match c.needs {
-        .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
-        .Wanted => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.wants is .Some(_) } else { false } },
+        .Ended | .Wanted | .Heard | .Muted => {
+            let t = f.tile(on ?? (f.focus ?? { return false })) ?? { return false }
+            match c.needs { .Ended => t.ended, .Wanted => t.wants is .Some(_), .Heard => t.notices is .On, _ => !(t.notices is .On) }
+        },
         .Pane => on is .Some(_) || f.focus is .Some(_),
-        .Document => { let p = on ?? (f.focus ?? { return false }); if f.share(p) is .Some(x) { !x.picture } else { false } },
+        .Document => { let x = f.share(on ?? (f.focus ?? { return false })) ?? { return false }; !x.picture },
         .Selection => {
             let .Some(sel) = f.selection else { return false }
             let held = sel.clone()

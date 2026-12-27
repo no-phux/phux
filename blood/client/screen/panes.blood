@@ -107,7 +107,8 @@ priv fn draw_line(mut f: Frame, t: vt.Terminal, part: Part, at: u64, line: u64, 
             if s.holds(line, x) || (kind is .Wide && s.holds(line, x + 1)) {
                 style.attrs = style.attrs ^ vt.ATTR_REVERSE
             }
-        } else if marks.dim {
+        } else if marks.dim && style.attrs & vt.ATTR_REVERSE == 0 {
+            // Faint words on a bright ground can't be read.
             style.attrs = style.attrs | vt.ATTR_DIM
         }
         f.cells[base + x] = Cell { glyph, style }

@@ -3,6 +3,7 @@
 
 use phux_client::blocks::{Became, Once, State};
 use phux_client_core::blocks::{Activity, AskForm, AskOption};
+use phux_core::block::Notices;
 use phux_protocol::v2::client::{FromClient, Hold};
 use phux_protocol::v2::host::{APPROVALS, AWAY};
 use rune::{Runtime, TouchPhase};
@@ -46,7 +47,7 @@ impl Phone {
     /// A phone on a computer that did not answer yet.
     fn new() -> Self {
         let (two, scene) = Scene::new();
-        let mut desk = window().with_phone(true);
+        let mut desk = window();
         desk.machines.current = Some("studio".to_owned());
         desk.show_two(two);
         let mut rt = app(desk, PHONE, 2.0);
@@ -366,6 +367,36 @@ fn one_tap_answers_a_question_once() {
 }
 
 #[test]
+fn what_is_muted_waits_for_nobody_and_says_that_it_is() {
+    let mut phone = Phone::showing(BUILD);
+    let agent = phone.scene.agent;
+    phone.scene.asks(choice(false));
+    let waits = format!("phone-two-waits-{agent}");
+    let row = format!("phone-two-block-row-{agent}");
+    for (how, counted, word) in [
+        (Notices::On, true, ""),
+        (Notices::UnreadOnly, true, "Unread only"),
+        (Notices::Off, false, "Muted"),
+    ] {
+        phone.scene.notices(agent, how);
+        phone.turn();
+        let two = phone.rt.state.two().unwrap();
+        assert_eq!(two.needs_you() == 1, counted, "{how:?}");
+        phone.does(Desk::open_phone_sessions);
+        assert_eq!(phone.has(&waits), counted, "{how:?}");
+        let row = phone
+            .rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_ref() == Some(&row));
+        let label = row.and_then(|row| row.label).unwrap();
+        let before = label.split("The arm64").next().unwrap();
+        assert!(before.contains(word), "{how:?}: {label}");
+        phone.does(Desk::close_phone_sessions_picked);
+    }
+}
+
+#[test]
 fn a_tap_on_a_choice_answers_also_where_one_can_write() {
     let mut phone = Phone::showing(BUILD);
     phone.scene.asks(AskForm::Choice {
@@ -473,9 +504,9 @@ fn in_a_session(look: Look) {
     phone.scene.asks(choice(false));
     phone.turn();
     take(&mut phone, "terminal");
-    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = true);
+    phone.does(|desk| desk.phone.keyboard = true);
     take(&mut phone, "typing");
-    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = false);
+    phone.does(|desk| desk.phone.keyboard = false);
     phone.does(Desk::open_phone_sessions);
     take(&mut phone, "sessions");
     phone.does(Desk::close_phone_navigation);
@@ -560,7 +591,7 @@ fn takes_the_size_again(width: Option<(u32, u32)>) -> bool {
     phone.scene.shows(BUILD, width);
     phone.turn();
     phone.does(|desk| {
-        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        let on = desk.phone.two_mut().unwrap();
         on.two.claim_size(true);
     });
     drop(phone.scene.asked());

@@ -114,13 +114,39 @@ test "a picture is laid into the cells of its pane, and one that is no picture s
     let store: view vt.KittyGraphicsStore = c.client.panes[i].replica.screen.sink.kitty
     assert store.images.len() == 1 && store.images[0].width == 768
     assert store.placements.len() == 1 && store.placements[0].req_rows == 0 && store.placements[0].req_cols == 20
+    // A terminal takes no GIF, so it gets the same as a PNG: this one is a single pixel.
+    newest(mut c, "image/gif", 2, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")?
+    assert c.client.panes[i].replica.screen.sink.kitty.images[0].width == 1
     // One line in words where no picture can be shown.
     c.shows_pictures = false
     c.settle()
-    assert seen(c).contains("image/png")
+    assert seen(c).contains("image/gif")
     c.shows_pictures = true
-    newest(mut c, "image/png", 2, b"\x89PNG and no more")?
+    newest(mut c, "image/png", 3, b"\x89PNG and no more")?
     assert seen(c).contains("image/png") && c.client.panes[i].replica.screen.sink.kitty.images.is_empty()
+}
+
+test "a tile is what it says it is, and what nobody knows is no terminal" {
+    let one = PaneId.local(1)
+    assert shows_content("text/markdown")?.shown_in(one) is .Paper
+    assert shows_content("toy.sheet/7")?.shown_in(one) is .Unknown
+    let c = shows_content("image/png")?
+    assert c.shown_in(one) is .Picture
+    c.shows(c.block_of(one) ?? { assert false; return }, "image/png", .Events)
+    assert c.shown_in(one) is .Page
+    let b = bphux.two.Block { key: bphux.two.Key {}, session: bphux.two.Key {}, creator: "acme.show" }
+    assert shown_by(b) is .Unknown
+    b.flavor = "folder"
+    assert shown_by(b) is .Folder
+    b.flavor = "window"
+    assert shown_by(b) is .Window
+    // It is shown as pages of text or as pictures, and stays what it is.
+    c.client.panes[c.pane_at(one) ?? 9].made = shown_by(b)
+    assert c.shown_in(one) is .Window
+    b.converses = true
+    assert shown_by(b) is .Talk
+    b.creator = bphux.two.TERMINAL
+    assert shown_by(b) is .Terminal
 }
 
 test "a kind that nobody heard of is a pane with a name" {

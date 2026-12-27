@@ -143,7 +143,7 @@ fn phone_actions_wrapped_settings_keeps_touch_keyboard_and_accessibility_semanti
     for activation in ["touch", "enter", "space", "accessibility"] {
         let (client, mut rt) = scene((320, 340), true, TEXT[1].1, false);
         focus(&mut rt, "phone-action-Settings");
-        let keyboard = rt.state.phone.as_ref().unwrap().keyboard;
+        let keyboard = rt.state.phone.keyboard;
         match activation {
             "touch" => tap(&mut rt, "phone-action-Settings", 1.0),
             "enter" => {
@@ -161,7 +161,7 @@ fn phone_actions_wrapped_settings_keeps_touch_keyboard_and_accessibility_semanti
         settle_for_snapshot(&mut rt);
         assert!(rt.state.settings_open, "{activation}");
         assert!(rt.state.phone_page().is_none());
-        assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+        assert_eq!(rt.state.phone.keyboard, keyboard);
         rt.update(|d, tx| {
             d.close_settings();
             d.poll(d.clock + 1.0 / 60.0, tx);

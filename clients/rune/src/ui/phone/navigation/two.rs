@@ -4,13 +4,12 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, CloseTarget, TabKey};
+use phux_core::block::{Block, BlockKey, CloseTarget, TabKey};
 use rune::{El, col, row, text};
 
 use super::{Desk, Look, card as surface, control, grid, icons, note};
 use crate::activity::Mark;
 use crate::addressable::Identity;
-use crate::desk::phone::Phone;
 use crate::desk::phone::two::Aside;
 use crate::two::Two;
 use crate::two::inbox::Waiting;
@@ -223,7 +222,7 @@ fn block_lines(view: &SessionView, own: &Own) -> Vec<(Row, Line, String)> {
             let line = Line {
                 key: format!("phone-two-block-row-{}", row.block),
                 title: title(view, row.block),
-                detail: detail(&card, ask),
+                detail: with_silence(detail(&card, ask), view.block(row.block)),
                 mark: mark_of(&card.state, row.needs_you, row.finished_unseen),
                 current: shown == Some(row.block),
                 identity: Some(identity(view, &row)),
@@ -242,6 +241,16 @@ fn detail(card: &phux_client_core::blocks::Card, ask: Option<&str>) -> String {
     match &card.note {
         Some(note) if !note.is_empty() => format!("{words} · {note}"),
         _ => words,
+    }
+}
+
+/// Where somebody silenced it, that is said, so that nobody wonders. It is
+/// first, for a long question is cut.
+fn with_silence(detail: String, block: Option<&Block>) -> String {
+    match block {
+        Some(block) if !block.is_counted() => format!("Muted · {detail}"),
+        Some(block) if !block.is_told() => format!("Unread only · {detail}"),
+        _ => detail,
     }
 }
 
@@ -322,7 +331,7 @@ fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) 
 
 /// Where both servers run, the way to the other one.
 pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
-    let on = desk.phone.as_ref().and_then(Phone::two)?;
+    let on = desk.phone.two()?;
     let (label, detail) = match (on.aside, on.two.computer.state()) {
         // There is no newer one just now.
         (Some(_), Link::Old) => return None,
@@ -375,11 +384,7 @@ impl Desk {
     /// Go to a session of the computer on screen, with the page still open:
     /// what is in it comes under its name.
     pub(crate) fn open_session_of_two(&mut self, session: SessionKey) {
-        let turn = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .map(|on| on.two.pick_session(session));
+        let turn = self.phone.two_mut().map(|on| on.two.pick_session(session));
         self.took_turn(turn.unwrap_or_default());
     }
 
@@ -389,7 +394,7 @@ impl Desk {
         session: SessionKey,
         block: phux_core::block::BlockKey,
     ) {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let turn = on.map(|on| on.two.show_block(session, block));
         self.took_turn(turn.unwrap_or_default());
     }

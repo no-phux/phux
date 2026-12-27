@@ -189,7 +189,7 @@ impl ValidRecord {
     }
 
     /// Append the canonical line to `out`. Returns the number of bytes written.
-    pub(super) fn write_stamp(&self, seq: u64, ts_ms: u64, out: &mut BytesMut) -> usize {
+    fn write_stamp(&self, seq: u64, ts_ms: u64, out: &mut BytesMut) -> usize {
         let start = out.len();
         out.extend_from_slice(b"{\"seq\":");
         push_u64(out, seq);
@@ -202,28 +202,6 @@ impl ValidRecord {
         out.extend_from_slice(b"}\n");
         out.len() - start
     }
-}
-
-/// Stamp every record into one buffer. The caller slices each line out of
-/// the returned [`Bytes`]. Nothing is retained when any line exceeds
-/// [`MAX_RECORD_BYTES`].
-pub(super) fn stamp_batch(
-    records: &[ValidRecord],
-    first_seq: u64,
-    ts_ms: u64,
-    capacity: usize,
-) -> Result<(Bytes, Vec<std::ops::Range<usize>>), RecordError> {
-    let mut payload = BytesMut::with_capacity(capacity);
-    let mut ranges = Vec::with_capacity(records.len());
-    for (index, entry) in records.iter().enumerate() {
-        let start = payload.len();
-        let len = entry.write_stamp(first_seq + index as u64, ts_ms, &mut payload);
-        if len > MAX_RECORD_BYTES {
-            return Err(RecordError::Oversized { len });
-        }
-        ranges.push(start..start + len);
-    }
-    Ok((payload.freeze(), ranges))
 }
 
 /// Decimal `value` with no leading zeros, written straight into `out`.

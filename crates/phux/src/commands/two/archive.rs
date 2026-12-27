@@ -314,7 +314,7 @@ fn laid_out(
 }
 
 /// As near as a side may be to nothing in 1.x.
-fn share(ratio: f32) -> Share {
+pub(crate) fn share(ratio: f32) -> Share {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,

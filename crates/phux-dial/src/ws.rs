@@ -9,7 +9,6 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -22,87 +21,9 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 use crate::DialError;
 use crate::tls::{CertTrust, TlsClientIdentity};
 
-/// How often an otherwise silent WebSocket sends a client-initiated ping.
-/// Every RFC 6455 peer answers with a pong, so this needs no server support.
-const WS_PING_INTERVAL: Duration = Duration::from_secs(10);
+mod keepalive;
 
-/// How long a WebSocket may go without *any* inbound message before the peer
-/// is declared gone: three pings, so losing one is tolerated.
-pub const WS_LIVENESS_TIMEOUT: Duration = WS_PING_INTERVAL.saturating_mul(3);
-
-/// What the keepalive wants done next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WsLiveness {
-    /// Nothing is due; wait at most this long before asking again.
-    Idle(Duration),
-    /// Send a ping now.
-    Ping,
-    /// Nothing has arrived within the liveness timeout — the peer is gone.
-    Dead,
-}
-
-/// Ping/pong liveness policy for one WebSocket, as a clock-injected pure
-/// state machine.
-///
-/// **Any** inbound message counts as proof of life, so a busy session never
-/// pings.
-#[derive(Debug, Clone, Copy)]
-pub struct WsKeepalive {
-    ping_interval: Duration,
-    liveness_timeout: Duration,
-    last_inbound: Instant,
-    /// When the last ping went out; reset by inbound traffic.
-    last_ping: Option<Instant>,
-}
-
-impl WsKeepalive {
-    /// The production policy: 10s pings, [`WS_LIVENESS_TIMEOUT`].
-    #[must_use]
-    pub const fn new(now: Instant) -> Self {
-        Self::with_timings(now, WS_PING_INTERVAL, WS_LIVENESS_TIMEOUT)
-    }
-
-    const fn with_timings(
-        now: Instant,
-        ping_interval: Duration,
-        liveness_timeout: Duration,
-    ) -> Self {
-        Self {
-            ping_interval,
-            liveness_timeout,
-            last_inbound: now,
-            last_ping: None,
-        }
-    }
-
-    /// Record that something arrived from the peer.
-    pub const fn note_inbound(&mut self, now: Instant) {
-        self.last_inbound = now;
-        self.last_ping = None;
-    }
-
-    /// Record that a ping was handed to the sink.
-    pub const fn note_ping(&mut self, now: Instant) {
-        self.last_ping = Some(now);
-    }
-
-    /// What to do at `now`.
-    #[must_use]
-    pub fn poll(&self, now: Instant) -> WsLiveness {
-        let dead_at = self.last_inbound + self.liveness_timeout;
-        if now >= dead_at {
-            return WsLiveness::Dead;
-        }
-        let ping_at = self.last_ping.unwrap_or(self.last_inbound) + self.ping_interval;
-        if now >= ping_at {
-            return WsLiveness::Ping;
-        }
-        // Cap the nap at the death deadline: a ping sent late in the window
-        // schedules its successor past `dead_at`, and sleeping to *that*
-        // would let a dead peer outlive its own timeout.
-        WsLiveness::Idle(ping_at.min(dead_at) - now)
-    }
-}
+pub use keepalive::{WS_LIVENESS_TIMEOUT, WsKeepalive, WsLiveness};
 
 /// A native WebSocket remote dial target.
 #[derive(Debug, Clone)]
@@ -502,17 +423,17 @@ pub async fn recv_activity_alive(
 ) -> Result<WsActivity, DialError> {
     loop {
         let nap = match reader.keepalive.poll(Instant::now()) {
-            WsLiveness::Dead => {
-                return Err(DialError::Stalled(format!(
-                    "no WebSocket traffic for {}s and no pong for our keepalive ping",
-                    reader.keepalive.liveness_timeout.as_secs()
-                )));
-            }
+            WsLiveness::Dead => return last_look(reader).await,
             WsLiveness::Ping => {
                 // Recorded before the await: a `select!` that cancels this
                 // future mid-send must not re-enter and ping again.
                 reader.keepalive.note_ping(Instant::now());
-                writer.send_ping().await?;
+                let interval = reader.keepalive.ping_interval;
+                // A peer that is gone reads nothing, so a full connection
+                // takes no ping either. It counts as asked.
+                if let Ok(sent) = tokio::time::timeout(interval, writer.send_ping()).await {
+                    sent?;
+                }
                 continue;
             }
             WsLiveness::Idle(nap) => nap,
@@ -523,6 +444,19 @@ pub async fn recv_activity_alive(
             Err(_elapsed) => {}
         }
     }
+}
+
+/// What came while this process had no turn counts too.
+async fn last_look(reader: &mut WsReader) -> Result<WsActivity, DialError> {
+    // The runtime hears of the socket meanwhile.
+    tokio::task::yield_now().await;
+    if let Some(next) = reader.rx.next().now_or_never() {
+        return reader.observe(next);
+    }
+    Err(DialError::Stalled(format!(
+        "no WebSocket traffic for {}s and no pong for our keepalive ping",
+        reader.keepalive.liveness_timeout.as_secs()
+    )))
 }
 
 /// Payload-free establishment boundaries, observed before each operation.

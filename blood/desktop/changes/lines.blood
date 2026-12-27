@@ -60,7 +60,7 @@ priv fn Sheet.last_line(s: Sheet) -> u64 { if s.rows.is_empty() { 0 } else { let
 
 priv fn Sheet.push(mut s: Sheet, kind: Kind, at: u64, raw: str) {
     let from = s.text.len()
-    if is_plain(raw) { s.text.push(raw) } else { desk.paper.clean(mut s.text, raw) }
+    if is_plain(raw) { s.text.push(raw) } else { bphux.paper.clean(mut s.text, raw) }
     s.lines.push(Line { kind, at, from, to: s.text.len() })
 }
 

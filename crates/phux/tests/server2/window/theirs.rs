@@ -241,7 +241,12 @@ fn a_share_of_the_session_is_not_one_of_the_screen() {
 fn whoever_only_watches_gets_the_picture_and_nothing_more() {
     let host = Host::new(&no_browser()).unwrap();
     let home = host.here.home.path();
-    let _maker = maker_on_a_desk(home, &host.here.socket(), &[]);
+    // The way to its own socket leaves no room for those of a screen.
+    let socket = home.join("s.sock");
+    std::os::unix::fs::symlink(host.here.socket(), &socket).unwrap();
+    let _maker = maker_on_a_desk(home, &socket, &[]);
+    let proof = home.join("s.windows/proof");
+    until("whoever makes them", || proof.exists().then_some(()));
     let mut hands = host.guest("hands", &format!("input@session:{}", host.session));
     let mut watcher = host.guest("watcher", &format!("observe@session:{}", host.session));
     let options = Options {

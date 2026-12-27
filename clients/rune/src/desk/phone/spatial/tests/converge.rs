@@ -145,7 +145,7 @@ fn a_server_is_known_to_name_sizers_by_naming_one() -> Outcome {
         let window = if sizers {
             fixture_with_sizers()
         } else {
-            fixture(true)
+            fixture()
         };
         let ((client, mut rt), want) = at_rest(window)?;
         server_grid(&client, 3, (50, 12))?;
@@ -160,7 +160,7 @@ fn a_server_is_known_to_name_sizers_by_naming_one() -> Outcome {
 
 #[test]
 fn a_phone_is_in_use_only_for_a_while_after_it_was_used() {
-    let (_client, mut rt) = fixture(true);
+    let (_client, mut rt) = fixture();
     let desk = &mut rt.state;
     assert!(desk.focused, "in the foreground");
     desk.clock += 60.0;

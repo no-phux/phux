@@ -33,7 +33,7 @@ fn reopening_a_closed_tab_still_works_until_grace_ends() {
 #[test]
 fn the_phone_reopen_toast_goes_with_the_grace_even_held_open() {
     let (client, mut rt) = two_tabs();
-    rt.update(|d, _| d.phone = Some(crate::desk::phone::Phone::default()));
+    rt.update(|d, _| d.phone.keyboard = true);
     close_second_tab(&client, &mut rt);
     rt.update(|d, _| d.pin_toasts());
     assert!(reopen_toast(&rt).is_some());

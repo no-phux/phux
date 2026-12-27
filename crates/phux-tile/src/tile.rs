@@ -21,6 +21,10 @@ pub trait Kind {
     /// The declaration, as the server reads it.
     fn declaration(&self) -> Value;
 
+    /// What a person should know before one with these options begins, in one
+    /// line.
+    fn note(&self, options: &Opaque) -> Option<String>;
+
     /// Begin a tile, on this thread and without waiting. It says
     /// [`Said::Started`] once and [`Said::Over`] last, and has removed `home`
     /// by then, which is its own and is not there yet.

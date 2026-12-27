@@ -105,11 +105,11 @@ fn linux_chords_never_touch_plain_ctrl_letters() {
 }
 
 #[test]
-fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
+fn config_keys_add_a_chord_take_one_away_and_pass_over_an_unknown_name() {
     let keys = [
         ("Shift+Cmd+J", "split-right"),
         ("cmd+d", "none"),
-        ("cmd+y", "no-such-thing"),
+        ("cmd+y", "zoom-pane"),
         ("ctrl+9", "tab-3"),
         ("shift+pageup", "scroll-page-up"),
         ("cmd+home", "scroll-top"),
@@ -119,7 +119,8 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
     .map(|(chord, name)| (chord.to_owned(), name.to_owned()))
     .collect();
     let (user, problems) = Keymap::read(&keys, true);
-    assert_eq!(problems, ["cmd+y: no command named no-such-thing"]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(user.action(Chord::cmd(Cap::Char('y'))), None);
     assert_eq!(
         user.action(Chord::cmd(Cap::Char('j')).shift()),
         Some(Shortcut::SplitRight)

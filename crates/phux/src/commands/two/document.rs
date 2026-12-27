@@ -171,8 +171,18 @@ async fn tree(mut two: Two, action: TreeAction) -> Done {
     }
 }
 
-fn is_gone(why: &LinkError) -> bool {
-    matches!(why, LinkError::Refused(failed) if failed.code == ErrorCode::NotFound)
+/// Why the tree of `block` cannot be read. One that never had a tree, or whose
+/// program is away, is still there: that is said as the server says it.
+async fn no_tree(two: &mut Two, target: &str, block: wire::BlockRef, why: LinkError) -> Refusal {
+    let missing = matches!(&why, LinkError::Refused(failed) if failed.code == ErrorCode::NotFound);
+    if !missing {
+        return why.into();
+    }
+    match two.block(target).await {
+        Ok(now) if now.block != block => closed(),
+        Err(none) if none.err.code == codes::NO_SUCH_TARGET => closed(),
+        _ => why.into(),
+    }
 }
 
 /// Whoever waited reads `closed` as an answer, as it is one.
@@ -192,8 +202,10 @@ async fn has(
     let block = two.block(target).await?.block;
     let looks = async {
         loop {
-            let tree = two.link.read_named(block, TREE).await;
-            let tree = tree.map_err(|why| if is_gone(&why) { closed() } else { why.into() })?;
+            let tree = match two.link.read_named(block, TREE).await {
+                Ok(tree) => tree,
+                Err(why) => return Err(no_tree(&mut two, target, block, why).await),
+            };
             if String::from_utf8_lossy(&tree.bytes).contains(text) {
                 return Ok::<_, Refusal>(document(&tree));
             }

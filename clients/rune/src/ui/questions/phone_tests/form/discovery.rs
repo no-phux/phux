@@ -11,8 +11,8 @@ fn initial_action_names(rt: &Runtime<Desk>) {
         "initial discovery must not be manufactured by scrolling"
     );
     assert!(!crate::ui::element(rt, &key(rt, NOTE_KEY)).focused);
-    whole(rt, &key(rt, SUBMIT_KEY), true);
-    whole(rt, &key(rt, CANCEL_KEY), true);
+    whole(rt, &key(rt, SUBMIT_KEY));
+    whole(rt, &key(rt, CANCEL_KEY));
     let elements = rt.elements();
     for (part, words) in [
         (SUBMIT_KEY, "Submit response"),
@@ -47,7 +47,7 @@ fn initial_action_names(rt: &Runtime<Desk>) {
 /// Unlike `activate`, this must never reveal or scroll the selected option.
 fn choose_in_place(rt: &mut Runtime<Desk>, part: Widget<'_>) {
     let key = key(rt, part);
-    whole(rt, &key, true);
+    whole(rt, &key);
     let (x, y) = rt.find(&key).unwrap();
     rt.touch(1, TouchPhase::Started, x, y, 0.1);
     rt.frame(1.0 / 60.0);

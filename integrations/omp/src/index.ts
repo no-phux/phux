@@ -14,7 +14,7 @@ const DIRECT_TARGET = /^(?:[^\s/@]+\/)?@[0-9]+$/;
 const READ_TOOLS: Readonly<Record<string, true>> = {
   phux_ls: true, phux_agent_list: true, phux_snapshot: true, phux_wait: true,
   phux_agent_wait: true, phux_resource_wait: true, phux_status: true, phux_runtime_info: true,
-  phux_documents: true, phux_tree_snapshot: true, phux_tree_wait: true, phux_surface_snapshot: true,
+  phux_tree_snapshot: true, phux_tree_wait: true, phux_surface_snapshot: true,
   // Deprecated names (runtime DEPRECATED_TOOLS), removed in 0.10.0.
   phux_list: true, phux_panes: true,
 };

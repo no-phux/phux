@@ -52,7 +52,13 @@ pub(super) fn whole(terminal: &mut GhosttyTerminal<'static>) -> Option<EngineCop
 pub(crate) struct Filling {
     engine: FeedIncrementalDecoder<'static>,
     left: StoredEngine,
+    /// Turns since the last part.
+    turns: u8,
 }
+
+/// So many turns at most between two parts. One is enough to pack a part, but output can come faster
+/// than it is packed, and the file that the parts are in is kept for as long as any are left.
+const MOST_TURNS: u8 = 4;
 
 fn unread(why: &std::io::Error) -> TerminalActorError {
     TerminalActorError::Refused(format!("what the terminal was can't be read: {why}"))
@@ -72,11 +78,19 @@ impl Filling {
         Ok(Self {
             engine: engine.ready()?,
             left,
+            turns: 0,
         })
+    }
+
+    /// Count one more turn without a part. Whether there were enough of them.
+    pub(super) const fn has_waited(&mut self) -> bool {
+        self.turns += 1;
+        self.turns >= MOST_TURNS
     }
 
     /// Take in one part. Whether more is left.
     pub(crate) fn step(&mut self) -> Result<bool, TerminalActorError> {
+        self.turns = 0;
         if let Some(part) = self.left.part().map_err(|why| unread(&why))? {
             self.engine.feed(&part)?;
         }

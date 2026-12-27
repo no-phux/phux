@@ -2,7 +2,7 @@
 //! over the terminal's text. The query gets the full width; its count,
 //! older/newer matches and Done share the touch row underneath.
 //! It rises from behind the key bar as a sheet does and leaves the same
-//! way. The desktop's toolbar keeps its place over the pane.
+//! way.
 use rune::{El, col, row, text};
 
 use super::{Look, glyph, icons, round_target, surface, touchable};

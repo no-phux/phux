@@ -1,6 +1,5 @@
 //! The one notification stack: a question and an update are members of
-//! the toasts' stack, bottom left on a desktop and at the stage's top on a
-//! phone, never in a corner of their own.
+//! the toasts' stack at the stage's top, never in a corner of their own.
 
 use phux_client_runtime::control::Event;
 use phux_protocol::ids::ResourceId;
@@ -62,7 +61,7 @@ fn a_phone_stands_its_notice_and_question_above_the_terminal() -> Result {
     let id = shown(&rt)?;
     let asked = id.clone();
     rt.update(move |d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         ask(d, &asked);
         d.say(NoticeKind::Error, "Couldn't reach the host.");
     });
@@ -156,7 +155,7 @@ fn a_phone_question_card_closes_with_a_touch_target() -> Result {
     let id = shown(&rt)?;
     let asked = id.clone();
     rt.update(move |d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         ask(d, &asked);
     });
     settle(&mut rt);

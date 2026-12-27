@@ -5907,6 +5907,15 @@
           "type": "array",
           "uniqueItems": true
         },
+        "notices": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Notices"
+            }
+          ],
+          "description": "What a person hears of it, whoever made it. Left out while nobody\nchanged it.",
+          "x-open": true
+        },
         "on_end": {
           "$ref": "#/$defs/OnEnd",
           "description": "What happens to the record when its run ends."
@@ -8634,6 +8643,26 @@
       ],
       "type": "object"
     },
+    "Notices": {
+      "description": "What a person hears of a block. What it does and asks is not changed by\nthat, and an approval that waits for the person is always told.",
+      "oneOf": [
+        {
+          "const": "on",
+          "description": "As the person's settings say.",
+          "type": "string"
+        },
+        {
+          "const": "unread_only",
+          "description": "It is marked and counted, and nothing more: no toast, no sound and no\nnotice of the system.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Not even counted.",
+          "type": "string"
+        }
+      ]
+    },
     "OnEnd": {
       "description": "What happens to a block's record when its run ends.",
       "oneOf": [
@@ -9279,6 +9308,33 @@
           },
           "required": [
             "block_tag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change what a person hears of a block. Whoever may arrange nothing\nbut this block may not.",
+          "properties": {
+            "block_notices": {
+              "properties": {
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block."
+                },
+                "notices": {
+                  "$ref": "#/$defs/Notices",
+                  "description": "What is heard now."
+                }
+              },
+              "required": [
+                "block",
+                "notices"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "block_notices"
           ],
           "type": "object"
         },
