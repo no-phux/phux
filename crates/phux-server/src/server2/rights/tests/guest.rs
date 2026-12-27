@@ -256,6 +256,7 @@ impl Place {
             grant: grant.clone(),
             bearer: None,
             caller,
+            has_left: false,
             actor: AuditActor::server(),
             link: None,
             is_own: false,

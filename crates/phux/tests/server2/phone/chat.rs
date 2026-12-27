@@ -14,7 +14,7 @@ fn what_an_agent_said_is_read_and_followed() -> Tested {
     let paired = Paired::new()?;
     let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
     let here = phone.shows();
-    let shell = phone.opens(here)?.block;
+    let shell = phone.opens(here)?.of;
     let runs_in: BlockKey = same(&shell.block)?;
     let say = |text: &str| {
         let data = serde_json::json!({ "text": text }).to_string();

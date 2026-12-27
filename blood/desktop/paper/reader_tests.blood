@@ -153,3 +153,13 @@ test "who is at the end of a conversation stays there, and who reads above it st
     r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", .Some(.Creator { you: "" }))
     assert !at_end(r) && r.top == top && r.paper.rows[r.top].line == line
 }
+
+test "a button that comes to another place can't be pressed at once, and one that stays can" {
+    let r = Reader.new()
+    r.set(facts(), ROOM, "[One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n", .Some(.Creator { you: "" }))
+    assert r.paper.fresh.len() == 2
+    for x in mut r.paper.fresh { x.1 = 7 }
+    r.set(facts(), ROOM, "[Drop](phux:do/drop) [One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n", .Some(.Creator { you: "" }))
+    // The one that stays is no older for it, and no younger.
+    assert r.paper.fresh == [("phux:do/drop", 0), ("phux:do/take?task=1", 0), ("phux:do/take?task=2", 7)]
+}

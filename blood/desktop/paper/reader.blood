@@ -65,10 +65,25 @@ pub enum Reading {
 /// A newer one of the same document stays where the person reads.
 pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by: Option<bphux.paper.By>) {
     let ends = r.ends() || r.follows && r.paper.rows.is_empty()
+    let (was, fresh) = (r.buttons(), std.mem.take(mut r.paper.fresh))
     r.raw = raw.clone()
     r.by = by.clone()
     r.lay(f, room)
     if ends { r.go(r.paper.rows.len()) }
+    for b in r.buttons() {
+        if !was.contains(b) { r.paper.fresh.push((b.0.clone(), 0)) } else if fresh.find_index({ x => x.0 == b.0 }) is .Some(i) { r.paper.fresh.push((b.0.clone(), fresh[i].1)) }
+    }
+}
+
+/// The buttons, each with its place in the room.
+priv fn Reader.buttons(r: Reader) -> Vec<(str, i64, i64)> {
+    let out: Vec<(str, i64, i64)> = []
+    if r.top >= r.paper.rows.len() { return out }
+    let from = r.paper.rows[r.top].y
+    for x in r.paper.rows { for p in r.paper.parts[x.from..x.to] {
+        if p.ink is .Button && p.link > 0 { out.push((r.paper.doc.links[p.link - 1].clone(), p.at.to_i64(), (x.y - from).to_i64())) }
+    } }
+    out
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
