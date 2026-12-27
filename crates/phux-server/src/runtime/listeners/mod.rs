@@ -16,6 +16,7 @@ use tracing::{debug, info, warn};
 mod addr_events;
 mod discover;
 pub(super) mod one;
+pub(crate) mod one_attach;
 pub(super) mod remote;
 mod retry;
 mod stand_in;
