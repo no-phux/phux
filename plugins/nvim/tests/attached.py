@@ -2,7 +2,8 @@
 """Two real TUI PTYs, distinct buffers, native navigation/resize and a clean
 Neovim. Requires pyte==0.8.2. All RPC inspection uses a TEST-ONLY Neovim socket;
 editing and navigation go through the actual attached clients, never send-keys.
-Usage: attached.py [phux]; PHUX_NVIM_BIN overrides the package executable.
+Usage: attached.py [phux [phux2.sock]]; the socket's name asks for a 2.0 server.
+PHUX_NVIM_BIN overrides the package executable.
 """
 import codecs
 import fcntl
@@ -26,6 +27,7 @@ import pyte
 HERE = Path(__file__).resolve().parent.parent
 BIN = Path(os.environ.get("PHUX_NVIM_BIN", HERE / "bin/phux-nvim")).resolve()
 PHUX = str(Path(sys.argv[1] if len(sys.argv) > 1 else shutil.which("phux")).resolve())
+SOCKET = sys.argv[2] if len(sys.argv) > 2 else "s"
 
 
 class Client:
@@ -73,7 +75,7 @@ class Proof:
         # A phux built from source holds no terminal client, so whoever runs this may name one.
         self.env = {k: v for k, v in os.environ.items()
                     if k == "PHUX_BLOOD_TUI" or not k.startswith(("PHUX_", "TMUX"))}
-        self.sock = str(self.work / "s")
+        self.sock = str(self.work / SOCKET)
         self.nvim = str(self.work / "n")
         self.env.update(PHUX_SOCKET=self.sock, XDG_RUNTIME_DIR=work,
                         XDG_CONFIG_HOME=str(self.work / "config"),
@@ -117,8 +119,9 @@ class Proof:
                               text=True, timeout=10, check=True).stdout
 
     def live(self):
-        return [r["id"] for r in json.loads(self.phux("ls", "--json"))["resources"]
-                if r["lifecycle"] == "running"]
+        said = json.loads(self.phux("ls", "--json"))
+        return ([r["id"] for r in said.get("resources", []) if r["lifecycle"] == "running"]
+                + [b["at"] for b in said.get("blocks", []) if b["state"] == "running"])
 
     def lua(self, expr):
         # nvim's own test listener, not a new plugin RPC or focus bridge.
