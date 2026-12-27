@@ -191,6 +191,13 @@ fn a_tab_without_a_name_is_meant_by_its_key() {
         done(&server, &["rename", &key, name]);
         done(&server, &["lock", &format!("work:{name}")]);
         done(&server, &["unlock", &key]);
+        done(&server, &["tag", "add", &key, name]);
+        let tagged = phux(&server, &["tag", "ls", "--json", &format!("#{name}")]).json();
+        assert_eq!(
+            tagged["terminals"].as_array().map(Vec::len),
+            Some(1),
+            "{tagged}"
+        );
     }
     let none = phux(&server, &["rename", "--json", "^777777", "x"]);
     assert_ne!(none.code, Some(0), "{none:?}");
@@ -203,6 +210,7 @@ fn a_key_ends_a_tab_and_leaves_the_rest() {
     let server = Server::new();
     let first = with(&server, "work", &["cat"]);
     let second = another(&server, "work");
+    with(&server, "other", &["cat"]);
     let session = blocks(&server, "work")[0]["session"].clone();
     let session = format!("^{}", session.as_str().unwrap());
     let key = tab(&blocks(&server, "work"), &second);
@@ -230,6 +238,7 @@ fn a_key_ends_a_tab_and_leaves_the_rest() {
     until("the session ends", || {
         (!phux(&server, &["ls"]).out.contains("work")).then_some(())
     });
+    assert_eq!(blocks(&server, "other")[0]["state"], "running");
 }
 
 #[test]
