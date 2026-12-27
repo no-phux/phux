@@ -18,8 +18,9 @@ use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::process::{CommandExt as _, parent_id};
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, ExitCode, Stdio};
+pub(crate) use std::sync::mpsc::RecvTimeoutError as TimeUp;
 #[cfg(any(test, not(target_os = "linux")))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
@@ -51,11 +52,15 @@ pub(crate) fn reaches(socket: &Path) -> bool {
 /// What an update has to leave for the 1.x server beside `socket`, whose own
 /// program is gone: the one that answers in its place. A server at a place of
 /// its own has to do without.
-pub(crate) fn stand_in(socket: &Path) -> Option<PathBuf> {
+///
+/// # Errors
+///
+/// Nobody can tell whether there is one: the search took too long.
+pub(crate) fn stand_in(socket: &Path) -> Result<Option<PathBuf>, TimeUp> {
     let socket = socket.with_file_name(LINE_ONE_SOCKET);
-    match Kept::of(server_pid(&socket)?) {
-        Err(No::Program(_)) => Kept::another(&socket).map(|kept| kept.path()),
-        _ => None,
+    match server_pid(&socket).map(Kept::of) {
+        Some(Err(No::Program(_))) => Ok(Kept::another(&socket)?.map(|kept| kept.path())),
+        _ => Ok(None),
     }
 }
 
@@ -293,7 +298,10 @@ fn kept_by(socket: &Path, pid: i32) -> Result<Kept, No> {
         return Err(No::OldAtAll);
     }
     let kept = match Kept::of(pid) {
-        Err(No::Program(version)) => Kept::another(socket).ok_or(No::Program(version))?,
+        Err(No::Program(version)) => {
+            let another = Kept::another(socket).ok().flatten();
+            another.ok_or(No::Program(version))?
+        }
         kept => kept?,
     };
     // Its number may have become another's before the program was open.
@@ -328,8 +336,12 @@ impl Kept {
     }
 
     /// Never asked for: the server's own is always there.
-    const fn another(_socket: &Path) -> Option<Self> {
-        None
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the same interface as on macOS, where the search can time out"
+    )]
+    const fn another(_socket: &Path) -> Result<Option<Self>, TimeUp> {
+        Ok(None)
     }
 
     fn path(&self) -> PathBuf {
@@ -364,10 +376,13 @@ impl Kept {
     }
 
     /// One that answers for the server on `socket` when its own is gone.
-    fn another(socket: &Path) -> Option<Self> {
-        let root = phux_config::server_bundle::root()?;
-        let path = newest_of(&root, |program| lists(program, socket))?;
-        Some(Self { path })
+    fn another(socket: &Path) -> Result<Option<Self>, TimeUp> {
+        let Some(root) = phux_config::server_bundle::root() else {
+            return Ok(None);
+        };
+        let until = Instant::now() + SEARCHES_WITHIN;
+        let path = newest_of(&root, |program| lists(program, socket, until))?;
+        Ok(path.map(|path| Self { path }))
     }
 
     fn path(&self) -> PathBuf {
@@ -387,11 +402,17 @@ const PROGRAM: &str = "phux Server.app/Contents/MacOS/phux";
 
 /// The newest program that phux keeps under `root` and that `is_right`.
 #[cfg(any(test, not(target_os = "linux")))]
-fn newest_of(root: &Path, is_right: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+fn newest_of(
+    root: &Path,
+    is_right: impl Fn(&Path) -> Result<bool, TimeUp>,
+) -> Result<Option<PathBuf>, TimeUp> {
     // The system names a program without the links on the way to it.
-    let versions = root.join("Versions").canonicalize().ok()?;
-    let versions = std::fs::read_dir(versions).ok()?.flatten();
+    let versions = root.join("Versions").canonicalize();
+    let Ok(versions) = versions.and_then(std::fs::read_dir) else {
+        return Ok(None);
+    };
     let mut programs: Vec<_> = versions
+        .flatten()
         .filter(|version| version.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|version| version.path().join(PROGRAM))
         .filter_map(|program| {
@@ -401,18 +422,23 @@ fn newest_of(root: &Path, is_right: impl Fn(&Path) -> bool) -> Option<PathBuf> {
         })
         .collect();
     programs.sort();
-    let mut programs = programs.into_iter().rev().map(|(_, program)| program);
-    programs.find(|program| is_right(program))
+    for (_, program) in programs.into_iter().rev() {
+        if is_right(&program)? {
+            return Ok(Some(program));
+        }
+    }
+    Ok(None)
 }
 
-/// A server that hangs must not hold up an update.
+/// How long the search for one may take, however many there are: a server that
+/// hangs must not hold up an update.
 #[cfg(any(test, not(target_os = "linux")))]
-const LISTS_WITHIN: Duration = Duration::from_secs(5);
+const SEARCHES_WITHIN: Duration = Duration::from_secs(5);
 
-/// Whether `program` starts and reaches the server on `socket`. A phux 2.0
-/// says no, by [`HANDED_BY`].
+/// Whether `program` starts and reaches the server on `socket`, if that is known
+/// in time. A phux 2.0 says no, by [`HANDED_BY`].
 #[cfg(any(test, not(target_os = "linux")))]
-fn lists(program: &Path, socket: &Path) -> bool {
+fn lists(program: &Path, socket: &Path, until: Instant) -> Result<bool, TimeUp> {
     let started = Process::new(program)
         .arg("ls")
         .env("PHUX_SOCKET", socket)
@@ -422,7 +448,7 @@ fn lists(program: &Path, socket: &Path) -> bool {
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut lists) = started else {
-        return false;
+        return Ok(false);
     };
     let (ends, ended) = std::sync::mpsc::channel();
     let said = lists.stdout.take();
@@ -431,12 +457,13 @@ fn lists(program: &Path, socket: &Path) -> bool {
         let all = said.map(|mut said| io::copy(&mut said, &mut io::sink()));
         ends.send(all.is_some_and(|all| all.is_ok()))
     });
-    let in_time = ended.recv_timeout(LISTS_WITHIN) == Ok(true);
-    if !in_time {
+    let ended = ended.recv_timeout(until.saturating_duration_since(Instant::now()));
+    if ended != Ok(true) {
         // It fails only for one that has ended.
         let _ = lists.kill();
     }
-    lists.wait().is_ok_and(|ended| in_time && ended.success())
+    let status = lists.wait();
+    Ok(ended? && status.is_ok_and(|status| status.success()))
 }
 
 /// Whoever names the socket of something else must not start that.
