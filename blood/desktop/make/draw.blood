@@ -14,14 +14,11 @@ pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
     if s.said is .None || undo.starts_with("Moved") { .None } else { .Some(undo) }
 }
 
-pub fn undo_high(f: desk.base.Facts, undo: str, wide: f32) -> f32 { desk.base.card_high(undo_words(f, undo), wide, 1) }
-
-priv fn undo_words(f: desk.base.Facts, undo: str) -> Vec<desk.base.Words> { [desk.base.Words { key: "what", text: undo.clone(), ink: f.look.text }] }
-
 pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
-    desk.base.card(f, .Undo, 0, f.look.line, undo_words(f, undo), mut v) { mut v =>
-        desk.base.card_row("answers", mut v) { mut v => desk.base.button(f, "undo", "Undo  ${f.keys_of("undo")}", .Calm, mut v, .Undo) }
+    let label = if f.window.w < desk.base.TOAST_W { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
+    desk.base.toast(f, "closed", undo, desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.AROUND, desk.base.TOAST_H, mut v) { mut v =>
+        desk.base.small_button(f, "undo", label, .Calm, mut v, .Undo)
     }
 }
 

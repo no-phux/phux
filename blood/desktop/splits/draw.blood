@@ -30,9 +30,9 @@ priv fn divider_key(edge: desk.base.Edge) -> str {
 pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     for i in 0..f.frames.len() {
         let x: view desk.base.Frame = f.frames[i]
-        let .Some(says) = x.says() else { continue }
+        let .Some(says) = x.notice else { continue }
         if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, says, end, mut v) } } 
-        else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.notice is .None || x.help is .Some(_) { desk.base.card_row("answers", mut v) { mut v => helps(f, x, mut v) } } } }
+        else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.help is .Some(_) { desk.base.card_row("answers", mut v) { mut v => helps(f, x, mut v) } } } }
         else { at(mut v, "message", i, x.body) { mut v => alone(f, x, says, mut v) } }
     }
     if s.carried is .Some(p) && f.tile(p) is .Some(t) { desk.base.lifts(f, t.at, mut v) }
@@ -50,11 +50,11 @@ priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.Vie
 priv fn small(ink: ui.Color) -> ui.Style { desk.base.words(desk.base.SMALL, ink) }
 
 /// How high the card is that says it.
-pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { desk.base.card_high(message(f, x), wide, if x.notice is .None || x.help is .Some(_) { 1 } else { 0 }) }
+pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { desk.base.card_high(message(f, x), wide, if x.help is .Some(_) { 1 } else { 0 }) }
 
 /// Which one it is about is said where there are several.
 priv fn message(f: desk.base.Facts, x: desk.base.Frame) -> Vec<desk.base.Words> {
-    let out = [desk.base.Words { key: "text", text: x.says() ?? "", ink: says_ink(f, x) }]
+    let out = [desk.base.Words { key: "text", text: x.notice.clone() ?? "", ink: f.look.warn }]
     if f.frames.len() > 1 { out.push(desk.base.Words { key: "of", text: x.place(), ink: f.look.quiet }) }
     out
 }
@@ -66,7 +66,7 @@ priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<
     v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
         let look = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, ..desk.base.raised(f) })
         v.row("card", ui.Box { w: .Fixed { pt: std.num.min(ALONE, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
-            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(desk.base.SMALL, says_ink(f, x)))) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(desk.base.SMALL, f.look.warn))) }
             helps(f, x, mut v)
         }
     }
@@ -75,25 +75,14 @@ priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<
 /// What is said in the row of the names, where there is room for it.
 priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
     v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: 10.0, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(f.look.ground) }) }) { mut v =>
-        v.text("text", says, v.style(small(says_ink(f, x))))
+        v.text("text", says, v.style(small(f.look.warn)))
         helps(f, x, mut v)
     }
 }
 
-/// What is wrong now stands out from what is only told.
-priv fn says_ink(f: desk.base.Facts, x: desk.base.Frame) -> ui.Color { if x.notice is .None { f.look.text } else { f.look.warn } }
-
 /// The button that ends it.
 priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
-    if x.notice is .None {
-        if x.offer is .Some(name) { button(f, "offer", "Show", name, mut v) }
-        button(f, "away", "OK", "put-away", mut v)
-    }
-    else if x.help is .Some(help) { desk.base.small_button(f, "help", help, .Calm, mut v, if x.computer.is_empty() { .Run { name: "start-server" } } else { .Again { computer: x.computer.clone() } }) }
-}
-
-priv fn button(f: desk.base.Facts, key: str, label: str, name: str, mut v: ui.View<Msg>) {
-    desk.base.small_button(f, key, label, .Calm, mut v, .Run { name: name.clone() })
+    if x.help is .Some(help) { desk.base.small_button(f, "help", help, .Calm, mut v, if x.computer.is_empty() { .Run { name: "start-server" } } else { .Again { computer: x.computer.clone() } }) }
 }
 
 /// There is no picture to show.

@@ -217,6 +217,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
         .Bar { clicks } => a.windows[w].barred = clicks,
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
+        .Dismiss { line } => if a.line(line) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None },
         .Away => out.asks.push(.Close),
         .Stay => {},
         // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.

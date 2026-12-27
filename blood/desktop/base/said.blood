@@ -1,6 +1,4 @@
-/// What the app says by itself, while the person does something else. A short message stands beside a pane's name.
-/// The others are cards beside Find, at the foot of the list. Without the list they have a place of their own
-/// below the panes. None lies over the text of a pane, and what has no room waits.
+/// Persistent cards have their own room. Feedback and Undo share the window's bottom-right corner.
 namespace desk.base
 
 /// What a card is about.
@@ -13,8 +11,6 @@ pub enum Says {
     /// What is said about this frame.
     Frame { at: u64 },
     Plugin,
-    /// How to have back what was closed.
-    Undo,
 }
 
 /// A card and how high it is, in the order in which they get room.
@@ -35,6 +31,32 @@ pub const CARD_GAP: f32 = 6.0
 priv const ANSWERS: f32 = BUTTON
 /// A text of more lines than this scrolls.
 priv const LINES: u64 = 8
+
+pub const TOAST_W: f32 = 380.0
+pub const TOAST_H: f32 = 36.0
+
+/// Keep the actions in reach even when a program posts several lines.
+pub fn toast<Msg>(f: Facts, key: str, text: str, actions_w: f32, high: f32, mut v: ui.View<Msg>, actions: |mut ui.View<Msg>| -> ()) {
+    let room = std.num.min(TOAST_W, f.window.w - 2.0 * PAD)
+    let wide = std.num.min(room, cells_of(text).to_f32() * LETTER + actions_w + 4.0 * PAD)
+    let style = ui.Style {
+        pad: ui.Insets.xy(PAD, AROUND), radius: f.look.finish.control,
+        shadow_blur: 2.0 * AROUND, shadow_dy: CARD_GAP, shadow_alpha: 0.24 * f.look.finish.depth,
+        ..raised(f)
+    }
+    v.col(key, ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(comes(f, CARD_GAP)) }) { mut v =>
+        v.row("toast", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: AROUND, style: v.style(style) }) { mut v =>
+            let look = lines(SMALL, f.look.text)
+            if high <= TOAST_H { one_line("text", text, .Fill, look, mut v) }
+            else {
+                v.scroll("words", ui.Box { w: .Fill, h: .Hug, max_h: high - 2.0 * AROUND }) { mut v =>
+                    v.text_box("text", text, .Fill, .Hug, v.style(look))
+                }
+            }
+            actions(mut v)
+        }
+    }
+}
 
 pub fn Facts.spot(f: Facts, of: Says) -> Option<ui.Rect> {
     for x in f.spots { if x.of == of { return .Some(x.at) } }
