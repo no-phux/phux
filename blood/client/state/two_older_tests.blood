@@ -112,3 +112,12 @@ test "older lines of a program that ended are asked for with a new view" {
     c.settle()
     assert !gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
 }
+
+test "older lines that a view ended without sending are asked for again" {
+    let c = cut_short()?
+    c.act(.ScrollToTop)
+    assert ups(mut c) == 1
+    c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
+    c.settle()
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
+}
