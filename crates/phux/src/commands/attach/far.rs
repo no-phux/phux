@@ -181,6 +181,8 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
+    // Not asked, as in an attach: who comes this way speaks 2.0 itself, and says
+    // of a 1.x computer that it is one.
     let is_two = is_line_two(&default_socket_path());
     Bridge::open(&dial, first, is_two).map_err(|why| failed(computer, &why.into()))
 }

@@ -46,7 +46,7 @@ pub struct Paired {
     /// The lines of its entry in the phone's config, but for the address.
     pub trust: String,
     /// Of its certificate.
-    pin: String,
+    pub pin: String,
     pub device: String,
     pub server: Child,
 }

@@ -62,11 +62,18 @@ impl Computer {
 
     /// Its person does this at a terminal.
     pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        self.at_a_terminal_with(&[], verb, args)
+    }
+
+    pub fn at_a_terminal_with(&self, env: &[(&str, &str)], verb: &str, args: &[&str]) -> PtyAttach {
         PtyAttach::start_client(verb, args, (100, 24), |_, command| {
             for (name, value) in self.command(&[]).get_envs() {
                 command.env(name, value.unwrap_or_default());
             }
             command.env("XDG_CONFIG_HOME", self.home.path().join(".config"));
+            for (name, value) in env {
+                command.env(name, value);
+            }
             command.cwd(self.home.path());
         })
     }
