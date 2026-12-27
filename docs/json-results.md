@@ -8,7 +8,7 @@ nav: JSON results
 
 Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
 
-For sessions, panes and durable terminals, see [CLI results](./cli-results.md).
+For sessions and panes, see [CLI results](./cli-results.md).
 For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
 For diagnostics, services, hosts and access, see [Host results](./host-results.md).
 
@@ -75,7 +75,7 @@ For input receipts, save `operation_id` first. A state change alone cannot prove
 | `agent native-command` | `agent_session_id`, `activation`, `result` (`operation_id`, `disposition`, nullable `detail`). |
 | `agent emit` | `resource`, `type`, `seq?`, `ts_ms?` (Unix ms). |
 | `notify` | `terminal`, `note`. |
-| `notify-mode`, `seen` | `terminals[]`; `notify-mode` also returns `mode`. |
+| `seen` | `terminals[]`. |
 | `agent log` without `--follow` | `resource`, `records[]`; `parent?`, `provider?`, `native_id?`. |
 | [agent start](./reference/cli.md#phux-agent-start) | `terminal`, `name`, `kind`, `integration`, `started`, `ready`, `readiness?`. `--no-wait` sets `readiness?` to null and omits `state` and `shell_check`. |
 | [agent wait](./reference/cli.md#phux-agent-wait) | `satisfied`, `terminal?`, `baseline?`, `state?`, `edge?` (`from`, `to`, `via`), `agent?`, `observations`, `detection?`. |

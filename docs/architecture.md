@@ -78,7 +78,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-config-core` | config location, `extends` layering, profile and socket paths |
 | `phux-config` | `config.toml` schema, loader, defaults, validators |
 | `phux-design` | [design tokens](./design-language.md) and theme solver |
-| `phux-perf` | lock-free histograms behind `phux perf` |
+| `phux-perf` | lock-free histograms of the server and its terminals |
 | `phux-git` | the user's `git`/`gh` behind checkout methods |
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |

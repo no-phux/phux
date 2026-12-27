@@ -61,8 +61,7 @@ A timeout or cancellation stops observation, not the process or input already
 sent. Re-observe before acting; do not repeat a command because its response was
 lost.
 
-On a phux 2.0 server (its socket ends in `phux2.sock`) all this is the same,
-but `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
+`ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
 tab's name, not its number. Shares are not there yet. A command
 or flag that is missing is refused with `unsupported_server`, exit 2, and does
 nothing.
@@ -187,9 +186,7 @@ phux ask --wait --id merge-12 --suggest Yes --suggest No @$PHUX_TERMINAL_ID "Mer
 
 It prints the answer. Exit 1 is a question that was taken back, and 124 a
 `--timeout` that ran out: the question stays open, and
-`phux ask --wait --result merge-12 @$PHUX_TERMINAL_ID` waits on. A 1.x server
-refuses `--wait`; ask without it there, and the answer arrives as your next
-input.
+`phux ask --wait --result merge-12 @$PHUX_TERMINAL_ID` waits on.
 
 <!-- phux-skill-region: terminal -->
 ## Driving interactive terminals

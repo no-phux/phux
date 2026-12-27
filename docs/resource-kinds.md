@@ -11,6 +11,8 @@ Run headless processes and publish trees, frames and typed documents.
 
 ## Headless processes
 
+A phux 2.0 server does not run these yet.
+
 `Process` runs a program in a session without a terminal, PTY, or pane.
 `phux server --no-seed` skips the initial shell; for no restored sessions use
 a separate socket and clean state. On the same local owner socket:

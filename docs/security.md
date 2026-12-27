@@ -167,8 +167,8 @@ Each line is a `phux.audit/v1` record. `hash` is lowercase hex SHA-256 of the
 record without `hash` and `sig`, as compact JSON with keys sorted at every
 level and strings escaped as serde_json does. `prev` is the previous record's
 hash (64 zeros first). `sig` is padded base64 ed25519 over the 32 raw hash
-bytes. A failed write never fails a command; `phux doctor` warns and
-`phux perf` counts `audit.write_failures`. A second server on the same state
+bytes. A failed write never fails a command; `phux logs --server`
+has `audit record not written` and why. A second server on the same state
 directory runs without a log rather than fork the chain.
 
 Classes:

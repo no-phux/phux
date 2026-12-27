@@ -5,8 +5,7 @@
 //! from relaxed atomics: recording never locks, allocates, or formats. A
 //! crate lists them in a `&'static [Metric]` table; [`snapshot`] walks it
 //! into a [`PerfReport`] (JSON for `GET_PERF`), and [`PerfReport::delta`]
-//! folds two reports into an interval for `phux perf --watch`. See
-//! `docs/troubleshooting.md#lag` for the catalog.
+//! folds two reports into an interval.
 
 // `deny`, not `forbid`: native RSS in `process`, pthread QoS in `sched` and
 // the `GlobalAlloc` impl in `alloc` have narrowly scoped `allow`s with

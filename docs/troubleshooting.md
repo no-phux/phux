@@ -98,17 +98,6 @@ thinks what it thinks, name its pane:
 phux agent explain @7
 ```
 
-<a id="lag"></a>
-
-**Typing feels slow.** This shows where the time goes, once a second:
-
-```sh
-phux perf --watch 1
-```
-
-`phux perf trace --seconds 5` records it in detail, to open in
-[Perfetto](https://ui.perfetto.dev).
-
 ## Reporting a bug
 
 Press <kbd>Ctrl+A</kbd> then <kbd>B</kbd>. phux saves a report with its logs and

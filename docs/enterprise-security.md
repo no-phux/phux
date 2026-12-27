@@ -90,8 +90,8 @@ Client dial decisions and checks before audit startup are outside this log.
 The server rotates signed, hash-chained records under `audit/` in its
 [state directory](./reference/files.md#state). Archive `audit-key.pub`
 independently. Run `phux audit verify` and ship `phux audit tail --json`
-records to restricted storage, resuming with `--since-seq` and monitoring
-`audit.write_failures` in `phux perf`. Check for gaps: logging can fail.
+records to restricted storage, resuming with `--since-seq`. Check for gaps, and
+`phux logs --server` for `audit record not written`: logging can fail.
 Collect provider and EDR events separately.
 
 Revoke a device with `phux pair revoke ID`, a workload with

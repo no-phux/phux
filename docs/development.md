@@ -353,9 +353,7 @@ keyboard protocol).
 | --- | --- |
 | Instructions per key and per output chunk | `key_inline`, `key_queued` and `output_forward` in `just perf-icount` |
 | The same on a 2.0 server, a picture for 20 viewers, lists of 200 blocks and a change among them, for the owner and for a guest with eight narrow grants | `key2`, `output2`, `picture2`, `sessions2`, `session2` and `commit2` in `just perf-icount` |
-| State locks, allocations and thread handoffs per key | `crates/phux-server/tests/key_path.rs`: exact, and changed only on purpose |
 | Time between hops of a real server | `python3 benchmarks/echo_hops.py gate BEFORE AFTER`, two release builds on a quiet machine |
-| A live server | `echo.inline` and `echo.server` in `phux perf` |
 
 `gate` runs `BEFORE` against itself to learn the noise first. Add
 `--slow-after` with the same build twice to see it fail.
@@ -363,7 +361,4 @@ keyboard protocol).
 Build observability: `just timings -p phux` (one package's Cargo timeline;
 compare like with like), `just dep-stats` (the whole lock graph;
 `cargo tree --locked -p phux -e normal,build` for one build),
-`just complexity`, `just llvm-lines`, `just bloat`. At run time: `phux perf`,
-`phux perf trace` and `phux perf alloc`
-([CLI reference](./reference/cli.md)). A new hot path needs only a
-`phux_perf` histogram to appear in reports and traces.
+`just complexity`, `just llvm-lines`, `just bloat`.
