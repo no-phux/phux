@@ -9,6 +9,7 @@
 
 use std::time::Duration;
 
+use phux_client::blocks::forward::Ports;
 use phux_client_core::keys::key_events_for_text;
 use phux_client_core::shown::Letter;
 use phux_client_runtime::Target;
@@ -34,6 +35,7 @@ mod composer;
 mod files;
 mod find;
 mod linked;
+mod links;
 mod paste;
 mod scroll;
 mod slot;
@@ -54,6 +56,8 @@ pub(crate) struct OnPhone {
     pub(crate) two: Two,
     /// Where it is looked for. A test has none.
     pub(crate) target: Option<Target>,
+    /// The ports of it that are had here, from the first page on.
+    pub(crate) ports: Option<Ports>,
     /// Set while the view of 1.x is on the screen.
     pub(crate) aside: Option<Aside>,
     /// How the connection of that view was at the last turn.
@@ -126,6 +130,7 @@ impl OnPhone {
         Self {
             two,
             target: None,
+            ports: None,
             aside: None,
             old: Status::Idle,
             room: [0.0; 2],
@@ -196,8 +201,11 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left =
-            self.poll_left(tx) | self.poll_behind(tx) | self.tick_held(tx) | self.tick_inbox(tx);
+        let left = self.poll_left(tx)
+            | self.poll_behind(tx)
+            | self.tick_held(tx)
+            | self.tick_inbox(tx)
+            | self.poll_ports_of_two();
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;
@@ -432,7 +440,7 @@ impl Desk {
         touch.down.sample(drag.dy, time);
         let cancelled = drag.cancelled();
         match touch.mode {
-            Mode::Pending if !cancelled => self.tap_two(at),
+            Mode::Pending if !cancelled => self.tap_two(at, tx),
             Mode::Choose(_) if cancelled => self.choose_nothing_in_two(),
             Mode::Choose(_) => self.copy_from_two(drag, tx),
             Mode::Scroll => {
@@ -460,9 +468,12 @@ impl Desk {
         }
     }
 
-    /// A tap is a click in a program that takes the pointer, and brings the
-    /// keyboard up everywhere else.
-    fn tap_two(&mut self, at: [f32; 2]) {
+    /// A tap opens a link. Else it is a click in a program that takes the
+    /// pointer, and brings the keyboard up everywhere else.
+    fn tap_two(&mut self, at: [f32; 2], tx: &mut Tx) {
+        if self.follow_in_two(at, tx) {
+            return;
+        }
         let pane = self.two().and_then(|two| two.pane.as_ref());
         // A card has nothing to type into.
         let Some(seen) = pane.and_then(|pane| pane.seen()) else {

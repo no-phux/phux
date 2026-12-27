@@ -24,6 +24,14 @@ pub(crate) struct Slot {
     pub(crate) given: Given,
 }
 
+impl Slot {
+    /// The one on the screen, and the one behind it.
+    pub(super) fn all(&self) -> impl Iterator<Item = &OnPhone> {
+        let all = self.on.iter().chain(&self.behind);
+        all.map(|on| &**on)
+    }
+}
+
 impl Phone {
     pub(crate) fn two(&self) -> Option<&OnPhone> {
         self.two.on.as_deref()

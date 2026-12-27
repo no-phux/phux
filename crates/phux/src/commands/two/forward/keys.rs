@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use phux_client::blocks::forward::{Calls, Failed};
 use phux_client_runtime::agent_forward::{AgentRequest, AgentServing};
 use phux_core::block::BlockKey;
 use phux_protocol::ids::ResourceId;
@@ -16,7 +17,7 @@ use tokio::sync::oneshot;
 
 use super::super::{Done, Two};
 use super::back;
-use super::calls::{Calls, Failed};
+
 use crate::commands::attach::far;
 use crate::commands::forward_agent::{Served, of_this_computer};
 

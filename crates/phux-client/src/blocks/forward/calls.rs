@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::blocks::{Link, LinkError};
 use bytes::Bytes;
-use phux_client::blocks::{Link, LinkError};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, FromClient};
 use phux_protocol::v2::host::JSON;
@@ -17,20 +17,24 @@ use tokio::task::JoinHandle;
 
 /// Why there is no answer.
 #[derive(Debug)]
-pub(super) enum Failed {
+pub enum Failed {
     /// The connection is over. That is said once, for all of them.
     Lost,
+    /// The server did not do it, in words for a person.
     Refused(String),
 }
 
 impl Failed {
-    pub(super) fn nonsense(what: impl std::fmt::Display) -> Self {
+    /// It said something that this program does not know.
+    #[must_use]
+    pub fn nonsense(what: impl std::fmt::Display) -> Self {
         Self::Refused(format!("the server does not make sense: {what}"))
     }
 }
 
 type Result<T> = std::result::Result<T, Failed>;
 
+#[derive(Debug)]
 struct Ask {
     method: &'static str,
     args: wire::Opaque,
@@ -38,25 +42,37 @@ struct Ask {
     answer: oneshot::Sender<Result<Bytes>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum Does {
     Read,
     Write,
 }
 
 /// Where to ask. A clone asks on the same connection.
-#[derive(Clone)]
-pub(super) struct Calls(mpsc::UnboundedSender<Ask>);
+#[derive(Debug, Clone)]
+pub struct Calls(mpsc::UnboundedSender<Ask>);
 
 /// An answer that is still to come. What was asked was sent already.
-pub(super) struct Answer(oneshot::Receiver<Result<Bytes>>);
+#[derive(Debug)]
+#[must_use = "it may have been refused"]
+pub struct Answer(oneshot::Receiver<Result<Bytes>>);
 
 impl Answer {
-    pub(super) async fn bytes(self) -> Result<Bytes> {
+    /// The bytes, as they came.
+    ///
+    /// # Errors
+    ///
+    /// [`Failed`].
+    pub async fn bytes(self) -> Result<Bytes> {
         self.0.await.unwrap_or(Err(Failed::Lost))
     }
 
-    pub(super) async fn get<T: DeserializeOwned>(self) -> Result<T> {
+    /// What they say, where they are JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`Failed`].
+    pub async fn get<T: DeserializeOwned>(self) -> Result<T> {
         let bytes = self.bytes().await?;
         serde_json::from_slice(&bytes).map_err(Failed::nonsense)
     }
@@ -64,20 +80,24 @@ impl Answer {
 
 impl Calls {
     /// Ask on `link` from now on, and say in the end why that is over.
-    pub(super) fn over(link: Link) -> (Self, JoinHandle<LinkError>) {
+    #[must_use]
+    pub fn over(link: Link) -> (Self, JoinHandle<LinkError>) {
         let (asks, asked) = mpsc::unbounded_channel();
         (Self(asks), tokio::spawn(carry_out(link, asked)))
     }
 
-    pub(super) fn read(&self, method: &'static str, args: &impl Serialize) -> Answer {
+    /// Ask the host for something that it only looks up.
+    pub fn read(&self, method: &'static str, args: &impl Serialize) -> Answer {
         self.ask(method, json(args), Does::Read)
     }
 
-    pub(super) fn call(&self, method: &'static str, args: &impl Serialize) -> Answer {
+    /// Have the host do something.
+    pub fn call(&self, method: &'static str, args: &impl Serialize) -> Answer {
         self.ask(method, json(args), Does::Write)
     }
 
-    pub(super) fn call_with(&self, method: &'static str, args: wire::Opaque) -> Answer {
+    /// The same, for what is no JSON.
+    pub fn call_with(&self, method: &'static str, args: wire::Opaque) -> Answer {
         self.ask(method, args, Does::Write)
     }
 

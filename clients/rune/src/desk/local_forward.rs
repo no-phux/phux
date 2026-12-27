@@ -33,6 +33,13 @@ pub(crate) struct Forwards {
     ports: ports::Ports,
 }
 
+/// Why the rules of this machine allow no forward.
+pub(in crate::desk) fn forbidden() -> Option<String> {
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    let refusal = policy.refusal(phux_config::machine_policy::Feature::Forwarding)?;
+    Some(format!("Not forwarded: {refusal}"))
+}
+
 impl Desk {
     /// Forward what `open` needs from `terminal`'s machine, then open it.
     /// True when it opened. A pane on a linked machine behind the server is
@@ -79,10 +86,8 @@ impl Desk {
     /// The connection's forwards, started on first use. A machine policy
     /// that turns forwarding off here refuses, as `phux forward` does.
     fn local_forwards(&mut self) -> Result<&LocalForwards, String> {
-        if let Some(refusal) = phux_config::machine_policy::MachinePolicy::read()
-            .refusal(phux_config::machine_policy::Feature::Forwarding)
-        {
-            return Err(format!("Not forwarded: {refusal}"));
+        if let Some(why) = forbidden() {
+            return Err(why);
         }
         if self.connection.forwards.running.is_none() {
             let started = self.start_forwards()?;
@@ -127,7 +132,7 @@ impl Desk {
 
     /// Open a forwarded link. On a phone app it stays in the app: iOS
     /// suspends an app the system browser covers, and the forward with it.
-    fn open_forwarded(&mut self, url: &str, tx: &mut Tx) -> bool {
+    pub(in crate::desk) fn open_forwarded(&mut self, url: &str, tx: &mut Tx) -> bool {
         if let Some(native) = self.native.as_mut() {
             native.in_app_urls.push(url.to_owned());
             return true;

@@ -15,7 +15,7 @@ use super::{EnsureError, Port};
 
 /// Listen on this machine's loopback for a forward of `port`.
 ///
-/// On `port` itself when no program here serves it, else ([`Port::Prefer`]) on
+/// On `port` itself when it is free and this program may, else ([`Port::Prefer`]) on
 /// a port the system picks. `[::1]` joins `127.0.0.1` when the machine has it, so
 /// `localhost` reaches the forward first whichever family a browser tries.
 ///
@@ -25,9 +25,12 @@ pub fn bind_loopback(port: u16, wanted: Port) -> Result<Vec<TcpListener>, Ensure
     let listen = |err: io::Error| EnsureError::Listen(err.to_string());
     match bind_same(port) {
         Ok(same) => return Ok(same),
-        Err(err) if err.kind() != io::ErrorKind::AddrInUse => return Err(listen(err)),
-        Err(_) if wanted == Port::Same => return Err(EnsureError::PortTaken(port)),
-        Err(_) => {}
+        Err(err) => match (err.kind(), wanted) {
+            // Only the system may listen below 1024.
+            (io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied, Port::Prefer) => {}
+            (io::ErrorKind::AddrInUse, Port::Same) => return Err(EnsureError::PortTaken(port)),
+            _ => return Err(listen(err)),
+        },
     }
     bind_elsewhere().map_err(listen)
 }

@@ -24,6 +24,7 @@ mod find;
 mod form;
 mod given;
 mod linked;
+mod links;
 mod pinch;
 mod swipe;
 mod talk;

@@ -40,7 +40,7 @@ phux 2.0:
 - Open the command menu from the key bar.
 - See previews of the panes in the switcher.
 - Read an agent's session as a chat. Its terminal shows as usual.
-- Open links from the terminal, or forwarded ports.
+- See the ports that are forwarded, and stop them.
 
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
 linked. What you said waits half a minute for the computer. If the agent

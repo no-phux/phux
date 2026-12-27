@@ -31,7 +31,11 @@ impl Drop for There {
 }
 
 /// Somebody connected to a port there, which is to reach `to` here.
-pub(super) async fn to_here(calls: Calls, id: u64, to: LocalTarget) {
+///
+/// # Errors
+///
+/// Why it does not, in words for a person.
+pub async fn to_here(calls: Calls, id: u64, to: LocalTarget) -> Result<(), String> {
     let there = There { calls, id };
     let label = to.label();
     let done = match tokio::time::timeout(DIALS, dial(&to)).await {
@@ -47,8 +51,9 @@ pub(super) async fn to_here(calls: Calls, id: u64, to: LocalTarget) {
             Err(Failed::Refused(format!("no answer within {within} s")))
         }
     };
-    if let Err(Failed::Refused(why)) = done {
-        warn!("{label}: {why}");
+    match done {
+        Err(Failed::Refused(why)) => Err(format!("{label}: {why}")),
+        Err(Failed::Lost) | Ok(()) => Ok(()),
     }
 }
 

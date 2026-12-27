@@ -287,6 +287,11 @@ impl Desk {
             self.forward_then(terminal, &open, tx);
             return;
         }
+        self.open_here(url, tx);
+    }
+
+    /// Hand a link to the system.
+    pub(in crate::desk) fn open_here(&mut self, url: &str, tx: &mut Tx) {
         let opened = match tx.open_url(url) {
             Err(rune::OpenUrlError::UnsupportedScheme(_)) => {
                 self.open_other(url).map_err(|error| error.to_string())
