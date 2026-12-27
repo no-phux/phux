@@ -45,6 +45,18 @@ pub(crate) fn target_candidates(socket: &Path, budget: Duration) -> Vec<Candidat
     else {
         return Vec::new();
     };
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        let read = super::two::ls::targets(socket);
+        let read = rt.block_on(async { tokio::time::timeout(budget, read).await });
+        let Ok(Ok(found)) = read else {
+            return Vec::new();
+        };
+        let found = found.into_iter();
+        return found
+            .map(|(value, about)| Candidate::described(value, about))
+            .collect();
+    }
     let read = async {
         let mut conn = phux_client::attach::connection::Connection::connect(socket).await?;
         phux_client::state::get_state_on(&mut conn).await
