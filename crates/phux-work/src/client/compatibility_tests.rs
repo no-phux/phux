@@ -18,7 +18,7 @@ fn a_versioned_error_never_triggers_a_probe() {
     });
     let reply = serde_json::to_string(&fault).unwrap() + "\n";
     std::io::Write::write_all(&mut peer, reply.as_bytes()).unwrap();
-    let line = encode_request(Request::Claims(ClaimFilter::default())).unwrap();
+    let line = encode_request(&Request::Claims(ClaimFilter::default())).unwrap();
     // The endpoint has no listener. Any compatibility probe would fail,
     // rather than returning this unchanged parser error.
     let response = client.compatible_exchange(&stream, &line, prompt());
@@ -239,7 +239,7 @@ fn a_leaving_keeper_carries_out_what_its_own_build_has_waiting() -> Tested {
     // Accepted first, and read until its line is there: the next one waits.
     let mut other = connect_when_up(&endpoint)?;
     let mut own = connect_when_up(&endpoint)?;
-    own.write_all(encode_request(Request::Claims(ClaimFilter::default()))?.as_bytes())?;
+    own.write_all(encode_request(&Request::Claims(ClaimFilter::default()))?.as_bytes())?;
     other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"claims\"}}\n")?;
     let mut answer = String::new();
     BufReader::new(&own).read_line(&mut answer)?;
@@ -265,7 +265,7 @@ fn a_caller_too_slow_for_a_leaving_keeper_is_told_to_ask_again() -> Tested {
     let mut other = connect_when_up(&endpoint)?;
     let silent = connect_when_up(&endpoint)?;
     let mut halfway = connect_when_up(&endpoint)?;
-    let line = encode_request(Request::Claims(ClaimFilter::default()))?;
+    let line = encode_request(&Request::Claims(ClaimFilter::default()))?;
     let (start, rest) = line.as_bytes().split_at(10);
     halfway.write_all(start)?;
     other.write_all(b"{\"build\":\"another\",\"request\":{\"op\":\"claims\"}}\n")?;

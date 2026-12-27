@@ -65,7 +65,7 @@ fn phone_window_full(
     let mut agents = vec![(agent(), "opencode", NATIVE)];
     agents.extend_from_slice(more);
     list_agents_titled(&replica.client, &replica.terminal, &agents, TITLE);
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.settings_open = false;
     replica.show(&mut desk);
     if native {
@@ -139,13 +139,7 @@ fn open_from_sessions(rt: &mut Runtime<Desk>) -> bool {
 fn search(rt: &mut Runtime<Desk>, query: &str) {
     let at = rt.find("phone-session-query").expect("the search field");
     tap(rt, at);
-    assert!(
-        rt.state
-            .phone
-            .as_ref()
-            .is_some_and(|phone| phone.query.focused),
-        "the search field takes focus"
-    );
+    assert!(rt.state.phone.query.focused, "the search field takes focus");
     assert!(rt.state.phone_keyboard_visible());
     assert!(rt.find("phone-keyboard").is_some(), "the keyboard is drawn");
     for c in query.chars() {
@@ -497,7 +491,7 @@ fn a_phones_parent_fallback_is_a_touch_target_and_opens_it() {
 #[test]
 fn a_phone_hides_the_terminal_keyboard_on_the_timeline_and_restores_it_on_return() {
     let (replica, mut rt) = phone_window(true);
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     assert!(rt.state.phone_keyboard_visible());
     assert!(rt.find("phone-keyboard").is_some());
@@ -542,7 +536,7 @@ fn a_phone_never_asks_a_hidden_layout_sibling() {
     };
     let clock = rt.clock;
     rt.update(|d, tx| {
-        d.phone.as_mut().expect("a phone").tree = Some(tree.clone());
+        d.phone.tree = Some(tree.clone());
         d.connection.layout = Some(tree);
         d.connection.others.insert(hidden.clone(), None);
         crate::features::poll(d, clock, tx);

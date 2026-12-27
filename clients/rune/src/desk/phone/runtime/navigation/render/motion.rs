@@ -241,7 +241,7 @@ fn frames(
         }
         // The large-text case also has the drawn keyboard up, so a sheet with
         // a field shows where it rests above it.
-        d.phone.as_mut().unwrap().keyboard = large;
+        d.phone.keyboard = large;
         tx.instant();
     });
     // The terminal is laid out first, as a page is always opened from it.
@@ -460,7 +460,7 @@ fn switcher_frames(
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
         d.settings.theme = theme;
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         d.open_phone_switcher();
         tx.instant();
     });
@@ -481,7 +481,7 @@ fn switcher_frames(
         };
         let path = directory.join(format!("{name}-{stage}.png"));
         crate::test_support::snap::write(&path, rt, pixels, &image, &name);
-        let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
+        let page = rt.state.phone.switcher.as_ref().unwrap();
         std::fs::write(
             path.with_extension("motion.json"),
             serde_json::to_vec_pretty(&serde_json::json!({

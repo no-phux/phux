@@ -105,7 +105,7 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
         "composer": composer,
         "composer_delivery": composer_report::delivery(state),
         "hardware_keyboard": state.native.as_ref().is_some_and(|native| native.hardware_keyboard),
-        "keyboard_overlap": state.phone.as_ref().map_or(0.0, |phone| phone.ride.inset()),
+        "keyboard_overlap": state.phone.ride.inset(),
         "accessory_present": rt.find("phone-accessory").is_some(),
         "composer_owner_present": state.composer_owner().is_some(),
         "session": session, "terminal_id": terminal,

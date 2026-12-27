@@ -347,18 +347,25 @@ pub fn hold_credential(path: &Path, id: &str, held_back: bool) -> Result<(), Aut
 
 /// Revoke every generation of a credential for future connection attempts.
 pub fn revoke_credential(path: &Path, id: &str) -> Result<CommitOutcome, AuthError> {
+    revoke_where(path, |record| record.id == id)?
+        .ok_or_else(|| AuthError::CredentialNotFound(id.to_owned()))
+}
+
+/// Revoke every generation that `goes`. `None`: there is none, and nothing was
+/// written.
+pub(super) fn revoke_where(
+    path: &Path,
+    goes: impl Fn(&CredentialRecord) -> bool,
+) -> Result<Option<CommitOutcome>, AuthError> {
     with_lock(path, |held| {
         let mut file = load_file_for_update(path)?;
         let now = Timestamp::now();
         let mut found = false;
-        for record in file.credentials.iter_mut().filter(|record| record.id == id) {
+        for record in file.credentials.iter_mut().filter(|record| goes(record)) {
             record.revoked_at = Some(now);
             found = true;
         }
-        if !found {
-            return Err(AuthError::CredentialNotFound(id.to_owned()));
-        }
-        commit(path, &file, held)
+        found.then(|| commit(path, &file, held)).transpose()
     })
 }
 

@@ -128,7 +128,7 @@ fn frames(
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
         d.settings.theme = theme;
-        d.phone.as_mut().unwrap().keyboard = false;
+        d.phone.keyboard = false;
         (gesture.open)(d);
         // The keyboard a field raises would hide what the swipe moves.
         d.palette_query.focused = false;
@@ -211,7 +211,7 @@ impl Scene<'_> {
 
     fn motion(&self, rt: &Runtime<Desk>, stage: &str, frame: u32) -> serde_json::Value {
         let gesture = self.gesture;
-        let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
+        let dismiss = &rt.state.phone.dismiss;
         serde_json::json!({
             "schema": 1, "scenario": self.name, "stage": stage, "frame": frame,
             "elapsed_ms": f64::from(frame) * 1000.0 / 60.0,
@@ -242,7 +242,7 @@ impl Scene<'_> {
         crate::mobile::touch(rt, 7, Moved, x, y, 1.1);
         rt.frame(1.0 / 60.0);
         let name = &self.name;
-        assert!(rt.state.phone.as_ref().unwrap().dismiss.swiping(), "{name}");
+        assert!(rt.state.phone.dismiss.swiping(), "{name}");
         // Drawn one to one with the finger along the page's way out, in the
         // very frame it moved: no spring between them.
         let drawn = rt.presented(gesture.layer).expect("the page").0;

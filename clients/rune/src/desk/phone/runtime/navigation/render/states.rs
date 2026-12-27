@@ -146,7 +146,7 @@ fn phone_states_visual_review_frames() {
                     }
                     d.settings.theme = theme;
                     d.machines.current = Some("studio".into());
-                    d.phone.as_mut().unwrap().keyboard = false;
+                    d.phone.keyboard = false;
                     arrange(d, state, tx);
                 });
                 settle_for_snapshot(&mut rt);
@@ -172,7 +172,7 @@ fn the_phone_stage_stacks_its_actions_as_full_width_touch_targets() {
         rt.update(|d, tx| {
             d.native = Some(crate::mobile::Platform::test());
             d.machines.current = Some("studio".into());
-            d.phone.as_mut().unwrap().keyboard = false;
+            d.phone.keyboard = false;
             arrange(d, "unreachable", tx);
         });
         settle_for_snapshot(&mut rt);

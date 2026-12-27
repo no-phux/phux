@@ -174,6 +174,35 @@ phux snapshot box/@7
 Between your own computers you need none of this: `phux host add` lets each do
 everything on the other.
 
+## Share links
+
+Let somebody watch in a browser, with nothing to install:
+
+```sh
+phux share link api --ttl 30m    # a session, a block or a share; default 1h, at most 1d
+phux pair ls                     # it is listed with your credentials
+phux pair revoke ID              # ends it now, open views too
+```
+
+They see that and nothing else, and can't type or change anything. When a session
+and a block have the same name, give the number of the block. Make a link on the
+computer that it leads to.
+
+The server has to listen for browsers (`[policy] mode = "paired"`). A browser opens
+only an address whose certificate it trusts, and the one that phux makes for itself
+is none. So put something in front that has one, and name it with `--host`. With
+Tailscale, for people on your tailnet:
+
+```sh
+tailscale serve --bg --https=443 https+insecure://localhost:PORT   # the port of phux
+phux share link api --host COMPUTER.TAILNET.ts.net:443
+```
+
+A web server with a domain does the same. It must not pass others on to a listener on
+`127.0.0.1`: phux takes whoever comes there for you, and asks for no link.
+
+**The link is a secret.** [Security](./security.md#share-links) says what it opens.
+
 ## Relays
 
 When neither machine can reach the other, run a relay both can reach:

@@ -79,12 +79,7 @@ pub(crate) fn chord(action: Shortcut) -> KeyEvent {
 
 #[test]
 fn a_chord_reaches_its_command() {
-    for action in [
-        Shortcut::Palette,
-        Shortcut::Settings,
-        Shortcut::NextTab,
-        Shortcut::ZoomPane,
-    ] {
+    for action in [Shortcut::Palette, Shortcut::Settings, Shortcut::NextTab] {
         let KeyEvent { ref key, mods } = chord(action);
         assert_eq!(
             crate::keys::shortcut(key, mods, None),

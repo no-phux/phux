@@ -1,0 +1,8 @@
+/// `web`: the terminal client in a browser's tab. The state, the input and the drawing of `bphux`, behind a few calls
+/// for a page. It asks nothing of the system: what it needs, the page hands in.
+Package {
+    name: "web"
+    version: "0.1.0"
+    deps: [Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }]
+    ffi: Ffi { symbols: ["phux_*"] }
+}

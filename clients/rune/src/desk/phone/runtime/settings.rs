@@ -6,7 +6,7 @@ use crate::keys::Shortcut;
 fn open(hidden: bool) -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture();
     rt.update(|d, _| {
-        d.phone.as_mut().unwrap().keyboard = !hidden;
+        d.phone.keyboard = !hidden;
         d.settings_open = true;
     });
     settle_ticks(&mut rt);
@@ -25,12 +25,12 @@ fn settings_search_shows_its_keyboard_without_changing_terminal_choice() {
     tap(&mut rt, "phone-cap-116", 0.5);
     tap(&mut rt, "phone-cap-104", 0.7);
     assert_eq!(rt.state.settings_ui.query.text, "Th");
-    assert!(!rt.state.phone.as_ref().unwrap().capital);
+    assert!(!rt.state.phone.capital);
     tap(&mut rt, "phone-keyboard-toggle", 0.9);
     assert!(!rt.state.settings_search_focused());
     assert_eq!(rt.state.settings_ui.query.text, "Th");
     assert!(rt.find("phone-cap-116").is_none());
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     rt.state.settings_open = false;
     settle_ticks(&mut rt);
     assert!(rt.find("phone-cap-116").is_none());
@@ -50,7 +50,7 @@ fn clear_keeps_search_keyboard_and_done_blurs_without_opening_palette() {
     assert!(!rt.state.settings_search_focused());
     assert_eq!(rt.state.settings_ui.query.text, "h");
     assert!(!rt.state.palette_open);
-    assert!(rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(rt.state.phone.keyboard);
     rt.update(|d, tx| {
         d.soft(&Soft::Char('x'), tx);
         d.phone_commands(tx);
@@ -93,14 +93,14 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
 #[test]
 fn accessory_commands_cannot_open_a_hidden_palette_behind_the_pane_picker() {
     let (client, mut rt) = fixture();
-    rt.state.phone.as_mut().unwrap().picker = true;
+    rt.state.phone.picker = true;
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-command", 0.1);
-    assert!(rt.state.phone.as_ref().unwrap().picker);
+    assert!(rt.state.phone.picker);
     assert!(!rt.state.palette_open);
     tap(&mut rt, "phone-cap-116", 0.3);
     tap(&mut rt, "phone-key-Tab", 0.5);
-    assert!(rt.state.phone.as_ref().unwrap().picker);
+    assert!(rt.state.phone.picker);
     assert!(!rt.state.palette_open);
     assert!(rt.state.palette_query.text.is_empty());
     no_terminal_input(&client);
@@ -234,7 +234,7 @@ fn enlarged_theme_row_touch_and_keyboard_keep_preview_and_terminal_input_ownersh
         assert_eq!(rt.state.settings.theme, before);
         assert!(rt.state.settings_open && !rt.state.palette_open);
         assert!(crate::ui::element(&rt, "settings-theme").focused);
-        assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+        assert!(!rt.state.phone.keyboard);
         no_terminal_input(&client);
         // Rune's native button contract uses Space, not Return (default button).
         rt.key(crate::keys::plain(Key::Text(" ".into())));

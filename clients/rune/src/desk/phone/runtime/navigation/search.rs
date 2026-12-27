@@ -31,7 +31,7 @@ fn large_search_shows_the_first_match_without_scrolling_past_session_totals() {
         ("review /workspace/api", false),
     ] {
         rt.update(|d, tx| {
-            d.phone.as_mut().unwrap().query.replace_text(query);
+            d.phone.query.replace_text(query);
             d.phone_search_edited(tx);
         });
         settle_ticks(&mut rt);
@@ -79,7 +79,7 @@ fn search(
             d.native = Some(crate::mobile::Platform::test());
         }
         d.set_accessibility(false, category);
-        d.phone.as_mut().unwrap().keyboard = keyboard;
+        d.phone.keyboard = keyboard;
         d.open_phone_sessions();
     });
     settle_ticks(&mut rt);
@@ -117,7 +117,7 @@ fn session_search_clear_fits_and_keeps_editing_without_changing_the_terminal() {
                 assert!(field.rect[2] >= 44.0, "{field:?}");
                 assert!(field.rect[0] + field.rect[2] <= clear.rect[0], "{field:?}");
                 tap(&mut rt, "phone-session-clear", 0.3);
-                let phone = rt.state.phone.as_ref().unwrap();
+                let phone = &rt.state.phone;
                 assert!(phone.query.text.is_empty() && phone.query.focused);
                 assert_eq!(phone.keyboard, keyboard);
                 assert!(rt.state.phone_keyboard_visible());
@@ -130,7 +130,7 @@ fn session_search_clear_fits_and_keeps_editing_without_changing_the_terminal() {
                 assert_eq!(client.selected_session(), session);
                 rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
                 settle_ticks(&mut rt);
-                assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "x");
+                assert_eq!(rt.state.phone.query.text, "x");
                 no_terminal_input(&client);
             }
         }
@@ -157,7 +157,7 @@ fn session_search_clear_returns_keyboard_and_accessibility_activation_to_the_edi
         assert!(element(&rt, "phone-session-query").focused);
         rt.key(crate::keys::plain(Key::Text("review".into())));
         settle_ticks(&mut rt);
-        assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+        assert_eq!(rt.state.phone.query.text, "review");
         assert!(rt.find("phone-session-pane-@2").is_some());
         no_terminal_input(&client);
     }
@@ -189,7 +189,7 @@ fn session_search_clear_reopens_a_blurred_filter_and_resets_the_old_scroll() {
     settle_ticks(&mut rt);
     assert!(element(&rt, "phone-session-query").focused);
     assert!(rt.state.phone_keyboard_visible());
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     let list = element(&rt, "phone-session-list");
     // The unfiltered list leads with Needs you again, at the top.
     let first = element(&rt, "phone-needs-you");
@@ -226,18 +226,18 @@ fn clear_native_composition(control: &str) {
             )
             .unwrap()
     );
-    assert!(rt.state.phone.as_ref().unwrap().query.is_composing());
+    assert!(rt.state.phone.query.is_composing());
     let stale = bridge.snapshot(&rt);
     tap(&mut rt, control, 0.3);
-    assert!(!rt.state.phone.as_ref().unwrap().query.is_composing());
+    assert!(!rt.state.phone.query.is_composing());
     let cleared = bridge.snapshot(&rt);
     assert_eq!(cleared.kind, "field");
     assert_eq!(cleared.token, stale.token);
     assert!(cleared.wanted && cleared.text.is_empty());
     assert!(!replace_field(&mut bridge, &mut rt, stale, "stale"));
     assert!(replace_field(&mut bridge, &mut rt, cleared, "review"));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert_eq!(rt.state.phone.query.text, "review");
+    assert!(!rt.state.phone.keyboard);
     no_terminal_input(&client);
 }
 
@@ -249,16 +249,10 @@ fn session_search_clear_cancellation_and_covering_modal_preserve_the_filter() {
     settle_ticks(&mut rt);
     rt.touch(1, TouchPhase::Cancelled, x, y, 0.4);
     settle_ticks(&mut rt);
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().query.text,
-        "nothing matches"
-    );
+    assert_eq!(rt.state.phone.query.text, "nothing matches");
     rt.update(|d, _| d.inbox.open = true);
     settle_ticks(&mut rt);
     assert!(!rt.accessibility_action("phone-session-clear", rune::a11y::Action::Click, None));
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().query.text,
-        "nothing matches"
-    );
+    assert_eq!(rt.state.phone.query.text, "nothing matches");
     no_terminal_input(&client);
 }

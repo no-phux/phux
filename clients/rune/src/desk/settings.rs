@@ -3,7 +3,7 @@
 
 use phux_config_core::RuneCfg;
 use phux_config_core::rune::{MotionStyle, OptionAsMeta};
-use phux_config_core::views::Density;
+
 use rune::Tx;
 use rune::prefs::Prefs;
 
@@ -102,11 +102,7 @@ pub struct Settings {
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
     pub glass: u8,
-    /// The chrome's accent follows the one picked in System Settings.
-    pub system_accent: bool,
-    /// How tightly the chrome draws: lists' rows and panes' title rows.
-    /// A sidebar view set compact (`[sidebar.views] density`) stays so.
-    pub density: Density,
+
     /// How the springs move, beside the system's Reduce Motion.
     pub motion: MotionStyle,
     /// The terminal text's OpenType features: one of `grid::FONT_FEATURES`,
@@ -130,11 +126,8 @@ pub struct Settings {
 impl Settings {
     pub fn load(prefs: &Prefs) -> Self {
         Self {
-            // Never chosen: Omarchy's theme where there is one. An empty id
-            // is System, picked on purpose.
-            theme: prefs
-                .get::<String>("theme")
-                .map_or_else(theme::omarchy, |id| theme::find(&id)),
+            // None chosen, or an empty id, is System.
+            theme: prefs.get::<String>("theme").and_then(|id| theme::find(&id)),
             font_size: font_size(prefs.get("font_size")),
             font_family: prefs.get("font_family").unwrap_or_default(),
             pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
@@ -156,8 +149,7 @@ impl Settings {
             smooth_scroll: prefs.get("smooth_scroll").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
-            system_accent: prefs.get("system_accent").unwrap_or(false),
-            density: prefs_value::get::<Density>(prefs, "density").unwrap_or_default(),
+
             motion: prefs_value::get::<MotionStyle>(prefs, "motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
@@ -185,8 +177,7 @@ impl Settings {
             smooth_scroll: file.smooth_scroll.unwrap_or(self.smooth_scroll),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
-            system_accent: file.system_accent.unwrap_or(self.system_accent),
-            density: self.density,
+
             motion: file.motion.unwrap_or(self.motion),
             pin_arrows: self.pin_arrows,
             accessory_symbols: self.accessory_symbols,
@@ -294,38 +285,6 @@ impl Desk {
         }
     }
 
-    /// Omarchy's theme and the end of a closed page's exit. True when any changed what is on screen.
-    pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
-        self.follow_omarchy() | self.follow_theme_file() | self.settle_settings(tx)
-    }
-
-    fn follow_omarchy(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id == "omarchy") else {
-            return false;
-        };
-        let Some(fresh) = theme::omarchy().filter(|fresh| !std::ptr::eq(*fresh, shown)) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
-    }
-
-    /// A theme file was saved: a window showing that theme repaints with
-    /// what the file says now. A file that stops reading keeps its last
-    /// colours, so a half-typed save never drops the theme.
-    fn follow_theme_file(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id.starts_with("file:")) else {
-            return false;
-        };
-        let Some(fresh) = theme::find(shown.id).filter(|fresh| *fresh != shown) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
-    }
-
     /// Auto (`None`) follows the system with no theme; Light or Dark keeps
     /// the current theme when it is already that, else takes the first one
     /// that is, in the picker's order.
@@ -336,7 +295,7 @@ impl Desk {
         if self.settings.theme.is_some_and(|t| t.dark == dark) {
             return;
         }
-        if let Some(theme) = crate::theme::all().find(|t| t.dark == dark) {
+        if let Some(theme) = crate::theme::themes().iter().find(|t| t.dark == dark) {
             self.choose_theme(Some(theme));
         }
     }

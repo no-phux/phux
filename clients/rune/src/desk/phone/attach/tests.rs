@@ -18,7 +18,7 @@ fn replica() -> Replica {
 }
 
 fn phone_with(replica: &Replica) -> Desk {
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.native = Some(crate::mobile::Platform::test());
     show(&mut desk, 1);
     desk

@@ -29,7 +29,7 @@ use confirm::{Names, question};
 
 /// A button as this window's form is used: on a phone, big enough to touch.
 fn touchable(button: El, t: &Tokens) -> El {
-    button.min_h(t.touch_min()).min_w(t.touch_min())
+    button.min_h(t.space.touch_min).min_w(t.space.touch_min)
 }
 
 /// The refusal says the server is the one behind.
@@ -180,7 +180,7 @@ fn install_line(t: &Tokens) -> El {
 }
 
 /// Something the window offers to do about where it stands, before it is
-/// drawn: a compact desktop button, or a phone's full-width one.
+/// drawn as a button.
 #[derive(Clone, Copy)]
 struct Act {
     label: &'static str,
@@ -217,8 +217,8 @@ impl Act {
     }
 }
 
-/// The title and detail for `standing`, in this window's voice: the phone
-/// app has its own for what a desktop would answer with a command.
+/// The title and detail for `standing`, in this window's voice: the phone app
+/// has its own for what would name a command elsewhere.
 fn said(desk: &Desk, standing: &Standing) -> (String, String) {
     let machine = desk.machines.label();
     let on_phone = desk

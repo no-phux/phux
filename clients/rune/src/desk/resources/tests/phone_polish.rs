@@ -54,9 +54,7 @@ fn split_second_tab() -> (Arc<Client>, Runtime<Desk>) {
 
 fn hardware_keyboard(rt: &mut Runtime<Desk>) {
     rt.update(|d, _| {
-        if let Some(phone) = d.phone.as_mut() {
-            phone.keyboard = true;
-        }
+        d.phone.keyboard = true;
     });
     crate::mobile::set_hardware_keyboard(rt, true);
     step(rt);

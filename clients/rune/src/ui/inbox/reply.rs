@@ -89,7 +89,6 @@ pub(super) fn phone_reply(
     picked: Option<usize>,
     t: &Tokens,
 ) -> Option<El> {
-    desk.phone.as_ref()?;
     let Item::Terminal(waiting) = items.get(picked?)? else {
         return None;
     };

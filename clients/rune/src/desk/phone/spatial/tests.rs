@@ -104,7 +104,7 @@ use rune::TouchPhase::{Cancelled, Ended, Moved, Started};
 
 #[test]
 fn the_map_only_appears_during_a_swipe_and_does_not_take_canvas_space() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let arrangement_before = stored(&client);
     assert_eq!(focus(&rt), id(1));
     assert_eq!(rt.state.on_screen(), [id(1)]);
@@ -139,7 +139,7 @@ fn the_map_only_appears_during_a_swipe_and_does_not_take_canvas_space() {
 
 #[test]
 fn a_navigation_drag_exposes_real_neighbors_then_springs_to_one_destination() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let initial = geometry(&rt, "phone-canvas").rect;
     let next_key = format!("phone-spatial-pane-{}", id(3));
     let hidden = geometry(&rt, &next_key).visible;
@@ -179,14 +179,14 @@ fn a_navigation_drag_exposes_real_neighbors_then_springs_to_one_destination() {
 
 #[test]
 fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let initial = geometry(&rt, "phone-canvas").rect;
     let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 70.0, y);
     touch(&mut rt, Cancelled, x - 70.0, y);
     assert_eq!(focus(&rt), id(1));
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    assert_eq!(rt.state.phone.travel, [0.0; 2]);
     settle_springs(&mut rt);
     assert_eq!(geometry(&rt, "phone-canvas").rect, initial);
     for dx in [-20.0, 90.0] {
@@ -208,7 +208,7 @@ fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
 
 #[test]
 fn an_edge_swipe_moves_down_and_the_picker_reaches_document_leaves() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = swipe_origin(&rt, true);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x, y - 45.0);
@@ -218,13 +218,13 @@ fn an_edge_swipe_moves_down_and_the_picker_reaches_document_leaves() {
     tap(&mut rt, &format!("phone-pick-{}", id(4)), 1.0);
     assert_eq!(focus(&rt), id(4));
     assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
-    assert!(!rt.state.phone.as_ref().unwrap().picker);
+    assert!(!rt.state.phone.picker);
     no_input(&client);
 }
 
 #[test]
 fn modal_blocks_canvas_swipes_and_tabs_without_terminal_input() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     show_tabs(&mut rt);
     rt.update(|d, _| d.pending = Some(crate::desk::Pending::Close(id(1))));
     settle_springs(&mut rt);
@@ -234,7 +234,7 @@ fn modal_blocks_canvas_swipes_and_tabs_without_terminal_input() {
     touch(&mut rt, Ended, x - 80.0, y);
     tap(&mut rt, "phone-tab-1", 1.0);
     assert_eq!(focus(&rt), id(1));
-    assert!(!rt.state.phone.as_ref().unwrap().picker);
+    assert!(!rt.state.phone.picker);
     assert!(rt.state.connection.tabs.list[0].active);
     no_input(&client);
 }
@@ -242,7 +242,7 @@ fn modal_blocks_canvas_swipes_and_tabs_without_terminal_input() {
 #[test]
 fn returning_keeps_real_views_scroll_selection_and_only_focused_pane_is_fit_or_seen() {
     use phux_client_runtime::control::Event;
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let first = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
     let second = rt.state.connection.others[&id(2)].unwrap();
     let [x, y, _, _] = geometry(&rt, &format!("phone-spatial-pane-{}", id(1))).rect;
@@ -304,17 +304,17 @@ fn resized(client: &phux_client_runtime::Client) -> Vec<ResourceId> {
 
 #[test]
 fn keyboard_resizes_only_focus_and_drag_frames_do_not_storm_pty_sizes() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     // Unlike the geometry-only fixture, resize settling runs on the app clock.
     rt.poll = Some(Desk::poll);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     // Raising it resized once already; count only the toggle's resizes.
     resized(&client);
     let before = rt.state.connection.fitted[&id(1)];
     tap(&mut rt, "phone-keyboard-toggle", 1.0);
     settle_springs(&mut rt);
-    assert!(!rt.state.phone.as_ref().unwrap().keyboard);
+    assert!(!rt.state.phone.keyboard);
     assert!(rt.state.connection.fitted[&id(1)].0.1 > before.0.1);
     assert_eq!(rt.state.connection.fitted.len(), 1);
     let sizes = resized(&client);
@@ -342,7 +342,7 @@ fn keyboard_resizes_only_focus_and_drag_frames_do_not_storm_pty_sizes() {
 #[test]
 fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
     use phux_client_core::layout::leaves;
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.focus_pane(&id(4)));
     settle_springs(&mut rt);
     remove_document(&client, 4);
@@ -354,7 +354,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
         "closed document uses full-group neighbor"
     );
     assert_eq!(
-        leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
+        leaves(rt.state.phone.tree.as_ref().unwrap()),
         [id(1), id(2), id(3)]
     );
     let (x, y) = swipe_origin(&rt, false);
@@ -373,7 +373,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
         id(3),
         "layout change cancels in-flight navigation"
     );
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    assert_eq!(rt.state.phone.travel, [0.0; 2]);
     show_tabs(&mut rt);
     tap(&mut rt, "phone-tab-1", 1.0);
     poll(&mut rt);
@@ -391,10 +391,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
     poll(&mut rt);
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(6));
-    assert_eq!(
-        leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
-        [id(6)]
-    );
+    assert_eq!(leaves(rt.state.phone.tree.as_ref().unwrap()), [id(6)]);
     assert!(rt.state.connection.others.is_empty());
     assert!(rt.find("phone-minimap").is_none());
     no_input(&client);
@@ -402,7 +399,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
 
 #[test]
 fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let before = rt.state.connection.shown.as_ref().unwrap().view;
     let old_other = rt.state.connection.others[&id(2)];
     let (x, y) = swipe_origin(&rt, false);
@@ -425,7 +422,7 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
 
 #[test]
 fn identity_changes_cancel_navigation_even_with_identical_resource_rectangles() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 65.0, y);
@@ -435,14 +432,14 @@ fn identity_changes_cancel_navigation_even_with_identical_resource_rectangles() 
     poll(&mut rt);
     touch(&mut rt, Ended, x - 65.0, y);
     assert_eq!(focus(&rt), id(1));
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    assert_eq!(rt.state.phone.travel, [0.0; 2]);
     no_input(&client);
 }
 
 #[test]
 fn dead_views_are_recreated_and_closed_terminal_focus_uses_full_group() {
     use phux_protocol::wire::frame::{CloseReason, FrameKind};
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let dead = rt.state.connection.others[&id(2)].unwrap();
     client.destroy_view(dead).unwrap();
     poll(&mut rt);

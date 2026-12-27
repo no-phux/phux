@@ -50,8 +50,7 @@ pub(crate) struct Options {
     pub socket: Option<PathBuf>,
     pub session: Option<String>,
     pub phux: Option<PathBuf>,
-    /// The phone form: a phone-sized window with a drawn keyboard.
-    pub phone: bool,
+
     /// Links to pair from (`phux://connect?...`) or to show a pane, session,
     /// tab or folder (`desk/reveal.rs`), as a desktop entry's `%u` passes them.
     pub links: Vec<crate::machines::Secret>,
@@ -60,6 +59,7 @@ pub(crate) struct Options {
 impl Options {
     pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
+        let mut phone = false;
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             let mut value = |name: &str| {
@@ -71,7 +71,7 @@ impl Options {
                 "--socket" => options.socket = Some(value("--socket")?.into()),
                 "--session" => options.session = Some(value("--session")?),
                 "--phux" => options.phux = Some(value("--phux")?.into()),
-                "--phone" => options.phone = true,
+                "--phone" => phone = true,
                 "-h" | "--help" => return Err(USAGE.to_owned()),
                 link if crate::connect::is_link(link) => {
                     options.links.push(crate::machines::Secret(link.to_owned()));
@@ -82,7 +82,7 @@ impl Options {
                 }
             }
         }
-        if !options.phone {
+        if !phone {
             return Err(format!("this window only shows the phone app\n{USAGE}"));
         }
         Ok(options)

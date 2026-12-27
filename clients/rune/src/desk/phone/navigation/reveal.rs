@@ -65,9 +65,7 @@ impl Desk {
     /// list, so it opens at its top, where search leads.
     pub fn reveal_phone_sessions(&mut self, large_text: bool, rect: [f32; 4], tx: &mut Tx) {
         let no_row = self.current_session_row().is_none();
-        let Some(phone) = &mut self.phone else {
-            return;
-        };
+        let phone = &mut self.phone;
         match &mut phone.reveal {
             Some(Reveal::Kept(kept)) => {
                 tx.scroll_to_instant(LIST, 0.0, *kept);
@@ -99,7 +97,7 @@ impl Desk {
     /// where layout put it: every frame of a scroll, so it moves nothing
     /// but the opening reveal.
     pub fn reveal_phone_current(&mut self, rect: [f32; 4], tx: &mut Tx) {
-        let reveal = self.phone.as_mut().and_then(|p| p.reveal.as_mut());
+        let reveal = self.phone.reveal.as_mut();
         let Some(Reveal::Current { row, .. }) = reveal else {
             return tx.live_only();
         };
@@ -108,7 +106,7 @@ impl Desk {
     }
 
     pub fn reveal_phone_section(&mut self, y: f32, tx: &mut Tx) {
-        let reveal = self.phone.as_mut().and_then(|p| p.reveal.as_mut());
+        let reveal = self.phone.reveal.as_mut();
         let Some(Reveal::Current { section_y, .. }) = reveal else {
             return tx.live_only();
         };
@@ -121,9 +119,7 @@ impl Desk {
     fn reveal_current(&mut self, tx: &mut Tx) {
         tx.live_only();
         let clock = self.clock;
-        let Some(phone) = &mut self.phone else {
-            return;
-        };
+        let phone = &mut self.phone;
         if let Some(Reveal::Current { until, .. }) = phone.reveal
             && clock > until
         {

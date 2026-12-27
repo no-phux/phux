@@ -6,11 +6,7 @@ use crate::test_support::drive::{rect, settle_frames};
 use crate::ui::tokens::Paint;
 use rune::{Cx, El, Env, Runtime};
 
-fn surface(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    if desk.phone.is_none() {
-        let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
-        return view(desk, &ink);
-    }
+fn surface(desk: &Desk, _: &mut Cx<Desk>) -> El {
     let page = view(desk, &super::super::phone::page_look(desk));
     rune::col()
         .w_full()
@@ -19,8 +15,8 @@ fn surface(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(rune::col().grow(1.0).w_full().min_h(0.0).child(page))
 }
 
-fn runtime(size: (f32, f32), phone: bool) -> Runtime<Desk> {
-    let mut desk = crate::test_support::settings_window().with_phone(phone);
+fn runtime(size: (f32, f32)) -> Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
     desk.settings.theme = crate::theme::find("catppuccin-latte");
     let mut rt = crate::test_support::runtime(desk, surface, size, Env::new(false, 1.0));
     rt.on_key = Some(Desk::key);
@@ -56,7 +52,7 @@ fn card_for(elements: &[rune::ElementInfo], row_key: &str, t: &Tokens) -> rune::
 #[test]
 fn phone_category_groups_sit_in_quiet_cards_with_group_spacing() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
-        let mut rt = runtime(size, true);
+        let mut rt = runtime(size);
         settle_frames(&mut rt, 2, 1.0);
         let page = super::super::phone::page_look(&rt.state);
         let t: &Tokens = &page;
@@ -112,65 +108,33 @@ fn phone_category_groups_sit_in_quiet_cards_with_group_spacing() {
 }
 
 #[test]
-fn search_lifts_its_glyph_and_keeps_content_gutters_in_both_forms() {
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        settle_frames(&mut rt, 2, 1.0);
-        let expected = |t: &Tokens| (t.roles.text.dim.paint(), t.roles.accent.accent_text.paint());
-        let (dim, accent) = if phone {
-            let page = super::super::phone::page_look(&rt.state);
-            expected(&page)
-        } else {
-            let look = crate::ui::tokens_for(false, crate::theme::find("catppuccin-latte"));
-            expected(&look)
-        };
-        let glyph = crate::ui::element(&rt, "settings-search-glyph");
-        assert!(near(glyph.text_color, dim), "resting search glyph");
-        let resting = rect(&rt, "settings-query");
-        rt.update(|d, tx| {
-            d.settings_ui.query = rune::TextEdit::new("theme");
-            tx.instant();
-        });
-        settle_frames(&mut rt, 2, 1.0);
-        assert_eq!(
-            rect(&rt, "settings-query"),
-            resting,
-            "the clear button must not move the editor"
-        );
-        let glyph = crate::ui::element(&rt, "settings-search-glyph");
-        assert!(
-            near(glyph.text_color, accent),
-            "typing lifts the search glyph to the accent"
-        );
-        if phone {
-            assert!(rt.find(Category::Appearance.key()).is_none());
-            assert!(rt.find("settings-result-count").is_none());
-        } else {
-            let summary = crate::ui::element(&rt, "settings-result-count");
-            assert_eq!(summary.role, "status");
-            assert!(
-                summary
-                    .text
-                    .as_deref()
-                    .is_some_and(|t| t.contains("result"))
-            );
-            let first = crate::ui::element(&rt, "settings-theme");
-            assert!(
-                (summary.rect[0] - first.rect[0]).abs() < 0.5,
-                "result count and rows share their content gutter: {:?} vs {:?}",
-                summary.rect,
-                first.rect
-            );
-            assert!(
-                summary.rect[1] + summary.rect[3] <= first.rect[1],
-                "result count leads the rows"
-            );
-            assert!(
-                rt.elements()
-                    .iter()
-                    .all(|e| e.key.as_deref() != Some("settings-rail-selection")),
-                "search clears the rail selection"
-            );
-        }
-    }
+fn search_lifts_its_glyph_and_leaves_the_editor_in_place() {
+    let mut rt = runtime((393.0, 852.0));
+    settle_frames(&mut rt, 2, 1.0);
+
+    let page = super::super::phone::page_look(&rt.state);
+    let (dim, accent) = (
+        page.roles.text.dim.paint(),
+        page.roles.accent.accent_text.paint(),
+    );
+    let glyph = crate::ui::element(&rt, "settings-search-glyph");
+    assert!(near(glyph.text_color, dim), "resting search glyph");
+    let resting = rect(&rt, "settings-query");
+    rt.update(|d, tx| {
+        d.settings_ui.query = rune::TextEdit::new("theme");
+        tx.instant();
+    });
+    settle_frames(&mut rt, 2, 1.0);
+    assert_eq!(
+        rect(&rt, "settings-query"),
+        resting,
+        "the clear button must not move the editor"
+    );
+    let glyph = crate::ui::element(&rt, "settings-search-glyph");
+    assert!(
+        near(glyph.text_color, accent),
+        "typing lifts the search glyph to the accent"
+    );
+    assert!(rt.find(Category::Appearance.key()).is_none());
+    assert!(rt.find("settings-result-count").is_none());
 }

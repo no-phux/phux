@@ -76,18 +76,18 @@ fn phone_form_close_preserves_acp_draft_and_both_terminal_keyboard_preferences()
     for view in [PHONES[0], PHONES[1]] {
         for keyboard in [false, true] {
             let (client, mut rt) = scene(view, false, false, false);
-            rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+            rt.update(|d, _| d.phone.keyboard = keyboard);
             settle_animations(&mut rt);
             select(&mut rt, false);
             edit(&mut rt, view);
             reveal(&mut rt, "inbox-close");
-            whole(&rt, "inbox-close", true);
+            whole(&rt, "inbox-close");
             press_visible(&mut rt, "inbox-close", TouchPhase::Ended);
             assert!(!rt.state.inbox.open);
             assert_eq!(draft(&rt.state).text("note"), NOTE);
             assert_eq!(draft(&rt.state).choices["mode"], ["\"safe\""]);
             assert_eq!(draft(&rt.state).choices["tags"], ["\"input\""]);
-            assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
+            assert_eq!(rt.state.phone.keyboard, keyboard);
             assert!(rt.state.inbox.questions.error.is_empty());
             assert!(rt.state.inbox.questions.pending.is_empty());
             assert_no_input(&client);

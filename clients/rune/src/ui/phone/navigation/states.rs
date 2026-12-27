@@ -29,7 +29,6 @@ pub(super) fn empty_state(desk: &Desk, searching: bool, p: &Look) -> El {
         Some(&icons::PROMPT),
         "No sessions yet",
         Some("Start one with New session below.".to_owned()),
-        &p.phone,
         p,
     )
     .key("phone-session-empty")

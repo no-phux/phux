@@ -4,14 +4,10 @@ use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 
-fn palette(dark: bool, phone: bool) -> Runtime<Desk> {
+fn palette(dark: bool) -> Runtime<Desk> {
     let mut desk = crate::test_support::window();
-    desk.phone = phone.then(crate::desk::phone::Phone::default);
-    let size = if phone {
-        (320.0, 568.0)
-    } else {
-        (1100.0, 720.0)
-    };
+    desk.phone.keyboard = true;
+    let size = (320.0, 568.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, 2.0));
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
@@ -21,8 +17,8 @@ fn palette(dark: bool, phone: bool) -> Runtime<Desk> {
 }
 
 #[test]
-fn desktop_context_menu_names_its_scope() {
-    let mut rt = palette(false, false);
+fn the_context_menu_names_its_scope() {
+    let mut rt = palette(false);
     rt.update(|d, _| {
         d.close_palette();
         d.pointer.menu = Some(rune::PointerPress { x: 420.0, y: 260.0 });
@@ -35,7 +31,7 @@ fn desktop_context_menu_names_its_scope() {
 
 #[test]
 fn phone_options_only_report_a_selection_after_a_keyboard_pick() {
-    let mut rt = palette(true, true);
+    let mut rt = palette(true);
     assert!(!crate::ui::element(&rt, "palette-row-0").item_selected);
     rt.key(crate::keys::plain(rune::Key::Down));
     rt.frame(0.0);
@@ -47,7 +43,7 @@ fn phone_options_only_report_a_selection_after_a_keyboard_pick() {
 /// through the field's active descendant.
 #[test]
 fn the_search_field_names_the_picked_row_for_a_screen_reader() {
-    let mut rt = palette(true, true);
+    let mut rt = palette(true);
     for row in ["palette-row-0", "palette-row-1"] {
         rt.key(crate::keys::plain(rune::Key::Down));
         rt.frame(0.0);
@@ -61,7 +57,7 @@ fn the_search_field_names_the_picked_row_for_a_screen_reader() {
 /// Each result is an option with a name and an action.
 #[test]
 fn a_screen_reader_hears_each_result_named() {
-    let rt = palette(true, true);
+    let rt = palette(true);
     let tree = rt.accessibility_json();
     let list = crate::ui::keyed(&tree, "palette-results").expect("the results");
     assert_eq!(list["role"], "list-box", "{list}");
@@ -104,7 +100,7 @@ fn every_listed_command_has_its_own_glyph() {
 /// "host" → Tokyo Night Storm report); a move onto a theme row previews it.
 #[test]
 fn typing_in_general_palette_never_changes_theme() {
-    let mut rt = palette(true, false);
+    let mut rt = palette(true);
     let before = rt.state.settings.theme;
     rt.update(|d, _| {
         d.palette_query.replace_text("nord");
@@ -132,7 +128,7 @@ fn typing_in_general_palette_never_changes_theme() {
 /// command with one is a single line, as tall as one without.
 #[test]
 fn phone_rows_draw_no_chords() {
-    let mut rt = palette(true, true);
+    let mut rt = palette(true);
     rt.update(|d, _| {
         d.palette_query.replace_text("new tab");
         d.palette_edited();

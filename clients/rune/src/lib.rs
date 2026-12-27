@@ -90,7 +90,7 @@ pub fn run_window() {
     let window = app.handle();
     let mut perf_hook = perf::frame_hook();
     app.init(move || {
-        let mut desk = Desk::new(&resolved).with_phone(true);
+        let mut desk = Desk::new(&resolved);
         desk.window_laid_out(SIZE.into());
         desk.machines.window = Some(window);
         desk.machines.pending = options.links.iter().map(|link| link.0.clone()).collect();

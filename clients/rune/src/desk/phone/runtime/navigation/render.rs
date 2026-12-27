@@ -21,7 +21,10 @@ mod titles;
 #[test]
 fn session_browser_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    let light = crate::theme::all().find(|theme| !theme.dark).unwrap();
+    let light = crate::theme::themes()
+        .iter()
+        .find(|theme| !theme.dark)
+        .unwrap();
     for size in [(393, 852), (320, 568), (768, 1024)] {
         for (appearance, theme) in [("dark", None), ("light", Some(light))] {
             let (_, mut rt) = detailed_at(size, 1.0);
@@ -46,18 +49,14 @@ fn session_browser_visual_review_frames() {
             renderer.snap(&mut rt, size, &format!("scrolled-{appearance}"));
             tap(&mut rt, "phone-session-query", 0.5);
             rt.update(|d, _| {
-                d.phone.as_mut().unwrap().query.replace_text("review");
+                d.phone.query.replace_text("review");
             });
             rt.update(crate::desk::Desk::phone_search_edited);
             settle_for_snapshot(&mut rt);
             assert!(rt.find("phone-session-pane-@2").is_some());
             renderer.paint(&mut rt, size, &format!("matching-{appearance}"));
             rt.update(|d, _| {
-                d.phone
-                    .as_mut()
-                    .unwrap()
-                    .query
-                    .replace_text("nothing matches");
+                d.phone.query.replace_text("nothing matches");
             });
             rt.update(crate::desk::Desk::phone_search_edited);
             renderer.snap(&mut rt, size, &format!("search-{appearance}"));
@@ -236,7 +235,7 @@ fn retina_navigation_visual_review_frames() {
         settle_for_snapshot(&mut rt);
         tap(&mut rt, "phone-session-query", 0.1);
         rt.update(|d, tx| {
-            d.phone.as_mut().unwrap().query.replace_text("review");
+            d.phone.query.replace_text("review");
             d.phone_search_edited(tx);
         });
         settle_for_snapshot(&mut rt);

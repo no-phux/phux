@@ -118,8 +118,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "Set for a process that is to have the tools of one share and no others. \
-                Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -145,7 +145,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Unstable",
         about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. \
                 They can change or go without notice. `PHUX_BLOOD_TUI` names \
-                the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired \
+                the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the \
+                directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired \
                 and refused with the setting that replaced it; `PHUX_WT_ADDR` is \
                 retired with the WebTransport listener and ignored with a warning.",
         names: &[
@@ -167,6 +168,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_RENDER_PROF",
             "PHUX_REQUIRE_PAIRED",
             "PHUX_TTY_READINESS",
+            "PHUX_WEB_PAGE",
             "PHUX_WORKLOAD_MTLS",
             "PHUX_WORK_IDLE_EXIT_SECS",
             "PHUX_WSL_DISTRO",

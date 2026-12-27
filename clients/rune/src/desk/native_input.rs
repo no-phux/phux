@@ -192,9 +192,7 @@ impl Bridge {
                 field.cancel_composition(d);
             }
             d.connection.preedit = None;
-            if let Some(phone) = &mut d.phone {
-                phone.release();
-            }
+            d.phone.release();
             tx.instant();
         });
     }
@@ -378,10 +376,9 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
         if let Target::Field(field, _) = target {
             if matches!(field, target::Field::Composer(_)) {
                 d.close_composer(tx);
-                if let Some(phone) = &mut d.phone {
-                    phone.keyboard = false;
-                    phone.release();
-                }
+                let phone = &mut d.phone;
+                phone.keyboard = false;
+                phone.release();
                 return;
             }
             field.cancel_composition(d);
@@ -394,11 +391,9 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
             }
         }
         // Dismissing a field's keyboard says nothing about the terminal's.
-        if matches!(target, Target::Terminal(_))
-            && let Some(phone) = &mut d.phone
-        {
-            phone.keyboard = false;
-            phone.release();
+        if matches!(target, Target::Terminal(_)) {
+            d.phone.keyboard = false;
+            d.phone.release();
         }
         tx.blur();
     });

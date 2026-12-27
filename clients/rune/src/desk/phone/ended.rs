@@ -37,9 +37,9 @@ impl Desk {
             let id = crate::desk::view_intent::resource_session(topology, &shown.resource)?;
             Some((id, topology.session(id)?.name.clone(), epoch))
         });
-        if let (Some(phone), Some(left)) = (self.phone.as_mut(), left) {
-            phone.ended.left = Some(left);
-            phone.ended.missing = None;
+        if let Some(left) = left {
+            self.phone.ended.left = Some(left);
+            self.phone.ended.missing = None;
         }
     }
 
@@ -50,9 +50,7 @@ impl Desk {
         let (clock, epoch) = (self.clock, self.connection.view_epoch);
         let live = self.connection.status == Status::Attached;
         let topology = self.connection.topology.as_ref();
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let ended = &mut phone.ended;
         if ended.parked {
             return true;
@@ -86,30 +84,27 @@ impl Desk {
     }
 
     /// The phone is waiting to see whether its session ended: poll again.
-    pub(in crate::desk) fn phone_session_ending(&self) -> bool {
-        (self.phone.as_ref()).is_some_and(|p| !p.ended.parked && p.ended.missing.is_some())
+    pub(in crate::desk) const fn phone_session_ending(&self) -> bool {
+        !self.phone.ended.parked && self.phone.ended.missing.is_some()
     }
 
     /// Parked on Sessions: nothing is on its way to the stage.
-    pub(in crate::desk) fn phone_parked(&self) -> bool {
-        (self.phone.as_ref()).is_some_and(|p| p.ended.parked)
+    pub(in crate::desk) const fn phone_parked(&self) -> bool {
+        self.phone.ended.parked
     }
 
     /// Sessions, with no pane opening under it until one is picked.
     pub(in crate::desk) fn park_phone_on_sessions(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.ended = Ended {
-                parked: true,
-                ..Ended::default()
-            };
-        }
+        let phone = &mut self.phone;
+        phone.ended = Ended {
+            parked: true,
+            ..Ended::default()
+        };
         self.open_phone_sessions();
     }
 
     /// A pane chosen: the phone opens panes again.
     pub(in crate::desk) fn phone_unpark(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.ended = Ended::default();
-        }
+        self.phone.ended = Ended::default();
     }
 }

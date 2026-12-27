@@ -35,14 +35,12 @@ impl Desk {
 
     /// How far past history's top the finger on the terminal has dragged.
     fn stretched(&self) -> f32 {
-        let touch = self.phone.as_ref().and_then(|p| p.touch.as_ref());
+        let touch = self.phone.touch.as_ref();
         touch.map_or(0.0, |touch| touch.over)
     }
 
     fn stretch(&mut self, over: f32) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let h = phone.stage[1].max(1.0);
         if let Some(touch) = phone.touch.as_mut() {
             touch.over = over;
@@ -60,12 +58,11 @@ impl Desk {
         if over <= 0.0 {
             return false;
         }
-        if let Some(phone) = self.phone.as_ref() {
-            phone
-                .follow
-                .overscroll
-                .set_with_velocity([0.0; 2], [0.0, speed]);
-        }
+        let phone = &self.phone;
+        phone
+            .follow
+            .overscroll
+            .set_with_velocity([0.0; 2], [0.0, speed]);
         true
     }
 
@@ -82,13 +79,12 @@ impl Desk {
         if speed <= 0.0 {
             return;
         }
-        if let Some(phone) = self.phone.as_ref() {
-            let speed = speed.min(BOUNCE_MAX);
-            phone
-                .follow
-                .overscroll
-                .set_with_velocity([0.0; 2], [0.0, speed]);
-        }
+        let phone = &self.phone;
+        let speed = speed.min(BOUNCE_MAX);
+        phone
+            .follow
+            .overscroll
+            .set_with_velocity([0.0; 2], [0.0, speed]);
     }
 
     /// Whether `terminal` shows the top of its local history.
@@ -104,7 +100,7 @@ impl Desk {
     /// The stretch the shown terminal's grid follows on a phone, when its
     /// scrolling is local history's.
     pub(crate) fn scrollback_stretch(&self, terminal: &ResourceId) -> Option<&Live<[f32; 2]>> {
-        let phone = self.phone.as_ref()?;
+        let phone = &self.phone;
         let shown = self.connection.shown.as_ref()?;
         (&shown.resource == terminal && self.scrolls_history(terminal))
             .then_some(&phone.follow.overscroll)

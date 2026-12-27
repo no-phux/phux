@@ -55,10 +55,9 @@ impl Keymap {
                     plugins.insert(key.clone(), plugin);
                     user.push((key, None));
                 }
-                _ => match named(name) {
-                    Some(action) => user.push((key, Some(action))),
-                    None => problems.push(format!("{chord}: no command named {name}")),
-                },
+                // A name this app lacks is the computer's app's, which reads
+                // the same file.
+                _ => user.extend(named(name).map(|action| (key, Some(action)))),
             }
         }
         let map = Self {
