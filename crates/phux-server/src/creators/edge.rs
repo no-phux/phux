@@ -127,9 +127,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
             server: self.server,
             creators: &self.ready,
             declared: &|made_by: &FlavorRef| {
-                let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
                 let (_, at) = newest_of(conns, &made_by.creator)?;
-                Some(at.declaration.flavor(base)?.facts)
+                Some(at.declaration.flavor(made_by.stands_on())?.facts)
             },
             caller: ask.caller,
             viewer: ask.viewer,
@@ -201,8 +200,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 // Core said that it is away, if that matters.
                 continue;
             };
-            let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-            let Some(flavor) = at.declaration.flavor(base) else {
+            let Some(flavor) = at.declaration.flavor(made_by.stands_on()) else {
                 let why = format!("{} has no flavor {}", made_by.creator, made_by.flavor);
                 return Err(No::new(ErrorCode::NotFound, "no_flavor", why));
             };
