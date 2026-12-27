@@ -132,7 +132,7 @@ after them.
 
 | On 1.x | On 2.0 |
 | --- | --- |
-| `phux agent doc serve`: a document over a pipe | [`phux show`](#show-a-file-or-a-page), or [a creator](./creators.md) of your own |
+| `agent doc serve`: a document over a pipe | [`phux show`](#show-a-file-or-a-page), or [a creator](./creators.md) of your own |
 | The ready-made tiles of a folder and of notifications | |
 | `phux agent tree mirror`, `phux agent surface mirror`: another program's window or a whole screen | Web pages only |
 | `[[mirrors]]`, and picking a screen in an app | |
