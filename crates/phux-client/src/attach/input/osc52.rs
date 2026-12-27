@@ -55,10 +55,6 @@ impl Osc52Capture {
         }
         self.body = Vec::new();
     }
-
-    pub(super) const fn take(&mut self) -> Option<Vec<u8>> {
-        self.reply.take()
-    }
 }
 
 #[cfg(test)]

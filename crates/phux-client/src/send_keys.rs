@@ -60,7 +60,7 @@ pub async fn send_to(socket: &Path, pane: ResourceId, keys: &[String]) -> Result
 
 /// A [`send_counted`] that stopped partway.
 #[derive(Debug)]
-pub struct SendFailure {
+pub(crate) struct SendFailure {
     /// Input events the server acknowledged before the failure. Zero after a
     /// connect failure or a refusal of the first event (or of the whole
     /// batch): nothing reached the pane. Anything else means part of the keys
@@ -76,7 +76,7 @@ pub struct SendFailure {
 /// # Errors
 ///
 /// A [`SendFailure`] carrying the events delivered before it.
-pub async fn send_counted(
+pub(crate) async fn send_counted(
     socket: &Path,
     pane: &ResourceId,
     keys: &[String],
@@ -134,46 +134,6 @@ pub fn submit_events(data: Vec<u8>, trust: PasteTrust) -> Vec<InputEvent> {
     events
 }
 
-/// [`paste_to`] and then `Enter`, as one `APPLY_INPUT`.
-///
-/// The pane receives the text and its submission together, and no other
-/// client's input can land between them. `Enter` replaces one trailing
-/// newline (LF or CRLF). With `quiet` (`(quiet, timeout)`), held as
-/// [`paste_when_quiet`]. Never split into separate writes: a server without
-/// `ACKNOWLEDGED_INPUT`, a satellite pane, or a payload over the
-/// `APPLY_INPUT` caps is refused with nothing sent.
-///
-/// # Errors
-///
-/// As [`send_when_quiet`].
-pub async fn paste_submit(
-    socket: &Path,
-    pane: &ResourceId,
-    mut data: Vec<u8>,
-    trust: PasteTrust,
-    quiet: Option<(std::time::Duration, std::time::Duration)>,
-) -> Result<QuietSend, SendFailure> {
-    if data.ends_with(b"\r\n") {
-        data.truncate(data.len() - 2);
-    } else if data.last() == Some(&b'\n') {
-        data.pop();
-    }
-    let events = submit_events(data, trust);
-    apply_batch(socket, pane, events, quiet).await
-}
-
-/// Deliver each built [`InputEvent`] to `pane` over `conn`, in order.
-pub(crate) async fn route_keys(
-    conn: &mut Connection,
-    pane: &ResourceId,
-    keys: &[String],
-) -> Result<(), AttachError> {
-    route_keys_counted(conn, pane, keys)
-        .await
-        .map(drop)
-        .map_err(|failure| failure.error)
-}
-
 /// [`route_keys`], counting the events acknowledged. One `APPLY_INPUT`
 /// when the server takes it, else one `ROUTE_INPUT` per event.
 async fn route_keys_counted(
@@ -217,160 +177,6 @@ async fn route_keys_counted(
 
 /// How long `--when-quiet` holds input when no `--timeout` is given.
 pub const DEFAULT_QUIET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// How often a [`send_when_quiet`] asks again while someone types.
-const QUIET_POLL: std::time::Duration = std::time::Duration::from_millis(200);
-
-/// How a [`send_when_quiet`] ended without failing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuietSend {
-    /// Written whole; this many input events.
-    Sent(usize),
-    /// Someone kept typing until the timeout; nothing was written.
-    TimedOut,
-    /// The server lacks `QUIET_INPUT`; nothing was sent.
-    ServerTooOld,
-}
-
-impl QuietSend {
-    /// A send that wrote nothing to `pane`, on the `--json` error contract
-    /// with its exit status: `server_too_old` (2) or, for anything else,
-    /// `timed_out` (124). `delivered` counts what earlier panes of a `#tag`
-    /// received.
-    #[must_use]
-    pub fn refusal(self, pane: &ResourceId, delivered: usize) -> (crate::contract::Refusal, u8) {
-        use crate::contract::{Refusal, codes};
-        let pane = crate::selector::format_terminal_id(pane);
-        let earlier = if delivered == 0 {
-            String::new()
-        } else {
-            format!(" (earlier panes received {delivered} events)")
-        };
-        if self == Self::ServerTooOld {
-            let message = format!(
-                "the server cannot hold keys until {pane} is quiet; nothing was sent to it{earlier}"
-            );
-            let remedy = "upgrade the server, or send without --when-quiet";
-            return (Refusal::new(codes::SERVER_TOO_OLD, message, remedy), 2);
-        }
-        let message = format!(
-            "someone kept typing into {pane} until the timeout; nothing was sent to it{earlier}"
-        );
-        let remedy = "re-run later, or with a longer --timeout";
-        (Refusal::new(codes::TIMED_OUT, message, remedy), 124)
-    }
-}
-
-/// [`send_counted`], held until nobody is typing into `pane`.
-///
-/// One `APPLY_INPUT` the server writes only once no attached client has
-/// typed into `pane` for `quiet` and no typed line is pending, asked again
-/// until `timeout`. Never falls back to `ROUTE_INPUT`:
-/// a satellite without `QUIET_INPUT`, or a batch over the `APPLY_INPUT`
-/// caps, is refused with nothing sent.
-///
-/// # Errors
-///
-/// A [`SendFailure`]; `delivered` is the batch's size only when its delivery
-/// is unknown.
-pub async fn send_when_quiet(
-    socket: &Path,
-    pane: &ResourceId,
-    keys: &[String],
-    quiet: std::time::Duration,
-    timeout: std::time::Duration,
-) -> Result<QuietSend, SendFailure> {
-    apply_batch(socket, pane, events_for(keys), Some((quiet, timeout))).await
-}
-
-/// [`paste_to`], held until nobody is typing into `pane`, as
-/// [`send_when_quiet`]: one paste event, so `Sent(1)`.
-///
-/// # Errors
-///
-/// As [`send_when_quiet`].
-pub async fn paste_when_quiet(
-    socket: &Path,
-    pane: &ResourceId,
-    data: Vec<u8>,
-    trust: PasteTrust,
-    quiet: std::time::Duration,
-    timeout: std::time::Duration,
-) -> Result<QuietSend, SendFailure> {
-    let events = vec![InputEvent::Paste(PasteEvent { trust, data })];
-    apply_batch(socket, pane, events, Some((quiet, timeout))).await
-}
-
-/// `events` as one `APPLY_INPUT`, never split. With `quiet`
-/// (`(quiet, timeout)`), asked again while someone types until `timeout`.
-async fn apply_batch(
-    socket: &Path,
-    pane: &ResourceId,
-    events: Vec<InputEvent>,
-    quiet: Option<(std::time::Duration, std::time::Duration)>,
-) -> Result<QuietSend, SendFailure> {
-    let refused = |message: &str| SendFailure {
-        delivered: 0,
-        error: AttachError::Refused(message.to_owned()),
-    };
-    let mut conn = Connection::connect(socket)
-        .await
-        .map_err(|error| SendFailure {
-            delivered: 0,
-            error,
-        })?;
-    if quiet.is_some()
-        && !conn
-            .server_features_ext2()
-            .contains(phux_protocol::caps::ServerFeatureExt2::QuietInput)
-    {
-        return Ok(QuietSend::ServerTooOld);
-    }
-    if quiet.is_none()
-        && !conn.negotiated_bootstrap().is_some_and(|negotiated| {
-            negotiated
-                .server_features
-                .contains(ServerFeature::AcknowledgedInput)
-        })
-    {
-        return Err(refused(
-            "the server cannot take this input as one write; nothing was sent (upgrade it)",
-        ));
-    }
-    let total = events.len();
-    if phux_client_core::input_replay::validate_apply_input_batch(&events).is_err() {
-        return Err(refused("too much input for one send; nothing was sent"));
-    }
-    let quiet_ms = quiet.map(|(quiet, _)| u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX));
-    let deadline =
-        tokio::time::Instant::now() + quiet.map_or_else(Default::default, |(_, timeout)| timeout);
-    loop {
-        match apply_whole(&mut conn, pane, events.clone(), quiet_ms).await {
-            Some(Ok(())) => return Ok(QuietSend::Sent(total)),
-            Some(Err(Applied::NotQuiet)) => {}
-            Some(Err(error)) => {
-                return Err(SendFailure {
-                    delivered: if matches!(error, Applied::Unknown(_)) {
-                        total
-                    } else {
-                        0
-                    },
-                    error: error.into_attach(),
-                });
-            }
-            None => {
-                return Err(refused(
-                    "the pane's server cannot take this send; nothing was sent",
-                ));
-            }
-        }
-        let now = tokio::time::Instant::now();
-        if now >= deadline {
-            return Ok(QuietSend::TimedOut);
-        }
-        tokio::time::sleep(QUIET_POLL.min(deadline - now)).await;
-    }
-}
 
 /// Why one whole-batch `APPLY_INPUT` failed.
 enum Applied {

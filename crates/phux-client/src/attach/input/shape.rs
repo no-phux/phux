@@ -48,10 +48,6 @@ impl ShapeCapture {
             self.shape = Some(shape - b'0');
         }
     }
-
-    pub(super) const fn take(&mut self) -> Option<u8> {
-        self.shape.take()
-    }
 }
 
 #[cfg(test)]

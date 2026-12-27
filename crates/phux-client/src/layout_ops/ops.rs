@@ -190,7 +190,7 @@ impl<'a> LayoutOps<'a> {
     /// # Errors
     ///
     /// As [`Self::mutate`].
-    pub async fn mutate_or_seed(
+    pub(crate) async fn mutate_or_seed(
         &mut self,
         fallback: ArrangementDoc,
         mutation: LayoutMutation,

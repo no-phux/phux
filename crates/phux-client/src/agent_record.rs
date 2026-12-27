@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, RESOURCE_AGENT_KEY, Scope};
+use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
 use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::agent_meta::{AgentRecord, parse_agent_record};
@@ -33,53 +33,6 @@ pub async fn get_record(
         answer.map(|value| value.as_deref().and_then(parse_agent_record)),
         degradation,
     ))
-}
-
-/// Write `record` to `pane`, then confirm with a trailing `GET_METADATA`.
-///
-/// A `record` without a `kind` keeps the pane's current one, read first
-/// with `request_id + 2`, so renaming a detected agent does not make it
-/// kindless. The read-back consumes `request_id + 1`. `SET_METADATA` has no
-/// reply, so the ordered read-back proves the write applied before the
-/// process exits.
-pub async fn set_record(
-    conn: &mut Connection,
-    request_id: u32,
-    pane: &ResourceId,
-    record: &AgentRecord,
-) -> Result<(Answer<Option<AgentRecord>>, Degradation), AttachError> {
-    let mut record = record.clone();
-    let prefetch = if record.kind.is_none() {
-        let (current, degradation) = get_record(conn, pane, request_id.wrapping_add(2)).await?;
-        record.kind = current.ok().flatten().and_then(|current| current.kind);
-        degradation
-    } else {
-        Degradation::default()
-    };
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Resource(pane.clone()),
-        key: RESOURCE_AGENT_KEY.to_owned(),
-        value: record.encode(),
-    })
-    .await?;
-    let (answer, degradation) = get_record(conn, pane, request_id.wrapping_add(1)).await?;
-    Ok((answer, prefetch.and(degradation)))
-}
-
-/// Delete `pane`'s record, confirmed like [`set_record`].
-pub async fn clear_record(
-    conn: &mut Connection,
-    request_id: u32,
-    pane: &ResourceId,
-) -> Result<(Answer<Option<AgentRecord>>, Degradation), AttachError> {
-    conn.send(&FrameKind::DeleteMetadata {
-        request_id,
-        scope: Scope::Resource(pane.clone()),
-        key: RESOURCE_AGENT_KEY.to_owned(),
-    })
-    .await?;
-    get_record(conn, pane, request_id.wrapping_add(1)).await
 }
 
 /// Fetch every pane's decoded `phux.agent/v1` record over one connection.
@@ -111,7 +64,7 @@ pub async fn fetch_index(
 
 /// [`fetch_index`] for `panes` on an open connection, numbering its
 /// requests from `first_request_id` so they stay clear of the caller's.
-pub async fn fetch_index_on<'a>(
+pub(crate) async fn fetch_index_on<'a>(
     conn: &mut Connection,
     panes: impl IntoIterator<Item = &'a ResourceId>,
     first_request_id: u32,

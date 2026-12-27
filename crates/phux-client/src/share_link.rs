@@ -14,7 +14,7 @@ use phux_protocol::policy::SHARE_ALPN;
 
 /// A hub uplink this machine can use for shares.
 #[derive(Debug, Clone)]
-pub struct ShareLink {
+pub(crate) struct ShareLink {
     name: String,
     hub: String,
     host: String,
@@ -31,7 +31,7 @@ pub struct ShareLink {
 /// # Errors
 ///
 /// An enabled entry that is not a usable share uplink.
-pub fn share_links(entries: &[UplinkConfigEntry]) -> Result<Vec<ShareLink>, String> {
+pub(crate) fn share_links(entries: &[UplinkConfigEntry]) -> Result<Vec<ShareLink>, String> {
     entries
         .iter()
         .filter(|entry| {
@@ -75,18 +75,6 @@ impl ShareLink {
             client_key: entry.client_key.clone(),
             link: entry.link,
         })
-    }
-
-    /// Whether this uplink is share-only (a share credential) or a full join.
-    #[must_use]
-    pub const fn link(&self) -> UplinkLink {
-        self.link
-    }
-
-    /// The satellite or share name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
     }
 
     /// The ALPN a share key is offered on. Never the terminal ALPN.

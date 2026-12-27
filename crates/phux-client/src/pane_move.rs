@@ -19,7 +19,7 @@ use crate::layout_ops::{LayoutMutation, LayoutOps, LayoutOpsError};
 
 /// A confirmed pane move and the destination topology that won publication.
 #[derive(Debug, Clone)]
-pub struct PaneMoveOutcome {
+pub(crate) struct PaneMoveOutcome {
     /// Fresh server-reported name of the destination session.
     pub destination_session_name: String,
     /// Confirmed destination workspace, suitable for immediate TUI adoption.
@@ -30,7 +30,7 @@ pub struct PaneMoveOutcome {
 
 /// Failures from the canonical move transaction.
 #[derive(Debug, Error)]
-pub enum PaneMoveError {
+pub(crate) enum PaneMoveError {
     /// Source and destination must be distinct.
     #[error("source and destination must be different panes")]
     SamePane,
@@ -73,7 +73,7 @@ pub enum PaneMoveError {
 /// Refuses stale, same-pane, satellite, and invalid-layout selections before
 /// changing ownership. A cross-session placement failure reports whether the
 /// move was undone.
-pub async fn move_pane(
+pub(crate) async fn move_pane(
     conn: &mut Connection,
     source: ResourceId,
     target: ResourceId,

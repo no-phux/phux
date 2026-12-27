@@ -47,9 +47,7 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
-pub use spec::{
-    agent_spawn_frame, baseline_features, bearer_whoami, federated_snapshot, two_pane_state,
-};
+pub(crate) use spec::{agent_spawn_frame, baseline_features, bearer_whoami, federated_snapshot, two_pane_state};
 
 use reply::reference_reply;
 
@@ -359,7 +357,7 @@ pub async fn connect_one(
 /// # Panics
 ///
 /// If an accept fails.
-pub async fn serve_every(
+pub(crate) async fn serve_every(
     listener: UnixListener,
     make_spec: impl Fn() -> ScriptSpec + Send + 'static,
 ) {
@@ -392,7 +390,7 @@ pub fn spawn_serve_every(
 ///
 /// If the bind fails.
 #[must_use]
-pub fn spawn_hold_silent(
+pub(crate) fn spawn_hold_silent(
     dir: &std::path::Path,
 ) -> (std::path::PathBuf, tokio::task::JoinHandle<()>) {
     let socket = dir.join("phux.sock");
@@ -408,7 +406,7 @@ pub fn spawn_hold_silent(
 /// # Panics
 ///
 /// If an accept fails.
-pub async fn hold_silent(listener: UnixListener) {
+pub(crate) async fn hold_silent(listener: UnixListener) {
     loop {
         let (stream, _) = listener.accept().await.expect("accept stalled client");
         tokio::spawn(async move {

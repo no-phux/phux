@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use phux_protocol::ids::{IdempotencyKey, ResourceId};
-use phux_protocol::wire::frame::{Command, CommandResult, InputMode, TerminalSignal};
+use phux_protocol::wire::frame::{Command, CommandResult, TerminalSignal};
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -26,7 +26,7 @@ const SIGNALS: [(&str, TerminalSignal); 5] = [
 
 /// The accepted signal names, in schema order.
 #[must_use]
-pub fn signal_names() -> [&'static str; SIGNALS.len()] {
+pub(crate) fn signal_names() -> [&'static str; SIGNALS.len()] {
     SIGNALS.map(|(name, _)| name)
 }
 
@@ -75,34 +75,10 @@ impl LeaseOutcome {
     }
 }
 
-/// The `ACQUIRE_INPUT { Seize }` command that seizes `terminal_id`'s input
-/// lease (`phux take`): preempts any current holder.
-///
-/// `ttl_ms` is ADR-0033's lease TTL — `0` means "held until released or the
-/// connection drops"; any other value arms the server-side expiry timer and,
-/// with `features_ext2.PRINCIPAL_LEASE`, makes the lease the caller's
-/// principal's, outliving this connection (`phux take --ttl SECS`).
-#[must_use]
-pub const fn take_command(terminal_id: ResourceId, ttl_ms: u32) -> Command {
-    Command::AcquireInput {
-        terminal_id,
-        mode: InputMode::Seize,
-        ttl_ms,
-    }
-}
-
-/// The `RELEASE_INPUT` command that returns `terminal_id` to open input
-/// (`phux give`): idempotent on an open pane, refused while someone else
-/// holds it.
-#[must_use]
-pub const fn give_command(terminal_id: ResourceId) -> Command {
-    Command::ReleaseInput { terminal_id }
-}
-
 /// The `SIGNAL_TERMINAL` command that delivers `signal` to `terminal_id`'s
 /// process group (`phux signal`).
 #[must_use]
-pub const fn signal_command(terminal_id: ResourceId, signal: TerminalSignal) -> Command {
+pub(crate) const fn signal_command(terminal_id: ResourceId, signal: TerminalSignal) -> Command {
     Command::SignalTerminal {
         terminal_id,
         signal,
@@ -115,7 +91,7 @@ pub const fn signal_command(terminal_id: ResourceId, signal: TerminalSignal) -> 
 ///
 /// A repeat with the same key answers the first result and delivers nothing
 /// (`docs/protocol.md#receipts-retries-and-backpressure`).
-pub async fn signal_keyed(
+pub(crate) async fn signal_keyed(
     conn: &mut Connection,
     request_id: u32,
     terminal_id: ResourceId,

@@ -33,12 +33,8 @@ const JSON_SCHEMA_VERSION: u8 = 1;
 /// `--json` vocabulary in [`crate::contract::codes`]
 /// (`docs/scripting.md#json-output-and-errors`).
 pub mod codes {
-    pub use crate::contract::codes::{
-        CROSS_SESSION, DESTINATION_LAYOUT_FAILED, INTERNAL_ERROR, INVALID_RATIO, INVALID_SELECTOR,
-        LAYOUT_MISSING, LAYOUT_REJECTED, MOVE_REFUSED, NOT_A_TAB, PANE_ALREADY_IN_LAYOUT,
-        PANE_NOT_IN_LAYOUT, SAME_PANE, SATELLITE_TARGET, SELECTOR_MISS, SELECTOR_NOT_SINGLE,
-        SLOT_TABS_UNSUPPORTED, TRANSPORT, UNKNOWN_TERMINAL_SESSION,
-    };
+    pub use crate::contract::codes::{INTERNAL_ERROR, INVALID_SELECTOR, SAME_PANE, SATELLITE_TARGET, SELECTOR_NOT_SINGLE, TRANSPORT};
+    pub(crate) use crate::contract::codes::{CROSS_SESSION, DESTINATION_LAYOUT_FAILED, INVALID_RATIO, LAYOUT_MISSING, LAYOUT_REJECTED, MOVE_REFUSED, NOT_A_TAB, PANE_ALREADY_IN_LAYOUT, PANE_NOT_IN_LAYOUT, SELECTOR_MISS, SLOT_TABS_UNSUPPORTED, UNKNOWN_TERMINAL_SESSION};
 }
 
 /// The user-facing divider direction of a split.
@@ -143,7 +139,7 @@ pub struct SpatialOutcome {
 /// A refusal on the `--json` error contract: a stable code, the message,
 /// the remedy, and the exit code the CLI reports it with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpatialRefusal {
+pub(crate) struct SpatialRefusal {
     /// Stable code from [`codes`].
     pub code: &'static str,
     /// What went wrong.

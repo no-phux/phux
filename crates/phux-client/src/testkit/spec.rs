@@ -15,7 +15,7 @@ use super::{EndOfScript, FIXTURE_BOOTSTRAP_ID, FIXTURE_STREAM_ID, OrgFixture, Sc
 /// every word-0 bit but the transport-gated `QUIC_STREAMS`, and the extended
 /// bits `PATH_QUERY` through `NATIVE_AGENT_LAUNCH`. Later bits stay opt-in.
 #[must_use]
-pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
+pub(crate) const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
     use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
     (
         ServerFeatureSet::all().without(ServerFeature::QuicStreams),
@@ -38,7 +38,7 @@ pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
 
 /// A bearer-authenticated `whoami` record, for the whoami tests of each shell.
 #[must_use]
-pub fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
+pub(crate) fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
     phux_protocol::wire::frame::WhoamiRecord {
         schema_version: 1,
         principal: Some("phone".to_owned()),
@@ -58,7 +58,7 @@ pub fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
 /// A snapshot from a hub: one local session, a live satellite with one
 /// session, and one the hub could not reach.
 #[must_use]
-pub fn federated_snapshot() -> SessionSnapshot {
+pub(crate) fn federated_snapshot() -> SessionSnapshot {
     use phux_protocol::ids::{SatelliteHost, SessionId, WindowId};
     use phux_protocol::wire::info::{
         HostInventory, HostSessionInfo, ResourceInfo, SessionInfo, WindowInfo,
@@ -102,7 +102,7 @@ pub fn federated_snapshot() -> SessionSnapshot {
 /// Session `work` (id 1) with one window `shell` (id 10) holding `@1`
 /// (focused) and `@2`.
 #[must_use]
-pub fn two_pane_state() -> SessionSnapshot {
+pub(crate) fn two_pane_state() -> SessionSnapshot {
     use phux_protocol::ids::{SessionId, WindowId};
     use phux_protocol::wire::info::{ResourceInfo, SessionInfo, WindowInfo};
     let (session, window) = (SessionId::new(1), WindowId::new(10));
@@ -117,7 +117,7 @@ pub fn two_pane_state() -> SessionSnapshot {
 
 /// A minimal `SPAWN_RESOURCE` running `agent`, request id 1.
 #[must_use]
-pub fn agent_spawn_frame() -> FrameKind {
+pub(crate) fn agent_spawn_frame() -> FrameKind {
     FrameKind::SpawnResource {
         request_id: 1,
         group: phux_protocol::ids::GroupId::new(1),
@@ -158,7 +158,7 @@ impl ScriptSpec {
     /// The synthesized raw-VT bootstrap the server pushes before the
     /// `ATTACH_RESOURCE` acknowledgement.
     #[must_use]
-    pub fn priming_snapshot(
+    pub(crate) fn priming_snapshot(
         mut self,
         terminal: &ResourceId,
         cols: u16,
@@ -181,7 +181,7 @@ impl ScriptSpec {
     ///
     /// On more than `u32::MAX` lines, which no fixture has.
     #[must_use]
-    pub fn agent_log_bootstrap(mut self, session: &ResourceId, lines: &[&str]) -> Self {
+    pub(crate) fn agent_log_bootstrap(mut self, session: &ResourceId, lines: &[&str]) -> Self {
         let stream_id = FIXTURE_STREAM_ID;
         let bootstrap_id = FIXTURE_BOOTSTRAP_ID;
         self.priming = vec![FrameKind::BootstrapBegin {
@@ -217,7 +217,7 @@ impl ScriptSpec {
     /// Frame order stays fixed: BEGIN, CHUNK, then READY, or `RESOURCE_CLOSED`
     /// when `closed` models a resource ending during its bootstrap.
     #[must_use]
-    pub fn agent_log_bootstrap_bytes(
+    pub(crate) fn agent_log_bootstrap_bytes(
         mut self,
         session: &ResourceId,
         bytes: &[u8],
@@ -244,7 +244,7 @@ impl ScriptSpec {
     /// `OkWith(Json({"seq", "ts_ms"}))` for the stamped header, or
     /// `Error { code, .. }` for one of the typed refusals.
     #[must_use]
-    pub fn append_result(mut self, result: CommandResult) -> Self {
+    pub(crate) fn append_result(mut self, result: CommandResult) -> Self {
         self.append_result = Some(result);
         self
     }
@@ -252,7 +252,7 @@ impl ScriptSpec {
     /// What every `APPLY_INPUT` is answered with: `Error { code:
     /// PRECONDITION_FAILED, .. }` for a pane someone keeps typing into.
     #[must_use]
-    pub fn apply_result(mut self, result: CommandResult) -> Self {
+    pub(crate) fn apply_result(mut self, result: CommandResult) -> Self {
         self.apply_result = Some(result);
         self
     }
@@ -293,7 +293,7 @@ impl ScriptSpec {
     /// Frames pushed right after the next `GET_STATE` ack (one batch per
     /// call): an event that happened after the snapshot was cut.
     #[must_use]
-    pub fn push_after_state(mut self, frames: Vec<FrameKind>) -> Self {
+    pub(crate) fn push_after_state(mut self, frames: Vec<FrameKind>) -> Self {
         self.after_state.push_back(frames);
         self
     }
@@ -336,7 +336,7 @@ impl ScriptSpec {
     /// of the next ack. Belongs to that request's correlation and must
     /// survive this one's wait.
     #[must_use]
-    pub fn foreign_ack(mut self, request_id: u32) -> Self {
+    pub(crate) fn foreign_ack(mut self, request_id: u32) -> Self {
         self.pre_ack
             .push(phux_wire_fixtures::command_ok(request_id));
         self
@@ -346,7 +346,7 @@ impl ScriptSpec {
     /// set it. Prefer this over [`Self::metadata`] when the client also
     /// writes the key.
     #[must_use]
-    pub fn stored_metadata(mut self, scope: Scope, key: &str, value: Vec<u8>) -> Self {
+    pub(crate) fn stored_metadata(mut self, scope: Scope, key: &str, value: Vec<u8>) -> Self {
         self.metadata_store.push((scope, key.to_owned(), value));
         self
     }
@@ -373,7 +373,7 @@ impl ScriptSpec {
     /// oversized value or a racing writer looks from this session. Pair
     /// with [`Self::stored_metadata`] to seed what a confirming read sees.
     #[must_use]
-    pub fn drop_metadata_writes(mut self, scope: Scope, key: &str) -> Self {
+    pub(crate) fn drop_metadata_writes(mut self, scope: Scope, key: &str) -> Self {
         self.dropped_metadata_writes.insert((scope, key.to_owned()));
         self
     }
@@ -381,14 +381,14 @@ impl ScriptSpec {
     /// The `RESOURCE_SPAWNED` payload a `SPAWN_RESOURCE` is answered with;
     /// mandatory for a script whose client spawns.
     #[must_use]
-    pub fn spawn_result(mut self, result: SpawnResult) -> Self {
+    pub(crate) fn spawn_result(mut self, result: SpawnResult) -> Self {
         self.spawn = Some(result);
         self
     }
 
     /// The result returned for every `MOVE_RESOURCE` request.
     #[must_use]
-    pub fn move_result(mut self, result: MoveResult) -> Self {
+    pub(crate) fn move_result(mut self, result: MoveResult) -> Self {
         self.move_result = Some(result);
         self
     }
@@ -396,7 +396,7 @@ impl ScriptSpec {
     /// Refuse every `GET_STATE` with a *correlated* `ERROR`: a scoped
     /// workload's inventory read that dispatch denies.
     #[must_use]
-    pub fn refuse_state(mut self, code: ErrorCode, message: &str) -> Self {
+    pub(crate) fn refuse_state(mut self, code: ErrorCode, message: &str) -> Self {
         self.state_error = Some((code, message.to_owned()));
         self
     }
@@ -404,7 +404,7 @@ impl ScriptSpec {
     /// Refuse every `SPAWN_RESOURCE` with a correlated `ERROR`, as a hub
     /// relays a satellite's refusal.
     #[must_use]
-    pub fn refuse_spawn(mut self, code: ErrorCode, message: &str) -> Self {
+    pub(crate) fn refuse_spawn(mut self, code: ErrorCode, message: &str) -> Self {
         self.spawn_error = Some((code, message.to_owned()));
         self
     }
@@ -412,7 +412,7 @@ impl ScriptSpec {
     /// Refuse every `UPGRADE` the way `handle_upgrade` reports a failed
     /// preparation: a `COMMAND_RESULT` error carrying `message`.
     #[must_use]
-    pub fn refuse_upgrade(mut self, message: &str) -> Self {
+    pub(crate) fn refuse_upgrade(mut self, message: &str) -> Self {
         self.upgrade_error = Some(message.to_owned());
         self
     }
@@ -432,7 +432,7 @@ impl ScriptSpec {
     /// The client count a `DetachClients` command acks with. Defaults to `0`
     /// when unset, matching a real server that matched nobody.
     #[must_use]
-    pub const fn detach_result(mut self, count: u64) -> Self {
+    pub(crate) const fn detach_result(mut self, count: u64) -> Self {
         self.detach_result = Some(count);
         self
     }
@@ -440,7 +440,7 @@ impl ScriptSpec {
     /// Never answer `GET_SCREEN`: a deliberately wedged peer a deadline must
     /// survive. Everything else is still answered.
     #[must_use]
-    pub const fn wedge_screen_reads(mut self) -> Self {
+    pub(crate) const fn wedge_screen_reads(mut self) -> Self {
         self.wedge_screen_reads = true;
         self
     }
@@ -462,7 +462,7 @@ impl ScriptSpec {
     /// `ACKNOWLEDGED_INPUT` takes them as separate writes, so this one does
     /// not advertise it.
     #[must_use]
-    pub const fn wedge_input_after(mut self, acked: usize) -> Self {
+    pub(crate) const fn wedge_input_after(mut self, acked: usize) -> Self {
         self.input_acks_left = Some(acked);
         self.server_features = self
             .server_features
@@ -487,7 +487,7 @@ impl ScriptSpec {
     /// Append frames released only once the client subscribes to this exact
     /// `(scope, key)`, so a client watching the wrong key sees nothing.
     #[must_use]
-    pub fn push_after_subscribe(
+    pub(crate) fn push_after_subscribe(
         mut self,
         scope: Scope,
         key: impl Into<String>,

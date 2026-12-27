@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::CommandResult;
 /// Explain a [`CommandResult`] a caller did not expect, attributed to `verb`:
 /// `"{verb} failed: {message}"` for an `Error`, else [`unexpected_reply`].
 #[must_use]
-pub fn explain_unexpected(verb: &str, result: &CommandResult) -> String {
+pub(crate) fn explain_unexpected(verb: &str, result: &CommandResult) -> String {
     match result {
         CommandResult::Error { message, .. } => format!("{verb} failed: {message}"),
         _ => unexpected_reply(verb),

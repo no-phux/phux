@@ -33,26 +33,22 @@ mod inventory;
 mod relaunch_approval;
 pub use relaunch_approval::{approve_relaunch, prepare_relaunch};
 mod requests;
-pub use requests::{OrganizeRequest, RelaunchRequest, RmRequest};
+pub use requests::{RelaunchRequest, RmRequest};
 mod session_workflows;
 mod verbs;
 
-pub use inventory::{
-    KeyMatch, KeyNames, OrgInventory, StoppedPane, arrangement, fetch, fetch_from_socket,
-};
-pub use session_workflows::{
-    attach_target_for_receipt, create_session, ensure_session, session_inventory_for_receipt,
-};
+pub use inventory::{KeyMatch, KeyNames, OrgInventory, arrangement, fetch, fetch_from_socket};
+pub(crate) use session_workflows::session_inventory_for_receipt;
+pub use session_workflows::{create_session, ensure_session};
 pub use verbs::{
-    BatchResult, create_resource, delete_session, inbox_resolve, intake_resolve, lock_group,
-    move_many, move_resource, relaunch, remove_resource, rename_resource,
-    replace_arrangement_of_member, replace_session_arrangement, restore, restore_session_on,
-    set_session_project, tab_lock_supported, terminate, undo,
+    create_resource, delete_session, intake_resolve, lock_group, move_resource, relaunch,
+    remove_resource, replace_session_arrangement, restore, set_session_project, tab_lock_supported,
+    terminate, undo,
 };
 
 /// Most attempts a compare-and-swap edit makes before reporting the
 /// conflict.
-pub const MAX_CAS_ATTEMPTS: u32 = 4;
+pub(crate) const MAX_CAS_ATTEMPTS: u32 = 4;
 
 /// Records requested per `GET_ORGANIZATION` page.
 const PAGE_SIZE: u32 = 512;
@@ -143,7 +139,7 @@ impl OrgError {
 
     /// Typed code used by public workflow error DTOs and their schemas.
     #[must_use]
-    pub const fn api_code(&self) -> phux_protocol::api::ErrorCode {
+    pub(crate) const fn api_code(&self) -> phux_protocol::api::ErrorCode {
         use phux_protocol::api::ErrorCode as C;
         match self {
             Self::Unsupported => C::Unsupported,

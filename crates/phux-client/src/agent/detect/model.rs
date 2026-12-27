@@ -204,7 +204,7 @@ impl AgentSource {
 
     /// Attach the detection-manifest rule this source came from.
     #[must_use]
-    pub fn with_rule(mut self, rule: impl Into<String>, region: impl Into<String>) -> Self {
+    pub(crate) fn with_rule(mut self, rule: impl Into<String>, region: impl Into<String>) -> Self {
         self.rule = Some(rule.into());
         self.region = Some(region.into());
         self

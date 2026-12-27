@@ -31,12 +31,10 @@ mod osc_color;
 mod shape;
 mod silence;
 
-pub use osc_color::note_osc_color;
-
 use self::csi::{dispatch_csi, dispatch_legacy_mouse};
 use self::key::{alt_key, c0_or_ascii_to_key, utf8_continuation_count};
 use self::silence::begins_answer;
-pub use key::make_named_key;
+pub(crate) use key::make_named_key;
 
 /// Internal parser state machine.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -114,39 +112,6 @@ impl StdinParser {
         self
     }
 
-    /// The same, for a client that pushed kitty flags and asked with `CSI ? u`.
-    #[must_use]
-    pub const fn asked_kitty(mut self) -> Self {
-        self.silence.set_asked();
-        self
-    }
-
-    /// The base64 payload of the last OSC 52 clipboard answer the host
-    /// terminal sent (`ESC ] 52 ; c ; <base64> ST`), once.
-    pub const fn take_clipboard_reply(&mut self) -> Option<Vec<u8>> {
-        self.osc52.take()
-    }
-
-    /// The host's default colours, once both its OSC 10 and 11 answers
-    /// have arrived.
-    pub const fn take_default_colors(
-        &mut self,
-    ) -> Option<phux_protocol::caps::TerminalDefaultColors> {
-        self.colors.take_colors()
-    }
-
-    /// The shape of the host's cursor (a DECSCUSR number), once, after the
-    /// host answered a DECRQSS for it.
-    pub const fn take_cursor_shape(&mut self) -> Option<u8> {
-        self.shape.take()
-    }
-
-    /// Whether the host reported a colour-scheme change (DEC 2031) since the
-    /// last call.
-    pub const fn take_color_scheme_change(&mut self) -> bool {
-        self.colors.take_scheme_change()
-    }
-
     /// Feed `bytes` and return any complete events.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<InputEvent> {
         let mut out = Vec::new();
@@ -156,7 +121,7 @@ impl StdinParser {
 
     /// [`feed`](Self::feed), appending into a caller-owned buffer so the
     /// attach loop allocates nothing per keystroke.
-    pub fn feed_into(&mut self, bytes: &[u8], out: &mut Vec<InputEvent>) {
+    pub(crate) fn feed_into(&mut self, bytes: &[u8], out: &mut Vec<InputEvent>) {
         for &b in bytes {
             self.feed_byte(b, out);
         }

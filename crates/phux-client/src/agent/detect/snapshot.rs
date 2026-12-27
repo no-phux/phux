@@ -14,7 +14,7 @@ use crate::selector::{AgentIndex, agent_address, format_terminal_id};
 /// Structured `phux.agent/v1` records outrank every heuristic (ADR-0040);
 /// a partial record read appends its notices to `notices`, for the caller
 /// to warn about on its own channel.
-pub async fn classify_snapshot(
+pub(crate) async fn classify_snapshot(
     socket_path: &Path,
     snapshot: &SessionSnapshot,
     plugins: &[PluginAgent],
@@ -40,7 +40,7 @@ pub async fn classify_snapshot(
 /// What the projection reads about one pane: its screen, its foreground
 /// occupant, and its place in `snapshot`. The record is left for the
 /// caller, which reads every pane's at once.
-pub async fn pane_evidence(
+pub(crate) async fn pane_evidence(
     socket_path: &Path,
     snapshot: &SessionSnapshot,
     pane: &ResourceInfo,

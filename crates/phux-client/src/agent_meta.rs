@@ -63,7 +63,7 @@ impl PaneOccupantRecord {
 /// Parse a `phux.pane-occupant/v1` value. Malformed or future-incompatible
 /// records are absent evidence, never an available-shell answer.
 #[must_use]
-pub fn parse_pane_occupant(bytes: &[u8]) -> Option<PaneOccupantRecord> {
+pub(crate) fn parse_pane_occupant(bytes: &[u8]) -> Option<PaneOccupantRecord> {
     let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     if !value.is_object() {
         return None;
@@ -172,36 +172,6 @@ pub fn shell_availability(
     }
 }
 
-/// The available-shell precondition for `terminal`, from two side-effect-free
-/// reads; fails closed when neither answers.
-pub async fn pane_shell_availability(socket: &Path, terminal: &ResourceId) -> ShellAvailability {
-    pane_shell_reading(socket, terminal).await.1
-}
-
-/// [`pane_shell_availability`] plus the occupant record it read, for a
-/// caller that also needs to know which shell it will be typing into.
-pub async fn pane_shell_reading(
-    socket: &Path,
-    terminal: &ResourceId,
-) -> (Option<PaneOccupantRecord>, ShellAvailability) {
-    let mut occupant = read_pane_occupant(socket, terminal).await;
-    // The record is the detector's last tick, not a live reading: a job that
-    // has just exited (`make`, a `( ... )` subshell) can hold it for one tick
-    // after the shell is back. Only a busy reading that outlives a tick refuses.
-    let until = tokio::time::Instant::now() + PANE_OCCUPANT_WAIT;
-    while occupant.as_ref().is_some_and(|o| !o.is_pane_shell) && tokio::time::Instant::now() < until
-    {
-        tokio::time::sleep(crate::wait::DEFAULT_POLL_INTERVAL).await;
-        occupant = read_pane_occupant_within(socket, terminal, Duration::ZERO).await;
-    }
-    let screen = crate::snapshot::get_screen_scrollback(socket, terminal.clone(), None, true).await;
-    let screen = screen
-        .as_ref()
-        .map_or(ShellCheck::Unanswerable, shell_check);
-    let availability = shell_availability(occupant.as_ref(), screen);
-    (occupant, availability)
-}
-
 /// Read the detector-owned occupant record, allowing its first tick to land.
 /// Absence stays distinct from `is_pane_shell: false`.
 pub async fn read_pane_occupant(
@@ -213,7 +183,7 @@ pub async fn read_pane_occupant(
 
 /// [`read_pane_occupant`] with its own patience: `Duration::ZERO` reads once,
 /// for a caller sweeping many panes that cannot wait out each first tick.
-pub async fn read_pane_occupant_within(
+pub(crate) async fn read_pane_occupant_within(
     socket: &Path,
     terminal: &ResourceId,
     wait: Duration,

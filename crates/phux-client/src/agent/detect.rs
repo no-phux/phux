@@ -21,13 +21,15 @@ mod config;
 mod model;
 mod snapshot;
 
-pub use self::config::configured_agents;
+pub(crate) use self::config::configured_agents;
+pub(crate) use self::model::PluginAgent;
 pub use self::model::{
     AgentIdentity, AgentKind, AgentSessionJson, AgentSource, AgentStateReport, PaneEvidence,
-    PluginAgent, SessionEvidence,
+    SessionEvidence,
 };
 use self::model::{StateSignal, identity, plugin_attention};
-pub use self::snapshot::{agents_document, classify_snapshot, pane_evidence};
+pub use self::snapshot::agents_document;
+pub(crate) use self::snapshot::classify_snapshot;
 
 /// Project one pane: its `phux.agent/v1` record when it has one, else the
 /// declarations and evidence that stand in for it.
