@@ -300,7 +300,14 @@ other platforms' counts are not comparable. To accept a new baseline, run
 it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
 
-They cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
+A letter typed next to the last phux 1.x is timed in `build-cli.yml`, before a
+build of the blood channel is published. For two release builds by hand:
+`bun tools/main.ts blood-echo --gate BEFORE AFTER`. It fails when the middle
+letter takes 1 ms longer to be drawn, or the slowest of twenty 5 ms longer
+while nothing else runs, and always allows as much as BEFORE differs from
+itself. `--late 2` makes AFTER answer 2 ms later, which must fail.
+
+The counts cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
 change among them, each for the owner and for a guest with eight narrow grants.
 
 Build observability: `just timings -p phux` (one package's Cargo timeline;

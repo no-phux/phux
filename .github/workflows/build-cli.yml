@@ -268,6 +268,11 @@ jobs:
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
           bun tools/main.ts blood-upgrades all "$out" "$own"
 
+      # Next to the last phux 1.x, on the same machine at the same time.
+      - name: Compare how soon a typed letter is seen
+        if: inputs.channel == 'blood' && env.TARGET == 'x86_64-unknown-linux-gnu' && hashFiles('tools/src/blood/echo.ts') != ''
+        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$(bun tools/main.ts old-phux)" target/release/phux
+
       - &keep
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
