@@ -356,6 +356,7 @@ impl Server {
             state,
             turn: 0,
             size: None,
+            lacks: false,
             missed: false,
             up: up.map(|up| up.0.clone().into()),
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),

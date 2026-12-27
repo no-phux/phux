@@ -59,6 +59,8 @@ pub(super) struct View {
     pub(super) state: State,
     /// Of its last picture.
     pub(super) size: Option<Size>,
+    /// Its last picture left something out.
+    pub(super) lacks: bool,
     /// For a client that says when it has shown one.
     pub(super) pace: Option<Pace>,
     /// When it was last sent a picture, by [`Views::turns`].
@@ -205,7 +207,9 @@ impl Server {
     fn has_all(&self, id: ViewId, cut: &Cut) -> bool {
         let view = self.views.all.get(&id);
         view.is_some_and(|view| {
-            view.size == cut.size && matches!(view.state, State::Follows(last) if last >= cut.after)
+            view.size == cut.size
+                && (cut.leaves_out || !view.lacks)
+                && matches!(view.state, State::Follows(last) if last >= cut.after)
         })
     }
 
@@ -287,6 +291,7 @@ impl Server {
         view.cuts += 1;
         view.state = State::Follows(cut.after);
         view.size = cut.size;
+        view.lacks = cut.leaves_out;
         if own {
             view.up = None;
         }

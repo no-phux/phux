@@ -49,7 +49,7 @@ pub fn schema() -> Value {
         VT: {
             "doc": [
                 "Output as a terminal reads it. A picture is the lines above the screen, then the screen.",
-                "To have more lines above the screen, send VIEW_UP with the byte 1 and a u32: how many, or 0 for all. One picture comes with that many, or with as many as fit, before the view ends. Others may come before and after it. CUT_BEGIN.leaves_out says whether there are more."
+                "To have more lines above the screen, send VIEW_UP with the byte 1 and a u32: how many, or 0 for all. One picture comes with that many, or with as many as fit, before the view ends because its program did. Others may come before and after it. CUT_BEGIN.leaves_out says whether there are more."
             ],
         },
     })

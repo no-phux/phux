@@ -224,6 +224,7 @@ impl Play {
             pace: None,
             turn: 0,
             size: None,
+            lacks: false,
             missed: false,
             up: None,
             ending: None,

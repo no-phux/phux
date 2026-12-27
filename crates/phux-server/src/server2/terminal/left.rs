@@ -37,15 +37,16 @@ pub(super) struct Left {
     pub(super) screen: Option<ScreenState>,
 }
 
-/// What a program shows now, or what it left if it goes meanwhile: that is there
-/// before its terminal is gone.
+/// What a program shows now, or what it left if it goes meanwhile. That is there
+/// before its terminal is gone, and a drawing cut short may lack its history.
 pub(super) async fn draw_or_left(
     terminal: &TerminalHandle,
     last: &Mutex<Option<Arc<Left>>>,
     lines: u32,
 ) -> Option<Cut> {
     let drawn = draw(terminal, lines).await;
-    drawn.or_else(|| Some(lock(last).as_ref()?.with(lines)))
+    let left = lock(last).as_ref().map(|left| left.with(lines));
+    left.or(drawn)
 }
 
 impl Left {

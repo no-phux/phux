@@ -148,6 +148,23 @@ async fn who_has_all_of_it_gets_no_last_picture() -> Tested {
     LocalSet::new().run_until(ends).await
 }
 
+/// A creator may say everything only once it is over.
+#[tokio::test(start_paused = true)]
+async fn who_lacks_something_gets_a_last_picture_that_has_it() -> Tested {
+    let ends = async {
+        let mut asking = Asking::opened()?;
+        assert_eq!(asking.gets().await?, ["short"]);
+        asking.everybody_gets_one(CutWhy::Final)?;
+        assert_eq!(asking.reads()?, [""; 0]);
+        let cut = picture(asking.0.seq, true)?;
+        let why = CutWhy::Final;
+        asking.0.shows(Item::Cut { why, cut })?;
+        assert_eq!(asking.reads()?, ["whole"]);
+        Ok(())
+    };
+    LocalSet::new().run_until(ends).await
+}
+
 /// The picture is there while the client still reads the one before.
 #[tokio::test(start_paused = true)]
 async fn an_own_picture_comes_once_there_is_room() -> Tested {
