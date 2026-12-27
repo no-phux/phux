@@ -21,9 +21,7 @@ use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server_target::ServerSpec;
 use crate::output::quoted;
 
-mod reboot;
 mod targeting;
-pub(crate) use reboot::run_reboot_check;
 use targeting::records;
 
 /// Run `body` on a fresh connection to the server `socket` names.

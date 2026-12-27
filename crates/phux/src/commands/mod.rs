@@ -54,10 +54,6 @@ pub(crate) mod cp;
 pub(crate) mod creator;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
-#[cfg(feature = "decision-inbox")]
-pub(crate) mod decision;
-#[cfg(feature = "decision-inbox")]
-mod decision_live;
 pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;

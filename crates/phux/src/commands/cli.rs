@@ -159,10 +159,6 @@ pub(crate) enum Command {
     #[usage(hide)]
     Mission(Refused),
 
-    #[cfg(feature = "decision-inbox")]
-    #[usage(help_heading = "Agents", display_order = 64)]
-    Decision(super::decision::Args),
-
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 

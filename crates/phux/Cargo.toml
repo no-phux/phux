@@ -30,7 +30,6 @@ name = "server2"
 path = "tests/server2/main.rs"
 
 [features]
-decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.

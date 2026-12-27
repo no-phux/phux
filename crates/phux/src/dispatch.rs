@@ -94,8 +94,6 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Mcp(..) => ExitCode::FAILURE,
         Command::Skill(args) => skill::dispatch(args.action, args.scope, socket),
         Command::Mail(args) => commands::coord::mail(args),
-        #[cfg(feature = "decision-inbox")]
-        Command::Decision(args) => commands::decision::run(&args, socket.as_deref()),
         Command::Claim(args) => commands::coord::claim(args),
         Command::Worktree(args) => commands::worktree::run(args, socket),
         Command::Doctor(args) => commands::doctor::run(args, socket),

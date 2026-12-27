@@ -131,7 +131,6 @@ How phux is made, for people who want to help.
 - [CI](./ci.md): what runs on a change
 - [Releasing](./releasing.md): from main to a release
 - [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
-- [Decision Inbox](./decision-inbox.md): an experiment, built from source
 
 <a id="get-started"></a>
 <a id="customize"></a>
