@@ -120,7 +120,7 @@ impl OwnPane {
 pub fn resolve(socket: &Path) -> OwnPane {
     let raw = std::env::var(TERMINAL_ID_ENV).ok();
     let env_socket = std::env::var_os(TERMINAL_SERVER_ENV);
-    // An older server, or a hook, gives the number alone.
+    // An older server gives the number alone.
     let env_socket = env_socket.or_else(|| std::env::var_os("PHUX_SOCKET"));
     let env_socket = env_socket.as_deref().map(Path::new);
     let Some(claimed) = claim(raw.as_deref(), env_socket, socket) else {

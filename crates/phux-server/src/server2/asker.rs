@@ -72,10 +72,10 @@ impl Server {
     }
 
     /// Whether this process was started in a block of this server, and is in
-    /// none now. What the server runs itself, such as a hook, never was in one,
-    /// though the server may have been started there. Nor was what the system
-    /// started for a pane, such as an app with `open` on a Mac: it runs in the
-    /// session of init, which nothing gets into from a pane.
+    /// none now. What the server runs itself, such as a hook, has the same
+    /// variables and never was in one. Nor was what the system started for a
+    /// pane, such as an app with `open` on a Mac: it runs in the session of
+    /// init, which nothing gets into from a pane.
     pub(super) fn has_left_a_block(&self, pid: i32) -> bool {
         let above = ancestry(pid).pids;
         let is_ours = above.contains(&std::process::id().cast_signed());
