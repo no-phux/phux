@@ -32,7 +32,7 @@ pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order
         tool(f, "case", "Aa", "Match capitals", .Case, exact, mut v)
         tool(f, "older", "\u{2191}", if order is .Back { "Older match" } else { "Match above" }, .Step { older: true }, false, mut v)
         tool(f, "newer", "\u{2193}", if order is .Back { "Newer match" } else { "Match below" }, .Step { older: false }, false, mut v)
-        tool(f, "done", "\u{00d7}", "Close", .End, false, mut v)
+        cross_button(f, "done", "Close", BUTTON, BUTTON, mut v, .End)
     }
     v.key(.Enter, ui.Mods {}, .Step { older: order is .Back })
     v.key(.Enter, ui.Mods { shift: true }, .Step { older: order is .On })

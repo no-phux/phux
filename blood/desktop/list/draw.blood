@@ -32,7 +32,7 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let all = shown_rows(s, f)
     if all.is_empty() && s.filtering {
         v.col("tree", ui.Box.fill()) { mut v =>
-            desk.base.one_line("empty", "No matches", .Fill, ink(f, f.look.quiet), mut v)
+            desk.base.one_line("empty", "No matches", .Fill, ui.Style { pad: ui.Insets.xy(PAD, 0.0), ..ink(f, f.look.quiet) }, mut v)
         }
         return
     }
@@ -217,10 +217,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
             icon_button(f, "pop", "Move tab to new window", .Pop, false, TARGET, mut v, .PopOut { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
         }
         if close && r.pane is .Some(pane) {
-            let style = ui.Style { pad: ui.Insets.zero(), radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.text.with_alpha(0.12)), hover_color: .Some(f.look.text), ..ink(f, f.look.quiet) }
-            let side = ui.Sizing.Fixed { pt: desk.base.ASKS }
-            v.button_box("close", "×", side, side, v.style(style), .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
-            v.describe_label("Close ${r.text}")
+            desk.base.cross_button(f, "close", "Close ${r.text}", desk.base.ASKS, desk.base.ASKS, mut v, .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
         }
     }
     // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.
@@ -241,14 +238,15 @@ priv fn parts_of(name: str) -> (str, str) {
 
 priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.View<Msg>) {
     match help {
-        .SignIn => desk.base.small_button(f, "sign", "Sign in", .Calm, mut v, .Sign { computer: computer.clone() }),
-        .TryNow => desk.base.small_button(f, "again", "Try now", .Calm, mut v, .Again { computer: computer.clone() }),
+        .SignIn => desk.base.small_button(f, "sign", "Sign In", .Calm, mut v, .Sign { computer: computer.clone() }),
+        .TryNow => desk.base.small_button(f, "again", "Try Now", .Calm, mut v, .Again { computer: computer.clone() }),
     }
 }
 
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    let left = if r.folded is .Some(_) { ARROW } else { inset(r.depth) }
+    // What stands for no pane has no picture, and begins where the names beside them do.
+    let left = if r.folded is .Some(_) { ARROW } else if r.depth == 2 && r.pane is .None { inset(r.depth) + ICON + GAP } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
         radius: f.look.finish.pill, hover_bg: if r.here || r.to is .None { .None } else { .Some(f.look.under) },
