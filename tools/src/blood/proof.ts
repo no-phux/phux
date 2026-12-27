@@ -19,7 +19,6 @@ const JOBS = {
   pool_x86: ["tests-x86"],
   client: ["client", "terminal"],
   desktop: ["app-tests", "desktop"],
-  windows: ["windows"],
   browser: ["browser"],
   rune: ["rune"],
   rest: ["rest"],

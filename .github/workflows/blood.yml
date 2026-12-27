@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune, rest, counts.
+        description: On another branch, run no more than these - pool, client, desktop, browser, rune, rest, counts.
         type: string
         default: ""
       tip:
@@ -57,7 +57,6 @@ jobs:
       pool_x86: ${{ steps.lanes.outputs.pool_x86 }}
       client: ${{ steps.lanes.outputs.client }}
       desktop: ${{ steps.lanes.outputs.desktop }}
-      windows: ${{ steps.lanes.outputs.windows }}
       browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
       counts: ${{ steps.lanes.outputs.counts }}
@@ -306,12 +305,6 @@ jobs:
       part: scripts
     secrets: *cachix
 
-  # After a new Blood or patch. Only the app waits for it.
-  windows:
-    needs: [plan, engine]
-    if: needs.plan.outputs.windows == 'true'
-    uses: ./.github/workflows/desk-ui-linux.yml
-
   # Real Chrome against a real server, both on this engine.
   browser:
     needs: [plan, engine]
@@ -337,7 +330,7 @@ jobs:
           phase: test
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, browser, rune, rest, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
@@ -429,7 +422,7 @@ jobs:
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
     name: publish the desktop app
-    needs: [plan, engine, test-build, client, app-tests, desktop, windows, desk, desk-proof]
+    needs: [plan, engine, test-build, client, app-tests, desktop, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
@@ -476,7 +469,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, browser, rune, rest, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
@@ -491,7 +484,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, browser, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:

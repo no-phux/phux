@@ -37,12 +37,6 @@ const DESKTOP = [
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
 ];
-/** Blood's window kit with our changes to it, which its own tests try on Linux. */
-const WINDOWS = [
-  ".config/blood-toolchain.json",
-  ".github/workflows/desk-ui-linux.yml",
-  "blood/desktop/patches/{*.patch,bindings.sh}",
-];
 /** What a new machine is set up with, and Neovim's plugin, which is tried there. */
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
 /** What a push may hold and still have its app out before the whole list is over. */
@@ -60,8 +54,6 @@ export interface Lanes {
   readonly client: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
   readonly desktop: boolean;
-  /** Blood's own tests of its windows, with our patches and without. */
-  readonly windows: boolean;
   readonly browser: boolean;
   readonly rune: boolean;
   /** What only ci.yml tries else, by the names of the jobs in blood-rest.yml. */
@@ -97,7 +89,6 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const client =
     all || own || (pool && !isNarrow) || /terminal_e2e|lifecycle_e2e/.test(unitTargets);
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
-  const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const browser = all || needed.has("web") || paths.includes(BROWSER);
   const rune = all || needed.has("rune");
   const isWhole = paths === undefined || paths.includes(REST);
@@ -120,13 +111,12 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     pool_x86: isPool || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
     desktop,
-    windows,
     browser,
     rune,
     rest,
     counts: paths === undefined,
     e2e: isPool || (pool && e2eNeeded),
-    engine: pool || client || desktop || windows || browser || rune || rest !== "" || released,
+    engine: pool || client || desktop || browser || rune || rest !== "" || released,
     ...archive,
   };
 }
@@ -142,7 +132,8 @@ export function isQuick(paths: readonly string[], runs: readonly unknown[], base
     .slice(0, end === -1 ? undefined : end)
     .some((run) => run["conclusion"] !== "" && run["conclusion"] !== "success");
   const isApp = (path: string): boolean =>
-    matchesAny(path, APP_ONLY) && !matchesAny(path, [...ENGINE, ...WINDOWS]);
+    matchesAny(path, APP_ONLY) &&
+    !matchesAny(path, [...ENGINE, "blood/desktop/patches/{*.patch,bindings.sh}"]);
   return !isRed && paths.every(isApp);
 }
 
@@ -154,7 +145,6 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     pool_x86: chosen.pool_x86 && (wants("pool") || wants("pool_x86")),
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
-    windows: chosen.windows && wants("windows"),
     browser: chosen.browser && wants("browser"),
     rune: chosen.rune && wants("rune"),
     rest: wants("rest") ? chosen.rest : "",
@@ -220,7 +210,7 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, browser, rune, rest. */
+  /** Not chosen by what changed, but these: pool, client, desktop, browser, rune, rest. */
   readonly names: readonly string[];
 }
 

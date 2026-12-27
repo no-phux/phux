@@ -24,8 +24,7 @@ test("a change runs only the jobs that it can break", () => {
 });
 
 test("Blood's window tests run for another Blood and a changed patch, and for nothing else of the app", () => {
-  expect(chosen([".config/blood-toolchain.json"])).toContain("windows");
-  expect(chosen(["blood/desktop/patches/0001-a.patch"])).toBe("desktop windows engine");
+  expect(chosen(["blood/desktop/patches/0001-a.patch"])).toBe("desktop engine");
   expect(chosen(["blood/desktop/main.blood"])).toBe("desktop engine");
 });
 
@@ -41,10 +40,10 @@ test("a candidate's tests on x86_64 can be asked for alone, with phux's programs
 });
 
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client desktop windows browser rune e2e engine";
+  const all = "pool pool_x86 client desktop browser rune e2e engine";
   // The counts do not hold back a push.
   expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
-  expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
+  expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all);
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
   expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune e2e engine");
   // Another processor passes structs differently.

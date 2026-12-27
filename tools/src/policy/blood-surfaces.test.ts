@@ -16,7 +16,6 @@ const JUDGES = [
   "terminal",
   "app-tests",
   "desktop",
-  "windows",
   "browser",
   "rune",
   "rest",
@@ -111,7 +110,7 @@ test("the blood channel is built beside the tests and published only after all o
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
-  const judges = JUDGES.filter((id) => !["app-tests", "desktop", "windows"].includes(id));
+  const judges = JUDGES.filter((id) => !["app-tests", "desktop"].includes(id));
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
@@ -177,7 +176,7 @@ test("a run says what it has proven only when nothing in it failed, and from eve
 
 test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
-  const app = ["app-tests", "desktop", "windows", "desk", "desk-proof", "publish-desk"];
+  const app = ["app-tests", "desktop", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
@@ -188,7 +187,7 @@ test("the desktop app never holds the client up, and is tried with the phux of i
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
   expect(needsOf(publish)).toEqual(
-    "plan engine test-build client app-tests desktop windows desk desk-proof".split(" "),
+    "plan engine test-build client app-tests desktop desk desk-proof".split(" "),
   );
   // The quick way is for a push of the app alone, never beside the other, and after its tests all the same.
   const quick = job(blood, "publish-quick");

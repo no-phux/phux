@@ -40,10 +40,9 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0015 | macOS: a window that nobody sees draws nothing | #6241 |
 | 0016 | Wayland without Vulkan draws through OpenGL | #2572 |
 | 0017 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
-| 0018 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
-| 0019 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
-| 0020 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
-| 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0018 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
+| 0019 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
+| 0020 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 
 `bindings.sh` makes the C for the Wayland protocols of 0005, 0006 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

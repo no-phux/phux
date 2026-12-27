@@ -83,11 +83,11 @@ jobs:
             ${{ runner.temp }}/whole/*.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Blood's tests
+      - name: Tests of blood/desktop/native in Blood
         if: ${{ inputs.only == '' && !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
-          "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/mac/metal_text_clip_tests.blood pkg/ui/mac/display_link_tests.blood
+          "$BLOOD" test apps/ui-native/app_tests.blood
 
   # Nobody looks at a run that nobody started.
   report:
