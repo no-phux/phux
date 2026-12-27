@@ -9,7 +9,7 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
     for i in 0..f.dividers.len() {
         let d: view desk.base.Divider = f.dividers[i]
-        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.comes(0.0) }
+        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.comes(f, 0.0) }
         v.col_at("divider", i, ui.Box.fill().with_style(v.style(look))) { mut v => divider(f, d, mut v) }
     }
 }

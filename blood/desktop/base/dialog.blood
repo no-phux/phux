@@ -15,10 +15,10 @@ pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } 
 /// Of the outermost node of what comes and goes: `ui` fades nothing in that is a part of something new.
 /// `rise` is how far below its place it begins.
 /// It goes at once: `ui` would fade what is in it half as fast as itself, and the words would stay after their card.
-pub fn comes(rise: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: .Curve(MOVES) } }
+pub fn comes(f: Facts, rise: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: f.smoothing.curve(MOVES) } }
 
 /// What has nothing in it also fades away.
-pub fn fades() -> ui.Style { ui.Style { fade_exit: true, ..comes(0.0) } }
+pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0) } }
 
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {

@@ -22,7 +22,7 @@ test "manual updates are first in search and leave the daily preference alone" {
     let s = loaded("", "")
     let out = desk.base.Out {}
     update(mut s, f, .Search { text: "update" }, mut out)
-    assert rows_of(s, false) == ["check-update", "updates"]
+    assert rows_of(s, false) == ["check-update", "channels", "updates"]
     out.asks.clear()
     update(mut s, f, .Take, mut out)
     assert out.asks.len() == 2 && out.asks[0] is .Close

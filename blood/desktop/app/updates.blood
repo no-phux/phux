@@ -15,6 +15,8 @@ pub struct Updates {
     pub wanted: bool = true,
     /// What came out and was not looked at yet.
     pub newer: Option<str> = .None,
+    /// Last reported by the updater. Opening Settings never makes a network request.
+    pub channel: str = "",
     /// The last version that the person was told of and looked at.
     pub told: str = "",
 }
@@ -25,6 +27,15 @@ pub fn Updates.wake(u: Updates) -> Option<u64> { if u.wanted { u.due } else { .N
 
 /// The person looks at it now, so the list need not say it any more.
 pub fn Updates.seen(mut u: Updates) { if std.mem.take(mut u.newer) is .Some(x) { u.told = move x } }
+
+pub fn Updates.manual(mut u: Updates, news: desk.base.News) {
+    let .Ran { what, status: .Some(0), out, .. } = news else { return }
+    if what != "check" && what != "install" { return }
+    let channel = desk.places.channel_of(out)
+    if channel.is_empty() { return }
+    if what == "install" && channel != u.channel { u.newer = .None; u.told = "" }
+    u.channel = channel
+}
 
 /// Asks when it is time. Whoever looks after this computer is asked first.
 pub fn App.look_for_updates(mut a: App) {
@@ -45,6 +56,8 @@ pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
         return
     }
     if status != .Some(0) { return }
+    let channel = desk.places.channel_of(out)
+    if !channel.is_empty() { a.updates.channel = channel }
     // Somebody may have installed it since, in a pane.
     a.updates.newer = match desk.places.checked(out) {
         .Newer { next, .. } if next != a.updates.told => .Some(next.clone()),

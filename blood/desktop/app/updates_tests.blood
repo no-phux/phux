@@ -23,6 +23,21 @@ test "update in the palette checks before installing, even with daily checks off
     assert calls == ["phux update --check --json"]
 }
 
+test "choosing a channel previews the switch and only installs after confirmation" {
+    let d = desk_with("channels")?
+    d.app.effects.clear()
+    d.press(.Down, ui.Mods {})
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].top() is .Some(o) && o.what == "switch stable"
+    assert !d.app.effects.any({ e => e is .Exec { .. } })
+    d.press(.Down, ui.Mods {})
+    d.press(.Enter, ui.Mods {})
+    assert d.app.effects.any({ e => e is .Exec { args, .. } && args == ["phux", "update", "--channel", "stable", "--json"] })
+    d.app.heard(0, Asker { win: 0, area: "places", what: "install" }, .Ran { what: "install", status: .Some(0), out: "{\"channel\":\"stable\",\"to\":\"1.2\",\"desktop\":null}", err: "" })
+    let _ = d.app.settle()
+    assert d.app.windows[0].facts.update_channel == "Stable"
+}
+
 test "the wheel in Settings cannot scroll the session list or change categories" {
     let d = desk_with("settings")?
     d.scene.prefer(.Instant)

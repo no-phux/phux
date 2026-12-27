@@ -96,6 +96,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
+        w.facts.smoothing = a.manner.smoothing
         w.facts.system = a.shade.system
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
@@ -108,6 +109,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.computers = move next
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
+        w.facts.update_channel = a.updates.channel.clone()
         w.facts.sections = sections.clone()
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None

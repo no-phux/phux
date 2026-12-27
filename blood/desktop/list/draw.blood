@@ -128,7 +128,7 @@ priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start
 
 priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     // The space above is no part of what is marked.
-    let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: .Curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
+    let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: f.smoothing.curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
     v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(look) }) { mut v =>
         words(f, r, i, mut v)
         if r.folded is .Some(on) && r.key is .Some(key) { arrow(f, r, on, key, mut v) }
@@ -141,7 +141,7 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
 /// pointer is in its row.
 priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View<Msg>) {
     v.stack("arrow", ui.Box { w: .Fixed { pt: ARROW }, h: .Fill }) { mut v =>
-        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: .Curve(desk.base.MOVES) }
+        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
         v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: BAR, top: 0.0, right: 0.0, bottom: 0.0 }, ..sign }) }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
         // Its name lies under the sign and has no colour.
         let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
