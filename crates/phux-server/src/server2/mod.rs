@@ -524,6 +524,7 @@ pub fn run(
     name: String,
     engine: Arc<dyn TerminalEngineFactory>,
     again: Again,
+    creators: Vec<Arc<dyn Creator>>,
     programs: Programs,
 ) -> Result<(), Error> {
     // Only fails when there is one already, which is then as good.
@@ -539,6 +540,7 @@ pub fn run(
     })?;
     until_signal(Config {
         name,
+        creators,
         programs,
         again: Some(again),
         ..Config::of(&theirs, dir, engine)

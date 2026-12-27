@@ -427,6 +427,7 @@ impl super::host::Server {
             bearer,
             caller,
             actor,
+            link,
         } = who;
         self.last_client += 1;
         let id = self.last_client;
@@ -472,6 +473,7 @@ impl super::host::Server {
             kind,
             proof: (!grant.is_owner() || bearer.is_some())
                 .then_some(WatchedConnection { grant, bearer }),
+            link,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),

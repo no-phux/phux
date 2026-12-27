@@ -81,6 +81,7 @@ Connect computers and decide who gets in.
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
+- [Shared files](./share.md): a folder that people and agents work in together
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work

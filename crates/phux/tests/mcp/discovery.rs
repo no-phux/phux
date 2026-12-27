@@ -1,5 +1,5 @@
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::io::{BufRead, Write};
+use std::process::{Command, ExitStatus, Stdio};
 
 use serde_json::Value;
 
@@ -132,10 +132,9 @@ fn standalone_modes_reject_ambiguity_and_unknown_arguments() {
     );
 }
 
-/// It was to serve the tools of one share, and never those of the owner.
 #[test]
-fn a_share_key_starts_nothing() {
-    for key in ["sandbox-share-key", "", " \t\n"] {
+fn a_share_key_that_says_nothing_starts_nothing() {
+    for key in ["", " \t\n"] {
         for args in [&["--schema"][..], &[]] {
             let output = mcp()
                 .env("PHUX_SHARE_KEY", key)
@@ -151,7 +150,83 @@ fn a_share_key_starts_nothing() {
     }
 }
 
+#[test]
+fn a_share_key_rejects_a_caller_supplied_socket() {
+    let (status, stdout, stderr) = mcp_rpc(
+        "sandbox-share-key",
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
+    );
+    assert!(status.success(), "{stderr}");
+    assert_eq!(status.code(), Some(0), "{stderr}");
+    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(response["result"]["isError"], true);
+    let error = &response["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "tool_error");
+    assert_eq!(
+        error["message"],
+        "a share key cannot set `socket`; share calls use this process's owner socket"
+    );
+    assert!(!stdout.contains("phux_kill"));
+}
+
+/// An agent in a sandbox has the tools for shares, and none of the owner's.
+#[test]
+fn a_share_key_leaves_the_tools_for_shares() {
+    let schema = mcp()
+        .env("PHUX_SHARE_KEY", "sandbox-share-key")
+        .arg("--schema")
+        .output()
+        .unwrap();
+    let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let served = served.as_array().unwrap().iter();
+    let served: Vec<_> = served.filter_map(|tool| tool["name"].as_str()).collect();
+    assert!(served.contains(&"phux_share_read"), "{served:?}");
+    let may = |tool: &&str| tool.starts_with("phux_share_") || **tool == *"phux_operation_status";
+    assert!(served.iter().all(may), "{served:?}");
+    for (tool, args) in [
+        ("phux_kill", r#"{"target":"@1","confirm":true}"#),
+        ("phux_share_changes", r#"{"name":"notes"}"#),
+    ] {
+        assert!(!served.contains(&tool));
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{args}}}}}"#
+        );
+        let (_, said, _) = mcp_rpc("sandbox-share-key", &line);
+        let said: Value = serde_json::from_str(said.trim()).unwrap();
+        let error = &said["result"]["structuredContent"]["error"];
+        assert_eq!(error["code"], "share_key_only", "{said}");
+    }
+}
+
 /// One JSON-RPC line, with stdin held open until the reply is read.
+fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
+    let mut child = mcp()
+        .env("PHUX_SHARE_KEY", share_key)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn MCP");
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let stderr_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
+        text
+    });
+    stdin.write_all(line.as_bytes()).unwrap();
+    stdin.write_all(b"\n").unwrap();
+    stdin.flush().unwrap();
+    let mut response_line = String::new();
+    std::io::BufReader::new(stdout)
+        .read_line(&mut response_line)
+        .unwrap();
+    drop(stdin);
+    let status = child.wait().unwrap();
+    (status, response_line, stderr_thread.join().unwrap())
+}
+
 #[test]
 fn out_of_band_diagnostics_use_plain_labels_even_when_color_is_forced() {
     let output = mcp()

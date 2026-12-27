@@ -40,6 +40,7 @@ mod operations;
 mod org_tools;
 mod plugin_tools;
 mod resource_tools;
+mod share_tools;
 mod stdio;
 pub mod tool_table;
 mod tools;
@@ -125,7 +126,7 @@ fn write_stdout(bytes: &[u8]) -> std::process::ExitCode {
 }
 
 fn write_schema() -> std::process::ExitCode {
-    match serde_json::to_vec_pretty(&tools::catalog()) {
+    match serde_json::to_vec_pretty(&share_tools::served(tools::catalog())) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             write_stdout(&rendered)
@@ -142,14 +143,8 @@ fn write_schema() -> std::process::ExitCode {
 
 /// Run `phux mcp` with `args`, which are all that follows the verb.
 pub fn run(args: &[std::ffi::OsString]) -> std::process::ExitCode {
-    // It was to serve the tools of a share, and never those of the owner.
-    if std::env::var_os("PHUX_SHARE_KEY").is_some() {
-        diagnostic(
-            "error",
-            format_args!(
-                "PHUX_SHARE_KEY is set, and `phux share` is not in phux 2.0 yet; refusing to start"
-            ),
-        );
+    if let Some(why) = share_tools::refusal() {
+        diagnostic("error", format_args!("{why}"));
         return std::process::ExitCode::from(2);
     }
     match parse_mode(args) {

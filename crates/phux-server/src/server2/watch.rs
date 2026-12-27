@@ -57,6 +57,13 @@ pub(super) fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Opti
     };
     host.with(|server, _| {
         for (client, verdict) in ids.into_iter().zip(verdicts) {
+            let link = server.clients.get(&client).and_then(|one| one.link);
+            let is_over = link.is_some_and(|link| !server.has_what_it_shows(link));
+            let verdict = if is_over {
+                Err(Revocation::Revoked)
+            } else {
+                verdict
+            };
             server.judged(client, verdict);
         }
         for (block, principal) in left {

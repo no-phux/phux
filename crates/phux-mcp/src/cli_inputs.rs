@@ -42,6 +42,8 @@ const RENAMES: &[(&str, &str, &str)] = &[
     ("phux_insert_pane", "direction", "split"),
     ("phux_move_pane", "direction", "split"),
     ("phux_move_pane", "target", "dest"),
+    ("phux_share_ls", "prefix", "path"),
+    ("phux_share_changes", "since_seq", "after"),
     ("phux_app_open", "name", "app"),
     ("phux_app_close", "pane", "target"),
 ];
