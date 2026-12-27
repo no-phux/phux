@@ -19,6 +19,8 @@ pub struct Link {
     pub name: str,
     priv start: Start = .Joins,
     pub host: Key = Key {},
+    /// Who the person here is to that server.
+    pub you: str = "",
     /// The server process. Every event of this connection is from it.
     priv server: Key = Key {},
     pub mirror: Mirror = Mirror {},
@@ -239,6 +241,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     }
     l.host = w.host
     l.server = w.server
+    l.you = who(body)
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { if asked { l.stage = .Watching } else { l.watch(mut out, s) }; l.reply_again(mut out); return }
     if l.stage is .Greeting { l.settle_on(mut out, seed) }

@@ -263,8 +263,8 @@ pub enum News {
     Checkout { turn: u64, answer: bphux.state.CheckoutAnswer },
     /// How it stands with opening at login. `why` says why it could not be changed, or is empty.
     AtLogin { state: native.AtLogin, why: str },
-    /// A newer document. No text when it has none.
-    Published { on: PaneRef, version: u64, media: str, text: Option<str> },
+    /// A newer document. No text when it has none. `you` is who reads it, as its computer knows them.
+    Published { on: PaneRef, version: u64, media: str, text: Option<str>, you: str = "" },
     /// What the area had open over the window was closed.
     Shut { what: str },
 }

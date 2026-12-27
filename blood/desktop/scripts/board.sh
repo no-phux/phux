@@ -39,7 +39,7 @@ while read -r line; do
   *block_call*'"method":"take"'*)
     printf '%s\n' "$line" | sed -n 's/.*"args":{\([^}]*\)}.*/\1/p' > "$HOME/asked"
     printf '{"type":"block_result","request":%s,"answer":{"ok":{"format":"application/json","bytes":"e30="}}}\n' "$request"
-    board 1 "[working](phux:as/busy)" "you" "2 min"
+    board 1 "[working](phux:as/busy)" "[Pat Hall](phux:who/owner)" "2 min"
     ;;
   *block_call*)
     printf '{"type":"block_result","request":%s,"answer":{"failed":{"refused":{"why":"somebody else has task 3"}}}}\n' "$request"

@@ -14,17 +14,26 @@ pub fn is_theme_file(name: str) -> bool {
     !name.starts_with(".") && !name.ends_with("~") && (!name.contains(".") || name.ends_with(".ghostty") || name.ends_with(".itermcolors") || name.ends_with(".json"))
 }
 
-priv const NEEDED: [(str, str); 8] = [("background", "color0"), ("foreground", "color7"), ("red", "color1"), ("green", "color2"), ("yellow", "color3"), ("blue", "color4"), ("magenta", "color5"), ("cyan", "color6")]
+/// What a file may leave out, by its names there, with the colour of Catppuccin Mocha for a dark ground and of Latte for a light one.
+priv const SPARE: [(str, str, str, str); 7] = [
+    ("foreground", "color7", "#cdd6f4", "#4c4f69"), ("red", "color1", "#f38ba8", "#d20f39"), ("green", "color2", "#a6e3a1", "#40a02b"), ("yellow", "color3", "#f9e2af", "#df8e1d"),
+    ("blue", "color4", "#89b4fa", "#1e66f5"), ("magenta", "color5", "#f5c2e7", "#ea76cb"), ("cyan", "color6", "#94e2d5", "#179299"),
+]
 
 priv fn made(move v: toml.Value) -> Result<Palette, str> {
     let n = Named { v }
-    let missing: Vec<str> = []
-    for (key, more) in NEEDED {
-        if n.get([key.clone(), more.clone()]) is .None { missing.push(key.clone()) }
+    let ground = n.get(["background", "bg", "color0"]) ?? { return .Err("it has no background") }
+    let added: Vec<(str, str)> = []
+    for (key, more, dark, light) in SPARE {
+        if n.get([key.clone(), more.clone(), other_name(key)]) is .None { added.push((key.clone(), if is_dark(ground) { dark.clone() } else { light.clone() })) }
     }
-    if missing.is_empty() && palette_of(n, false) is .Some(p) { return .Ok(p) }
-    if missing.len() == 8 { .Err("it has no colours") } else { .Err("it has no ${std.text.join(missing, ", ")}") }
+    let whole = Named { v: bphux.input.laid_over(table_of(added), n.v) }
+    let p = palette_of(whole, false) ?? { return .Err("it has no background") }
+    .Ok(Palette { filled: added.len(), ..p })
 }
+
+/// A third name that `palette_of` takes.
+priv fn other_name(key: str) -> str { match key { "foreground" => "fg", "magenta" => "purple", _ => "" } }
 
 priv fn table_of(all: [(str, str)]) -> toml.Value { .Table { entries: [toml.Entry { key: x.0.clone(), value: .Str(x.1.clone()) } for x in all] } }
 
@@ -50,7 +59,7 @@ priv fn unquoted(text: str) -> str { if text.len >= 2 && text.starts_with("\"") 
 /// `#rrggbb`, `rrggbb` or `#rgb`. What is no colour leaves the one before it.
 priv fn put(mut all: Map<str, str>, key: str, value: str) {
     let digits = if value.starts_with("#") { value[1..].clone() } else { value.clone() }
-    if digits.len() == 3 { digits = std.text.join([digits[i / 2..i / 2 + 1].clone() for i in 0..6], "") }
+    if digits.len() == 3 && std.bytes.of_str(digits).all({ b => b < 128 }) { digits = std.text.join([digits[i / 2..i / 2 + 1].clone() for i in 0..6], "") }
     if hex_color("#${digits}") is .Some(_) { all.insert(key.clone(), "#${digits}") }
 }
 
@@ -88,7 +97,7 @@ priv fn iterm(text: str) -> toml.Value {
 
 priv fn ours(key: str) -> str {
     for (theirs, name) in ITERM { if theirs == key { return name.clone() } }
-    if key.starts_with("Ansi ") && key.ends_with(" Color") { "color${key[5..key.len - 6]}" } else { "" }
+    if key.starts_with("Ansi ") && key.ends_with(" Color") && key.len > 11 { "color${key[5..key.len - 6]}" } else { "" }
 }
 
 priv fn hex_of_parts(rgb: [f64; 3], wide: bool) -> str {

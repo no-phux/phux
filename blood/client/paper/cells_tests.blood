@@ -2,7 +2,7 @@ namespace bphux.paper
 
 /// The rows as a person sees them, in so many cells.
 priv fn rows(text: str, cols: u64) -> Vec<str> {
-    let t = drawn(Doc.of(text, .Creator).in_cells(cols, 500, 0), cols)
+    let t = drawn(Doc.of(text, .Creator { you: "" }).in_cells(cols, 500, 0), cols)
     let out = [t.row_text(i).trim_end().clone() for i in 0..t.rows()]
     while out.len() > 0 && out[out.len() - 1].is_empty() { let _ = out.pop() ?? "" }
     out
@@ -41,18 +41,23 @@ test "a table that has no room for all its words shares what there is" {
 
 test "a word is in the colour of its meaning, a button calls its own block, and a quote does neither" {
     let text = "[busy](phux:as/busy) [Take it](phux:do/take?task=3&why=a%20b) [@7](phux://pane/@7) [odd](phux:as/odd) [bad](phux:do/take?x)\n\n> [Take](phux:do/take) [@8](phux://pane/@8) [well](phux:as/good) [far](https://a.b/c)\n"
-    let d = Doc.of(text, .Creator)
+    let d = Doc.of(text, .Creator { you: "" })
     assert d.links == ["phux:do/take?task=3&why=a%20b", "phux://pane/@7", "https://a.b/c"]
     std.test.assert_eq("does", goal_of(d.links[0]), .Do { method: "take", args: "{\"task\":\"3\",\"why\":\"a b\"}" })
     assert goal_of(d.links[1]) == .Place { address: "@7" } && goal_of("#top") == .Row { name: "top" } && goal_of("notes/a.md") == .Out { url: "notes/a.md" }
     assert goal_of("phux:do/take?a=1&a=2") is .Out { .. } && goal_of("phux:do/Take") is .Out { .. } && goal_of("phux:do/take") == .Do { method: "take", args: "{}" }
     assert d.runs.any({ r => r.ink is .Busy && r.link == 0 }) && !d.runs.any({ r => r.ink is .Good })
-    // A file has no block that could do it.
-    assert Doc.of(text, .File).links == ["phux://pane/@7", "https://a.b/c"]
+}
+
+test "a button has the colours of the text the other way round, and the one that keys chose is marked too" {
+    let d = Doc.of("[Take it](phux:do/take) [out](https://a.b)", .Creator { you: "" })
+    let sent = [std.text.from_utf8_lossy(d.in_cells(40, 100, n).sent.view_of()) for n in 0..3]
+    assert sent[0].contains("\x1b[1;7mTake\u{A0}it") && !sent[0].contains("›") && sent[0].contains("\x1b[4mout")
+    assert sent[1].contains("›") && sent[1].contains("‹") && sent[2].contains("\x1b[1;7mout") && !sent[2].contains("›")
 }
 
 test "what a link says of itself never reaches the terminal" {
-    let s = Doc.of("[a](<https://a.b/\x1b]0;x\x07>) \x1b[31mred\n", .Creator).in_cells(40, 100, 0)
+    let s = Doc.of("[a](<https://a.b/\x1b]0;x\x07>) \x1b[31mred\n", .Creator { you: "" }).in_cells(40, 100, 0)
     let sent = std.text.from_utf8_lossy(s.sent.view_of())
     assert !sent.contains("a.b") && !sent.contains("[31m\u{1b}") && !sent.contains("\x07") && s.ways.len() == 1
     let t = drawn(s, 40)
@@ -61,10 +66,10 @@ test "what a link says of itself never reaches the terminal" {
 
 test "only a creator's own words can act" {
     for (format, buttons) in [(OWN, true), ("text/markdown", false), ("text/markdown;charset=utf-8", false), ("Text/Markdown;by=guest", false)] {
-        let .Some(by) = By.format(format) else { assert false; return }
+        let .Some(by) = By.format(format, "") else { assert false; return }
         let d = Doc.of("[Take](phux:do/take) [done](phux:as/good) [@2](phux://pane/@2) [out](https://a.b)", by)
         assert d.runs.any({ r => r.ink is .Button }) == buttons && d.runs.any({ r => r.ink is .Good }) == buttons
         assert d.links.len() == (if buttons { 3 } else { 1 })
     }
-    assert By.format("text/markdownish") is .None && By.format("text/plain") is .None
+    assert By.format("text/markdownish", "") is .None && By.format("text/plain", "") is .None
 }

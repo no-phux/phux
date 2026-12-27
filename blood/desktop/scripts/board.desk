@@ -11,6 +11,9 @@ shot board.png
 click Take
 wait working
 gone Take
+# The person who reads it is "you" there, by their right and not by their name.
+wait you
+gone Pat Hall
 sh base64 -d < "$HOME/asked" 2>/dev/null; cat "$HOME/asked"
 click Drop
 wait somebody else has task 3

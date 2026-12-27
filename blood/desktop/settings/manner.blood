@@ -181,7 +181,7 @@ pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
     if what == "old" { return came(s)[i].clone() }
     // Those that can't be read come last. They can't be taken.
     if i >= s.themes.len() { return (unread_themes(s)[i - s.themes.len()].0.clone(), "can't be read") }
-    (s.themes[i].title.clone(), if theme_at(s, i, f.system).dark { "dark" } else { "light" })
+    (s.themes[i].title.clone(), theme_at(s, i, f.system).said())
 }
 
 priv fn to_letter(mut s: State, f: desk.base.Facts, what: str, text: str) {

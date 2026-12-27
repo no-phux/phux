@@ -66,16 +66,17 @@ pub enum Reading {
 pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, by: Option<bphux.paper.By>) {
     let ends = r.ends() || r.follows && r.paper.rows.is_empty()
     r.raw = raw.clone()
-    r.by = by
+    r.by = by.clone()
     r.lay(f, room)
     if ends { r.go(r.paper.rows.len()) }
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    let to = if r.chosen > 0 { r.paper.doc.links[r.chosen - 1].clone() } else { "" }
     r.paper = if r.by is .Some(by) && r.shows is .Drawn { Paper.of(r.raw, by) } else { Paper.plain(r.raw) }
     r.marked = .None
     r.begun = .None
-    r.chosen = std.num.min(r.chosen, r.paper.doc.links.len())
+    r.chosen = r.paper.doc.still(r.chosen, to)
     r.look()
     r.fit(f, room)
 }

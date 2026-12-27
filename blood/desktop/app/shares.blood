@@ -101,7 +101,7 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
     if m.bytes.len() > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
     let whole = std.bytes.is_valid_utf8(m.bytes) && !m.bytes.any({ b => b == 0 })
-    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.format.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None } }
+    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.format.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None }, you: a.lines[n].core.reader_of(on.pane) }
     a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, move news)
     true
 }

@@ -412,7 +412,7 @@ pub enum Action {
     Find { text: str },
     /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.
     /// Does what the way number `way` in a document leads to.
-    Follow { pane: PaneId, way: u64 },
+    Follow { pane: PaneId, to: str },
     FindJump { pane: PaneId, session: str, text: str, nth: u64 },
     /// What was pressed on "Open a link?". `Core` decides whether it counts.
     LinkOpen,

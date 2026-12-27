@@ -305,6 +305,17 @@ pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
     Welcome { host: Key.of(bphux.field(body, 12) ?? b"")?, server: Key.of(bphux.field(body, 5) ?? b"")?, client: bphux.uint(body, 13) }
 }
 
+/// Of HELLO_OK: who the server knows the person here to be, as a creator names them in a document: `owner`, or
+/// `credential/ID` for a paired device. Empty for anybody else, and for a program in a pane.
+pub fn who(body: [u8]) -> str {
+    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(bphux.field(body, 14) ?? b"")) ?? { return "" }
+    let of = principal_in(v) ?? { return "" }
+    if of.as_str() is .Some(name) { return name }
+    match of.get_view("credential") { .Some(id) => "credential/${id.as_str() ?? ""}", .None => "" }
+}
+
+priv fn principal_in(v: std.json.Value) -> Option<view std.json.Value> { v.get_view("party")?.get_view("principal") }
+
 /// The key, the stream and the number of the event form in VIEW_OPENED. A view that takes none is only
 /// looked at. `cells` is whether it is a terminal, whose size is in character cells.
 @derive(Copy, Eq, Show)

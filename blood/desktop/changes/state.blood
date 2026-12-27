@@ -256,7 +256,7 @@ priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
     match move answer {
         .File(x) => {
             s.page.sheet = Sheet.from_text(x.text)
-            if bphux.paper.is_markdown(path) && !x.binary { s.page.paper = .Some(desk.paper.Paper.of(x.text, .File)) }
+            if bphux.paper.is_markdown(path) && !x.binary { s.page.paper = .Some(desk.paper.Paper.of(x.text, .Other)) }
             let _ = s.fit(f)
             s.page.holds = if !x.binary { .Text } else if !x.cut && bphux.state.is_picture(path) { .Picture } else { .Other }
             if s.page.holds is .Picture { s.page.picture = std.mem.take(mut x.bytes) }

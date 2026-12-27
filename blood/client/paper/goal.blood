@@ -3,16 +3,20 @@
 namespace bphux.paper
 
 /// Who wrote it. Only the words of a block's creator can act: a block may also show a file that a guest or a program wrote.
-@derive(Copy, Eq)
-pub enum By { File, Creator, Other }
+@derive(Eq)
+pub enum By {
+    /// `you` is the person who reads it, as `phux:who/` names one, or empty when that is not known.
+    Creator { you: str },
+    Other,
+}
 
 /// The format of what a creator says is all its own words.
 pub const OWN: str = "text/markdown;by=creator"
 
-/// Who wrote what a block shows in that format. None when it is no document.
-pub fn By.format(format: str) -> Option<By> {
+/// Who wrote what a block shows in that format, for the reader `you`. None when it is no document.
+pub fn By.format(format: str, you: str) -> Option<By> {
     let name = format.lower()
-    if name == OWN { .Some(.Creator) } else if name == "text/markdown" || name.starts_with("text/markdown;") { .Some(.Other) } else { .None }
+    if name == OWN { .Some(.Creator { you: you.clone() }) } else if name == "text/markdown" || name.starts_with("text/markdown;") { .Some(.Other) } else { .None }
 }
 
 @derive(Eq, Show)
@@ -29,6 +33,7 @@ pub enum Goal {
 
 priv const DO: str = "phux:do/"
 priv const AS: str = "phux:as/"
+priv const WHO: str = "phux:who/"
 
 pub fn goal_of(link: str) -> Goal {
     if link.starts_with("#") { return .Row { name: link[1..].clone() } }
@@ -68,10 +73,33 @@ priv fn args_of(asked: str) -> Option<str> {
     .Some(std.json.encode(args))
 }
 
-/// How a link is shown: the ink of its words, and whether it leads anywhere. In a quote stands what somebody else wrote.
-priv fn shown_as(link: str, by: By, quoted: bool) -> (Option<Ink>, bool) {
-    let own = by is .Creator && !quoted
-    if link.starts_with(AS) { return (if own { meaning(link) } else { .None }, false) }
-    if link.starts_with(DO) { let does = own && deed(link) is .Some(_); return (if does { .Some(.Button) } else { .None }, does) }
-    (.None, own || by is .File && !quoted || !(goal_of(link) is .Place { .. }))
+/// What a link does to its words.
+@derive(Copy)
+priv enum Turn {
+    /// Nothing: they are only words.
+    Words,
+    /// They lead somewhere.
+    Way,
+    Colour { ink: Ink },
+    Button,
+    /// They are the name of the person who reads, which the words of every reader are the same for.
+    You,
+}
+
+/// `own` is a link that the creator itself wrote out in its own words. No other one of phux's acts, in any document.
+priv fn turn_of(link: str, by: By, own: bool) -> Turn {
+    if !link.lower().starts_with("phux:") { return .Way }
+    let .Creator { you } = by else { return .Words }
+    if !own { return .Words }
+    if link.starts_with(WHO) { return if !you.is_empty() && bphux.state.unescaped(link[WHO.len..]) == .Some(you.clone()) { .You } else { .Words } }
+    if meaning(link) is .Some(ink) { return .Colour { ink } }
+    match goal_of(link) { .Do { .. } => .Button, .Place { .. } => .Way, .Row { .. } | .Out { .. } => .Words }
+}
+
+/// Which link the one with the number `n` is among these, when it led `to` there before. What it does counts and not its number:
+/// 0 when it is gone.
+pub fn Doc.still(d: Doc, n: u64, to: str) -> u64 {
+    if n == 0 { return 0 }
+    if n <= d.links.len() && d.links[n - 1] == to { return n }
+    if d.links.find_index({ l => l == to }) is .Some(i) { i + 1 } else { 0 }
 }

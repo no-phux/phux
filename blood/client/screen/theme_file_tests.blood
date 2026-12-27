@@ -2,13 +2,12 @@ namespace bphux.screen
 
 priv const HUES: str = "palette = 0=#101010\npalette=1=#ff0000\npalette = 2=00ff00\npalette = 3=#ff0\npalette = 4=#0000ff\npalette = 5=#ff00ff\npalette = 6=#00ffff\npalette = 15=#fefefe\n"
 
-test "a Ghostty file is a theme, and one that lacks a colour says which" {
+test "a Ghostty file is a theme, and one without a background is none" {
     let .Ok(all) = palettes("mine", "# a note\nbackground = 101010\nforeground = \"#e0e0e0\"\ncursor-color = #abcdef\nfont-size = 14\n${HUES}") else { assert false; return }
     let p = all[0].1
     assert all.len() == 1 && p.dark && p.bg == Rgb.hex(0x101010) && p.fg == Rgb.hex(0xE0E0E0) && p.cursor == .Some(Rgb.hex(0xABCDEF))
     assert p.ansi[2] == Rgb.hex(0x00FF00) && p.ansi[3] == Rgb.hex(0xFFFF00) && p.ansi[15] == Rgb.hex(0xFEFEFE)
-    assert palettes("x", "background = #101010\nforeground = #e0e0e0\npalette = 1=red\n") is .Err(why) && why == "it has no red, green, yellow, blue, magenta, cyan"
-    assert palettes("x.ghostty", "font-size = 14") is .Err(why) && why == "it has no colours"
+    assert p.filled == 0 && palettes("x.ghostty", "font-size = 14") is .Err(why) && why == "it has no background"
 }
 
 priv fn colour(name: str, r: str, g: str, b: str, space: str) -> str {
@@ -40,4 +39,30 @@ test "an OpenCode file with both modes is two themes" {
 test "what a folder of themes has" {
     for name in ["Nord", "a b.ghostty", "x.itermcolors", "x.json"] { assert is_theme_file(name) }
     for name in [".DS_Store", "readme.txt", "old~", "colors.toml"] { assert !is_theme_file(name) }
+}
+
+test "what a file leaves out comes from a dark theme or a light one, by its ground" {
+    let .Ok(dark) = palettes("x", "background = #101010\nforeground = #e0e0e0\npalette = 1=red\npalette = 2=#00ff00") else { assert false; return }
+    assert dark[0].1.filled == 5 && dark[0].1.fg == Rgb.hex(0xE0E0E0) && dark[0].1.ansi[2] == Rgb.hex(0x00FF00) && dark[0].1.ansi[1] == Rgb.hex(0xF38BA8) && dark[0].1.accent == Rgb.hex(0x89B4FA)
+    let .Ok(light) = palettes("x", "background = #fafafa") else { assert false; return }
+    assert light[0].1.filled == 7 && !light[0].1.dark && light[0].1.fg == Rgb.hex(0x4C4F69) && light[0].1.ansi[1] == Rgb.hex(0xD20F39)
+}
+
+test "no file stops the reader" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let bits = ["background", "foreground", "palette", "=", " = ", "€", "é", "#", "#fff", "#10€", "€€", "\"", "\"\"", "1=", "\n", "<key>", "</key>", "<dict>", "</dict>", "<real>", "</real>", "Ansi Color", "Ansi  Color", "Ansi 1 Color", "Background Color", "Color Space", "Red Component", "P3", "0.5", "-1e999", "{", "}", "[", ":", ",", "\"theme\"", "\"defs\"", "\"dark\"", "\"seeds\"", "\"text\"", "\"background\"", "\u{0}", "\r"]
+    let text = ""
+    for _ in 0..random.pick(40) { text.push(bits[random.pick(bits.len())]) }
+    let raw: Vec<u8> = []
+    for _ in 0..random.pick(60) { raw.push(random.pick(256).to_u8()) }
+    for body in [text, std.text.from_utf8_lossy(raw)] {
+        for name in ["note", "a.ghostty", "a.itermcolors", "a.json", "colors.toml"] {
+            let all = palettes(name, body)
+            assert all is .Err(_) || all is .Ok(some) && !some.is_empty()
+        }
+    }
+}
+
+test "an odd colour or an odd key is left out" {
+    for (name, text) in [("note", "background = €"), ("note", "background = #€"), ("a.itermcolors", "<key>Ansi Color</key><dict></dict>")] { assert palettes(name, text) is .Err(why) && why == "it has no background" }
 }

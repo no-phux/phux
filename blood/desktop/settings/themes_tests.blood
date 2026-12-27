@@ -34,9 +34,11 @@ test "a theme in the folder is one of the list, and is worn anew when its file i
 
 test "a file that is no theme is named with its reason and can't be taken" {
     let s = started("")
-    heard(mut s, facts(), .Folder { what: "themes", files: [("half", .Ok("background = #101010\n")), file("whole", "#101010"), ("shut.json", .Err("permission denied"))] }, mut desk.base.Out {})
+    heard(mut s, facts(), .Folder { what: "themes", files: [("half", .Ok("foreground = #101010\n")), ("bare", .Ok("background = #101010\nforeground = #e0e0e0\npalette = 1=#ff0000\n")), file("whole", "#101010"), ("shut.json", .Err("permission denied"))] }, mut desk.base.Out {})
     let n = s.themes.len()
     assert page(s, "themes") is .Some((_, rows)) && rows == n + 2
+    let bare = s.themes.find_index({ t => t.title == "bare" }) ?? 0
+    assert choice(s, facts(), "themes", bare).1 == "dark, 5 colours filled in"
     assert choice(s, facts(), "themes", n) == ("half", "can't be read") && unread_themes(s)[1].1 == "permission denied"
     s.pick = n
     let out = desk.base.Out {}
@@ -45,6 +47,6 @@ test "a file that is no theme is named with its reason and can't be taken" {
     // The one that is worn is said, and what is shown stays.
     let worn = started("theme = \"file:half\"\n")
     let said = desk.base.Out {}
-    heard(mut worn, facts(), .Folder { what: "themes", files: [("half", .Ok("background = #101010\n"))] }, mut said)
-    assert worn.fault.starts_with("The theme half can't be used: it has no foreground") && painted(said) is .None
+    heard(mut worn, facts(), .Folder { what: "themes", files: [("half", .Ok("foreground = #101010\n"))] }, mut said)
+    assert worn.fault.starts_with("The theme half can't be used: it has no background") && painted(said) is .None
 }
