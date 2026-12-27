@@ -76,7 +76,7 @@ pub fn tail(dir: &Path, n: usize, since: Option<u64>) -> io::Result<Vec<AuditRec
 
 /// The result of [`verify_dir`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct VerifyReport {
+pub struct VerifyReport {
     /// Records that verified.
     pub records: u64,
     /// The first verified record's seq.
@@ -92,7 +92,7 @@ pub(crate) struct VerifyReport {
 
 /// Where and why verification stopped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct VerifyFailure {
+pub struct VerifyFailure {
     /// The bad record's seq: as written when it parses, else the seq the
     /// chain expected there.
     pub seq: Option<u64>,

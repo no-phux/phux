@@ -84,7 +84,7 @@ impl InnerTls {
     /// # Errors
     ///
     /// The certificate, key, or CA cannot build a TLS config.
-    pub fn new(
+    pub(crate) fn new(
         cert: &std::path::Path,
         key: &std::path::Path,
         workload: Option<(
@@ -103,7 +103,7 @@ impl InnerTls {
     }
 
     /// Run the inner handshake over `io` and settle what it is for.
-    pub async fn accept<S>(&self, io: S) -> InnerAccepted
+    pub(crate) async fn accept<S>(&self, io: S) -> InnerAccepted
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {

@@ -159,7 +159,3 @@ pub(crate) fn validate(spec: &ForwardSpec) -> Result<&'static [IpFamily], Comman
     }
     loopback(&spec.listen_host)
 }
-
-#[cfg(test)]
-#[path = "listen_tests.rs"]
-mod tests;

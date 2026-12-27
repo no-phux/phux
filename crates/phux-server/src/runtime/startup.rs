@@ -53,6 +53,4 @@ pub(in crate::runtime) fn iroh_consumer_tokens(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+mod tests {}

@@ -61,7 +61,7 @@ pub(crate) struct ClientRoots {
 impl ClientRoots {
     /// The host CA `ca` plus the organization roots beside `registry`.
     #[must_use]
-    pub fn new(ca: CertificateDer<'static>, registry: &Path) -> Self {
+    pub(crate) fn new(ca: CertificateDer<'static>, registry: &Path) -> Self {
         Self {
             host: Arc::from([ca]),
             org: Some(Arc::new(OrgRoots {
@@ -75,7 +75,7 @@ impl ClientRoots {
     /// back until a roots file changes, so a caller can rebuild what it
     /// derives only then. An unreadable or insecure file contributes nothing.
     #[must_use]
-    pub fn current(&self) -> Arc<[CertificateDer<'static>]> {
+    pub(crate) fn current(&self) -> Arc<[CertificateDer<'static>]> {
         self.org
             .as_ref()
             .map_or_else(|| Arc::clone(&self.host), |org| org.current(&self.host))

@@ -1,5 +1,4 @@
 use super::*;
-use crate::test_support::block_on_local;
 use phux_protocol::ids::ResourceId;
 
 fn query(text: &str, panes: u32) -> SearchQuery {

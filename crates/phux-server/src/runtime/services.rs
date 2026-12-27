@@ -108,9 +108,4 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::test_support::block_on_local;
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use tokio_util::sync::CancellationToken;
-}
+mod tests {}

@@ -130,7 +130,7 @@ pub enum Kind {
 /// High-level class of an audit record (`docs/security.md#audit-log`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum RecordClass {
+pub enum RecordClass {
     /// Refusals, approvals, and credential changes.
     Security,
     /// State-changing commands, transfers, forwards, and remote activity.

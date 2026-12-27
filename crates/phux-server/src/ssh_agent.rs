@@ -170,11 +170,6 @@ impl<O: Offers> Broker<O> {
             }
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
-        self.pending.len()
-    }
 }
 
 /// The broker socket for the server listening at `server_socket`: beside

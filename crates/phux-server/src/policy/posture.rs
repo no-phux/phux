@@ -15,7 +15,7 @@ pub(crate) enum PolicyPosture {
 
 /// A `[policy]` setting the server refuses to start with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum PostureError {
+pub enum PostureError {
     /// `PHUX_WORKLOAD_MTLS` is set. It was the opt-in before `[policy] mode`
     /// existed and is retired (ADR-0179); a server that still sees it says
     /// so rather than quietly choosing a mode for it.

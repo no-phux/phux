@@ -10,7 +10,7 @@ use tracing::{debug, warn};
 
 /// One `[[events]]` entry resolved from an **enabled** plugin manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PluginEventHook {
+pub struct PluginEventHook {
     /// Manifest-global plugin id.
     pub plugin_id: String,
     /// Plugin-local event hook id.

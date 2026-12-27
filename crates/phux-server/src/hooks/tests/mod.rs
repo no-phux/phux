@@ -7,7 +7,6 @@ use super::*;
 
 mod catalog;
 mod dispatch;
-mod reload;
 mod worker;
 
 /// A catalog of just the config hooks in `hooks_toml`.

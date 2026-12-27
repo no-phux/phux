@@ -12,7 +12,7 @@ use phux_config::plugin::{self, MAX_STARTUP_ENTRIES, PluginConfigEntry, PluginMa
 
 /// One sidecar the supervisor knows how to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StartupSpec {
+pub struct StartupSpec {
     /// Manifest `id`.
     pub plugin_id: String,
     /// Manifest `name`.
@@ -34,7 +34,7 @@ impl StartupSpec {
     /// Identity used for cap-skip logging: plugin, startup id, and normalized manifest.
     /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
-    pub fn key(&self) -> StartupKey {
+    pub(crate) fn key(&self) -> StartupKey {
         StartupKey {
             plugin_id: self.plugin_id.clone(),
             startup_id: self.startup_id.clone(),
@@ -56,7 +56,7 @@ pub(crate) struct StartupKey {
 
 /// The sidecars to start, and the ones past the global cap.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct StartupCatalog {
+pub struct StartupCatalog {
     /// Entries that get a process, in start order.
     pub admitted: Vec<StartupSpec>,
     /// Entries past the global cap, in the same order. Each is logged

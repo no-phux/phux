@@ -53,11 +53,11 @@ pub(crate) fn answer_upgrade_preflight() -> ExitCode {
         .try_clone_to_owned()
         .map_err(|error| format!("read upgrade blob: {error}"))
         .and_then(|blob| {
-            phux_server::upgrade::blob::preflight(blob.into(), &phux_terminal::TerminalEngine)
+            phux_server::upgrade::preflight(blob.into(), &phux_terminal::TerminalEngine)
         });
     match verdict {
         Ok(()) => {
-            use phux_server::upgrade::blob::{PREFLIGHT_PASSED, READS_ENGINES};
+            use phux_server::upgrade::{PREFLIGHT_PASSED, READS_ENGINES};
             crate::output::bytes(format!("{PREFLIGHT_PASSED}\n{READS_ENGINES}\n").as_bytes());
             ExitCode::SUCCESS
         }

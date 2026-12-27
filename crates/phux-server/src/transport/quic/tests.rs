@@ -3,7 +3,6 @@
 use super::*;
 
 use super::super::tls::{QUIC_ALPN, ensure_self_signed};
-use phux_protocol::ids::ResourceId;
 
 use crate::test_support::{TEST_TOKEN, token_store};
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
@@ -15,16 +14,6 @@ async fn join_bounded<S: Future, C: Future>(server: S, client: C) -> (S::Output,
     })
     .await
     .expect("paired QUIC test completes")
-}
-
-fn focus_frame() -> BytesMut {
-    let mut frame = BytesMut::new();
-    phux_protocol::wire::frame::FrameKind::InputFocus {
-        terminal_id: ResourceId::local(7),
-        event: phux_protocol::input::focus::FocusEvent::Gained,
-    }
-    .encode(&mut frame);
-    frame
 }
 
 /// A self-signed cert + key in a fresh tempdir, kept alive for the test.
@@ -90,20 +79,6 @@ fn token_preamble(token: &[u8]) -> Vec<u8> {
     let mut buf = (u32::try_from(token.len()).unwrap()).to_be_bytes().to_vec();
     buf.extend_from_slice(token);
     buf
-}
-
-fn stream_bind_bytes(terminal: u32, stream: u64) -> Vec<u8> {
-    use phux_protocol::ids::StreamId;
-    use phux_protocol::wire::stream_bind::{StreamBind, encode};
-    let mut buf = BytesMut::new();
-    encode(
-        &StreamBind {
-            terminal_id: ResourceId::local(terminal),
-            stream_id: StreamId::new(stream).unwrap(),
-        },
-        &mut buf,
-    );
-    buf.to_vec()
 }
 
 #[tokio::test]
@@ -211,27 +186,3 @@ async fn invalid_token_preamble_is_refused() {
         other => panic!("expected application close on auth failure, got {other:?}"),
     }
 }
-
-/// A CSR-enrolled workload client: its identity files and credential.
-fn enrolled_client(
-    paths: &crate::workload::WorkloadPaths,
-    dir: &std::path::Path,
-) -> (
-    phux_dial::TlsClientIdentity,
-    crate::workload::RegisteredCredential,
-) {
-    let client_key = rcgen::KeyPair::generate().unwrap();
-    let certificate = dir.join("client.pem");
-    let private_key = dir.join("client.key");
-    let registered = paths.enroll_test_key(&client_key, &certificate);
-    std::fs::write(&private_key, client_key.serialize_pem()).unwrap();
-    (
-        phux_dial::TlsClientIdentity::PemFiles {
-            certificate,
-            private_key,
-        },
-        registered,
-    )
-}
-
-mod mux;

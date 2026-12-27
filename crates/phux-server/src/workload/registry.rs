@@ -25,7 +25,7 @@ pub use paired::enrolled_scopes;
 
 /// Result of an explicit legacy paired-device permission repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PairedDeviceRepair {
+pub struct PairedDeviceRepair {
     /// Registry generation after the operation.
     pub generation: u64,
     /// Whether the legacy ceiling was replaced; false on a repeat.
@@ -86,7 +86,7 @@ pub struct WorkloadRegistry {
 
 /// A credential committed by [`WorkloadRegistry::register`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RegisteredCredential {
+pub struct RegisteredCredential {
     /// Its public-key-derived id.
     pub id: String,
     /// The registry generation the commit produced.

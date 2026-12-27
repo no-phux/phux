@@ -70,7 +70,7 @@ pub struct CredentialSummary {
 
 /// Outcome of [`prune_unused`]: which credential ids were revoked.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PruneOutcome {
+pub struct PruneOutcome {
     /// Credential ids revoked by this prune.
     pub revoked_ids: Vec<String>,
     pub(super) durable: bool,
@@ -80,7 +80,7 @@ pub(crate) struct PruneOutcome {
 /// and expiry still end the connection live (`docs/remote.md#managing-credentials`), via
 /// `BearerAdmission` and the grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AuthenticatedCredential {
+pub struct AuthenticatedCredential {
     /// Stable credential identifier shared by its rotated generations.
     pub id: String,
     /// Authority principal represented by this credential.

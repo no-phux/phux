@@ -8,12 +8,9 @@
 //! `paired` from the live registry, never from bearer scopes. There is no
 //! third mode (ADR-0179): nothing grants a remote peer the owner's authority.
 //!
-//! `authorize_frame`, `authorize_command`, and `authorize_stream_bind`
-//! share [`enforce`] over [`phux_protocol::kinds`]'s classification.
 //! [`ScopedPolicy`] is the engine of both modes; an embedder may inject its
 //! own through `ServerConfig::policy_engine` (ADR-0072).
 
-mod enforce;
 mod engine;
 mod grant;
 mod posture;
@@ -24,16 +21,11 @@ pub mod testing;
 mod tests;
 
 use jiff::Timestamp;
-#[cfg(test)]
-use phux_protocol::policy::PeerIdentity;
 use phux_protocol::wire::frame::DetachReason;
 
-#[cfg(test)]
-use crate::auth::AuthenticatedCredential;
-
-pub use engine::{PolicyEngine, ScopedPolicy};
+pub(crate) use engine::{PolicyEngine, ScopedPolicy};
 pub(crate) use grant::principal_name;
-pub use grant::{Authority, ConnectionGrant};
+pub(crate) use grant::{Authority, ConnectionGrant};
 pub(crate) use posture::PostureError;
 pub(crate) use posture::{PolicyPosture, PostureInputs, ResumeFallback};
 
@@ -42,7 +34,7 @@ pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
 
 /// Why a live connection's authority was withdrawn (`docs/remote.md#managing-credentials`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Revocation {
+pub(crate) enum Revocation {
     /// The credential was removed or revoked, its store stopped loading, or
     /// the ceiling no longer contains the minted grant.
     Revoked,
@@ -63,7 +55,7 @@ impl Revocation {
     /// The diagnostic text on the goodbye frames. Names no credential and
     /// no rule.
     #[must_use]
-    pub const fn message(self) -> &'static str {
+    pub(crate) const fn message(self) -> &'static str {
         match self {
             Self::Revoked => "authorization revoked",
             Self::Expired => "authorization expired",
@@ -85,8 +77,6 @@ pub(crate) struct RegistryStamp {
 /// One live connection as the revocation watcher sees it.
 #[derive(Debug, Clone)]
 pub(crate) struct WatchedConnection {
-    /// The connection.
-    pub(crate) client: crate::state::ClientId,
     /// Its grant, as it stood when the watcher looked.
     pub(crate) grant: ConnectionGrant,
     /// The pairing-store admission, if a bearer token admitted it.

@@ -6,21 +6,16 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use phux_protocol::policy::TransportType;
-use tokio::io::AsyncWriteExt;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::server::Request;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 
-use phux_protocol::caps::ClientCapabilities;
-use phux_protocol::wire::frame::{AttachTarget, FrameKind, ViewportInfo};
 use tokio::net::TcpStream;
-use tokio::task::LocalSet;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_util::sync::CancellationToken;
 
 use crate::test_support::TEST_TOKEN;
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
@@ -135,5 +130,4 @@ mod admission;
 mod anonymous;
 mod auth;
 mod mtls;
-mod revocation;
 mod uds;

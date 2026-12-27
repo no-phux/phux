@@ -106,7 +106,7 @@ fn temp_path(path: &Path) -> Result<PathBuf, SecureFileError> {
 
 /// Whether an atomic replacement reached stable storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CommitOutcome {
+pub struct CommitOutcome {
     durable: bool,
 }
 

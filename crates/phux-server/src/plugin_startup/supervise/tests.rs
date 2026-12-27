@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -8,28 +7,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::Supervisor;
 use crate::plugin_startup::rotate::CHECK_INTERVAL;
-
-struct ClearDefer;
-impl Drop for ClearDefer {
-    fn drop(&mut self) {
-        crate::plugin_startup::spawn::DEFER_REAP_PID.store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// Real-time bound. Tokio time is paused in the caller, so this yields
-/// instead of sleeping on the runtime clock.
-async fn until_real(limit: std::time::Duration, mut pred: impl FnMut() -> bool) -> bool {
-    let deadline = std::time::Instant::now() + limit;
-    loop {
-        if pred() {
-            return true;
-        }
-        if std::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::task::yield_now().await;
-    }
-}
 
 /// An idle supervisor with no catalog whose files live under `dir`.
 fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {

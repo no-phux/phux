@@ -24,7 +24,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use phux_dial::{CertTrust, QuicDial, WsDial, WsTarget};
-use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ServerFeatureExtSet};
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::framing::FramingError;
 use tracing::info;
@@ -41,8 +40,7 @@ mod status;
 mod writer;
 
 use framing::{
-    encode_frame_too_large, framing_loss_reason, read_length_prefixed, read_tail, ssh_exit_reason,
-    ws_idle_error,
+    framing_loss_reason, read_length_prefixed, read_tail, ssh_exit_reason, ws_idle_error,
 };
 pub(crate) use net::{NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter};
 use plan::read_link_token;
@@ -78,40 +76,6 @@ const LINK_STABLE_AFTER: Duration = Duration::from_secs(30);
 /// Retained tail of the ssh child's stderr, which carries the remote
 /// command's fd 2 for the link's life.
 const SSH_STDERR_TAIL_MAX: usize = 8 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NegotiatedBootstrap {
-    profile: BootstrapProfile,
-    limits: BootstrapLimits,
-    /// Features the satellite advertised in `HELLO_OK`.
-    server_features: phux_protocol::caps::ServerFeatureSet,
-    server_features_ext: ServerFeatureExtSet,
-    server_features_ext2: phux_protocol::caps::ServerFeatureExt2Set,
-    /// The satellite's `HELLO_OK.server_id`, for the incarnation fence.
-    server_id: Option<[u8; 16]>,
-}
-/// An established hub link: a duplex of complete encoded phux frames.
-pub(crate) trait LinkConn {
-    type Reader: LinkReader;
-    type Writer: LinkWriter + 'static;
-
-    fn into_parts(self) -> (Self::Reader, Self::Writer);
-}
-
-pub(crate) trait LinkReader {
-    /// Receive the next complete frame.
-    async fn recv_frame(&mut self) -> Result<Option<Vec<u8>>, String>;
-}
-
-pub(crate) trait LinkWriter {
-    /// Put one complete encoded frame on the wire.
-    async fn send_frame(&mut self, frame: &[u8]) -> Result<(), String>;
-
-    /// Liveness probe on the keepalive tick. WS pings and enforces
-    /// [`LINK_IDLE_TIMEOUT`]; QUIC and SSH are no-ops (their transports
-    /// surface idle as a read error). `Err` tears the link down.
-    async fn keepalive(&mut self) -> Result<(), String>;
-}
 
 /// A local task handle that aborts on drop (the stderr drainer).
 #[derive(Debug)]

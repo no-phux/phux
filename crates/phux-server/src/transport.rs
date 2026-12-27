@@ -127,14 +127,6 @@ pub(crate) trait FrameReader {
     }
 }
 
-/// Logical stream that supplied a transport frame. Single-stream transports
-/// are control-only; the QUIC mux distinguishes Terminal data after upgrade.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum FrameOrigin {
-    Control,
-    Terminal,
-}
-
 /// Write side: writes one complete pre-encoded frame.
 pub(crate) trait FrameWriter {
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()>;

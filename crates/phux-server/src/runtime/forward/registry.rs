@@ -16,7 +16,3 @@ pub(crate) fn shorten(text: &str, max: usize) -> &str {
     }
     &text[..end]
 }
-
-#[cfg(test)]
-#[path = "registry_tests.rs"]
-mod tests;

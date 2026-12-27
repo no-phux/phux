@@ -1,8 +1,6 @@
 //! A connection's grant: its [`Authority`] and the session points a scope
 //! selector names.
 
-use std::time::Instant;
-
 use jiff::Timestamp;
 use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
@@ -12,7 +10,7 @@ use super::{RegistryStamp, Revocation};
 
 /// What a connection may do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Authority {
+pub(crate) enum Authority {
     /// All six verbs at Global, with the handlers' own domain checks as the
     /// only limit: the pre-enforcement behaviour, byte for byte.
     Owner,
@@ -29,7 +27,7 @@ pub enum Authority {
 /// The authority minted for one connection at HELLO: its credential,
 /// registry state, and expiry.
 #[derive(Debug, Clone)]
-pub struct ConnectionGrant {
+pub(crate) struct ConnectionGrant {
     /// What the connection may do.
     pub authority: Authority,
     /// The workload credential id, for a scoped grant.
@@ -40,8 +38,6 @@ pub struct ConnectionGrant {
     pub registry_generation: u64,
     /// When a scoped grant's credential expires, if it does.
     pub expires_at: Option<Timestamp>,
-    /// When this connection was last sent an uncorrelated denial.
-    last_denial_error: Option<Instant>,
     /// Set once the connection's authority was withdrawn while it was live;
     /// every guard then denies everything (`docs/remote.md#managing-credentials`).
     revoked: Option<Revocation>,
@@ -61,14 +57,13 @@ pub struct ConnectionGrant {
 impl ConnectionGrant {
     /// The owner's grant.
     #[must_use]
-    pub const fn owner() -> Self {
+    pub(crate) const fn owner() -> Self {
         Self {
             authority: Authority::Owner,
             credential_id: None,
             registry_instance: None,
             registry_generation: 0,
             expires_at: None,
-            last_denial_error: None,
             revoked: None,
             principal: PrincipalId::Owner,
             on_behalf_of: None,
@@ -86,7 +81,7 @@ impl ConnectionGrant {
     ///
     /// [`ScopeError::TooLarge`] when the effective set would encode larger
     /// than the canonical bound allows.
-    pub fn scoped(
+    pub(crate) fn scoped(
         granted: TerminalScopeSet,
         credential_id: Option<String>,
     ) -> Result<Self, ScopeError> {
@@ -102,7 +97,6 @@ impl ConnectionGrant {
             registry_instance: None,
             registry_generation: 0,
             expires_at: None,
-            last_denial_error: None,
             revoked: None,
             principal,
             on_behalf_of: None,
@@ -129,26 +123,26 @@ impl ConnectionGrant {
     /// This grant, acting as a principal of `kind`: how a paired device's
     /// credential becomes a human principal.
     #[must_use]
-    pub const fn with_kind(mut self, kind: PrincipalKind) -> Self {
+    pub(crate) const fn with_kind(mut self, kind: PrincipalKind) -> Self {
         self.kind = kind;
         self
     }
 
     /// What kind of party the principal is.
     #[must_use]
-    pub const fn kind(&self) -> PrincipalKind {
+    pub(crate) const fn kind(&self) -> PrincipalKind {
         self.kind
     }
 
     /// The authenticated principal this connection acts as.
     #[must_use]
-    pub const fn principal(&self) -> &PrincipalId {
+    pub(crate) const fn principal(&self) -> &PrincipalId {
         &self.principal
     }
 
     /// The human a delegated principal acts for.
     #[must_use]
-    pub const fn on_behalf_of(&self) -> Option<&PrincipalId> {
+    pub(crate) const fn on_behalf_of(&self) -> Option<&PrincipalId> {
         self.on_behalf_of.as_ref()
     }
 
@@ -166,7 +160,7 @@ impl ConnectionGrant {
 
     /// Why the connection's authority was withdrawn, once it was.
     #[must_use]
-    pub const fn revocation(&self) -> Option<Revocation> {
+    pub(crate) const fn revocation(&self) -> Option<Revocation> {
         self.revoked
     }
 

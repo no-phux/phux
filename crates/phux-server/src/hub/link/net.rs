@@ -1,6 +1,6 @@
 //! The network link transport and its connection handles.
 
-use super::{AbortOnDrop, Arc, FramingError, Mutex, NegotiatedBootstrap, SatelliteHost, info};
+use super::{AbortOnDrop, Arc, Mutex, SatelliteHost, info};
 
 /// The production [`LinkTransport`]: `phux-dial` QUIC/WS plus SSH-stdio.
 #[derive(Debug, Clone)]
@@ -9,8 +9,6 @@ pub(crate) struct NetLinkTransport {
     pub(super) ssh_program: std::ffi::OsString,
     /// Where `inbound://` satellites' connections arrive (ADR-0182).
     pub(super) adopter: crate::hub::adopt::SatelliteAdopter,
-    /// The hub's own Terminal bootstrap offer, repeated in every link HELLO.
-    pub(super) bootstrap: phux_protocol::caps::BootstrapCapabilities,
 }
 
 impl NetLinkTransport {
@@ -25,7 +23,6 @@ impl NetLinkTransport {
         Self {
             ssh_program,
             adopter,
-            bootstrap: phux_protocol::caps::BootstrapCapabilities::new(),
         }
     }
 }
@@ -45,8 +42,6 @@ pub(crate) enum NetLinkConn {
         recv: quinn::RecvStream,
         /// Cancel-safe reassembly buffer.
         buf: bytes::BytesMut,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
     /// WebSocket connection: one binary message is one complete frame.
     Ws {
@@ -54,8 +49,6 @@ pub(crate) enum NetLinkConn {
         ws: Box<phux_dial::ws::Ws>,
         /// Last inbound activity, feeding the WS idle limit.
         last_inbound: std::time::Instant,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
     /// SSH-stdio child whose stdin/stdout carry the UDS framing verbatim;
     /// `kill_on_drop` reaps it on teardown.
@@ -72,8 +65,6 @@ pub(crate) enum NetLinkConn {
         stderr_reader: AbortOnDrop<Vec<u8>>,
         /// Cancel-safe reassembly buffer.
         buf: bytes::BytesMut,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
 }
 
@@ -82,19 +73,16 @@ pub(crate) enum NetLinkReader {
         _endpoint: quinn::Endpoint,
         recv: quinn::RecvStream,
         buf: bytes::BytesMut,
-        framing_violation: Option<FramingError>,
     },
     Ws {
         stream: futures_util::stream::SplitStream<phux_dial::ws::Ws>,
         last_inbound: Arc<Mutex<std::time::Instant>>,
-        framing_violation: Option<FramingError>,
     },
     Ssh {
         child: tokio::process::Child,
         stdout: tokio::process::ChildStdout,
         stderr_reader: AbortOnDrop<Vec<u8>>,
         buf: bytes::BytesMut,
-        framing_violation: Option<FramingError>,
     },
 }
 
@@ -152,7 +140,6 @@ impl NetLinkTransport {
             send,
             recv,
             buf: bytes::BytesMut::with_capacity(8192),
-            negotiated: None,
         })
     }
 }

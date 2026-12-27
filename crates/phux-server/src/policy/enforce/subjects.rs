@@ -1,1 +1,0 @@
-// --- Resolved subjects and containment ---

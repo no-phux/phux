@@ -1,5 +1,6 @@
 use super::*;
 use phux_protocol::wire::frame::FileUploadAck;
+use sha2::Digest as _;
 use std::fs::File;
 use std::time::SystemTime;
 use tempfile::TempDir;
@@ -34,13 +35,6 @@ fn chunk(
 
 fn whole(upload_id: FileUploadId, data: &[u8]) -> PutFileChunk {
     chunk(upload_id, 0, data, true, Some(Sha256::digest(data).into()))
-}
-
-fn env_for(root: &Path) -> crate::runtime::ServerEnv {
-    crate::runtime::ServerEnv {
-        upload_dir: Some(root.to_owned()),
-        ..crate::runtime::ServerEnv::default()
-    }
 }
 
 /// The code `write_chunk` refuses `chunk` with.

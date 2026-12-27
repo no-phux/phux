@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_ENV, build_kind};
 
 use super::{UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
-use crate::upgrade::blob::PREFLIGHT_PASSED;
+use crate::upgrade::PREFLIGHT_PASSED;
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the

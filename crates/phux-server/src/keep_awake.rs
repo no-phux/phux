@@ -39,7 +39,7 @@ fn inhibitor() -> MutexGuard<'static, Option<Child>> {
 
 /// Whether the inhibitor should be held with `working` agents at work.
 #[must_use]
-pub const fn wanted(mode: KeepAwake, working: usize) -> bool {
+pub(crate) const fn wanted(mode: KeepAwake, working: usize) -> bool {
     match mode {
         KeepAwake::Off => false,
         KeepAwake::WhileAgentsWork => working > 0,

@@ -16,7 +16,7 @@ use phux_protocol::ids::FileUploadId;
 use phux_protocol::wire::frame::{
     CommandResult, CommandValue, ErrorCode, MAX_FILE_UPLOAD_SIZE, UPLOAD_CHUNK_RETRY_TEXT,
 };
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 mod chunk;

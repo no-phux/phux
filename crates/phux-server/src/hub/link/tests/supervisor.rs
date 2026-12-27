@@ -2,14 +2,6 @@
 
 use super::*;
 
-pub(super) fn loopback_entry() -> HubEntry {
-    entry("ws://127.0.0.1:9", None, None)
-}
-
-pub(super) fn host() -> SatelliteHost {
-    SatelliteHost::new("devbox")
-}
-
 #[test]
 fn ws_idle_error_trips_only_at_the_limit() {
     assert!(ws_idle_error(Duration::ZERO).is_none());

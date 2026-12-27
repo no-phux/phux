@@ -1,6 +1,4 @@
 use super::*;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 
 fn value(gateway: &str) -> Vec<u8> {
     format!(r#"{{"gateway":"{gateway}","grant":"0123456789abcdef","host":"mini"}}"#).into_bytes()
@@ -31,40 +29,4 @@ fn a_grant_opts_in_to_finished_and_an_older_grant_still_parses() {
     assert!(!old.finished);
     let flagged = br#"{"gateway":"https://x","grant":"0123456789abcdef","host":"m","finished":true,"later":1}"#;
     assert!(parse_grant(flagged).expect("flagged grant").finished);
-}
-
-fn record(state: &str) -> Vec<u8> {
-    format!(r#"{{"name":"rev","kind":"claude","state":"{state}"}}"#).into_bytes()
-}
-
-/// A loopback gateway that answers 202 and keeps every body it was posted.
-async fn gateway() -> (
-    String,
-    std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
-) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let url = format!(
-        "http://127.0.0.1:{}/v1/push",
-        listener.local_addr().expect("addr").port()
-    );
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let bodies = std::sync::Arc::clone(&seen);
-    tokio::spawn(async move {
-        while let Ok((mut conn, _)) = listener.accept().await {
-            let mut raw = vec![0u8; 4096];
-            let n = conn.read(&mut raw).await.expect("read");
-            let text = String::from_utf8_lossy(&raw[..n]).into_owned();
-            let body = text.split("\r\n\r\n").nth(1).expect("body");
-            bodies
-                .lock()
-                .expect("lock")
-                .push(serde_json::from_str(body).expect("json body"));
-            conn.write_all(b"HTTP/1.1 202 Accepted\r\nConnection: close\r\n\r\n")
-                .await
-                .expect("reply");
-        }
-    });
-    (url, seen)
 }

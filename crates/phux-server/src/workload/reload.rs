@@ -77,7 +77,7 @@ pub enum RegistryObservation {
 
 /// One broken state of the registry file, comparable across observations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BrokenRegistry(Observed);
+pub struct BrokenRegistry(Observed);
 
 /// How a [`ReloadingWorkloadRegistry`] reads its file.
 pub(super) type ReadSnapshot =

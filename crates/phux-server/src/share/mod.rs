@@ -79,7 +79,7 @@ pub(crate) fn record_share_rm(credential: &str, window_secs: u64) {
 /// `enabled` false answers [`ErrorCode::Unavailable`] and does not open a
 /// folder. Anything else is a JSON [`ShareAnswer`].
 #[must_use]
-pub fn handle(
+pub(crate) fn handle(
     cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,

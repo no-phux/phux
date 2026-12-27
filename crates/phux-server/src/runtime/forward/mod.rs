@@ -9,15 +9,10 @@
 pub(crate) mod listen;
 pub(crate) mod registry;
 pub(crate) mod stream;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod unix_tests;
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
-use tokio::io::AsyncReadExt;
 use tokio::net::{TcpStream, UnixStream};
 
 use stream::Stream;

@@ -21,7 +21,7 @@ use crate::workload::ClientRoots;
 
 /// Errors from loading TLS material or building the acceptor.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum TlsError {
+pub enum TlsError {
     /// A certificate or key file could not be read.
     #[error("tls io: {0}")]
     Io(#[from] io::Error),

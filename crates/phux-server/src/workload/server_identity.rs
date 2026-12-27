@@ -32,7 +32,7 @@ const SERVER_COMMON_NAME: &str = "phux server";
 
 /// A server certificate chain and its private key, as PEM. The key is
 /// withheld from `Debug` and scrubbed (best effort) on drop.
-pub(crate) struct IssuedServerIdentity {
+pub struct IssuedServerIdentity {
     chain_pem: String,
     key_pem: String,
 }

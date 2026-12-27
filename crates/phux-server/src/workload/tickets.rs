@@ -121,7 +121,7 @@ impl std::fmt::Debug for MintedTicket {
 
 /// What a redeemed ticket authorizes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Redeemed {
+pub struct Redeemed {
     /// The ticket's handle.
     pub id: String,
     /// The scope ceiling to enroll with.
@@ -398,7 +398,7 @@ pub fn revoke_ticket(path: &Path, id: &str) -> Result<bool, WorkloadError> {
 
 /// A device enrolled with a ticket.
 #[derive(Debug, Clone)]
-pub(crate) struct TicketEnrollment {
+pub struct TicketEnrollment {
     /// The ticket it redeemed.
     pub ticket: String,
     /// The credential id the registry now holds.

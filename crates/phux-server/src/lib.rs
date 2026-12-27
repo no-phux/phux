@@ -44,7 +44,6 @@ pub(crate) mod secure_file;
 pub(crate) mod share;
 pub(crate) mod ssh_agent;
 pub mod state;
-pub(crate) mod stream_diagnostics;
 pub mod telemetry;
 pub use phux_resource::mailbox;
 

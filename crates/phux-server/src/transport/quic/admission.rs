@@ -2,8 +2,8 @@
 
 use super::{
     ADMISSION_DEADLINE, AUTH_FAILED_CODE, Arc, LENGTH_PREFIX, MAX_TOKEN_PREAMBLE, PeerIdentity,
-    QuicAccepted, QuicAdmission, QuicMuxReader, QuicWriter, SendWindow, TransportType, debug,
-    enroll, negotiated_alpn, read_exact_quic, warn, workload_credential,
+    QuicAccepted, QuicAdmission, QuicReader, QuicWriter, SendWindow, TransportType, debug, enroll,
+    negotiated_alpn, read_exact_quic, warn, workload_credential,
 };
 
 /// Keep the receive timestamp with its handshake before admission is polled.
@@ -139,13 +139,10 @@ pub(super) async fn admit_connection(
         source_addr: Some(remote.ip()),
     };
 
-    let window = SendWindow::new(conn.clone());
-    let writer = QuicWriter::from_stream(send, window.clone());
-    let mut reader = QuicMuxReader::new(recv, conn, window);
-    reader.diagnostics = Some(writer.diagnostic_tracker());
+    let window = SendWindow::new(conn);
     Some((
-        reader,
-        writer,
+        QuicReader::from_stream(recv),
+        QuicWriter::from_stream(send, window),
         crate::auth::ConnectionIdentity {
             peer,
             credential,

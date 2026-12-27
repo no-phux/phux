@@ -245,10 +245,10 @@ pub(in crate::runtime) async fn drive_accept_loops(
 }
 
 /// Default WebSocket port for the auto-configured overlay listener.
-pub const DEFAULT_WS_PORT: u16 = 8787;
+pub(crate) const DEFAULT_WS_PORT: u16 = 8787;
 
 /// Default QUIC port for the auto-configured overlay listener.
-pub const DEFAULT_QUIC_PORT: u16 = 8788;
+pub(crate) const DEFAULT_QUIC_PORT: u16 = 8788;
 
 /// Environment escape hatch disabling the overlay auto-listen entirely.
 pub(super) const DISABLE_AUTO_LISTEN_ENV: &str = "PHUX_NO_AUTO_LISTEN";

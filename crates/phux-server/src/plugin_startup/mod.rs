@@ -4,7 +4,7 @@
 //! process-group leader. The task starts after the accept loop is polling,
 //! including on an upgrade resume, and it is stopped before the `LocalSet`
 //! drops, before `execve` in an upgrade, and when a plugin is disabled.
-//! Sidecars are not part of the upgrade `StateBlob`.
+//! Sidecars are not part of what an upgrade hands over.
 
 mod backoff;
 mod cloexec;
@@ -34,9 +34,7 @@ use supervise::Cmd;
 
 /// How the supervisor re-reads `[[plugins]]` on a config-reload doorbell.
 #[derive(Clone)]
-pub(crate) struct PluginStartupSource(
-    Arc<dyn Fn() -> Result<StartupCatalog, String> + Send + Sync>,
-);
+pub struct PluginStartupSource(Arc<dyn Fn() -> Result<StartupCatalog, String> + Send + Sync>);
 
 impl std::fmt::Debug for PluginStartupSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -97,7 +95,7 @@ impl PluginStartupConfig {
 ///
 /// The reload closure re-reads `config_path` the same way startup did.
 #[must_use]
-pub fn config_from(
+pub(crate) fn config_from(
     config_path: &Path,
     plugins: &[phux_config::plugin::PluginConfigEntry],
     state_dir: &Path,

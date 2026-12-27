@@ -6,16 +6,6 @@ use std::path::PathBuf;
 /// Errors surfaced by [`crate::runtime::ServerRuntime`].
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
-    /// The socket path cannot fit in a `sockaddr_un`, so neither a server
-    /// bind nor a client connect could ever succeed on it.
-    #[error("{}", phux_config::socket::path_too_long_message(.path, *.len))]
-    SocketPathTooLong {
-        /// The over-long socket path.
-        path: PathBuf,
-        /// Byte length of `path`.
-        len: usize,
-    },
-
     /// Another server appears to be live at this socket path. The path is
     /// returned so callers can present a useful diagnostic.
     #[error("socket {0} is already in use by a live server")]
@@ -47,11 +37,6 @@ pub enum ServerError {
     /// authority material (`docs/remote.md#who-can-connect`).
     #[error("policy: paired mode needs usable workload authority material: {0}")]
     PolicyMaterial(#[source] crate::workload::WorkloadError),
-
-    /// The organization store could not be opened, read, or written; the
-    /// server refuses to start rather than guess at its records.
-    #[error("organization store: {0}")]
-    OrgStore(#[from] crate::org_store::StoreError),
 
     /// The token store that authorizes bridged connector consumers could not
     /// be loaded; connectors fail closed.

@@ -18,13 +18,6 @@ fn a_legacy_store_still_yields_a_bindable_listener_store() {
     );
 }
 
-static DETECT_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn detect_records_the_call() -> Vec<std::net::IpAddr> {
-    DETECT_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-    vec![std::net::IpAddr::from([100, 79, 155, 27])]
-}
-
 /// Only the default profile auto-binds (ports are host-global), and the
 /// disable switch wins over everything.
 #[test]

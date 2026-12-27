@@ -28,8 +28,4 @@ pub(crate) async fn post(target: &GrantValue, counts: Counts) -> Result<u16, Str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::ClientId;
-    use phux_protocol::wire::frame::Scope;
-}
+mod tests {}
