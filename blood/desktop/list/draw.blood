@@ -218,10 +218,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
             icon_button(f, "pop", "Move tab to new window", .Pop, false, TARGET, mut v, .PopOut { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
         }
         if close && r.pane is .Some(pane) {
-            let style = ui.Style { pad: ui.Insets.zero(), radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.text.with_alpha(0.12)), hover_color: .Some(f.look.text), ..ink(f, f.look.quiet) }
-            let side = ui.Sizing.Fixed { pt: desk.base.ASKS }
-            v.button_box("close", "×", side, side, v.style(style), .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
-            v.describe_label("Close ${r.text}")
+            desk.base.cross_button(f, "close", "Close ${r.text}", desk.base.ASKS, desk.base.ASKS, mut v, .Close { on: desk.base.PaneRef { line: r.line, pane: pane.clone() } })
         }
     }
     // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.
