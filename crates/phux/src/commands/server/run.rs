@@ -123,7 +123,6 @@ pub(super) fn prepare_process(
 /// behind a normal banner is worse than refusing to start.
 pub(super) fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
-        .inspect(phux_server::telemetry::configure_resync_logs)
 }
 
 fn load_config_once() -> Result<phux_config::Config, ExitCode> {

@@ -6755,8 +6755,9 @@ Examples:
 Mark a pane seen on every client
 
 Clears the pane's unseen mark. The server marks a pane when it prints, rings its
-bell, or its agent finishes while no client shows it; `phux ls --json` lists the
-mark as `unseen`. A session, tab or tag target clears every pane it holds now.
+bell, or its agent finishes while no client shows it; `unseen` in `phux ls
+--json` counts those that finished or rang. A session, tab or tag target clears
+every pane it holds now.
 
 Usage: phux seen [--json] <TARGET>
 
