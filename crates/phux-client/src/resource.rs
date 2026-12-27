@@ -113,7 +113,7 @@ pub(crate) fn terminals_in(
 }
 
 /// Every Terminal-kind resource, in snapshot order.
-pub fn terminals(snapshot: &SessionSnapshot) -> impl Iterator<Item = &ResourceInfo> {
+pub(crate) fn terminals(snapshot: &SessionSnapshot) -> impl Iterator<Item = &ResourceInfo> {
     snapshot.resources.iter().filter(|info| is_terminal(info))
 }
 

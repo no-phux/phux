@@ -57,7 +57,7 @@ impl OrgInventory {
 
     /// The session record named `name`.
     #[must_use]
-    pub fn session_named(&self, name: &str) -> Option<&SessionRecord> {
+    pub(crate) fn session_named(&self, name: &str) -> Option<&SessionRecord> {
         self.sessions.iter().find(|session| session.name == name)
     }
 
@@ -77,7 +77,7 @@ impl OrgInventory {
 
     /// The resource record executing as `id` here.
     #[must_use]
-    pub fn resource_by_live(&self, id: &ResourceId) -> Option<&ResourceRecord> {
+    pub(crate) fn resource_by_live(&self, id: &ResourceId) -> Option<&ResourceRecord> {
         self.resources
             .iter()
             .find(|resource| resource.live.as_ref() == Some(id))
@@ -100,7 +100,7 @@ impl OrgInventory {
     ///
     /// [`OrgError::NotFound`] on no match or a too-short prefix,
     /// [`OrgError::Ambiguous`] on several.
-    pub fn resolve_key_prefix(&self, prefix: &str) -> Result<KeyMatch, OrgError> {
+    pub(crate) fn resolve_key_prefix(&self, prefix: &str) -> Result<KeyMatch, OrgError> {
         let prefix = prefix.strip_prefix('^').unwrap_or(prefix);
         if prefix.len() < KEY_MIN_PREFIX {
             return Err(OrgError::NotFound(format!("^{prefix}")));
@@ -153,7 +153,7 @@ impl KeyNames {
 
     /// Names unique among every session and resource record of `inventory`.
     #[must_use]
-    pub fn of_inventory(inventory: &OrgInventory) -> Self {
+    pub(crate) fn of_inventory(inventory: &OrgInventory) -> Self {
         Self::new(
             inventory
                 .sessions
@@ -181,7 +181,7 @@ impl KeyNames {
 
 /// What a key prefix names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum KeyMatch {
+pub(crate) enum KeyMatch {
     /// A session record.
     Session(SessionRecord),
     /// A resource record.
@@ -205,7 +205,7 @@ impl KeyMatch {
 /// # Errors
 ///
 /// [`request`]'s errors, a refusal, or an unexpected reply.
-pub async fn fetch(
+pub(crate) async fn fetch(
     conn: &mut Connection,
     filter: OrgFilter,
     first_request_id: u32,
@@ -258,7 +258,7 @@ pub async fn fetch(
 /// # Errors
 ///
 /// Connection or organization-read errors.
-pub async fn fetch_from_socket(socket_path: &std::path::Path) -> Result<OrgInventory, OrgError> {
+pub(crate) async fn fetch_from_socket(socket_path: &std::path::Path) -> Result<OrgInventory, OrgError> {
     let mut conn = Connection::connect(socket_path)
         .await
         .map_err(OrgError::Attach)?;

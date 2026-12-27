@@ -83,7 +83,7 @@ const UPDATE_HERE: &str =
 
 /// The one-line advice for a server on another machine, `name`.
 #[must_use]
-pub fn other_version_remedy(name: &str, message: &str) -> String {
+pub(crate) fn other_version_remedy(name: &str, message: &str) -> String {
     match older_side(message) {
         Older::Client(_) => format!("phux on {name} is newer than this one; {UPDATE_HERE}"),
         Older::Server(_) => format!("phux on {name} is older than this one; update it there"),

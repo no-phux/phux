@@ -16,7 +16,7 @@ use phux_protocol::{
 /// # Errors
 ///
 /// Transport, unsupported or refusal.
-pub async fn show_key_level_on(
+pub(crate) async fn show_key_level_on(
     conn: &mut Connection,
     key: ResourceKey,
 ) -> Result<(AuthorityId, Option<ResourceObserved>), OrgError> {
