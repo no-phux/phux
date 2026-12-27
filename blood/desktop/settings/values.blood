@@ -10,7 +10,7 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 16] = [
+priv const SEARCH_TERMS: [(str, str); 17] = [
     ("pane-material", "classic glass translucent"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
@@ -26,7 +26,8 @@ priv const SEARCH_TERMS: [(str, str); 16] = [
     ("cursor", "caret shape block bar underline beam"),
     ("rounded", "caret corner radius rounded cursor"),
     ("cursor-motion", "smooth cursor movement glide caret animation"),
-    ("laser", "laser beam streak cursor trail shader"),
+    ("laser", "laser beam streak cursor trail shader lazer"),
+    ("laser-strength", "laser trail strength lazer intensity"),
 ]
 
 priv fn matches_setting(name: str, query: str) -> bool {
@@ -38,7 +39,7 @@ priv fn matches_setting(name: str, query: str) -> bool {
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
     match name {
         "theme" | "font" | "size" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
-        "cursor" | "rounded" | "laser" | "cursor-motion" => cursor_value(name, read),
+        "cursor" | "rounded" | "laser" | "laser-strength" | "cursor-motion" => cursor_value(name, read),
         "scrollback" => "${read.scrollback} lines",
         "repeat" => repeat_label(read.repeat_letters),
         "copy" => on_off(read.copy),
@@ -82,6 +83,7 @@ priv fn cursor_value(name: str, read: Read) -> str {
     match name {
         "rounded" => on_off(read.manner.rounded),
         "laser" => on_off(read.manner.laser),
+        "laser-strength" => "${(read.manner.laser_strength * 100.0).round().to_u64()}%",
         "cursor-motion" => if read.manner.cursor_motion is .Some(level) { SMOOTHING[level_of(level)].2.clone() } else { "Match app" },
         _ => if read.cursor is .Bar { "Bar" } else if read.cursor is .Underline { "Underline" } else { "Block" },
     }

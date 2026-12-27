@@ -242,6 +242,7 @@ priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: d
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "font" => open_fonts(mut s, mut out),
         "cursor-motion" => if read.manner.cursor_motion is .Some(_) { write_desk(mut s, f, [drop_key("cursor-motion")], mut out) },
+        "laser-strength" => write_desk(mut s, f, [drop_key("cursor-laser-strength")], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
         "keys" | "check-update" | "channels" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named(name), on: .None }) },
         _ => change_setting(mut s, f, name, read, mut out),

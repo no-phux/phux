@@ -98,9 +98,7 @@ priv fn glide(t: desk.base.Tile, g: view Glass, manner: desk.base.Manner, mut cu
     let y = v.spring("row:$id", row, token)
     if x != col || y != row { cursor.moving = .Some((x, y)) }
     if !manner.laser { return }
-    // Both ends follow edits and reversals, and forget their positions on the same jumps.
-    let slow = smoothing.token(desk.base.MOVES)
-    let tail = (v.spring("tail-x:$id", col, slow), v.spring("tail-y:$id", row, slow))
+    let tail = (desk.base.laser_tail(manner, "tail-x:$id", col, x, 1.0, mut v), desk.base.laser_tail(manner, "tail-y:$id", row, y, 1.0, mut v))
     if tail != (x, y) { cursor.tail = .Some(tail) }
 }
 

@@ -34,6 +34,22 @@ test "cursor effects persist independently and can follow interface motion again
     assert !desk_of(s).contains("cursor-motion")
 }
 
+test "trail strength keeps the existing laser toggle and resets independently" {
+    let f = facts()
+    let s = loaded("", "cursor-laser = true\n")
+    let row = sheet(false).find_index({ name => name == "laser-strength" }) ?? 0
+    let out = desk.base.Out {}
+    update(mut s, f, .Adjust { row, by: 1 }, mut out)
+    s = loaded("", saved_text(desk_of(s), out))
+    assert read_now(s).manner.laser_strength == 1.25
+    out.asks.clear()
+    update(mut s, f, .Pick { row }, mut out)
+    s = loaded("", saved_text(desk_of(s), out))
+    assert read_now(s).manner.laser && read_now(s).manner.laser_strength == 1.0
+    let bad = read_of([], "cursor-laser-strength = 180\n")
+    assert bad.manner.laser_strength == 1.0 && bad.fault.contains("cursor-laser-strength")
+}
+
 test "holding letters repeats by default on Mac and the choice survives restart" {
     let f = facts()
     f.mac = true

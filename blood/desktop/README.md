@@ -81,7 +81,7 @@ Rules:
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
-- Feedback and Undo share the bottom-right corner without resizing panes (`app/cards.blood`, `desk.base.toast`).
+- Feedback and Undo stay inside the bottom-right pane without resizing it (`app/cards.blood`, `desk.base.toast`).
   Connection notices stay beside a name (`Frame.aside`) where they fit. Longer notices and requests have their
   own cards beside Find or below the panes. An area gives the words and their height and draws with `desk.base.card`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
@@ -112,6 +112,8 @@ surface with space around it. `"classic"` (the default) keeps the compact divide
 with either corner style. On macOS, Glass also requests a frosted window backdrop.
 `motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
 turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
+`cursor-laser = true` adds a trail when cursor motion is enabled. `cursor-laser-strength` sets its length
+and persistence as a percentage from 50 to 150 (default 100). Adjust it under Terminal → Cursor.
 
 Desktop and phone share [themes.json](../../crates/phux-design/tokens/src/themes.json) for colors, including
 optional `accent`, `quiet` and `good` overrides. [finishes.json](../../crates/phux-design/tokens/src/finishes.json)

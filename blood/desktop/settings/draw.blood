@@ -47,7 +47,7 @@ priv fn fit(f: desk.base.Facts, what: str) -> u64 {
 }
 
 priv fn sheet_height(f: desk.base.Facts) -> f32 {
-    std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 454.0)
+    std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 504.0)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.

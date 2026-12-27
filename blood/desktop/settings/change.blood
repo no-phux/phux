@@ -30,6 +30,11 @@ priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out)
         },
         "motion" => step_motion(mut s, f, by, mut out),
         "cursor-motion" => step_cursor_motion(mut s, f, by, mut out),
+        "laser-strength" => {
+            let now = (read_now(s).manner.laser_strength * 100.0).round().to_i64()
+            let next = std.num.clamp(now + by * 25, 50, 150)
+            if next != now { write_desk(mut s, f, [set_value("cursor-laser-strength", "${next}")], mut out) }
+        },
         "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),
         _ => {},
     }

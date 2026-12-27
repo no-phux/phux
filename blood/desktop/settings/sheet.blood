@@ -28,7 +28,7 @@ pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
         "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
-        "group-cursor", "cursor", "rounded", "cursor-motion", "laser",
+        "group-cursor", "cursor", "rounded", "cursor-motion", "laser", "laser-strength",
         "group-input", "repeat", "meta", "copy", "scrollback", "bell",
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
@@ -38,7 +38,7 @@ pub fn sheet(mac: bool) -> Vec<str> {
     rows
 }
 
-priv const LABELS: [(str, str, str); 29] = [
+priv const LABELS: [(str, str, str); 30] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
@@ -48,6 +48,7 @@ priv const LABELS: [(str, str, str); 29] = [
     ("rounded", "Rounded corners", "Round the corners of the cursor"),
     ("cursor-motion", "Cursor motion", "Adjust with − or +. Press Enter to match the app"),
     ("laser", "Laser trail", "Fade a beam behind the moving cursor"),
+    ("laser-strength", "Trail strength", "Adjust the cursor trail. Press Enter to reset"),
     ("padding", "Space around text", "Inset from each edge of a pane"),
     ("motion-style", "Motion style", "Choose Smooth or Snappy animations"),
     ("motion", "Motion smoothing", "Adjust the amount of smoothing"),

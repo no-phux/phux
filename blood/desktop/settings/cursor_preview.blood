@@ -29,7 +29,7 @@ priv fn paint_sample(read: Read, ink: ui.Color, target: f32, mut v: ui.View<Msg>
         _ => ui.Rect.new(x, 16.0, 10.0, 20.0),
     }
     if read.manner.laser && !(timing.level is .Off) {
-        let tail = v.spring("trail", target, timing.token(desk.base.MOVES))
+        let tail = desk.base.laser_tail(read.manner, "trail", target, x, 10.0, mut v)
         let y = rect.y + rect.h * 0.5
         ui.terminal.cursor_laser(mut v, (tail + rect.w * 0.5, y), (x + rect.w * 0.5, y), ink)
     }

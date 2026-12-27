@@ -33,6 +33,7 @@ pub fn Read.room(mut r: Read, own: str, doc: toml.Value) {
     r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0)
     r.manner.rounded = r.switch_value(own, doc, "cursor-rounded", false)
     r.manner.laser = r.switch_value(own, doc, "cursor-laser", false)
+    r.manner.laser_strength = r.number("Line ${line_of(own, "cursor-laser-strength")} of desktop.toml", doc, "cursor-laser-strength", (50.0, 150.0), 100.0) / 100.0
     r.manner.finish = finish_of(r.style_choice(own, doc, "interface-style", "angular"))
     r.manner.glass = r.style_choice(own, doc, "pane-material", "glass") == "glass"
     r.manner.motion = r.motion_style(own, doc)

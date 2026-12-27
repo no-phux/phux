@@ -68,6 +68,16 @@ pub fn Manner.cursor_timing(m: Manner) -> Timing {
     else { Timing { level: m.smoothing, style: m.motion } }
 }
 
+/// One axis in cells for the terminal, points for the preview. The beam fades
+/// from the cursor center, so extend short strokes past the block's edge.
+pub fn laser_tail<M>(manner: Manner, key: str, target: f32, head: f32, cell: f32, mut v: ui.View<M>) -> f32 {
+    let spring = motion.Spring { duration: 0.16 + 0.04 * manner.laser_strength, bounce: 0.0 }
+    let tail = v.spring(key, target, manner.cursor_timing().token(spring))
+    let limit = cell * 2.0
+    let extra = std.num.clamp((tail - head) * 3.0, -limit, limit)
+    tail + extra * manner.laser_strength
+}
+
 /// A wider sweep than a row, still at rest within 15 frames at 60 Hz.
 pub const SIDEBAR: motion.Spring = motion.Spring { duration: 0.125, bounce: 0.0 }
 
