@@ -23,6 +23,7 @@ const LAYERS = [
       "phux-record",
       "phux-resource",
       "phux-terminal-api",
+      "phux-tile",
       "phux-usage",
       "phux-vt",
       "phux-wire-fixtures",

@@ -18,7 +18,7 @@ Each says so, and what to do instead:
 | `pane link` | `phux://pane/@N`, with [the number of the pane](./targets.md) |
 | `perf` | `phux status` and `phux doctor` |
 | `doctor --reboot` | `phux restore --dry-run` |
-| `agent doc` | `phux share create --here PATH` shows a file or a folder. A program shows its own with [a creator](./creators.md) |
+| `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) shows a file or a page. A program shows its own with [a creator](./creators.md) |
 | `agent tree` and `surface`: `open`, `publish` | [A creator](./creators.md) |
 | `agent surface follow`, and `agent tree follow` without `--until` | `snapshot` prints what is there now. `agent tree follow --until TEXT` waits for a text |
 | `agent tree click` with `--pixel` or `--wait-until` | `agent tree click` activates the element |

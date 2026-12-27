@@ -4,7 +4,7 @@
 //! surface snapshot carries the PNG as MCP image content beside the facts
 //! `phux agent surface snapshot --json` prints; a tree wait is
 //! `phux agent tree follow --until` with a timeout that is a result, not an
-//! error. The input tools (`input`) drive a document as the snapshot shows it.
+//! error. `phux_show` makes a tile of a file or an address. The input tools (`input`) drive a document as the snapshot shows it.
 
 mod element;
 mod input;
@@ -13,7 +13,7 @@ pub(crate) mod apps;
 
 use base64::Engine as _;
 use phux_client::tree::replies::SurfaceSnapshotDocument;
-use phux_client::tree::requests::{DocumentReadRequest, DocumentsRequest, TreeWaitRequest};
+use phux_client::tree::requests::{DocumentReadRequest, TreeWaitRequest};
 use phux_client::tree::{Document, image_size};
 use serde_json::{Value, json};
 
@@ -29,7 +29,7 @@ pub(crate) const WAIT_DEFAULT_SECS: u64 = 60;
 /// The document tools, in catalog order: the reads, the input intents,
 /// then the element click.
 pub(crate) const SPECS: &[ToolSpec] = &[
-    ToolSpec::verb("phux_documents", documents_schema),
+    ToolSpec::verb("phux_show", show_schema),
     ToolSpec::verb("phux_tree_snapshot", tree_snapshot_schema),
     ToolSpec::verb("phux_tree_wait", tree_wait_schema),
     ToolSpec::verb("phux_surface_snapshot", surface_snapshot_schema),
@@ -41,10 +41,18 @@ pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::verb(element::NAME, element::schema_entry),
 ];
 
-fn documents_schema() -> Value {
-    typed_schema::<DocumentsRequest>(
-        "phux_documents",
-        "List the live document resources: accessibility trees (JSON) and pixel surfaces (PNG), each with its id, kind, parent pane, name, and `producer` (`connected`, or `gone` once the process feeding it disconnected; the last frame stays readable). Read them with phux_tree_snapshot, phux_tree_wait, or phux_surface_snapshot. Read-only.",
+fn show_schema() -> Value {
+    crate::cli_inputs::schema(
+        "phux_show",
+        "Show a person a file or a web page as a tile beside this pane: Markdown, text, JSON, HTML, SVG, PNG, JPEG, GIF, WebP, or an http(s) address. Use it for a plan, a report or a picture that you made. The same `what` again shows its new content in the same tile. HTML from a file has no network unless `network` is true. The result's `resource_id` is the tile: a page is read with phux_tree_snapshot and phux_surface_snapshot.",
+        &[
+            "what", "name", "type", "network", "new", "target", "session", "split", "ratio",
+            "socket",
+        ],
+        &json!({
+            "what": { "description": "The absolute path of a file, or an address." },
+            "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+        }),
     )
 }
 
@@ -86,7 +94,7 @@ pub(crate) fn surface_json(document: &Document) -> Value {
 #[cfg(test)]
 mod tests {
     use phux_client::agent::document::V1;
-    use phux_client::app::{DocumentListDocument, ListedDocument};
+    use phux_client::app::{ListedDocument, ShowDocument};
     use phux_client::tree::replies::TreeWaitDocument;
 
     use super::*;
@@ -111,7 +119,7 @@ mod tests {
     #[tokio::test]
     async fn typed_arguments_are_refused_naming_the_argument() {
         for (tool, args, named) in [
-            ("phux_documents", json!({ "x": 1 }), "`x`"),
+            ("phux_show", json!({ "what": "a", "x": 1 }), "`x`"),
             ("phux_surface_snapshot", json!({}), "`target`"),
             (
                 "phux_tree_wait",
@@ -173,12 +181,14 @@ mod tests {
             listed("pixel_surface", Some("page")),
             listed("document", None),
         ];
-        let listing = json!(DocumentListDocument {
+        let shown = crate::contracts::result_document(json!(ShowDocument {
             schema_version: V1,
-            documents: documents.clone(),
-            unreachable: &["edge: connection refused".into()],
-        });
-        crate::contract_tests::validate_output("phux_documents", &listing);
+            terminal_id: 7,
+            new: true,
+            kept_over_restart: true,
+        }));
+        assert_eq!(shown["resource_id"], "@7");
+        crate::contract_tests::validate_output("phux_show", &shown);
         let opened = crate::contracts::result_document(json!(phux_client::app::AppOpenDocument {
             schema_version: V1,
             terminal_id: 7,

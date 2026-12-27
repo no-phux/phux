@@ -226,7 +226,7 @@ async fn accept(server: impl Brokers, listener: UnixListener) {
 
 /// Bind `path` owner-only. Whatever sits there is a previous run's: this
 /// process holds the server socket the name derives from.
-fn bind(path: &Path) -> Result<UnixListener, crate::ServerError> {
+pub(crate) fn bind(path: &Path) -> Result<UnixListener, crate::ServerError> {
     match std::fs::remove_file(path) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
         _ => {}

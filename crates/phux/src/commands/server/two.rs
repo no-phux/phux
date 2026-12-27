@@ -130,6 +130,7 @@ fn prepared(
     Ok(Config {
         programs: programs(),
         creators: creators(policy, chats),
+        interpreter: Some(crate::terminal_browser::TERMINAL_BROWSER),
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),

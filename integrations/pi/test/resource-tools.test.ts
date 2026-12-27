@@ -8,7 +8,6 @@ import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-ag
 
 import { PhuxCli } from "../src/adapter.js";
 import {
-  PhuxDocumentsParams,
   PhuxListParams,
   PhuxSurfaceSnapshotParams,
   PhuxTreeSnapshotParams,
@@ -57,7 +56,7 @@ const text = (result: AgentToolResult<PhuxToolDetails>): string =>
   result.content[0]?.type === "text" ? result.content[0].text : "";
 
 test("resource tool schemas are strict and require exact document targets", () => {
-  for (const schema of [PhuxListParams, PhuxDocumentsParams, PhuxTreeSnapshotParams, PhuxTreeWaitParams, PhuxSurfaceSnapshotParams]) {
+  for (const schema of [PhuxListParams, PhuxTreeSnapshotParams, PhuxTreeWaitParams, PhuxSurfaceSnapshotParams]) {
     assert.equal((schema as { additionalProperties?: boolean }).additionalProperties, false);
   }
   assert.deepEqual((PhuxTreeWaitParams as { required?: string[] }).required, ["target", "until"]);
@@ -93,17 +92,12 @@ test("phux_ls keeps the header, sessions and first resources of a large fleet", 
 
 test("document tools call the CLI verbs and return the shared runtime's results", async () => {
   const { requests, run } = fixture((request) => {
-    if (request.args[0] === "ls") return completed(LIST);
     if (request.args[2] === "snapshot" && request.args[1] === "tree") return completed({ schema_version: 1, seq: 2, document: { title: "hello" } });
     if (request.args[2] === "follow") return completed(undefined, 1, JSON.stringify({ error: { code: "workload", message: "no document matched within 7s" } }));
     const out = request.args.find((arg) => arg.startsWith("--out="))!.slice("--out=".length);
     writeFileSync(out, PNG);
     return completed({ schema_version: 1, seq: 1, bytes: PNG.length, format: "png", width: 1, height: 1, content_type: null, out });
   });
-  const documents = await run("phux_documents", {});
-  assert.match(text(documents), /"id": "@2"[\s\S]*"control": "page"/);
-  assert.doesNotMatch(text(documents), /hologram|"id": "@1"/);
-
   const tree = await run("phux_tree_snapshot", { target: "@2" });
   assert.equal(text(tree), 'tree_snapshot target=@2 seq=2\n{"title":"hello"}');
   assert.equal(tree.details.operation, "tree_snapshot");
@@ -118,13 +112,12 @@ test("document tools call the CLI verbs and return the shared runtime's results"
   assert.equal(surface.details.summary, "surface_snapshot target=@3 seq=1 bytes=70 format=png 1x1");
 
   assert.deepEqual(requests.map((request) => request.args.slice(0, 4)), [
-    ["ls", "--json", "--socket", "/tmp/phux.sock"],
     ["agent", "tree", "snapshot", "--json"],
     ["agent", "tree", "follow", "--json"],
     ["agent", "tree", "follow", "--json"],
     ["agent", "surface", "snapshot", "--json"],
   ]);
-  assert.deepEqual(requests[3]?.args.slice(5, 7), ["--timeout", "60"], "Pi shares MCP's 60-second default");
-  assert.deepEqual(requests[2]?.args.slice(4), ["--until=OK", "--timeout", "7", "--socket", "/tmp/phux.sock", "--", "@2"]);
+  assert.deepEqual(requests[2]?.args.slice(5, 7), ["--timeout", "60"], "Pi shares MCP's 60-second default");
+  assert.deepEqual(requests[1]?.args.slice(4), ["--until=OK", "--timeout", "7", "--socket", "/tmp/phux.sock", "--", "@2"]);
   await assert.rejects(run("phux_tree_snapshot", { target: "alias:browser" }), /exact @N/);
 });

@@ -129,7 +129,7 @@ pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
 /// How a question is read and answered.
 const ASKED: &str = "`phux agent questions TARGET` lists what is asked, and `phux agent answer --help` says how to answer";
 
-const SHOWS: &str = "`phux share create --here PATH` shows a file or a folder beside your pane, and follows its changes";
+const SHOWS: &str = "`phux show --help` says how to show a file or a page as a tile";
 
 /// What a program did that sent its own trees and pictures.
 const CREATES: &str = "`phux creator run --help` says how a program shows blocks of its own";

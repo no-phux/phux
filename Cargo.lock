@@ -3531,7 +3531,7 @@ dependencies = [
  "phux-core",
  "phux-protocol",
  "phux-resource",
- "rustix",
+ "phux-tile",
  "serde",
  "serde_json",
  "tempfile",
@@ -3768,6 +3768,20 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "phux-tile"
+version = "0.192.4"
+dependencies = [
+ "bytes",
+ "phux-core",
+ "phux-protocol",
+ "phux-resource",
+ "rustix",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -105,16 +105,13 @@ phux mcp --schema | jq '.[] | select(.name == "phux_plugin_action") | .inputSche
 
 ## Document and app results
 
-`phux_app_open` returns a `pane` for `phux_app_close`. A slow producer
-may publish later. Use `phux_documents` to check again. It opens a web
-page, so give `browser`.
+`phux_show` makes a tile of a file or an address, and gives its `resource_id`.
+Showing the same again keeps the tile. See [what can be
+shown](./resource-kinds.md#show-a-file-or-a-page).
 
-```text
-phux_documents
-  ├─ accessibility_tree → phux_tree_snapshot or phux_tree_wait
-  ├─ pixel_surface      → phux_surface_snapshot
-  └─ document           → inspect its kind and available methods
-```
+`phux_app_open` opens a page too, and returns a `pane` for `phux_app_close`.
+`phux_ls` lists every tile. Read a page with `phux_tree_snapshot`,
+`phux_tree_wait` and `phux_surface_snapshot`.
 
 Before publication, a tree has `seq: 0` and `document: null`. A wait
 returns the tree only for `matched`; `closed` and `timed_out` are normal

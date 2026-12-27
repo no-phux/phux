@@ -1,5 +1,7 @@
 //! What can be asked of a page by name.
 
+use std::time::Duration;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use phux_core::block::Opaque;
@@ -7,6 +9,7 @@ use phux_resource::creator::{Call, CallFailed, Size};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::time::{sleep, timeout};
 
 use crate::address::address;
 use crate::declare::{FORMAT, PNG};
@@ -16,6 +19,13 @@ use crate::tools::Tools;
 
 /// Places that a drag goes through.
 const STEPS: u32 = 8;
+
+/// What Chromium says of a picture that it began of a page it then replaced.
+/// Or it never says anything, and the next picture comes at once.
+const SWAPPED: &str = "Not attached to an active page";
+const SWAPS: u32 = 10;
+const AFTER_A_SWAP: Duration = Duration::from_millis(100);
+const DRAWS_WITHIN: Duration = Duration::from_secs(1);
 
 /// What is marked: in a field, or anywhere else on the page.
 const MARKED: &str = "(() => { const e = document.activeElement; \
@@ -72,7 +82,7 @@ fn args<T: DeserializeOwned>(call: &Call) -> Result<T, CallFailed> {
     serde_json::from_slice(bytes).map_err(|why| refused(why.to_string()))
 }
 
-const fn refused(why: String) -> CallFailed {
+pub(crate) const fn refused(why: String) -> CallFailed {
     CallFailed::Refused { why }
 }
 
@@ -80,7 +90,7 @@ const fn failed(why: String) -> CallFailed {
     CallFailed::Failed { why }
 }
 
-fn answer(value: &Value) -> Opaque {
+pub(crate) fn answer(value: &Value) -> Opaque {
     Opaque {
         format: FORMAT.into(),
         bytes: value.to_string().into_bytes().into(),
@@ -158,7 +168,19 @@ pub(crate) async fn draw(tools: &Tools, kind: &str) -> Result<Vec<u8>, String> {
     if kind == "jpeg" {
         how["quality"] = json!(80);
     }
-    let drawn = tools.ask("Page.captureScreenshot", how).await?;
+    let (mut swaps, mut within) = (0, DRAWS_WITHIN);
+    let drawn = loop {
+        let asked = tools.ask("Page.captureScreenshot", how.clone());
+        match timeout(within, asked).await {
+            Ok(Err(why)) if why == SWAPPED && swaps < SWAPS => {
+                swaps += 1;
+                sleep(AFTER_A_SWAP).await;
+            }
+            Ok(drawn) => break drawn?,
+            // A large page may need more than that.
+            Err(_) => within *= 2,
+        }
+    };
     let drawn = drawn["data"].as_str().unwrap_or_default();
     STANDARD.decode(drawn).map_err(|why| why.to_string())
 }
@@ -237,7 +259,47 @@ async fn middle_of(tools: &Tools, node: &str) -> Result<(f64, f64), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drag, drags};
+    use std::error::Error;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+    use super::*;
+
+    /// It is silent, then it refuses, then it draws.
+    #[tokio::test]
+    async fn a_picture_that_was_lost_is_asked_for_again() -> Result<(), Box<dyn Error>> {
+        let (browser, us) = tokio::io::duplex(1024);
+        let (from, to) = tokio::io::split(us);
+        let answers = [
+            None,
+            Some(json!({"error": {"message": SWAPPED}})),
+            Some(json!({"result": {"data": STANDARD.encode("drawn")}})),
+        ];
+        let browser = async move {
+            let mut browser = BufReader::new(browser);
+            for answer in answers {
+                let mut asked = Vec::new();
+                browser.read_until(0, &mut asked).await?;
+                asked.pop();
+                let asked: Value = serde_json::from_slice(&asked)?;
+                assert_eq!(asked["method"], "Page.captureScreenshot");
+                let Some(mut answer) = answer else { continue };
+                answer["id"] = asked["id"].clone();
+                let answer = format!("{answer}\0");
+                browser.write_all(answer.as_bytes()).await?;
+            }
+            Ok::<_, Box<dyn Error>>(browser)
+        };
+        let here = tokio::task::LocalSet::new();
+        let drawn = here.run_until(async {
+            let (tools, _events) = Tools::new(to, from);
+            tokio::join!(draw(&tools, "png"), browser)
+        });
+        let (drawn, browser) = drawn.await;
+        drop(browser?);
+        assert_eq!(drawn?, b"drawn");
+        Ok(())
+    }
 
     #[test]
     fn a_drag_goes_all_the_way_with_the_button_held() {

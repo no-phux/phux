@@ -86,7 +86,7 @@ if (process.argv[2] !== "--isolated") {
     "phux_ls", "phux_new", "phux_snapshot", "phux_send_keys", "phux_run", "phux_wait",
     "phux_agent_list", "phux_paste", "phux_spawn", "phux_agent_prompt", "phux_agent_wait",
     "phux_resource_wait", "phux_status", "phux_runtime_info",
-    "phux_documents", "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot",
+    "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot",
     // Deprecated names, removed in 0.10.0.
     "phux_list", "phux_panes", "phux_create",
   ];

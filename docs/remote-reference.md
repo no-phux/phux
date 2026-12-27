@@ -157,7 +157,8 @@ phux snapshot box/@7
 ```
 
 - `phux pair` shows with the link what it starts: the command, its folder and the
-  names of its variables, or the address of a page. `--json` has it in
+  names of its variables, or the address of a page. `…` at the end of an address
+  stands for a name, a query or a fragment that it also has. `--json` has it in
   `only.runs`. Read it before you hand the link on.
 - The key can't bring a command, a folder or variables of its own, type, or see
   another block. It lasts 30 days, or as long as `--expires` says.

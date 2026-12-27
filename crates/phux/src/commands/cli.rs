@@ -21,6 +21,7 @@ mod reopen;
 mod server;
 mod sessions;
 mod settings;
+mod show;
 mod slot;
 mod terminfo;
 mod web;
@@ -46,6 +47,7 @@ pub(crate) use self::reopen::*;
 pub(crate) use self::server::*;
 pub(crate) use self::sessions::*;
 pub(crate) use self::settings::*;
+pub(crate) use self::show::*;
 pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
 pub(crate) use self::web::*;
@@ -106,6 +108,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Tabs and panes", display_order = 30)]
     Spawn(SpawnArgs),
+
+    #[usage(help_heading = "Tabs and panes", display_order = 50)]
+    Show(ShowArgs),
 
     #[usage(help_heading = "Agents", display_order = 61)]
     Launch(LaunchArgs),
