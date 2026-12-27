@@ -214,9 +214,16 @@ fn an_svg_is_a_picture_and_no_program() {
         let shot = file.with_extension("png");
         let out = shot.to_str().unwrap();
         let args = ["agent", "surface", "snapshot", &at, "--out", out];
+        // Also while it is loaded.
         phux(&here.server, &args).ok();
-        let status = phux(&here.server, &["ls", "--json"]).out;
-        assert!(!status.contains("it asked for"), "{status}");
+        until("it is loaded", || {
+            let all = phux(&here.server, &["ls", "--json"]).json();
+            let mut blocks = all["blocks"].as_array().unwrap().iter();
+            let it = blocks.find(|block| block["at"] == json!(at)).unwrap();
+            assert_eq!(it["note"], "shown without network");
+            (it["activity"] == "idle").then_some(())
+        });
+        phux(&here.server, &args).ok();
         fs::read(shot).unwrap()
     };
     let nothing = looks("nothing", "");

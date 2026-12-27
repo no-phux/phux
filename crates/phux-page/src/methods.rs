@@ -1,5 +1,7 @@
 //! What can be asked of a page by name.
 
+use std::time::Duration;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use phux_core::block::Opaque;
@@ -7,6 +9,7 @@ use phux_resource::creator::{Call, CallFailed, Size};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::time::sleep;
 
 use crate::address::address;
 use crate::declare::{FORMAT, PNG};
@@ -16,6 +19,11 @@ use crate::tools::Tools;
 
 /// Places that a drag goes through.
 const STEPS: u32 = 8;
+
+/// What Chromium says of a picture that it began of a page it then replaced.
+const SWAPPED: &str = "Not attached to an active page";
+const SWAPS: u32 = 10;
+const AFTER_A_SWAP: Duration = Duration::from_millis(100);
 
 /// What is marked: in a field, or anywhere else on the page.
 const MARKED: &str = "(() => { const e = document.activeElement; \
@@ -158,7 +166,17 @@ pub(crate) async fn draw(tools: &Tools, kind: &str) -> Result<Vec<u8>, String> {
     if kind == "jpeg" {
         how["quality"] = json!(80);
     }
-    let drawn = tools.ask("Page.captureScreenshot", how).await?;
+    let mut tries = 0;
+    let drawn = loop {
+        match tools.ask("Page.captureScreenshot", how.clone()).await {
+            // What was there just made way for what is loaded now.
+            Err(why) if why == SWAPPED && tries < SWAPS => {
+                tries += 1;
+                sleep(AFTER_A_SWAP).await;
+            }
+            drawn => break drawn?,
+        }
+    };
     let drawn = drawn["data"].as_str().unwrap_or_default();
     STANDARD.decode(drawn).map_err(|why| why.to_string())
 }
