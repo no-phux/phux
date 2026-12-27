@@ -26,9 +26,6 @@ mod bars;
 pub(in crate::ui) mod inbox;
 pub(super) use bars::{tabs, top_bar};
 
-/// How long a close can be taken back, in milliseconds.
-const UNDO_FOR: u32 = 10_000;
-
 /// How a block is, as the marks of every list show it.
 pub(super) const fn mark_of(state: &State, needs_you: bool, unseen: bool) -> Mark {
     match state {
@@ -311,6 +308,11 @@ fn actions(card: &Card, p: &Look) -> El {
 impl Desk {
     /// Do what a card offers.
     fn act_on_two(&mut self, action: Action, block: phux_core::block::BlockKey) {
+        if action == Action::Close {
+            let session = self.two().and_then(Two::session);
+            let close = session.map(|session| (session, CloseTarget::Block(block)));
+            return close.map_or((), |(session, block)| self.close_in_two(session, block));
+        }
         let request = self.two().and_then(|two| {
             two.look(|view, _| match action {
                 Action::RunAgain => {
@@ -321,7 +323,6 @@ impl Desk {
                     let close = view.closing(block)?.close;
                     Some(Request::undo_close(Some(close)))
                 }
-                Action::Close => Some(Request::close(CloseTarget::Block(block), UNDO_FOR)),
                 _ => None,
             })
         });

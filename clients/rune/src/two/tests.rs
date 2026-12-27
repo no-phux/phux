@@ -17,6 +17,7 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
     Compiling phux v2.0.0\r\n    \x1b[1;32mFinished\x1b[0m release in 41.2s\r\n\
     \x1b[32m$\x1b[0m ";
 
+mod changes;
 mod given;
 
 struct Phone {

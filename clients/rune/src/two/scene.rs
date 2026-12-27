@@ -99,6 +99,18 @@ impl Scene {
         made.session.unwrap()
     }
 
+    /// A session with a shell is made. This phone reads of it when
+    /// [`Self::tell`] is called.
+    pub(crate) fn makes(&mut self, name: &str) -> (SessionKey, BlockKey) {
+        let session = self.session(name);
+        let at = PlaceAt::NewTab {
+            session,
+            index: None,
+            name: None,
+        };
+        (session, self.open(SHELL, "zsh", at))
+    }
+
     fn open(&mut self, creator: &str, name: &str, at: PlaceAt) -> BlockKey {
         let is_shell = creator == SHELL;
         let block = NewBlock {
@@ -232,7 +244,7 @@ impl Scene {
         self.stand_in.became(operation, how);
     }
 
-    fn tell(&self) {
+    pub(crate) fn tell(&self) {
         let sessions = self.model.sessions().map(|session| {
             let blocks = self.blocks(session.key);
             SessionLine {

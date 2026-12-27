@@ -24,11 +24,15 @@ pub struct Place {
 }
 
 /// What was given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum What {
     Typing,
     Paste,
     Answer,
+    /// A session or a tab.
+    Make,
+    /// And what it is called.
+    Close(String),
     Change,
     /// A finger's way over a program that scrolls by keys. Nobody misses it.
     Scroll,
@@ -41,6 +45,8 @@ pub(crate) struct Given {
     pub(crate) left: Vec<Two>,
     /// Where the clipboard's text goes that the system was asked for.
     pub(crate) paste: Option<Place>,
+    /// The last thing closed that can be taken back, and on which computer.
+    pub(crate) undo: Option<(String, phux_core::OperationId)>,
 }
 
 impl What {
@@ -55,6 +61,8 @@ impl What {
             Self::Typing => "typed",
             Self::Paste => "pasted",
             Self::Answer => "answered",
+            Self::Make => "opened",
+            Self::Close(_) => "closed",
             Self::Change => "done",
             Self::Scroll => return None,
         };

@@ -19,10 +19,12 @@ use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose}
 use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
+pub(crate) mod changes;
 pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;
 
+use changes::{Closed, Going};
 use given::What;
 use inbox::Answers;
 use pane::Pane;
@@ -37,6 +39,8 @@ pub(crate) struct Two {
     own: Own,
     /// A block to go to once its session is here.
     wish: Option<BlockKey>,
+    /// Something new that this phone goes to.
+    going: Option<Going>,
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
     /// What was given and is not known to be done.
@@ -65,6 +69,10 @@ pub(crate) struct Turn {
     pub(crate) moved: bool,
     /// What did not work, in the words for a person.
     pub(crate) refused: Vec<String>,
+    /// This phone came to something new that it asked for.
+    pub(crate) arrived: bool,
+    /// Something closes, which can be taken back.
+    pub(crate) closed: Option<Closed>,
 }
 
 impl Two {
@@ -75,6 +83,7 @@ impl Two {
             session: None,
             own: Own::new(None),
             wish: None,
+            going: None,
             pane: None,
             answers: Answers::default(),
             owed: BTreeMap::new(),
@@ -117,6 +126,7 @@ impl Two {
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
             News::Became { operation, how } => {
+                self.follow(operation, &how, turn);
                 if let Some(words) = self.became(operation, &how, "")
                     && !turn.refused.contains(&words)
                 {
@@ -154,6 +164,7 @@ impl Two {
 
     /// Follow the records: which session, which block.
     fn settle(&mut self, turn: &mut Turn) {
+        turn.arrived |= self.arrive();
         self.choose_session();
         let Some(session) = self.session else {
             turn.moved = self.pane.take().is_some();
@@ -198,8 +209,15 @@ impl Two {
         }
     }
 
+    /// Go to a session that the person chose.
+    pub(crate) fn pick_session(&mut self, session: SessionKey) -> Turn {
+        self.going = None;
+        self.show_session(session);
+        self.settled()
+    }
+
     /// Go to a session. Its blocks come with its records.
-    pub(crate) fn show_session(&mut self, session: SessionKey) {
+    fn show_session(&mut self, session: SessionKey) {
         if self.session == Some(session) {
             return;
         }
@@ -215,6 +233,7 @@ impl Two {
 
     /// Go to a block, in whichever session it is.
     pub(crate) fn show_block(&mut self, session: SessionKey, block: BlockKey) -> Turn {
+        self.going = None;
         self.show_session(session);
         self.wish = Some(block);
         self.settled()
@@ -222,6 +241,7 @@ impl Two {
 
     /// Go to a tab of the session on screen, as it was left.
     pub(crate) fn show_tab(&mut self, tab: TabKey) -> Turn {
+        self.going = None;
         let own = &mut self.own;
         if let Some(session) = self.session {
             self.computer.records(|records| {

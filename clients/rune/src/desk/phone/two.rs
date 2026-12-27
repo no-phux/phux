@@ -25,6 +25,7 @@ use crate::keys::{self, Typed};
 use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
+mod changes;
 mod choosing;
 mod paste;
 mod scroll;
@@ -220,7 +221,8 @@ impl Desk {
     }
 
     /// Say what a turn brought, and have its picture ready to paint.
-    pub(crate) fn took_turn(&mut self, turn: Turn) -> bool {
+    pub(crate) fn took_turn(&mut self, mut turn: Turn) -> bool {
+        self.took_changes(&mut turn);
         for refused in turn.refused {
             self.input_refusals += 1;
             self.say(NoticeKind::Error, refused);

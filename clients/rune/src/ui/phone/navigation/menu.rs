@@ -94,7 +94,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
 
 /// Each verb, its name, Rune's glyph for it and the SF Symbol the native
 /// host's menu shows instead.
-type Verbs = Vec<(Verb, String, &'static rune::Icon, &'static str)>;
+pub(super) type Verbs = Vec<(Verb, String, &'static rune::Icon, &'static str)>;
 
 /// Each verb of the native host's menu, by name and SF Symbol.
 pub(crate) type NativeVerbs = Vec<(Verb, String, &'static str)>;
@@ -112,9 +112,15 @@ pub(crate) fn native(desk: &Desk) -> Option<(String, String, NativeVerbs)> {
 
 /// The held thing's name, its one-line detail and what can be done to it.
 fn contents(desk: &Desk, held: &Held) -> Option<(String, String, Verbs)> {
+    #[cfg(feature = "line2")]
+    if let Held::Two(session, thing) = held {
+        return super::two::menu(desk, *session, *thing);
+    }
     let (title, detail, mut verbs) = match held {
         Held::Session(id) => session_menu(desk, *id),
         Held::Pane(id, session) => pane_menu(desk, id, session),
+        #[cfg(feature = "line2")]
+        Held::Two(..) => None,
     }?;
     if desk.phone_mutations_paused() {
         verbs.retain(|(verb, ..)| !matches!(verb, Verb::NewPane | Verb::Close));

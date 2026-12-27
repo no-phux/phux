@@ -67,6 +67,9 @@ pub enum Held {
     Session(u32),
     /// A pane and the session it belongs to, by name.
     Pane(ResourceId, String),
+    /// Something of a computer over protocol 2, and the session it is in.
+    #[cfg(feature = "line2")]
+    Two(phux_core::SessionKey, phux_core::block::CloseTarget),
 }
 
 /// The long-press menu: what it is about, and where the finger was (window
@@ -338,6 +341,8 @@ impl Desk {
                 .as_ref()
                 .is_some_and(|t| t.sessions.iter().any(|s| s.id == *id)),
             Held::Pane(id, _) => self.addressable_of(id).is_some(),
+            #[cfg(feature = "line2")]
+            Held::Two(session, thing) => self.is_in_two(*session, *thing),
         }
     }
 
@@ -361,6 +366,10 @@ impl Desk {
     }
 
     pub(crate) fn phone_held_pick(&mut self, held: Held, verb: Verb) {
+        #[cfg(feature = "line2")]
+        if let Held::Two(session, thing) = held {
+            return self.verb_on_two(session, thing, verb);
+        }
         if matches!(verb, Verb::NewPane | Verb::Close) && self.phone_mutations_paused() {
             return;
         }
@@ -372,6 +381,8 @@ impl Desk {
         match held {
             Held::Session(id) => self.session_verb(id, verb),
             Held::Pane(id, session) => self.pane_verb(&id, &session, verb),
+            #[cfg(feature = "line2")]
+            Held::Two(..) => {}
         }
     }
 
