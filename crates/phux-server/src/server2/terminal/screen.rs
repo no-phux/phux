@@ -16,6 +16,7 @@ pub(super) fn method() -> MethodSpec {
         effect: Effect::Read,
         need: Need::of(&[Verb::Observe]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Safe,

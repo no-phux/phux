@@ -6,6 +6,8 @@ use crate::guests::{Host, Tested};
 use crate::line::Computer;
 use crate::server::until;
 
+mod devices;
+
 /// A chat in a session of its own, and what it is called: `@N`.
 fn made(host: &Host, name: &str) -> Tested<String> {
     let made = host.here.phux(&["chat", "new", name, "--json"])?.json();

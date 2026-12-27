@@ -7,7 +7,8 @@ use phux_core::block::{Attribution, BlockKey, CreatorName, FlavorName, Opaque, R
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Cut, Effect, FromCreator, Input,
-    InputVerdict, OpenView, Refused, Review, RunAt, Size, StartFailed, Tag, ToCreator, ViewFailed,
+    InputVerdict, NamedBlock, OpenView, Refused, Review, RunAt, Size, StartFailed, Tag, ToCreator,
+    ViewFailed,
 };
 use tokio::sync::oneshot::{self, Receiver, Sender};
 
@@ -173,6 +174,8 @@ pub struct Method {
     pub name: Tag,
     /// Its arguments.
     pub args: Opaque,
+    /// The block that they name. Whoever asks may do there what was declared.
+    pub names: Option<NamedBlock>,
     /// Who asks, as the server knows them.
     pub from: Attribution,
     /// Names a call. Absent for a read.
@@ -280,6 +283,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
             let why = "a method that changes nothing is read, and every other is called";
             return Err(Refused::new(why).into());
         }
+        if spec.names.is_some() != method.names.is_some() {
+            return Err(Refused::new("nobody looked up the block that it names").into());
+        }
         let within_ms = spec.timeout_ms;
         let request = self.waits.request();
         let asked = Asked {
@@ -288,6 +294,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             call: Call {
                 method: method.name,
                 args: method.args,
+                names: method.names,
                 from: method.from,
                 operation: method.operation,
                 within_ms,

@@ -29,14 +29,14 @@ pub const FRAMES: &str = "<!doctype html><title>frames</title><script>\
 pub const INNER: &str = "<script>setTimeout(() => parent.postMessage('web', '*'), 500)</script>";
 
 /// A server that devices are paired with, and one who makes pages beside it.
-struct Host {
+pub struct Host {
     _pages: Pages,
-    here: Computer,
+    pub here: Computer,
     server: Child,
     quic: SocketAddr,
     token: Vec<u8>,
     owner: Client,
-    session: SessionKey,
+    pub session: SessionKey,
 }
 
 impl Drop for Host {
@@ -48,7 +48,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    fn new(browser: &[String]) -> Tested<Self> {
+    pub fn new(browser: &[String]) -> Tested<Self> {
         let here = Computer::new()?;
         let browser = json!(browser);
         let config = format!(
@@ -81,7 +81,7 @@ impl Host {
     }
 
     /// A device that is paired to do that, and is in over the network.
-    fn device(&self, name: &str, scopes: &[&str]) -> Client {
+    pub fn device(&self, name: &str, scopes: &[&str]) -> Client {
         let enrolled = paired::enroll(self.here.home.path(), name, scopes, |args, stdin| {
             paired::output_with_stdin(self.here.command(args), stdin)
         });

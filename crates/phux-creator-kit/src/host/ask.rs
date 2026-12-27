@@ -6,9 +6,9 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, PrincipalId};
 use phux_resource::creator::{
-    Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Contributed, Cut, Effect,
-    FromCreator, Input, InputVerdict, OpenView, Refused, Reply, Review, RunAt, Size, Start,
-    StartFailed, StartHints, Stop, ToCreator, ViewFailed,
+    Answer, AnswerBy, AnswerVerdict, Asked, BlockArg, Call, CallFailed, Contributed, Cut, Effect,
+    FromCreator, Input, InputVerdict, NamedBlock, OpenView, Refused, Reply, Review, RunAt, Size,
+    Start, StartFailed, StartHints, Stop, ToCreator, ViewFailed,
 };
 use tokio::sync::oneshot;
 
@@ -180,6 +180,14 @@ impl Host {
             .await
     }
 
+    /// Who asks here may do anything with any block that is there.
+    fn named(&self, names: &BlockArg, args: &Opaque) -> Result<NamedBlock, Refused> {
+        let block = names.read(args)?;
+        let alias = self.see(|state| Some(state.records.model().block(block)?.alias));
+        let alias = alias.ok_or_else(|| Refused::new("that block is not there"))?;
+        Ok(NamedBlock { block, alias })
+    }
+
     async fn use_method(
         &self,
         of: Option<(u32, Option<RunAt>)>,
@@ -203,11 +211,16 @@ impl Host {
         if reads != operation.is_none() {
             return Err(refused("reads are read, and everything else is called"));
         }
+        let names = match &spec.names {
+            Some(names) => Some(self.named(names, &used.args)?),
+            None => None,
+        };
         let request = self.request();
         let asked = Asked {
             request,
             of,
             call: Call {
+                names,
                 method: used.method,
                 args: used.args,
                 from: used.from,

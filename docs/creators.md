@@ -87,6 +87,9 @@ Say what you offer. Leave `proof` out the first time.
   `true`, phux may also ask you to start one ([below](#when-phux-starts-things)).
 - `controllable`: true only if something can be typed into it, or a method
   has `"drives": true`.
+- A method with an argument that is another block's key declares it:
+  `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks the
+  caller's rights there. Take the block from `names` in the call, not from `args`.
 - `converses`: true if it can be told things or asks questions. What is
   `controllable` may ask without it, as a program in a terminal does.
 - `ends_with`: `itself` if it lives elsewhere and goes on without phux.

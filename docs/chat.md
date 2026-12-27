@@ -81,7 +81,10 @@ Only you add agents. What a guest says reaches the agents that you added, as a
 colleague's words and not as yours. An agent may still act on them, so add one
 only where you trust the people.
 
-`phux chat remove plan @12` takes an agent out.
+`phux chat remove plan @12` takes an agent out. A device of yours adds one only
+where it may type itself. An older phux did not check that, so an agent that was
+added there from outside a pane is out after the update, and the chat says so.
+Add it again.
 
 ## What is not there any more
 

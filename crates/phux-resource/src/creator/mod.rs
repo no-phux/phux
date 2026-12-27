@@ -112,12 +112,12 @@ pub use ask::{
     WebLink,
 };
 pub use call::{
-    Call, CallFailed, MAX_TELL_BYTES, REMEMBER_MS, StartFailed, TELL, TELL_FORMAT, TOLD_FORMAT,
-    Tell, TellResult, WhenBusy, tell_spec,
+    Call, CallFailed, MAX_TELL_BYTES, NamedBlock, REMEMBER_MS, StartFailed, TELL, TELL_FORMAT,
+    TOLD_FORMAT, Tell, TellResult, WhenBusy, tell_spec,
 };
 pub use declare::{
-    CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec, Flavor,
-    MethodSpec, Need, OutputSpec, Repeat,
+    BlockArg, CONTRACT, Contributed, Contribution, Declaration, Delivery, Effect, EventSpec,
+    Flavor, MethodSpec, Need, OutputSpec, Repeat,
 };
 pub use declare_check::{Fault, ReadDeclaration};
 pub use input::{

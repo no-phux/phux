@@ -12,7 +12,7 @@ use phux_core::block::BlockKey;
 use phux_resource::creator::REMEMBER_MS;
 use serde::{Deserialize, Serialize};
 
-use crate::{After, Line, Member, Page, What};
+use crate::{After, Line, Member, NOT_KNOWING, Page, What};
 
 /// How many lines a client is shown, and how many are read at once.
 const SHOWS: usize = 200;
@@ -32,6 +32,10 @@ struct Kept {
     /// The block that asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     from: Option<BlockKey>,
+    /// Whether an agent was added by who may type to it. It was not asked
+    /// before this was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_checked: bool,
 }
 
 /// Who asks for a line, and by which request.
@@ -59,6 +63,8 @@ pub(crate) struct Log {
     ends: u64,
     newest: VecDeque<Line>,
     members: Vec<Member>,
+    /// Those that get nothing: whoever added them may have had no right to.
+    unknown: Vec<Member>,
     /// The requests that may be repeated, and when each came.
     done: HashMap<OperationId, Timestamp>,
 }
@@ -92,9 +98,11 @@ impl Log {
             ends: 0,
             newest: VecDeque::new(),
             members: Vec::new(),
+            unknown: Vec::new(),
             done: HashMap::new(),
         };
         let posts = log.read_all()?;
+        log.leave_out_unknown();
         Ok((log, if is_new { Vec::new() } else { posts }))
     }
 
@@ -116,12 +124,28 @@ impl Log {
         Ok(posts)
     }
 
+    /// Say of each that it is out. Where that can't be written it is said the
+    /// next time, and they get nothing all the same.
+    fn leave_out_unknown(&mut self) {
+        for member in std::mem::take(&mut self.unknown) {
+            let asked = Asked {
+                by: NOT_KNOWING.to_owned(),
+                from: None,
+                operation: OperationId::from_bytes(*member.block.as_bytes()),
+            };
+            if let Err(why) = self.add(asked, What::Removed(member)) {
+                tracing::warn!("a chat can't say who is not in it any more: {why}");
+            }
+        }
+    }
+
     /// Count a line that is in the file.
     fn take(&mut self, kept: Kept, length: usize) -> Option<ToPost> {
         let Kept {
             line,
             operation,
             from,
+            is_checked,
         } = kept;
         self.begins.push(self.ends);
         self.ends += length as u64;
@@ -143,7 +167,14 @@ impl Log {
             }
             What::Added(member) => {
                 self.leaves(member);
-                self.members.push(member.clone());
+                // What runs in a block here is the owner's.
+                let is_known = is_checked || from.is_some();
+                let among = if is_known {
+                    &mut self.members
+                } else {
+                    &mut self.unknown
+                };
+                among.push(member.clone());
             }
             What::Removed(member) => self.leaves(member),
         }
@@ -152,6 +183,7 @@ impl Log {
 
     fn leaves(&mut self, member: &Member) {
         self.members.retain(|one| one.block != member.block);
+        self.unknown.retain(|one| one.block != member.block);
     }
 
     /// Whether that was done.
@@ -163,6 +195,7 @@ impl Log {
     pub(crate) fn add(&mut self, asked: Asked, what: What) -> io::Result<(Line, Option<ToPost>)> {
         let now = Timestamp::now();
         let kept = Kept {
+            is_checked: matches!(what, What::Added(_)),
             line: Line {
                 seq: self.last() + 1,
                 at: now,
