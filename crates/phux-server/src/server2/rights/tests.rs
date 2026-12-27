@@ -338,12 +338,13 @@ async fn a_guest_of_one_block_answers_nothing_in_it() -> Tested {
         let block = place.block(LINE, place.ours).await?;
         let first: wire::AskId = "1".parse()?;
         let answers = |at| {
+            let first = first.clone();
             move |request_id| {
                 FromClient::from(ask::AskAnswer {
                     request_id,
                     caller: None,
                     block: at,
-                    ask: first,
+                    ask: first.clone(),
                     revision: 1,
                     operation: wire::OperationId::from_bytes(OsKeys.fresh()),
                     reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Confirm(true)))),
