@@ -91,6 +91,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
             let value = match name {
                 "login" => login_label(s),
                 "check-update" => if f.newer is .Some(_) { "View update" } else { "Check now" },
+                "channels" => if f.update_channel.is_empty() { "Choose" } else { f.update_channel.clone() },
                 _ => value_of(name, read, f.mac),
             }
             setting(f, name, value, i, i == at, mut v)
@@ -118,7 +119,7 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
 priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
     match name {
         "check-update" => (desk.base.sign(f, .Enter), "check now"),
-        "size" | "scrollback" | "padding" | "meta" => ("\u{2190} \u{2192}", "adjust"),
+        "size" | "scrollback" | "padding" | "motion" | "meta" => ("\u{2190} \u{2192}", "adjust"),
         "theme" | "font" | "cursor" | "keys" | "old" => (desk.base.sign(f, .Enter), "open"),
         _ => (desk.base.sign(f, .Enter), "change"),
     }

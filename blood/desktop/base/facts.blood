@@ -15,6 +15,7 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
 
 pub struct Facts {
+    pub smoothing: Smoothing = .Medium,
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
     /// The lines between panes, whatever is on each side.
@@ -70,6 +71,7 @@ pub struct Facts {
     pub sign: Option<Sign> = .None,
     /// The version of phux that came out since the person last looked.
     pub newer: Option<str> = .None,
+    pub update_channel: str = "",
     /// The list or the line that an action of a plugin shows, and what is to be known of a plugin.
     pub plugins: Vec<PluginInfo> = [],
     pub under: Option<Under> = .None,

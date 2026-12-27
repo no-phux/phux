@@ -9,7 +9,7 @@ priv struct CursorTest {
 }
 
 priv fn cursor_picture(p: Panes, mut v: ui.View<Msg>) {
-    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, mut v) }
+    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p.manner.smoothing, mut v) }
 }
 
 priv fn CursorTest.frame(mut c: CursorTest, ns: u64) {
@@ -108,9 +108,29 @@ test "a jump ends a diagonal move and a hidden cursor leaves no paint" {
     assert c.block() == (-1.0, -1.0) && !c.scene.wants_frame()
 }
 
+test "stronger smoothing takes longer and switching it off lands the moving cursor" {
+    let last: f32 = 10.0
+    for level in [desk.base.Smoothing.Low, desk.base.Smoothing.Medium, desk.base.Smoothing.High] {
+        let c = cursor_test(.Full)
+        c.panes.behave(desk.base.Manner { smoothing: level })
+        // A preference refresh starts a new cursor epoch before the next key.
+        c.write("")
+        c.write("\x1b[C")
+        c.frame(8_333_333)
+        let x = c.block().0
+        assert x > 0.0 && x < last
+        last = x
+        c.panes.behave(desk.base.Manner { smoothing: .Off })
+        c.write("")
+        assert c.block() == (10.0, 0.0) && !c.scene.wants_frame()
+    }
+}
+
 test "reduced motion and scripts paint the new cell immediately" {
     for pref in [ui.MotionPref.Reduced, ui.MotionPref.Instant] {
         let c = cursor_test(pref)
+        c.panes.behave(desk.base.Manner { smoothing: .High })
+        c.write("")
         c.write("\x1b[C")
         assert c.block() == (10.0, 0.0) && !c.scene.wants_frame()
     }

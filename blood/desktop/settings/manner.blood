@@ -29,7 +29,25 @@ pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
     }
 }
 
-pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0) }
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) {
+    r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0)
+    if doc.get("motion-smoothing") is .None { return }
+    let name = doc.get_str("motion-smoothing") ?? ""
+    for level in SMOOTHING { if name == level.1 { r.manner.smoothing = level.0; return } }
+    r.fault = "Line ${line_of(own, "motion-smoothing")} of desktop.toml: motion-smoothing must be off, low, medium or high. Medium is in use."
+}
+
+priv const SMOOTHING: [(desk.base.Smoothing, str, str); 4] = [
+    (.Off, "off", "Off"), (.Low, "low", "Low"), (.Medium, "medium", "Medium"), (.High, "high", "High"),
+]
+
+priv fn level_of(level: desk.base.Smoothing) -> u64 { SMOOTHING.find_index({ row => row.0 == level }) ?? 2 }
+
+priv fn step_motion(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let at = level_of(read_now(s).manner.smoothing)
+    let next = if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, SMOOTHING.len() - 1) }
+    if next != at { write_desk(mut s, f, [set_string("motion-smoothing", SMOOTHING[next].1)], mut out) }
+}
 
 /// The steps of the room around the text.
 priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]

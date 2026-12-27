@@ -81,7 +81,7 @@ pub fn cells_of(word: str) -> u64 {
 /// Draws the card of that kind if it has room. `key` is its own in the scope.
 pub fn card<Msg>(f: Facts, of: Says, key: u64, edge: ui.Color, words: [Words], mut v: ui.View<Msg>, answers: |mut ui.View<Msg>| -> ()) {
     let .Some(at) = f.spot(of) else { return }
-    v.col_at("card-at", key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }, ..comes(6.0) }))) { mut v =>
+    v.col_at("card-at", key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }, ..comes(f, 6.0) }))) { mut v =>
         v.col("room", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, justify: .End }) { mut v =>
             let look = v.style(ui.Style { pad: ui.Insets.all(INSET), border: .Some(edge), ..raised(f) })
             v.col("card", ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, style: look }) { mut v =>

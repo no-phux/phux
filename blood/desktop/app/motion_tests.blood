@@ -3,6 +3,26 @@ namespace desk.app
 
 priv const FRAME_NS: u64 = 16_666_667
 
+test "the highlight follows the live smoothing level and system limits still win" {
+    let last: f32 = 37.0
+    for level in [desk.base.Smoothing.Off, desk.base.Smoothing.Low, desk.base.Smoothing.Medium, desk.base.Smoothing.High] {
+        let d = desk_with("keys")?
+        let now: u64 = 0
+        let _ = d.runs(mut now)
+        let start = d.highlight()
+        d.app.manner.smoothing = level
+        let _ = d.app.settle()
+        d.press(.Down, ui.Mods {})
+        now += FRAME_NS
+        d.put(.Tick { now_ns: now })
+        let distance = d.highlight() - start
+        assert distance > 0.0 && distance < last
+        if level is .Off { assert distance == 36.0 && level.preference(.Full) is .Instant }
+        else { assert level.preference(.Reduced) is .Reduced && level.preference(.Instant) is .Instant }
+        last = distance
+    }
+}
+
 test "a 2.0 terminal echo starts moving in the same turn even just after a frame" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let s = met()?
