@@ -152,12 +152,21 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
   assert.equal(requests.length, 6);
 });
 
-test("phux_tree_wait outcomes track the CLI's error messages", () => {
-  const source = readFileSync(new URL("../../../../crates/phux/src/commands/agent/tree.rs", import.meta.url), "utf8");
-  assert.match(source, /format!\("no document matched within \{secs\}s"\)/);
-  assert.match(source, /"the tree \{\} before a document matched"/);
-  assert.match(source, /if end == FollowEnd::Closed\s*\{\s*"closed"\s*\} else\s*\{\s*"disconnected"/);
-  assert.match(source, /json_err::codes::WORKLOAD,\s+format!\("no document matched/);
+test("phux_tree_wait knows both ends by what the CLI calls them", async () => {
+  const source = readFileSync(new URL("../../../../crates/phux/src/commands/two/document.rs", import.meta.url), "utf8");
+  assert.match(source, /Refusal::new\(codes::TIMED_OUT, /);
+  assert.match(source, /CliError::new\(codes::NO_SUCH_TARGET, why, ""\)\.with_cause_code\("closed"\)/);
+  const failed = (error: object) => completed(undefined, 1, JSON.stringify({ schema_version: 1, error, remedy: "", exit_code: 1 }));
+  const responses = [
+    failed({ code: "timed_out", message: "no document matched within 5s" }),
+    failed({ code: "no_such_target", cause_code: "closed", message: "the tree closed before a document matched" }),
+    failed({ code: "no_such_target", message: "nothing here has the number 2" }),
+  ];
+  const { tools } = harness(() => responses.shift()!);
+  const waits = () => tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT);
+  assert.equal((await waits()).metadata.outcome, "timed_out");
+  assert.equal((await waits()).metadata.outcome, "closed");
+  await assert.rejects(waits(), /number 2/);
 });
 
 test("phux_surface_snapshot writes the frame to a private file and returns it as an image", async () => {

@@ -334,7 +334,7 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     if core.other_version {
         core.other_version = false
         if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
-        return s.lose(mut core, "this server does not speak this version of phux's protocol")
+        return s.lose(mut core, "phux 1.x runs at ${s.path}, and this app is for 2.0; in a terminal, phux --socket ${s.path} attach opens it")
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {

@@ -47,8 +47,9 @@ test("inventory accepts every canonical Rust producer kind and rejects malformed
   const model = readFileSync(new URL("phux-client/src/agent/detect/model.rs", crates), "utf8");
   const fixed = [...model.matchAll(/pub const [A-Z]+: Self = Self\(std::borrow::Cow::Borrowed\("([a-z_]+)"\)\);/g)]
     .map((match) => match[1]!);
-  assert.deepEqual(fixed, ["plugin", "declared", "unknown"], "AgentKind's fixed values must remain discoverable");
-  const kinds = [...families.sort(), ...fixed];
+  assert.deepEqual(fixed, ["declared", "unknown"], "AgentKind's fixed values must remain discoverable");
+  // "plugin" is what a phux of 1.x says of an agent that a plugin declared.
+  const kinds = [...families.sort(), "plugin", ...fixed];
   assert.deepEqual(kinds, ["aider", "amp", "claude", "codex", "cursor_agent", "gemini", "goose", "grok", "omp", "open_code", "pi", "plugin", "declared", "unknown"]);
   const parsed = parseAgentStateList({ schema_version: 1, agents: kinds.map((kind) => ({
     ...agentPane, agent: { ...agentPane.agent, kind },

@@ -6,8 +6,7 @@
 //! also reads. This module reports that record — it never re-derives state
 //! from screen text. The manifest is replayed against the current screen only
 //! to name the rule and region behind the state. With no record, state is
-//! `unknown`, except for two declarations: the ADR-0035 `phux-ask` title
-//! sentinel and a `[[plugins]]` agent declaration.
+//! `unknown`, except for the ADR-0035 `phux-ask` title sentinel.
 //!
 //! This is a LEVEL read (`docs/program-sequences.md#the-agent-record`): nothing here is evidence
 //! that a turn finished. The completion gate is `phux agent wait`.
