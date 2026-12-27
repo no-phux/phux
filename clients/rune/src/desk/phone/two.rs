@@ -458,7 +458,11 @@ impl Desk {
         };
         let Some(event) = event else { return };
         let events = vec![event; usize::from(num::sat_u16(steps.abs()))];
-        self.give(What::Scroll, self.place_of_two(), &events);
+        let to = self.place_of_two();
+        if let Some(on) = &mut self.two {
+            // Not something the person put in, which would end its coast.
+            on.two.put(What::Scroll, to, &events);
+        }
     }
 
     /// A pointer event at a point of the room, where the program has it.

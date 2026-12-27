@@ -76,19 +76,25 @@ impl Phone {
 
     /// A finger from the middle of `key`, by `by`, and off.
     fn drag(&mut self, key: &str, by: [f32; 2]) {
+        self.finger(key, by, (1.0, 1.0));
+    }
+
+    /// The same, with how long it moves and how long it rests then.
+    fn finger(&mut self, key: &str, by: [f32; 2], (moves, rests): (f64, f64)) {
         let (x, y) = self.rt.find(key).unwrap();
         self.clock += 1.0;
         let at = self.clock;
-        self.rt.touch(1, TouchPhase::Started, x, y, at);
+        crate::mobile::touch(&mut self.rt, 1, TouchPhase::Started, x, y, at);
         for step in 1..=10u8 {
             let part = f32::from(step) / 10.0;
             let (x, y) = (x + by[0] * part, y + by[1] * part);
-            let at = at + f64::from(step) / 10.0;
-            self.rt.touch(1, TouchPhase::Moved, x, y, at);
+            let at = at + moves * f64::from(step) / 10.0;
+            crate::mobile::touch(&mut self.rt, 1, TouchPhase::Moved, x, y, at);
             self.rt.frame(0.0);
         }
         let (x, y) = (x + by[0], y + by[1]);
-        self.rt.touch(1, TouchPhase::Ended, x, y, at + 2.0);
+        let at = at + moves + rests;
+        crate::mobile::touch(&mut self.rt, 1, TouchPhase::Ended, x, y, at);
         self.turn();
     }
 
@@ -218,6 +224,19 @@ fn a_finger_scrolls_back() {
     assert!(!phone.text().contains("line 199"), "{}", phone.text());
     type_words(&mut phone, "x");
     assert!(phone.text().contains("line 199"), "typing goes back down");
+}
+
+#[test]
+fn a_fling_goes_on_in_a_program_that_takes_the_pointer() {
+    let mut phone = Phone::showing("\x1b[?1000h\x1b[?1006hAn agent");
+    let _ = phone.scene.asked();
+    phone.finger("phone-two-stage", [0.0, 300.0], (0.1, 0.0));
+    let _ = phone.scene.asked();
+    for turn in 1..=2 {
+        phone.turn();
+        let asked = typed(&phone.scene.asked());
+        assert!(!asked.is_empty(), "turn {turn} after the finger left");
+    }
 }
 
 #[test]
