@@ -284,7 +284,7 @@ typed into the pane (key/paste, attached or `send-keys`):
 ```
 
 `client` matches `input_holder`/`viewers`; `client_name` is self-reported or
-`null` from `phux-tui/<v>`, `phux-cli/<v>` (any headless verb including MCP
+`null` from `bphux/<v>`, `phux-cli/<v>` (any headless verb including MCP
 `phux_run`), or `phux-mcp/<v>`. `route` is `phux whoami`'s `auth_route`;
 `remote` is false for owner socket and loopback; `platform` is the client's
 `HELLO` word (`[a-z0-9-]{1,16}`), absent if none. `controller` clears when the

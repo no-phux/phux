@@ -103,7 +103,7 @@ exits 125 and neither stops the command nor takes back what was typed.
 ## Reading a screen
 
 An ordinary `phux snapshot` reads a pane without attaching, resizing or
-moving focus. `--rendered` attaches a headless client to compose a frame.
+moving focus. `--rendered` puts a whole session of a 2.0 server in one picture.
 
 ```sh
 phux snapshot @7                         # text

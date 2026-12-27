@@ -219,7 +219,6 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Organize(args) => (args.session.as_ref(), SESSION, args.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
-        C::Native(args) => (args.attached(), SHOWS, false),
         C::Launch(args) => (
             args.target.as_ref().or(args.session.as_ref()),
             STARTS,

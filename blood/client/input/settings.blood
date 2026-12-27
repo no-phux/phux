@@ -1,6 +1,5 @@
-/// The settings page: what its keys do, and what phux says of the config file. The page and its words
-/// are the Rust client's (crates/phux-tui/src/render/overlay/settings); phux itself reads and writes
-/// the file, with `phux config settings`, `set` and `unset`.
+/// The settings page: what its keys do, and what phux says of the config file. phux itself
+/// reads and writes the file, with `phux config settings`, `set` and `unset`.
 namespace bphux.input
 
 priv fn open_settings() -> bphux.state.Action { .RunPhux { args: ["config", "settings", "--json"], starting: "", failed: "", then: .Settings } }

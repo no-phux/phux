@@ -3,16 +3,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_client::attach::{AttachError, Dial};
 use phux_client::selector::{Selector, nearest};
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::frame::AttachTarget;
 
 use super::home::LocalTarget;
-use super::{
-    attach_with_reconnect, finalize_recording, interactive_tty_preflight, nested_attach_guard,
-    report_attach_end,
-};
+use super::{asks, attach, finalize_recording, interactive_tty_preflight, nested_attach_guard};
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
@@ -95,14 +92,14 @@ fn attach_local(
     config: super::AttachConfig,
 ) -> ExitCode {
     let dial = Dial::uds(socket_path);
-    let looks = phux_tui::attach::attach_role().is_viewer();
+    let looks = asks::role().is_viewer();
     let mut intent = LocalTarget::resolve(session, config.ok().map(|cfg| cfg.defaults));
     if looks {
         intent = intent.without_beginning();
     }
     let started = if looks {
         Ok(EnsureDisposition::Reused)
-    } else if let LocalTarget::Last { name, command, .. } = &intent {
+    } else if let LocalTarget::Last { name, command } = &intent {
         ensure_server(socket_path, name, command.as_deref(), false)
     } else {
         crate::commands::server::ensure_server_unseeded(socket_path, false)
@@ -119,43 +116,32 @@ fn attach_local(
 
     let session_name = intent.name().to_owned();
     let explicit = matches!(intent, LocalTarget::Explicit(_));
-    let (first, target, default) = match intent {
-        LocalTarget::Explicit(name) => (None, AttachTarget::ByName(name), None),
-        LocalTarget::Last { retry, .. } => (
-            None,
-            AttachTarget::Last,
-            retry.then_some(session_name.as_str()),
-        ),
+    let target = match intent {
+        LocalTarget::Explicit(name) => AttachTarget::ByName(name),
+        LocalTarget::Last { .. } => AttachTarget::Last,
         LocalTarget::Configured(home) => match rt.block_on(home.ensure_target(&dial, startup)) {
-            Ok((connection, target)) => (Some(Box::new(connection)), target, None),
+            Ok(target) => target,
             Err(err) => {
                 report_configured_session_failure(&session_name, &err);
                 return ExitCode::FAILURE;
             }
         },
     };
-    let result = rt.block_on(attach_with_reconnect(&dial, first, target, default, rec));
+    let result = rt.block_on(attach(&dial, &target, rec, None));
     finalize_recording(rec);
-    let exit = report_local_result(result, &rt, socket_path, &session_name, explicit);
-    // An idle blocking stdin read cannot be cancelled after transport loss.
-    rt.shutdown_timeout(Duration::ZERO);
-    exit
+    report_local_result(result, &rt, socket_path, &session_name, explicit)
 }
 
 fn report_local_result(
-    result: Result<AttachEnd, AttachError>,
+    result: Result<(), AttachError>,
     rt: &tokio::runtime::Runtime,
     socket_path: &Path,
     name: &str,
     explicit: bool,
 ) -> ExitCode {
     match result {
-        Ok(end) => {
-            report_attach_end(end);
-            ExitCode::SUCCESS
-        }
-        // Already reported by the reconnect window (distinct SocketGone /
-        // TimedOut lines naming `phux doctor`) — see `attach_with_reconnect`.
+        Ok(()) => ExitCode::SUCCESS,
+        // It has been said.
         Err(AttachError::Disconnected) => ExitCode::FAILURE,
         // Attach never creates: a name the live server does not hold names
         // the verb that does, instead of only relaying the refusal.

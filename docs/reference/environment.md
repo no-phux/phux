@@ -14,7 +14,6 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 |---|---|
 | `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux2.sock if that directory exists, else /tmp/phux-$USER/phux2.sock. |
 | `PHUX_PROFILE` | Selects the default socket and state directories, keeping sessions and logs separate. If blank or unset, debug builds and binaries under Cargo's target/ use `dev`; others use `default`. Run `phux doctor` to see the active profile. |
-| `PHUX_UI` | `rust` or `blood`: the terminal UI of this attach, over `labs.blood-ui`. Only phux from the blood channel has the Blood UI, and uses it by default. |
 | `PHUX_TIMEOUT` | Seconds to wait for the server to answer the handshake and each request (default 10; `0` waits forever). On expiry the verb exits 4; a value that is not a number exits 2. Streams (attach, watch, forward) are bounded only until their handshake. |
 | `PHUX_CHAT_RECORD` | Private record selected by `phux chat run` (absolute path). Scopes mail only, never path claims or terminal authority. A bad record fails closed; no fallback to another store. |
 | `PHUX_WS_ADDR` | Also accept WebSocket clients on HOST:PORT. Equivalent to `phux server --listen`, which overrides it. |
@@ -41,7 +40,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_TAILSCALE` | Tailscale-compatible CLI used to detect the overlay address (default: `tailscale` on PATH) for `phux pair`, `phux doctor`, and the server's auto-bound remote listener. When set and PHUX_OVERLAY_ADDRS is unset, it is the only source: a command reporting nothing disables overlay discovery. `phux pair` also reads its `status --json` for the host's MagicDNS name, which its links name instead of the address. |
 | `PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE` | Idle limit in seconds (1..=86400) for an auto-spawned server, as if started with `phux server --exit-after-idle`. Unset means no limit. For test harnesses and CI jobs that cannot guarantee their own cleanup runs. |
 | `PHUX_ALLOW_NESTED` | Set (non-empty) to let `phux`, `phux attach`, and `phux new` attach from inside one of the same server's panes, which they otherwise refuse (exit 2). |
-| `PHUX_NO_UPDATE_CHECK` | Set (non-empty) to keep the terminal UI from looking for a newer phux when it attaches, as `[update] check = false` does. |
+| `PHUX_NO_UPDATE_CHECK` | Set (non-empty) to keep the desktop app from looking for a newer phux, as `[update] check = false` does. |
 | `PHUX_LOG` | Write logs to this file (the server tees to it; the client writes only here). |
 | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 | `PHUX_LOG_FORMAT` | `text` (default) or `json`: the log line format. |
@@ -91,11 +90,11 @@ The launcher sets this for a share-only MCP process. A nonblank UTF-8 value limi
 
 One phux process sets these for another: an upgrade handoff, a service manager's unit, an ssh bridge. Setting one by hand is not supported.
 
-`PHUX_ALT_SCREEN_HANDOFF`, `PHUX_ASKPASS`, `PHUX_MCP_PID`, `PHUX_MISSION_CHILD`, `PHUX_MISSION_EXPECT_BUSY`, `PHUX_MISSION_OP`, `PHUX_MISSION_PATH`, `PHUX_MISSION_TITLE`, `PHUX_PROBE_BUILD_KIND`, `PHUX_PROBE_UPGRADE_BLOB`, `PHUX_RECOVERY_TEST_SOCKET`, `PHUX_SERVICE_MANAGED`, `PHUX_UNSEEDED`, `PHUX_UPGRADE_LOG_LEVEL`, `PHUX_UPGRADE_PRIVACY_AT_START`, `PHUX_UPGRADE_SNAPSHOT_DIR`, `PHUX_UPGRADE_SOURCE_EXE`, `PHUX_VISITS`, `PHUX_WAY`
+`PHUX_ASKPASS`, `PHUX_MCP_PID`, `PHUX_MISSION_CHILD`, `PHUX_MISSION_EXPECT_BUSY`, `PHUX_MISSION_OP`, `PHUX_MISSION_PATH`, `PHUX_MISSION_TITLE`, `PHUX_PROBE_BUILD_KIND`, `PHUX_PROBE_UPGRADE_BLOB`, `PHUX_RECOVERY_TEST_SOCKET`, `PHUX_SERVICE_MANAGED`, `PHUX_UNSEEDED`, `PHUX_UPGRADE_LOG_LEVEL`, `PHUX_UPGRADE_PRIVACY_AT_START`, `PHUX_UPGRADE_SNAPSHOT_DIR`, `PHUX_UPGRADE_SOURCE_EXE`, `PHUX_WAY`
 
 ### Unstable
 
-Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` does nothing unless phux was built with its `blood-tui` feature. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
+Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` names the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
 
 `PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_BLOOD_TUI`, `PHUX_BRIDGE_WRITE_TIMEOUT_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
 

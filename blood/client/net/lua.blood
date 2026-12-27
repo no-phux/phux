@@ -1,6 +1,5 @@
 /// The person's Lua in this client: `phux lua serve` runs `init.lua` beside the loop, and here its actions
-/// and keys come in, and what only a client can do is done. Counterpart of
-/// `crates/phux-tui/src/attach/driver/loop_state/lua.rs`.
+/// and keys come in, and what only a client can do is done.
 namespace bphux.net
 
 priv const LUA_HOST: u64 = 4

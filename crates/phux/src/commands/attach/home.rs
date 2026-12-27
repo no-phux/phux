@@ -16,15 +16,11 @@ pub(super) struct ConfiguredSession {
 
 impl ConfiguredSession {
     /// Ensure once, then select only the receipt's exact durable identity.
-    /// Reconnects reuse the resolved attach target and never repeat this intent.
     pub(super) async fn ensure_target(
         mut self,
         dial: &phux_client::attach::Dial,
         startup: Option<crate::commands::server::EnsureDisposition>,
-    ) -> Result<
-        (phux_client::attach::connection::Connection, AttachTarget),
-        phux_client::attach::AttachError,
-    > {
+    ) -> Result<AttachTarget, phux_client::attach::AttachError> {
         use phux_client::{attach::connection::Connection, org};
         use phux_protocol::wire::frame::{LaunchSpec, SessionLifetime};
         let command = self.seed_command(startup);
@@ -56,7 +52,7 @@ impl ConfiguredSession {
                 .ok_or(phux_client::attach::AttachError::OperationOutcomeUnknown {
                     operation: Some(receipt.operation),
                 })?;
-        let target = org::attach_target_for_receipt(&mut conn, &receipt)
+        org::attach_target_for_receipt(&mut conn, &receipt)
             .await
             .map_err(
                 |error| phux_client::attach::AttachError::CommittedSelectionUnavailable {
@@ -64,8 +60,7 @@ impl ConfiguredSession {
                     session,
                     message: error.to_string(),
                 },
-            )?;
-        Ok((conn, target))
+            )
     }
 
     /// Only the process that actually started this server projects its
@@ -115,8 +110,6 @@ pub(super) enum LocalTarget {
     Last {
         name: String,
         command: Option<String>,
-        // A freshly drawn random name cannot identify a previous session.
-        retry: bool,
     },
 }
 
@@ -139,7 +132,6 @@ impl LocalTarget {
             .map_or(DEFAULT_SESSION_NAME, |d| d.session_name_template.as_str());
         Self::Last {
             name: resolve_template(template),
-            retry: !phux_config::template_has_random_name(template),
             command: defaults.and_then(|d| d.spawn_on_attach),
         }
     }
@@ -207,31 +199,10 @@ fn resolve_template(template: &str) -> String {
 /// The configured `defaults.session-name-template`, or
 /// [`DEFAULT_SESSION_NAME`] when the config can't be loaded.
 pub(crate) fn configured_session_name_template() -> String {
-    session_name_template(config_loader::load())
-}
-
-fn session_name_template(config: super::AttachConfig) -> String {
-    config.map_or_else(
+    config_loader::load().map_or_else(
         |_| DEFAULT_SESSION_NAME.to_owned(),
         |cfg| cfg.defaults.session_name_template,
     )
-}
-
-/// Build the sole attach target for an optional session selector.
-///
-/// An omitted name remains `Last`; the server owns default-seed resolution.
-/// This path never upgrades an attach into `CreateIfMissing`.
-pub(super) fn remote_target(
-    session: Option<String>,
-    config: super::AttachConfig,
-) -> (AttachTarget, Option<String>) {
-    if let Some(name) = session {
-        return (AttachTarget::ByName(name), None);
-    }
-    let template = session_name_template(config);
-    let fallback =
-        (!phux_config::template_has_random_name(&template)).then(|| resolve_template(&template));
-    (AttachTarget::Last, fallback)
 }
 
 #[cfg(test)]

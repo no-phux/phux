@@ -2,7 +2,7 @@
 //! and questions to this machine's ssh-agent.
 
 use crate::common;
-use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp, with_blood};
+use crate::far_host_e2e::{DEADLINE, Far, SIZE, tmp};
 
 use std::io::Write as _;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -257,13 +257,10 @@ fn kill(pid: u32) {
     assert!(killed.is_ok_and(|status| status.success()), "kill {pid}");
 }
 
-/// The Blood client has the agent served by a process of its own.
+/// The client has the agent served by a process of its own.
 #[test]
 #[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
 fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
-    if !with_blood() {
-        return;
-    }
     let far = Far::start("far-agent-dies");
     let dir = tmp();
     let _agent = Agent::start(dir.path());
@@ -299,7 +296,7 @@ fn the_process_that_serves_the_agent_fails_safely_and_ends_with_the_client() {
 
 /// A Blood client whose phux starts to serve the agent once `gate` is there.
 fn blood_with_a_slow_agent(dir: &Path, gate: &Path) -> std::path::PathBuf {
-    let client = std::env::var("PHUX_TEST_BLOOD_TUI").expect("the Blood client");
+    let client = common::terminal_client().into_string().expect("UTF-8 path");
     let phux = crate::runner::phux_bin();
     let (slow, wrapped) = (dir.join("slow-phux"), dir.join("bphux"));
     common::write_executable(
@@ -325,9 +322,6 @@ fn blood_with_a_slow_agent(dir: &Path, gate: &Path) -> std::path::PathBuf {
 #[test]
 #[ignore = "spawns a real server and attached PTY clients; run in the e2e lane"]
 fn a_request_waits_for_an_agent_that_starts_late_and_is_refused_when_it_never_does() {
-    if !with_blood() {
-        return;
-    }
     let far = Far::start("far-agent-late");
     let dir = tmp();
     let _agent = Agent::start(dir.path());

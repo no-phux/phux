@@ -17,7 +17,7 @@ default-members = ["."]
 
 [dependencies]
 # Protocol 2 on the phone (`line2`, below): the computer it keeps a link to.
-phux-client = { path = "../../crates/phux-client", default-features = false, optional = true }
+phux-client = { path = "../../crates/phux-client", optional = true }
 phux-core = { path = "../../crates/phux-core", optional = true }
 phux-client-core = { path = "../../crates/phux-client-core" }
 phux-client-runtime = { path = "../../crates/phux-client-runtime", features = ["iroh"] }

@@ -103,7 +103,6 @@ pub(crate) mod migrate;
 pub(crate) mod mission;
 pub(crate) mod mission_project;
 pub(crate) mod mission_start;
-pub(crate) mod native_terminal;
 pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
@@ -160,8 +159,6 @@ pub(crate) mod terminal;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
-#[cfg(feature = "decision-inbox")]
-mod triage;
 #[cfg(feature = "line2")]
 pub(crate) mod two;
 pub(crate) mod update;

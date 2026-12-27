@@ -49,13 +49,6 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 /** Every violated boundary, as a message; empty when all hold. */
 export function violations({ full, mcp, protocol, server, terminalApi, config }: Graphs): string[] {
   const expect = new Expectations();
-  // ratcn (the TUI overlay toolkit) enables ratatui's layout cache on its
-  // own ratatui dependency; nothing else may bring it back.
-  expect.that(
-    !enables(full, "ratatui-core", "layout-cache", "full") || full.has("ratcn"),
-    "layout cache re-enabled without ratcn",
-  );
-  expect.that(!mcp.has("ratatui"), "headless MCP must not compile TUI chrome");
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
     expect.that(!mcp.has(dependency), `headless MCP must not compile ${dependency}`);
     expect.that(!protocol.has(dependency), `phux-protocol must not compile ${dependency}`);
@@ -77,8 +70,6 @@ export function violations({ full, mcp, protocol, server, terminalApi, config }:
     }
   }
   for (const [name, graph] of Object.entries({ full, mcp })) {
-    expect.that(!graph.has("ratatui-crossterm"), `${name}: unused terminal backend`);
-    expect.that(!graph.has("ratatui-macros"), `${name}: unused TUI macros`);
     // iroh's relay client (reqwest) compiles TLS 1.2 in and Cargo cannot
     // take it out; every phux config names TLS 1.3 (clippy bans the
     // defaults). Nothing else may bring it.

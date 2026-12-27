@@ -1,5 +1,4 @@
-/// The project groups that are folded in the sidebar, in the Rust client's own file
-/// (`crates/phux-tui/src/attach/client_state.rs`). One that is newer or cannot be read folds none.
+/// The project groups that are folded in the sidebar. The file is older than this client. One that is newer or cannot be read folds none.
 namespace bphux.net
 
 priv const FOLDED_VERSION: i64 = 1

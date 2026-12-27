@@ -1,5 +1,5 @@
-/// The plugin action that is talking with this client, and what comes of each thing it asks:
-/// `crates/phux-tui/src/attach/input_dispatch/dispatch/extension.rs`. Everything is about the pane
+/// The plugin action that is talking with this client, and what comes of each thing it asks.
+/// Everything is about the pane
 /// that had the focus when it began, and never about a later one.
 namespace bphux.state
 

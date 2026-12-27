@@ -1,48 +1,14 @@
-// The Blood client and the Rust one in the same outer terminal, given the same keys. What the
-// program in the pane got from each is compared, byte for byte.
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { Server } from "./live.ts";
-import { CASES, type Case, type Hand } from "./outer-cases.ts";
-import { Outer, type Key, type Kind } from "./outer-terminal.ts";
+// A terminal of ours for a client to run in. It keeps the modes the client turns on and answers what a
+// client asks a terminal. What it cannot tell is how one real terminal differs from another.
+import { resolve } from "node:path";
+import type { Server } from "./live.ts";
 
-export interface Way {
-  readonly kind: Kind;
-  /** What is typed arrives in pieces of this many bytes, this many milliseconds apart. */
-  readonly pieces?: readonly [number, number];
-  /** The client runs in tmux, and tmux in the terminal. */
-  readonly tmux?: boolean;
+export interface Kind {
+  /** It knows the kitty keyboard protocol. */
+  readonly kitty: boolean;
+  /** Milliseconds before what either side sends arrives. */
+  readonly delay: number;
 }
-
-/** A tmux that takes nothing for itself and passes on all it can. */
-const TMUX = `set -g prefix None
-unbind -a -T root
-set -g status off
-set -g mouse on
-set -g focus-events on
-set -g escape-time 10
-set -g extended-keys on
-set -g set-clipboard on
-set -g default-terminal tmux-256color
-`;
-
-/** `command` as a tmux of its own runs it. */
-export function inTmux(command: string[], folder: string, name: string): string[] {
-  const file = join(folder, "tmux.conf");
-  writeFileSync(file, TMUX);
-  return ["tmux", "-S", join(folder, `${name}.tmux`), "-f", file, "new", ...command];
-}
-
-export const WAYS: Record<string, Way> = {
-  kitty: { kind: { kitty: true, sgr: true, delay: 0 } },
-  xterm: { kind: { kitty: false, sgr: true, delay: 0 } },
-  "old mouse": { kind: { kitty: false, sgr: false, delay: 0 } },
-  tmux: { kind: { kitty: false, sgr: true, delay: 0 }, tmux: true },
-  slow: { kind: { kitty: true, sgr: true, delay: 150 }, pieces: [3, 2] },
-  "slow xterm": { kind: { kitty: false, sgr: true, delay: 150 }, pieces: [1, 1] },
-  // Longer apart than an Escape waits for what follows it.
-  "broken up": { kind: { kitty: false, sgr: true, delay: 0 }, pieces: [1, 25] },
-};
 
 const PATIENCE = 15_000;
 
@@ -52,162 +18,145 @@ export async function comes(ready: () => boolean, ms = PATIENCE): Promise<boolea
   return ready();
 }
 
-/** A program that writes down every byte it gets. */
-export function recorder(file: string, setup: string): string[] {
-  return ["/bin/sh", "-c", `stty raw -echo; printf '${setup}ready'; exec cat >'${file}'`];
-}
+/** `client` attached to a session of `server`. */
+export const clientCommand = (client: string, server: Server, session: string): string[] => [
+  resolve(client),
+  "attach",
+  server.socket,
+  "--name",
+  session,
+];
 
-export function clientCommand(
-  name: string,
-  path: string,
-  server: Server,
-  session: string,
-): string[] {
-  return name === "rust"
-    ? [resolve(path), "--socket", server.socket, "attach", session]
-    : [resolve(path), "attach", server.socket, "--name", session];
-}
+export class Outer {
+  readonly modes = new Set<number>([25]);
+  /** Kitty flags of the first screen and of the other one. */
+  readonly flags: [number[], number[]] = [[], []];
+  title = "before";
+  readonly titles: string[] = [];
+  cursorColour = "";
+  /** One that knows the kitty protocol also says what shape its cursor has. */
+  cursorShape: string;
+  written = "";
+  readonly #child: Bun.Subprocess;
+  #rest = "";
+  readonly #reader = new TextDecoder("latin1");
 
-export const read = (file: string): Buffer =>
-  existsSync(file) ? readFileSync(file) : Buffer.alloc(0);
+  constructor(
+    command: string[],
+    env: Record<string, string>,
+    readonly kind: Kind,
+    cols = 100,
+    rows = 30,
+  ) {
+    this.cursorShape = kind.kitty ? "4" : "0";
+    this.#child = Bun.spawn(command, {
+      env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      terminal: {
+        cols,
+        rows,
+        data: (_, bytes) => {
+          const text = this.#reader.decode(bytes);
+          this.written += text;
+          if (kind.delay === 0) this.#read(text);
+          else setTimeout(() => this.#read(text), kind.delay);
+        },
+      },
+    });
+  }
 
-function handOf(outer: Outer, way: Way): Hand {
-  const [size, gap] = way.pieces ?? [Number.MAX_SAFE_INTEGER, 0];
-  const send = async (text: string): Promise<void> => {
-    const bytes = Buffer.from(text, "utf8");
-    if (gap === 0 || bytes.length > 4096) return outer.send(bytes);
-    for (let at = 0; at < bytes.length; at += size) {
-      if (at > 0) await Bun.sleep(gap);
-      outer.raw(bytes.subarray(at, at + size));
+  get screen(): 0 | 1 {
+    return this.modes.has(1049) ? 1 : 0;
+  }
+
+  get pid(): number {
+    return this.#child.pid;
+  }
+
+  /** Types bytes as they are, all of them, however slowly they are taken. */
+  async send(bytes: string | Uint8Array): Promise<void> {
+    if (this.kind.delay > 0) await Bun.sleep(this.kind.delay);
+    let left = typeof bytes === "string" ? new Uint8Array(Buffer.from(bytes)) : bytes;
+    while (left.length > 0) {
+      const taken = this.#child.terminal?.write(left.subarray(0, 4096)) ?? left.length;
+      left = left.subarray(taken);
+      if (left.length > 0) await Bun.sleep(1);
     }
-  };
-  const raw = async (text: string): Promise<void> => {
-    if (text !== "") outer.raw(Buffer.from(text, "latin1"));
-    await Bun.sleep(12);
-  };
-  const buttons = { press: 0, drag: 32, release: 0, up: 64, down: 65 };
-  return {
-    async keys(...keys: Key[]) {
-      for (const key of keys) {
-        await send(outer.bytesOf(key));
-        // Few type faster, and an Escape alone is known only by the pause after it.
-        await Bun.sleep(40);
-      }
-    },
-    burst: async (...keys) => send(outer.bytesOf(...keys)),
-    bytes: send,
-    mouse: async (what, x, y) =>
-      raw(outer.mouse(buttons[what], x, y, what === "release" ? "m" : "M")),
-    async resize(cols, rows) {
-      outer.resize(cols, rows);
-      await Bun.sleep(60);
-    },
-    async focus(on) {
-      if (outer.modes.has(1004)) await send(on ? "\x1b[I" : "\x1b[O");
-      await Bun.sleep(30);
-    },
-    paste: async (text) =>
-      send(outer.modes.has(2004) ? `\x1b[200~${text}\x1b[201~` : text.replaceAll("\n", "\r")),
-  };
-}
-
-/** How long an Escape was alone at the most, for each client and session that got single bytes. */
-const waits = new Map<string, number>();
-
-/** What the pane got of `the`, and how it stood afterwards. */
-async function given(
-  name: string,
-  path: string,
-  server: Server,
-  session: string,
-  way: Way,
-  the: Case,
-): Promise<string> {
-  const file = join(server.dir, `${session}.got`);
-  closeSync(openSync(file, "w"));
-  server.run("new", "--json", "-s", session, "--", ...recorder(file, the.setup ?? ""));
-  const command = clientCommand(name, path, server, session);
-  const outer = new Outer(
-    way.tmux === true ? inTmux(command, server.dir, session) : command,
-    server.env,
-    way.kind,
-  );
-  try {
-    if (!(await comes(() => outer.written.includes("ready")))) return "never drew the pane";
-    await Bun.sleep(250 + 2 * way.kind.delay);
-    // The card of a first attach goes with a key, which it may keep.
-    await outer.send("\r");
-    await Bun.sleep(150);
-    await outer.send("s");
-    if (!(await comes(() => read(file).length > 0))) return "took no keys";
-    const from = await settled(file);
-    outer.alone = 0;
-    await the.run(handOf(outer, way));
-    if (way.pieces?.[0] === 1) waits.set(`${name} ${session}`, outer.alone);
-    const before = await settled(file, way.kind.delay);
-    await outer.send("e");
-    const ended = await comes(() => read(file).length > before, 6000);
-    await settled(file);
-    const { cols, rows } = server.screen(session);
-    const got = read(file).subarray(from);
-    return `${ended ? "" : "[the end did not come] "}${cols}x${rows} ${shown(got)}`;
-  } finally {
-    outer.close();
-    server.run("kill", "--yes", session);
   }
-}
 
-/** Bytes to read, or their number and sum when they are many. */
-export function shown(bytes: Buffer): string {
-  if (bytes.length > 65_536) {
-    return `${bytes.length} bytes, ${new Bun.CryptoHasher("sha256").update(bytes).digest("hex").slice(0, 16)}`;
+  close(): void {
+    this.#child.kill("SIGKILL");
+    this.#child.terminal?.close();
   }
-  return JSON.stringify(bytes.toString("latin1")).replaceAll(String.raw`\u001b`, "^[");
-}
 
-/** How long `file` is once nothing more is written to it. */
-export async function settled(file: string, delay = 0): Promise<number> {
-  for (let size = -1; ;) {
-    const now = read(file).length;
-    if (now === size) return size;
-    size = now;
-    await Bun.sleep(250 + 2 * delay);
-  }
-}
-
-/** Every case in every way for both clients; answers the ones that differ. */
-export async function outerCheck(
-  clients: { readonly rust: string; readonly blood: string },
-  only: readonly string[],
-  say: (line: string) => void,
-): Promise<number> {
-  let differ = 0;
-  const each = Object.entries(WAYS).map(async ([wayName, way]) => {
-    const server = new Server(clients.rust);
-    try {
-      await server.start();
-      let n = 0;
-      for (const [caseName, the] of Object.entries(CASES)) {
-        const what = `${wayName} · ${caseName}`;
-        if (only.length > 0 && !only.some((part) => what.includes(part))) continue;
-        n += 1;
-        const [rust, blood] = await Promise.all([
-          given("rust", clients.rust, server, `r${n}`, way, the),
-          given("blood", clients.blood, server, `b${n}`, way, the),
-        ]);
-        if (rust === blood) say(`same    ${what}  ${rust.slice(0, 300)}`);
-        else {
-          differ += 1;
-          say(`differs ${what}\n  rust  ${rust}\n  blood ${blood}`);
-        }
-        const alone = [`rust r${n}`, `blood b${n}`].map((k) => waits.get(k)?.toFixed(0));
-        if (alone[0] !== undefined)
-          say(`alone   ${what}: rust ${alone[0]} ms, blood ${alone[1]} ms`);
-      }
-    } finally {
-      await server.close();
+  /** What is not as it was before the client came. */
+  changed(): string[] {
+    const out: string[] = [];
+    for (const mode of this.modes) if (mode !== 25) out.push(`mode ${mode} is on`);
+    if (!this.modes.has(25)) out.push("the cursor is hidden");
+    for (const [i, flags] of this.flags.entries()) {
+      if (flags.length > 0) out.push(`kitty flags ${flags.join(",")} on screen ${i}`);
     }
-  });
-  await Promise.all(each);
-  return differ;
+    if (this.title !== "before") out.push(`the title is ${this.title}`);
+    if (this.titles.length > 0) out.push("a title is still put by");
+    if (this.cursorColour !== "") out.push(`the cursor is ${this.cursorColour}`);
+    if (this.cursorShape !== (this.kind.kitty ? "4" : "0")) {
+      out.push(`the cursor has shape ${this.cursorShape}`);
+    }
+    return out;
+  }
+
+  #answer(text: string): void {
+    this.send(text).catch(() => {});
+  }
+
+  #read(text: string): void {
+    const all = this.#rest + text;
+    const sequence =
+      // oxlint-disable-next-line no-control-regex -- it is control sequences that are read
+      /\x1b(?:\[([<-?]?)([\d:;]*)([ -/]*)([@-~])|\]([^\x07\x1b]*)(?:\x07|\x1b\\)|P([^\x1b]*)\x1b\\)/g;
+    let end = 0;
+    for (const found of all.matchAll(sequence)) {
+      end = found.index + found[0].length;
+      const [, mark = "", numbers = "", between = "", last = "", osc, dcs] = found;
+      if (dcs !== undefined) {
+        if (dcs === "$q q" && this.kind.kitty) this.#answer(`\x1bP1$r${this.cursorShape} q\x1b\\`);
+      } else if (osc === undefined) this.#control(mark, numbers, between, last);
+      else this.#command(osc);
+    }
+    const open = all.lastIndexOf("\x1b");
+    this.#rest = open >= end ? all.slice(open).slice(0, 65_536) : "";
+  }
+
+  #control(mark: string, numbers: string, between: string, last: string): void {
+    const each = numbers.split(";").map(Number);
+    const kitty = this.flags[this.screen];
+    if (mark === "?" && between === "" && (last === "h" || last === "l")) {
+      for (const mode of each) {
+        if (last === "h") this.modes.add(mode);
+        else this.modes.delete(mode);
+      }
+    } else if (mark === "?" && between === "$" && last === "p") {
+      this.#answer(`\x1b[?${numbers};${this.modes.has(Number(numbers)) ? 1 : 2}$y`);
+    } else if (last === "u" && this.kind.kitty) {
+      if (mark === ">") kitty.push(each[0] ?? 0);
+      if (mark === "<") kitty.splice(Math.max(0, kitty.length - (each[0] || 1)));
+      if (mark === "=") kitty.splice(-1, 1, each[0] ?? 0);
+      if (mark === "?") this.#answer(`\x1b[?${kitty.at(-1) ?? 0}u`);
+    } else if (last === "c" && mark === "") this.#answer("\x1b[?62;22c");
+    else if (last === "n" && numbers === "5") this.#answer("\x1b[0n");
+    else if (last === "n" && numbers === "6") this.#answer("\x1b[1;1R");
+    else if (last === "q" && between === " ") this.cursorShape = numbers;
+    else if (last === "t" && each[0] === 22) this.titles.push(this.title);
+    else if (last === "t" && each[0] === 23) this.title = this.titles.pop() ?? this.title;
+  }
+
+  #command(osc: string): void {
+    const at = osc.indexOf(";");
+    const [name, value] = at < 0 ? [osc, ""] : [osc.slice(0, at), osc.slice(at + 1)];
+    if (value === "?" && (name === "10" || name === "11")) {
+      this.#answer(`\x1b]${name};rgb:${name === "10" ? "ffff/ffff/ffff" : "0000/0000/0000"}\x1b\\`);
+    } else if (name === "0" || name === "2") this.title = value;
+    else if (name === "12" && value !== "?") this.cursorColour = value;
+    else if (name === "112") this.cursorColour = "";
+  }
 }

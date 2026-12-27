@@ -1,5 +1,4 @@
-/// Which agents the sidebar lists, in the Rust client's own file
-/// (`crates/phux-tui/src/attach/client_state.rs`). One that is newer or cannot be read lists all.
+/// Which agents the sidebar lists. The file is older than this client. One that is newer or cannot be read lists all.
 namespace bphux.net
 
 priv struct AgentFilter { scope: bphux.state.AgentScope = .All, on: str = "" }

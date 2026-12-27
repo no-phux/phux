@@ -1,5 +1,4 @@
-/// The sidebar: agents over sessions, with the current session's tabs under it. Its rows are
-/// `crates/phux-tui/src/render/chrome/sidebar/layout.rs`'s, so a click there and here mean the same.
+/// The sidebar: agents over sessions, with the current session's tabs under it.
 namespace bphux.screen
 
 @derive(Copy, Eq, Show)

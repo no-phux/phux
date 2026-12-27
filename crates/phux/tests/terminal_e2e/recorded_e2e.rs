@@ -13,10 +13,6 @@ const SIZE: (u16, u16) = (100, 30);
 const LEAVE: &str = "\x1b[?1049l";
 const NOT_COMPLETE: &str = "the recording is not complete";
 
-fn with_blood() -> bool {
-    std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
-}
-
 struct Recorded {
     client: common::PtyAttach,
     dir: tempfile::TempDir,
@@ -116,16 +112,13 @@ fn a_recording_is_what_the_terminal_showed() {
     attach.detach();
     let kept = output(&attach.cast());
     assert!(kept.contains("BRICK") && kept.contains(LEAVE), "{kept:?}");
-    // The built-in client asks the terminal some things past its recorder.
-    if with_blood() {
-        // The last of it may still be on its way through the terminal.
-        common::await_value(
-            "the terminal to have shown what was kept",
-            DEADLINE,
-            || String::from_utf8_lossy(&attach.client.transcript()).into_owned(),
-            |shown| shown.contains(&kept),
-        );
-    }
+    // The last of it may still be on its way through the terminal.
+    common::await_value(
+        "the terminal to have shown what was kept",
+        DEADLINE,
+        || String::from_utf8_lossy(&attach.client.transcript()).into_owned(),
+        |shown| shown.contains(&kept),
+    );
     let sizes = events(&attach.cast());
     let resized = sizes.iter().any(|event| event.data == "90x25");
     assert!(resized, "no new size in the recording");
@@ -158,13 +151,9 @@ fn a_full_disk_ends_the_recording_and_not_the_attach() {
         attach.types(word);
     }
     attach.detach();
-    // The built-in client only logs it.
-    if with_blood() {
-        let end = [NOT_COMPLETE];
-        attach.client.await_painted(&end, DEADLINE);
-        let said = attach.client.painted().matches(NOT_COMPLETE).count();
-        assert_eq!(said, 1, "{}", attach.client.painted());
-    }
+    attach.client.await_painted(&[NOT_COMPLETE], DEADLINE);
+    let said = attach.client.painted().matches(NOT_COMPLETE).count();
+    assert_eq!(said, 1, "{}", attach.client.painted());
 }
 
 /// What this test's crashes left, whatever the profile of the build.
@@ -175,13 +164,10 @@ fn crash_record() -> String {
     found.next().unwrap_or_default()
 }
 
-/// Only the Blood client is a process of its own.
+/// The client is a process of its own.
 #[test]
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording() {
-    if !with_blood() {
-        return;
-    }
     for (signal, said) in [(libc::SIGSEGV, "signal 11"), (libc::SIGKILL, "signal 9")] {
         let mut attach = Recorded::start("rec-crash", None);
         attach.types("before");

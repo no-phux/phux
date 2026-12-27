@@ -81,14 +81,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: "PHUX_UI",
-        lines: &[
-            "`rust` or `blood`: the terminal UI of this attach, over",
-            "`labs.blood-ui`. Only phux from the blood channel has the",
-            "Blood UI, and uses it by default.",
-        ],
-    },
-    EnvVarSpec {
         name: TIMEOUT_ENV,
         lines: &[
             "Seconds to wait for the server to answer the handshake and",
@@ -288,9 +280,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
     EnvVarSpec {
         name: "PHUX_NO_UPDATE_CHECK",
         lines: &[
-            "Set (non-empty) to keep the terminal UI from looking for a",
-            "newer phux when it attaches, as `[update] check = false`",
-            "does.",
+            "Set (non-empty) to keep the desktop app from looking for a",
+            "newer phux, as `[update] check = false` does.",
         ],
     },
     EnvVarSpec {

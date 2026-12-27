@@ -33,7 +33,7 @@ pub const AMBIENT_PHUX_KEYS: &[&str] = &[
 
 /// Non-empty value disables the TUI release check and its toast.
 ///
-/// Any non-empty value is an opt-out (`phux-tui`'s `update_notice`). The
+/// Any non-empty value is an opt-out (`phux update notice`). The
 /// harness sets [`NO_UPDATE_CHECK_VALUE`] on every spawned `phux` so a
 /// published release cannot paint over a scripted attach and consume the
 /// next key.

@@ -1,22 +1,13 @@
-//! Attach lookup, ending and transport-shape contracts.
+//! Attach lookup and transport-shape contracts.
 
-use std::time::{Duration, Instant};
-
-use phux_client_runtime::reconnect::Ladder;
+use phux_client::attach::{AttachError, Dial};
 use phux_dial::{CertTrust, QuicDial, WsDial};
-use phux_protocol::wire::frame::DetachReason;
 
 use super::native::{OVERLAY_REACHABILITY_HINT, reachability_hint};
-use super::reconnect::{
-    ProbeAttempt, ReconnectOutcome, ReconnectPolicy, UDS_RECONNECT, reconnect_failure_lines,
-    reconnect_policy, reconnect_progress_line, ssh_probe_failure, wait_until_connectable,
-};
 use super::remote::remote_repair;
 use super::*;
 
 mod broken_link;
-mod reconnect;
-mod ws_hello;
 
 /// Only a pane attaching to its own server is refused, and the override
 /// or a different socket lets it through.
@@ -37,27 +28,6 @@ fn nested_attach_is_refused_only_against_the_panes_own_server() {
     assert!(!is_nested_attach(own, true, None, false), "no pane socket");
 }
 
-fn quic_dial(addr: &str) -> Dial {
-    Dial::Quic(QuicDial {
-        addr: addr.parse().expect("addr"),
-        alternates: Vec::new(),
-        server_name: "localhost".to_owned(),
-        token: None,
-        trust: CertTrust::SkipVerify,
-        identity: None,
-        inner: None,
-    })
-}
-
-fn ws_dial(url: &str) -> Dial {
-    Dial::Ws(WsDial {
-        url: url.to_owned(),
-        token: None,
-        trust: CertTrust::SkipVerify,
-        tls_server_name: None,
-        identity: None,
-    })
-}
 /// `phux attach X` against a live server that has no `X` used to print
 /// only the server's refusal. Attach stays lookup-only (tmux's `attach -t`
 /// refuses the same way), so the miss names the verb that creates it.
@@ -86,41 +56,47 @@ fn a_missing_session_names_the_create_and_list_verbs() {
     assert!(missing_session_lines(&snapshot, "my work")[1].contains("`phux new 'my work'`"));
 }
 
+/// The overlay hint fires only for a reachability failure on a
+/// non-loopback target — never for pin/auth failures (a host that
+/// answered) and never for loopback (no overlay involved).
 #[test]
-fn attach_end_explanation_covers_all_shapes() {
-    let detached = |reason| AttachEnd::Detached { reason };
-    let closed = |exit_status| AttachEnd::LastPaneClosed { exit_status };
-    for (end, expected) in [
-        (detached(None), None),
-        (detached(Some(DetachReason::Requested)), None),
-        (
-            detached(Some(DetachReason::ServerShutdown)),
-            Some("phux: detached: the server is shutting down"),
-        ),
-        (
-            detached(Some(DetachReason::Replaced)),
-            Some("phux: detached: another client took over this attach"),
-        ),
-        (
-            closed(Some(0)),
-            Some("phux: session ended: the last pane exited 0"),
-        ),
-        (
-            closed(Some(137)),
-            Some("phux: session ended: the last pane exited 137"),
-        ),
-        (
-            closed(None),
-            Some("phux: session ended: the last pane was killed"),
-        ),
-    ] {
-        assert_eq!(end.explanation().as_deref(), expected);
-    }
+fn reachability_hint_gates_on_variant_and_loopback() {
+    let unreachable = AttachError::Unreachable("x".to_owned());
+    assert_eq!(
+        reachability_hint(&unreachable, false),
+        Some(OVERLAY_REACHABILITY_HINT)
+    );
+    assert_eq!(reachability_hint(&unreachable, true), None);
+
+    let pin_mismatch = AttachError::Connect(
+        "server certificate fingerprint mismatch (pinned AA, got BB)".to_owned(),
+    );
+    assert_eq!(reachability_hint(&pin_mismatch, false), None);
+
+    let io = AttachError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+    assert_eq!(reachability_hint(&io, false), None);
 }
-/// The UDS policy with a test-length deadline; cadence untouched.
-fn with_deadline(deadline: Duration) -> ReconnectPolicy {
-    ReconnectPolicy {
-        deadline,
-        ..UDS_RECONNECT
+
+#[test]
+fn remote_repair_is_limited_to_early_transport_failures() {
+    // A refused credential means a host answered: only a re-pair helps.
+    // Nobody answering means the server is most likely stopped.
+    for (result, repair) in [
+        (
+            Err(AttachError::Connect("bad credential".to_owned())),
+            Repair::RePair,
+        ),
+        (
+            Err(AttachError::Unreachable("no route".to_owned())),
+            Repair::Start,
+        ),
+        (
+            Err(AttachError::Refused("no such session".to_owned())),
+            Repair::None,
+        ),
+        (Err(AttachError::Disconnected), Repair::None),
+        (Ok(()), Repair::None),
+    ] {
+        assert_eq!(remote_repair(&result), repair);
     }
 }
