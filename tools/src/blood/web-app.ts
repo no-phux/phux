@@ -9,8 +9,17 @@ import { desk } from "./desk.ts";
 
 const PAGE = join(ROOT, "blood/web/page");
 const FILES = ["index.html", "phux.css", "PaperMono-Regular.woff2", "PaperMono-OFL.txt"];
+/** All that `phux web` gives out, in one file for phux to carry. */
+const PACKED = "phux.page";
 /** What the module may take on its way to a phone, in bytes after brotli. */
 export const MOST = 850_000;
+
+/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/two/web/page.rs takes apart. */
+export function packed(directory: string, names: readonly string[]): Buffer {
+  const files = names.map((name) => readFileSync(join(directory, name)));
+  const head = names.map((name, at) => `${name} ${files[at]?.length ?? 0}\n`).join("");
+  return Buffer.concat([Buffer.from(`${head}\n`), ...files]);
+}
 
 /** Builds the page into OUT. */
 export async function webBuild(out: string): Promise<number> {
@@ -47,6 +56,7 @@ export async function webBuild(out: string): Promise<number> {
   const module = readFileSync(wasm);
   // `phux web` gives this one out: a browser takes brotli only over an encrypted connection.
   writeFileSync(`${wasm}.gz`, gzipSync(module, { level: 9 }));
+  writeFileSync(join(to, PACKED), packed(to, [...FILES, "phux.js", "phux.wasm.gz"]));
   const size = brotliCompressSync(module).length;
   if (size > MOST)
     throw new Failure(`the module takes ${size} bytes after brotli, and may take ${MOST}`);

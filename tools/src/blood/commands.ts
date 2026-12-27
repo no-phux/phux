@@ -10,7 +10,7 @@ import { deskRun } from "./desk-run.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { put, take } from "./carried.ts";
+import { isCarried, put, take } from "./carried.ts";
 import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -173,22 +173,28 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT | keep TARGET",
-    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
-    run([action, target, phux, client]) {
+    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
+    run([action, target, phux, client, page]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
       if (action === "take")
-        return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
+        return takePhux(
+          cpu,
+          required(phux, "PHUX"),
+          required(client, "CLIENT"),
+          required(page, "PAGE"),
+        );
       throw new UsageError("take or keep");
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client out of a built phux to sign it, or put it back",
-    usage: "take|put PHUX FILE",
-    run([verb, phux, file]) {
+    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
+    usage: "take|put client|page PHUX FILE",
+    run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      return (verb === "take" ? take : put)(required(phux, "PHUX"), required(file, "FILE"));
+      if (!isCarried(what)) throw new UsageError("client or page");
+      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {

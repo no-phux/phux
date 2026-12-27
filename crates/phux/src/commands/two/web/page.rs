@@ -4,9 +4,32 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use crate::commands::carried::Carried;
+
 const NAMED: &str = "PHUX_WEB_PAGE";
 
-include!(concat!(env!("OUT_DIR"), "/web_page.rs"));
+#[cfg(web_page)]
+static CARRIED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web_page"));
+#[cfg(not(web_page))]
+static CARRIED: &[u8] = &[];
+
+/// One file of `phux.page`, which `web-app build` (tools/src/blood) writes: a
+/// line `NAME LENGTH` for each file, an empty line, then the files in that
+/// order.
+fn one_of(page: &'static [u8], name: &str) -> Option<&'static [u8]> {
+    let head = page.windows(2).position(|end| end == b"\n\n")?;
+    let mut at = head + 2;
+    for line in str::from_utf8(&page[..head]).ok()?.lines() {
+        let (file, length) = line.split_once(' ')?;
+        let end = at.checked_add(length.parse().ok()?)?;
+        let bytes = page.get(at..end)?;
+        if file == name {
+            return Some(bytes);
+        }
+        at = end;
+    }
+    None
+}
 
 /// One file, as a browser is told of it.
 pub(super) struct File {
@@ -50,8 +73,8 @@ impl Page {
         let (_, name, kind) = FILES.iter().find(|(at, ..)| *at == path)?;
         let bytes = match self {
             Self::Carried => {
-                let (_, bytes) = CARRIED.iter().find(|(file, _)| file == name)?;
-                Cow::Borrowed(*bytes)
+                let page = Carried::read(std::hint::black_box(CARRIED))?;
+                Cow::Borrowed(one_of(page.bytes, name)?)
             }
             Self::Named(directory) => Cow::Owned(std::fs::read(directory.join(name)).ok()?),
         };
@@ -60,5 +83,28 @@ impl Page {
             is_packed: name.ends_with(".gz"),
             bytes,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_found_by_its_name_and_ends_where_it_should() {
+        let page = b"a 2\nb.gz 3\nc 0\n\nhi\n\nx";
+        assert_eq!(one_of(page, "a"), Some(&b"hi"[..]));
+        assert_eq!(one_of(page, "b.gz"), Some(&b"\n\nx"[..]));
+        assert_eq!(one_of(page, "c"), Some(&b""[..]));
+        assert_eq!(one_of(page, "d"), None);
+        for bad in [
+            &b"a 9\n\nhi"[..],
+            b"a -1\n\nhi",
+            b"a\n\nhi",
+            b"a 2\nhi",
+            b"",
+        ] {
+            assert_eq!(one_of(bad, "a"), None);
+        }
     }
 }

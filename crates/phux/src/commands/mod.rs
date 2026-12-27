@@ -42,6 +42,7 @@ pub(crate) mod attach;
 pub(crate) mod attach_cli;
 pub(crate) mod audit;
 pub(crate) mod bootstrap;
+mod carried;
 pub(crate) mod channel;
 pub(crate) mod clipboard;
 pub(crate) mod completers;

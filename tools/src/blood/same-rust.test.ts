@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Api } from "../lib/github.ts";
-import { find, keyOf, withImports } from "./same-rust.ts";
+import { take } from "./carried.ts";
+import { find, keyOf, renew, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -66,4 +70,38 @@ test("what builds the engine is all that its builder imports", () => {
   // Only another of them imports this one.
   expect(withImports("tools/src/dev/blood-notice.ts")).toContain("tools/src/lib/output.ts");
   expect(files).toContain("tools/src/lib/output.ts");
+});
+
+/** A program that carries FILE after SIGN. */
+function carrying(sign: string, file: string): Buffer {
+  const numbers = Buffer.alloc(24);
+  numbers.writeBigUInt64LE(BigInt(file.length), 8);
+  numbers.writeBigUInt64LE(16n, 16);
+  const place = Buffer.alloc(16);
+  place.write(file);
+  return Buffer.concat([Buffer.from(sign), numbers, place]);
+}
+
+test("the same Rust with another page is a phux with that page", () => {
+  const root = mkdtempSync(join(tmpdir(), "phux-same-test."));
+  const at = (name: string) => join(root, name);
+  try {
+    const client = carrying("phux carries its Blood UI here:\n", "old client");
+    const page = carrying("phux carries its web page here:\n", "old page");
+    writeFileSync(at("client"), "new client");
+    writeFileSync(at("page"), "new page");
+    writeFileSync(at("phux"), Buffer.concat([client, page]));
+    renew(at("phux"), at("client"), at("page"));
+    for (const what of ["client", "page"] as const) {
+      take(what, at("phux"), at("out"));
+      expect(readFileSync(at("out"), "utf8")).toBe(`new ${what}`);
+    }
+    // One from before the page: it is compiled again.
+    writeFileSync(at("phux"), client);
+    expect(() => {
+      renew(at("phux"), at("client"), at("page"));
+    }).toThrow("page");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

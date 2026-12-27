@@ -21,95 +21,74 @@ fn main() {
     bundle_web_page();
 }
 
-/// What the carried client begins with. tools/src/blood/carried.ts looks for it in the built phux.
-const MARK: &[u8; 32] = b"phux carries its Blood UI here:\n";
-/// Apple's signature goes into the client only after phux is built, and it needs room.
+/// What each carried file begins with. tools/src/blood/carried.ts looks for it in the built phux.
+const CLIENT: &[u8; 32] = b"phux carries its Blood UI here:\n";
+const PAGE: &[u8; 32] = b"phux carries its web page here:\n";
+/// Another file is put into the place after phux is built, and may be larger: the client with Apple's
+/// signature, or the page of a later commit.
 const ROOM: usize = 256 * 1024;
 
-/// The Blood terminal client to carry (`commands/attach/blood/client.rs`): the mark, the client's id,
-/// its length and the length of its place, each eight bytes, then the place.
+/// The Blood terminal client to carry (`commands/attach/blood/client.rs`).
 fn bundle_blood_client() {
     println!("cargo::rustc-check-cfg=cfg(blood_client)");
-    println!("cargo::rerun-if-env-changed=PHUX_BLOOD_CLIENT");
-    let Some(client) = std::env::var_os("PHUX_BLOOD_CLIENT").filter(|path| !path.is_empty()) else {
-        return;
-    };
-    let client = PathBuf::from(client);
-    if !client.is_absolute() || !client.is_file() {
-        println!(
-            "cargo::error=PHUX_BLOOD_CLIENT must be the absolute path of a file, not {}",
-            client.display()
-        );
-        return;
+    if carry("PHUX_BLOOD_CLIENT", "", CLIENT, "carried") {
+        println!("cargo::rustc-cfg=blood_client");
     }
-    println!("cargo::rerun-if-changed={}", client.display());
-    let bytes = match std::fs::read(&client) {
+}
+
+/// The page that `phux web` gives out (`commands/two/web/page.rs`), in the directory that
+/// `web-app build` (tools/src/blood) wrote.
+fn bundle_web_page() {
+    println!("cargo::rustc-check-cfg=cfg(web_page)");
+    if carry("PHUX_WEB_PAGE", "phux.page", PAGE, "web_page") {
+        println!("cargo::rustc-cfg=web_page");
+    }
+}
+
+/// Lay out the file that VARIABLE names, or FILE in it, as OUT (`commands/carried.rs`): the mark, the
+/// file's id, its length and the length of its place, each eight bytes, then the place.
+fn carry(variable: &str, file: &str, mark: &[u8; 32], out: &str) -> bool {
+    println!("cargo::rerun-if-env-changed={variable}");
+    let Some(named) = std::env::var_os(variable).filter(|path| !path.is_empty()) else {
+        return false;
+    };
+    let mut path = PathBuf::from(named);
+    if !file.is_empty() {
+        path.push(file);
+    }
+    if !path.is_absolute() || !path.is_file() {
+        println!(
+            "cargo::error={variable} must be an absolute path, and {} a file",
+            path.display()
+        );
+        return false;
+    }
+    println!("cargo::rerun-if-changed={}", path.display());
+    let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) => {
-            println!("cargo::error=reading {}: {error}", client.display());
-            return;
+            println!("cargo::error=reading {}: {error}", path.display());
+            return false;
         }
     };
     let mut hasher = std::hash::DefaultHasher::new();
     bytes.hash(&mut hasher);
     let room = bytes.len() + ROOM;
-    let mut carried = MARK.to_vec();
+    let mut carried = mark.to_vec();
     for number in [hasher.finish(), bytes.len() as u64, room as u64] {
         carried.extend(number.to_le_bytes());
     }
     carried.extend(&bytes);
     carried.resize(carried.len() + ROOM, 0);
-    let Some(out) = std::env::var_os("OUT_DIR").map(|out| PathBuf::from(out).join("carried"))
+    let Some(out) = std::env::var_os("OUT_DIR").map(|directory| PathBuf::from(directory).join(out))
     else {
-        return;
+        return false;
     };
     if let Err(error) = std::fs::write(&out, carried) {
         println!("cargo::error=writing {}: {error}", out.display());
-        return;
+        return false;
     }
-    println!("cargo::rustc-cfg=blood_client");
-}
-
-/// The files of the page that `phux web` gives out, as `web-app build` (tools/src/blood) writes them.
-const WEB_PAGE: [&str; 6] = [
-    "index.html",
-    "phux.css",
-    "phux.js",
-    "phux.wasm.gz",
-    "PaperMono-Regular.woff2",
-    "PaperMono-OFL.txt",
-];
-
-/// Write `$OUT_DIR/web_page.rs`: the page in the directory `PHUX_WEB_PAGE`, or an empty one.
-fn bundle_web_page() {
-    println!("cargo::rerun-if-env-changed=PHUX_WEB_PAGE");
-    let named = std::env::var_os("PHUX_WEB_PAGE").filter(|path| !path.is_empty());
-    let mut out = String::from("static CARRIED: &[(&str, &[u8])] = &[\n");
-    if let Some(directory) = named.map(PathBuf::from) {
-        for name in WEB_PAGE {
-            let file = directory.join(name);
-            if !file.is_absolute() || !file.is_file() {
-                println!(
-                    "cargo::error=PHUX_WEB_PAGE must be the absolute path of a built page, and {} is no file",
-                    file.display()
-                );
-                return;
-            }
-            println!("cargo::rerun-if-changed={}", file.display());
-            let _ = writeln!(
-                out,
-                "    ({name:?}, include_bytes!({:?})),",
-                file.display().to_string()
-            );
-        }
-    }
-    out.push_str("];\n");
-    let Some(out_dir) = std::env::var_os("OUT_DIR").map(PathBuf::from) else {
-        return;
-    };
-    if let Err(err) = std::fs::write(out_dir.join("web_page.rs"), out) {
-        println!("cargo::error=could not write web_page.rs: {err}");
-    }
+    true
 }
 
 /// Write `$OUT_DIR/bundled_files.rs`: every shipped file under

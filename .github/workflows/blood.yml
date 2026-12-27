@@ -160,13 +160,17 @@ jobs:
           kept-sum: ${{ fromJSON(needs.plan.outputs.sums || '{}')[format('engine-{0}', matrix.target)] }}
           compiler: "false"
       - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
-      - run: '[ -f "$GHOSTTY_DIR/web/phux.wasm.gz" ] || bun tools/main.ts web-app build "$GHOSTTY_DIR/web"'
+      - run: '[ -f "$GHOSTTY_DIR/web/phux.page" ] || bun tools/main.ts web-app build "$GHOSTTY_DIR/web"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.target }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
-          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: endsWith(matrix.os, 'arm')
+        with:
+          name: web-page
+          path: ${{ env.GHOSTTY_DIR }}/web
 
   # For a candidate, which is the commit that lands.
   lint:

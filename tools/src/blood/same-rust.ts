@@ -1,5 +1,5 @@
 // The phux of an earlier commit on BLOOD that was made of the same Rust and the same engine. It becomes this
-// commit's when the terminal client and the build's name in it are replaced, and nothing is compiled.
+// commit's when the terminal client, the page of `phux web` and the build's name in it are replaced, and nothing is compiled.
 import {
   chmodSync,
   copyFileSync,
@@ -133,8 +133,14 @@ function fetched(zip: string, digest: string, into: string): void {
   }
 }
 
-/** Make PHUX of an earlier one with CLIENT in it. Whatever is missing or in doubt, and it is compiled. */
-export function take(target: string, phux: string, client: string): number {
+/** What of blood/ is in PHUX and changes without the Rust: each is replaced, or this fails. */
+export function renew(phux: string, client: string, page: string): void {
+  put("client", phux, client);
+  put("page", phux, page);
+}
+
+/** Make PHUX of an earlier one with CLIENT and PAGE in it. Whatever is missing or in doubt, and it is compiled. */
+export function take(target: string, phux: string, client: string, page: string): number {
   if (existsSync(phux)) throw new Failure(`${phux} is there already`);
   const next = `${phux}.same`;
   let run = "";
@@ -144,7 +150,7 @@ export function take(target: string, phux: string, client: string): number {
     const found = find(artifact(target), api, onBlood);
     if (found !== undefined) {
       fetched(found.zip, found.digest, next);
-      put(next, client);
+      renew(next, client, page);
       nameBuild(next, "blood", "HEAD");
       renameSync(next, phux);
       run = found.run;
