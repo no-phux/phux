@@ -54,11 +54,11 @@ pub(super) fn catalogue(socket: &Path) -> Value {
     let known: BTreeSet<_> = own.iter().map(|one| one.name.to_string()).collect();
     let others = there.into_iter().flatten();
     let others = others.filter(|one| !known.contains(one.name.as_str()));
-    let own: Vec<_> = own.iter().map(|one| line(one, true)).collect();
+    let own = own.iter().map(|one| line(one, true));
     let others = others.map(|one| line(&one, false));
     json!({
         "server_answered": answered,
-        "creators": own.into_iter().chain(others).collect::<Vec<_>>(),
+        "creators": own.chain(others).collect::<Vec<_>>(),
     })
 }
 

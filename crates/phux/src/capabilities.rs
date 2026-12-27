@@ -89,7 +89,7 @@ fn older_mcp_name() -> Option<std::path::PathBuf> {
     phux_config::is_executable(&path).then_some(path)
 }
 
-fn document(meta: &usage::spec::CommandMeta<'_>, kinds: Value) -> Value {
+fn document(meta: &usage::spec::CommandMeta<'_>, kinds: &Value) -> Value {
     let protocol = phux_protocol::PROTOCOL_VERSION;
     json!({
         "schema_version": CAPABILITIES_SCHEMA_VERSION,
@@ -120,7 +120,7 @@ fn document(meta: &usage::spec::CommandMeta<'_>, kinds: Value) -> Value {
 
 pub(crate) fn run() -> ExitCode {
     let kinds = kinds::catalogue(&phux_config::socket::default_socket_path());
-    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root, kinds)) {
+    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root, &kinds)) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             crate::output::bytes(&rendered);
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn document_is_versioned_sorted_and_hides_plumbing() {
-        let doc = document(crate::Cli::spec().root, Value::Null);
+        let doc = document(crate::Cli::spec().root, &Value::Null);
         assert_eq!(doc["schema_version"], 2);
         assert_eq!(doc["binary"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(doc["binary"]["wire_protocol"], "1.0.0");
