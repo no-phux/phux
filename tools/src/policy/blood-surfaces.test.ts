@@ -19,6 +19,7 @@ const JUDGES = [
   "windows",
   "browser",
   "rune",
+  "rest",
 ];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
