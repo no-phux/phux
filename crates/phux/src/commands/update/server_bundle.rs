@@ -18,7 +18,7 @@ use phux_resource::proc_query::running_programs;
 
 use super::apply::{self, Staging};
 use super::{ReleaseSource, UpdateError};
-use crate::commands::own_program;
+use crate::commands::own_program::{self, TimeUp};
 
 /// The server bundle asset beside the CLI asset `cli`.
 pub(crate) fn asset_beside(cli: &Asset) -> Asset {
@@ -146,14 +146,15 @@ fn refuse_links(dir: &Path) -> Result<(), UpdateError> {
 /// Move `app` to `root/Versions/<release>/phux Server.app`, point `Current`
 /// at it, and prune every other version but the one `Current` named before and
 /// those that something still runs: a 1.x server is reached only by its own
-/// program, or by the one that `stands_in` for it.
+/// program, or by the one that `stands_in` for it. When nobody can tell which one
+/// does, all stay until the next update.
 /// A release already present is kept as it is: a running server may be
 /// executing it.
 fn publish(
     root: &Path,
     app: &Path,
     release: &str,
-    stands_in: Option<PathBuf>,
+    stands_in: Result<Option<PathBuf>, TimeUp>,
 ) -> std::io::Result<()> {
     let version = root.join("Versions").join(release);
     if !version.join(APP_NAME).exists() {
@@ -161,6 +162,9 @@ fn publish(
         fs::rename(app, version.join(APP_NAME))?;
     }
     let previous = point_current(root, release)?;
+    let Ok(stands_in) = stands_in else {
+        return Ok(());
+    };
     let mut keep = vec![
         OsStr::new("Current").to_owned(),
         OsStr::new(release).to_owned(),
@@ -228,7 +232,7 @@ mod tests {
         let root = tmp.path().join("Server");
         for release in ["v1.0.0", "v1.1.0", "v1.2.0"] {
             let incoming = tmp.path().join(format!("in-{release}"));
-            publish(&root, &app_in(&incoming, release), release, None).unwrap();
+            publish(&root, &app_in(&incoming, release), release, Ok(None)).unwrap();
             assert_eq!(
                 fs::read_link(root.join("Versions/Current")).unwrap(),
                 Path::new(release)
@@ -266,7 +270,7 @@ mod tests {
         std::os::unix::fs::symlink(tmp.path().join("real"), &root).unwrap();
         let update = |release: &str| {
             let app = app_in(&tmp.path().join(release), release);
-            publish(&root, &app, release, None).unwrap();
+            publish(&root, &app, release, Ok(None)).unwrap();
         };
         update("v1.0.0");
         let program = root.join("Versions/v1.0.0/phux Server.app/Contents/MacOS/phux");
@@ -298,9 +302,32 @@ mod tests {
         let program = root.join("Versions/v1.0.0/phux Server.app/Contents/MacOS/phux");
         for release in ["v1.0.0", "v1.1.0", "v1.2.0"] {
             let app = app_in(&tmp.path().join(release), release);
-            publish(&root, &app, release, Some(program.clone()))?;
+            publish(&root, &app, release, Ok(Some(program.clone())))?;
         }
         assert!(program.is_file());
+        Ok(())
+    }
+
+    /// One that hangs may have been asked before the one that answers.
+    #[test]
+    fn nothing_goes_while_nobody_can_tell_what_stands_in() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("Server");
+        let update = |release: &str, stands_in| {
+            publish(
+                &root,
+                &app_in(&tmp.path().join(release), release),
+                release,
+                stands_in,
+            )
+        };
+        update("v1.0.0", Ok(None))?;
+        update("v1.1.0", Err(TimeUp::Timeout))?;
+        update("v1.2.0", Err(TimeUp::Timeout))?;
+        let first = root.join("Versions/v1.0.0");
+        assert!(first.is_dir());
+        update("v1.3.0", Ok(None))?;
+        assert!(!first.exists());
         Ok(())
     }
 
