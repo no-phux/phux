@@ -486,7 +486,7 @@ copy-mode-stay = false
 # Settings page.
 "S" = "settings"
 
-# Move every pane into the session for its repository (`phux organize`).
+# Move every tab, whole, into the session for its repository (`phux organize`).
 # Nothing is closed, and organize-undo reverses it.
 "O" = "organize"
 

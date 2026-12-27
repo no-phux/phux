@@ -1,15 +1,19 @@
-//! Blocks sorted into sessions by the repository of their folder, and back.
+//! Tabs sorted into sessions by the repository of their folders, and back.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use phux_client_core::blocks::Request;
 use phux_core::SessionKey;
-use phux_core::block::TabKey;
+use phux_core::block::{PlaceAt, TabKey};
 use serde_json::{Value, json};
 
 use crate::cli::{phux, shows, with};
 use crate::client::Client;
+use crate::creators::{announce, block_id, list_done, register};
+use crate::door::Door;
+use crate::life::session;
 use crate::server::Server;
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -62,13 +66,12 @@ fn all(server: &Server) -> Result<Vec<Value>, Box<dyn Error>> {
     Ok(all)
 }
 
-/// Name it `both`.
-fn name_the_tab_of(server: &Server, at: &str) -> Tested {
+fn name_the_tab_of(server: &Server, at: &str, name: &str) -> Tested {
     let listed = phux(server, &["ls", "--json"]).json();
     let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
     let block = blocks.iter().find(|block| block["at"] == at);
     let tab: TabKey = serde_json::from_value(block.ok_or("no block")?["place"]["tab"].clone())?;
-    let request = Request::rename_tab(tab, Some("both".to_owned()));
+    let request = Request::rename_tab(tab, Some(name.to_owned()));
     let mut client = Client::new(&server.socket());
     client.done(&request);
     Ok(())
@@ -92,52 +95,143 @@ fn homes(server: &Server) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     Ok(homes)
 }
 
+/// The tab with this name, as it is divided, and the session it is in.
+fn tab_of(server: &Server, name: &str) -> Result<(Value, Value), Box<dyn Error>> {
+    for session in all(server)? {
+        let mut tabs = session[3].as_array().ok_or("no tabs")?.iter();
+        if let Some(tab) = tabs.find(|tab| tab[1] == name) {
+            return Ok((tab[2].clone(), session[1].clone()));
+        }
+    }
+    Err(format!("no tab {name}").into())
+}
+
 #[test]
-fn blocks_go_to_the_session_of_their_repository_and_back() -> Tested {
-    let server = Server::new();
+fn tabs_go_whole_to_the_session_of_their_repository_and_back() -> Tested {
+    let mut server = Server::new();
     let (one, two) = (repository(&server, "one")?, repository(&server, "two")?);
     // The first of them is in the home, which is in no repository.
     let plain = with(&server, "work", &["cat"]);
-    let in_one = runs_in(&server, &one)?;
-    let in_two = runs_at(&server, ["--target", &in_one], &two)?;
-    let also_two = runs_in(&server, &two)?;
-    name_the_tab_of(&server, &in_one)?;
+    let whole = runs_in(&server, &one)?;
+    let beside = runs_at(&server, ["--target", &whole], &one)?;
+    name_the_tab_of(&server, &whole, "whole")?;
+    let mixed = runs_in(&server, &one)?;
+    let below = runs_at(&server, ["--target", &mixed], &two)?;
+    let last = runs_at(&server, ["--target", &below], &two)?;
+    name_the_tab_of(&server, &mixed, "mixed")?;
+    let even = runs_in(&server, &one)?;
+    let other = runs_at(&server, ["--target", &even], &two)?;
     let before = all(&server)?;
+    let divided = [tab_of(&server, "whole")?.0, tab_of(&server, "mixed")?.0];
 
     let dry = phux(&server, &["organize", "--dry-run", "--json"]).json();
-    let moves: Vec<_> = [(&in_one, "one"), (&in_two, "two"), (&also_two, "two")]
-        .map(|(at, to)| json!({ "block": at, "from": "work", "to": to }))
-        .into();
-    assert_eq!(dry["moves"], json!(moves), "{dry}");
-    assert_eq!(dry["stays"][0]["block"], plain, "{dry}");
+    let sorted = |blocks: &Value| {
+        let blocks = blocks.as_array().into_iter().flatten();
+        blocks
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+    };
+    let set = |blocks: &[&String]| {
+        blocks
+            .iter()
+            .map(|at| (*at).clone())
+            .collect::<BTreeSet<_>>()
+    };
+    let moves = dry["moves"].as_array().ok_or("no moves")?;
+    let moves: Vec<_> = moves
+        .iter()
+        .map(|one| {
+            (
+                sorted(&one["blocks"]),
+                one["to"].as_str(),
+                one["belong"].as_u64(),
+            )
+        })
+        .collect();
+    let wanted = [
+        (set(&[&whole, &beside]), Some("one"), Some(2)),
+        (set(&[&mixed, &below, &last]), Some("two"), Some(2)),
+    ];
+    assert_eq!(moves, wanted, "{dry}");
+    let stays = dry["stays"].as_array().ok_or("no stays")?;
+    let stays: Vec<_> = stays.iter().map(|one| sorted(&one["blocks"])).collect();
+    assert_eq!(stays, [set(&[&plain]), set(&[&even, &other])], "{dry}");
     let said = phux(&server, &["organize", "--dry-run"]);
     said.ok();
-    assert!(said.out.contains("is in no repository"), "{said:?}");
+    for words in [
+        "is in no repository",
+        "all of the tab is in",
+        "2 of the 3 in the tab are in",
+        "a tab stays whole",
+    ] {
+        assert!(said.out.contains(words), "{words}: {said:?}");
+    }
     assert_eq!(all(&server)?, before, "a dry run changes nothing");
 
-    phux(
-        &server,
-        &["send-keys", &in_two, "the same program", "Enter"],
-    )
-    .ok();
+    let types = ["send-keys", &below, "the same program", "Enter"];
+    phux(&server, &types).ok();
     phux(&server, &["organize"]).ok();
-    shows(&server, &in_two, "the same program");
-    let sorted = homes(&server)?;
-    let home = |at: &str, name: &str| (at.to_owned(), name.to_owned());
-    let mut wanted = vec![
-        home(&plain, "work"),
-        home(&in_one, "one"),
-        home(&in_two, "two"),
-        home(&also_two, "two"),
-    ];
-    wanted.sort();
-    assert_eq!(sorted, wanted);
+    shows(&server, &below, "the same program");
+    let [as_it_was, mixed_as_it_was] = divided;
+    assert_eq!(tab_of(&server, "whole")?, (as_it_was, "one".into()));
+    assert_eq!(tab_of(&server, "mixed")?, (mixed_as_it_was, "two".into()));
+    let stay = homes(&server)?
+        .into_iter()
+        .filter(|(_, home)| home == "work");
+    let stay: BTreeSet<_> = stay.map(|(at, _)| at).collect();
+    assert_eq!(stay, set(&[&plain, &even, &other]));
 
+    // The server still knows the run when it was started again.
+    server.restart();
     let undo = phux(&server, &["organize", "--undo"]);
     undo.ok();
     assert_eq!(all(&server)?, before, "{undo:?}");
     let again = phux(&server, &["organize", "--undo", "--json"]);
     assert_eq!(again.refusal().0, "no_such_target");
+    Ok(())
+}
+
+/// A program of its own has a block that is in no folder.
+#[test]
+fn a_block_without_a_folder_stays_where_it_is() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let mut door = Door::open(&server.socket());
+    door.send_line(&register("acme.rooms", None));
+    let ready = door.until_type("creator_ready");
+    door.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    let room = block_id(&door.until_type("block_announced")).parse()?;
+    door.send_line(&list_done(&ready));
+    let at = PlaceAt::NewTab {
+        session: work,
+        index: None,
+        name: None,
+    };
+    client.done(&Request::place(room, at));
+    let before = all(&server)?;
+    let said = phux(&server, &["organize"]);
+    said.ok();
+    assert!(said.out.contains("it has no folder"), "{said:?}");
+    assert!(said.out.contains("Nothing to move"), "{said:?}");
+    assert_eq!(all(&server)?, before);
+    Ok(())
+}
+
+/// A session can't have the name of this repository, so nothing is done.
+#[test]
+fn a_run_that_does_nothing_leaves_the_one_before_to_be_undone() -> Tested {
+    let server = Server::new();
+    let folder = repository(&server, "one")?;
+    with(&server, "work", &["cat"]);
+    let moved = runs_in(&server, &folder)?;
+    phux(&server, &["organize"]).ok();
+    runs_in(&server, &repository(&server, "a:b")?)?;
+    let refused = phux(&server, &["organize"]);
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    phux(&server, &["organize", "--undo"]).ok();
+    assert!(homes(&server)?.contains(&(moved, "work".to_owned())));
     Ok(())
 }
 

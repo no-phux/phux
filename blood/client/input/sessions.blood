@@ -71,7 +71,7 @@ priv fn fork_agent(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, tab
     .RunPhux { args, starting: "", failed: "", then: .SayAfter { before: "forked @${p.id} into " } }
 }
 
-/// Every pane in the session of its repository. What it did is shown line by line.
+/// Every tab in the session of its repository. What it did is shown line by line.
 priv fn organize(c: bphux.state.Client, name: str) -> bphux.state.Action {
     if !c.away.is_empty() { return .Say { text: "this session is on another machine; run `phux organize` there" } }
     let args: Vec<str> = match name {

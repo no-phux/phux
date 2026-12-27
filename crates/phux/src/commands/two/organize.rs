@@ -1,24 +1,19 @@
-//! `phux organize` on a 2.0 server: each block in the session of the repository
-//! that its folder is in, and back.
+//! `phux organize` on a 2.0 server: each tab in the session of the repository
+//! that most of it is in, and back.
 //!
 //! What a block is does not matter, only its folder. Every change is a request
 //! of its own that the server can undo. Their names are written down before the
 //! first is sent, so a run that was cut short is taken back too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::LinkError;
-use phux_client_core::blocks::Request;
-use phux_client_core::organize::{
-    DEFAULT_MIN_CONFIDENCE, Facts, JudgeKind, PaneFacts, Plan, PlanInput, SessionFacts, candidates,
-    heuristic_verdicts, plan,
-};
-use phux_client_runtime::organize::ProjectCache;
-use phux_core::block::{BlockKey, CloseTarget, Home, PlaceAt};
-use phux_core::{Attrs, Key16 as _, SessionKey, SessionLifetime};
-use phux_protocol::ids;
-use serde::Serialize;
+use phux_client_core::blocks::{Request, SessionView};
+use phux_client_runtime::project_identity::discover;
+use phux_core::block::{Block, CloseTarget, Home};
+use phux_core::{Attrs, SessionKey, SessionLifetime};
 
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
 use crate::commands::OrganizeArgs;
@@ -26,183 +21,137 @@ use crate::commands::ls::local_hostname;
 use crate::human::printable;
 use crate::output::quoted;
 
+mod plan;
 mod record;
 
+use plan::{Place, Plan, Seen, Tab};
 use record::{Record, Step};
-
-/// A block that stays because nobody can say where it belongs.
-#[derive(Debug, Serialize)]
-struct Stay {
-    block: String,
-    session: String,
-    why: String,
-}
-
-/// What is there.
-#[derive(Default)]
-struct Seen {
-    facts: Facts,
-    stays: Vec<Stay>,
-}
 
 pub(super) async fn run(mut two: Two, args: OrganizeArgs) -> Done {
     if args.undo {
         return undo(two, args.session.as_deref()).await;
     }
-    let mut projects = ProjectCache::new(Some(&local_hostname()));
-    let mut seen = look(&mut two, &mut projects).await?;
-    let name = args.session.as_deref();
-    let scope = seen.facts.scope(name).ok_or_else(|| {
-        let message = format!("there is no session {}", quoted(name.unwrap_or_default()));
-        Refusal::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_USAGE)
-    })?;
-    seen.stays
-        .retain(|stay| name.is_none_or(|name| stay.session == name));
-    let Facts { sessions, panes } = &seen.facts;
-    let candidates = candidates(sessions, panes, scope);
-    let input = PlanInput {
-        panes,
-        scope,
-        candidates: &candidates,
-        judge: JudgeKind::Heuristic,
-        min_confidence: DEFAULT_MIN_CONFIDENCE,
-    };
-    let plan = plan(input, &heuristic_verdicts(panes, scope, &candidates));
+    let places = look(&mut two).await?;
+    let only = args.session.as_deref();
+    if let Some(name) = only.filter(|name| places.iter().all(|place| place.name != *name)) {
+        let message = format!("there is no session {}", quoted(name));
+        let refusal = Refusal::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_USAGE);
+        return Err(refusal);
+    }
+    let plan = Plan::of(&places, only);
     if !two.json {
-        print(&plan, &seen, args.dry_run);
+        print(&plan, args.dry_run);
     }
     let failures = if args.dry_run || plan.is_empty() {
         Vec::new()
     } else {
-        carry_out(&mut two, &plan, &mut projects).await?
+        carry_out(&mut two, &plan).await?
     };
     if two.json {
-        let code = crate::output::json(&document(&plan, &seen, args.dry_run, &failures));
+        let code = crate::output::json(&document(&plan, args.dry_run, &failures));
         return Ok(ended(code, &failures));
     }
     Ok(said(&failures))
 }
 
-/// Every session of this host, and every block on a screen of it.
-async fn look(two: &mut Two, projects: &mut ProjectCache) -> Result<Seen, Refusal> {
+/// Every session of this host with what is on its screen.
+async fn look(two: &mut Two) -> Result<Vec<Place>, Refusal> {
     let host = two.host().await?;
-    let mut seen = Seen::default();
+    let mut places = Vec::new();
     for line in host.sessions.iter().filter(|line| line.host == host.host) {
         two.watch(line).await?;
         let view = two.view()?;
         let session = view.session();
-        let Some(key) = ids::SessionKey::new(session.key.to_bytes()) else {
-            continue;
-        };
-        let repository = session.attrs.repository.as_deref();
-        seen.facts.sessions.push(SessionFacts {
-            key,
-            name: session.name.clone(),
-            intake: line.session.key == host.intake,
-            project_id: repository.map(|of| of.id.clone()),
-            project_name: repository.map(|of| of.name.clone()),
-            checkout: repository.map(|of| of.checkout.clone()),
-        });
-        // As they are on the screen, so that they have that order afterwards too.
-        let shown = view.tabs().flat_map(|tab| tab.layout.blocks());
-        // What is bound to another goes where that one goes.
-        let blocks = shown.filter_map(|key| view.block(key));
-        for block in blocks.filter(|block| block.bound_to.is_none()) {
-            let label = format!("@{}", block.alias.0);
-            let live = view.live_of(block.key);
-            let folder = live.and_then(|live| live.status.as_ref()?.directory.clone());
-            let folder = folder.filter(|folder| !folder.is_empty());
-            let project = folder.as_deref().and_then(|folder| projects.of(folder));
-            let why = match (&block.home, &folder, &project) {
-                (Home::Here, Some(_), Some(_)) => None,
-                (Home::Here, Some(folder), None) => {
-                    Some(format!("{} is in no repository", printable(folder)))
-                }
-                (Home::Here, None, _) => Some("it has no folder".to_owned()),
-                _ => Some("it runs on another computer".to_owned()),
-            };
-            seen.stays.extend(why.map(|why| Stay {
-                block: label.clone(),
-                session: session.name.clone(),
-                why,
-            }));
-            let Some(resource) = ids::ResourceKey::new(block.key.to_bytes()) else {
-                continue;
-            };
-            if block.home != Home::Here {
-                continue;
+        let tabs_of =
+            |block: &Block| Some((view.tab_of(block.key)?, view.tab_of(block.bound_to?)?));
+        let apart = view
+            .blocks()
+            .filter_map(tabs_of)
+            .filter(|(one, other)| one != other);
+        let held: HashSet<_> = apart.flat_map(<[_; 2]>::from).collect();
+        let tabs = view.tabs().map(|tab| {
+            let blocks = tab.layout.blocks().filter_map(|key| view.block(key));
+            Tab {
+                key: tab.key,
+                is_held: held.contains(&tab.key),
+                blocks: blocks.map(|block| seen(view, block)).collect(),
             }
-            seen.facts.panes.push(PaneFacts {
-                key: resource,
-                label,
-                session: key,
-                title: None,
-                cwd: folder,
-                agent: None,
-                status: String::new(),
-                project_id: project.as_ref().map(|of| of.id.clone()),
-                project_name: project.as_ref().map(|of| of.name.clone()),
-                checkout: project.map(|of| of.checkout),
-            });
-        }
+        });
+        places.push(Place {
+            key: session.key,
+            name: session.name.clone(),
+            is_intake: line.session.key == host.intake,
+            repository: session.attrs.repository.as_deref().cloned(),
+            tabs: tabs.collect(),
+        });
     }
-    Ok(seen)
+    Ok(places)
 }
 
-/// Do all of it. What the server refuses is told, and the rest is done.
-async fn carry_out(
-    two: &mut Two,
-    plan: &Plan,
-    projects: &mut ProjectCache,
-) -> Result<Vec<String>, Refusal> {
-    let host = two.host().await?.host.to_string();
+fn seen(view: &SessionView, block: &Block) -> Seen {
+    let live = view.live_of(block.key);
+    let folder = live.and_then(|live| live.status.as_ref()?.directory.as_deref());
+    let of = match folder.filter(|folder| !folder.is_empty()) {
+        _ if block.home != Home::Here => Err("it runs on another computer".to_owned()),
+        None => Err("it has no folder".to_owned()),
+        Some(folder) => discover(Path::new(folder), &local_hostname(), None)
+            .ok_or_else(|| format!("{} is in no repository", printable(folder))),
+    };
+    Seen {
+        label: format!("@{}", block.alias.0),
+        of,
+    }
+}
+
+/// Do all of it. What the server refuses is told, and the rest is done. When it
+/// refuses everything, the run before can still be taken back.
+async fn carry_out(two: &mut Two, plan: &Plan) -> Result<Vec<String>, Refusal> {
     let changes = plan.moves.len() + plan.renames.len();
     let steps = std::iter::repeat_with(Step::made).take(plan.creates.len());
     let steps = steps.chain(std::iter::repeat_with(Step::changed).take(changes));
     let record = Record {
-        host,
+        host: two.host().await?.host.to_string(),
         steps: steps.collect(),
     };
+    let before = Record::load()?;
     record.save()?;
     let mut steps = record.steps.iter();
     let mut failures = Vec::new();
     let mut made = HashMap::new();
-    for new in &plan.creates {
+    let mut is_changed = false;
+    for (name, of) in &plan.creates {
         let attrs = Attrs {
-            directory: Some(new.checkout.clone().into()),
-            repository: projects.of(&new.checkout).map(Box::new),
+            directory: Some(of.checkout.clone().into()),
+            repository: Some(Box::new(of.clone())),
             ..Attrs::default()
         };
         let request =
-            Request::create_session(new.name.clone(), SessionLifetime::Persistent, attrs, &[]);
-        let what = format!("session {}", quoted(&new.name));
+            Request::create_session(name.clone(), SessionLifetime::Persistent, attrs, &[]);
+        let what = format!("session {}", quoted(name));
         let done = do_step(two, steps.next(), &request, &what, &mut failures).await?;
         if let Some(session) = done.and_then(|done| done.session) {
-            let session = SessionKey::from_bytes(*session.as_bytes());
-            made.insert(new.name.as_str(), session);
+            is_changed = true;
+            made.insert(name, SessionKey::from_bytes(*session.as_bytes()));
         }
     }
     for one in &plan.moves {
         let step = steps.next();
-        let there = one
-            .to
-            .map(|key| SessionKey::from_bytes(*key.as_bytes()))
-            .or_else(|| made.get(one.to_name.as_str()).copied());
         // It was said already that its session could not be made.
-        let Some(session) = there else { continue };
-        let at = PlaceAt::NewTab {
-            session,
-            index: None,
-            name: None,
+        let Some(to) = one.there.or_else(|| made.get(&one.to).copied()) else {
+            continue;
         };
-        let request = Request::place(BlockKey::from_bytes(*one.pane.as_bytes()), at);
-        do_step(two, step, &request, &one.label, &mut failures).await?;
+        let request = Request::move_tab(one.tab, to, u16::MAX);
+        let done = do_step(two, step, &request, &one.blocks.join(", "), &mut failures).await?;
+        is_changed |= done.is_some();
     }
     for one in &plan.renames {
-        let session = SessionKey::from_bytes(*one.session.as_bytes());
-        let request = Request::rename_session(session, one.to.clone());
+        let request = Request::rename_session(one.session, one.to.clone());
         let what = format!("session {}", quoted(&one.from));
-        do_step(two, steps.next(), &request, &what, &mut failures).await?;
+        let done = do_step(two, steps.next(), &request, &what, &mut failures).await?;
+        is_changed |= done.is_some();
+    }
+    if let Some(before) = before.filter(|_| !is_changed) {
+        before.save()?;
     }
     Ok(failures)
 }
@@ -230,33 +179,34 @@ fn note(why: LinkError, what: &str, failures: &mut Vec<String>) -> Result<(), Re
     Ok(())
 }
 
-fn print(plan: &Plan, seen: &Seen, is_dry: bool) {
-    let folder = |key| {
-        let pane = seen.facts.panes.iter().find(|pane| pane.key == key);
-        printable(
-            pane.and_then(|pane| pane.cwd.as_deref())
-                .unwrap_or_default(),
-        )
-    };
+fn print(plan: &Plan, is_dry: bool) {
     if plan.is_empty() {
-        outln!("Nothing to move: every block is where it belongs.");
+        outln!("Nothing to move.");
     }
-    for new in &plan.creates {
-        let (name, of) = (printable(&new.name), printable(&new.checkout));
-        outln!("new session {name}, for {of}");
+    for (name, of) in &plan.creates {
+        let (name, checkout) = (printable(name), printable(&of.checkout));
+        outln!("new session {name}, for {checkout}");
     }
     for one in &plan.moves {
-        let (from, to) = (printable(&one.from_name), printable(&one.to_name));
-        let folder = folder(one.pane);
-        outln!("{}  {from} -> {to}, as it is in {folder}", one.label);
+        let (from, to) = (printable(&one.from), printable(&one.to));
+        let why = match (one.belong, one.blocks.len()) {
+            (_, 1) => "it is".to_owned(),
+            (belong, all) if belong == all => "all of the tab is".to_owned(),
+            (belong, all) => format!("{belong} of the {all} in the tab are"),
+        };
+        let checkout = printable(&one.checkout);
+        outln!(
+            "{}  {from} -> {to}, as {why} in {checkout}",
+            one.blocks.join(", ")
+        );
     }
     for one in &plan.renames {
         let (from, to) = (printable(&one.from), printable(&one.to));
         outln!("session {from} -> {to}, as all in it is of that repository");
     }
-    for stay in &seen.stays {
-        let session = printable(&stay.session);
-        outln!("{}  stays in {session}: {}", stay.block, stay.why);
+    for stay in &plan.stays {
+        let (blocks, session) = (stay.blocks.join(", "), printable(&stay.session));
+        outln!("{blocks}  stays in {session}: {}", stay.why);
     }
     if is_dry && !plan.is_empty() {
         hint!("nothing was changed; without --dry-run it is done");
@@ -278,26 +228,18 @@ fn ended(code: ExitCode, failures: &[String]) -> ExitCode {
     }
 }
 
-fn document(plan: &Plan, seen: &Seen, is_dry: bool, failures: &[String]) -> serde_json::Value {
-    let creates = plan
-        .creates
-        .iter()
-        .map(|new| serde_json::json!({ "session": new.name, "repository": new.project_id }));
-    let moves = plan.moves.iter().map(
-        |one| serde_json::json!({ "block": one.label, "from": one.from_name, "to": one.to_name }),
-    );
-    let renames = plan
-        .renames
-        .iter()
-        .map(|one| serde_json::json!({ "from": one.from, "to": one.to }));
+fn document(plan: &Plan, is_dry: bool, failures: &[String]) -> serde_json::Value {
+    let creates = plan.creates.iter();
+    let creates =
+        creates.map(|(name, of)| serde_json::json!({ "session": name, "repository": of.id }));
     serde_json::json!({
         "schema_version": 1,
         "operation": "organize",
         "dry_run": is_dry,
         "creates": creates.collect::<Vec<_>>(),
-        "moves": moves.collect::<Vec<_>>(),
-        "renames": renames.collect::<Vec<_>>(),
-        "stays": seen.stays,
+        "moves": plan.moves,
+        "renames": plan.renames,
+        "stays": plan.stays,
         "failures": failures,
     })
 }
