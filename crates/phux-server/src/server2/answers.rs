@@ -169,8 +169,8 @@ fn as_person(one: &Client) -> Result<(), String> {
     let principal = &one.caller.actor.principal;
     Err(match principal {
         PrincipalId::Credential(id) if is_an_old_phone(one) => format!(
-            "this device was paired before it could answer: `phux workload repair-paired {id}` \
-             on that computer lets it"
+            "this device was paired before it could answer: run `phux workload repair-paired \
+             {id}` on that computer, then connect again"
         ),
         _ if one.caller.evidence == Evidence::Unconfirmed => {
             "only the owner may answer it here, and phux can't tell which program this is from"
