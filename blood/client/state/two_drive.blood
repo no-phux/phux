@@ -44,13 +44,16 @@ priv fn Core.press(mut c: Core, id: PaneId, key: Key) { for press in [Press.Down
 
 priv fn Core.points(mut c: Core, id: PaneId, kind: MouseKind, x: u32, y: u32) { c.put_two(id, .Point { kind, button: LEFT, x, y }) }
 
-/// Has it do what it declares by this name.
+/// Has it do what it declares by this name. What waits for a computer that isn't reached is thrown away when it is, so it
+/// is asked nothing until then: no answer would come, and one to something else could have the same number.
 priv fn Core.ask_tile(mut c: Core, id: PaneId, method: str, args: str) {
     let k = c.block_of(id) ?? { return }
+    let far = c.far_of(k)
+    if far is .Some(i) && c.far[i].stands is .Waits | .Lost { .. } { c.tile_says(id, c.why_not(i)); return }
     let (copies, seed) = (method == "copy", c.seed.clone())
     let n: u32 = 0
     c.on_link(k) { mut l, mut out => { n = l.number(); l.ask_block(mut out, seed, n, k, method, args, copies) } }
-    let there = c.host_of(c.far_of(k))
+    let there = c.host_of(far)
     if n > 0 { c.waiting.push(Waiting { request: n, why: .Drive { id: id.clone(), copies, there } }) }
 }
 

@@ -153,7 +153,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
 }
 
 /// What stands in the tile of a computer that has shown nothing yet.
-priv fn Core.why_not(c: Core, i: u64) -> str {
+pub fn Core.why_not(c: Core, i: u64) -> str {
     let f: view Far = c.far[i]
     match f.stands {
         .Waits | .Lost { .. } if f.name.is_empty() => "This runs on a computer that is not linked here.",
