@@ -62,6 +62,8 @@ pub fn main() -> u8 needs { Io } {
         if crashes { mind_crashes(args, again, reports, state) }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
+        // What is asked below waits from now on.
+        a.now = std.sys.Clock.now()
         // A script looks at what is there when a step is over, until it asks for `motion`.
         if scripted { a.motion = .Instant }
         let edge = desk.edge.Edge.new(served, scripted)
@@ -86,7 +88,6 @@ pub fn main() -> u8 needs { Io } {
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         // The window takes longest to make, so its server is called before it: who asks, and for which session.
         // No size is known yet, and none is said.
-        a.now = std.sys.Clock.now()
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
         let pace = desk.app.Pace.new()

@@ -136,6 +136,14 @@ test "an older phux is asked for the way alone, at once, and each time that a pe
         l.server.try_now()
         let _ = l.turn()
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--"
+        // Also when the person asks while that try is under way.
+        l.server.starts = true
+        l.server.try_now()
+        l.server.never_called(mut l.core, "no route")
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
         l.server.close()
     } }
 }

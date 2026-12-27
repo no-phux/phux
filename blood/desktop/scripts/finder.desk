@@ -1,5 +1,6 @@
 # The finder: empty shows the sessions, typing finds a command.
 focus
+wait $
 linux key ctrl-shift-k
 mac key cmd-k
 wait Commands

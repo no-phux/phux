@@ -217,7 +217,7 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
 }
 
 pub fn Server.wait(mut s: Server, now_ns: u64) {
-    if std.mem.take(mut s.wished) { s.stands = .Trying; s.tries = 0; s.retry_ns = now_ns; return }
+    if std.mem.take(mut s.wished) { s.stands = .Trying; s.untold = false; s.tries = 0; s.retry_ns = now_ns; return }
     // Each try to another computer costs a program and a good deal of network.
     s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 6) }
     s.tries += 1
