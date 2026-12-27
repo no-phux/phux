@@ -10,10 +10,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
     v.describe_label(if s.doc is .Some(_) { "File" } else { "Changes. Type to look for a file" })
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => if f.is_held(e) { .Take } else {
-            let chord = desk.base.Chord.of(key, e.mods)
-            if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.takes(chord) { .Pass } else { .Take }
-        },
+        .Key { key, .. } => if press(s, key, e.mods) is .Some(m) { .Send(m) } else if f.takes(desk.base.Chord.of(key, e.mods)) { desk.base.left(f, e) } else { .Take },
         .Text { text } => if typed(s, text) is .Some(m) { .Send(m) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
