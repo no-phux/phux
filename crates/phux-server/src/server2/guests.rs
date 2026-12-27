@@ -3,29 +3,31 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use phux_core::block::{BlockKey, Event, HostKey};
 
 use super::host::Server;
+use super::listeners;
 use crate::atomic::write_atomic;
-use crate::workload::{ReloadingWorkloadRegistry, WorkloadError, tickets};
+use crate::policy::PolicyEngine;
+use crate::runtime::Listening;
+use crate::workload::{WorkloadError, tickets};
 
 /// Which host the server in a directory was when it last ended its guests. A
 /// store that began anew, or was replaced, has another.
 const FILE: &str = "guests-of";
 
 impl Server {
-    /// Know from `records` who is paired, and end the guests of what is gone.
-    /// `tokens` has what those in a browser come with.
+    /// Know who is paired, and end the guests of what is gone.
     pub(super) fn reads_who_is_paired(
         &mut self,
-        records: Option<Arc<ReloadingWorkloadRegistry>>,
-        tokens: PathBuf,
+        policy: &dyn PolicyEngine,
+        listening: Option<&Listening>,
         dir: &Path,
     ) {
         let around = self.registry.around_mut();
-        (around.records, around.tokens) = (records, tokens);
+        around.records = policy.workload_registry();
+        around.tokens = listeners::tokens_path(listening);
         self.end_left_guests(dir);
     }
 

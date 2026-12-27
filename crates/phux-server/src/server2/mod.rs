@@ -264,10 +264,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    let tokens = listeners::tokens_path(listening.as_ref());
     let links = Links::start(&entry.ways, config.uplinks, address.path());
     host.with(|server, _| {
-        server.reads_who_is_paired(policy.workload_registry(), tokens, &config.dir);
+        server.reads_who_is_paired(&*policy, listening.as_ref(), &config.dir);
         server.links = Some(links);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
