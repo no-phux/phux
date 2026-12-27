@@ -1,0 +1,68 @@
+/// The calls of a page, as a page makes them. That they show a session is tried in a browser (`web-app try`).
+namespace web
+
+priv const SEED: [u8] = b"0123456789ab"
+priv const SECOND: u64 = 1_000_000_000
+
+/// The letters of the cells, whatever row they are in.
+priv fn letters(bytes: [u8]) -> str {
+    let text = ""
+    for i in 0..bytes.len() / 4 {
+        let c = bytes[i * 4].to_u32() | (bytes[i * 4 + 1].to_u32() << 8) | (bytes[i * 4 + 2].to_u32() << 16) | (bytes[i * 4 + 3].to_u32() << 24)
+        if c >= 32 && c < 127 { std.text.push_scalar(mut text, c) }
+    }
+    text
+}
+
+test "a tab greets the server by itself, once" {
+    let tab = open(80, 24, SEED, b"work", false, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5 && sent[4] == bphux.HELLO
+    let _ = step(tab, 2 * SECOND, 0)
+    assert size(tab, 0) == 0
+}
+
+test "what is no whole frame is refused, and the tab goes on" {
+    let tab = open(80, 24, SEED, b"", true, SECOND)
+    defer close(tab)
+    let all: Vec<[u8]> = [b"", b"\0\0\0\x01", b"\0\0\0\x02\x01", b"\0\0\0\x01\x01\x01", b"\xFF\xFF\xFF\xFF\x01", b"\0\0\0\0\x01"]
+    for bad in all { assert !hear(tab, bad, SECOND) }
+    // The answer to `phux_ask` changes nothing.
+    assert hear(tab, b"\0\0\0\x01\xFF", SECOND)
+    ask(tab)
+    let _ = step(tab, SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5
+}
+
+test "a lost connection is said on the screen, and the next one greets again" {
+    let tab = open(80, 24, SEED, b"", false, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 0)
+    let hello = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut hello)
+    lost(tab, 1)
+    let _ = step(tab, 2 * SECOND, 0)
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    assert letters(cells).contains("the connection is gone")
+    again(tab, b"ba9876543210", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
+    take(tab, 0, mut sent)
+    assert sent.len() > 5 && sent[4] == bphux.HELLO
+}
+
+test "a tab that is closed does nothing more" {
+    let tab = open(80, 24, SEED, b"", false, SECOND)
+    close(tab)
+    close(tab)
+    typed(tab, b"x", SECOND)
+    assert step(tab, SECOND, 0) == ENDED
+    assert !hear(tab, b"\0\0\0\x01\xFF", SECOND)
+    assert size(tab, 0) == 0
+}
