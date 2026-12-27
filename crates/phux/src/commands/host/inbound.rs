@@ -267,11 +267,7 @@ pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
 
 /// A machine that was to see one share and nothing else.
 fn no_shares() -> CliError {
-    *crate::commands::two::only_in_one(
-        "`--share-only`",
-        "`phux pair --only SHARE --may type` lets somebody into one share",
-    )
-    .err
+    *crate::commands::two::no_share_only().err
 }
 
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.
