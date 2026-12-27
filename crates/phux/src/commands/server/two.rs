@@ -151,8 +151,7 @@ fn say_unused() {
 }
 
 /// The creators that phux can be itself, and what it is started with for that.
-#[must_use]
-pub fn programs() -> Programs {
+fn programs() -> Programs {
     let page = phux_page::CREATOR.parse();
     let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
     page.into_iter().collect()

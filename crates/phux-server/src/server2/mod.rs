@@ -165,7 +165,7 @@ pub use handover::Again;
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
-pub use place::{SOCKET, dir_of, dir_seen};
+pub use place::{SOCKET, dir_of};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
@@ -253,14 +253,6 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
-    /// The person's config is broken.
-    #[error("the config {} can't be used: {why}", path.display())]
-    Config {
-        /// Where it is.
-        path: PathBuf,
-        /// What is wrong with it.
-        why: phux_config::ConfigError,
-    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -506,41 +498,6 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
         }
         opened => opened,
     }
-}
-
-/// Be the server process: serve on this thread until the system asks it to
-/// end, and say what goes wrong on stderr.
-///
-/// It follows the person's config, and like 1.x it does not start with a broken
-/// one.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn run(
-    dir: PathBuf,
-    name: String,
-    engine: Arc<dyn TerminalEngineFactory>,
-    again: Again,
-    programs: Programs,
-) -> Result<(), Error> {
-    // Only fails when there is one already, which is then as good.
-    drop(
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(tracing::Level::INFO)
-            .try_init(),
-    );
-    let theirs = loader::load().map_err(|why| Error::Config {
-        path: loader::config_path(),
-        why,
-    })?;
-    until_signal(Config {
-        name,
-        programs,
-        again: Some(again),
-        ..Config::of(&theirs, dir, engine)
-    })
 }
 
 /// Serve on this thread until the system asks it to end.

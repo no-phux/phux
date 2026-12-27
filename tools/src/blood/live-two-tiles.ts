@@ -6,12 +6,11 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
-import type { Two } from "./live-two.ts";
 
 const PANE = "tiles";
 
 export async function twoTilesCheck(
-  two: Two,
+  client: string,
   phux: string,
   say: (line: string) => void,
 ): Promise<void> {
@@ -31,7 +30,7 @@ export async function twoTilesCheck(
   );
   const env = { ...desk.env, XDG_CONFIG_HOME: config, PHUX_SSH: ssh };
   const boot = (home: string): Bun.Subprocess =>
-    Bun.spawn([resolve(two.server), "--dir", home, "--name", "it"], {
+    Bun.spawn([resolve(phux), "--socket", socket(home), "server", "--no-seed"], {
       env,
       stdio: ["ignore", "ignore", "ignore"],
     });
@@ -59,7 +58,7 @@ export async function twoTilesCheck(
     does(near, "insert-pane", "@1", "box/@1");
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
     const set = [
-      `PHUX_BLOOD_TUI='${resolve(two.client)}'`,
+      `PHUX_BLOOD_TUI='${resolve(client)}'`,
       `PHUX_SOCKET='${socket(near)}'`,
       `XDG_CONFIG_HOME='${config}'`,
       `PHUX_SSH='${ssh}'`,

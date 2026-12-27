@@ -19,12 +19,6 @@ path = "src/main.rs"
 # Integration tests still build it and receive `CARGO_BIN_EXE_phux`.
 test = false
 
-[[bin]]
-# The unfinished 2.0 server (`phux_server::server2`). No release builds it.
-name = "phux2-server"
-path = "src/bin/phux2-server.rs"
-test = false
-
 [[test]]
 name = "server2"
 path = "tests/server2/main.rs"

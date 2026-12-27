@@ -207,7 +207,11 @@ fn an_archive_that_is_none_is_refused() {
 #[test]
 fn what_a_restart_ended_is_started_again() {
     let home = tempfile::tempdir().unwrap();
-    configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n").unwrap();
+    configure(
+        home.path(),
+        "[defaults]\nshell = \"/bin/sh\"\n[restore]\non-start = false\n",
+    )
+    .unwrap();
     let mut server = Server::at(home);
     let shell = phux(&server, &["new", "--json", "-s", "work"]).json();
     let shell = format!("@{}", shell["terminal_id"]);
