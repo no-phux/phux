@@ -336,6 +336,10 @@ impl Kept {
     }
 
     /// Never asked for: the server's own is always there.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the same interface as on macOS, where the search can time out"
+    )]
     const fn another(_socket: &Path) -> Result<Option<Self>, TimeUp> {
         Ok(None)
     }
