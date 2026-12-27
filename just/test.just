@@ -129,8 +129,8 @@ test-archive: worktree-claim
 
 
 # Every other ignored test of 2.0, so that a new one is run too. The one about a
-# film needs ffmpeg, and those of no_server and box_there need the terminal
-# client (`blood-tui-check`). Without a browser, or without a test, this fails.
+# film needs ffmpeg, and some need the terminal client (`blood-tui-check`).
+# Without a browser, or without a test, this fails.
 [group('test')]
 [doc('Web pages on a 2.0 server, in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")
@@ -142,12 +142,14 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
     fi
     CHROME="${CHROME:-$(command -v chromium)}"
     export CHROME
+    selection="$(bun tools/main.ts e2e-select)"
+    eval "$selection"
     source=(-p phux --features phux/line2 --test server2)
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^(page::film|soak|no_server|box_there)::/)'
+      --test-threads=1 --no-fail-fast -E "binary(=server2) - test(/^(page::film|soak)::/) - ($attaching_filter)"
 
 
 # Fast e2e + perf gates (every PR), without the tests that need a terminal
