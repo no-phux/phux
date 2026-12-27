@@ -120,8 +120,10 @@ class Proof:
 
     def live(self):
         said = json.loads(self.phux("ls", "--json"))
-        return ([r["id"] for r in said.get("resources", []) if r["lifecycle"] == "running"]
-                + [b["at"] for b in said.get("blocks", []) if b["state"] == "running"])
+        # Only a server of 2.0 says `blocks`, so this also shows that it is the one asked for.
+        if SOCKET == "phux2.sock":
+            return [b["at"] for b in said["blocks"] if b["state"] == "running"]
+        return [r["id"] for r in said["resources"] if r["lifecycle"] == "running"]
 
     def lua(self, expr):
         # nvim's own test listener, not a new plugin RPC or focus bridge.

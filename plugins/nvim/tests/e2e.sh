@@ -79,6 +79,11 @@ await_status() { # pane, row (1-based) the statusline should sit on
 keys() { local t=$1; shift; phux send-keys "$t" "$@"; }
 
 printf 'first line\n' >"$dir/a.txt"
+says() { phux ls --json | "$python_bin" -c 'import json, sys; sys.exit(sys.argv[1] not in json.load(sys.stdin))' "$1"; }
+case $sock in
+  */phux2.sock) check "the server is one of 2.0" says blocks ;;
+  *) check "the server is one of 1.x" says resources ;;
+esac
 first=$(live | head -1)
 # Wait for a real shell before sending the launch command.
 check "private shell is ready" await '[#$%>] *$' "$first"
