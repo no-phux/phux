@@ -48,7 +48,7 @@ impl Chat {
 
     /// Why it can't add that one.
     fn may_not_add(&mut self, args: &Value) -> Tested<String> {
-        let failed = self.adds(args).err().ok_or(format!("added {args}"))?;
+        let failed = self.adds(args).err().ok_or_else(|| format!("added {args}"))?;
         Ok(failed.message)
     }
 
