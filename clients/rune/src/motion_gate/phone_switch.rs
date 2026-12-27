@@ -232,9 +232,6 @@ impl Switch {
         // At work, so Sessions lists it outside the folded Quiet band.
         let working = crate::test_support::server::agent(2, "claude", "working");
         desk.activities.apply(&working, &[]);
-        let mut phone = crate::desk::phone::Phone::default();
-        phone.keyboard = false;
-        desk.phone = Some(phone);
         let streamed = HashSet::from([ids[0].clone()]);
         let sizes = ids.iter().map(|id| (id.clone(), SERVER_SIZE)).collect();
         SERVER.with(|server| {
@@ -276,7 +273,7 @@ impl Switch {
         // In place, over the old terminal: a page paged away goes off the
         // stage on its own, still sliding as the next one lands.
         let old = rt.state.shown_resource() == Some(&ResourceId::local(1));
-        let paging = (rt.state.phone.as_ref()).is_some_and(|p| p.swipe.leaving.is_some());
+        let paging = rt.state.phone.swipe.leaving.is_some();
         self.stood_in |= rt.state.switch_covers() && !paging && old;
         let arrived = rt.state.shown_resource() == Some(&ResourceId::local(2));
         let resurfaced = self.stood_in && arrived && seen_on_stage(rt, old_text);
@@ -374,7 +371,7 @@ fn old_uncovered(rt: &rune::Runtime<Desk>) -> bool {
     // chrome's name follows the drawn terminal instead.
     let asked = (d.connection.client.as_ref()).and_then(|c| c.selected_session()) == Some(2);
     let old = d.shown_resource() == Some(&ResourceId::local(1));
-    let leaving = d.phone.as_ref().is_some_and(|p| p.swipe.leaving.is_some());
+    let leaving = d.phone.swipe.leaving.is_some();
     if !asked || !old || leaving || d.phone_page().is_some() {
         return false;
     }

@@ -8,7 +8,7 @@ const QUESTION: &str = "acp-question:inline";
 fn inline_question_fields_take_the_terminal_ime_and_return_it_on_blur() {
     for option_as_meta in [false, true] {
         for kind in ["input", "editor"] {
-            let (client, mut rt) = fixture(true);
+            let (client, mut rt) = fixture();
             rt.set_viewport((393.0, 852.0), 2.0);
             let question = NativeQuestion {
                 id: QUESTION.into(),

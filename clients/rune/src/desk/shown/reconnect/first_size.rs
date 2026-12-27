@@ -47,7 +47,7 @@ fn connect_twice(sized: bool) -> Vec<(Vec<FrameKind>, Vec<FrameKind>)> {
         attach_role: Some(RolePolicy::PRIMARY),
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);

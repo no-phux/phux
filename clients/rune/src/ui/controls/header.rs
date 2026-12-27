@@ -35,15 +35,6 @@ impl HeaderSize {
             Self::Section => t.space.s0_5,
         }
     }
-
-    /// A section's detail is a caption (a body on a phone, as a form's
-    /// secondary words are); the larger headers say it in body copy.
-    fn detail(self, t: &Tokens) -> Note {
-        match self {
-            Self::Section if !t.touch() => Note::Caption,
-            _ => Note::Body,
-        }
-    }
 }
 
 /// A header being built: [`Header::new`], then `detail` and `trailing`.
@@ -79,8 +70,7 @@ impl Header {
     /// The header. With no detail and nothing trailing it is the bare
     /// heading, so the caller can still key, wrap or truncate its title.
     pub(crate) fn build(self, t: &Tokens) -> El {
-        let phone = t.touch();
-        let title = heading(self.size.level(), self.title, phone, t);
+        let title = heading(self.size.level(), self.title, t);
         let titled = match self.detail {
             None if self.trailing.is_empty() => title,
             None => title.wrap_anywhere(),
@@ -88,14 +78,14 @@ impl Header {
                 .w_full()
                 .gap(self.size.gap(t))
                 .child(title.wrap_anywhere())
-                .child(note(self.size.detail(t), detail, t)),
+                .child(note(Note::Body, detail, t)),
         };
         if self.trailing.is_empty() {
             return titled;
         }
         // At the accessibility sizes the title keeps its own line and what
         // trails it drops under, rather than squeezing either.
-        if phone && t.large_text() {
+        if t.large_text() {
             return col()
                 .w_full()
                 .gap(t.space.s1)

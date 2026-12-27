@@ -268,7 +268,6 @@ fn resolve_on_front(desk: &Desk, front: Front, key: &str) -> Option<NativeField>
 }
 
 fn model_search(desk: &Desk, connection: &str) -> Option<NativeField> {
-    desk.phone.as_ref()?;
     if desk.pickers().open() != Some(Kind::Model)
         || !desk.pickers().search.focused
         || dock::shown(desk).is_some()

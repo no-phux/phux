@@ -6,34 +6,7 @@
 
 use rune::{Color, El};
 
-use crate::ui::tokens::{GlassSurface, Paint, Tier, Tokens};
-
-/// What a surface is filled with.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Ground {
-    /// A solid fill.
-    Fill(Color),
-    /// The window's material over `layer`, where glass may draw.
-    Glass(GlassSurface, phux_design::Rgba8),
-}
-
-impl Ground {
-    /// Glass over `layer` on a desktop; a phone's surfaces are opaque.
-    pub(crate) fn glass(kind: GlassSurface, layer: phux_design::Rgba8, phone: bool) -> Self {
-        if phone {
-            Self::Fill(layer.paint())
-        } else {
-            Self::Glass(kind, layer)
-        }
-    }
-
-    fn paint(self, e: El, t: &Tokens) -> El {
-        match self {
-            Self::Fill(fill) => e.fill(fill),
-            Self::Glass(kind, layer) => t.glass_panel(e, kind, layer, layer),
-        }
-    }
-}
+use crate::ui::tokens::{Paint, Tier, Tokens};
 
 /// How a surface's edge is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +16,8 @@ pub(crate) enum Edging {
     /// A uniform inside rim. Keep it steady as sheets scale in: a gradient
     /// on that moving edge flashes during the Settings entrance.
     Rim,
-    /// Liquid glass's lit rim and sheen (`Tokens::glass_sheen`) on a
-    /// glass ground; the matte rim where the ground draws opaque.
-    Sheen,
+    /// The matte rim ([`Tokens::panel_rim`]).
+    Matte,
 }
 
 /// A floating surface: lifted to `tier`, with its edge and corners.
@@ -54,7 +26,7 @@ pub(crate) struct Surface {
     tier: Tier,
     edge: Edging,
     corners: Option<[f32; 4]>,
-    ground: Option<Ground>,
+    ground: Option<Color>,
 }
 
 impl Surface {
@@ -69,20 +41,13 @@ impl Surface {
     }
 
     /// A menu, standing beside what it acts on: the palette, the phone's
-    /// long-press menu, its pane picker. Overlay glass at the large
-    /// radius, lit by the sheen; on a phone the raised grouped card at
+    /// long-press menu, its pane picker. The raised grouped card at
     /// the extra-large radius, its own shadow its edge.
-    pub(crate) fn menu(t: &Tokens, phone: bool) -> Self {
-        if phone {
-            return Self::new(Tier::Overlay)
-                .radius(t.radius.xl)
-                .ground(Ground::Fill(t.roles.layer.raised.paint()))
-                .edge(Edging::Shadow);
-        }
+    pub(crate) fn menu(t: &Tokens) -> Self {
         Self::new(Tier::Overlay)
-            .radius(t.radius.lg)
-            .ground(Ground::Glass(GlassSurface::Overlay, t.roles.layer.overlay))
-            .edge(Edging::Sheen)
+            .radius(t.radius.xl)
+            .ground(t.roles.layer.raised.paint())
+            .edge(Edging::Shadow)
     }
 
     /// A dialog over the scrim: a sheet, the confirm card, an extension's
@@ -91,26 +56,17 @@ impl Surface {
     pub(crate) fn dialog(t: &Tokens) -> Self {
         Self::new(Tier::Overlay)
             .radius(t.radius.lg)
-            .ground(Ground::glass(
-                GlassSurface::Overlay,
-                t.roles.layer.overlay,
-                true,
-            ))
+            .ground(t.roles.layer.overlay.paint())
             .edge(Edging::Rim)
     }
 
     /// A bar floating over the terminal: find, which-key, the way back to
-    /// live, a question's bar. Floating glass (opaque on a phone) at the
-    /// large radius, lit by the sheen.
-    pub(crate) fn bar(t: &Tokens, phone: bool) -> Self {
+    /// live, a question's bar. Opaque at the large radius.
+    pub(crate) fn bar(t: &Tokens) -> Self {
         Self::new(Tier::Floating)
             .radius(t.radius.lg)
-            .ground(Ground::glass(
-                GlassSurface::Floating,
-                t.roles.layer.overlay,
-                phone,
-            ))
-            .edge(Edging::Sheen)
+            .ground(t.roles.layer.overlay.paint())
+            .edge(Edging::Matte)
     }
 
     /// A phone sheet resting on the bottom edge: the raised card, its top
@@ -119,7 +75,7 @@ impl Surface {
         let r = t.radius.xl;
         Self::new(Tier::Overlay)
             .top_radius(r)
-            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .ground(t.roles.layer.raised.paint())
             .edge(Edging::Shadow)
     }
 
@@ -127,7 +83,7 @@ impl Surface {
     /// its grouped cards are raised from, square, its shadow its edge.
     pub(crate) fn page(t: &Tokens) -> Self {
         Self::new(Tier::Overlay)
-            .ground(Ground::Fill(t.roles.layer.ground.paint()))
+            .ground(t.roles.layer.ground.paint())
             .edge(Edging::Shadow)
     }
 
@@ -153,36 +109,28 @@ impl Surface {
         self
     }
 
-    pub(crate) const fn ground(mut self, ground: Ground) -> Self {
+    pub(crate) const fn ground(mut self, ground: Color) -> Self {
         self.ground = Some(ground);
         self
     }
 
-    /// The ground draws as glass here and now.
-    fn glassy(&self, t: &Tokens) -> bool {
-        matches!(self.ground, Some(Ground::Glass(kind, layer)) if t.glass(kind, layer).is_some())
-    }
-
     /// `e` drawn as this surface: its corners, ground, edge, then lift.
     pub(crate) fn dress(self, e: El, t: &Tokens) -> El {
-        let sheen = self.edge == Edging::Sheen && self.glassy(t);
         let e = match self.corners {
             Some(corners) => e.corners(corners),
             None => e,
         };
-        let e = if t.touch() { e.continuous_corners() } else { e };
+        let e = e.continuous_corners();
         let e = match self.ground {
-            Some(ground) => ground.paint(e, t),
+            Some(ground) => e.fill(ground),
             None => e,
         };
         let (hairline, edge) = (t.space.hairline, t.roles.border.base.paint());
-        if sheen {
-            return t.elevate_panel(t.glass_sheen(e), self.tier);
-        }
+
         match self.edge {
             Edging::Shadow => t.elevate(e, self.tier),
             Edging::Rim => t.elevate_panel(e.border(hairline, edge), self.tier),
-            Edging::Sheen => t.elevate_panel(t.panel_rim(e), self.tier),
+            Edging::Matte => t.elevate_panel(t.panel_rim(e), self.tier),
         }
     }
 }

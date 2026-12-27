@@ -5,7 +5,7 @@ use ResourceKind::{AccessibilityTree, PixelSurface, Terminal};
 fn phone_fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture(records, doc);
     rt.update(|d, _| {
-        d.phone = Some(crate::desk::phone::Phone::default());
+        d.phone.keyboard = true;
         d.refresh_layout(&client);
     });
     step(&mut rt);
@@ -134,10 +134,7 @@ fn phone_hide_skips_excluded_predecessors_and_chooses_a_surviving_group_leaf() {
     step(&mut rt);
     assert_eq!(focus(&rt), id(3));
     assert!(rt.state.connection.shown.as_ref().unwrap().view.is_some());
-    assert_eq!(
-        leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
-        [id(3)]
-    );
+    assert_eq!(leaves(rt.state.phone.tree.as_ref().unwrap()), [id(3)]);
     assert!(rt.state.connection.resources.dismissed.contains(&key(1)));
     assert!(rt.state.connection.resources.dismissed.contains(&key(2)));
     assert_eq!(

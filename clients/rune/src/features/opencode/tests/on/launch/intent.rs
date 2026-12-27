@@ -5,8 +5,8 @@ use crate::test_support::drive::{settle_ticks, tap};
 
 #[test]
 fn palette_intent() {
-    for (size, phone) in [(SIZE, false), (PHONE, true)] {
-        let (replica, mut rt) = window(server(), None, size, phone);
+    for (size, touch) in [(SIZE, false), (PHONE, true)] {
+        let (replica, mut rt) = window(server(), None, size);
         rt.set_system_reduced_motion(true);
         graph(&replica, "/work/project", &[]);
         let start = rt.clock;
@@ -19,13 +19,9 @@ fn palette_intent() {
         settle_ticks(&mut rt);
         assert_eq!(rt.state.palette_query.text, "opencode");
         let row = crate::ui::element(&rt, "palette-row-0");
-        assert_eq!(
-            row.label.as_deref(),
-            Some("New OpenCode session"),
-            "phone={phone}"
-        );
+        assert_eq!(row.label.as_deref(), Some("New OpenCode session"));
         crate::test_support::assert_no_typing(client(&rt));
-        if phone {
+        if touch {
             let at = rt.clock;
             tap(&mut rt, "palette-row-0", at);
         } else {

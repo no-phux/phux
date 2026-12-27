@@ -153,7 +153,7 @@ pub(crate) fn window() -> Desk {
     prefs
         .set("theme", &String::new())
         .expect("memory prefs take a theme");
-    Desk::with_preferences(&Resolved::offline("test window"), None, prefs).with_phone(true)
+    Desk::with_preferences(&Resolved::offline("test window"), None, prefs)
 }
 
 pub(crate) fn settings_window() -> Desk {

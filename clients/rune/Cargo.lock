@@ -3016,14 +3016,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "phux-beneath"
-version = "0.192.4"
-dependencies = [
- "libc",
- "phux-protocol",
-]
-
-[[package]]
 name = "phux-client"
 version = "0.192.4"
 dependencies = [
@@ -3034,7 +3026,6 @@ dependencies = [
  "phux-config",
  "phux-core",
  "phux-dial",
- "phux-git",
  "phux-perf",
  "phux-protocol",
  "phux-record",
@@ -3175,18 +3166,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
-]
-
-[[package]]
-name = "phux-git"
-version = "0.192.4"
-dependencies = [
- "libc",
- "memchr",
- "phux-beneath",
- "phux-protocol",
- "serde",
- "serde_json",
 ]
 
 [[package]]

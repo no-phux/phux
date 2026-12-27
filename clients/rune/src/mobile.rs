@@ -415,7 +415,7 @@ fn with_target(target: Target, session: Option<String>) -> State {
 }
 
 pub(crate) fn with_host(target: Target, session: Option<String>, host: HostKind) -> State {
-    let mut state = State::new(&crate::launch::Resolved::embedded(session)).with_phone(true);
+    let mut state = State::new(&crate::launch::Resolved::embedded(session));
     state.machines.current = Some(target.name.clone());
     state.native = Some(Platform::new(target, host));
     state

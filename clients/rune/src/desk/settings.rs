@@ -3,7 +3,7 @@
 
 use phux_config_core::RuneCfg;
 use phux_config_core::rune::{MotionStyle, OptionAsMeta};
-use phux_config_core::views::Density;
+
 use rune::Tx;
 use rune::prefs::Prefs;
 
@@ -102,11 +102,7 @@ pub struct Settings {
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
     pub glass: u8,
-    /// The chrome's accent follows the one picked in System Settings.
-    pub system_accent: bool,
-    /// How tightly the chrome draws: lists' rows and panes' title rows.
-    /// A sidebar view set compact (`[sidebar.views] density`) stays so.
-    pub density: Density,
+
     /// How the springs move, beside the system's Reduce Motion.
     pub motion: MotionStyle,
     /// The terminal text's OpenType features: one of `grid::FONT_FEATURES`,
@@ -156,8 +152,7 @@ impl Settings {
             smooth_scroll: prefs.get("smooth_scroll").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
-            system_accent: prefs.get("system_accent").unwrap_or(false),
-            density: prefs_value::get::<Density>(prefs, "density").unwrap_or_default(),
+
             motion: prefs_value::get::<MotionStyle>(prefs, "motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
@@ -185,8 +180,7 @@ impl Settings {
             smooth_scroll: file.smooth_scroll.unwrap_or(self.smooth_scroll),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
-            system_accent: file.system_accent.unwrap_or(self.system_accent),
-            density: self.density,
+
             motion: file.motion.unwrap_or(self.motion),
             pin_arrows: self.pin_arrows,
             accessory_symbols: self.accessory_symbols,

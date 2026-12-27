@@ -91,8 +91,8 @@ fn item(item: &Item, here: &str, copied: bool, t: &Tokens) -> El {
     card
 }
 
-/// Keep the compact desktop actions; phone labels can wrap without trading
-/// away their whole touch target or moving the neighbour off screen.
+/// The labels can wrap without trading away their whole touch target or moving
+/// the neighbour off screen.
 fn fix_action(label: &'static str, key: String, t: &Tokens) -> El {
     rune_kit::Button::new(label)
         .variant(ButtonVariant::Ghost)

@@ -65,7 +65,7 @@ fn the_session_footer_does_not_scroll_the_list() {
     assert_eq!(element(&rt, "phone-session-new").rect, dock);
     assert_eq!(element(&rt, "phone-session-list").rect, list);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert!(rt.state.phone.as_ref().unwrap().query.text.is_empty());
+    assert!(rt.state.phone.query.text.is_empty());
     assert!(!rt.state.phone_keyboard_visible());
     assert!(rt.state.connection.pending_session.is_none());
     assert_eq!(rt.state.connection.sessions_seq, 0);

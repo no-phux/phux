@@ -20,7 +20,6 @@ use phux_protocol::v2 as wire;
 use rune::{Drag, Mods, Phase, Tx};
 
 use super::super::{Desk, NoticeKind};
-use super::Phone;
 use super::swipe::Across;
 use super::touch::{HOLD, SLOP};
 use crate::keys::{self, Typed};
@@ -190,10 +189,7 @@ impl Desk {
 
     /// The computer over protocol 2 while that is on the screen.
     pub(crate) fn on_two(&self) -> Option<&OnPhone> {
-        self.phone
-            .as_ref()
-            .and_then(Phone::two)
-            .filter(|on| on.aside.is_none())
+        self.phone.two().filter(|on| on.aside.is_none())
     }
 
     /// The computer on screen, if it speaks protocol 2.
@@ -252,7 +248,7 @@ impl Desk {
         for (why, said) in turn.unheard {
             self.keep_words(&format!("{why}. It was for: {said}"), said);
         }
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
+        if let Some(on) = self.phone.two_mut() {
             if turn.moved {
                 on.touch = None;
                 on.coast = None;
@@ -300,11 +296,7 @@ impl Desk {
     /// The person put something in: they look at where it goes from now on.
     /// False when no computer over protocol 2 is on the screen.
     fn give(&mut self, what: What, to: Option<Place>, events: &[InputEvent]) -> bool {
-        let on = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .filter(|on| on.aside.is_none());
+        let on = self.phone.two_mut().filter(|on| on.aside.is_none());
         let Some(on) = on else {
             return false;
         };
@@ -338,7 +330,7 @@ impl Desk {
     fn land_on_two(&mut self, at: [f32; 2], time: f64) {
         self.choose_nothing_in_two();
         let since = self.clock;
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return;
         };
         // A finger that lands on a coast stops it, which is no tap.
@@ -357,12 +349,7 @@ impl Desk {
 
     fn drag_two(&mut self, at: [f32; 2], drag: &Drag, time: f64, tx: &mut Tx) {
         let across = self.sideways(drag.dx, drag.window_point()[0] - drag.dx);
-        let Some(touch) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.touch.as_mut())
-        else {
+        let Some(touch) = self.phone.two_mut().and_then(|on| on.touch.as_mut()) else {
             return;
         };
         touch.at = at;
@@ -400,7 +387,7 @@ impl Desk {
 
     fn slide_two(&mut self, dx: f32) {
         let cell = self.two_cell();
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut)
+        if let Some(on) = self.phone.two_mut()
             && let Some(pane) = &mut on.two.pane
         {
             pane.slide(dx, cell, on.room);
@@ -415,7 +402,7 @@ impl Desk {
         button: MouseButton,
     ) -> Option<InputEvent> {
         let cell = self.two_cell();
-        let on = self.phone.as_ref().and_then(Phone::two)?;
+        let on = self.phone.two()?;
         let lie = on.two.pane.as_ref()?.lie(cell, on.room)?;
         let scale = f64::from(self.metrics().scale);
         let [x, y] = lie.inside(at).map(|point| f64::from(point) * scale);
@@ -430,12 +417,7 @@ impl Desk {
     }
 
     fn lift_from_two(&mut self, at: [f32; 2], drag: &Drag, time: f64, tx: &mut Tx) {
-        let Some(mut touch) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.touch.take())
-        else {
+        let Some(mut touch) = self.phone.two_mut().and_then(|on| on.touch.take()) else {
             return;
         };
         touch.across.sample(drag.dx, time);
@@ -486,8 +468,8 @@ impl Desk {
                 .map(|action| self.pointer_on_two(at, action, MouseButton::Left));
             let click: Vec<_> = click.into_iter().flatten().collect();
             self.give(What::Typing, self.place_of_two(), &click);
-        } else if let Some(phone) = &mut self.phone {
-            phone.keyboard = true;
+        } else {
+            self.phone.keyboard = true;
         }
     }
 }

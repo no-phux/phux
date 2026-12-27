@@ -13,7 +13,7 @@ fn in_grid(rt: &Runtime<Desk>) -> (f32, f32) {
 }
 
 fn coasting(rt: &Runtime<Desk>) -> bool {
-    rt.state.phone.as_ref().unwrap().fling.is_some()
+    rt.state.phone.fling.is_some()
 }
 
 /// One host touch at `seconds` on the host's clock, then a frame.
@@ -24,7 +24,7 @@ fn host(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, (x, y): (f32, f32), sec
 
 #[test]
 fn a_host_timed_coast_keeps_the_display_link_running_until_it_stops() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = in_grid(&rt);
     assert!(!crate::mobile::wants_frames(&rt), "at rest the link sleeps");
     // The host's clock is the device's uptime, nothing like the app's: a
@@ -61,7 +61,7 @@ fn a_host_timed_coast_keeps_the_display_link_running_until_it_stops() {
 fn a_hosts_trackpad_scroll_moves_through_history() {
     use rune::GesturePhase::{Began, Ended, Moved};
 
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let at = in_grid(&rt).into();
     let live = rt.state.history_offset(&id(1));
     let mut scroll = |phase, dy| {

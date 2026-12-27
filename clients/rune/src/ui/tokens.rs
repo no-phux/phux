@@ -11,21 +11,20 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use phux_config_core::rune::MotionStyle;
-use phux_config_core::views::Density;
+
 use phux_design::tokens as tok;
 use phux_design::{Rgb8, Rgba8, Roles};
-use rune::{Color, Cx, El, Family};
+use rune::{Color, El, Family};
 
-use crate::desk::Desk;
 use crate::theme::Theme;
 
 mod colors;
 mod finish;
-mod form;
+
 pub(crate) mod glass;
 mod kit;
 pub(crate) mod layout;
-mod list;
+
 mod motion;
 pub(crate) mod phone;
 mod status;
@@ -37,12 +36,10 @@ mod ty;
 use crate::desk::PhoneStyle;
 #[cfg(test)]
 use colors::solved;
-pub(crate) use colors::srgb8;
+
 #[cfg(test)]
 pub(crate) use colors::theme_input;
-pub(crate) use form::Form;
-pub(crate) use glass::GlassSurface;
-pub(crate) use list::List;
+
 pub(crate) use motion::MotionPairs;
 pub(crate) use status::StatusInk;
 pub(crate) use tiers::{Tier, Tiers};
@@ -124,7 +121,6 @@ fn icon_at(scale: f32) -> tok::Icon {
     reason = "independent system settings, each its own knob"
 )]
 pub(crate) struct Inputs {
-    pub(crate) form: Form,
     pub(crate) phone_style: PhoneStyle,
     pub(crate) square_corners: bool,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
@@ -143,13 +139,6 @@ pub(crate) struct Inputs {
     pub(crate) bold_text: bool,
     /// `[rune] motion`: Natural, Snappy or Off ([`MotionPairs::for_style`]).
     pub(crate) motion: MotionStyle,
-    /// The window has focus. Behind another window, loops that only say
-    /// work is under way hold still ([`MotionPairs::breathe`]).
-    pub(crate) active: bool,
-    /// How tightly the chrome draws (`Desk::density`).
-    pub(crate) density: Density,
-    /// The system's accent colour, when Settings follows it.
-    pub(crate) accent: Option<Rgb8>,
 }
 
 impl Hash for Inputs {
@@ -157,7 +146,6 @@ impl Hash for Inputs {
         // No `..`: a field added to `Inputs` does not build until it is
         // hashed here, so the version can never miss a knob.
         let Self {
-            form,
             phone_style,
             square_corners,
             theme,
@@ -169,11 +157,8 @@ impl Hash for Inputs {
             reduce_motion,
             bold_text,
             motion,
-            active,
-            density,
-            accent,
         } = *self;
-        (form, square_corners, theme, dark, forced, density, accent).hash(h);
+        (square_corners, theme, dark, forced).hash(h);
         phone_style.hash(h);
         motion.hash(h);
         (
@@ -181,7 +166,6 @@ impl Hash for Inputs {
             reduce_transparency,
             reduce_motion,
             bold_text,
-            active,
         )
             .hash(h);
         type_scale.to_bits().hash(h);
@@ -192,7 +176,6 @@ impl Inputs {
     /// The inputs a window has with no theme.
     pub(crate) const fn system(dark: bool) -> Self {
         Self {
-            form: Form::Desktop,
             square_corners: false,
             phone_style: PhoneStyle::Classic,
             theme: None,
@@ -204,9 +187,6 @@ impl Inputs {
             reduce_motion: false,
             bold_text: false,
             motion: MotionStyle::Natural,
-            active: true,
-            density: Density::Comfortable,
-            accent: None,
         }
     }
 
@@ -230,15 +210,13 @@ pub(crate) struct Tokens {
     controls: [rune_kit::Kit; 2],
     /// Every colour role, the variant for increased contrast included.
     pub(crate) roles: Roles,
-    /// The form these tokens style: a phone's roles and least press.
-    pub(crate) form: Form,
+
     pub(crate) space: tok::Space,
     pub(crate) radius: tok::Radius,
     /// A phone style can flatten raised surfaces without changing hit sizes.
     depth: f32,
     pub(crate) phone_icon_radius: f32,
-    /// A list's rows and gaps at the window's density.
-    pub(crate) list: List,
+
     pub(crate) icon: tok::Icon,
     /// The chrome's type roles at the window's text size: the desktop's,
     /// which a touch form's shared views read a role up.
@@ -275,20 +253,14 @@ impl Tokens {
     }
 
     fn build_bold(inputs: &Inputs) -> Self {
-        let finish = match inputs.form {
-            Form::Phone => tok::finish(inputs.phone_style.id()),
-            Form::Desktop => None,
-        };
+        let finish = tok::finish(inputs.phone_style.id());
         let roles = colors::roles_for(inputs);
         let scale = inputs.type_scale;
         let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
-        let (phone, bar, radius) = match inputs.form {
-            Form::Desktop => (ty, ty, tok::RADIUS),
-            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners, finish.as_ref()),
-        };
+        let radius = phone::radius(inputs.square_corners, finish.as_ref());
         let depth = finish.as_ref().map_or(1.0, |f| f.depth);
-        let motion = MotionPairs::for_window(inputs.motion, inputs.reduce_motion, inputs.active);
+        let motion = MotionPairs::for_style(inputs.motion, inputs.reduce_motion);
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
         let tiers = if forced || depth == 0.0 {
@@ -307,7 +279,7 @@ impl Tokens {
             controls,
             status: StatusInk::new(&roles),
             roles,
-            form: inputs.form,
+
             space: tok::SPACE,
             radius,
             depth,
@@ -316,11 +288,11 @@ impl Tokens {
             } else {
                 radius.full
             },
-            list: List::at(inputs.density),
+
             icon: icon_at(scale),
             ty,
-            phone,
-            bar,
+            phone: phone::ty(scale),
+            bar: phone::ty(bar_scale),
             motion,
             tiers,
             type_scale: scale,
@@ -350,27 +322,6 @@ impl Tokens {
             cache.insert(0, (*inputs, Rc::clone(&tokens)));
             cache.truncate(KEEP);
             tokens
-        })
-    }
-
-    /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the density, and the
-    /// system accent when Settings follows it.
-    pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
-        ty::set_bold(false);
-        let dark = crate::theme::system_dark(cx.system_dark());
-        Self::resolve(&Inputs {
-            theme: desk.theme().copied(),
-            increased_contrast: cx.system_increased_contrast(),
-            forced: cx.system_contrast().map(forced::Forced::from),
-            reduce_transparency: desk.reduce_transparency(),
-            reduce_motion: cx.is_reduced_motion(),
-            motion: desk.settings.motion,
-            active: desk.focused,
-            type_scale: desk.type_scale(),
-            density: desk.density(),
-            accent: desk.settings.system_accent.then(|| srgb8(cx.accent())),
-            ..Inputs::system(dark)
         })
     }
 
@@ -445,14 +396,6 @@ impl Tokens {
         }
         .with_alpha_byte(crate::num::sat_u8((a * 255.0).round()))
         .paint()
-    }
-
-    /// The radius of a surface nested `inset` inside one of `outer`:
-    /// the outer radius minus the inset, so the curves run parallel.
-    /// Desktop keeps its minimum corner; phone corners can meet square.
-    pub(crate) fn nested(&self, outer: f32, inset: f32) -> f32 {
-        let floor = if self.touch() { 0.0 } else { self.radius.xs };
-        (outer - inset).max(floor)
     }
 
     /// The one modal entry: entries scale up from `enter_scale` on the pop

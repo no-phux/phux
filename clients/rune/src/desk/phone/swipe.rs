@@ -123,11 +123,8 @@ impl super::Phone {
 
 impl Desk {
     pub(super) fn stage_w(&self) -> f32 {
-        self.phone
-            .as_ref()
-            .map(|phone| phone.stage[0])
-            .filter(|w| *w > 1.0)
-            .unwrap_or(FALLBACK_W)
+        let width = self.phone.stage[0];
+        if width > 1.0 { width } else { FALLBACK_W }
     }
 
     /// The session `step` places from the one the phone is in (the bar's:
@@ -142,10 +139,8 @@ impl Desk {
     }
 
     /// A finger is pulling the Sessions drawer in from the left edge.
-    pub fn phone_pulling(&self) -> bool {
-        self.phone
-            .as_ref()
-            .is_some_and(|phone| phone.swipe.pull.is_some())
+    pub const fn phone_pulling(&self) -> bool {
+        self.phone.swipe.pull.is_some()
     }
 
     /// The tab `step` places from the active one in this session.
@@ -176,7 +171,7 @@ impl Desk {
     /// them, moving `forward` as a finger moving left does: only on the
     /// terminal, with no page over it. For a reader's three-finger swipe.
     pub(crate) fn page_beside(&mut self, forward: bool) -> bool {
-        if self.phone.is_none() || self.modal().is_some() {
+        if self.modal().is_some() {
             return false;
         }
         let Some(next) = self.page_target(if forward { -1.0 } else { 1.0 }) else {
@@ -276,9 +271,7 @@ impl Desk {
             Some(Beside::Session(_)) => Feedback::Threshold,
             _ => Feedback::Detent,
         };
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         // A previous page's arrival ends with this drag: snapping to the
         // new finger must not leave its arrival pending, or the next poll
         // would pull the page home under the finger.
@@ -296,7 +289,7 @@ impl Desk {
         if let Some(across) = phone.finger()
             && tick(&mut across.past, past)
         {
-            self.phone_feedback(detent, tx);
+            detent.play(tx);
         }
         reshaped
     }
@@ -307,16 +300,14 @@ impl Desk {
         let w = self.stage_w();
         let pulled = dx.clamp(0.0, w);
         let past = pulled >= w * PULL_COMMIT;
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let mounting = phone.swipe.pull.is_none();
         phone.swipe.pull = Some(pulled);
         phone.follow.pull_at(pulled / w);
         if let Some(across) = phone.finger()
             && tick(&mut across.past, past)
         {
-            self.phone_feedback(Feedback::Detent, tx);
+            Feedback::Detent.play(tx);
         }
         mounting
     }
@@ -327,8 +318,7 @@ impl Desk {
     pub(super) fn page_release(&mut self, across: &Across, time: f64) {
         // A drag that never paged (it arrived under a stand-in), or that
         // finds a stand-in over the stage, leaves that switch untouched.
-        let paging =
-            self.phone.as_ref().is_some_and(|phone| phone.swipe.paging) && !self.switch_covers();
+        let paging = self.phone.swipe.paging && !self.switch_covers();
         if !paging {
             self.end_swipe();
             return;
@@ -343,12 +333,10 @@ impl Desk {
             across.commits(dx, w, next.commit(), flick_min, time)
         });
         let speed = across.velocity(time);
-        let shown = self.phone.as_ref().map_or(0.0, |phone| phone.swipe.page);
+        let shown = self.phone.swipe.page;
         self.end_swipe();
         let Some(next) = next else {
-            if let Some(phone) = self.phone.as_mut() {
-                phone.follow.page_home(speed);
-            }
+            self.phone.follow.page_home(speed);
             return;
         };
         let leaving = self.page_key();
@@ -363,9 +351,7 @@ impl Desk {
         let landed = self.page_key() != leaving && !self.switch_pending();
         let clock = self.clock;
         let covered = if landed { None } else { self.covering(clock) };
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let way = dx.signum();
         phone.follow.settle_page();
         phone.swipe.arrival = Some(way);
@@ -387,9 +373,7 @@ impl Desk {
         let unsettled = self.switch_unsettled();
         let picked = self.settle_pick(pending, tx);
         let switched = self.settle_switch(unsettled, tx) | picked;
-        let Some(phone) = self.phone.as_mut() else {
-            return switched;
-        };
+        let phone = &mut self.phone;
         let settled = phone.follow.settle_page() | switched;
         // Still on its way, and still standing in: the page waits.
         let waiting = pending && phone.swipe.switch.covered.is_some();
@@ -426,9 +410,7 @@ impl Desk {
         let w = self.stage_w();
         let open = across.commits(across.dx, w, PULL_COMMIT, FLICK_MIN, time) && across.dx > 0.0;
         let speed = across.velocity(time) / w;
-        if let Some(phone) = self.phone.as_mut() {
-            phone.follow.pull_lifted(open, speed);
-        }
+        self.phone.follow.pull_lifted(open, speed);
         self.end_swipe();
         if open {
             self.open_phone_sessions();
@@ -437,9 +419,7 @@ impl Desk {
 
     /// Let the page spring home and the drawer go.
     pub(in crate::desk) fn settle_swipe(&mut self) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         if phone.swipe.paging {
             phone.follow.page_home(0.0);
         }
@@ -451,14 +431,13 @@ impl Desk {
 
     /// No finger on the page or the drawer any more.
     fn end_swipe(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            let swipe = &mut phone.swipe;
-            swipe.page = 0.0;
-            swipe.paging = false;
-            swipe.beside = None;
-            swipe.lit = false;
-            swipe.pull = None;
-        }
+        let phone = &mut self.phone;
+        let swipe = &mut phone.swipe;
+        swipe.page = 0.0;
+        swipe.paging = false;
+        swipe.beside = None;
+        swipe.lit = false;
+        swipe.pull = None;
     }
 }
 

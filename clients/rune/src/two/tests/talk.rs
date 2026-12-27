@@ -123,7 +123,7 @@ fn a_task_for_another_computer_waits_for_words_on_their_way() {
     phone.turn();
     phone.turn();
     assert_eq!(typed(&phone.scene.asked()).len(), 1);
-    let waits = &phone.rt.state.phone.as_ref().unwrap().dictations;
+    let waits = &phone.rt.state.phone.dictations;
     assert!(waits.is_empty());
 }
 
@@ -138,7 +138,7 @@ fn a_second_dictation_does_not_push_out_the_first() {
     let first = sent[0].windows(TASK.len()).any(|at| at == TASK.as_bytes());
     assert!(first && sent.len() == 1, "{sent:?}");
     let owner = phone.rt.state.composer_owner().unwrap();
-    let phone = phone.rt.state.phone.as_mut().unwrap();
+    let phone = &mut phone.rt.state.phone;
     let draft = phone.composer.draft_entry(&owner);
     assert_eq!(draft.edit.text, "and the docs", "for the person to send");
 }

@@ -97,7 +97,7 @@ fn the_bar_goes_with_its_block() {
     look_for(&mut phone, "ok");
     let (work, board) = (phone.scene.work, phone.scene.board);
     phone.rt.update(|desk: &mut Desk, _| {
-        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        let on = desk.phone.two_mut().unwrap();
         let turn = on.two.show_block(work, board);
         desk.took_turn(turn);
     });

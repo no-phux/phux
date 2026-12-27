@@ -109,7 +109,7 @@ fn a_page_of_a_program_opens_from_the_menu_and_its_port_ends_there() {
     phone.rt.update(|desk, _| {
         desk.native = Some(Platform::test());
         let nowhere = Target::ws("ws://127.0.0.1:1");
-        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        let on = desk.phone.two_mut().unwrap();
         on.ports = Ports::new(nowhere, "phone", Tries::default(), Arc::new(|| {})).ok();
         on.ports.as_ref().unwrap().open(5173, Port::Prefer).unwrap();
     });

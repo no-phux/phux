@@ -13,7 +13,7 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 fn phone(shown_in: &str, other: &str) -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture_showing("❯ ");
     rt.update(|d, tx| {
-        d.phone = Some(Phone::default());
+        d.phone.keyboard = true;
         d.native = Some(crate::mobile::Platform::test());
         tx.instant();
     });
@@ -85,7 +85,7 @@ fn dictation_to_the_shown_session_is_sent_as_one_line() {
     };
     assert_eq!(paste.data, b"run the tests");
     assert_eq!(enter.key, PhysicalKey::Enter);
-    assert!(rt.state.phone.as_ref().unwrap().dictations.is_empty());
+    assert!(rt.state.phone.dictations.is_empty());
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn dictation_never_types_into_another_sessions_terminal() {
         "the words reached the wrong session's terminal"
     );
     // It waits for commander to show instead.
-    assert!(!rt.state.phone.as_ref().unwrap().dictations.is_empty());
+    assert!(!rt.state.phone.dictations.is_empty());
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn dictation_to_a_missing_session_is_refused_aloud() {
     settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
     assert!(crate::test_support::notice(&rt.state).contains("no session 'commander'"));
-    assert!(rt.state.phone.as_ref().unwrap().dictations.is_empty());
+    assert!(rt.state.phone.dictations.is_empty());
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn dictation_reaches_its_session_from_under_the_sessions_page() {
     settle_ticks(&mut rt);
     let sent = submissions(&client);
     assert_eq!(sent.len(), 1, "expected one submission, got {sent:?}");
-    assert!(rt.state.phone.as_ref().unwrap().page.is_none());
+    assert!(rt.state.phone.page.is_none());
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn dictation_joins_a_draft_already_there_and_sends_nothing() {
     let (client, mut rt) = phone("commander", "notes");
     let owner = rt.state.composer_owner().unwrap();
     rt.update(|d, _| {
-        let draft = d.phone.as_mut().unwrap().composer.draft_entry(&owner);
+        let draft = d.phone.composer.draft_entry(&owner);
         draft.edit = rune::TextEdit::new("git status");
     });
     crate::mobile::dictate(&mut rt, "commander", "and then push");

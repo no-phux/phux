@@ -46,7 +46,7 @@ impl Phone {
     /// A phone on a computer that did not answer yet.
     fn new() -> Self {
         let (two, scene) = Scene::new();
-        let mut desk = window().with_phone(true);
+        let mut desk = window();
         desk.machines.current = Some("studio".to_owned());
         desk.show_two(two);
         let mut rt = app(desk, PHONE, 2.0);
@@ -473,9 +473,9 @@ fn in_a_session(look: Look) {
     phone.scene.asks(choice(false));
     phone.turn();
     take(&mut phone, "terminal");
-    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = true);
+    phone.does(|desk| desk.phone.keyboard = true);
     take(&mut phone, "typing");
-    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = false);
+    phone.does(|desk| desk.phone.keyboard = false);
     phone.does(Desk::open_phone_sessions);
     take(&mut phone, "sessions");
     phone.does(Desk::close_phone_navigation);
@@ -560,7 +560,7 @@ fn takes_the_size_again(width: Option<(u32, u32)>) -> bool {
     phone.scene.shows(BUILD, width);
     phone.turn();
     phone.does(|desk| {
-        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        let on = desk.phone.two_mut().unwrap();
         on.two.claim_size(true);
     });
     drop(phone.scene.asked());

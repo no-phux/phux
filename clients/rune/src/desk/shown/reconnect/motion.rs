@@ -79,7 +79,7 @@ fn steady_recovery(size: (f32, f32), reduced: bool, dark: bool) {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let mut rt = live::live(desk, size, rune::Env::new(dark, 2.0));

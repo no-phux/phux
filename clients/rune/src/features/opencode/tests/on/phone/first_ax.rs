@@ -65,7 +65,7 @@ fn first_press(preloaded: bool) -> (Replica, Runtime<Desk>) {
     if preloaded {
         arrange(&replica.client);
     }
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.settings_open = false;
     replica.show(&mut desk);
     desk.connection.layout = Some(split());

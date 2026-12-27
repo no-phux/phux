@@ -8,10 +8,10 @@ fn contrast(a: Color, b: Color) -> f32 {
 
 /// A desktop-hosted phone with a terminal on screen and `tabs` tabs.
 fn phone_desk(tabs: u8) -> Desk {
-    let mut desk = crate::test_support::settings_window().with_phone(true);
+    let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     // Keyboard down, so the tab strip shows; typing tucks it away.
-    desk.phone.as_mut().expect("a phone").keyboard = false;
+    desk.phone.keyboard = false;
     desk.connection.tabs.list = (0..tabs)
         .map(|i| crate::desk::Tab {
             stacked: Vec::new(),
@@ -58,7 +58,7 @@ fn controls_take_their_ground_not_the_os_appearance() {
 
 #[test]
 fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
-    let mut desk = crate::test_support::settings_window().with_phone(true);
+    let mut desk = crate::test_support::settings_window();
     desk.settings.theme = None;
     desk.settings_open = false;
     // Before a frame arrives the phone already uses its terminal palette.
@@ -85,12 +85,7 @@ fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
     // The drawer is glass over the terminal: UIKit continues the layer it
     // is tinted with.
     assert!(
-        sheets
-            .glass(
-                crate::ui::tokens::GlassSurface::PhoneBar,
-                sheets.glass_tint_layer(),
-            )
-            .is_some(),
+        sheets.glass(sheets.glass_tint_layer(),).is_some(),
         "the drawer is glass"
     );
     assert_eq!(
@@ -118,7 +113,7 @@ fn native_switcher_continues_its_opaque_ground_outside_the_safe_area() {
     let mut desk = phone_desk(1);
     desk.native = Some(crate::mobile::Platform::test());
     desk.settings.theme = crate::theme::find("phux-light");
-    desk.phone.as_mut().unwrap().page = Some(Page::Switcher);
+    desk.phone.page = Some(Page::Switcher);
     let look = page_look(&desk);
     assert_ne!(look.glass_tint_layer(), look.roles.layer.ground);
     assert_eq!(edge_color(&desk), look.roles.layer.ground.paint());
@@ -126,7 +121,7 @@ fn native_switcher_continues_its_opaque_ground_outside_the_safe_area() {
 
 #[test]
 fn the_active_tab_is_brought_whole_into_the_strip() {
-    let mut desk = crate::test_support::settings_window().with_phone(true);
+    let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     desk.connection.tabs.list = (0..6u8)
         .map(|i| crate::desk::Tab {
@@ -138,7 +133,7 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
             active: i == 0,
         })
         .collect();
-    desk.phone.as_mut().expect("a phone").keyboard = false;
+    desk.phone.keyboard = false;
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,
@@ -185,7 +180,7 @@ fn every_phone_control_is_a_touch_target() {
     // Typing shows the drawn keys; with the keyboard down the tabs show.
     for keyboard in [true, false] {
         let mut desk = phone_desk(3);
-        desk.phone.as_mut().expect("a phone").keyboard = keyboard;
+        desk.phone.keyboard = keyboard;
         let rt = runtime(desk, (320.0, 568.0));
         let mut all = Vec::new();
         nodes(&rt.accessibility_json(), &mut all);

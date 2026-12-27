@@ -67,10 +67,9 @@ impl TimelineHost for Desk {
         !self.settings_open
             && !self.inbox.open
             && !self.galaxy.open
-            && !self
-                .phone
-                .as_ref()
-                .is_some_and(|p| p.page.is_some() || p.switcher.is_some() || p.picker)
+            && self.phone.page.is_none()
+            && self.phone.switcher.is_none()
+            && !self.phone.picker
     }
 
     fn transcript(&self, session: &str) -> Option<&Transcript> {

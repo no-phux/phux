@@ -97,9 +97,7 @@ impl Desk {
                 self.connection.shown = None;
                 self.connection.fitted.remove(id);
                 self.connection.painted.replace(None);
-                if let Some(phone) = self.phone.as_mut() {
-                    phone.reset_navigation();
-                }
+                self.phone.reset_navigation();
             }
             // Never overwrite an unrelated in-flight selection with a fallback.
             if self.connection.wanted.is_none()
@@ -112,10 +110,7 @@ impl Desk {
             }
         }
         let pruned_layout = prune_tree(&mut self.connection.layout, id);
-        let pruned_phone = self
-            .phone
-            .as_mut()
-            .is_some_and(|phone| prune_tree(&mut phone.tree, id));
+        let pruned_phone = prune_tree(&mut self.phone.tree, id);
         let changed = dropped_other || dropped_wanted || was_shown || pruned_layout || pruned_phone;
         if changed && let Some(client) = self.connection.client.clone() {
             self.refresh_layout(&client);

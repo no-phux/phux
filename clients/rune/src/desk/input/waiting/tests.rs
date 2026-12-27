@@ -251,7 +251,7 @@ fn resize_keeps_paste_between_the_keys_on_the_wire() {
 fn a_covered_same_session_switch_refuses_the_whole_waiting_batch() {
     let replica = crate::test_support::terminal::Replica::pending(120, 40, 2);
     let client = &replica.client;
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     replica.show(&mut desk);
     let terminal = &replica.terminal;
     let (ids, size) = resize(client, terminal);
@@ -260,7 +260,7 @@ fn a_covered_same_session_switch_refuses_the_whole_waiting_batch() {
     desk.paste(terminal, "B");
     type_text(&mut desk, "C");
     desk.connection.wanted = Some((ResourceId::local(2), std::time::Instant::now()));
-    desk.phone.as_mut().unwrap().swipe.switch.covered = Some(crate::desk::phone::swipe::Covered {
+    desk.phone.swipe.switch.covered = Some(crate::desk::phone::swipe::Covered {
         name: desk.session_of_terminal(terminal).unwrap(),
         since: desk.clock,
         cue: false,

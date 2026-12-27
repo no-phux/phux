@@ -7,7 +7,6 @@ use phux_client_core::shown::Letter;
 use rune::{Drag, Tx};
 
 use super::Mode;
-use crate::desk::phone::Phone;
 use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::touch::HOLD;
 use crate::desk::{Desk, NoticeKind};
@@ -17,11 +16,7 @@ impl Desk {
     /// A finger that rests long enough begins to choose where it is.
     pub(super) fn hold_two(&mut self, tx: &mut Tx) -> bool {
         let clock = self.clock;
-        let touch = self
-            .phone
-            .as_ref()
-            .and_then(Phone::two)
-            .and_then(|on| on.touch.as_ref());
+        let touch = self.phone.two().and_then(|on| on.touch.as_ref());
         let Some(touch) = touch.filter(|touch| touch.mode == Mode::Pending) else {
             return false;
         };
@@ -31,17 +26,12 @@ impl Desk {
             return false;
         }
         let from = self.letter_of_two(touch.at);
-        if let Some(touch) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.touch.as_mut())
-        {
+        if let Some(touch) = self.phone.two_mut().and_then(|on| on.touch.as_mut()) {
             touch.mode = from.map_or(Mode::Nothing, Mode::Choose);
         }
         if let Some(from) = from {
             self.choose_in_two(from, from);
-            self.phone_feedback(Feedback::Hold, tx);
+            Feedback::Hold.play(tx);
         }
         true
     }
@@ -49,7 +39,7 @@ impl Desk {
     /// The column and the row under a point of the room.
     pub(super) fn cell_of_two(&self, at: [f32; 2]) -> Option<(u16, u16)> {
         let cell = self.two_cell();
-        let on = self.phone.as_ref().and_then(Phone::two)?;
+        let on = self.phone.two()?;
         let [x, y] = on.two.pane.as_ref()?.lie(cell, on.room)?.inside(at);
         Some((num::sat_u16(x / cell[0]), num::sat_u16(y / cell[1])))
     }
@@ -68,23 +58,13 @@ impl Desk {
     }
 
     fn choose_in_two(&mut self, from: Letter, to: Letter) {
-        if let Some(pane) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.two.pane.as_mut())
-        {
+        if let Some(pane) = self.phone.two_mut().and_then(|on| on.two.pane.as_mut()) {
             pane.choose(Some((from, to)));
         }
     }
 
     pub(super) fn choose_nothing_in_two(&mut self) {
-        if let Some(pane) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .and_then(|on| on.two.pane.as_mut())
-        {
+        if let Some(pane) = self.phone.two_mut().and_then(|on| on.two.pane.as_mut()) {
             pane.choose(None);
         }
     }
@@ -101,6 +81,6 @@ impl Desk {
         };
         tx.copy(text);
         self.say(NoticeKind::Info, "Copied");
-        self.phone_feedback(Feedback::Copied, tx);
+        Feedback::Copied.play(tx);
     }
 }

@@ -34,11 +34,11 @@ const ANSWERS: [&str; 3] = [
 ];
 const APPROVAL_ID: &str = "0123456789abcdef0123456789abcdef";
 
-fn fixture(size: (u32, u32), phone: bool, scale: f32) -> (Arc<Client>, Runtime<Desk>) {
+fn fixture(size: (u32, u32), scale: f32) -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture_showing(
         "\x1b[2J\x1b[HRelease verification\r\n  tests: passed\r\n  native input: waiting for review\r\n",
     );
-    rt.state.phone = phone.then(crate::desk::phone::Phone::default);
+    rt.state.phone.keyboard = true;
     rt.state.connection.topology = client.with_control(|c| c.topology().cloned());
     rt.set_viewport((size.0 as f32, size.1 as f32), scale);
     rt.set_system_reduced_motion(true);
@@ -125,17 +125,10 @@ impl Drop for QuestionClock {
     }
 }
 
-fn render_case(
-    gpu: &rune::render::Gpu,
-    phone: bool,
-    size: (u32, u32),
-    scale: u32,
-    light: bool,
-    scene: Scene,
-) {
+fn render_case(gpu: &rune::render::Gpu, size: (u32, u32), scale: u32, light: bool, scene: Scene) {
     let _clock = QuestionClock::freeze(Instant::now());
-    let (_, mut rt) = fixture(size, phone, scale as f32);
-    if phone && size.1 <= 420 {
+    let (_, mut rt) = fixture(size, scale as f32);
+    if size.1 <= 420 {
         rt.state.native = Some(crate::mobile::Platform::test());
     }
     prepare(&mut rt, scene, light);
@@ -144,20 +137,20 @@ fn render_case(
     let rgba = crate::ui::offscreen(gpu, &mut renderer, &mut rt, pixels);
     assert_eq!(rgba.len(), (pixels.0 * pixels.1 * 4) as usize);
     let theme = if light { "light" } else { "dark" };
-    let form = if phone { "phone" } else { "desktop" };
+
     let (scenario, (w, h)) = (scene.name(), size);
-    let name = format!("{form}-{scenario}-{theme}-{w}x{h}-{scale}x");
+    let name = format!("phone-{scenario}-{theme}-{w}x{h}-{scale}x");
     crate::test_support::snap::frame("inbox", &name, &rt, pixels, &rgba, scenario);
 }
 
 #[test]
 fn phone_inbox_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, scale) in [
-        (true, (393, 852), 1),
-        (true, (320, 568), 1),
-        (true, (393, 852), 2),
-        (true, (320, 568), 2),
+    for (size, scale) in [
+        ((393, 852), 1),
+        ((320, 568), 1),
+        ((393, 852), 2),
+        ((320, 568), 2),
     ] {
         for light in [false, true] {
             for scene in [
@@ -173,13 +166,13 @@ fn phone_inbox_visual_review_frames() {
                 Scene::NewDraft,
                 Scene::OtherQuestion,
             ] {
-                render_case(gpu, phone, size, scale, light, scene);
+                render_case(gpu, size, scale, light, scene);
             }
         }
     }
     for size in [(393, 420), (320, 280)] {
         for light in [false, true] {
-            render_case(gpu, true, size, 1, light, Scene::NativeReply);
+            render_case(gpu, size, 1, light, Scene::NativeReply);
             for scene in [
                 Scene::Sending,
                 Scene::Delivered,
@@ -188,14 +181,14 @@ fn phone_inbox_visual_review_frames() {
                 Scene::NewDraft,
                 Scene::OtherQuestion,
             ] {
-                render_case(gpu, true, size, 1, light, scene);
+                render_case(gpu, size, 1, light, scene);
             }
         }
     }
     for size in [(393, 852), (320, 568)] {
         for light in [false, true] {
             for scene in [Scene::Inline, Scene::InlineNoChoices] {
-                render_case(gpu, true, size, 1, light, scene);
+                render_case(gpu, size, 1, light, scene);
             }
         }
     }
@@ -204,7 +197,7 @@ fn phone_inbox_visual_review_frames() {
 #[test]
 fn phone_inbox_controls_are_reachable_touch_targets_and_keep_safe_dismissal() {
     for size in [(393, 852), (320, 568)] {
-        let (client, mut rt) = fixture(size, true, 1.0);
+        let (client, mut rt) = fixture(size, 1.0);
         prepare(&mut rt, Scene::Reply, false);
         let editor = rt
             .elements()
@@ -246,7 +239,7 @@ fn phone_inbox_controls_are_reachable_touch_targets_and_keep_safe_dismissal() {
 #[test]
 fn phone_approval_cancel_and_plain_return_never_decide() {
     for size in [(393, 852), (320, 568)] {
-        let (client, mut rt) = fixture(size, true, 1.0);
+        let (client, mut rt) = fixture(size, 1.0);
         prepare(&mut rt, Scene::Approval, true);
         for label in ["Deny", "Approve"] {
             let key = format!("decide-{label}-{APPROVAL_ID}");
@@ -268,7 +261,7 @@ fn completed_phone_touches_use_the_existing_answer_and_decision_protocols() {
     use phux_protocol::ids::ApprovalId;
     use phux_protocol::wire::frame::{AgentEvent, Command, FrameKind};
 
-    let (client, mut rt) = fixture((320, 568), true, 1.0);
+    let (client, mut rt) = fixture((320, 568), 1.0);
     prepare(&mut rt, Scene::Question, false);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     client
@@ -308,7 +301,7 @@ fn completed_phone_touches_use_the_existing_answer_and_decision_protocols() {
         "a completed answer uses acknowledged input exactly once"
     );
 
-    let (client, mut rt) = fixture((320, 568), true, 1.0);
+    let (client, mut rt) = fixture((320, 568), 1.0);
     prepare(&mut rt, Scene::Approval, false);
     let key = format!("decide-Approve-{APPROVAL_ID}");
     reveal(&mut rt, &key);
@@ -335,7 +328,7 @@ fn completed_phone_touches_use_the_existing_answer_and_decision_protocols() {
 #[test]
 fn inline_phone_answers_scroll_within_the_pane_and_no_choices_has_an_honest_hint() {
     let size = (320, 568);
-    let (client, mut rt) = fixture(size, true, 1.0);
+    let (client, mut rt) = fixture(size, 1.0);
     prepare(&mut rt, Scene::Inline, false);
     let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     let key = format!("chip-{terminal}-Wait");
@@ -374,7 +367,7 @@ fn inline_phone_answers_scroll_within_the_pane_and_no_choices_has_an_honest_hint
     assert_no_typing(&client);
     assert!(!rt.state.inbox.open);
 
-    let (_, mut rt) = fixture(size, true, 1.0);
+    let (_, mut rt) = fixture(size, 1.0);
     prepare(&mut rt, Scene::InlineNoChoices, false);
     let tree = rt.accessibility_json().to_string();
     assert!(tree.contains("Reply in Inbox"));
@@ -425,7 +418,7 @@ fn suggested_answers_are_named_buttons() {
 /// buttons inside it.
 #[test]
 fn a_screen_reader_hears_an_item_by_who_asks_and_its_state() {
-    let (_, mut rt) = fixture((393, 852), true, 1.0);
+    let (_, mut rt) = fixture((393, 852), 1.0);
     rt.update(|d, _| {
         d.set_assistive_reader(true);
     });
@@ -498,7 +491,7 @@ fn a_waiting_card_places_its_pane_without_repeating_the_title() {
 
 #[test]
 fn pending_answer_keeps_the_gallery_question_age() {
-    let (_, mut rt) = fixture((393, 852), true, 1.0);
+    let (_, mut rt) = fixture((393, 852), 1.0);
     let start = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
     let _clock = QuestionClock::freeze(start);
     prepare(&mut rt, Scene::Sending, false);

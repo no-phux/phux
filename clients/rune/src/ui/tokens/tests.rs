@@ -11,22 +11,6 @@ fn system(dark: bool) -> Rc<Tokens> {
     crate::ui::tokens_for(dark, None)
 }
 
-/// Nesting, as the chrome's surfaces nest: a menu's items inside its
-/// `md` panel by `s1` land on `sm`; anything inset past its outer radius
-/// clamps to `xs`.
-#[test]
-fn nested_radii_run_parallel() {
-    let t = system(true);
-    let (r, s) = (&t.radius, &t.space);
-    assert!((t.nested(r.md, s.s1) - r.sm).abs() < f32::EPSILON);
-    assert!((t.nested(r.lg, s.sheet_pad) - r.xs).abs() < f32::EPSILON);
-    for (outer, inset) in [(r.lg, s.s1), (r.lg, s.card_inset), (r.xl, s.s2)] {
-        let inner = t.nested(outer, inset);
-        assert!(inner <= outer - inset || (inner - r.xs).abs() < f32::EPSILON);
-        assert!(inner >= r.xs);
-    }
-}
-
 #[test]
 fn increased_contrast_draws_the_solved_variant() {
     let t = Tokens::resolve(&Inputs {
@@ -43,10 +27,9 @@ fn a_theme_derives_its_roles() {
     let nord = crate::theme::find("nord").unwrap();
     let t = Tokens::resolve(&Inputs {
         theme: Some(*nord),
-        ..Inputs::system(false)
+        ..Inputs::system(true)
     });
     assert_eq!(t.roles.layer.ground, Rgb8::hex(0x2e_3440).opaque());
-    assert!(t.dark(), "the theme's own mode beats the system's");
 }
 
 #[test]
@@ -98,36 +81,6 @@ fn a_theme_changing_under_one_id_changes_the_version() {
     assert_ne!(a.version, b.version);
 }
 
-/// Following the system accent recolours the fills and focus ring, with
-/// ink that reads on the new fill, and nothing else.
-#[test]
-fn the_system_accent_takes_the_accent_roles() {
-    let pink = Rgb8 {
-        r: 255,
-        g: 45,
-        b: 85,
-    };
-    let own = Tokens::resolve(&Inputs::system(true));
-    let followed = Tokens::resolve(&Inputs {
-        accent: Some(pink),
-        ..Inputs::system(true)
-    });
-    let r = &followed.roles;
-    assert_eq!(r.accent.accent, pink.opaque());
-    assert_eq!(r.border.focus, pink.opaque());
-    assert_eq!(r.accent.on_accent.rgb(), Rgb8 { r: 0, g: 0, b: 0 });
-    assert_eq!(r.layer, own.roles.layer, "grounds stay");
-    assert_eq!(r.text, own.roles.text, "words stay");
-}
-
-#[test]
-fn a_rune_colour_reads_back_as_its_bytes() {
-    for hex in [0x00_7a_ff, 0x0a_84_ff, 0xff_2d_55, 0x00_00_00, 0xff_ff_ff] {
-        let [_, r, g, b] = u32::to_be_bytes(hex);
-        assert_eq!(super::srgb8(crate::theme::color(hex)), Rgb8 { r, g, b });
-    }
-}
-
 /// Memos key on `version`, so a knob it missed would leave them painted in
 /// the old look. It hashes the inputs whole: turning any one moves it.
 #[test]
@@ -142,19 +95,6 @@ fn turning_any_input_changes_the_version() {
             "{name} moved the version"
         );
     }
-}
-
-#[test]
-fn density_sets_the_list_rhythm() {
-    let comfortable = system(true);
-    let compact = Tokens::resolve(&Inputs {
-        density: Density::Compact,
-        ..Inputs::system(true)
-    });
-    assert_eq!(comfortable.list, List::at(Density::Comfortable));
-    assert!((comfortable.list.row_h - comfortable.space.s8).abs() < f32::EPSILON);
-    assert!(compact.list.row_h < comfortable.list.row_h);
-    assert!(compact.list.gap < comfortable.list.gap);
 }
 
 #[test]

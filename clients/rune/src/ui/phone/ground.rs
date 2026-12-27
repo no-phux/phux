@@ -9,7 +9,7 @@ use super::Look;
 use crate::desk::Desk;
 use crate::desk::phone::navigation::Page;
 use crate::ui::tokens::phone::Scale;
-use crate::ui::tokens::{GlassSurface, Paint, Tokens};
+use crate::ui::tokens::{Paint, Tokens};
 
 /// The terminal's own ground runs under everything, as on a phone. Before
 /// a terminal is on screen, use the same theme the runtime will give its
@@ -43,7 +43,7 @@ pub(in crate::ui) fn page_look(desk: &Desk) -> Look {
 }
 
 /// [`page_look`]'s tokens, also the handset shell's.
-pub(super) fn page_tokens(desk: &Desk) -> Rc<Tokens> {
+pub(in crate::ui) fn page_tokens(desk: &Desk) -> Rc<Tokens> {
     let theme = desk.theme();
     let dark = theme.map_or_else(|| Tokens::dark_ground(terminal_ground(desk)), |t| t.dark);
     Tokens::for_phone(desk, dark, theme, Scale::Free)
@@ -72,7 +72,7 @@ pub(super) fn edge_fill(desk: &Desk, p: &Look) -> Color {
         // navigation tint; continuing it outside the switcher leaves a seam.
         Some(Page::Sessions | Page::Actions) => {
             let tint = p.glass_tint_layer();
-            if p.glass(GlassSurface::PhoneBar, tint).is_some() {
+            if p.glass(tint).is_some() {
                 tint.paint()
             } else {
                 p.roles.layer.ground.paint()
