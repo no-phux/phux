@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_config::loader;
+use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
@@ -221,7 +222,8 @@ impl Terminals {
             },
         );
         if let Some(alias) = start.alias {
-            command.env("PHUX_TERMINAL_ID", alias.0.to_string());
+            command.env(TERMINAL_ID_ENV, alias.0.to_string());
+            command.env(TERMINAL_SERVER_ENV, &self.socket);
         }
         if let Some(token) = &token {
             apply_program_resume_token(&mut command, token);

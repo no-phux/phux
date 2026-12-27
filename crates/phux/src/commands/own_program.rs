@@ -18,7 +18,7 @@ use std::process::{Command as Process, ExitCode, Stdio};
 
 use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{TERMINAL_SERVER_ENV, default_socket_path};
 
 use super::attach::far::is_way;
 use super::diagnostics::server_pid;
@@ -68,6 +68,8 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
             program.env_remove(name);
         }
     }
+    // 1.x warns of it, as it does not know it.
+    program.env_remove(TERMINAL_SERVER_ENV);
     // From `packaging/phux-mcp`, which may come after that program again.
     program.env_remove("PHUX_MCP_PID");
     program.env("PHUX_SOCKET", &socket);
@@ -203,8 +205,10 @@ const PANE: [&str; 4] = [
 /// Whether the pane that this may run in is one of the server on `socket`.
 fn is_in_a_pane_of(socket: &Path) -> bool {
     let file = |path: &Path| std::fs::metadata(path).map(|file| (file.dev(), file.ino()));
-    let of = std::env::var_os("PHUX_SOCKET").map(PathBuf::from);
-    let of = of.and_then(|of| file(&of).ok());
+    let of = std::env::var_os(TERMINAL_SERVER_ENV);
+    // A pane of 1.x has only the other one.
+    let of = of.or_else(|| std::env::var_os("PHUX_SOCKET"));
+    let of = of.map(PathBuf::from).and_then(|of| file(&of).ok());
     of.is_some() && of == file(socket).ok()
 }
 

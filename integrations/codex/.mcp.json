@@ -5,6 +5,7 @@
       "args": ["mcp"],
       "env_vars": [
         "PHUX_TERMINAL_ID",
+        "PHUX_TERMINAL_SERVER",
         "PHUX_AGENT_ADDRESS",
         "PHUX_PROFILE",
         "PHUX_SOCKET",
