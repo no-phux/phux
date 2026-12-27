@@ -91,6 +91,8 @@ pub(crate) struct Lane {
     /// Only a simulator this lane created; nothing else is ever deleted.
     pub udid: Option<String>,
     pub server: Option<Child>,
+    /// The environment of the guest that has to ask, once it was let in.
+    pub guest: Option<Env>,
     /// The real, explicitly supplied `OpenCode` CLI for the independent
     /// journey lane; never discovered from a user's HOME or PATH.
     pub opencode_bin: Option<PathBuf>,

@@ -33,19 +33,31 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
         )
 }
 
-/// Renaming a tab or session: a short question, so the kit's fitted dialog.
-pub(in crate::ui) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
-    let t = ink;
-    let title = match desk.connection.tabs.renaming.as_ref()? {
+const fn title(what: &Renaming) -> &'static str {
+    #[cfg(feature = "line2")]
+    use phux_core::block::CloseTarget;
+    match what {
         Renaming::Session(_) => "Rename session",
         Renaming::Tab(_) => "Rename tab",
-    };
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Session(_)) => "Rename session",
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Tab(_)) => "Rename tab",
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Block(_)) => "Rename pane",
+    }
+}
+
+/// Renaming what is chosen, while it is being renamed.
+pub(in crate::ui) fn rename_sheet(desk: &Desk, t: &Tokens) -> Option<El> {
+    let title = title(desk.connection.tabs.renaming.as_ref()?);
     Some(phone_rename(desk, title, t))
 }
 
 /// Under a tab's name: what an empty one does. A session keeps a name.
 fn rename_hint(desk: &Desk, t: &Tokens) -> Option<El> {
-    matches!(desk.connection.tabs.renaming, Some(Renaming::Tab(_))).then(|| {
+    let can_be_empty = title(desk.connection.tabs.renaming.as_ref()?) != "Rename session";
+    can_be_empty.then(|| {
         rune::text(crate::desk::RENAME_TAB_HINT)
             .key("rename-hint")
             .font(t.ty.caption)

@@ -4,7 +4,7 @@ use super::super::Desk;
 
 /// A pane's argv running `line` through the login shell, as typed into a
 /// terminal, then staying on that shell.
-fn shell_then_stay(line: &str) -> Vec<String> {
+pub(in crate::desk) fn shell_then_stay(line: &str) -> Vec<String> {
     let script = r#"shell="${SHELL:-/bin/sh}"; "$shell" -lic "$0"; exec "$shell" -l"#;
     ["/bin/sh", "-c", script, line].map(str::to_owned).to_vec()
 }

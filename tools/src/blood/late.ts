@@ -1,7 +1,7 @@
 // A slow machine for the scripts of the desktop app: what comes from outside of the app comes late.
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server as Listener } from "node:net";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { UsageError } from "../lib/command.ts";
 
 /** The milliseconds of `DESK_LATE`; 0 without it. */
@@ -13,9 +13,18 @@ export function lateBy(said: string | undefined): number {
 }
 
 /** Puts a `phux` into `bin` that starts so much later. A script may put another in its place. */
-export function latePhux(phux: string, folder: string, bin: string, ms: number): void {
-  const own = join(folder, "late-phux");
-  writeFileSync(own, `#!/bin/sh\nsleep ${ms / 1000}\nexec "${phux}" "$@"\n`, { mode: 0o755 });
+export function wrapPhux(
+  phux: string,
+  folder: string,
+  bin: string,
+  ms: number,
+  client?: string,
+): void {
+  const own = join(folder, "wrapped-phux");
+  // A test build has no terminal client of its own, and a pane may attach.
+  const named = client === undefined ? "" : `PHUX_BLOOD_TUI='${resolve(client)}' `;
+  const text = `#!/bin/sh\nsleep ${ms / 1000}\n${named}exec "${phux}" "$@"\n`;
+  writeFileSync(own, text, { mode: 0o755 });
   symlinkSync(own, join(bin, "phux"));
 }
 

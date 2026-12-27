@@ -22,12 +22,14 @@ mod create;
 mod hold;
 pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
-pub(crate) use rename::RENAME_TAB_HINT;
+pub(crate) use rename::{RENAME_TAB_HINT, Renaming};
 mod reopen;
 pub(crate) use reopen::UNDO;
 #[cfg(test)]
 pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
+#[cfg(feature = "line2")]
+pub(super) use scripted::shell_then_stay;
 mod strip;
 mod zoom;
 
@@ -66,13 +68,6 @@ impl Tab {
 
 /// Why a close of a locked tab did nothing.
 const LOCKED: &str = "This tab is locked. Unlock it to close it.";
-
-/// What the rename sheet is renaming.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Renaming {
-    Session(SessionKey),
-    Tab([u8; 16]),
-}
 
 #[derive(Default, Debug)]
 pub struct Tabs {

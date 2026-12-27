@@ -48,6 +48,15 @@ pub enum Target {
     RunInTab(String),
     /// An absolute path on the pane's host, to insert at its prompt.
     Path(String),
+    /// A session of a computer over protocol 2, or a block in it.
+    #[cfg(feature = "line2")]
+    OnTwo(phux_core::SessionKey, Option<phux_core::block::BlockKey>),
+    /// A page that a program there serves on this port.
+    #[cfg(feature = "line2")]
+    Page(u16),
+    /// Stop having a port of that computer here.
+    #[cfg(feature = "line2")]
+    StopForward(std::net::SocketAddr),
     /// A feature's own row, by the id its `Feature::palette` gave it.
     Feature(String),
 }

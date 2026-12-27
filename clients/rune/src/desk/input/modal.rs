@@ -86,6 +86,12 @@ impl Desk {
 }
 
 impl Desk {
+    /// Whether something covers the panes. Find and a question live inside the
+    /// pane: they block navigation, but the terminal shows and takes a finger.
+    pub fn is_covered(&self) -> bool {
+        self.modal().is_some_and(Modal::takes_pointer)
+    }
+
     /// What has the keyboard instead of the terminal, if anything: the one
     /// rule for keys, the input method and the IME's anchor in the grid.
     pub fn modal(&self) -> Option<Modal> {

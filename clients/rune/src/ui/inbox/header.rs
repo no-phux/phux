@@ -4,7 +4,7 @@
 use rune::{El, row, text};
 
 use crate::desk::{Desk, NoticeKind};
-use crate::ui::phone::{navigation::page_header, sheet::below_grabber};
+use crate::ui::phone::{close_button, navigation::page_header, sheet::below_grabber};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Level, Pressable, heading};
 
@@ -76,7 +76,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     // A phone's receipt takes the header line while it shows; Clear all
     // returns once it is gone.
     let clear_all = (desk.can_dismiss_any() && !has_receipt).then(|| clear_all_button(t));
-    let close = crate::ui::phone::close_button(desk, "inbox-close", "Close Inbox", t)
+    let close = close_button(desk, "inbox-close", "Close Inbox", t)
         .role("button")
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
             // The same dismissal as Escape, including clearing the draft.

@@ -43,6 +43,10 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Horizontal) => &icons::SPLIT_RIGHT,
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Vertical) => &icons::SPLIT_DOWN,
         Target::Session(_) => &icons::WINDOW,
+        #[cfg(feature = "line2")]
+        Target::OnTwo(..) => &icons::WINDOW,
+        #[cfg(feature = "line2")]
+        Target::Page(_) | Target::StopForward(_) => &icons::MACHINES,
         Target::NewSession(_) => &icons::PLUS,
         Target::NewWorktree(_) => &icons::BRANCH,
         Target::Path(path) if path.ends_with('/') || item.title.ends_with('/') => &icons::FOLDER,

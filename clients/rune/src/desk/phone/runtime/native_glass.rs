@@ -233,7 +233,8 @@ fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
 }
 
 /// A pointer's secondary click over the terminal offers Paste where it
-/// landed; over the top bar it stays a touch.
+/// landed; over the top bar it stays a touch. A sheet that covers the
+/// terminal takes the menu away.
 #[test]
 fn a_secondary_click_offers_paste_only_over_the_terminal() {
     let (_client, mut rt) = native();
@@ -244,7 +245,11 @@ fn a_secondary_click_offers_paste_only_over_the_terminal() {
     let requests = crate::mobile::take_requests(&mut rt);
     assert_eq!(requests["paste_menu"], serde_json::json!([cx, cy]));
     assert!(!crate::mobile::secondary_click(&mut rt, cx, y - 10.0));
-    assert!(crate::mobile::take_requests(&mut rt)["paste_menu"].is_null());
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert!(requests["paste_menu"].is_null());
+    assert_eq!(requests["covered"], false);
+    assert!(crate::mobile::open_link(&mut rt, "phux://inbox"));
+    assert_eq!(crate::mobile::take_requests(&mut rt)["covered"], true);
 }
 
 /// A pane's palette row names its session; its `@` id is a command line's.

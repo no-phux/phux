@@ -119,6 +119,10 @@ impl Desk {
     }
 
     fn run_palette_target(&mut self, target: Target, search: Option<PathSearch>, tx: &mut Tx) {
+        #[cfg(feature = "line2")]
+        let Some(target) = self.run_on_two(target, tx) else {
+            return;
+        };
         match target {
             Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
@@ -134,6 +138,9 @@ impl Desk {
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),
             Target::Feature(id) => crate::features::palette_run(self, &id, tx),
+            // Only while such a computer is on the screen.
+            #[cfg(feature = "line2")]
+            Target::OnTwo(..) | Target::Page(_) | Target::StopForward(_) => {}
             Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
             Target::NewSession(name) => self.create_session(name),
             Target::NewWorktree(branch) => self.new_worktree(&branch),

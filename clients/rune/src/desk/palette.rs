@@ -31,6 +31,8 @@ impl Desk {
             return;
         }
         self.palette_open = true;
+        #[cfg(feature = "line2")]
+        self.ask_pages_of_two();
         self.palette_picked = 0;
         self.palette_selection = Selection::Initial;
         self.palette_query.clear();
@@ -143,6 +145,11 @@ impl Desk {
         let query = &self.palette_query.text;
         match self.palette_mode {
             Mode::All => {
+                #[cfg(feature = "line2")]
+                if let Some(items) = self.items_on_two() {
+                    let items = self.effective_key_hints(items);
+                    return self.sectioned(palette::rank(items, query), &[]);
+                }
                 let native = self.native.is_some();
                 let shown = self.addressable();
                 let mut items = palette::phone::items(
@@ -235,6 +242,8 @@ impl Desk {
     fn palette_urgent(&self, item: &palette::Item) -> bool {
         match &item.target {
             Target::Terminal { id, .. } => self.activities.mark(id).needs_you(),
+            #[cfg(feature = "line2")]
+            Target::OnTwo(session, Some(block)) => self.waits_on_two(*session, *block),
             _ => false,
         }
     }

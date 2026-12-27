@@ -12,6 +12,7 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
+use crate::desk::phone::Phone;
 use crate::desk::phone::two::blocks_here;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
@@ -59,14 +60,35 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
             .window_drag()
             .child(back)
             .child(place(desk, p))
+            .children(chat(desk, p))
             .children(find(desk, p))
             .child(inbox),
     )
 }
 
+/// Between what an agent shows and what it said, where its hooks tell that.
+fn chat(desk: &Desk, p: &Look) -> Option<El> {
+    let two = desk.two()?;
+    two.chat()?;
+    let toggle = |d: &mut Desk| {
+        if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
+            on.two.toggle_chat();
+        }
+    };
+    Some(crate::features::chat::view::switch(
+        two.reads_chat(),
+        toggle,
+        p,
+    ))
+}
+
 /// Looks for words in what the block showed. A second tap has it away.
 fn find(desk: &Desk, p: &Look) -> Option<El> {
-    desk.two()?.pane.as_ref()?.seen()?;
+    let two = desk.two()?;
+    two.pane.as_ref()?.seen()?;
+    if two.reads_chat() {
+        return None;
+    }
     let look = floating_round(
         desk,
         "phone-find-open",
@@ -97,7 +119,7 @@ fn place(desk: &Desk, p: &Look) -> El {
             .color(ink.paint())
             .truncate()
     };
-    let label = format!("{title}, {detail}. Sessions");
+    let label = format!("{title}, {detail}. Switch session");
     let lines = col()
         .min_w(0.0)
         .shrink()
@@ -113,7 +135,7 @@ fn place(desk: &Desk, p: &Look) -> El {
         .radius(p.radius.md)
         .items_center()
         .label(label)
-        .on_press(Desk::open_phone_sessions)
+        .on_press(Desk::open_phone_switcher)
         .child(lines);
     touchable(place, p)
 }

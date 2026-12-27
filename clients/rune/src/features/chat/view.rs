@@ -2,7 +2,6 @@
 
 use phux_client_core::session::agent_transcript::{ToolStatus, TranscriptEntry};
 use phux_design::State;
-use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use rune_kit::ButtonVariant;
 
@@ -12,8 +11,7 @@ use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Button, PaneMode, Size, icons, pane_mode, pressable};
 
 /// The two views of the shown agent, the current one selected.
-pub(super) fn switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
-    let on = desk.features.chat.on.contains(id);
+pub(crate) fn switch(on: bool, toggle: impl Fn(&mut Desk) + 'static, t: &Tokens) -> El {
     let (key, label, help) = if on {
         ("chat-show-terminal", "Terminal", "Show the live terminal")
     } else {
@@ -23,22 +21,16 @@ pub(super) fn switch(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
             "Read this agent as a conversation",
         )
     };
-    let id = id.clone();
     let action = pressable(key, t)
         .focusable(true)
         .label(label)
         .help(help)
-        .on_press(move |d: &mut Desk| d.features.chat.toggle(&id));
+        .on_press(toggle);
     pane_mode(on, PaneMode::Chat, action, "-chat", t)
 }
 
 /// The transcript, newest at the bottom, and a way to reply under it.
-pub(super) fn conversation(
-    desk: &Desk,
-    id: &ResourceId,
-    entries: &[TranscriptEntry],
-    t: &Tokens,
-) -> El {
+pub(crate) fn conversation(desk: &Desk, key: &str, entries: &[TranscriptEntry], t: &Tokens) -> El {
     let s = &t.space;
     let open = &desk.features.chat.open;
     let reply = (desk.composer_owner().is_some() && desk.active_composer().is_none()).then(|| {
@@ -49,7 +41,7 @@ pub(super) fn conversation(
             .on_press(Desk::toggle_composer)
     });
     col()
-        .key(format!("chat-{id}"))
+        .key(key.to_owned())
         .role("log")
         .label("Conversation")
         .w_full()
