@@ -8,7 +8,7 @@ fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
     // Bound on every address, so the listener is a secure one that asks for
     // the pairing token as a real remote's does; dialed on loopback.
     let _server = far.serve("0.0.0.0:0");
-    let port = bound_quic_port(&far.root.join("s.sock"));
+    let port = bound_quic_port(&far.root.join(TWO));
     let quic = format!("127.0.0.1:{port}");
 
     let add = [
@@ -34,7 +34,7 @@ fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
     // `phux pair revoke` covers enrolled certificates: a live connection
     // with that certificate ends, and the next one is refused.
     let mut live = RawSession::open(&entry, port);
-    live.await_hello_ok();
+    live.await_welcome();
     let revoked = far.phux(&["pair", "revoke", &second]);
     assert!(revoked.status.success(), "{}", text(&revoked.stderr));
     assert_revoked(&mut live);
@@ -180,7 +180,7 @@ fn assert_revoked(live: &mut RawSession) {
     let frames = live.frames_until_close();
     let reason = live.close_reason();
     assert!(
-        reason.starts_with("Some("),
+        reason.contains("ApplicationClosed"),
         "the server closed the revoked connection: {reason}; frames: {frames:?}"
     );
     for frame in &frames {
@@ -213,7 +213,7 @@ impl Enrolled {
         let far = FarHost::new(dir.path());
         let ssh = far.fake_ssh(dir.path());
         let server = far.serve("0.0.0.0:0");
-        let port = bound_quic_port(&far.root.join("s.sock"));
+        let port = bound_quic_port(&far.root.join(TWO));
         let quic = format!("127.0.0.1:{port}");
         let add: Vec<String> = [
             "host",

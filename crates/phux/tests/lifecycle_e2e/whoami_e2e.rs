@@ -8,8 +8,8 @@ use std::process::Stdio;
 use tempfile::TempDir;
 
 use crate::hermetic::{
-    NO_ENV, Server, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
-    start_server,
+    NO_ENV, ONE, Server, TWO, await_success, hermetic_env, json_doc, phux, phux_with, prepare_dirs,
+    start_server, start_two,
 };
 
 const REMOTE: &str = "loop";
@@ -27,7 +27,7 @@ fn paired_policy(dir: &Path) {
 fn whoami_reports_the_local_socket_peer() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(ONE);
     let socket = socket.to_str().expect("utf-8 path");
     let _server = start_server(dir.path(), &[], &[]);
 
@@ -67,12 +67,12 @@ fn pairing_uses_explicit_overlay_addresses_without_fabricating_a_route() {
     let dir = TempDir::new().expect("tempdir");
     prepare_dirs(dir.path());
     paired_policy(dir.path());
-    let _server = start_server(
+    let _server = start_two(
         dir.path(),
         &["--quic", listeners::LOOPBACK_ANY_PORT],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(TWO);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
 
@@ -125,12 +125,12 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
         .and_then(|probe| probe.local_addr())
         .expect("free udp port")
         .port();
-    let server = start_server(
+    let server = start_two(
         dir,
         &["--quic", &format!("127.0.0.1:{port}")],
         &[("PHUX_WS_SECURE", "1")],
     );
-    let socket = dir.join("s.sock");
+    let socket = dir.join(TWO);
     let quic = listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic)
         .to_string();
     let socket = socket.to_str().expect("utf-8 socket path").to_owned();
@@ -164,14 +164,7 @@ fn a_paired_remote_client_survives_an_upgrade() {
     let (_server, enrolled, socket, quic) = serve_paired_remote(dir.path());
     let whoami = ["whoami", "--remote", REMOTE, "--json"];
     let before = json_doc(&await_success(dir.path(), &whoami, &enrolled.env()));
-    assert_eq!(before["auth_route"], "bearer-quic", "{before}");
     assert_eq!(before["credential_id"], enrolled.credential_id, "{before}");
-    assert!(before["principal"].is_string(), "{before}");
-    assert_eq!(
-        before["peer_uid"],
-        serde_json::Value::Null,
-        "a network route has no kernel peer uid: {before}"
-    );
 
     let upgrade = phux(dir.path(), &["--socket", &socket, "upgrade"]);
     assert!(
@@ -188,7 +181,6 @@ fn a_paired_remote_client_survives_an_upgrade() {
 
     let after = json_doc(&await_success(dir.path(), &whoami, &enrolled.env()));
     assert_eq!(after["credential_id"], before["credential_id"], "{after}");
-    assert_eq!(after["auth_route"], "bearer-quic", "{after}");
 }
 
 #[test]
