@@ -17,7 +17,7 @@ use crate::ports::{ListeningPort, parse_ports};
 /// One observed change to a Terminal's `phux.controller/v1` record: the
 /// connection that last typed into it changed, or left.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControllerUpdate {
+pub(crate) struct ControllerUpdate {
     /// The Terminal whose controller changed.
     pub terminal: ResourceId,
     /// The record as the server wrote it, or `None` once that connection
@@ -28,7 +28,7 @@ pub struct ControllerUpdate {
 /// One observed change to the TCP ports a Terminal's process tree listens
 /// on (its `phux.ports/v1` record).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PortsUpdate {
+pub(crate) struct PortsUpdate {
     /// The Terminal whose ports changed.
     pub terminal: ResourceId,
     /// The full list now, or `None` when the record went away or does not
@@ -120,10 +120,4 @@ pub(super) fn agent_update(
         record,
         previous,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
 }

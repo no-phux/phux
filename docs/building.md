@@ -16,7 +16,7 @@ Drive a pane from code, show agent activity or report the status of your own pro
 - [MCP](./agents.md#mcp) over stdio; [parity table](./reference/parity.md).
 - [`phux watch`](./scripting.md#watching-events): JSON lines.
 - [Server protocol](./protocol.md): binary frames; [compatibility](./compatibility.md)
-  is the 1.x rule and [`wire-schema.json`](./spec/wire-schema.json) is generated.
+  is the 1.x rule and [`wire-schema-2.json`](./spec/wire-schema-2.json) is generated.
 - [Program Status Protocol (OSC 7501)](./program-protocol.md): one escape
   sequence, no socket.
 - [Plugin API](./plugins.md): a `phux-plugin.toml` directory.
@@ -136,17 +136,17 @@ phux agent list --json
       "state": "blocked",
       "confidence": 1.0,
       "attention": "high",
-      "title": "phux-ask[deploy-7]:Deploy to staging??s=yes|no",
+      "title": "Deploy the app",
       "cwd": "/home/me/src/app",
       "sources": [
         {
           "kind": "agent_record",
-          "signal": "phux.agent/v1 record published for this pane",
+          "signal": "what `phux agent set` said",
           "confidence": 1.0,
-          "observed": "{\"name\":\"reviewer\",\"kind\":\"claude\",\"state\":\"blocked\"}"
+          "observed": "{\"name\":\"reviewer\",\"kind\":\"claude\",\"state\":\"unknown\"}"
         }
       ],
-      "explanation": "the phux.agent/v1 record for this pane (ADR-0040)",
+      "explanation": "its creator says blocked",
       "agent_session": { "resource": "@2", "provider": "claude", "native_id": "4f0c2a9e" },
       "address": "%reviewer",
       "address_refusal": null
@@ -176,17 +176,16 @@ or `phux ask`. Every watcher of the pane gets:
 
 <!-- contract: asked-event -->
 ```json
-{"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"],"elapsed_seconds":null,"seq":12,"ts_ms":1794690502155}
+{"event":"asked","terminal":"@1","id":"deploy-7","question":"Deploy to staging?","suggestions":["yes","no"]}
 ```
 
-`phux ask --json` acknowledges with `schema_version: 1` and the question
-fields above (no `seq`/`ts_ms`). Omitted/empty `--id` becomes `ask-<pid>`.
+`phux ask --json` acknowledges with `schema_version: 1`, the
+fields above and a nullable `elapsed_seconds`. Omitted/empty `--id` becomes `ask-<pid>`.
 Limits: ID 128 UTF-8 bytes, question 4096, at most 16 suggestions of 512 bytes,
 each with non-whitespace text. SDK-owned panes require their native
 controller. A pane whose shell is at its prompt refuses a question: nothing there
-would read the answer. While a title question is open, `title` is the `phux-ask` line; a
-`phux ask` question sets no title and is read with `phux agent questions @1`.
-There, on a 2.0 server, `question` is one line, and one that does not fit in it
+would read the answer. Either kind sets no `title` and is
+read with `phux agent questions @1`. There `question` is one line, and one that does not fit in it
 is whole in `body`.
 
 On a 2.0 server whoever asks reads the answer, and phux types it nowhere:
@@ -222,7 +221,7 @@ phux agent answer --id deploy-7 --choice 1 --json @1
   "ask": { "id": "deploy-7", "question": "Deploy to staging?", "suggestions": ["yes", "no"] },
   "answer": "yes",
   "source": "choice",
-  "operation_id": "59d77208-06fb-4a80-98c6-57a532297c49",
+  "operation_id": "citu7teqxjeuhbrqeaixcet3rm",
   "delivered": true
 }
 ```
@@ -261,42 +260,22 @@ finds and answers a question on a throwaway server.
 
 ## Who is typing
 
-A 2.0 server has none of the metadata keys from here on.
-
-`phux resource show --json` carries `controller` for the connection that last
-typed into the pane (key/paste, attached or `send-keys`):
+`phux resource show --json` says in `controller` who has the keyboard to
+themselves, and `null` while everybody may type:
 
 ```json
-{ "client": 7, "client_name": "phux-mobile", "route": "bearer-quic", "remote": true, "platform": "ios" }
+{ "client": 7, "client_name": "phux-mobile" }
 ```
 
-`client` matches `input_holder`/`viewers`; `client_name` is self-reported or
-`null` from `bphux/<v>`, `phux-cli/<v>` (any headless verb including MCP
-`phux_run`), or `phux-mcp/<v>`. `route` is `phux whoami`'s `auth_route`;
-`remote` is false for owner socket and loopback; `platform` is the client's
-`HELLO` word (`[a-z0-9-]{1,16}`), absent if none. `controller` clears when the
-connection closes; through a hub it names the hub. On a 2.0 server it is
-whoever has the keyboard to itself, and `null` while nobody does. `phux watch` emits
-`controller_changed`. Use it to pick a prompt, never to grant anything.
+`client` is the number of a connection, and `client_name` what it calls itself.
+Use it to pick a prompt, never to grant anything.
 
 ## Who sized a pane
 
 When views differ in size, the pane takes one view's size and others letterbox
-or crop. `phux resource show --json` names that view as `sized_by` (the
-connection whose `RESIZE_TERMINAL` or viewport last set the size), with
-`client`, `client_name`, `platform`:
-
-```json
-{ "client": 9, "client_name": "phux-rune/0.9.0", "platform": "ios" }
-```
-
-It clears when the connection closes. Clients subscribe to the Terminal-scoped
-`phux.sized-by/v1` key to name who made a pane smaller; the TUI and desktop
-app write it in the letterbox margin, and Lock view size takes it back.
-
-A view that stops showing a pane sets `phux.view.size-release/v1` to `true` on it
-(`features_ext2.SIZE_RELEASE`): the pane takes the size of the view used last
-among the others that gave one.
+or crop. `sized_by` in `phux resource show --json` names that view, with the same
+two fields. The terminal UI and the desktop app write it in the margin, and Lock
+view size takes the size back.
 
 ## Which ports a pane listens on
 
@@ -311,26 +290,15 @@ foreground program):
 One entry per bound `(family, address, port)`, sorted by port, at most 64;
 workers sharing one socket are one, naming the lowest `pid`. `address` tells
 loopback (`127.0.0.1`, `::1`) from any interface (`0.0.0.0`, `::`). `[]` means
-none; `null` means not sampled yet, older server, other platform, or an
-unreadable process tree (`exec sudo`). A 2.0 server
-looks when it is asked, and says `more_ports: true` when there are more. The server samples the pane's process
-tree on identity rechecks (about five seconds; sooner on foreground changes),
-and `[]` once the pane process exits. The list can be five seconds old: `pid`
-is for telling entries apart, never for signalling.
-
-`phux watch` emits `ports_changed` with the whole list each change. Like
-`controller_changed`, it is a level, not a journaled event, so `--after` does
-not replay it; read `resource show` for the current list. A server-wide watch
-follows three metadata keys per pane (agent, controller, ports). The record is
-the server-owned `phux.ports/v1` Terminal key; a client runtime follows it
-only for asked panes (`ControlPlane::follow_ports`, then `listening_ports`
-and `PaneDescriptor::ports`).
+none, `null` that the server can't tell, as for an unreadable process tree
+(`exec sudo`), and `more_ports: true` that there are more. The server looks when it
+is asked and tells nobody of a change, so ask again. `pid` is for telling entries
+apart, never for signalling.
 
 ## What runs in a pane
 
-The server-owned `phux.pane-occupant/v1` Terminal key says it, and
-`SUBSCRIBE_METADATA` tells each change, so nothing has to ask again. It needs
-`observe` on the pane; a hub passes it on for a satellite's panes.
+On the [wire](./protocol.md#reading-and-what-changes) a terminal's status has it as
+`occupant`, and an event tells each change:
 
 ```json
 {"foreground": "bash", "is_pane_shell": true, "background": false,
@@ -350,10 +318,8 @@ The server-owned `phux.pane-occupant/v1` Terminal key says it, and
 
 ## Which agents are installed
 
-The server-owned global key `phux.agents.installed/v1` is a JSON array of names to
-start them with, such as `["claude", "codex"]`. `GET_METADATA` answers with what is
-known and makes the server ask your shell again, which takes a moment; subscribe
-first to be told when the list is another one. Absent means not looked yet.
+On the wire the host's method `host.agents` answers with the names to start them
+with, such as `["claude", "codex"]`. It asks your shell, which takes a moment.
 
 ## Host checklist
 
@@ -380,7 +346,7 @@ Adding an item or field keeps `schema_version`; renaming or removing bumps it.
 `phux watch` lines carry no `schema_version` but follow the same rule. The
 wire follows [Compatibility](./compatibility.md). Each `contract:` block on
 this page is checked by
-[`client_contract.rs`](../crates/phux/src/commands/agent/client_contract.rs).
+[`building.rs`](../crates/phux/tests/server2/building.rs).
 
 ## Not shipped
 

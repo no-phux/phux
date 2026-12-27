@@ -121,9 +121,3 @@ pub struct AppOpenDocument {
     /// again with `phux_documents`.
     pub documents: Vec<ListedDocument>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

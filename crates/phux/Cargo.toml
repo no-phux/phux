@@ -30,12 +30,8 @@ name = "server2"
 path = "tests/server2/main.rs"
 
 [features]
-decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
 
 [dependencies]
-# Offline fleet attestations use dedicated keys, never terminal credentials.
-ed25519-dalek = "3"
-getrandom = "0.4"
 hex = "0.4"
 # Native ANSI tokens only; output.rs owns the styling policy.
 anstyle = "1.0"
@@ -51,9 +47,6 @@ phux-terminal.workspace = true
 phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
-phux-agent-session.workspace = true
-# Durable SDK owner; the daemon-managed guardian outlives native viewers.
-phux-agent-host.workspace = true
 phux-client.workspace = true
 # `archive import --plan` prints the shared host/directory/project lines.
 phux-client-core.workspace = true
@@ -66,7 +59,7 @@ phux-config.workspace = true
 phux-design.workspace = true
 # `phux agent surface standing` exits once `phux update` replaced its binary.
 phux-resource.workspace = true
-# `phux mission`: the mission documents and the work store's keeper and client.
+# `phux mail` and `phux claim`: the work store's keeper and client.
 phux-work.workspace = true
 phux-plugin.workspace = true
 phux-lua.workspace = true
@@ -122,8 +115,6 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 # Command-level wire mocks, and the 2.0 server tests, encode frames with `BytesMut`.
 bytes.workspace = true
-# The one scripted server (`phux_client::testkit`); dev-only.
-phux-client = { workspace = true, features = ["testkit"] }
 # A test of a link that breaks serves a WebSocket handshake.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
@@ -139,11 +130,8 @@ tempfile.workspace = true
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
-# Validates `phux mission --json` against the committed JSON Schema; the
-# default features pull an HTTP resolver this schema does not use.
+# Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
-# Read-only inspection of the work store while the keeper holds its lock.
-rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"
 blake2 = "0.11"

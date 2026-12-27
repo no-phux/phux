@@ -67,8 +67,7 @@ pub(crate) struct ManArgs {}
 #[usage(
     example = "phux archive export -o sessions.json",
     example = "phux archive import --plan sessions.json",
-    example = "phux archive import sessions.json",
-    after_help = "See also: `phux mission archive` archives a task, not sessions."
+    example = "phux archive import sessions.json"
 )]
 pub(crate) struct ArchiveArgs {
     #[usage(subcommand)]

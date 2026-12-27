@@ -26,7 +26,7 @@ phux send-keys "$pane" \
 section "phux agent questions: what is open"
 id=""
 for (( attempt=0; attempt<200; attempt++ )); do
-    questions="$(phux agent questions --json "$pane")"
+    questions="$(phux agent questions "$pane")"
     id="$(printf '%s' "$questions" | json 'd["questions"][0]["id"] if d["questions"] else ""')"
     [[ -n "$id" ]] && break
     sleep 0.1

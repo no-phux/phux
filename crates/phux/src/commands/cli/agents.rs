@@ -1,8 +1,6 @@
 //! The `Agents` verbs.
 
-use crate::commands::{
-    JsonOpt, NoteLevelArg, SignalArg, SpawnSplit, agent, coord, mission::MissionAction,
-};
+use crate::commands::{JsonOpt, NoteLevelArg, SignalArg, SpawnSplit, agent, coord};
 use usage::Args;
 
 /// Start an agent integration in a new pane
@@ -221,25 +219,6 @@ pub(crate) struct SignalArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Track tasks in the local work store
-///
-/// A background process, started on demand, writes each bound agent's
-/// state into its task. `start` and `add --start` dial the phux server to
-/// create the worktree session and launch the agent.
-///
-/// Exit status: 0 success; 1 the task or store refused; 2 the command
-/// line was refused, or a failed start left its worktree.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux mission add \"fix the login redirect\"",
-    example = "phux mission list",
-    example = "phux mission start --expected-revision 1 phux/3"
-)]
-pub(crate) struct MissionArgs {
-    #[usage(subcommand)]
-    pub(crate) action: Option<MissionAction>,
-}
-
 /// Send, read, and acknowledge mail between agents
 ///
 /// Mail lives in this host's work store and survives restarts; on a host
@@ -256,8 +235,7 @@ pub(crate) struct MissionArgs {
 #[usage(
     example = "phux mail send @749 -t login -m \"tests pass on main\"",
     example = "phux mail read --peek",
-    example = "phux mail wait --json",
-    after_help = "See also: `phux chat` holds a conversation with a person or another agent."
+    example = "phux mail wait --json"
 )]
 pub(crate) struct MailArgs {
     #[usage(subcommand)]

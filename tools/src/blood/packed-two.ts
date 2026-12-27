@@ -1,41 +1,26 @@
 // Installs a packed archive of the `blood` channel into a HOME of its own and lives on its 2.0 server:
 // `phux` starts it, it takes what is typed, a second build takes over from it, and it comes back when it is killed.
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
+import { name, replace } from "../release/build-name.ts";
 import { killedCheck } from "./killed.ts";
 import { deviceCheck } from "./packed-device.ts";
 import { Attach, Home, run, until } from "./packed.ts";
 
 /** The server is a 2.0 one because its socket is called so (crates/phux-config-core). */
 const SOCKET = "phux2.sock";
-/** How a build names itself: the channel and the start of the commit. No commit starts so. */
-const named = (commit: string): Buffer => Buffer.from(`+blood.${commit.slice(0, 7)}`);
-const SECOND = named("2".repeat(40));
+/** No commit is called so. */
+const SECOND = "2".repeat(40);
 
 /** Puts another build in the place of the installed one, as `phux update` does: this one by another name. */
-async function second(home: Home, commit: string): Promise<void> {
+function second(home: Home, commit: string): void {
   const program = readFileSync(home.phux);
-  let at = program.indexOf(named(commit));
-  if (at < 0) throw new Failure(`phux does not know that it is ${commit}`);
-  for (; at >= 0; at = program.indexOf(named(commit), at + 1)) SECOND.copy(program, at);
-  const next = `${home.phux}.next`;
-  writeFileSync(next, program, { mode: 0o755 });
-  // A Mac runs nothing whose bytes are not those that were signed.
-  if (process.platform === "darwin") {
-    await run(["codesign", "--force", "--sign", "-", next], { PATH: "/usr/bin:/bin" });
-  }
-  renameSync(next, home.phux);
+  if (!program.includes(commit)) throw new Failure(`phux does not know that it is ${commit}`);
+  name(program, "blood", SECOND, []);
+  replace(home.phux, program);
 }
 
 /** Whoever names no server gets a 2.0 one, and nothing of 1.x. */
@@ -108,10 +93,10 @@ export async function packedTwoCheck(archive: string, say: (line: string) => voi
     await shows("work", "pid ");
     const before = await phux("snapshot", "work");
     say("ok  2.0: phux new");
-    await second(home, commit);
+    second(home, commit);
     await phux("upgrade", "--json");
     const serves = String(table(JSON.parse(await phux("status", "--json")))["server_version"]);
-    if (!serves.includes(SECOND.toString()))
+    if (!serves.includes(`+blood.${SECOND.slice(0, 7)}`))
       throw new Failure(`${serves} serves, not the second build`);
     await phux("send-keys", "work", "after", "Enter");
     await shows("work", "after\nafter");

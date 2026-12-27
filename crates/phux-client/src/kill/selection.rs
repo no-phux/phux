@@ -6,7 +6,7 @@ use crate::selector::{self};
 
 /// A successful [`selected`] kill.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Selected {
+pub(crate) struct Selected {
     /// Interleaved notices from the kill command(s) themselves (a hub's
     /// per-satellite unreachability on the kill round trip).
     pub interleaved: Vec<String>,
@@ -20,7 +20,7 @@ pub struct Selected {
 /// The request identity actually observed, not an eagerly formatted recovery document.
 /// Certainty belongs to the outcome variant; the scope and safe next action are fixed.
 #[derive(Debug, Default)]
-pub struct KillIdentity {
+pub(crate) struct KillIdentity {
     /// Original operation bytes, absent for an unkeyed close.
     pub operation: Option<IdempotencyKey>,
     /// Actual organization authority identity, never inferred from a handle or path.
@@ -52,7 +52,7 @@ impl KillIdentity {
 
 /// Why [`selected`] did not kill the target.
 #[derive(Debug, thiserror::Error)]
-pub enum KillError {
+pub(crate) enum KillError {
     /// The authority proved this close was not sent.
     #[error("kill not sent for {target}: {message}")]
     NotSent {

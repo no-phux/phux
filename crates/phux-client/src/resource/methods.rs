@@ -6,15 +6,3 @@
 
 /// `schema_version` of the `resource methods --json` document.
 pub const METHODS_SCHEMA_VERSION: u32 = 1;
-
-#[cfg(test)]
-mod tests {
-    use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
-    use phux_protocol::ids::{SessionId, WindowId};
-    use phux_protocol::kinds::{Carrier, FeatureGate, SERVER_METHODS};
-    use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-
-    use super::*;
-    use crate::testkit::{ScriptSpec, serve_one};
-
-}

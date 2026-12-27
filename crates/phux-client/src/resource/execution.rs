@@ -33,15 +33,3 @@ pub(crate) fn observation(
         persistence_pending: activation.persistence_pending,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use phux_protocol::{
-        api::{ExecutionOutcome, ExecutionRef},
-        caps::ServerFeatureExt,
-        ids::hex16,
-        wire::frame::{Command, FrameKind, SessionLifetime},
-    };
-
-}

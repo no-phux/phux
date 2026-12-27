@@ -75,7 +75,7 @@ impl HubLink {
     ///
     /// Invalid endpoints, CA fingerprints, or non-absolute identity paths.
     /// Conversation records additionally require enabled, mail-only entries.
-    pub fn from_entry(entry: &phux_config::UplinkConfigEntry) -> Result<Self, String> {
+    pub(crate) fn from_entry(entry: &phux_config::UplinkConfigEntry) -> Result<Self, String> {
         let refused = |why: String| format!("[[uplink]] {:?} to {}: {why}", entry.name, entry.hub);
         if !entry.client_cert.is_absolute() || !entry.client_key.is_absolute() {
             return Err(refused(
@@ -228,24 +228,4 @@ fn readable(fd: &OwnedFd) -> bool {
         tv_nsec: i64::from(LIFELINE_POLL.subsec_nanos()),
     };
     matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(n) if n > 0)
-}
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-
-    fn entry() -> phux_config::UplinkConfigEntry {
-        phux_config::UplinkConfigEntry {
-            name: "participant".to_owned(),
-            hub: "hub.example:8788".to_owned(),
-            server_name: None,
-            ca_fingerprint: format!("sha256:{}", "ab".repeat(32)),
-            client_cert: PathBuf::from("/credentials/cert.pem"),
-            client_key: PathBuf::from("/credentials/key.pem"),
-            enabled: true,
-            link: phux_config::UplinkLink::Full,
-        }
-    }
-
 }

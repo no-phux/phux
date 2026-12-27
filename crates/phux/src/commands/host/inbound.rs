@@ -74,17 +74,6 @@ impl HubFiles {
     }
 }
 
-mod chat;
-pub(crate) use chat::{MailInvitation, mint_mail_invitation, withdraw_mail_invitation};
-
-/// Withdraw an unredeemed ticket.
-pub(super) fn withdraw_ticket(registry: &Path, id: &str) -> Result<(), String> {
-    let tickets_path = tickets::tickets_path(registry);
-    tickets::revoke_ticket(&tickets_path, id)
-        .map(drop)
-        .map_err(|err| err.to_string())
-}
-
 /// A minted ticket and where it was registered.
 struct Minted {
     name: String,
@@ -276,6 +265,11 @@ pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
     .map_err(|err| err.to_string())
 }
 
+/// A machine that was to see one share and nothing else.
+fn no_shares() -> CliError {
+    *crate::commands::two::only_in_one("`--share-only`", "").err
+}
+
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.
 pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool) -> ExitCode {
     let code = match read_code(code).and_then(|code| JoinCode::parse(&code)) {
@@ -289,7 +283,11 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
             return json_err::emit(json, &err, 2);
         }
     };
-    let requested = match flags::requested_link(code.link, mail_only, share_only) {
+    // Before the code is used up.
+    if share_only || code.link == UplinkLink::ShareOnly {
+        return json_err::emit(json, &no_shares(), 2);
+    }
+    let requested = match flags::requested_link(code.link, mail_only) {
         Ok(link) => link,
         Err(message) => {
             let err = CliError::new(

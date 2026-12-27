@@ -95,9 +95,9 @@ when its inputs changed since the commit `next.json` names.
 `blood` is `next` for the `BLOOD` branch, phux on the
 [Blood](https://github.com/anomalyco/blood) terminal engine, until that branch
 merges. A push to `BLOOD` starts `blood.yml`, which builds the archives beside
-the tests and publishes them to `blood.json` when every test is green. It leaves
-out what the change cannot affect. These builds use thin LTO, which takes less
-time than the full LTO of `next` and stable.
+the tests and publishes them to `blood.json` when phux's own tests are green. `clients/rune`
+and what else `ci.yml` tries go on after that, and open an issue when they fail. It leaves out what the change cannot affect. These builds use
+no LTO, which takes less time than the full LTO of `next` and stable.
 
 GitHub runs schedules from `main` only, so `next.yml` there starts `blood.yml`
 every four hours with everything in it, and Blood's newest compiler. By

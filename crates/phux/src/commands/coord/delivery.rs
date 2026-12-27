@@ -15,7 +15,7 @@ use phux_work::{Client, Mail, OperationId, ReleaseMail, SettleMail, WaitMail};
 use serde_json::{Value, json};
 use usage::ValueEnum;
 
-use super::{SCHEMA, emit, mail_store as store};
+use super::{SCHEMA, emit, store};
 
 /// How long `wait` holds when nothing is waiting, in seconds.
 const DEFAULT_WAIT_SECS: u64 = 300;
@@ -90,7 +90,7 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
     }
     let receipt = match args.lease.then(OperationId::generate).transpose() {
         Ok(receipt) => receipt,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::store::report(json, &err, SCHEMA),
     };
     let stdin = std::io::stdin();
     let lifeline = args.until_stdin_closes.then(|| stdin.as_fd());
@@ -101,7 +101,7 @@ pub(super) fn wait(args: WaitArgs, me: &str, json: bool) -> ExitCode {
     };
     let mail = match taken {
         Ok(mail) => mail,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::store::report(json, &err, SCHEMA),
     };
     let text = inbox_text(&mail);
     let line = if json {
@@ -134,7 +134,7 @@ pub(super) fn hook_context(event: HookEvent, me: &str) -> ExitCode {
     };
     let mail = match client.wait_mail(request) {
         Ok(mail) => mail,
-        Err(err) => return super::super::mission::report_as(false, &err, SCHEMA),
+        Err(err) => return super::super::store::report(false, &err, SCHEMA),
     };
     inbox_text(&mail).map_or(ExitCode::SUCCESS, |text| {
         hand_over(
@@ -195,14 +195,14 @@ pub(super) fn release(ids: &[String], me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::super::store::report(json, &err, SCHEMA),
     }
 }
 
 pub(super) fn settle(receipt: &str, delivered: bool, me: &str, json: bool) -> ExitCode {
     let receipt = match OperationId::parse(receipt) {
         Ok(receipt) => receipt,
-        Err(err) => return super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::super::store::report(json, &err, SCHEMA),
     };
     let client = match store(json) {
         Ok(client) => client,
@@ -221,7 +221,7 @@ pub(super) fn settle(receipt: &str, delivered: bool, me: &str, json: bool) -> Ex
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::super::store::report(json, &err, SCHEMA),
     }
 }
 
@@ -300,26 +300,8 @@ fn inbox_text(mail: &[Mail]) -> Option<String> {
 }
 
 fn letter(mail: &Mail) -> String {
-    let record =
-        std::env::var_os(phux_client::conversation::CONTEXT_ENV).map(std::path::PathBuf::from);
-    letter_in(mail, record.as_deref())
-}
-
-fn letter_in(mail: &Mail, record: Option<&std::path::Path>) -> String {
     let id = mail.id.to_hex();
     let (from, thread) = (&mail.from, &mail.thread);
-    if let Some(record) = record {
-        let send = crate::commands::chat::messages::reply_command(record, "send");
-        let read = crate::commands::chat::messages::reply_command(record, "read");
-        let ack = crate::commands::chat::messages::reply_command(record, "ack");
-        return format!(
-            "From {from} in thread {thread} (id {id}, sent {}):\n{}\n\
-             This is an explicitly scoped phux chat, not a terminal-control grant.\n\
-             Reply with `{send} -m '...'`; read history with `{read}`; acknowledge with `{ack} --id {id}`.",
-            mail.created_at,
-            bounded(&mail.body),
-        );
-    }
     let cut = if mail.body.chars().count() > BODY_CHARS {
         format!(
             "\n[cut at {BODY_CHARS} characters; read it whole with `phux mail read --thread {thread} --all`]"

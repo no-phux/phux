@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::blocks::Runs;
 use phux_client::explain::server_pid;
-use phux_config::socket::{default_socket_path, is_line_two, kept_sockets, same_socket};
+use phux_config::socket::{default_socket_path, kept_sockets, same_socket};
 use phux_resource::proc_query::{process_argv, process_executable};
 
 use super::{LiveUpgrade, UpgradeAck, request_with_retry};
@@ -13,9 +14,6 @@ use crate::commands::update::apply::BACKUP_DIR;
 use crate::commands::update::channel::of_build;
 use crate::commands::update::handoff::{Handoff, Served};
 use crate::commands::update::source::{Probe, detect};
-
-/// What a server that runs this phux says of itself.
-const OURS: &str = env!("PHUX_VERSION_LABEL");
 
 /// Which servers are upgraded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +84,7 @@ impl<'a> Asking<'a> {
                 Handoff::NoServer
             };
         };
-        if !is_line_two(socket) {
+        if Runs::at(socket).is_other() {
             return Handoff::LeftAlone;
         }
         let is_asked_for = is_usual || self.named.is_some_and(|named| same_socket(named, socket));
@@ -100,7 +98,7 @@ impl<'a> Asking<'a> {
             let version = LiveUpgrade::new(socket, true)
                 .ok()
                 .and_then(|env| env.version());
-            if version.as_deref() == Some(OURS) {
+            if version.as_deref() == Some(phux_config::build_name::label()) {
                 return Handoff::Current;
             }
             if which == Which::Look {

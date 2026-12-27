@@ -15,7 +15,7 @@ use crate::state::Degradation;
 
 /// One `GET_METADATA` round-trip for `pane`'s agent record; a refusal stays
 /// distinct from "no record".
-pub async fn get_record(
+pub(crate) async fn get_record(
     conn: &mut Connection,
     pane: &ResourceId,
     request_id: u32,
@@ -84,7 +84,7 @@ pub(crate) async fn fetch_index_on<'a>(
 
 /// One pipelined `GET_METADATA` per pane for its agent record, answers in
 /// `panes` order; a refusal stays distinct from "no record".
-pub async fn get_records(
+pub(crate) async fn get_records(
     conn: &mut Connection,
     panes: &[&ResourceId],
     first_request_id: u32,
@@ -108,6 +108,3 @@ pub async fn get_records(
         .collect();
     Ok((answers, Degradation::from_interleaved(&interleaved)))
 }
-
-#[cfg(test)]
-mod tests {}

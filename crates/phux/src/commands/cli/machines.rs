@@ -14,7 +14,7 @@ The file goes from one computer in `phux host ls` to another. SRC is an absolute
 The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over ssh.",
     example = "phux cp /srv/logs/app.log mini:",
     example = "phux cp --pane @7 edge:/var/log/syslog mini:",
-    after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server, and `phux share` syncs a folder."
+    after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server."
 )]
 pub(crate) struct CpArgs {
     /// Absolute path on the server, or `HOST:/absolute/path` on another
@@ -43,7 +43,7 @@ pub(crate) struct CpArgs {
 The file comes from the server you connect to, or from another computer in `phux host ls`, to this client's filesystem. SOURCE is an absolute path on that server or `HOST:/path` on another computer. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.",
     example = "phux download /srv/logs/app.log",
     example = "phux download --force edge:/var/log/syslog ./syslog",
-    after_help = "See also: `phux upload` sends a file the other way, `phux cp` copies one between machines, and `phux share` syncs a folder."
+    after_help = "See also: `phux upload` sends a file the other way, and `phux cp` copies one between machines."
 )]
 pub(crate) struct DownloadArgs {
     /// Absolute path on the server, or `HOST:/path` on another computer in

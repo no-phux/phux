@@ -62,9 +62,8 @@ sent. Re-observe before acting; do not repeat a command because its response was
 lost.
 
 `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
-tab's name, not its number. Shares are not there yet. A command
-or flag that is missing is refused with `unsupported_server`, exit 2, and does
-nothing.
+tab's name, not its number. A command or flag that is missing is refused with
+`unsupported_server`, exit 2, and does nothing.
 
 ## Safety
 
@@ -165,17 +164,12 @@ own branch: a fix, investigation, or review. Each handoff starts another agent
 on the user's account, so only when the user asked for it. Keep work you are
 already doing in your own turn.
 
-On a phux 2.0 server, give the agent a branch of its own with
-`phux worktree new BRANCH --json -- claude`, then prompt it. On any other, run a
-mission from inside the repository; phux creates the task, worktree,
-branch, and a visible worker session:
+From inside the repository, give the agent a branch and a visible session of
+its own, then prompt it with the task, its limits and what counts as proof:
 
 ```sh
 phux launch --list                       # agent kinds you can start
-phux mission add "Fix the flaky login test" --start --agent claude \
-  --description "Open a PR; don't merge. Evidence: the failing CI run." --json
-phux mission show phux/3 --json          # the alias add printed
-phux mission list --json
+phux worktree new fix-login --json -- claude
 ```
 
 When the human must decide, ask through phux and wait for the answer:

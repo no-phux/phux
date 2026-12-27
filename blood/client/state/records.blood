@@ -13,6 +13,8 @@ pub struct Occupant {
     pub own_shell: bool = false,
     /// The last command that was typed, and Git's branch where it is.
     pub command: str = "",
+    /// What it exited with, once it ended.
+    pub exit: Option<i64> = .None,
     pub branch: str = "",
     pub password: bool = false,
     /// Whole lines are read, not keys.
@@ -25,6 +27,7 @@ pub fn Core.occupied(mut c: Core, i: u64, o: Occupant) {
     c.client.panes[i].script = o.script.clone()
     c.client.panes[i].own_shell = o.own_shell
     c.client.panes[i].command = o.command.clone()
+    c.client.panes[i].last_exit = o.exit
     c.client.panes[i].branch = o.branch.clone()
     c.client.panes[i].asker_gone = o.shell_waits()
     c.client.panes[i].password = o.password

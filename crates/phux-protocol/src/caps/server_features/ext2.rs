@@ -21,7 +21,7 @@ define_server_feature_word! {
         /// `features_ext.FORWARD_TCP`; a client MUST see the bit first.
         ForwardUnix = FORWARD_UNIX = 0x0000_0008,
         /// The server answers `SHARE`: read, write, list, and remove files in a
-        /// named share (`docs/share.md`). Advertised only while `[share] enabled`
+        /// named share. Advertised only while `[share] enabled`
         /// is true. A client MUST see the bit first.
         Share = SHARE = 0x0000_0010,
         /// The server answers `AGENT_SESSION_ENDPOINT`: the provider endpoint of

@@ -158,7 +158,7 @@ impl AttachError {
     /// Whether the installed deadline expired before the server answered
     /// (`connection::install_deadline`): the handshake or one request.
     #[must_use]
-    pub fn is_timeout(&self) -> bool {
+    pub(crate) fn is_timeout(&self) -> bool {
         matches!(self, Self::Io(io) if io.kind() == std::io::ErrorKind::TimedOut)
     }
 

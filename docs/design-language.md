@@ -5,7 +5,7 @@ order: 5
 
 # Design language
 
-The contract every phux client (Rune, TUI, phux-web, mobile, website) follows
+The contract every phux client (desktop, terminal, mobile, website) follows
 for colour, type, status and artwork. Values live in the tokens and brand
 bundle; none are restated here.
 

@@ -76,7 +76,7 @@ fn attach_remote_target(
     use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
 
     if commands::attach::far::linked(target).is_some() {
-        return commands::two::attach_there(target, session, rec);
+        return commands::two::attach_there(target, session, None, rec);
     }
     let target = match parse_target(target) {
         Ok(target) => target,
@@ -85,7 +85,7 @@ fn attach_remote_target(
             return ExitCode::from(2);
         }
     };
-    commands::remote_target::run(RemoteAttach {
+    commands::remote_target::run(&RemoteAttach {
         target,
         session,
         code,
@@ -150,6 +150,10 @@ fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
 
 /// Run `phux attach`: resolve the recording plan, then dial whichever
 /// transport the flags named.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "every verb entry point takes its parsed Args by value, as dispatch hands them over"
+)]
 pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCode {
     let commands::AttachArgs {
         session,

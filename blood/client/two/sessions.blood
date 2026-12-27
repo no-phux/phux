@@ -134,7 +134,11 @@ pub fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, 
     let .Some(x) = carried(c, word)? else { return true }
     if word == "line" {
         let l = read_line(x)?
-        match s.lines.find_index({ o => o.key == l.key }) { .Some(i) => { s.lines[i] = move l }, .None => s.lines.push(move l) }
+        match s.lines.find_index({ o => o.key == l.key }) {
+            // Only the whole list says when.
+            .Some(i) => { if l.shown == 0 { l.shown = s.lines[i].shown }; s.lines[i] = move l },
+            .None => s.lines.push(move l),
+        }
         s.sort()
     } else if word == "line_gone" {
         let gone = key_of(x, "session")?

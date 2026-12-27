@@ -14,8 +14,8 @@ test "what phux does no longer is in no list, and is said to be missing by name"
     let map = Keymap.read([])
     let all = labels_of(palette(c, .Some(pane.clone()), map, .None))
     for l in ["Split right", "New session…", "Take the wheel", "Detach", "Find in all panes…", "Fork agent conversation", "plugin: A: B"] { assert all.contains(l) }
-    // The shipped keys have one of them still.
-    assert SHIPPED_KEYS.contains("\"organize\"") && !map.hints().any({ h => h.label.contains("rganize") })
+    assert !SHIPPED_KEYS.contains("rganize")
+    assert !map.hints().any({ h => h.label.contains("rganize") })
     for name in GONE {
         assert ACTION_NAMES.any({ n => n == name })
         assert perform(c, .Some(pane.clone()), map, .None, Named.bare(name)) is .Some(a) && a is .Unsupported { name: said } && said == name

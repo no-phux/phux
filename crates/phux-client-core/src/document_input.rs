@@ -127,7 +127,7 @@ pub struct DocumentInputs {
     refused: HashMap<ResourceId, &'static str>,
     pending: HashMap<u32, ResourceId>,
     /// Documents this connection drives, and when it last took the lease.
-    /// Times come from the caller: `Instant::now` panics on wasm.
+    /// Times come from the caller, so that a test decides them.
     driving: HashMap<ResourceId, Instant>,
 }
 

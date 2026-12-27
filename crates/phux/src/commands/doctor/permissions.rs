@@ -130,6 +130,3 @@ fn permissions_check(report: &serde_json::Value) -> Check {
         ..Check::pass("permissions", detail)
     }
 }
-
-#[cfg(test)]
-mod tests {}

@@ -15,7 +15,7 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Model and wire | `phux-core`, `phux-protocol` |
 | Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
 | Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
-| Adapters | `phux-agent-host`, `phux-lua`, `phux-mcp`, `phux-producer` |
+| Adapters | `phux-lua`, `phux-mcp`, `phux-producer` |
 | Composition | `phux` |
 
 - `phux-core` owns domain records and pure state transitions (`apply()`).
@@ -39,10 +39,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
   `phux-creator-kit` checks any creator against the contract in
   `phux-resource`; `phux-old-server` is runtime test scaffolding.
 
-The desktop/mobile app in `clients/rune` (code name Rune), the browser client
-in `clients/phux-web`, and the Neovim companion in `plugins/nvim` have their
-own Cargo workspaces. The app uses the native client runtime; the browser and
-TUI drive the client kernel in their own loops. Host packages in
+The desktop/mobile app in `clients/rune` (code name Rune) and the Neovim
+companion in `plugins/nvim` have their own Cargo workspaces. The app uses the
+native client runtime. Host packages in
 `integrations/` call the CLI.
 
 ## Invariants

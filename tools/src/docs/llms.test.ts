@@ -17,7 +17,7 @@ function write(rel: string, text: string): void {
 const ENTRY_POINTS = `- [Versioned \`--json\`](./scripting.md#json-output-and-errors) and the [CLI reference](./reference/cli.md).
 - [MCP](./agents.md#mcp) and [parity](./reference/parity.md).
 - [\`phux watch\`](./scripting.md#watching-events).
-- [Wire protocol](./protocol.md) and [compatibility](./compatibility.md) and [\`wire-schema.json\`](./spec/wire-schema.json).
+- [Wire protocol](./protocol.md) and [compatibility](./compatibility.md) and [\`wire-schema-2.json\`](./spec/wire-schema-2.json).
 - [OSC 7501](./program-protocol.md).
 - [Plugins](./plugins.md).
 - [Agent integrations](./agents.md#agent-setup).
@@ -89,7 +89,7 @@ beforeAll(() => {
   );
   write("docs/protocol.md", "# Protocol\n\n## Transports\n");
   write("docs/compatibility.md", "# Compatibility\n\n## Making a change compatible\n");
-  write("docs/spec/wire-schema.json", "{}\n");
+  write("docs/spec/wire-schema-2.json", "{}\n");
   write("docs/program-protocol.md", "# Program protocol\n");
   write("docs/program-sequences.md", "# Sequences\n\n## Precedence\n");
   write("docs/plugins.md", "# Plugins\n\n## Managing plugins\n\n## Examples\n");

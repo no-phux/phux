@@ -65,9 +65,12 @@ export interface Screen {
   readonly styles: ReadonlyMap<string, Table>;
 }
 
+export type Doing = "working" | "blocked" | "done";
+
 export class Server {
   /** More for its command line, from its next start on. */
   readonly flags: string[] = [];
+  private readonly agents = new Set<string>();
 
   private constructor(
     readonly phux: string,
@@ -75,6 +78,10 @@ export class Server {
     readonly env: Record<string, string>,
     private process: Bun.Subprocess,
   ) {}
+
+  get socket(): string {
+    return this.env["PHUX_SOCKET"] ?? "";
+  }
 
   static async start(phux: string, folder: string, config = "", socket = "s"): Promise<Server> {
     for (const name of ["home", "config/phux", "state", "run"]) {
@@ -164,13 +171,43 @@ export class Server {
     return `@${String(made["terminal_id"])}`;
   }
 
+  /** An agent of this name in a pane with a shell, whose hook says that it does this. */
+  async agent(pane: string, name: string, does: Doing): Promise<void> {
+    const bin = join(this.folder, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, `does-${pane.slice(1)}`), does);
+    if (!this.agents.has(pane)) {
+      // An agent is known by its program. While it works its title moves: a hook's word alone does not last.
+      const claude = `#!/bin/sh
+while :; do
+  for busy in ◐ ◑; do
+    read -r does < '${bin}'/does-$PHUX_TERMINAL_ID
+    [ "$does" = working ] || busy=✳
+    printf '\\033]0;%s Claude Code\\007' "$busy"
+    sleep 0.2
+  done
+done
+`;
+      writeFileSync(join(bin, "claude"), claude, { mode: 0o755 });
+      await this.run("send-keys", pane, "claude", "Enter");
+      await until(async () => (await this.run("agent", "show", pane)).includes("claude"), "claude");
+      await this.run("agent", "set", "--name", name, pane);
+      this.agents.add(pane);
+    }
+    await this.run("agent", "report-state", pane, does);
+  }
+
   private async session(name: string): Promise<Table> {
     return table(list((await this.json("ls", name, "--json"))["sessions"])[0]);
   }
 
   async panes(session: string): Promise<string[]> {
-    const { panes } = await this.session(session);
-    return list(panes).map((pane) => str(table(pane)["id"]) ?? "");
+    const { blocks } = await this.json("ls", session, "--json");
+    // An agent's conversation is a block too, and has nothing to show.
+    const shown = list(blocks)
+      .map(table)
+      .filter((block) => table(block["place"])["reason"] !== "no_view");
+    return shown.map((block) => str(block["at"]) ?? "");
   }
 
   async tabs(session: string): Promise<number> {
@@ -245,7 +282,7 @@ export class Client {
     writeFileSync(join(folder, "config/phux/config.toml"), options.config ?? "");
     await Bun.$`mkfifo ${join(folder, "in")}`.quiet();
     // The pane's own variables name the glass, so phux would take this for a nested attach.
-    const env = ["PHUX_ALLOW_NESTED=1", `PHUX_SOCKET=${server.folder}/s`];
+    const env = ["PHUX_ALLOW_NESTED=1", `PHUX_SOCKET=${server.socket}`];
     env.push(`XDG_CONFIG_HOME=${folder}/config`);
     if (options.blood !== undefined) env.push(`PHUX_BLOOD_TUI=${options.blood}`);
     const relay = [process.execPath, join(import.meta.dir, "relay.ts"), folder];

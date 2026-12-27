@@ -55,6 +55,7 @@ git status @1
 give @1
 host ls
 host-pipe box
+keeper
 insert-pane @1 @2
 kill @1
 launch codex

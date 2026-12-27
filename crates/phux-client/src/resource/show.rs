@@ -11,7 +11,7 @@ use crate::attach::connection::Connection;
 use crate::state::Degradation;
 
 mod durable;
-pub use durable::show_key_level_on;
+pub(crate) use durable::show_key_level_on;
 
 /// `schema_version` of the `resource show --json` document.
 pub const SHOW_SCHEMA_VERSION: u32 = 1;
@@ -22,7 +22,7 @@ pub const SHOW_SCHEMA_VERSION: u32 = 1;
 /// # Errors
 ///
 /// A transport failure.
-pub async fn terminal_process(
+pub(crate) async fn terminal_process(
     conn: &mut Connection,
     resource: &ResourceId,
     notices: &mut Vec<String>,
@@ -62,13 +62,8 @@ pub(crate) fn parse_process(json: &str) -> Option<TerminalProcessState> {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::ids::{ClientId, SessionId, WindowId};
-    use phux_protocol::wire::frame::{CloseReason, ResourceLifecycle};
-    use phux_protocol::wire::info::{ExitFacet, SessionInfo, WindowInfo};
 
     use super::*;
-    use crate::agent_meta::RESOURCE_AGENT_KEY;
-    use crate::testkit::{ScriptSpec, serve_one};
 
     #[test]
     fn process_requires_an_object_and_a_complete_document() {
@@ -80,5 +75,4 @@ mod tests {
             assert!(parse_process(invalid).is_none());
         }
     }
-
 }

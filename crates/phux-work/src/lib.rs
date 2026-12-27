@@ -40,8 +40,6 @@
 
 mod client;
 mod coord;
-#[cfg(feature = "decision-inbox")]
-pub mod decision;
 mod error;
 mod id;
 mod lock;

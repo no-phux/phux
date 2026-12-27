@@ -88,11 +88,11 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: phux_client::conversation::CONTEXT_ENV,
+        name: "PHUX_CHAT_RECORD",
         lines: &[
-            "Private record selected by `phux chat run` (absolute path).",
-            "Scopes mail only, never path claims or terminal authority.",
-            "A bad record fails closed; no fallback to another store.",
+            "Private record of a chat, set by `phux chat run` of phux 1.x",
+            "(absolute path). Chats are not in phux 2.0 yet: `phux mail`",
+            "refuses while it is set, so that nothing is sent elsewhere.",
         ],
     },
     EnvVarSpec {
@@ -414,9 +414,4 @@ mod tests {
             assert!(line.len() <= 80, "wider than 80 columns: {line:?}");
         }
     }
-}
-
-#[cfg(test)]
-mod terminal_id_tests {
-
 }

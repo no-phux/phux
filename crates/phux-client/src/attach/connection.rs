@@ -20,7 +20,7 @@ pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::{Command, FrameKind, Scope, SpawnResult};
-#[cfg(any(test, feature = "testkit"))]
+#[cfg(test)]
 use tokio::net::UnixStream;
 
 use super::outcome::AttachError;
@@ -103,7 +103,7 @@ impl Connection {
     }
 
     /// Connect over `dial` and negotiate the control-plane profile.
-    pub async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
+    pub(crate) async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
         Self::connect_dial_with_hello(dial, default_client_name(), control_caps()).await
     }
 
@@ -137,7 +137,7 @@ impl Connection {
     /// `deadline` (`None` waits forever), replacing the installed one. For a
     /// long-lived stream after its handshake, or a caller with its own,
     /// longer budget. After a timeout the connection is out of step; drop it.
-    pub const fn set_reply_deadline(&mut self, deadline: Option<Duration>) {
+    pub(crate) const fn set_reply_deadline(&mut self, deadline: Option<Duration>) {
         self.reply_deadline = deadline;
     }
 
@@ -157,7 +157,7 @@ impl Connection {
 
     /// An unnegotiated connection over an already-connected [`UnixStream`]:
     /// the in-process test seam.
-    #[cfg(any(test, feature = "testkit"))]
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn from_stream(stream: UnixStream) -> Self {
         Self {
@@ -177,7 +177,7 @@ impl Connection {
     /// Close cleanly: finish every Terminal stream, and on QUIC send
     /// `CONNECTION_CLOSE` and wait for its delivery, so the server reaps the
     /// consumer at once.
-    pub async fn shutdown(self) {
+    pub(crate) async fn shutdown(self) {
         self.session.shutdown().await;
     }
 
@@ -240,7 +240,7 @@ impl Connection {
     /// The third-word server features `HELLO_OK` negotiated; empty before the
     /// handshake.
     #[must_use]
-    pub fn server_features_ext2(&self) -> phux_protocol::caps::ServerFeatureExt2Set {
+    pub(crate) fn server_features_ext2(&self) -> phux_protocol::caps::ServerFeatureExt2Set {
         self.negotiated_bootstrap().map_or_else(
             phux_protocol::caps::ServerFeatureExt2Set::new,
             |negotiated| negotiated.server_features_ext2,
@@ -249,7 +249,7 @@ impl Connection {
 
     /// Send one `GET_METADATA` and wait for its `METADATA_VALUE`. A refusal
     /// is an `Err` answer, distinct from an unset key (`Ok(None)`).
-    pub async fn request_metadata(
+    pub(crate) async fn request_metadata(
         &mut self,
         request_id: u32,
         scope: Scope,
@@ -301,6 +301,3 @@ impl Connection {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests {}

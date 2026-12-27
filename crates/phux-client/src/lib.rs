@@ -7,9 +7,6 @@
 //! no PTY and no screen; the terminal UI is a program of its own,
 //! `blood/client`. The pane-interior
 //! substrate is `phux-client-core`, re-exported as [`layout`].
-//!
-//! The `testkit` feature exposes the scripted server the workspace's
-//! client-side tests speak to.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -31,7 +28,6 @@ pub mod attach;
 pub mod blocks;
 pub mod checkout;
 pub mod contract;
-pub mod conversation;
 pub mod deadline;
 pub mod delegation;
 pub mod detach;
@@ -47,12 +43,8 @@ pub mod org;
 pub mod own_pane;
 pub mod pane_requests;
 pub mod ports;
-pub mod privacy;
 pub mod process;
-pub mod project;
 pub mod recovery;
-pub mod share;
-pub mod share_link;
 pub mod terminal;
 pub mod tree;
 pub use phux_client_runtime::{
@@ -75,8 +67,8 @@ pub mod spatial;
 pub mod spawn;
 pub mod state;
 pub mod tags;
-#[cfg(any(test, feature = "testkit"))]
-pub mod testkit;
+#[cfg(test)]
+mod testkit;
 pub mod upgrade;
 pub mod upload;
 pub mod wait;

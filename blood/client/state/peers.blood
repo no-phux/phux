@@ -17,7 +17,8 @@ pub fn Core.count_peers(mut c: Core) {
     c.client.waiting.clear()
     c.client.far_agents.clear()
     let at: Vec<Option<u32>> = [c.session_by_key(p.session) for p in c.peers]
-    let titles: Vec<str> = [match c.pane_elsewhere(p.pane) { .Some(o) => o.program_title.clone(), .None => "" } for p in c.peers]
+    // The name that a person gave each, and the title that its program did.
+    let names: Vec<(str, str)> = [match c.pane_elsewhere(p.pane) { .Some(o) => (o.title.trim(), o.program_title.clone()), .None => ("", "") } for p in c.peers]
     for s in mut c.client.sessions {
         for n in 0..c.peers.len() {
             let p: view Peer = c.peers[n]
@@ -29,11 +30,12 @@ pub fn Core.count_peers(mut c: Core) {
                 c.client.waiting.push((p.pane.clone(), s.name.clone()))
             } else if p.state == "done" && !p.seen { s.finished += 1 }
             // One that is no agent is listed by what it asks.
-            let name = if p.name.is_empty() { p.question.clone() } else { p.name.clone() }
+            let given = !names[n].0.is_empty()
+            let name = if p.name.is_empty() { p.question.clone() } else if given { names[n].0.clone() } else { p.name.clone() }
             c.client.far_agents.push(FarAgent {
                 pane: p.pane.clone(), session: s.name.clone(), session_id: s.id,
                 name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen,
-                title: titles[n].clone(),
+                title: if given { "" } else { names[n].1.clone() },
             })
         }
     }

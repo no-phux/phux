@@ -30,10 +30,6 @@ setDefaultTimeout(60_000);
 const { rustChannel: RUST_CHANNEL, zigVersion: ZIG_VERSION } = pins();
 const BUN_VERSION =
   /^bun = "([^"]*)"/m.exec(readFileSync(join(ROOT, "mise.toml"), "utf8"))?.[1] ?? "";
-const BINDGEN =
-  /^wasm-bindgen = "=([^"]*)"/m.exec(
-    readFileSync(join(ROOT, "clients/phux-web/Cargo.toml"), "utf8"),
-  )?.[1] ?? "";
 
 let scratch = "";
 let repo = "";
@@ -238,21 +234,7 @@ test("Linux desktop checks libraries, even without a graphical login", () => {
   stub("pkg-config", "exit 0");
 });
 
-test("browser-client work reuses its committed engine; Zig is not required", () => {
-  exported["SETUP_TEST_SYSROOT"] = join(scratch, "sysroot");
-  mkdirSync(join(scratch, "sysroot/lib/rustlib/wasm32-unknown-unknown/lib"), { recursive: true });
-  mkdirSync(join(repo, "clients/phux-web/vendor"), { recursive: true });
-  copyFileSync(
-    join(ROOT, "clients/phux-web/Cargo.toml"),
-    join(repo, "clients/phux-web/Cargo.toml"),
-  );
-  writeFileSync(join(repo, "clients/phux-web/vendor/ghostty-vt.wasm"), "");
-  stub("wasm-bindgen", `echo 'wasm-bindgen ${BINDGEN}'`);
-  stub("wasm-pack", "exit 0");
-  stub("wasm-opt", "exit 0");
-  rmSync(join(bin, "zig"));
-  expectPass(tool("doctor", "web"));
-  stub("zig", `echo ${ZIG_VERSION}`);
+test("a missing linker fails the core scope", () => {
   rmSync(join(bin, "mold"));
   expectFail("mold", tool("doctor", "core"));
 });
@@ -274,9 +256,7 @@ test("opt-in rustup components do not leak into a core contributor's install", (
   stub("rustup", 'echo "$*" >>"$SETUP_TEST_LOG"');
   expectPass(tool("setup-rust", "core"));
   expect(lines(log)).toContain(`toolchain install ${RUST_CHANNEL} --profile minimal`);
-  expect(lines(log)).not.toMatch(/wasm32|llvm-tools|rust-analyzer|default /);
-  expectPass(tool("setup-rust", "web"));
-  expect(lines(log)).toContain(`target add --toolchain ${RUST_CHANNEL} wasm32-unknown-unknown`);
+  expect(lines(log)).not.toMatch(/llvm-tools|rust-analyzer|default /);
   expectFail("usage:", tool("setup-rust", "typo"));
 });
 

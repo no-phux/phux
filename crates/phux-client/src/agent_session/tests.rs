@@ -1,14 +1,4 @@
 use super::*;
-use crate::testkit::{ScriptSpec, connect_one};
-use phux_protocol::ids::ResourceKind;
-
-fn session() -> ResourceId {
-    ResourceId::local(9)
-}
-
-fn parent() -> ResourceId {
-    ResourceId::local(7)
-}
 
 #[test]
 fn emit_records_are_validated_before_any_byte_is_sent() {
@@ -33,5 +23,3 @@ fn emit_records_are_validated_before_any_byte_is_sent() {
     assert_eq!(object, serde_json::json!({ "type": "stop", "data": {} }));
     assert_eq!(line.last(), Some(&b'\n'));
 }
-
-mod follow_gaps;
