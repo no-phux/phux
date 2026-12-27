@@ -259,6 +259,7 @@ pub struct ServerSpawn {
     env_clear: bool,
     extra_env: Vec<(OsString, OsString)>,
     home: Option<IsolatedHome>,
+    socket: &'static str,
 }
 
 impl ServerSpawn {
@@ -272,7 +273,15 @@ impl ServerSpawn {
             env_clear: false,
             extra_env: Vec::new(),
             home: None,
+            socket: "phux.sock",
         }
+    }
+
+    /// Start a 2.0 server, as its socket says.
+    #[must_use]
+    pub const fn two(mut self) -> Self {
+        self.socket = "phux2.sock";
+        self
     }
 
     #[must_use]
@@ -349,7 +358,7 @@ impl ServerSpawn {
     #[must_use]
     pub fn start_with(self, configure: impl FnOnce(&mut Command)) -> ServerGuard {
         let socket_dir = socket_dir();
-        let socket = socket_dir.path().join("phux.sock");
+        let socket = socket_dir.path().join(self.socket);
         let (mut cmd, xdg, home) = self.into_command(&socket, configure);
         let child = cmd.spawn().expect("spawn phux server");
         let spawned_at = Instant::now();
