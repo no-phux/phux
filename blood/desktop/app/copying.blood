@@ -11,7 +11,6 @@ pub fn App.copy_mode(mut a: App, n: u64, k: u64, on: desk.base.PaneRef) {
         copy.cursor = bphux.state.Pos { row: s.focus.abs_row, col: s.focus.col }
     }
     a.lines[n].copy_keys = bphux.input.CopyKeys.new()
-    a.lines[n].evicted = a.lines[n].core.client.panes[k].replica.screen.primary.evicted_rows
     a.lines[n].core.act(.SetCopy { copy })
 }
 
@@ -53,11 +52,7 @@ pub fn App.copy_key(mut a: App, n: u64, key: bphux.state.Key) -> bool {
 pub fn App.show_copying(mut a: App, n: u64, k: u64, on: desk.base.PaneRef, keyed: bool) {
     if !a.copies(n, on.pane) { a.panes.mark(on, mut a.lines[n].core.client.panes[k], .None); return }
     if !keyed { a.stop_copying(n, k, on); return }
-    let gone = a.lines[n].core.client.panes[k].replica.screen.primary.evicted_rows
     let copy = (std.mem.take(mut a.lines[n].core.client.copy)) ?? { return }
-    // The oldest lines were let go.
-    if gone > a.lines[n].evicted { move_up(mut copy, gone - a.lines[n].evicted) }
-    a.lines[n].evicted = gone
     a.panes.mark(on, mut a.lines[n].core.client.panes[k], .Some(copy))
     a.lines[n].core.client.copy = .Some(move copy)
 }
@@ -66,11 +61,6 @@ pub fn App.show_copying(mut a: App, n: u64, k: u64, on: desk.base.PaneRef, keyed
 pub fn App.stop_copying(mut a: App, n: u64, k: u64, on: desk.base.PaneRef) {
     a.lines[n].core.client.copy = .None
     a.panes.mark(on, mut a.lines[n].core.client.panes[k], .None)
-}
-
-priv fn move_up(mut c: bphux.state.Copy, rows: u64) {
-    c.cursor.row = c.cursor.row.saturating_sub(rows)
-    if c.anchor is .Some(p) { c.anchor = .Some(bphux.state.Pos { row: p.row.saturating_sub(rows), col: p.col }) }
 }
 
 /// What the strip above the pane says meanwhile.

@@ -120,6 +120,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     c.client.panes[i].printed_ns = c.now_ns
     let was: Option<LookingBack> = if kind == bphux.two.CUT_READY { c.reading(i) } else { .None }
     if kind == bphux.two.CUT_READY { c.client.panes[i].replaced() }
+    let had = bphux.Ground.of(c.client.panes[i].replica.screen)
     if !c.client.panes[i].replica.view_frame(kind, body) {
         c.on_link(block) { mut l, mut out => l.look_again(mut out, block) }
         return
@@ -132,6 +133,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
         if !c.is_ending(block) { c.write_stop(i) }
     }
     if kind == bphux.two.OUTPUT {
+        c.moved_up(i, bphux.Ground.of(c.client.panes[i].replica.screen).gone_since(had))
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
         c.program_reads(i)

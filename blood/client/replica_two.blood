@@ -110,7 +110,7 @@ priv const MOST_NEW: u64 = 4000
 pub fn Replica.go_where(mut r: Replica, was: Rows, had: u64) -> Option<i64> {
     r.screen.scroll(.Bottom)
     let top = r.finds(was, had)?
-    r.screen.scroll(.Delta((r.screen.scrollback_len() - top).to_i64()))
+    r.screen.scroll(.Delta(r.screen.scrollback_len().saturating_sub(top).to_i64()))
     .Some(top.to_i64() - was.top.to_i64())
 }
 
@@ -121,16 +121,17 @@ pub fn Replica.finds(r: Replica, was: Rows, had: u64) -> Option<u64> {
     let start = std.num.min((was.top + now).saturating_sub(had), now)
     // Lines below that were written since or wrap in a narrower window push it up, and in a wider one it comes down.
     for back in 0..std.num.min(MOST_NEW, start) + 1 { if r.reads(was.rows, start - back) { return .Some(start - back) } }
-    for on in start + 1..std.num.min(start + MOST_NEW, now) + 1 { if r.reads(was.rows, on) { return .Some(on) } }
+    // In a taller window it may begin on the live screen.
+    for on in start + 1..std.num.min(start + MOST_NEW, r.screen.total_rows()) + 1 { if r.reads(was.rows, on) { return .Some(on) } }
     .None
 }
 
-/// Whether the rows from `top` on are these. The viewport is at the bottom.
+/// Whether the rows from `top` on are these. The viewport is at the bottom. A lower window has fewer blank ones at the end.
 pub fn Replica.reads(r: Replica, rows: [str], top: u64) -> bool {
     let above = r.screen.scrollback_len()
     for i in 0..rows.len() {
         let at = top + i
-        let text = if at < above { r.screen.scrollback_row_text(at) } else if at - above < r.screen.rows() { r.screen.row_text(at - above) } else { return false }
+        let text = if at < above { r.screen.scrollback_row_text(at) } else if at - above < r.screen.rows() { r.screen.row_text(at - above) } else { "" }
         if text != rows[i] { return false }
     }
     true

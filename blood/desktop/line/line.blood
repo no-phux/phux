@@ -18,9 +18,8 @@ pub struct Line {
     /// The run in each pane, as the server names it. An upgrade in place keeps it.
     pub runs: Vec<(bphux.two.Key, u64)> = [],
     pub last: Option<Keyed> = .None,
-    /// What copying with the keyboard remembers, and the rows the pane had let go of by then.
+    /// What copying with the keyboard remembers.
     pub copy_keys: bphux.input.CopyKeys = bphux.input.CopyKeys.new(),
-    pub evicted: u64 = 0,
     /// What a program posted last.
     priv posted: str = "",
     /// This computer's ssh-agent, when the panes there may use it over this connection.

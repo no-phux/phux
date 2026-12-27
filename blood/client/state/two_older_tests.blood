@@ -8,10 +8,12 @@ priv fn counted(from: u64, to: u64) -> str {
 }
 
 /// A whole picture on stream 9.
-priv fn drawn(mut c: Core, cut: u64, after: u64, text: str, short: bool) fails { std.Malformed } {
+priv fn drawn(mut c: Core, cut: u64, after: u64, text: str, short: bool) fails { std.Malformed } { drawn_at(mut c, 23, cut, after, text, short)? }
+
+priv fn drawn_at(mut c: Core, rows: u64, cut: u64, after: u64, text: str, short: bool) fails { std.Malformed } {
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
-    size.push_u32_be(23)
+    size.push_u32_be(rows.to_u32())
     size.push_u32_be(0)
     size.push_str("cells")
     let begin: Vec<(u64, Vec<u8>)> = [(2, num(9, 8)), (4, num(cut, 4)), (5, num(after, 8)), (6, size.view_of().to_vec())]
@@ -135,4 +137,40 @@ test "older lines that a view ended without sending are asked for again" {
     c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
     c.settle()
     assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
+}
+
+/// More output of the first pane, on the picture that `cut` numbers.
+priv fn printed(mut c: Core, cut: u64, seq: u64, text: str) fails { std.Malformed } {
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(cut, 4)), (5, num(seq, 8)), (6, std.bytes.of_str(text))]))?
+}
+
+/// The text where copying is, and where its selection begins.
+priv fn held(c: Core) -> (str, str) {
+    let .Some(k) = c.client.copy else { return ("none", "none") }
+    let t: view vt.Terminal = c.client.panes[c.pane_at(k.pane) ?? 9].replica.screen
+    let from = if k.anchor is .Some(a) { "${a.col} ${t.scrollback_row_text(a.row).trim()}" } else { "none" }
+    (from, "${k.cursor.col} ${t.scrollback_row_text(k.cursor.row).trim()}")
+}
+
+priv fn holds(mut c: Core, from: u64, to: u64) {
+    c.act(.SetCopy { copy: Copy { pane: PaneId.local(1), cursor: Pos { row: to, col: 3 }, anchor: .Some(Pos { row: from, col: 2 }) } })
+}
+
+test "where even all of the room is full, a selection goes up with its text and ends with it" {
+    let far = cut_short()?
+    printed(mut far, 1, 8, counted(3000, 20000))?
+    let i = far.pane_at(PaneId.local(1)) ?? 9
+    let last = far.client.panes[i].replica.screen.scrollback_len()
+    holds(mut far, last - 100, last - 50)
+    let was = held(far)
+    let seq: u64 = 9
+    while held(far) == was && seq < 40 {
+        let from = 20000 + (seq - 9) * 1000
+        printed(mut far, 1, seq, counted(from, from + 1000))?
+        seq += 1
+    }
+    // The first of its lines went, and then all of it.
+    assert seq > 20 && seq < 40
+    let .Some(k) = far.client.copy else { assert false; return }
+    assert k.anchor is .None && k.cursor == Pos {}
 }

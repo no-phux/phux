@@ -40,18 +40,47 @@ pub fn Core.reading(c: Core, i: u64) -> Option<LookingBack> {
 pub fn Core.read_on(mut c: Core, i: u64, was: Option<LookingBack>) {
     c.client.panes[i].scroll = 0
     let .Some(r) = was else { return }
-    if r.place.top == 0 && c.client.panes[i].goal is .Oldest { c.scroll_pane(i, .Top); return }
+    let to_oldest = r.place.top == 0 && c.client.panes[i].goal is .Oldest
     let down = c.client.panes[i].replica.go_where(r.place, r.had)
+    if to_oldest { c.scroll_pane(i, .Top) }
     c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
-    if down is .Some(n) { if n >= 0 { if n > 0 { c.moved_down(i, n.to_u64()) }; return } }
+    match down {
+        .Some(n) if n >= 0 => if n > 0 { c.moved_down(i, n.to_u64()) },
+        .Some(n) => c.moved_up(i, .Some((0 - n).to_u64())),
+        .None => c.moved_up(i, .None),
+    }
+    c.stays_in(i)
+}
+
+/// Blank rows at the end go in a lower window. Nothing of copy mode is below the last one that is left.
+priv fn Core.stays_in(mut c: Core, i: u64) {
+    let last = c.client.panes[i].replica.screen.total_rows() - 1
     let .Some(k) = std.mem.take(mut c.client.copy) else { return }
     if k.pane == c.client.panes[i].id {
-        // The selection's text is elsewhere or gone.
-        k.anchor = .None
-        k.cursor.row = std.num.min(k.cursor.row, c.client.panes[i].replica.screen.total_rows() - 1)
+        k.cursor.row = std.num.min(k.cursor.row, last)
+        if k.anchor is .Some(a) { k.anchor = .Some(Pos { row: std.num.min(a.row, last), col: a.col }) }
     }
     c.client.copy = .Some(move k)
 }
+
+/// The `gone` oldest rows of the pane `i` were let go, or all of them. What counts from there stays on its text.
+pub fn Core.moved_up(mut c: Core, i: u64, gone: Option<u64>) {
+    if gone == .Some(0) { return }
+    let .Some(k) = std.mem.take(mut c.client.copy) else { return }
+    if k.pane == c.client.panes[i].id {
+        k.anchor = match (k.anchor, gone) {
+            (.Some(a), .Some(n)) if a.row >= n || k.cursor.row >= n => .Some(a.up(n)),
+            // All of its text is gone.
+            _ => .None,
+        }
+        if gone is .Some(n) { k.cursor = k.cursor.up(n) }
+    }
+    c.client.copy = .Some(move k)
+    if gone is .None { c.stays_in(i) }
+}
+
+/// So many rows further up, or where the first one begins.
+priv fn Pos.up(p: Pos, rows: u64) -> Pos { if p.row < rows { Pos {} } else { Pos { row: p.row - rows, col: p.col } } }
 
 /// `added` rows came in front of the oldest one of the pane `i`. What counts from there moves with them.
 pub fn Core.moved_down(mut c: Core, i: u64, added: u64) {

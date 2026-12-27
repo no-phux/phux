@@ -98,7 +98,7 @@ priv fn overlap(old: [u8], new: [u8]) -> Option<u64> {
 priv fn keep_history(mut old: vt.Terminal, next: vt.Terminal, sent: [u8]) -> Option<vt.Terminal> {
     // A full-screen program has ended since.
     if !(old.modes.screen is .Primary) { old.feed(b"\x1b[?1049l") }
-    if next.scrollback_len() < CUT_ROWS || old.scrollback_len() <= next.scrollback_len() { return .None }
+    if next.scrollback_len() < CUT_ROWS || old.total_rows() <= next.total_rows() { return .None }
     let text = vt.format_terminal_vt(old, old.scrollback_len())
     let bytes = std.bytes.of_str(text)
     let had = print_of(bytes)

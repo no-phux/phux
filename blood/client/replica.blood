@@ -84,6 +84,20 @@ pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     true
 }
 
+/// What the rows of a terminal are counted from: the oldest one it still has.
+@derive(Copy)
+pub struct Ground { priv gone: u64, priv anew: u64, priv alternate: bool }
+
+pub fn Ground.of(t: vt.Terminal) -> Ground {
+    Ground { gone: t.primary.evicted_rows, anew: t.primary.reflow_gen, alternate: t.is_alt_screen() }
+}
+
+/// How many of the oldest rows were let go since. None where other rows took their place: after a reset, or on
+/// the other screen.
+pub fn Ground.gone_since(now: Ground, was: Ground) -> Option<u64> {
+    if now.anew != was.anew || now.alternate != was.alternate { .None } else { .Some(now.gone - was.gone) }
+}
+
 /// The server was told that a cell has so many pixels.
 pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
     r.cell = cell
