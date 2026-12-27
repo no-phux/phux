@@ -11,8 +11,9 @@ use phux_core::block::BlockKey;
 use phux_dial::tls::{CertTrust, client_config};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hello, Target};
-use phux_protocol::v2::{TELL, Tell, WhenBusy};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
+use phux_resource::creator::{TELL, TELL_FORMAT, Tell, WhenBusy};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
@@ -125,20 +126,20 @@ fn invited(host: &Host, args: &[&str]) -> Tested<(String, String)> {
     Ok((ticket.to_owned(), id.to_owned()))
 }
 
-fn says(client: &mut Client, chat: BlockKey, text: &str) -> bool {
+/// Say it to the block, or why not.
+fn says(client: &mut Client, chat: BlockKey, text: &str) -> Result<(), wire::server::Failed> {
     let tell = Tell {
         text: text.to_owned(),
-        when_busy: WhenBusy::default().into(),
-        extra: Default::default(),
+        when_busy: WhenBusy::default(),
     };
     let args = serde_json::to_vec(&tell).unwrap_or_default();
     let to = Target::Block(wire::BlockRef {
         host: same(&client.host),
         block: same(&chat),
     });
-    let args = wire::Opaque::new(TELL, args);
+    let args = wire::Opaque::new(TELL_FORMAT, args);
     let operation = OperationId::from_bytes(rand_bytes());
-    client.call(to, "tell", args, operation, false).is_ok()
+    client.call(to, TELL, args, operation, false).map(drop)
 }
 
 fn said(host: &Host) -> Tested<Vec<(String, String)>> {
@@ -183,12 +184,12 @@ fn two_browsers_and_the_owner_chat() -> Tested {
     );
     assert!(Tab::new().comes_back(&host).is_err());
 
-    assert!(says(&mut first, talk, "hello"));
-    assert!(says(&mut second, talk, "hi Ana"));
+    assert_eq!(says(&mut first, talk, "hello"), Ok(()));
+    assert_eq!(says(&mut second, talk, "hi Ana"), Ok(()));
     host.here.does(&["chat", "send", "talk", "-m", "welcome"])?;
     let mut again = ana.comes_back(&host)?;
     again.greet(Hello::new("a browser"));
-    assert!(says(&mut again, talk, "I am back"));
+    assert_eq!(says(&mut again, talk, "I am back"), Ok(()));
     let all = said(&host)?;
     let of = |n: usize| (all[n].0.as_str(), all[n].1.as_str());
     assert_eq!(all.len(), 4, "{all:?}");
@@ -203,7 +204,7 @@ fn two_browsers_and_the_owner_chat() -> Tested {
         until("the end of the tab", || tab.is_over().then_some(()));
     }
     assert!(ana.comes_back(&host).is_err());
-    assert!(says(&mut second, talk, "still here"));
+    assert_eq!(says(&mut second, talk, "still here"), Ok(()));
 
     // What opens a door is in no file, and nothing says it.
     let state = host.here.home.path();
@@ -240,10 +241,14 @@ fn a_link_that_runs_commands_is_asked_about() -> Tested {
     let view = two.open_view(block, Some((80, 24)));
     two.type_in(view, "echo from-$((40+2))\r");
     two.shows(view, "from-42");
+    // The same as below, from who may.
+    let told = says(&mut two, block, "");
+    assert!(!told.is_err_and(|no| no.code == ErrorCode::PermissionDenied));
     let block = only_block(&mut one);
     let view = one.open_view(block, None);
     one.shows(view, "from-42");
-    assert!(!says(&mut one, block, "echo no"), "it may only look");
+    let no = says(&mut one, block, "echo no").err().ok_or("it typed")?;
+    assert_eq!(no.code, ErrorCode::PermissionDenied, "{no:?}");
 
     // Whoever is in a pane has the owner's socket, and can't say yes for them.
     let line = format!(
