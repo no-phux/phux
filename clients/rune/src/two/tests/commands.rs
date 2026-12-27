@@ -34,7 +34,7 @@ impl Phone {
     }
 
     /// Run the best row for these words.
-    fn runs(&mut self, words: &str) {
+    pub(super) fn runs(&mut self, words: &str) {
         self.menu(words);
         self.tap("palette-row-0");
         assert!(!self.rt.state.palette_open, "{words}");
@@ -60,7 +60,7 @@ fn the_menu_has_the_commands_the_blocks_and_the_sessions() {
         assert!(all.iter().any(|title| title == row), "{row}: {all:?}");
     }
     // Nothing that would do nothing here.
-    for row in ["Split right", "Rename tab", "Lock tab"] {
+    for row in ["Split on another host…", "Lock tab"] {
         assert!(!all.iter().any(|title| title == row), "{row}");
     }
     phone.picture("commands");

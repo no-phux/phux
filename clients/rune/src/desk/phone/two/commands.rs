@@ -11,12 +11,13 @@ use rune::Tx;
 use super::OnPhone;
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
+use crate::desk::phone::navigation::Verb;
 use crate::keys::Shortcut;
 use crate::palette::{self, Item, Target};
 use crate::two::{Two, is_listed};
 
 /// The commands, in the order a phone reaches for them.
-const COMMANDS: [Shortcut; 19] = [
+const COMMANDS: [Shortcut; 23] = [
     Shortcut::NewTerminal,
     Shortcut::Paste,
     Shortcut::Find,
@@ -30,7 +31,11 @@ const COMMANDS: [Shortcut; 19] = [
     Shortcut::ScrollToBottom,
     Shortcut::NextTab,
     Shortcut::PreviousTab,
+    Shortcut::SplitRight,
+    Shortcut::SplitDown,
     Shortcut::NewSession,
+    Shortcut::RenameTab,
+    Shortcut::RenameSession,
     Shortcut::CloseTerminal,
     Shortcut::CloseTab,
     Shortcut::CloseSession,
@@ -171,31 +176,29 @@ impl Desk {
         let Some(two) = self.two() else {
             return false;
         };
-        let session = two.session();
-        let place = session.zip(two.pane.as_ref().map(|pane| pane.block));
-        let tab = session.zip(two.tab());
+        let whole = two.session().map(CloseTarget::Session);
+        let tab = two.tab().map(CloseTarget::Tab);
+        let block = two.pane.as_ref().map(|pane| CloseTarget::Block(pane.block));
+        let (verb, thing) = match action {
+            Shortcut::NewTerminal => (Verb::NewPane, whole),
+            Shortcut::SplitRight => (Verb::SplitRight, block),
+            Shortcut::SplitDown => (Verb::SplitDown, block),
+            Shortcut::RenameTab => (Verb::Rename, tab),
+            Shortcut::RenameSession => (Verb::Rename, whole),
+            Shortcut::CloseTerminal => (Verb::Close, block),
+            Shortcut::CloseTab => (Verb::Close, tab),
+            Shortcut::CloseSession => (Verb::Close, whole),
+            _ => return self.goes_by_command(action),
+        };
+        if let Some((session, thing)) = two.session().zip(thing) {
+            self.verb_on_two(session, thing, verb);
+        }
+        true
+    }
+
+    fn goes_by_command(&mut self, action: Shortcut) -> bool {
         match action {
             Shortcut::NewSession => self.make_session_in_two(""),
-            Shortcut::NewTerminal => {
-                if let Some(session) = session {
-                    self.open_tab_in_two(session);
-                }
-            }
-            Shortcut::CloseTerminal => {
-                if let Some((session, block)) = place {
-                    self.close_in_two(session, CloseTarget::Block(block));
-                }
-            }
-            Shortcut::CloseTab => {
-                if let Some((session, tab)) = tab {
-                    self.close_in_two(session, CloseTarget::Tab(tab));
-                }
-            }
-            Shortcut::CloseSession => {
-                if let Some(session) = session {
-                    self.close_in_two(session, CloseTarget::Session(session));
-                }
-            }
             Shortcut::NextTab => self.step_tab_of_two(1),
             Shortcut::PreviousTab => self.step_tab_of_two(-1),
             Shortcut::ScrollToBottom => self.end_of_two(),

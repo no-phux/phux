@@ -27,6 +27,7 @@ mod given;
 mod linked;
 mod links;
 mod pinch;
+mod rename;
 mod swipe;
 mod talk;
 mod version;

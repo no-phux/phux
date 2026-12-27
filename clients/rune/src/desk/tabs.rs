@@ -74,6 +74,13 @@ const LOCKED: &str = "This tab is locked. Unlock it to close it.";
 pub enum Renaming {
     Session(SessionKey),
     Tab([u8; 16]),
+    /// Something of this computer over protocol 2, in this session.
+    #[cfg(feature = "line2")]
+    OnTwo(
+        phux_protocol::v2::HostKey,
+        phux_core::SessionKey,
+        phux_core::block::CloseTarget,
+    ),
 }
 
 #[derive(Default, Debug)]

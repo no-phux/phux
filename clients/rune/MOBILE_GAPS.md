@@ -35,8 +35,6 @@ phux 2.0:
 
 - See the splits of a tab side by side. The phone shows one pane at a time;
   a swipe sideways goes through them, with a small map of where they lie.
-- Split a pane, or rename a session or a tab. New sessions and tabs can be
-  made, and sessions, tabs and panes closed.
 - See previews of the panes in the switcher.
 - Read an agent's session as a chat. Its terminal shows as usual.
 

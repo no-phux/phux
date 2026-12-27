@@ -27,6 +27,7 @@ pub(crate) mod given;
 pub(crate) mod inbox;
 mod linked;
 pub(crate) mod pane;
+mod names;
 mod ports;
 mod talk;
 
