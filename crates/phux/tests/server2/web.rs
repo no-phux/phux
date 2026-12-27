@@ -101,7 +101,10 @@ fn a_door_in_the_background_ends_with_its_terminal() -> Tested {
 fn a_door_in_the_background_ends_with_its_shell() -> Tested {
     let (server, page) = (Server::new(), page()?);
     let mut terminal = Terminal::new(&server, page.path())?;
-    // The terminal stays.
+    // The terminal stays, and somebody reads it: on a Mac the shell cannot end
+    // before its last output is read.
+    let mut shown = terminal.master.try_clone_reader()?;
+    std::thread::spawn(move || std::io::copy(&mut shown, &mut std::io::sink()));
     writeln!(terminal.master.take_writer()?, "over")?;
     terminal.shell.wait()?;
     terminal.door_closes("the door ends with the shell");
