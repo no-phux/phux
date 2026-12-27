@@ -25,10 +25,6 @@ environment. Ask Codex to check its phux mail or invoke the `phux:phux-mail`
 skill; it reads on demand and acknowledges each message after
 handling it. An idle Codex waits for a prompt.
 
-For an invited conversation, start Codex with `phux chat run NAME -- codex`.
-The skill uses the exact conversation record supplied by the launcher to select
-the inbox. From a Rex terminal, run `rex run -- phux chat run NAME -- codex`.
-
 To remove the plugin, run `codex plugin remove phux@phux`. If you registered a
 standalone `phux` MCP server earlier, use one installation per Codex session to
 keep tool names unambiguous.

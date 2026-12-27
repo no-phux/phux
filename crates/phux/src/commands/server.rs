@@ -6,6 +6,7 @@ use std::time::Duration;
 use phux_client::blocks::Runs;
 use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_one};
 
+mod chats;
 pub(super) mod ensure;
 pub(crate) mod permissions;
 mod restart;

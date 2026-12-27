@@ -64,13 +64,15 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 pub(super) fn no_command(command: &Command) -> Refusal {
     let (name, instead) = match command {
         Command::Api(_) => ("api", ONCE),
-        Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Doctor(_) => (
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
-        Command::Fleet(_) => ("fleet", ""),
+        Command::Fleet(_) => (
+            "fleet",
+            "`phux pair --only BLOCK --may start` lets another computer start one command here",
+        ),
         Command::Mission(_) => ("mission", ""),
         Command::Pane(_) => (
             "pane",

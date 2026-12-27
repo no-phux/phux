@@ -73,6 +73,9 @@ pub struct Content {
     pub says: str = "",
     /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
     pub bytes: Vec<u8> = [],
+    /// What is typed at its end, and what of that was told and has no answer.
+    pub line: bphux.input.Line = bphux.input.Line {},
+    pub tells: Vec<Telling> = [],
     /// Counts what came. 0 before the first.
     pub version: u64 = 0,
     priv live: bool = false,

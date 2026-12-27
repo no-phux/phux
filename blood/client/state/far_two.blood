@@ -111,6 +111,7 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     let name = c.far[i].name.clone()
     let waits = c.far[i].link.drop_typed() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
     c.far[i].stands = .Lost { why: one_line(why) }
+    for m in mut c.contents { if m.id.host == name { m.tells_again() } }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
     c.show_two()
@@ -133,6 +134,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
         return
     }
     if kind == bphux.two.OUTPUT { c.printed = true } else { c.touched = true }
+    if c.told_two(.Some(i), kind, body) { return }
     let seed = c.seed.clone()
     let l = std.mem.replace(mut c.far[i].link, bphux.two.Link.looking())
     let news = l.hear(mut c.far[i].out, seed, kind, body)?

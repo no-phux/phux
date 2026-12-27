@@ -25,7 +25,7 @@ mod links;
 mod looking;
 mod moves;
 mod notices;
-mod stopped;
+pub(in crate::server2) mod stopped;
 mod unnamed;
 
 /// The verbs of a session but one, as a grant names them.
@@ -328,4 +328,48 @@ fn only_the_owners_own_device_sees_all() -> Tested {
     assert!(!is_owners(whole));
     assert!(!is_owners(less.with_kind(PrincipalKind::Human)));
     Ok(())
+}
+
+/// Whoever is invited to one block may type there. A question in it is for
+/// those who have more, and so is one that waits for the owner.
+#[tokio::test(start_paused = true)]
+async fn a_guest_of_one_block_answers_nothing_in_it() -> Tested {
+    let asked = async {
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let first: wire::AskId = "1".parse()?;
+        let answers = |at| {
+            let first = first.clone();
+            move |request_id| {
+                FromClient::from(ask::AskAnswer {
+                    request_id,
+                    caller: None,
+                    block: at,
+                    ask: first.clone(),
+                    revision: 1,
+                    operation: wire::OperationId::from_bytes(OsKeys.fresh()),
+                    reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Confirm(true)))),
+                    asked_by: None,
+                })
+            }
+        };
+        let one = format!("observe,input@resource:{block}");
+        let all = format!("observe,input@session:{}", place.ours);
+        let guests = [
+            (place.guest(&[&one])?, true),
+            (place.guest(&[&one, "observe@global"])?, true),
+            (place.guest(&[&all])?, false),
+            (place.guest(&[&one, &all])?, false),
+        ];
+        for (mut guest, is_refused) in guests {
+            let at = guest.here(block);
+            let typed = guest.ask(|request| send(at, request)).await?;
+            assert_eq!(reason(typed), "done");
+            let answer = reason(guest.ask(answers(at)).await?);
+            // There is no such question, which who may answer is told.
+            assert_eq!(answer == "not_allowed", is_refused, "{answer}");
+        }
+        Ok(())
+    };
+    LocalSet::new().run_until(asked).await
 }
