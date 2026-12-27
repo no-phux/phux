@@ -217,11 +217,9 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     assert!(said.out.contains("phux channel stable"), "{said:?}");
 
     here.does(&["server", "--ensure"])?;
-    assert_eq!(
-        here.phux(&["update", "--after"])?.out,
-        "",
-        "it has been seen"
-    );
+    let said = here.phux(&["update", "--after"])?.out;
+    assert!(said.contains("the 2.0 server that you have"), "{said}");
+    assert!(!said.contains("Only in phux 1.x"), "it has it all: {said}");
     let said = here.phux(&["ls"])?;
     assert!(
         said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),
