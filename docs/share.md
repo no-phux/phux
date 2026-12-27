@@ -90,8 +90,9 @@ links never show it.
 
 - **To look at, in a browser:** `phux share link notes --ttl 1h`. Whoever has the
   link sees that share and nothing else, and can't write. It ends by itself, with
-  the share, or with `phux pair revoke ID`. See
-  [share links](./security.md#share-links).
+  the share, or with `phux pair revoke ID`. A browser needs an address with a
+  [certificate that it trusts](./remote-reference.md#share-links). See also
+  [what a link opens](./security.md#share-links).
 - **To an agent here:** give it the name.
 - **To other computers of yours:** [link them](./remote.md). They see it as they
   see your sessions.

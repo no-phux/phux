@@ -4,7 +4,8 @@ mod link;
 mod made;
 mod parts;
 
-use std::io::Read as _;
+use std::borrow::Cow;
+use std::io::{IsTerminal as _, Read as _};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -315,7 +316,7 @@ async fn ls(mut two: Two, name: &str, path: String) -> Done {
             words::Kind::Folder => "/",
             words::Kind::Link => "@",
         };
-        outln!("{}{mark}", one.name);
+        outln!("{}{mark}", shown(&one.name));
     }
     if listing.more {
         warn!("there are more than {} names", words::MOST_NAMES);
@@ -337,6 +338,16 @@ async fn read(mut two: Two, name: &str, path: String, part: Part) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
+/// What others wrote, as it goes to standard output. A terminal would do what
+/// control characters say, so there they are escapes.
+fn shown(text: &str) -> Cow<'_, str> {
+    if std::io::stdout().is_terminal() {
+        crate::human::escaped(text)
+    } else {
+        text.into()
+    }
+}
+
 async fn grep(mut two: Two, name: &str, ask: &Grep) -> Done {
     let found: Hits = two.reads(name, words::GREP, ask).await?;
     if two.json {
@@ -347,7 +358,7 @@ async fn grep(mut two: Two, name: &str, ask: &Grep) -> Done {
         })));
     }
     for hit in &found.hits {
-        outln!("{}:{}:{}", hit.path, hit.line, hit.text);
+        outln!("{}:{}:{}", shown(&hit.path), hit.line, shown(&hit.text));
     }
     if found.more {
         warn!("not everything was searched; name a folder to search less");
@@ -376,8 +387,9 @@ async fn changes(mut two: Two, name: &str, since: Since) -> Done {
             words::What::Written => "written",
             words::What::Removed => "removed",
         };
-        let by = one.by.as_deref().map_or_default(|by| format!("  by {by}"));
-        outln!("{} {what} {}{by}", one.number, one.path);
+        let by = one.by.as_deref();
+        let by = by.map_or_default(|by| format!("  by {}", shown(by)));
+        outln!("{} {what} {}{by}", one.number, shown(&one.path));
     }
     info!("`--after {}` asks for what comes next", news.next);
     Ok(ExitCode::SUCCESS)

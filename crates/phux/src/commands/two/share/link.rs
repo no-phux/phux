@@ -1,6 +1,7 @@
 //! `phux share link`: a link that shows one block or one session in a browser
 //! (`docs/security.md#share-links`).
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -14,7 +15,7 @@ use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
-use crate::commands::pair::{PairHost, advertised_wss_url};
+use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
 
 fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
     Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
@@ -38,7 +39,7 @@ pub(super) async fn link(
     let url = tokio::task::spawn_blocking(move || advertised_wss_url(&socket, host.as_ref()));
     let url = url.await.map_err(|why| refused(why.to_string(), ""))?;
     let url = url.map_err(|why| refused(why, "start the server in paired mode first"))?;
-    let url = url.ok_or_else(|| {
+    let Advertised { url, bound } = url.ok_or_else(|| {
         let why = "the server listens nowhere that a browser of another computer reaches";
         let remedy = "start it with `--listen ADDRESS:PORT`, or name its address with `--host`";
         refused(why, remedy)
@@ -61,13 +62,39 @@ pub(super) async fn link(
     outln!("{link}");
     if is_own {
         warn!(
-            "a browser opens it only if it trusts the certificate there, and phux's own is not \
-             one that it does; `--host` names an address that has one"
+            "browsers refuse this link, unless phux was given a certificate that they trust: \
+             they don't trust the one that it made for itself"
+        );
+        info!("{}", in_front(name, &url, bound));
+    } else if bound.ip().is_loopback() {
+        warn!(
+            "phux listens on {bound} alone, where it may let in whoever comes, without a link: \
+             let nothing pass others on to it, but have phux listen on another address"
         );
     }
     info!("whoever has this link sees {name} until {ends}, and can change nothing");
     info!("`phux pair revoke {}` ends it before", made.id);
     Ok(ExitCode::SUCCESS)
+}
+
+/// How to get a link that opens: with something in front that has a
+/// certificate. A listener for this computer alone asks nobody who they are, so
+/// this is for others.
+fn in_front(name: &str, url: &str, bound: SocketAddr) -> String {
+    let port = bound.port();
+    let at = if bound.ip().is_unspecified() {
+        format!("localhost:{port}")
+    } else {
+        bound.to_string()
+    };
+    let host = url.trim_start_matches("wss://").rsplit_once(':');
+    let host = host.map(|(host, _)| host);
+    let host = host.filter(|host| host.ends_with(".ts.net"));
+    let host = host.unwrap_or("COMPUTER.TAILNET.ts.net");
+    format!(
+        "with Tailscale, run `tailscale serve --bg --https=443 https+insecure://{at}`, then \
+         `phux share link {name} --host {host}:443`; whoever is on your tailnet can open that"
+    )
 }
 
 /// What is in some blocks reaches past them.
@@ -125,6 +152,29 @@ impl Two {
         }
         let key = SessionKey::new(*session.session.key.as_bytes());
         let to = key.map(LinkTo::Session).ok_or_else(broken)?;
-        Ok((to, None))
+        let more = format!(
+            "{name} is a session: whoever has the link also sees what is opened or shared there \
+             later"
+        );
+        Ok((to, Some(more)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_front;
+
+    #[test]
+    fn it_says_what_to_run_for_a_link_that_opens() -> Result<(), std::net::AddrParseError> {
+        let any = "0.0.0.0:7443".parse()?;
+        let said = in_front("notes", "wss://box.tail12.ts.net:7443", any);
+        assert!(said.contains("https+insecure://localhost:7443`"), "{said}");
+        assert!(said.contains("notes --host box.tail12.ts.net:443`"));
+        // An address is no name that a certificate is for.
+        let one = "100.64.0.7:7443".parse()?;
+        let said = in_front("notes", "wss://100.64.0.7:7443", one);
+        assert!(said.contains("https+insecure://100.64.0.7:7443`"));
+        assert!(said.contains("--host COMPUTER.TAILNET.ts.net:443`"));
+        Ok(())
     }
 }
