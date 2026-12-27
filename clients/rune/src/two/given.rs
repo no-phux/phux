@@ -12,8 +12,9 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2 as wire;
 
-use super::Two;
+use super::changes::Undo;
 use super::inbox::AskKey;
+use super::{Turn, Two};
 
 /// Why something for a program goes nowhere when the person went elsewhere.
 pub(crate) const GONE: &str = "that program is not on the screen any more";
@@ -51,8 +52,8 @@ pub(crate) struct Given {
     /// The last few requests for a picture or a file, the newest first, each
     /// with its number for the system.
     pub(crate) picks: VecDeque<(u64, Place)>,
-    /// The last thing closed that can be taken back, and on which computer.
-    pub(crate) undo: Option<(String, phux_core::OperationId)>,
+    /// The last thing closed that can be taken back, and until when.
+    pub(crate) undo: Option<(Undo, f64)>,
 }
 
 impl What {
@@ -101,7 +102,7 @@ impl Two {
         self.host() == Some(place.block.host)
     }
 
-    fn host(&self) -> Option<wire::HostKey> {
+    pub(super) fn host(&self) -> Option<wire::HostKey> {
         let host = self
             .computer
             .records(|records| Some(records.host()?.host()))?;
@@ -129,6 +130,9 @@ impl Two {
         if self.place().as_ref() != Some(&to) {
             return what.failed(GONE);
         }
+        if what != What::Scroll {
+            self.stays();
+        }
         self.put_into(what, &to, events);
         None
     }
@@ -152,6 +156,7 @@ impl Two {
             ask: ask.id.clone(),
         };
         if let Some(once) = self.answers.ready(&self.computer, &key, ask) {
+            self.stays();
             let operation = self.once(What::Answer, once);
             self.answers.is_sent(&key, ask.revision, operation);
         }
@@ -176,11 +181,11 @@ impl Two {
         what.became(how, place)
     }
 
-    /// Take it off the screen. It stays while it owes something.
-    pub(crate) fn leave(mut self) -> Option<Self> {
+    /// Take it off the screen.
+    pub(crate) fn leave(mut self) -> Self {
         self.close_pane();
         self.computer.show(None);
-        self.owes().then_some(self)
+        self
     }
 
     pub(crate) fn owes(&self) -> bool {
@@ -188,22 +193,28 @@ impl Two {
     }
 
     /// What became of the things given here, while another is on the screen.
-    pub(crate) fn poll_left(&mut self) -> Vec<String> {
+    pub(crate) fn poll_left(&mut self) -> Turn {
         let place = format!(" on {}", self.name);
-        let mut say = Vec::new();
+        let mut turn = Turn::default();
         for news in self.computer.news() {
             match news {
                 News::Became { operation, how } => {
-                    say.extend(self.became(operation, &how, &place));
+                    self.follow(operation, &how, &mut turn);
+                    turn.refused.extend(self.became(operation, &how, &place));
                 }
                 News::Said(message) => {
-                    self.hear_file(&message, &place, &mut say);
+                    self.hear_file(&message, &place, &mut turn.refused);
                 }
                 News::Here => self.push_file_again(),
                 News::Away | News::Records => {}
             }
         }
-        say
+        self.give_up_files(&place, &mut turn.refused);
+        if let Some(closed) = &mut turn.closed {
+            closed.name.push_str(&place);
+        }
+        turn.changed = turn.closed.is_some() || !turn.refused.is_empty();
+        turn
     }
 }
 

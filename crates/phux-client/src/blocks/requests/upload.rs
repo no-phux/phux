@@ -19,6 +19,8 @@ pub struct Upload {
     sha256: [u8; 32],
     /// The next byte to send.
     at: usize,
+    /// The most bytes of one piece.
+    most: usize,
 }
 
 impl Upload {
@@ -31,13 +33,22 @@ impl Upload {
             sha256: Sha256::digest(&data).into(),
             data,
             at: 0,
+            most: MAX_PUT,
         }
+    }
+
+    /// In pieces of at most `most` bytes: what is typed meanwhile waits behind
+    /// a piece on a slow line.
+    #[must_use]
+    pub fn in_pieces_of(self, most: usize) -> Self {
+        let most = most.clamp(1, MAX_PUT);
+        Self { most, ..self }
     }
 
     /// The piece to send now.
     #[must_use]
     pub fn piece(&self) -> Put {
-        let end = self.data.len().min(self.at + MAX_PUT);
+        let end = self.data.len().min(self.at + self.most);
         Put {
             upload_id: self.id,
             offset: self.at as u64,

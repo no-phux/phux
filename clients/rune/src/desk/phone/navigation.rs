@@ -194,6 +194,10 @@ impl Desk {
         }
         self.close_phone_menu();
         if let Some(phone) = &mut self.phone {
+            #[cfg(feature = "line2")]
+            if let Some(on) = phone.two_mut() {
+                on.two.stays();
+            }
             phone.page = None;
             phone.switcher = None;
             phone.menu = None;

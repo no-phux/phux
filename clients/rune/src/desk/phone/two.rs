@@ -175,7 +175,7 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left = self.poll_left();
+        let left = self.poll_left(tx);
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;
@@ -190,6 +190,10 @@ impl Desk {
         }
         on.two.set_seen(self.focused && shows);
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
+        if on.two.sends_files() {
+            // They end by the clock when it stays away.
+            tx.wake_after(Duration::from_secs(1));
+        }
         self.put_two(on);
         let coasted = self.coast_two(tx) | self.hold_two(tx);
         self.took_turn(turn) | coasted | left

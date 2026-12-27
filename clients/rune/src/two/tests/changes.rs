@@ -124,38 +124,127 @@ fn a_new_tab_is_asked_for_in_its_session() {
     assert!(matches!(op, Op::TabOpen { session, .. } if session == work));
 }
 
+/// A new session is asked for, and its answer comes after the person did
+/// `meanwhile`: nothing of that may end in the new shell.
+fn goes_on(mut phone: Phone, meanwhile: impl FnOnce(&mut Phone)) {
+    let before = phone.shown();
+    phone.does(Desk::open_session_in_two);
+    let (operation, _) = phone.change();
+    meanwhile(&mut phone);
+    let (late, _) = phone.scene.makes("phone");
+    phone.scene.tell();
+    phone.is_done(operation, made(operation, late));
+    assert_eq!(phone.shown(), before);
+}
+
+#[test]
+fn who_types_or_closes_the_page_meanwhile_stays_in_their_program() {
+    let shell = Phone::showing(BUILD);
+    drop(shell.scene.asked());
+    goes_on(shell, |phone| {
+        super::type_words(phone, "ls");
+        assert_eq!(super::typed(&phone.scene.asked()).len(), 1);
+    });
+    goes_on(Phone::on_sessions(), |phone| phone.does(Desk::close_phone_navigation));
+}
+
+const CLOSE: [u8; 16] = [5; 16];
+
+impl Phone {
+    /// Its session is closed. The request's name.
+    fn closes(&mut self) -> wire::OperationId {
+        let work = self.scene.work;
+        self.tap(&format!("phone-two-more-{work}"));
+        self.tap("phone-menu-Close");
+        let (operation, op) = self.change();
+        let Op::Close {
+            target,
+            undo_for_ms,
+            ..
+        } = op
+        else {
+            panic!("{op:?}");
+        };
+        assert_eq!((target, undo_for_ms), (CloseTarget::Session(work), 10_000));
+        operation
+    }
+
+    fn undoes(&mut self) {
+        let toast = self.rt.state.toasts().front().unwrap().id;
+        self.does(|desk| desk.take_offer_of(toast));
+        let (_, op) = self.change();
+        let close = Some(OperationId::from_bytes(CLOSE));
+        assert_eq!(op, Op::UndoClose { close });
+    }
+
+    fn offers_undo(&self) -> bool {
+        let toast = self.rt.state.toasts().front();
+        toast.is_some_and(|toast| toast.options.action.is_some())
+    }
+}
+
+fn closing(operation: wire::OperationId, again: bool) -> wire::Applied {
+    let closing = wire::Closing {
+        close: wire::OperationId::from_bytes(CLOSE),
+        until: wire::Stamp(1),
+    };
+    wire::Applied {
+        again,
+        closing: Some(closing.into()),
+        ..applied(operation)
+    }
+}
+
 #[test]
 fn what_is_closed_from_its_menu_can_be_taken_back() {
     let mut phone = Phone::on_sessions();
-    let work = phone.scene.work;
-    phone.tap(&format!("phone-two-more-{work}"));
+    phone.tap(&format!("phone-two-more-{}", phone.scene.work));
     phone.picture("session-menu");
-    phone.tap("phone-menu-Close");
-    let (operation, op) = phone.change();
-    let Op::Close {
-        target,
-        undo_for_ms,
-        ..
-    } = op
-    else {
-        panic!("{op:?}");
-    };
-    assert_eq!((target, undo_for_ms), (CloseTarget::Session(work), 10_000));
-
-    let closing = wire::Closing {
-        close: wire::OperationId::from_bytes([5; 16]),
-        until: wire::Stamp(1),
-    };
-    let done = wire::Applied {
-        closing: Some(closing.into()),
-        ..applied(operation)
-    };
-    phone.is_done(operation, done);
+    phone.does(Desk::close_phone_menu);
+    let operation = phone.closes();
+    phone.is_done(operation, closing(operation, false));
     assert_eq!(notice(&phone.rt.state), "Closed release");
     phone.picture("closed-with-undo");
-    let toast = phone.rt.state.toasts().front().unwrap().id;
-    phone.does(|desk| desk.take_offer_of(toast));
-    let (_, op) = phone.change();
-    let close = Some(OperationId::from_bytes([5; 16]));
-    assert_eq!(op, Op::UndoClose { close });
+    phone.undoes();
+}
+
+#[test]
+fn a_close_can_be_taken_back_from_another_computer() {
+    let mut phone = Phone::on_sessions();
+    let operation = phone.closes();
+    phone.is_done(operation, closing(operation, false));
+    phone.does(Desk::leave_two);
+    phone.undoes();
+}
+
+#[test]
+fn a_close_that_is_answered_after_its_computer_was_left_offers_undo() {
+    let mut phone = Phone::on_sessions();
+    let operation = phone.closes();
+    phone.does(Desk::leave_two);
+    phone.is_done(operation, closing(operation, false));
+    assert_eq!(notice(&phone.rt.state), "Closed release on studio");
+    phone.undoes();
+}
+
+#[test]
+fn a_close_that_landed_during_a_break_offers_no_undo() {
+    let mut phone = Phone::on_sessions();
+    let operation = phone.closes();
+    phone.is_done(operation, closing(operation, true));
+    assert_eq!(notice(&phone.rt.state), "Closed release");
+    assert!(!phone.offers_undo());
+}
+
+#[test]
+fn a_computer_that_was_left_is_let_go_once_nothing_can_be_taken_back() {
+    let mut phone = Phone::on_sessions();
+    let operation = phone.closes();
+    phone.is_done(operation, closing(operation, false));
+    phone.does(Desk::leave_two);
+    let left = |phone: &Phone| phone.rt.state.phone.as_ref().unwrap().two.given.left.len();
+    assert_eq!(left(&phone), 1);
+    phone.clock += 10.0;
+    phone.turn();
+    assert_eq!(left(&phone), 0);
 }

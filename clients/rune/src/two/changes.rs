@@ -1,5 +1,7 @@
 //! What a person makes and closes on a computer over protocol 2.
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use phux_client::blocks::{Became, Once};
 use phux_client_core::blocks::{OpenTab, Request, title};
 use phux_core::block::{BlockKey, CloseTarget};
@@ -26,10 +28,20 @@ pub(super) enum Going {
 }
 
 /// Something that closes, and can be taken back.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Closed {
     pub(crate) name: String,
-    pub(crate) close: OperationId,
+    pub(crate) undo: Undo,
+    /// How long it can be, in seconds.
+    pub(crate) left: f64,
+}
+
+/// How to take back a close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Undo {
+    /// The computer it was closed on.
+    host: wire::HostKey,
+    close: OperationId,
 }
 
 impl Two {
@@ -65,9 +77,14 @@ impl Two {
         self.going = Some(Going::Asked(operation));
     }
 
-    /// Whether something is on its way that this phone goes to.
+    /// Whether something was asked for that this phone goes to.
     pub(crate) const fn is_making(&self) -> bool {
-        self.going.is_some()
+        matches!(self.going, Some(Going::Asked(_)))
+    }
+
+    /// The person goes on here: what they asked for comes without them.
+    pub(crate) const fn stays(&mut self) {
+        self.going = None;
     }
 
     /// Close it, and all that is in it. `name` is what a person calls it.
@@ -86,13 +103,36 @@ impl Two {
             self.going = applied.and_then(made);
         }
         if let Some(What::Close(name)) = self.owed.get(&operation)
-            && let Some(closing) = applied.and_then(|applied| applied.closing.as_ref())
+            && let Some(applied) = applied
+            && let Some(undo) = self.undo_of(applied)
         {
             turn.closed = Some(Closed {
                 name: name.clone(),
-                close: OperationId::from_bytes(*closing.close.as_bytes()),
+                undo,
+                left: left_of(applied),
             });
         }
+    }
+
+    fn undo_of(&self, applied: &wire::Applied) -> Option<Undo> {
+        let close = applied.closing.as_ref()?.close;
+        Some(Undo {
+            host: self.host()?,
+            close: OperationId::from_bytes(*close.as_bytes()),
+        })
+    }
+
+    /// Take back a close, if it was one of this computer.
+    pub(crate) fn take_back(&mut self, undo: Undo) -> bool {
+        let is_ours = self.closed_it(undo);
+        if is_ours {
+            self.change(Request::undo_close(Some(undo.close)));
+        }
+        is_ours
+    }
+
+    pub(crate) fn closed_it(&self, undo: Undo) -> bool {
+        self.host() == Some(undo.host)
     }
 
     /// Go to what was made, once its session is in the list.
@@ -149,6 +189,18 @@ fn shell(folder: Option<String>) -> Vec<OpenTab> {
     };
     let shell = phux_client::blocks::terminal(launch);
     shell.into_iter().map(OpenTab::of).collect()
+}
+
+/// How long a close can still be taken back, in seconds. An answer that comes
+/// again after a break is about one of before.
+fn left_of(applied: &wire::Applied) -> f64 {
+    let whole = f64::from(UNDO_FOR);
+    let Some(closing) = applied.closing.as_ref().filter(|_| applied.again) else {
+        return whole;
+    };
+    let until = UNIX_EPOCH + Duration::from_millis(closing.until.0);
+    let left = until.duration_since(SystemTime::now()).unwrap_or_default();
+    left.as_secs_f64().min(whole)
 }
 
 /// Where the thing is that a request made or found.

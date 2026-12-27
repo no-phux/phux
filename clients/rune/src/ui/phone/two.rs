@@ -230,13 +230,11 @@ fn fit_button(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let metrics = desk.metrics();
     let lie = pane.lie([metrics.cell_w, metrics.cell_h], on.room);
     let is_small = lie.is_some_and(|lie| lie.scale < 1.0 || Lie::is_wide(&lie));
-    if !is_small && !pane.claimed {
-        return None;
-    }
-    let (label, take) = if pane.claimed {
-        ("Give the size back", false)
-    } else {
-        ("Fit to this phone", true)
+    // Another screen may have taken the size since this phone did.
+    let (label, take) = match (is_small, pane.claimed) {
+        (true, _) => ("Fit to this phone", true),
+        (false, true) => ("Give the size back", false),
+        (false, false) => return None,
     };
     let press = button("phone-two-fit", label, ButtonVariant::Outline, p)
         .fill(p.roles.layer.raised.paint())

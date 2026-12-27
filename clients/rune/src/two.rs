@@ -110,6 +110,8 @@ impl Two {
             turn.changed = true;
             self.hear(news, &mut turn);
         }
+        self.give_up_files("", &mut turn.refused);
+        turn.changed |= !turn.refused.is_empty();
         if turn.changed {
             self.settle(&mut turn);
         }
@@ -148,6 +150,7 @@ impl Two {
     fn leave_view(&mut self) {
         if let Some(pane) = &mut self.pane {
             pane.shown.leave();
+            pane.claimed &= pane.has_our_size();
         }
     }
 
@@ -364,8 +367,8 @@ impl Two {
         self.claim(block, if take { Hold::Take } else { Hold::Release });
     }
 
-    /// A view that was opened again has no claim yet, and the person did not
-    /// give theirs back.
+    /// A view that was opened again has no claim yet. The person did not give
+    /// theirs back, and nobody else had the size when the connection broke.
     fn claim_again(&self) {
         if let Some(pane) = self.pane.as_ref().filter(|pane| pane.claimed) {
             self.claim(pane.block, Hold::Take);

@@ -485,9 +485,15 @@ fn the_report_is_of_the_screen_that_is_shown() {
     assert_eq!(refused["error"], "not today");
 }
 
-#[test]
-fn a_size_that_was_asked_for_is_asked_for_again_after_a_break() {
-    let mut phone = Phone::showing(BUILD);
+/// This phone has the size, and then the connection breaks. Whether it takes
+/// it again. `width`: another one that somebody at a desk took meanwhile.
+fn takes_the_size_again(width: Option<(u32, u32)>) -> bool {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, width);
+    phone.turn();
     phone.does(|desk| {
         let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
         on.two.claim_size(true);
@@ -502,5 +508,11 @@ fn a_size_that_was_asked_for_is_asked_for_again_after_a_break() {
     phone.turn();
     let (_, said) = phone.scene.asked();
     let takes = |message: &FromClient| matches!(message, FromClient::SizeClaim(claim) if claim.claim == Hold::Take);
-    assert!(said.iter().any(takes));
+    said.iter().any(takes)
+}
+
+#[test]
+fn a_size_is_taken_again_after_a_break_unless_somebody_took_it() {
+    assert!(takes_the_size_again(None));
+    assert!(!takes_the_size_again(Some((140, 40))));
 }

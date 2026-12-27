@@ -1,15 +1,14 @@
 //! Making and closing on a computer over protocol 2.
 
-use phux_client_core::blocks::Request;
 use phux_core::block::CloseTarget;
 use phux_core::session_name::check_session_name;
-use phux_core::{OperationId, SessionKey};
+use phux_core::SessionKey;
 
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Verb;
 use crate::desk::{Desk, NoticeKind};
 use crate::two::Turn;
-use crate::two::changes::{Closed, UNDO_FOR};
+use crate::two::changes::Closed;
 
 /// The word on a close's notice.
 const UNDO: &str = "Undo";
@@ -84,51 +83,25 @@ impl Desk {
         if turn.arrived {
             self.close_phone_sessions_picked();
         }
-        let computer = self
-            .phone
-            .as_ref()
-            .and_then(Phone::two)
-            .map(|on| on.two.name.clone());
-        let Some((Closed { name, close }, computer)) = turn.closed.take().zip(computer) else {
+        let Some(Closed { name, undo, left }) = turn.closed.take() else {
             return;
         };
         self.forget_undo();
+        if left <= 0.0 {
+            return self.say(NoticeKind::Info, format!("Closed {name}"));
+        }
+        let until = self.clock + left;
         if let Some(phone) = &mut self.phone {
-            phone.two.given.undo = Some((computer, close));
+            phone.two.given.undo = Some((undo, until));
         }
-        let secs = f64::from(UNDO_FOR);
-        self.offer_for(
-            secs,
-            format!("Closed {name}"),
-            UNDO,
-            Self::undo_in_two,
-            None,
-        );
-    }
-
-    fn undo_in_two(&mut self) {
-        let Some((computer, close)) = self.take_undo() else {
-            return;
-        };
-        if let Some(on) = self
-            .phone
-            .as_mut()
-            .and_then(Phone::two_mut)
-            .filter(|on| on.two.name == computer)
-        {
-            return on.two.change(Request::undo_close(Some(close)));
-        }
-        let words = format!("Not undone: go back to {computer} first");
-        self.say(NoticeKind::Error, words);
-    }
-
-    fn take_undo(&mut self) -> Option<(String, OperationId)> {
-        self.phone.as_mut()?.two.given.undo.take()
+        let words = format!("Closed {name}");
+        self.offer_for(left, words, UNDO, Self::undo_in_two, None);
     }
 
     /// Only the last close has a button, so that it takes back that one.
     fn forget_undo(&mut self) {
-        if self.take_undo().is_some() {
+        let undo = self.phone.as_mut().and_then(|phone| phone.two.given.undo.take());
+        if undo.is_some() {
             self.dismiss_notices(|notice| notice.action.is_some_and(|(word, _)| word == UNDO));
         }
     }

@@ -3,7 +3,9 @@
 //! connection that breaks goes on with the piece that has no answer; the
 //! server knows a piece that it has already.
 
-use phux_client::blocks::Upload;
+use std::time::{Duration, SystemTime};
+
+use phux_client::blocks::{State, Upload};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::PUT;
 use phux_protocol::v2::server::ToClient;
@@ -11,18 +13,31 @@ use phux_protocol::v2::server::ToClient;
 use super::Two;
 use super::given::{Place, What};
 
+/// The most bytes of a piece: a second on a slow line, and what is typed
+/// waits behind it.
+pub(super) const PIECE: usize = 128 * 1024;
+
+/// How long a file waits for a computer that is away. The program it is for
+/// is looked at as long, and typing for it waits no longer either.
+const WAITS: Duration = Duration::from_mins(2);
+
 /// One on its way.
 #[derive(Debug)]
 pub(super) struct File {
     to: Place,
     upload: Upload,
+    /// When something of it was last sent or answered, on a clock that goes on
+    /// while the phone sleeps.
+    since: SystemTime,
 }
 
 impl Two {
     /// Send a file, and its path to the program at `to`.
     pub(crate) fn send_file(&mut self, to: Place, extension: &str, data: Vec<u8>) {
-        let upload = Upload::new(extension.to_owned(), data.into());
-        self.files.push_back(File { to, upload });
+        self.stays();
+        let upload = Upload::new(extension.to_owned(), data.into()).in_pieces_of(PIECE);
+        let since = SystemTime::now();
+        self.files.push_back(File { to, upload, since });
         self.push_file();
     }
 
@@ -35,10 +50,41 @@ impl Two {
         if self.piece.is_some() {
             return;
         }
-        if let Some(file) = self.files.front() {
+        if let Some(file) = self.files.front_mut() {
             let asks = file.upload.asks();
             self.piece = self.computer.call(wire::Target::Host, PUT, asks);
+            if self.piece.is_some() {
+                file.since = SystemTime::now();
+            }
         }
+    }
+
+    /// Give up the files that wait for a computer that takes nothing more, or
+    /// did not come back in time. `say` and `place` as in [`Self::hear_file`].
+    pub(super) fn give_up_files(&mut self, place: &str, say: &mut Vec<String>) {
+        let Some(first) = self.files.front() else {
+            return;
+        };
+        let why = match self.computer.state() {
+            State::Here(_) => return,
+            State::Refused(why) => why,
+            State::Old => "only an older server is there".to_owned(),
+            State::Looking { .. } => {
+                let waited = first.since.elapsed().unwrap_or_else(|back| back.duration());
+                if waited < WAITS {
+                    return;
+                }
+                "the computer did not come back in time".to_owned()
+            }
+        };
+        self.files.clear();
+        self.piece = None;
+        say.push(format!("Not sent{place}: {why}"));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sent_files_at(&mut self, since: SystemTime) {
+        self.files.iter_mut().for_each(|file| file.since = since);
     }
 
     /// The connection is another one: nobody answers for the piece that was

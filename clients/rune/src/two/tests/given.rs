@@ -5,13 +5,15 @@ use phux_core::block::BlockKey;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::host::{MAX_PUT, PUT, Put, read_put};
+use phux_protocol::v2::host::{PUT, Put, read_put};
 use phux_protocol::v2::terminal::events_bytes;
 
 use super::super::scene::choice;
 use super::{BUILD, Phone, type_words, typed};
+use crate::desk::Desk;
 use crate::desk::phone::two::Aside;
 use crate::test_support::notice;
+use crate::two::files::PIECE;
 
 const LINES: &str = "make clean\nmake";
 const GONE: &str = "Not pasted: that program is not on the screen any more";
@@ -61,13 +63,13 @@ fn a_confirmed_paste_goes_to_the_program_it_was_asked_for() {
         assert!(phone.rt.state.pending.is_some(), "lines are asked about");
     };
     paste(&mut phone);
-    phone.does(crate::desk::Desk::confirm_pending);
+    phone.does(Desk::confirm_pending);
     assert_eq!(phone.gave(), [pasted(LINES)]);
 
     paste(&mut phone);
     let board = phone.scene.board;
     phone.goes_to(board);
-    phone.does(crate::desk::Desk::confirm_pending);
+    phone.does(Desk::confirm_pending);
     assert!(phone.gave().is_empty());
     assert_eq!(phone.heard(), GONE);
 }
@@ -146,7 +148,7 @@ fn what_a_computer_owes_is_said_after_it_was_left() {
     let mut phone = Phone::ready();
     type_words(&mut phone, "ls");
     let (once, _) = phone.scene.asked();
-    phone.does(crate::desk::Desk::leave_two);
+    phone.does(Desk::leave_two);
     assert_eq!(left(&phone), 1);
     let why = "the connection broke".to_owned();
     phone.scene.became(once[0].0, Became::Unknown(why));
@@ -174,12 +176,12 @@ fn pieces(phone: &Phone) -> Vec<(u32, Put)> {
 fn a_picture_goes_on_after_a_break_and_its_path_to_where_it_was_picked() {
     let mut phone = Phone::ready();
     let place = phone.rt.state.place_of_two().unwrap();
-    let data = vec![7; MAX_PUT + 3];
+    let data = vec![7; PIECE + 3];
     let sent = (place, data.clone());
     phone.does(|desk| desk.send_file_to_place(sent.0, "png", sent.1));
     let [(number, first)] = pieces(&phone).try_into().unwrap();
     assert_eq!((first.offset, first.sha256), (0, None));
-    phone.scene.landed(number, MAX_PUT as u64, None);
+    phone.scene.landed(number, PIECE as u64, None);
     phone.turn();
     let [(_, lost)] = pieces(&phone).try_into().unwrap();
 
@@ -215,4 +217,23 @@ fn a_file_that_is_refused_says_why() {
     phone.scene.comes();
     phone.turn();
     assert!(pieces(&phone).is_empty());
+}
+
+#[test]
+fn a_file_for_a_computer_that_stays_away_is_given_up_and_said() {
+    let mut phone = Phone::ready();
+    let place = phone.rt.state.place_of_two().unwrap();
+    phone.does(|desk| desk.send_file_to_place(place, "png", vec![1]));
+    phone.scene.goes(State::Looking { why: None });
+    phone.does(Desk::leave_two);
+    assert_eq!(left(&phone), 1);
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(121);
+    phone.does(|desk| {
+        for two in &mut desk.phone.as_mut().unwrap().two.given.left {
+            two.sent_files_at(long_ago);
+        }
+    });
+    let why = "the computer did not come back in time";
+    assert_eq!(phone.heard(), format!("Not sent on studio: {why}"));
+    assert_eq!(left(&phone), 0);
 }
