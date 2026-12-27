@@ -139,7 +139,7 @@ fn wire(t: &Tokens, cx: &mut Cx<Desk>) {
 }
 
 fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    desk.follow_appearance(crate::theme::system_dark(cx.system_dark()));
+    desk.follow_appearance(cx.system_dark());
     tokens::phone::observe(cx);
     wire(&phone::page_tokens(desk), cx);
     phone::view(desk, cx)

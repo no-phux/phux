@@ -1,7 +1,7 @@
 //! Themes: terminal palettes the person picks, and the adapters that read
-//! them (the shared catalog, a Ghostty config, Omarchy, the desktop's
-//! light or dark). A theme is only the solver's input; the chrome's roles
-//! come from `phux_design` through `ui::tokens`.
+//! them (the shared catalog, a Ghostty config, Omarchy). A theme is only the
+//! solver's input; the chrome's roles come from `phux_design` through
+//! `ui::tokens`.
 //!
 //! "System" follows the OS: the house look in its appearance, and the
 //! house terminal palette (`phux`, `phux-light`) on the grid. A program's
@@ -23,19 +23,15 @@ mod ghostty;
 mod iterm;
 mod omarchy;
 mod opencode;
-mod portal;
 pub(crate) use builtin::themes;
 pub(crate) use folder::folder;
 pub(crate) use ghostty::ghostty;
 pub(crate) use omarchy::omarchy;
-pub(crate) use portal::system_dark;
 
-/// Wake Rune when Omarchy's theme, a file in the themes folder or the
-/// desktop's light or dark changes.
+/// Wake Rune when Omarchy's theme or a file in the themes folder changes.
 pub(crate) fn watch(waker: rune::Waker) {
     omarchy::watch(waker.clone());
-    folder::watch(waker.clone());
-    portal::watch(waker);
+    folder::watch(waker);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
