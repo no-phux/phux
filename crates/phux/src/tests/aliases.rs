@@ -133,6 +133,8 @@ fn no_unregistered_hidden_cli_surface() {
         // The bundled agent-stats hooks and previously installed copies.
         "phux agent-stats-worker",
         "phux agent stats",
+        // The bundled host-stats sidecar and its show action.
+        "phux host-stats-worker",
         // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
         // A 1.x server had agent sessions to close. Taken, and does nothing.

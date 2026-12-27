@@ -261,6 +261,7 @@ const fn stays(command: &Command) -> bool {
         command,
         Command::Server(_)
             | Command::AgentStatsWorker { .. }
+            | Command::HostStatsWorker { .. }
             | Command::Keeper { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)

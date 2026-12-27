@@ -406,7 +406,10 @@ Only what its commands read of `phux` can differ:
 the starter [distro](./distros.md) enables some of them.
 
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
-on and off by name under `[builtin-plugins]`.
+on and off by name under `[builtin-plugins]`: `agent-stats` (work per
+agent), `agent-tools`, `continuum`, `host-stats` (this host's load, memory,
+swap, disk and agents over the last day, sampled by a startup sidecar), and
+`usage` (vendor plan limits).
 
 ## Debugging
 

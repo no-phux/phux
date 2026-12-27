@@ -42,6 +42,7 @@ pub(crate) fn dispatch(
 fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
     match command {
         Command::AgentStatsWorker { publish } => commands::agent_stats::run(publish, socket),
+        Command::HostStatsWorker { run, json } => commands::host_stats::run(run, json, socket),
         Command::Keeper { idle_exit } => {
             commands::store::keeper(idle_exit.map(commands::duration::DurationArg::secs_ceil))
         }

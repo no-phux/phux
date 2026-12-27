@@ -379,6 +379,56 @@ fn what_usage_and_agent_stats_publish_is_a_value_of_the_server() {
     assert_eq!(stats, Some(json!({ "v": 1, "agents": {} })));
 }
 
+/// Its sampler starts with the server, and goes on from what it saved.
+#[test]
+fn host_stats_are_a_value_of_the_server_and_outlive_it() -> Tested {
+    let home = tempfile::tempdir()?;
+    // A development build does not unpack the bundled ones.
+    let plugin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/host-stats");
+    let of = format!("[[plugins]]\nmanifest = '{plugin}/phux-plugin.toml'\n");
+    configure(home.path(), &of)?;
+    std::fs::create_dir_all(home.path().join(".local/bin"))?;
+    let phux_is = crate::server::built("phux");
+    std::os::unix::fs::symlink(phux_is, home.path().join(".local/bin/phux"))?;
+    let mut server = Server::at(home);
+    let kept = |server: &Server, least: usize| {
+        until("a sample", || {
+            let read = "return rex.call('phux.data.get', { key = 'com.phux.host-stats/v1' })";
+            let row = phux(server, &["lua", "do", "--json", "-e", read]);
+            let row: Value = serde_json::from_str(&row.out).ok()?;
+            let stats: Value = serde_json::from_str(row["value"].as_str()?).ok()?;
+            let shown = phux(server, &["host-stats-worker"]).out;
+            let samples = shown
+                .lines()
+                .find_map(|line| line.strip_prefix("history"))?;
+            let samples: usize = samples.split_whitespace().next()?.parse().ok()?;
+            // What is shown has one of its own.
+            (samples > least).then_some(stats)
+        })
+    };
+    let first = kept(&server, 1);
+    assert_eq!(first["v"], 1, "{first}");
+    let load = first["latest"]["load"].as_array().map(Vec::len);
+    assert_eq!(load, Some(3), "{first}");
+    assert_eq!(first["latest"]["agents"], 0, "{first}");
+
+    let at = with(&server, "work", &["cat"]);
+    phux(
+        &server,
+        &["agent", "set", "--name", "fox", "--kind", "claude", &at],
+    )
+    .ok();
+    until("the agent", || {
+        let fresh = phux(&server, &["host-stats-worker", "--json"]).out;
+        let fresh: Value = serde_json::from_str(&fresh).ok()?;
+        (fresh["latest"]["agents"] == 1).then_some(())
+    });
+
+    server.restart();
+    kept(&server, 2);
+    Ok(())
+}
+
 /// Doctor says it when a plugin does not load, and when its package is no
 /// longer the one that was installed.
 #[test]
