@@ -52,6 +52,7 @@ Tabs and panes:
   unlock        Unlock a tab so it can be closed again
   git           Read the Git checkout a pane is in
   open-url      Ask to open a link on your own machine
+  show          Show a file or a web page as a tile
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
 
@@ -6427,6 +6428,56 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux show`
+
+```text
+Show a file or a web page as a tile
+
+Markdown, text, JSON, HTML and pictures, or an `http` or `https` address. The
+tile opens beside this pane, and its number prints to stdout. The same command
+again shows what is there now in the same tile.
+
+HTML from a file has no network unless `--network` is given. An address, HTML
+and SVG need Chrome or Chromium where the server runs.
+
+Usage: phux show [FLAGS] <FILE|ADDRESS>
+
+Arguments:
+  <FILE|ADDRESS>  A file, `-` for standard input, or an address.
+
+Flags:
+      --name <NAME>      What the tile is called instead of the file's name.
+      --type <TYPE>      What it is, when its name does not say so: `md`,
+                         `html`, `text`, `json`, `svg`, `png`, `jpg`, `gif` or
+                         `webp`.
+      --network          Let shown HTML reach the network, which includes
+                         `localhost` and other devices near the server.
+      --follow           Show the file again whenever it changes, until Ctrl-C.
+      --new              Open another tile, also when one shows this already.
+      --target <TARGET>  Open it beside this pane instead.
+      --session <NAME>   Open it as a new tab in this session.
+      --split <SPLIT>    `vertical` places it at the side, `horizontal` below.
+                         [possible values: horizontal, h, vertical, v]
+                         (default: vertical)
+      --ratio <RATIO>    Fraction of the split that the other pane keeps.
+                         (default: 0.5)
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+
+Examples:
+    $ phux show plan.md
+
+    $ phux show localhost:3000
+
+    $ make-report | phux show - --name report --type md
+
+    $ phux show --follow notes.md
 ```
 
 ## `phux signal`

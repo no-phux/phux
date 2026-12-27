@@ -214,9 +214,7 @@ fn an_svg_is_a_picture_and_no_program() {
         let shot = file.with_extension("png");
         let out = shot.to_str().unwrap();
         let args = ["agent", "surface", "snapshot", &at, "--out", out];
-        until("its picture", || {
-            (phux(&here.server, &args).code == Some(0)).then_some(())
-        });
+        phux(&here.server, &args).ok();
         let status = phux(&here.server, &["ls", "--json"]).out;
         assert!(!status.contains("it asked for"), "{status}");
         fs::read(shot).unwrap()

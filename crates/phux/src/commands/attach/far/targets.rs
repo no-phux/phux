@@ -15,6 +15,10 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             let named = [&mut args.target, &mut args.session, &mut args.parent];
             return (named.into_iter().flatten().collect(), args.json.json);
         }
+        C::Show(args) => {
+            let named = [&mut args.target, &mut args.session];
+            return (named.into_iter().flatten().collect(), args.json.json);
+        }
         C::InsertPane(args) => return (vec![&mut args.target, &mut args.new_pane], args.json),
         C::Mv(args) => return (vec![&mut args.source, &mut args.dest], args.json),
         C::SwapPane(args) => return (vec![&mut args.first, &mut args.second], args.json),
