@@ -2457,7 +2457,7 @@ fn native_view_replacement_publishes_atomically_and_never_infers_a_lost_activati
     assert_eq!(rig.k.native_agent_view(&agent), Some(original));
     rig.ok(next.ready(None));
     assert_eq!(rig.k.native_agent_view(&agent), Some(replacement));
-    // A fresh retained generation with no controller view must not preserve
+    // A fresh generation with no controller view must not preserve
     // the old activation, even when its resource/provider identity matches.
     let fresh = agent_gen(7, 8);
     rig.ok(fresh.agent_begin(2));
