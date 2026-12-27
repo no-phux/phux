@@ -51,10 +51,7 @@ impl Folder {
     /// that was killed left of its tiles there. `None` when another program has
     /// it.
     pub(crate) async fn take(socket: &Path, name: &str) -> Result<Option<Self>> {
-        let mut of = socket.file_name().unwrap_or_default().to_owned();
-        of.push(".");
-        of.push(name);
-        let at = socket.with_file_name(of);
+        let at = beside(socket, name);
         let mut folder = DirBuilder::new();
         folder.recursive(true).mode(0o700).create(&at)?;
         is_ours(&at)?;
@@ -98,11 +95,19 @@ impl Folder {
     }
 }
 
+/// `phux.windows` for `phux.sock`. It is short, as there are sockets in it, and
+/// the way to one may have about a hundred characters.
+fn beside(socket: &Path, name: &str) -> PathBuf {
+    let of = socket.file_name().unwrap_or_default().to_string_lossy();
+    let of = of.strip_suffix(".sock").unwrap_or(&of);
+    socket.with_file_name(format!("{of}.{name}"))
+}
+
 /// An error: somebody else could have put something into this folder.
 fn is_ours(at: &Path) -> Result<()> {
     let is = std::fs::symlink_metadata(at)?;
     let own = rustix::process::geteuid().as_raw();
-    if is.is_dir() && is.uid() == own && is.mode() & 0o077 == 0 {
+    if is.is_dir() && is.uid() == own && is.mode().trailing_zeros() >= 6 {
         return Ok(());
     }
     let why = format!("{} has to be a folder that only you can open", at.display());
@@ -160,7 +165,7 @@ mod tests {
     fn only_what_a_tile_left_is_removed() -> Result<()> {
         let beside = tempfile::tempdir()?;
         let socket = beside.path().join("a.sock");
-        let of = beside.path().join("a.sock.pages");
+        let of = beside.path().join("a.pages");
         let left = of.join(format!("{}-1", BlockKey::from_bytes([7; 16])));
         let others = [
             of.join("mine"),
@@ -184,7 +189,7 @@ mod tests {
     #[test]
     fn a_folder_that_others_can_open_is_not_taken() -> Result<()> {
         let beside = tempfile::tempdir()?;
-        let open = beside.path().join("a.sock.pages");
+        let open = beside.path().join("a.pages");
         std::fs::create_dir(&open)?;
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755))?;
         let taken = runs(Folder::take(&beside.path().join("a.sock"), "pages"))?;

@@ -137,7 +137,8 @@ impl Server {
 
     /// Where the program that makes such tiles has its files.
     pub fn beside(&self, name: &str) -> PathBuf {
-        self.dir().join(format!("{SOCKET}.{name}"))
+        let of = SOCKET.strip_suffix(".sock").unwrap();
+        self.dir().join(format!("{of}.{name}"))
     }
 
     pub fn pid(&self) -> u32 {

@@ -132,9 +132,6 @@ fn on(home: &Path, wayland: &Path, x11: &str, bus: &str) -> Env {
 
 /// Start a screen that keeps its files in `home`. It is there when this returns.
 pub(crate) async fn start(home: &Path) -> Result<Private> {
-    // Sockets of its own have no room in the person's folder for them.
-    let own = home.join("run");
-    folder(&own)?;
     let complains = log(home)?;
     std::fs::write(home.join("config"), config(home))?;
     let socket = home.join("sway");
@@ -149,7 +146,9 @@ pub(crate) async fn start(home: &Path) -> Result<Private> {
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_SOCKET")
-        .env("XDG_RUNTIME_DIR", &own)
+        // Its sockets have no room in the person's folder for them. sway wants
+        // the way there to be short.
+        .env("XDG_RUNTIME_DIR", home)
         .env("WLR_BACKENDS", "headless")
         .env("WLR_HEADLESS_OUTPUTS", "1")
         // A computer without a graphics card has a screen too.
@@ -161,7 +160,7 @@ pub(crate) async fn start(home: &Path) -> Result<Private> {
     let ready = until_there(&mut all, home, READY).await?;
     let ready = std::fs::read_to_string(ready)?;
     let mut lines = ready.lines();
-    let wayland = own.join(lines.next().unwrap_or_default());
+    let wayland = home.join(lines.next().unwrap_or_default());
     let env = on(home, &wayland, lines.next().unwrap_or_default(), &bus);
     std::fs::write(home.join("bus.conf"), bus_config(home, &bus)?)?;
     let mut daemon = Command::new("dbus-daemon");
@@ -169,7 +168,7 @@ pub(crate) async fn start(home: &Path) -> Result<Private> {
         .args(["--nofork", "--nopidfile", "--nosyslog", "--config-file"])
         .arg(home.join("bus.conf"))
         .envs(env.iter().map(|(name, value)| (name, value)))
-        .env("XDG_RUNTIME_DIR", &own)
+        .env("XDG_RUNTIME_DIR", home)
         .stdin(Stdio::null())
         .stdout(complains.try_clone()?)
         .stderr(complains.try_clone()?);

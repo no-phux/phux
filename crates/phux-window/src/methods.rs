@@ -107,10 +107,9 @@ impl View {
             }
             "scroll" => {
                 let By { dx, dy, x, y } = args(call)?;
-                let (width, height) = self.sides();
-                let middle = |side: u32| f64::from(side) / 2.0;
-                let (x, y) = (x.unwrap_or(middle(width)), y.unwrap_or(middle(height)));
-                self.at(x, y).map_err(failed)?;
+                let middle = <[u32; 2]>::from(self.sides()).map(|side| f64::from(side) / 2.0);
+                self.at(x.unwrap_or(middle[0]), y.unwrap_or(middle[1]))
+                    .map_err(failed)?;
                 let dense = f64::from(self.scale()) / 100.0;
                 self.screen.wheel(dx / dense, dy / dense).map_err(failed)?;
             }
