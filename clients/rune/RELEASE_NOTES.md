@@ -1,3 +1,3 @@
-**Phux app 0.1.108**: 1 change since 0.1.107.
+**Phux app 0.1.109**: 1 change since 0.1.108.
 
-- Scroll the onboarding themes with a mouse wheel (#4002)
+- Move zbus to 6.9.0 (#4013)
