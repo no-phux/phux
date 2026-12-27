@@ -66,7 +66,7 @@ impl AgentSessionRecord {
     ///
     /// Empty or oversized bytes, malformed JSON, an unknown field, or a
     /// field that fails [`Self::new`]'s validation.
-    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.is_empty() || bytes.len() > MAX_AGENT_SESSION_RECORD_BYTES {
             return Err(format!(
                 "invalid {RESOURCE_AGENT_SESSION_KEY}: encoded record must contain 1..={MAX_AGENT_SESSION_RECORD_BYTES} bytes"

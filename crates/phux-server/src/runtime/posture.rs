@@ -7,19 +7,21 @@ use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteList
 use std::net::SocketAddr;
 use tracing::{error, info};
 
+type Engine = std::sync::Arc<dyn crate::policy::PolicyEngine>;
+
 /// Resolve the startup posture from `[policy] mode` and the entry points,
 /// refuse contradictions (`docs/remote.md#who-can-connect`), and build its
 /// engine. A `resuming` image never exits on a refusal (the old process is
 /// gone): it takes [`crate::policy::PolicyPosture::resume_fallback`].
 pub(in crate::runtime) fn startup_policy(
     env: &ServerEnv,
-    policy: &phux_config::PolicyCfg,
+    policy: phux_config::PolicyCfg,
     remote_listener: bool,
     resuming: bool,
 ) -> Result<
     (
         crate::policy::PolicyPosture,
-        std::sync::Arc<dyn crate::policy::PolicyEngine>,
+        Engine,
         Option<crate::policy::ResumeFallback>,
     ),
     ServerError,
@@ -77,12 +79,12 @@ pub(in crate::runtime) const fn refused_iroh() -> RemoteListenerSlot {
 /// (`docs/remote.md#who-can-connect`).
 pub(in crate::runtime) fn posture_policy_engine(
     env: &ServerEnv,
-    policy: &phux_config::PolicyCfg,
+    policy: phux_config::PolicyCfg,
     posture: crate::policy::PolicyPosture,
-) -> Result<std::sync::Arc<dyn crate::policy::PolicyEngine>, ServerError> {
+) -> Result<Engine, ServerError> {
     use crate::policy::{PolicyPosture, ScopedPolicy};
 
-    let engine: std::sync::Arc<dyn crate::policy::PolicyEngine> = match posture {
+    let engine: Engine = match posture {
         PolicyPosture::Local => std::sync::Arc::new(ScopedPolicy::local()),
         PolicyPosture::Paired => {
             let authority = workload_auth::WorkloadAuth::configured(env)

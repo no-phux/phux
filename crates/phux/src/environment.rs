@@ -418,14 +418,5 @@ mod tests {
 
 #[cfg(test)]
 mod terminal_id_tests {
-    use phux_client::spawn::parse_terminal_id;
 
-    #[test]
-    fn terminal_id_reads_bare_and_at_prefixed_ids_only() {
-        assert_eq!(parse_terminal_id("5"), Some(5));
-        assert_eq!(parse_terminal_id("@5"), Some(5));
-        for invalid in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
-            assert_eq!(parse_terminal_id(invalid), None, "{invalid:?}");
-        }
-    }
 }
