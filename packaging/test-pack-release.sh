@@ -127,7 +127,7 @@ pack_named() { # VERSION: pack a phux that says VERSION as the blood build of SH
 #!/bin/sh
 case "\$1" in
   --version) echo "phux $1" ;;
-  --capabilities) echo '{"schema_version":1}' ;;
+  --capabilities) echo '{"schema_version":2}' ;;
   mcp) echo '["tool"]' ;;
 esac
 EOF

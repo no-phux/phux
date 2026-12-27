@@ -8,7 +8,7 @@ against `phux gen-reference-docs` output and fails on any drift, so
 hand edits do not survive. Regenerate with `just docs-gen`.
 -->
 
-Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. On a phux 2.0 server every tool that asks the server runs its verb that way. The parity gate holds this table to the live tool catalog, the CLI grammar, and the kind table, so it cannot drift from the adapter.
+Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. On a phux 2.0 server every tool that asks the server runs its verb that way. The parity gate holds this table to the live tool catalog and the CLI grammar, so it cannot drift from the adapter.
 
 | Tool | CLI verb | Runs | Read-only | Destructive |
 |---|---|---|---|---|
@@ -151,4 +151,6 @@ Agent-facing verbs that have no MCP tool yet:
 
 ## Annotation sources
 
-`Read-only` is the kind table's `mutating` rule: a tool is read-only only when no method it can send changes server state. `Destructive` comes from the kind table's `MethodSpec.dangerous` flag, or a method that needs `INPUT`.
+The hints describe the most a tool can do. Read-only tools change nothing. Destructive tools can end a process, disconnect clients, release a held action, change files, send input or execute a program.
+
+The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) and `phux_approve` (approval only).

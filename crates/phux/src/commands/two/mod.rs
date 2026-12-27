@@ -99,6 +99,7 @@ use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_one};
+use phux_protocol::v2::Declaration;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
@@ -366,6 +367,15 @@ fn answers_within() -> Duration {
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
     let met = connect_within(socket, answers_within()).await;
     met.map_err(|why| no_way(socket, why))
+}
+
+/// What the creators that the server on `socket` knows declared to it. `None`:
+/// no 2.0 server answers there.
+pub(crate) async fn declared_to(socket: &Path, within: Duration) -> Option<Vec<Declaration>> {
+    let mut link = connect_within(socket, within).await.ok()?;
+    let lines = link.creators().await.ok()?;
+    let declared = lines.iter().filter_map(|line| line.declared.as_ref());
+    Some(declared.cloned().collect())
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {

@@ -1,7 +1,6 @@
 //! The signals that `phux signal` and MCP `phux_signal` send (ADR-0033).
 
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, TerminalSignal};
+use phux_protocol::wire::frame::TerminalSignal;
 
 /// Every signal `phux_signal` accepts, by its argument name: the one table
 /// the input schema, the validator and both name lookups read.
@@ -28,16 +27,11 @@ pub fn signal_named(name: &str) -> Option<TerminalSignal> {
         .map(|&(_, signal)| signal)
 }
 
-/// Whether delivering `signal` is dangerous (ADR-0128): the catalog's
-/// payload rule for `SIGNAL_TERMINAL`, so `freeze` and `resume`, the
-/// reversible brake, are not.
+/// Whether delivering `signal` is dangerous (ADR-0128): not `freeze` and
+/// `resume`, which undo each other.
 #[must_use]
-pub fn is_dangerous(signal: TerminalSignal) -> bool {
-    phux_protocol::kinds::command_is_dangerous(&Command::SignalTerminal {
-        terminal_id: ResourceId::local(1),
-        signal,
-        operation_id: None,
-    })
+pub const fn is_dangerous(signal: TerminalSignal) -> bool {
+    !matches!(signal, TerminalSignal::Freeze | TerminalSignal::Resume)
 }
 
 /// The `phux signal --json` document, which MCP `phux_signal` also

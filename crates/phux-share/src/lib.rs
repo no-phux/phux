@@ -29,4 +29,5 @@ mod trash;
 pub mod words;
 
 pub use creator::Shares;
+pub use declare::declaration;
 pub use words::{CREATOR, FLAVOR, JSON, WITH_BYTES};

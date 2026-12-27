@@ -113,6 +113,20 @@ fn a_program_registers_announces_and_comes_back() {
     let room = named(&client, "Release plan").unwrap();
     let (key, at) = (room.key, format!("@{}", room.alias.0));
     assert_eq!(key.to_string(), id);
+    let capabilities = phux(&server, &["--capabilities", "--json"]).json();
+    let kinds = &capabilities["kinds"];
+    assert_eq!(kinds["server_answered"], true);
+    let creators = kinds["creators"].as_array().unwrap();
+    let only = |name: &str| {
+        let mut matching = creators.iter().filter(|one| one["name"] == name);
+        let first = matching.next().unwrap();
+        assert!(matching.next().is_none(), "duplicate {name}");
+        first
+    };
+    let rooms = only("acme.rooms");
+    assert_eq!(rooms["built_in"], false);
+    assert_eq!(rooms["flavors"][0]["name"], "room");
+    assert_eq!(only("phux.terminal")["built_in"], true);
     let ran = phux(&server, &["run", &at, "ls"]).err;
     assert!(
         ran.contains(&format!("{at} has no screen of text")),

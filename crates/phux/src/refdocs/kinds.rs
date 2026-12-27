@@ -1,7 +1,4 @@
-//! The generated kind-catalog reference, rendered from
-//! `phux_protocol::kinds`: the same table the workload-auth classifier reads,
-//! so this page, `phux --capabilities --json`, and dispatch
-//! cannot disagree about what a method needs.
+//! Built-in block declarations and the legacy wire authorization rules.
 
 use std::fmt::Write as _;
 
@@ -15,9 +12,31 @@ use super::Page;
 /// Render `docs/reference/kinds.md`.
 pub(crate) fn page() -> Page {
     let mut body = String::from(
-        "Everything below is compiled into the binary from \
-         `phux_protocol::kinds`. The same rows drive `phux --capabilities \
-         --json` and the workload-auth classifier, so the verbs listed for a method \
+        "## Built-in block creators\n\n\
+         `phux --capabilities --json` (schema 2) lists these declarations in `kinds.creators` \
+         with `built_in: true`. If a local 2.0 server answers, `kinds.server_answered` is true \
+         and additional creators appear with `built_in: false`. Each flavor declares its own methods.\n\n\
+         | Creator | Flavor | Block methods |\n|---|---|---|\n",
+    );
+    for creator in crate::capabilities::kinds::built_in() {
+        for flavor in creator.flavors {
+            let methods = flavor
+                .methods
+                .iter()
+                .map(|method| format!("`{}`", method.name))
+                .collect::<Vec<_>>();
+            let _ = writeln!(
+                body,
+                "| `{}` | `{}` | {} |",
+                creator.name.as_str(),
+                flavor.name.as_str(),
+                methods.join(", ")
+            );
+        }
+    }
+    body.push_str(
+        "\n## 1.x wire permissions\n\n\
+         The following tables come from `phux_protocol::kinds`. The same rows drive the 1.x workload-auth classifier, so the verbs listed for a method \
          are the verbs dispatch requires. A method is invoked through its \
          typed frame or command. The catalog describes methods and is never \
          an invocation handle, and reading it grants nothing.\n\n\
@@ -28,13 +47,7 @@ pub(crate) fn page() -> Page {
          `HELLO_OK` feature bit a client must see before relying on the \
          method, named as `phux status --json` names it; a gate in the \
          trailing words is marked `(features_ext)` or `(features_ext2)`. \
-         Unmarked gates live in `features`. In `phux --capabilities --json` \
-         every gate is `feature_gate: { \"word\": \"features\" | \
-         \"features_ext\" | \"features_ext2\", \"feature\": name, \"mask\": value }`, where \
-         `mask` is the bit's value in that word of `HELLO_OK.server_caps`, \
-         not a bit index. The older `gate: { \"feature\", \"mask\" }` field \
-         covers only the `features` word and is `null` for gates in \
-         either trailing word.\n\n\
+         Unmarked gates live in `features`.\n\n\
          Transport ALPNs are not methods. `phux-quic/1` is the terminal \
          channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay \
          connector, `phux-satellite/1` a satellite's link, `phux-coord/1` \
@@ -80,8 +93,8 @@ pub(crate) fn page() -> Page {
     Page {
         file: "kinds.md",
         title: "Resource kinds",
-        summary: "Every resource kind, its methods and events, and the verb each frame and command needs.",
-        lede: "Resource kinds, their methods and events, and the authorization verb each wire method needs.",
+        summary: "Built-in block creators, their flavors and methods, and 1.x wire permissions.",
+        lede: "Built-in block creators, their flavors and methods, and 1.x wire permissions.",
         body,
     }
 }
