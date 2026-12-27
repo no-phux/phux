@@ -20,6 +20,8 @@ These commands of phux 1.x say so and do nothing. New versions are being made.
 | `phux project` | Opening a checkout with its layout. For its worktrees there is `phux worktree list --json` |
 | `phux mission` | A list of tasks, each started with its own agent |
 | `phux fleet` | Signed counts and signed work between machines |
+| `phux organize` | Putting every pane in the session of its repository. `phux mv` moves one |
+| `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
 
 The web client is not there either. What these kept on disk stays where it is,

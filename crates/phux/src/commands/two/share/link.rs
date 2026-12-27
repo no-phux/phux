@@ -39,11 +39,9 @@ pub(super) async fn link(
     let url = url.await.map_err(|why| refused(why.to_string(), ""))?;
     let url = url.map_err(|why| refused(why, "start the server in paired mode first"))?;
     let url = url.ok_or_else(|| {
-        let why = "the server listens nowhere that another computer reaches";
-        refused(
-            why,
-            "pass `--host` with the wss:// address that browsers reach",
-        )
+        let why = "the server listens nowhere that a browser of another computer reaches";
+        let remedy = "start it with `--listen ADDRESS:PORT`, or name its address with `--host`";
+        refused(why, remedy)
     })?;
     let tokens = std::env::var_os("PHUX_WS_TOKENS");
     let tokens = tokens.map_or_else(default_token_store_path, PathBuf::from);

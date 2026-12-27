@@ -152,6 +152,8 @@ fn a_share_goes_on_after_the_server_was_away() -> Tested {
     assert_ne!(until("the share without its folder", ended).code, Some(0));
     std::fs::rename(&away, &folder)?;
     phux(&server, &["relaunch", "notes"]).ok();
+    let is_back = || (share(&server, &["ls", "notes"]).code == Some(0)).then_some(());
+    until("the share with its folder", is_back);
     server.crash();
     let read = || {
         let said = share(&server, &["read", "notes", "plan.md"]);
@@ -313,7 +315,10 @@ fn a_link_ends_with_its_share() -> Tested {
         "--json",
     ])?;
     assert_eq!(both.refusal().0, "ambiguous_target");
+    // For its files the share is meant, which has some.
+    assert_eq!(here.phux(&["share", "ls", "notes"])?.out, "a.md\n");
     here.does(&["kill", "--yes", "-s", "notes"])?;
+    here.does(&["share", "link", "shares", "--host", "box.test:7443"])?;
 
     let block = here.phux(&["resource", "show", "@2", "--json"])?;
     assert!(block.out.contains("notes"), "{block:?}");

@@ -67,8 +67,6 @@ phux-perf.workspace = true
 # Typed checkout methods run the shared Git module on the checkout a
 # Terminal is in.
 phux-git.workspace = true
-# `openat(O_NOFOLLOW)` publish of a share file.
-phux-beneath.workspace = true
 # `FuturesUnordered` for concurrent per-pane attach snapshots.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 # WebSocket transport; TLS is terminated by rustls below, not by tungstenite.
@@ -86,9 +84,6 @@ subtle = "2"
 getrandom = "0.4"
 sha2 = "0.11"
 hex = "0.4"
-# Share `grep`. `regex` is linear-time. Already in Cargo.lock via
-# `phux-client` and `phux-agent-rules`; this names that crate.
-regex = "1"
 # Ed25519 signatures on audit records (`docs/security.md#audit-log`); already locked
 # through rustls and rcgen, so nothing new enters Cargo.lock.
 ring = "0.17"
@@ -128,8 +123,6 @@ iai-callgrind.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 # Tests drive the native engine the client kernel uses.
 phux-client-core = { workspace = true, features = ["native-engine"] }
-# Kitty replay for the image-resync tests.
-phux-vt = { workspace = true, features = ["kitty"] }
 # Checks that the creator registry keeps its side of the contract.
 phux-creator-kit = { path = "../phux-creator-kit" }
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay

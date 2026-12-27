@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, aim, codes};
+use crate::commands::attach::far;
 use crate::commands::share::{BaseFlag, ShareAction, ShareArgs};
 use parts::Part;
 
@@ -178,20 +179,18 @@ fn bytes(from: Option<&Path>) -> Result<Vec<u8>, Refusal> {
 impl Two {
     /// The share that `target` means. A session of the same name is not meant.
     async fn share(&mut self, target: &str) -> Result<wire::Match, Refusal> {
-        let said = aim::read(target)?;
-        self.check(&said)?;
-        let mut found = self.resolve(&said).await?;
+        let mut found = self.called(target).await?;
         let is_share =
             |one: &wire::Kept<wire::Match>| one.made_by.creator.as_str() == phux_share::CREATOR;
-        let is_any = !found.is_empty();
         found.retain(is_share);
-        if is_any && found.is_empty() {
-            let message = format!("{target} is no share");
-            let remedy = "`phux ls shares` lists them, and `phux share create` makes one";
+        if found.is_empty() {
+            let message = format!("there is no share called {target}");
+            let makes = "`phux ls shares` lists them, and `phux share create` makes one";
+            let remedy = far::by_number().unwrap_or(makes);
             let code = codes::NO_SUCH_TARGET;
             return Err(Refusal::new(code, message, remedy, EXIT_USAGE));
         }
-        let one = only_one(&said, &found).map_err(LinkError::NotOne)?;
+        let one = only_one(&aim::read(target)?, &found).map_err(LinkError::NotOne)?;
         Ok(one.clone())
     }
 

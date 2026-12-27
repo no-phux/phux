@@ -18,7 +18,7 @@ use super::{WatchEvent, WatchItem};
 /// local Terminal. Lifecycle events interleaved with the enumeration are
 /// retained and replayed, closing the enumerate/follow race.
 #[derive(Debug)]
-pub struct FleetSubscription {
+pub(crate) struct FleetSubscription {
     pub(crate) conn: Connection,
     pub(crate) terminals: HashSet<ResourceId>,
     pub(super) pending: VecDeque<FrameKind>,
@@ -56,7 +56,7 @@ impl FleetSubscription {
     /// # Errors
     ///
     /// Returns [`AttachError`] on a transport failure or after such a cut.
-    pub async fn recv_item(&mut self) -> Result<Option<WatchItem>, AttachError> {
+    pub(crate) async fn recv_item(&mut self) -> Result<Option<WatchItem>, AttachError> {
         if self.subscribing {
             return Err(AttachError::Io(std::io::Error::new(
                 std::io::ErrorKind::Interrupted,
@@ -143,7 +143,7 @@ const fn lifecycle_change(frame: &FrameKind) -> Option<(&ResourceId, bool)> {
 /// # Errors
 ///
 /// Returns [`AttachError`] on connect, enumeration, or subscription failure.
-pub async fn subscribe_fleet_after(
+pub(crate) async fn subscribe_fleet_after(
     socket: &Path,
     after_seq: Option<u64>,
 ) -> Result<FleetSubscription, AttachError> {

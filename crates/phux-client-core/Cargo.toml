@@ -44,7 +44,6 @@ phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 [dev-dependencies]
 phux-frozen.workspace = true
 proptest.workspace = true
-insta.workspace = true
 
 [[test]]
 name = "blocks"

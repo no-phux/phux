@@ -13,6 +13,7 @@ use phux_core::SessionKey;
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::{Phrase, Target};
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::{EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
 use crate::commands::json_err::CliError;
@@ -206,15 +207,32 @@ impl Two {
         }
     }
 
-    /// The blocks of that name, which may be none.
+    /// The blocks these words mean, which may be none. A session or a tab of
+    /// the same name is not meant.
     pub(super) async fn called(
         &mut self,
         name: &str,
     ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
-        match self.resolve(&read(name)?).await {
-            Err(no) if no.err.code == codes::NO_SUCH_TARGET => Ok(Vec::new()),
-            found => found,
+        let said = read(name)?;
+        self.check(&said)?;
+        let no = match self.link.resolve(&said).await {
+            Err(LinkError::Refused(no)) => no,
+            Err(why) if why.is_lost() => return self.resolve(&said).await,
+            found => return Ok(found?),
+        };
+        if no.code == ErrorCode::NotFound {
+            return Ok(Vec::new());
         }
+        let is_other =
+            |no: &wire::Refusal| ["not_one_block", "several_match"].contains(&&*no.reason);
+        let Some(meant) = no.refusal.as_ref().filter(|no| is_other(no)) else {
+            return Err(LinkError::Refused(no).into());
+        };
+        let mut found = Vec::new();
+        for block in meant.blocks.clone() {
+            found.extend(self.resolve(&read(&format!("^{}", block.block))?).await?);
+        }
+        Ok(found)
     }
 
     /// Do it. Blocks have a number for a person, and the server's words of why

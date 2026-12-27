@@ -19,7 +19,7 @@ use crate::attach::connection::Connection;
 
 /// Why a delegation request did not succeed.
 #[derive(Debug, thiserror::Error)]
-pub enum DelegationError {
+pub(crate) enum DelegationError {
     /// The server answered with an error: refused (`PERMISSION_DENIED` off
     /// the owner socket, or a request that would widen a grant), an unknown
     /// session, or a server that predates the command.
@@ -54,7 +54,7 @@ pub enum DelegationError {
 ///
 /// A [`DelegationError`]; nothing was minted unless it is
 /// [`DelegationError::OutcomeUnknown`].
-pub async fn delegate_agent(
+pub(crate) async fn delegate_agent(
     conn: &mut Connection,
     request_id: u32,
     operation: OperationId,

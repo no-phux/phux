@@ -126,7 +126,7 @@ fn write_stdout(bytes: &[u8]) -> std::process::ExitCode {
 }
 
 fn write_schema() -> std::process::ExitCode {
-    match serde_json::to_vec_pretty(&tools::served_catalog()) {
+    match serde_json::to_vec_pretty(&tools::catalog()) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             write_stdout(&rendered)

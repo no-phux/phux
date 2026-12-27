@@ -15,6 +15,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux2.sock if that directory exists, else /tmp/phux-$USER/phux2.sock. |
 | `PHUX_PROFILE` | Selects the default socket and state directories, keeping sessions and logs separate. If blank or unset, debug builds and binaries under Cargo's target/ use `dev`; others use `default`. Run `phux doctor` to see the active profile. |
 | `PHUX_TIMEOUT` | Seconds to wait for the server to answer the handshake and each request (default 10; `0` waits forever). On expiry the verb exits 4; a value that is not a number exits 2. Streams (attach, watch, forward) are bounded only until their handshake. |
+| `PHUX_CHAT_RECORD` | Private record of a chat, set by `phux chat run` of phux 1.x (absolute path). Chats are not in phux 2.0 yet: `phux mail` refuses while it is set, so that nothing is sent elsewhere. |
 | `PHUX_WS_ADDR` | Also accept WebSocket clients on HOST:PORT. Equivalent to `phux server --listen`, which overrides it. |
 | `PHUX_WS_SECURE` | Force TLS and token auth on a loopback --listen address, to exercise the remote path locally. |
 | `PHUX_WS_ALLOWED_ORIGINS` | Browser origins a plaintext loopback --listen address admits beyond loopback pages: comma-separated exact origins, or `*` behind a proxy that checks origins itself. A machine policy's websocket-origins replaces it. |

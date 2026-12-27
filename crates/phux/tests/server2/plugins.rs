@@ -332,3 +332,45 @@ fn what_usage_and_agent_stats_publish_is_a_value_of_the_server() {
     let stats = kept("com.phux.agent-stats/v1");
     assert_eq!(stats, Some(json!({ "v": 1, "agents": {} })));
 }
+
+/// Doctor says it when a plugin does not load, and when its package is no
+/// longer the one that was installed.
+#[test]
+fn doctor_names_a_plugin_that_is_broken() -> Tested {
+    let home = tempfile::tempdir()?;
+    let source = home.path().join("source");
+    std::fs::create_dir(&source)?;
+    let manifest = "id = 'test.sound'\nname = 'Sound'\nversion = '0.1.0'\n\
+                    min_phux_version = '0.0.2'\n";
+    std::fs::write(source.join("phux-plugin.toml"), manifest)?;
+    std::fs::write(source.join("payload"), "as it came")?;
+    let server = Server::at(home);
+    let says = || {
+        // It fails when a check does.
+        let doctor = phux(&server, &["doctor", "--json"]);
+        let doctor: Value = serde_json::from_str(&doctor.out).unwrap_or_default();
+        let checks = doctor["checks"].as_array().cloned().unwrap_or_default();
+        let check = checks.into_iter().find(|check| check["name"] == "plugins");
+        check.map(|check| (check["status"].clone(), check["detail"].to_string()))
+    };
+    let path = source.display().to_string();
+    phux(&server, &["plugin", "install", &path, "--yes"]).ok();
+    assert_eq!(says(), Some((json!("pass"), "\"1 plugin\"".to_owned())));
+
+    let listed = phux(&server, &["plugin", "list", "--json"]).json();
+    let installed = listed["plugins"][0]["plugin_root"].as_str();
+    let installed = PathBuf::from(installed.ok_or("no plugin_root")?);
+    std::fs::write(installed.join("payload"), "changed since")?;
+    let (status, detail) = says().ok_or("no check")?;
+    assert_eq!(status, "fail", "{detail}");
+    assert!(detail.contains("package"), "{detail}");
+
+    std::fs::write(installed.join("payload"), "as it came")?;
+    std::fs::write(source.join("phux-plugin.toml"), "id = 7")?;
+    let linked = format!("[[plugins]]\nmanifest = '{path}/phux-plugin.toml'\n");
+    configure(server.home.path(), &linked)?;
+    let (status, detail) = says().ok_or("no check")?;
+    assert_eq!(status, "fail", "{detail}");
+    assert!(detail.contains("source/phux-plugin.toml"), "{detail}");
+    Ok(())
+}

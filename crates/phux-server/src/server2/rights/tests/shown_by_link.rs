@@ -29,6 +29,15 @@ async fn by_link(dir: &Path, to: LinkTo) -> Tested<ConnectionGrant> {
     Ok(policy.authorize_hello(&peer, Some(&came)).await?)
 }
 
+fn reads_host(request_id: wire::RequestId) -> FromClient {
+    let read = ask::HostRead {
+        request_id,
+        caller: None,
+        asked_by: None,
+    };
+    read.into()
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_link_to_a_block_shows_it_and_nothing_beside_it() -> Tested {
     let shows = async {
@@ -54,15 +63,8 @@ async fn a_link_to_a_block_shows_it_and_nothing_beside_it() -> Tested {
         let grant = by_link(dir.path(), LinkTo::Block(key)).await?;
         let mut guest = place.join(&grant);
 
-        let host = guest.ask(|request_id| {
-            let read = ask::HostRead {
-                request_id,
-                caller: None,
-                asked_by: None,
-            };
-            read.into()
-        });
-        let ToClient::HostViewed(read) = host.await?.map_err(|no| no.message)? else {
+        let ToClient::HostViewed(read) = guest.ask(reads_host).await?.map_err(|no| no.message)?
+        else {
             return Err("no host".into());
         };
         let said = format!("{read:?}");

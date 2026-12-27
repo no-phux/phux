@@ -17,7 +17,7 @@
     clippy::expect_used,
     clippy::panic,
     reason = "a test harness asserts by panicking; it is only ever linked \
-              into test binaries and the `testkit` feature"
+              into test binaries"
 )]
 
 use std::fmt;

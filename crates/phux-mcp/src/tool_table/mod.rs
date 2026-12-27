@@ -109,6 +109,9 @@ const fn residue(
     }
 }
 
+/// Why the tools of `phux share` run it.
+const IS_ITS_VERB: &str = "the server's share answers the verb, which prints the document";
+
 /// Every tool in the catalog.
 pub const TOOLS: &[Row] = &[
     Row {
@@ -348,13 +351,23 @@ pub const TOOLS: &[Row] = &[
     ),
     residue("phux_agent_log", "agent log", AGENT_SESSION, ATTACH_DETACH),
     cli("phux_mail_send", "mail send", Touches::LocalWrite),
-    cli("phux_share_ls", "share ls", READ_SCREEN),
-    cli("phux_share_read", "share read", READ_SCREEN),
-    cli("phux_share_write", "share write", TERMINAL_INPUT),
-    cli("phux_share_edit", "share edit", TERMINAL_INPUT),
-    cli("phux_share_grep", "share grep", READ_SCREEN),
-    cli("phux_share_changes", "share changes", READ_SCREEN),
-    cli("phux_share_rm", "share rm", TERMINAL_INPUT),
+    residue("phux_share_ls", "share ls", IS_ITS_VERB, READ_SCREEN),
+    residue("phux_share_read", "share read", IS_ITS_VERB, READ_SCREEN),
+    residue(
+        "phux_share_write",
+        "share write",
+        IS_ITS_VERB,
+        TERMINAL_INPUT,
+    ),
+    residue("phux_share_edit", "share edit", IS_ITS_VERB, TERMINAL_INPUT),
+    residue("phux_share_grep", "share grep", IS_ITS_VERB, READ_SCREEN),
+    residue(
+        "phux_share_changes",
+        "share changes",
+        IS_ITS_VERB,
+        READ_SCREEN,
+    ),
+    residue("phux_share_rm", "share rm", IS_ITS_VERB, TERMINAL_INPUT),
     cli("phux_mail_read", "mail read", Touches::LocalWrite),
     cli("phux_mail_ack", "mail ack", Touches::LocalWrite),
     cli("phux_claim_take", "claim take", Touches::LocalWrite),

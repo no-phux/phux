@@ -65,25 +65,15 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 
 /// A whole command that is not done on a 2.0 server yet.
 pub(super) fn no_command(command: &Command) -> Refusal {
-    let gone = match command {
-        Command::Chat(_) => Some(("chat", "`phux mail --help` is for agents on this computer")),
-        Command::Fleet(_) => Some(("fleet", "")),
-        Command::Mission(_) => Some(("mission", "")),
-        Command::Project(_) => Some((
-            "project",
-            "`phux new --help` says how to begin a session in a folder",
-        )),
-        _ => None,
-    };
-    if let Some((name, instead)) = gone {
-        return only_in_one(&format!("`phux {name}`"), instead);
-    }
     let (name, instead) = match command {
+        Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Doctor(_) => (
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
+        Command::Fleet(_) => ("fleet", ""),
+        Command::Mission(_) => ("mission", ""),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
             "organize",
@@ -95,9 +85,13 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "process",
             "`phux spawn --help` says how to run a program in a block",
         ),
+        Command::Project(_) => (
+            "project",
+            "`phux new --help` says how to begin a session in a folder",
+        ),
         _ => return not_yet("this command", ""),
     };
-    not_yet(&format!("`phux {name}`"), instead)
+    only_in_one(&format!("`phux {name}`"), instead)
 }
 
 /// The same for a part of `phux agent`: those that show something other than a
