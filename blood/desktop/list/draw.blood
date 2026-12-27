@@ -127,7 +127,7 @@ priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
                 }
             }
         }
-        icon_button(f, "find", "Find", .Command, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
+        icon_button(f, "find", "Find", if f.mac { .Command } else { .Lens }, f.over.any({ o => o.area == "finder" }), wide, mut v, .Run { name: "find" })
         icon_button(f, "new", "+ New pane", .Plus, false, wide, mut v, .Run { name: "new-pane" })
     }
 }
