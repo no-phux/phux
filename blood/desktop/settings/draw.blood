@@ -87,7 +87,7 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
-            v.row("head", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: desk.base.ASKS, align: .Center }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Hug, min_h: 34.0, gap: desk.base.ASKS, align: .Center }) { mut v =>
                 v.text("section", title, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
                 if !fault_of(s).is_empty() { fault(s, f, ui.Insets.zero(), mut v) }
             }
