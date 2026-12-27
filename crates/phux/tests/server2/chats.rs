@@ -96,6 +96,7 @@ fn who_waits_reads_what_comes() -> Tested {
 fn a_guest_has_the_chat_and_nothing_else() -> Tested {
     let host = Host::new()?;
     let chat = made(&host, "talk")?;
+    let other = format!("box/{}", made(&host, "among-us")?);
     host.here.does(&["chat", "send", "talk", "-m", "hello"])?;
     let no = host
         .here
@@ -116,11 +117,16 @@ fn a_guest_has_the_chat_and_nothing_else() -> Tested {
 
     let listed = ana.phux(&["ls", "--json", "--remote", "box"])?;
     assert!(listed.out.contains("talk"), "{listed:?}");
-    assert!(!listed.out.contains("secret"), "{listed:?}");
+    for hidden in ["secret", "among-us"] {
+        assert!(!listed.out.contains(hidden), "{listed:?}");
+    }
     for args in [
         &["snapshot", "box/@1"][..],
         &["send-keys", "box/@1", "x"],
+        &["chat", "read", &other],
+        &["chat", "send", &other, "-m", "x"],
         &["chat", "add", &there, "box/@1"],
+        &["chat", "invite", &there, "Bo"],
         &["chat", "new", "mine", "--remote", "box"],
         &["kill", "--yes", &there],
         &["rename", &there, "mine"],
