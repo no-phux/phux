@@ -124,7 +124,7 @@ fn validate_address(address: &str) -> Result<(), String> {
 /// # Errors
 ///
 /// Empty names, path components, dots, and other non-name characters.
-pub fn validate_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.len() > 64 {
         return Err("conversation name must be 1 to 64 characters".to_owned());
     }

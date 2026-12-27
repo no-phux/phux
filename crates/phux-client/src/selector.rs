@@ -43,20 +43,15 @@ mod agent;
 mod miss;
 mod nearest;
 mod resolve;
-pub(crate) use resolve::group_index;
 
 pub use agent::AgentResolveError;
-pub(crate) use agent::{
-    AgentIndex, AgentTarget, agent_address, resolve_agent, resolve_agent_for_input,
-};
+pub(crate) use agent::{AgentIndex, AgentTarget, resolve_agent, resolve_agent_for_input};
 pub use miss::Miss;
 pub use nearest::nearest;
+pub use resolve::format_terminal_id;
+pub(crate) use resolve::resolve;
 pub(crate) use resolve::resolve_label;
-pub(crate) use resolve::{
-    Arrangements, ResolveContext, TagIndex, ambiguous_tag, pick_target_pane, resolve_in,
-    resolve_with_tags, whole_session_name,
-};
-pub use resolve::{Resolved, format_terminal_id, resolve};
+pub(crate) use resolve::{Arrangements, ResolveContext, TagIndex, resolve_in, resolve_with_tags};
 
 /// A parsed selector. Resolution happens later against a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
