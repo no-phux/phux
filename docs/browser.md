@@ -35,8 +35,13 @@ A link opens the same page. The server says what it gives, and the page offers n
 it, there is no keyboard, and the bar says `view only`. The secret stands behind the `#` of
 the link. A browser does not send that part to the page's server, and the page takes it out of the address before it does anything else.
 
-An invitation (`phux chat invite plan Ana --browser`, `phux pair --only plan --browser`) opens once, in one tab, and shows
-one block. What they may do there: [Guests in a browser](./security.md#guests-in-a-browser).
+An invitation for a browser (`phux chat invite plan Ana --browser`, `phux pair --only plan --browser`) lets in one person,
+once. What they may do there: [Guests in a browser](./security.md#guests-in-a-browser). The page asks before it uses it up: press **Come in**. Then it is good
+for that tab, also after a reload, until you close the tab or the invitation ends. A tab that you duplicate is the same
+guest.
+
+Any other invitation is for a computer or a phone with phux. The page says so and leaves
+it unused.
 
 A browser connects only to a computer whose certificate it trusts. The one that phux makes for itself is not enough: put the
 server behind a name with a certificate, such as the one that Tailscale gives.

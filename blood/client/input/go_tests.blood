@@ -72,7 +72,7 @@ test "a line in another session is reached through its session, once its pane ha
     r.finds("boom", pid(9), "two", [(1, "boom")])
     r.send("\r")
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
-    assert r.input.wake() is .Some(_)
+    assert r.input.wake(r.core.client) is .Some(_)
     // The session is there and its pane is still empty.
     r.goes_to("two", [[2], [9]])
     r.wait(100)
@@ -80,7 +80,7 @@ test "a line in another session is reached through its session, once its pane ha
     r.print(2, "boom\r\n")
     r.wait(100)
     assert r.core.client.copy is .Some(k) && k.pane == pid(9) && k.search == "boom"
-    assert r.input.wake() is .None
+    assert r.input.wake(r.core.client) is .None
 }
 
 test "a pane that never comes is given up" {
@@ -88,9 +88,9 @@ test "a pane that never comes is given up" {
     r.finds("boom", pid(9), "two", [(0, "boom")])
     r.send("\r")
     r.wait(5000)
-    assert r.input.wake() is .Some(_)
+    assert r.input.wake(r.core.client) is .Some(_)
     r.wait(6000)
-    assert r.input.wake() is .None
+    assert r.input.wake(r.core.client) is .None
     std.test.assert_eq("said ${r.said()}", r.said(), "@9 is gone")
 }
 
@@ -224,4 +224,16 @@ test "Num Lock changes nothing of what closes a card or a sheet" {
     r.core.act(.Show { overlay: .Sheet { title: "Question", lines: ["one"], scroll: 0, keys: [], foot: "" } })
     r.send("\x1b[27;129u")
     assert r.core.client.overlay is .None && r.typed().is_empty()
+}
+
+test "a link of a document into another session is a reason to wake, and leads there once" {
+    let r = Rig.new("")
+    assert r.input.wake(r.core.client) is .None
+    r.core.client.heading = .Some(bphux.state.Heading { pane: pid(9), session: "two", turn: 1 })
+    assert r.input.wake(r.core.client) is .Some(at) && at <= r.now
+    r.wait(0)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+    r.goes_to("two", [[2], [9]])
+    r.wait(100)
+    assert r.core.client.focus() == .Some(pid(9)) && r.input.wake(r.core.client) is .None
 }
