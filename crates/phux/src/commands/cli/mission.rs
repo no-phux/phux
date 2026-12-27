@@ -86,6 +86,18 @@ pub(crate) enum MissionAction {
         #[usage(trailing_var_arg)]
         extra: Vec<String>,
     },
+    /// Open the board as a block that every client shows
+    ///
+    /// It stands beside this one when this is typed in the mission's session,
+    /// else in a new tab there. It shows the mission of the session that it is
+    /// in. A person takes a task there, starts an agent on it, and says that it
+    /// is done.
+    Board {
+        /// Integration that its Start button launches (from `phux launch
+        /// --list`). Default: the only one there is.
+        #[usage(long, value_name = "INTEGRATION")]
+        with: Option<String>,
+    },
     /// Say that a block does a task
     Take {
         /// The task's number.

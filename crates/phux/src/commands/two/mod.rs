@@ -115,6 +115,8 @@ use crate::commands::{
 };
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
+pub(crate) use self::mission::mission_boards;
+
 pub(crate) use doctor::{audit_failures, checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 

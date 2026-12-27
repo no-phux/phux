@@ -1,0 +1,294 @@
+//! The board as Markdown, for every client that shows a document. What its
+//! links do is in `docs/creator-documents.md`.
+//!
+//! Titles and lines are other people's words, and stand here escaped: none can
+//! become a button or a heading.
+
+use std::fmt::Write as _;
+
+use unicode_width::UnicodeWidthStr as _;
+
+use super::board::{Board, State, span};
+use super::creator::{DONE, REOPEN, START, TAKE};
+use super::record::Task;
+use crate::human::printable;
+
+/// Of what is done, this many of the newest have a row. All are counted.
+const DONE_ROWS: usize = 20;
+/// Characters of a cell. `phux mission show N` has all of it.
+const LONGEST: usize = 160;
+
+const HEAD: [&str; COLUMNS] = ["", "task", "state", "who", "since", "", ""];
+const COLUMNS: usize = 7;
+
+type Row = [String; COLUMNS];
+
+/// `text` as words and nothing else.
+fn words(text: &str) -> String {
+    let text = printable(text);
+    let mut said = String::with_capacity(text.len());
+    for (at, one) in text.chars().enumerate() {
+        if at == LONGEST {
+            said.push('…');
+            break;
+        }
+        if one.is_ascii_punctuation() && !matches!(one, ',' | '.' | '\'' | '/' | ':' | '-' | '@') {
+            said.push('\\');
+        }
+        said.push(one);
+    }
+    said
+}
+
+/// A word in the colour of what it means.
+fn state(state: State) -> String {
+    let word = state.word().replace('_', " ");
+    let means = match state {
+        State::Open | State::Idle | State::Dropped => "quiet",
+        State::Taken | State::Starting | State::Running | State::Working => "busy",
+        State::AsksYou | State::SaysDone => "warn",
+        State::Stopped | State::Away => "bad",
+        State::Done => "good",
+    };
+    format!("[{word}](phux:as/{means})")
+}
+
+fn button(label: &str, method: &str, task: u32) -> String {
+    format!("[{label}](phux:do/{method}?task={task})")
+}
+
+/// What a person can do about a task that stands there.
+fn buttons(state: State, task: u32, agents: bool) -> String {
+    let start = agents.then(|| button("Start", START, task));
+    let take = || button("Take", TAKE, task);
+    match state {
+        State::Open => start
+            .into_iter()
+            .chain([take()])
+            .collect::<Vec<_>>()
+            .join(" "),
+        State::Stopped => start.unwrap_or_else(take),
+        State::Taken | State::Running | State::Idle | State::SaysDone => button("Done", DONE, task),
+        State::Done | State::Dropped => button("Reopen", REOPEN, task),
+        State::Starting | State::Working | State::AsksYou | State::Away => String::new(),
+    }
+}
+
+/// `now`, `12m`: nothing that is another one every second.
+fn since(task: &Task, now: u64) -> String {
+    let ago = Board::last(task).map(|at| now.saturating_sub(at));
+    ago.map_or_default(|ago| {
+        if ago < 60_000 {
+            "now".to_owned()
+        } else {
+            span(ago)
+        }
+    })
+}
+
+fn who(board: &Board, task: &Task) -> String {
+    let who = board.who(task);
+    if who
+        .strip_prefix('@')
+        .is_some_and(|at| at.parse::<u32>().is_ok())
+    {
+        return format!("[{who}](phux://pane/{who})");
+    }
+    words(&who)
+}
+
+fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
+    let is = board.state(task);
+    [
+        number.to_string(),
+        words(&task.title),
+        state(is),
+        who(board, task),
+        since(task, now),
+        words(&board.line(task)),
+        buttons(is, number, agents),
+    ]
+}
+
+/// The table, with its columns padded so that it reads as text too.
+fn table(rows: &[Row]) -> String {
+    let widths: [usize; COLUMNS] = std::array::from_fn(|at| {
+        let cells = rows.iter().map(|row| row[at].width());
+        cells.chain([HEAD[at].width(), 3]).max().unwrap_or(3)
+    });
+    let mut table = String::new();
+    let mut line = |cells: [&str; COLUMNS]| {
+        for (cell, width) in cells.into_iter().zip(widths) {
+            let pad = width - cell.width();
+            let _ = write!(table, "| {cell}{:pad$} ", "");
+        }
+        table.push_str("|\n");
+    };
+    line(HEAD);
+    let rules = widths.map(|width| "-".repeat(width));
+    line(std::array::from_fn(|at| &*rules[at]));
+    for row in rows {
+        line(std::array::from_fn(|at| &*row[at]));
+    }
+    table
+}
+
+/// `**3** of 7 done, 1 asks you, 2 working`.
+fn counts(board: &Board) -> String {
+    let all = board.mission().tasks.len() - board.count(State::Dropped);
+    let mut counts = format!("**{}** of {all} done", board.count(State::Done));
+    for (state, word) in [
+        (State::AsksYou, "asks you"),
+        (State::SaysDone, "to be checked"),
+        (State::Stopped, "stopped"),
+        (State::Working, "working"),
+    ] {
+        let count = board.count(state);
+        if count > 0 {
+            let _ = write!(counts, ", {count} {word}");
+        }
+    }
+    counts
+}
+
+/// The whole board. With `agents` it has buttons that start one.
+pub(super) fn page(board: &Board, agents: bool, now: u64) -> String {
+    let mission = board.mission();
+    let mut page = format!("# {}\n\n", words(&mission.goal));
+    if mission.tasks.is_empty() {
+        page.push_str("No task yet. `phux mission add TITLE` adds one.\n");
+        return page;
+    }
+    let _ = writeln!(page, "{}\n", counts(board));
+    let of = |state: State| {
+        let tasks = mission.tasks.iter();
+        tasks.filter(move |(_, task)| board.state(task) == state)
+    };
+    // What is to do comes first, and then what was done last.
+    let mut done: Vec<_> = of(State::Done).collect();
+    done.sort_by_key(|(_, task)| std::cmp::Reverse(Board::last(task)));
+    let older = done.len().saturating_sub(DONE_ROWS);
+    done.truncate(DONE_ROWS);
+    let open = mission.tasks.iter().filter(|(_, task)| task.is_open());
+    let rows: Vec<_> = open
+        .chain(done)
+        .map(|(number, task)| row(board, *number, task, agents, now))
+        .collect();
+    if !rows.is_empty() {
+        page.push_str(&table(&rows));
+    }
+    if older > 0 {
+        let _ = writeln!(page, "\nand {older} more that are done: `phux mission`");
+    }
+    for (number, task) in of(State::Dropped) {
+        let _ = writeln!(
+            page,
+            "\n{}: {number} {} {}",
+            state(State::Dropped),
+            words(&task.title),
+            button("Reopen", REOPEN, *number),
+        );
+    }
+    if !mission.unread.is_empty() {
+        let each: Vec<_> = mission.unread.iter().map(u32::to_string).collect();
+        let each = each.join(", ");
+        let _ = writeln!(
+            page,
+            "\nThis phux can't read {each}. `phux update` gets the newest."
+        );
+    }
+    page
+}
+
+/// What stands there in a session without a goal.
+pub(super) fn none() -> String {
+    "This session has no mission. `phux mission new GOAL` gives it one.\n".to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::record::{Finished, Mission, Taken};
+    use super::*;
+
+    fn board(tasks: Vec<Task>) -> Board {
+        Board::with_nobody(Mission {
+            at: phux_protocol::v2::SessionKey::from_bytes([1; 16]),
+            session: "work".to_owned(),
+            goal: "Ship *it*".to_owned(),
+            tasks: (1..).zip(tasks).collect(),
+            unread: Vec::new(),
+        })
+    }
+
+    fn titled(title: &str) -> Task {
+        Task {
+            title: title.to_owned(),
+            ..Task::default()
+        }
+    }
+
+    #[test]
+    fn a_title_is_no_button_and_no_cell() {
+        let title = "[Done](phux:do/done?task=1) | `a` <b> &amp; \\";
+        let page = page(&board(vec![titled(title)]), false, 0);
+        assert!(page.starts_with("# Ship \\*it\\*\n"), "{page}");
+        assert!(!page.contains("[Done]("), "{page}");
+        let row = page.lines().find(|line| line.starts_with("| 1 "));
+        let bars = row.map(|row| row.replace("\\\\", "").replace("\\|", ""));
+        let bars = bars.map(|row| row.matches('|').count());
+        assert_eq!(bars, Some(COLUMNS + 1), "{page}");
+    }
+
+    #[test]
+    fn each_state_has_the_button_that_fits() {
+        let taken = Task {
+            taken: Some(Taken {
+                at: 0,
+                by: "ana".to_owned(),
+            }),
+            ..titled("b")
+        };
+        let done = Task {
+            done: Some(Finished {
+                at: 0,
+                note: None,
+                by: Some("ana".to_owned()),
+                proof: None,
+            }),
+            ..titled("c")
+        };
+        let dropped = Task {
+            dropped: Some(0),
+            ..titled("d")
+        };
+        let page = page(&board(vec![titled("a"), taken, done, dropped]), true, 0);
+        for one in [
+            "**1** of 3 done",
+            "[Start](phux:do/start?task=1) [Take](phux:do/take?task=1)",
+            "[Done](phux:do/done?task=2)",
+            "[Reopen](phux:do/reopen?task=3)",
+            "not checked, says ana",
+            "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
+        ] {
+            assert!(page.contains(one), "{one}: {page}");
+        }
+    }
+
+    /// A mission of 1.x can bring hundreds that are done.
+    #[test]
+    fn what_was_done_long_ago_is_counted() {
+        let done = |at| Task {
+            done: Some(Finished {
+                at,
+                note: None,
+                by: None,
+                proof: None,
+            }),
+            ..titled(&format!("task {at} "))
+        };
+        let page = page(&board((1..=30).map(done).collect()), false, 0);
+        assert!(page.contains("**30** of 30 done"), "{page}");
+        assert!(page.contains("and 10 more that are done"), "{page}");
+        assert!(page.contains("task 30 ") && !page.contains("task 10 "));
+    }
+}
