@@ -320,7 +320,31 @@ jobs:
         run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
 
       - *registry
+
+      # A candidate has the crates of crates.io from a candidate that landed and that compiled them itself.
+      # Its phux is what the landing signs. A run that signs and has none to take builds from nothing.
+      - name: Take what a commit on BLOOD compiled of crates.io
+        id: deps
+        if: inputs.channel == 'blood' && !inputs.built && !inputs.sign && hashFiles('tools/src/blood/deps.ts') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --no-tags --depth=513 origin +refs/heads/BLOOD:refs/remotes/origin/BLOOD
+          bun tools/main.ts blood-deps take "$TARGET" target
       - *compile
+      - name: Pack what was compiled of crates.io
+        id: pack
+        if: steps.deps.outcome == 'success' && steps.deps.outputs.run == ''
+        run: bun tools/main.ts blood-deps keep "$TARGET" target "$RUNNER_TEMP/deps"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.pack.outcome == 'success'
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: ${{ runner.temp }}/deps
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.built
