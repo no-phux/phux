@@ -94,6 +94,7 @@ mod makers;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
 mod old;
+mod one_attach;
 mod others;
 mod place;
 mod plugins;
@@ -158,7 +159,7 @@ use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
-pub use came::{Came, restore_old};
+pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use listeners::Listen;

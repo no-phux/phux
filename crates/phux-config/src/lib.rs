@@ -36,6 +36,7 @@ pub mod tailnet_owner;
 pub mod theme;
 pub mod theme_slots;
 pub mod toml_registry;
+pub mod unused;
 pub mod uplink;
 pub mod vocab;
 pub mod widget;

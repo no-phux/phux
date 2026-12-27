@@ -16,7 +16,7 @@ use crate::person::configure;
 use crate::server::until;
 
 /// Add to the config: how a paired device dials this very server.
-fn dials(config: &Path, name: &str, endpoint: &str, more: &str) -> std::io::Result<()> {
+pub fn dials(config: &Path, name: &str, endpoint: &str, more: &str) -> std::io::Result<()> {
     let text = std::fs::read_to_string(config)?;
     let entry = format!("{text}\n[[remote]]\nname = \"{name}\"\nendpoint = \"{endpoint}\"\n{more}");
     std::fs::write(config, entry)
@@ -334,6 +334,50 @@ fn a_computer_that_connects_by_itself_is_reached() -> Result<(), Box<dyn Error>>
     there.stops()?;
     assert_eq!(client.last_words(), DetachReason::ServerShutdown.describe());
     here.stops()?;
+    for server in &mut servers {
+        server.wait()?;
+    }
+    Ok(())
+}
+
+/// A code is good for one computer, once, until it is taken back.
+#[test]
+fn who_joined_is_out_when_it_is_removed() -> Result<(), Box<dyn Error>> {
+    let (here, there) = (Computer::new()?, Computer::new()?);
+    paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
+    here.does(&["workload", "authority", "--init"])?;
+    let quic = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
+    let mut servers = [
+        serves(&here, &["--session", "ours", "--quic", &quic])?,
+        serves(&there, &["--session", "work"])?,
+    ];
+    let ticket = || {
+        let ticket = here.phux(&["host", "ticket", "box", "--hub", &quic, "--json"])?;
+        Ok::<_, Box<dyn Error>>(ticket.json())
+    };
+    let joins = |ticket: &serde_json::Value| {
+        let code = ticket["join_code"].as_str().ok_or("no code")?;
+        Ok::<_, Box<dyn Error>>(there.phux(&["host", "join", code, "--json"])?.code)
+    };
+    let taken_back = ticket()?;
+    let id = taken_back["ticket_id"].as_str().ok_or("no id")?;
+    here.does(&["workload", "revoke", id, "--json"])?;
+    assert_ne!(joins(&taken_back)?, Some(0));
+    let good = ticket()?;
+    assert_eq!(joins(&good)?, Some(0));
+    assert_ne!(joins(&good)?, Some(0), "it was used");
+    until("the link", || {
+        (here.phux(&["ls", "box"]).ok()?.code == Some(0)).then_some(())
+    });
+
+    let mut client = Client::through(&here.socket(), "box", Hello::new("a test"));
+    let removed = here.phux(&["host", "rm", "box", "--json"])?.json();
+    assert_eq!(removed["revoked_credentials"], 1, "{removed}");
+    assert!(client.is_over());
+    assert_ne!(here.phux(&["ls", "box"])?.code, Some(0));
+    for one in [&there, &here] {
+        one.stops()?;
+    }
     for server in &mut servers {
         server.wait()?;
     }

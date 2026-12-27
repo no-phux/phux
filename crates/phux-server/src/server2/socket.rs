@@ -5,8 +5,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phux_core::PrincipalId;
-use phux_core::block::{Attribution, Evidence, Party};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
@@ -21,6 +19,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::again::is_the_owner;
 use super::audited::record_connection;
 use super::client::{Client, Out, Written};
 use super::door;
@@ -449,11 +448,9 @@ impl super::host::Server {
             Some(words) => (rights.within(words), within::caller(), within::KIND),
             None => (rights, caller, grant.kind()),
         };
-        // Who can't say yes to a link does not count as someone to ask.
-        let answers = is_a_person(&caller.attribution()) && rights.on(On::Host).has(Verb::Input);
         let named = hello.features.iter().flatten();
-        let features = named.filter(|word| answers && *word == wire::OPEN_LINK);
-        let client = Client {
+        let features = named.filter(|word| *word == wire::OPEN_LINK);
+        let mut client = Client {
             id,
             name: plain(&hello.client_name),
             platform: hello.platform.as_deref().map(plain),
@@ -476,6 +473,10 @@ impl super::host::Server {
             out,
             gone: CancellationToken::new(),
         };
+        // Who can't say yes to a link does not count as someone to ask.
+        if !is_the_owner(&client) || !client.rights.on(On::Host).has(Verb::Input) {
+            client.features.clear();
+        }
         let line = wire::ClientLine {
             client: client.reference().into(),
             platform: client.platform.clone(),
@@ -517,11 +518,4 @@ impl super::host::Server {
         let news = self.live.client_gone(id);
         self.announce(&news);
     }
-}
-
-/// Whether core has evidence that `who` is a person. An outside creator's
-/// word for it is not evidence.
-fn is_a_person(who: &Attribution) -> bool {
-    let owner = Party::Principal(PrincipalId::Owner.into());
-    who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

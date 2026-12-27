@@ -44,6 +44,7 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
         "phux=trace,phux_server=trace,phux_dial=trace,phux_protocol=trace,phux_client=trace,info";
     let server = server_command(
         dir.path(),
+        TWO,
         &[
             "--quic",
             listeners::LOOPBACK_ANY_PORT,
@@ -59,8 +60,8 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
     .stderr(stderr)
     .spawn()
     .expect("spawn phux server");
-    let server = Server::from_child(server, dir.path().join("s.sock"));
-    register_loopback_remote(dir.path());
+    let server = Server::from_child(server, dir.path().join(TWO));
+    register_loopback_remote(dir.path(), TWO);
 
     let identity = [
         ("PHUX_WORKLOAD_CERT", cert.as_path()),
@@ -103,7 +104,7 @@ fn a_removed_webtransport_flag_is_ignored() {
     prepare_dirs(dir.path());
     paired(dir.path());
     init_authority(dir.path());
-    let _server = start_server(
+    let _server = start_two(
         dir.path(),
         &[
             "--webtransport",
@@ -113,12 +114,11 @@ fn a_removed_webtransport_flag_is_ignored() {
         ],
         &[],
     );
-    let socket = dir.path().join("s.sock");
+    let socket = dir.path().join(TWO);
     listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic);
     let report = listeners::listener_report(&socket);
     assert!(
         report
-            .listeners
             .iter()
             .all(|slot| slot.transport != listeners::RemoteListenerTransport::Wt),
         "{report:?}"
@@ -157,7 +157,7 @@ fn the_retired_workload_mtls_variable_refuses_to_start() {
 /// `phux server ARGS` with `env` must fail to start, and its stderr must
 /// name every needle (the setting and its remedy or replacement).
 fn assert_start_refused(dir: &Path, args: &[&str], env: &[(&str, &str)], needles: &[&str]) {
-    let out = server_command(dir, args, env)
+    let out = server_command(dir, TWO, args, env)
         .output()
         .expect("run phux server");
     let stderr = text(&out.stderr);
@@ -171,17 +171,4 @@ fn assert_start_refused(dir: &Path, args: &[&str], env: &[(&str, &str)], needles
             "the refusal names {needle:?}: {stderr}"
         );
     }
-}
-
-/// Poll `child` until it exits or `deadline` passes, then collect it.
-fn wait_exit(mut child: Child, deadline: Duration) -> Output {
-    let start = Instant::now();
-    while child.try_wait().expect("poll child").is_none() {
-        if start.elapsed() > deadline {
-            let _ = child.kill();
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    child.wait_with_output().expect("collect child")
 }

@@ -92,6 +92,11 @@ impl Listening {
         matches!(self.posture, PolicyPosture::Paired)
     }
 
+    /// Whether nobody else is let in, whoever they are.
+    pub(crate) const fn is_local(&self) -> bool {
+        self.posture.is_local()
+    }
+
     /// Listen until the server stops: at the addresses that were asked for,
     /// and at this computer's own in its tailnet, as on 1.x.
     pub(crate) async fn serve(mut self, home: &(impl Home + 'static)) -> Result<(), ServerError> {

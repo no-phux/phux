@@ -248,7 +248,9 @@ phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-On **Blood**, `phux` and `phux attach` draw with a terminal UI written in
+**Blood** is phux 2.0. What runs in your 1.x server goes on in it, and
+[your sessions come along](./recovery.md#coming-from-phux-1x).
+On this channel, `phux` and `phux attach` draw with a terminal UI written in
 Blood. A phux built from source has no terminal UI unless it is built with one:
 `just blood-tui attach`. On a Mac this channel needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop

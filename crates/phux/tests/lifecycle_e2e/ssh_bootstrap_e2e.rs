@@ -2,14 +2,13 @@
 
 use crate::{common, paired};
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
-use phux_client::attach::{CertTrust, Dial, QuicDial};
-use phux_protocol::caps::ServerFeature;
+use phux_client::blocks::Link;
+use phux_client_runtime::Target;
+use phux_protocol::v2::VERSION;
 use tempfile::TempDir;
 
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -140,13 +139,6 @@ impl Drop for Home {
     }
 }
 
-fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex digit pair"))
-        .collect()
-}
-
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn bootstrap_prints_one_line_that_is_enough_to_dial() {
@@ -183,37 +175,30 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
     assert_eq!(doc["schema_version"], 1);
     assert_eq!(doc["linger_secs"], 30);
     assert_eq!(doc["phux_version"], env!("CARGO_PKG_VERSION"));
-    assert!(doc["protocol_version"].is_string());
+    let speaks = doc["protocol_version"].as_str().expect("protocol");
+    assert!(speaks.starts_with(&format!("{}.", VERSION.major)), "{doc}");
     let port = u16::try_from(doc["port"].as_u64().expect("port")).expect("u16");
     let token = doc["token"].as_str().expect("token");
     assert_eq!(token.len(), 64);
     let fingerprint = doc["cert_fingerprint"].as_str().expect("fingerprint");
 
-    let rt = crate::common::runtime();
-    let dial = Dial::Quic(QuicDial {
-        addr: SocketAddr::from(([127, 0, 0, 1], port)),
-        alternates: Vec::new(),
-        server_name: "localhost".to_owned(),
-        token: Some(unhex(token)),
-        trust: CertTrust::Pinned(fingerprint.to_owned()),
-        identity: home
-            .enrolled
-            .as_ref()
-            .map(|enrolled| phux_dial::TlsClientIdentity::PemFiles {
-                certificate: enrolled.cert.clone(),
-                private_key: enrolled.key.clone(),
-            }),
-        inner: None,
+    let identity = home.enrolled.as_ref();
+    let identity = identity.map(|enrolled| phux_dial::TlsClientIdentity::PemFiles {
+        certificate: enrolled.cert.clone(),
+        private_key: enrolled.key.clone(),
     });
-    let features = rt.block_on(async {
-        tokio::time::timeout(Duration::from_secs(10), Connection::connect_dial(&dial))
+    let there = Target {
+        token: Some(token.to_owned()),
+        cert_fingerprint: Some(fingerprint.to_owned()),
+        client_identity: identity.expect("this device is paired"),
+        ..Target::quic(format!("127.0.0.1:{port}"))
+    };
+    crate::common::runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), Link::answers(&there, "test"))
             .await
             .expect("the dial completes")
-            .expect("the listener admits the token it printed")
-            .negotiated_bootstrap()
-            .map(|n| n.server_features)
+            .expect("the listener admits the token it printed");
     });
-    assert!(features.is_some_and(|caps| caps.contains(ServerFeature::OpenListener)));
 }
 
 #[test]
@@ -252,8 +237,8 @@ fn a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_o
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     // Not even a server.
-    let seen = home.run_until(&["attach", "--viewer"], "no server at");
-    assert!(seen.contains("no server at"), "{seen}");
+    let seen = home.run_until(&["attach", "--viewer"], "no server running at");
+    assert!(seen.contains("no server running at"), "{seen}");
 
     // What the first session is, is said by the config over there.
     let ran = home.dir.path().join("ran");

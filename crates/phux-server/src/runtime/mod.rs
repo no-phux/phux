@@ -96,12 +96,11 @@ pub(crate) use listeners::Home;
 pub(crate) use listeners::Waits;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;
-use listeners::remote::remote_certificate;
-#[cfg(feature = "line2")]
-pub(crate) use listeners::two::Listening;
 #[cfg(all(test, feature = "line2"))]
 pub(crate) use listeners::{AutoOverlayPorts, serve_auto_overlay_listeners};
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
+#[cfg(feature = "line2")]
+pub(crate) use listeners::{one_attach, two::Listening};
 #[cfg(test)]
 use phux_protocol::wire::ListenerDisabledReason;
 #[cfg(all(test, feature = "line2"))]

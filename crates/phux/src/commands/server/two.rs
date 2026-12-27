@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client::blocks::{Link, terminal};
+use phux_client::blocks::terminal;
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
@@ -21,7 +21,9 @@ use super::run::{
 };
 use super::{restore, startup};
 use crate::commands::ServerArgs;
-use crate::commands::service::SERVICE_MANAGED_ENV;
+use crate::commands::json_err::{Refusal, codes};
+use crate::commands::service::{SERVICE_MANAGED_ENV, listeners_on_resume};
+use crate::exit_codes::EXIT_FAILURE;
 
 /// Be the server until it is to end.
 pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -99,7 +101,7 @@ fn prepared(
     let again = again.on(&socket);
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args, policy).map_err(|why| {
+    let listen = listens(&mut theirs, args, &socket, policy).map_err(|why| {
         error!("server failed: {why}");
         ExitCode::FAILURE
     })?;
@@ -108,6 +110,7 @@ fn prepared(
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
     startup::pane_env(&theirs.defaults.env);
     log_startup(&socket);
+    say_unused();
 
     let engine = Arc::new(phux_terminal::TerminalEngine);
     let dir = dir_of(&socket).map_err(|why| {
@@ -133,6 +136,20 @@ fn prepared(
     })
 }
 
+/// Name the settings that this server does nothing with, once.
+fn say_unused() {
+    let Ok(keys) = phux_config::unused::set_now() else {
+        return;
+    };
+    if !keys.is_empty() {
+        tracing::warn!(
+            "config.toml sets what a 2.0 server does nothing with: {}. `phux config check` says \
+             what to do instead",
+            keys.join(", ")
+        );
+    }
+}
+
 /// The creators that phux can be itself, and what it is started with for that.
 #[must_use]
 pub fn programs() -> Programs {
@@ -145,10 +162,16 @@ pub fn programs() -> Programs {
 fn listens(
     theirs: &mut phux_config::Config,
     args: &ServerArgs,
+    socket: &Path,
     policy: &MachinePolicy,
 ) -> Result<Listen, String> {
-    let asked = [args.listen, args.quic];
-    let ([ws, quic], relay) = machine_policy::apply(policy, theirs, asked, args.connect.clone());
+    let asked = match args.resume {
+        // Its service may name others than it began with.
+        Some(_) => listeners_on_resume(socket, args.listen, args.quic),
+        None => (args.listen, args.quic),
+    };
+    let ([ws, quic], relay) =
+        machine_policy::apply(policy, theirs, asked.into(), args.connect.clone());
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
@@ -199,18 +222,23 @@ fn first(args: &ServerArgs, shell: &str) -> Result<Option<(Op, Vec<Opaque>)>, Ex
     Ok(Some(first.into_parts()))
 }
 
-/// Ask the server on `socket` to end, as the system would. `None` when nobody
-/// knows which process it is.
-pub(crate) async fn ask_to_end(socket: &Path) -> Option<()> {
-    end(&crate::commands::two::connect(socket).await.ok()?)
-}
-
-/// The same of the server at the other end of `link`.
-pub(crate) fn end(link: &Link) -> Option<()> {
+/// Ask the server on `socket` to end, as the system would.
+pub(crate) async fn ask_to_end(socket: &Path) -> Result<(), Refusal> {
     use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
 
-    let pid = nix::unistd::Pid::from_raw(link.server_pid()?);
-    kill(pid, Signal::SIGTERM).ok()
+    let link = crate::commands::two::connect(socket).await?;
+    let asked = link
+        .server_pid()
+        .and_then(|pid| kill(Pid::from_raw(pid), Signal::SIGTERM).ok());
+    asked.ok_or_else(|| {
+        Refusal::new(
+            codes::CLI_ERROR,
+            "the server can't be ended from here: its process is not known, or another user's",
+            "`phux status` says which process it is",
+            EXIT_FAILURE,
+        )
+    })
 }
 
 /// Tell the server on `socket` that it is started again after its end, so that
@@ -274,5 +302,88 @@ mod tests {
             let said = says(text).expect_err(text);
             assert!(said.contains(why), "{text}: {said}");
         }
+    }
+
+    /// The address that the service names in the test after this.
+    const NAMED: &str = "127.0.0.1:18788";
+
+    /// Where a server that resumes comes in, with its service armed and the
+    /// machine policy `text`. This process has a home of its own.
+    fn resumed_under(text: &str) -> Result<(Listen, phux_config::Config), String> {
+        let line = crate::parse_cli(["phux", "server", "--resume", "9"])?;
+        let Some(crate::commands::Command::Server(args)) = line.command else {
+            return Err("no server".to_owned());
+        };
+        let policy = crate::commands::policy::policy_from(text).map_err(|why| why.to_string())?;
+        let mut theirs = phux_config::Config::default();
+        theirs.policy.mode = Some(phux_config::PolicyMode::Paired);
+        let socket = phux_config::socket::profile_socket_path();
+        listens(&mut theirs, &args, &socket, &policy).map(|listen| (listen, theirs))
+    }
+
+    /// Arm a service that names [`NAMED`], as `phux service install --adopt`.
+    fn arm(home: &Path) -> std::io::Result<()> {
+        let (unit, body) = if cfg!(target_os = "macos") {
+            (
+                "Library/LaunchAgents/com.phux.server.plist",
+                format!("<key>PHUX_QUIC_ADDR</key>\n<string>{NAMED}</string>\n"),
+            )
+        } else {
+            (
+                ".config/systemd/user/phux.service",
+                format!("[Service]\nEnvironment=\"PHUX_QUIC_ADDR={NAMED}\"\n"),
+            )
+        };
+        let state = phux_config::instance::state_dir();
+        assert!(state.starts_with(home), "{}", state.display());
+        for (path, text) in [
+            (home.join(unit), body),
+            (state.join("service-adopt-pending"), String::new()),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap_or(home))?;
+            std::fs::write(path, text)?;
+        }
+        Ok(())
+    }
+
+    /// It runs itself once more, as the service and the state are found by the
+    /// variables of the process.
+    #[test]
+    fn one_that_resumes_opens_nothing_against_the_machine_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const HOME: &str = "TEST_RESUMES_IN";
+        let Some(home) = std::env::var_os(HOME).map(PathBuf::from) else {
+            let home = tempfile::tempdir()?;
+            let own = std::thread::current();
+            let again = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", own.name().ok_or("no name")?])
+                .env_clear()
+                .env(HOME, home.path())
+                .env("HOME", home.path())
+                .env("XDG_RUNTIME_DIR", home.path().join("run"))
+                .env("PHUX_PROFILE", "default")
+                .output()?;
+            let said = String::from_utf8_lossy(&again.stdout);
+            assert!(
+                again.status.success() && said.contains("1 passed"),
+                "{again:?}"
+            );
+            return Ok(());
+        };
+        arm(&home)?;
+
+        let (open, theirs) = resumed_under("")?;
+        assert_eq!(
+            open.env.quic_addr,
+            NAMED.parse().ok(),
+            "its service is read"
+        );
+        assert_eq!(theirs.policy.mode, Some(phux_config::PolicyMode::Paired));
+
+        let (locked, _) = resumed_under("allow-remote = false\n")?;
+        assert_eq!((locked.env.ws_addr, locked.env.quic_addr), (None, None));
+        assert_eq!(locked.policy.mode, Some(phux_config::PolicyMode::Local));
+        assert!(locked.iroh.is_none());
+        Ok(())
     }
 }
