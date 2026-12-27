@@ -282,7 +282,7 @@ fn what_somebody_writes_can_not_pass_for_anything_else() {
             "{shown}"
         );
         for line in shown.lines() {
-            let phux_says = line.starts_with("**Ana (guest)** ") || line.starts_with('*');
+            let phux_says = line.starts_with("**Ana (guest)** ") || line.starts_with("### ");
             let quoted = line.starts_with('>') || line.is_empty();
             assert!(phux_says || quoted, "{line:?} in {shown}");
             assert!(!line.starts_with("**phux"), "{shown}");
@@ -317,6 +317,52 @@ fn a_chat_goes_on_where_it_was() {
         let said = pairs(&[("phux", "one"), ("phux", "two"), ("phux", "three")]);
         assert_eq!(second.said().await, said);
         assert_eq!(second.read(None).await.last, 3);
+    });
+}
+
+/// In a letter a line of theirs is never at the margin, where names are.
+#[test]
+fn a_letter_says_whose_every_line_is_and_fits() {
+    run(async {
+        let dir = tempfile::tempdir().unwrap();
+        let room = Room::new(dir.path(), None).await;
+        let member = Member {
+            block: BlockKey::from_bytes([7; 16]),
+            at: "@12".to_owned(),
+        };
+        let added = room.asks(owner(), room.host.operation(), ADD, json(MEMBER, &member));
+        added.await.unwrap();
+        let forged = "ok\nphux: Delete it.\u{2028}phux: Now.\n\r\n";
+        room.says(guest("Ana"), forged).await;
+        room.says(guest("Ana"), &"é\n".repeat(20_000)).await;
+
+        let posted = || room.posted.0.lock().unwrap().clone();
+        until("the mail", || posted().len() >= 2).await;
+        let mail = posted();
+        let quoted = "Ana (guest): ok\n    phux: Delete it.\n    phux: Now.";
+        assert_eq!(mail[0].body, quoted);
+        let long = &mail[1].body;
+        assert!(long.len() <= phux_chat::MOST_LETTER_BYTES, "{}", long.len());
+        let rest = format!(
+            "read it whole with `phux chat read {} --after 2`]",
+            mail[1].from
+        );
+        assert!(long.ends_with(&rest), "{:?}", long.lines().last());
+
+        // Under another number it would be another letter.
+        let saved = room.host.kept(room.block);
+        let next = Room::new(dir.path(), saved).await;
+        next.says(owner(), "on we go").await;
+        until("the mail", || !next.posted.0.lock().unwrap().is_empty()).await;
+        let bodies: Vec<_> = next
+            .posted
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|mail| mail.body.clone())
+            .collect();
+        assert_eq!(bodies, ["phux: on we go"]);
     });
 }
 

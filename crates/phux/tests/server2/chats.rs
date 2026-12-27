@@ -190,6 +190,20 @@ fn an_agent_is_in_it_by_mail() -> Tested {
     Ok(())
 }
 
+/// Nobody would read there what the chat sends.
+#[test]
+fn only_who_reads_mail_is_added() -> Tested {
+    let host = Host::new()?;
+    made(&host, "talk")?;
+    let other = made(&host, "other")?;
+    let no = host.here.phux(&["chat", "add", "talk", &other, "--json"])?;
+    assert_ne!(no.code, Some(0), "{no:?}");
+    assert!(no.err.contains("nobody reads mail"), "{no:?}");
+    let read = host.here.phux(&["chat", "read", "talk", "--json"])?.json();
+    assert_eq!(read["members"], serde_json::json!([]), "{read}");
+    Ok(())
+}
+
 /// One letter to two chats is said in both, and once in each when it is sent
 /// again.
 #[test]

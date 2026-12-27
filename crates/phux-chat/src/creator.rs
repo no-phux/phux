@@ -41,13 +41,17 @@ const KEPT: &str = "chat.kept/1";
 /// Most agents in one chat, as many as one letter goes to.
 const MOST_MEMBERS: usize = 32;
 /// What was said this long ago is given to the agents again after a restart.
-/// They get it only once.
+/// They get it only once. A chat that goes on under another number gives them
+/// nothing again: it would be another letter.
 const POSTS_AGAIN: SignedDuration = SignedDuration::from_mins(60);
 /// How often a letter is tried, and how long it waits in between.
 const TRIES: u32 = 5;
 const TRIES_EVERY: Duration = Duration::from_secs(3);
 
 type Result<T = Opaque, E = CallFailed> = std::result::Result<T, E>;
+
+/// Most bytes of a letter's body.
+pub const MOST_LETTER_BYTES: usize = 64 * 1024;
 
 /// Something said in a chat, as a letter to the agents in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +60,9 @@ pub struct Mail {
     pub from: String,
     /// Each agent.
     pub to: Vec<String>,
-    /// Who said it, and what.
+    /// Who said it, and what: at most [`MOST_LETTER_BYTES`]. Only the first
+    /// line begins at the margin, so nobody writes a line that looks like
+    /// another one's.
     pub body: String,
     /// Sent again, it is the same letter.
     pub operation: OperationId,
@@ -264,6 +270,19 @@ const fn started(io: Arc<Room>) -> Started {
     }
 }
 
+/// What the agents read of it, all of it or where to read the rest.
+fn letter(chat: &str, seq: u64, by: &str, text: &str) -> String {
+    let mut body = format!("{by}: {}", text.trim_end().replace('\n', "\n    "));
+    if body.len() > MOST_LETTER_BYTES {
+        let after = seq - 1;
+        let rest =
+            format!("\n[cut here; read it whole with `phux chat read {chat} --after {after}`]");
+        body.truncate(body.floor_char_boundary(MOST_LETTER_BYTES - rest.len()));
+        body.push_str(&rest);
+    }
+    body
+}
+
 /// Bring the letters of one chat, in order.
 async fn bring(mut letters: mpsc::UnboundedReceiver<ToPost>, from: String, post: Arc<dyn Post>) {
     while let Some(ToPost {
@@ -278,7 +297,7 @@ async fn bring(mut letters: mpsc::UnboundedReceiver<ToPost>, from: String, post:
         let mail = Mail {
             from: from.clone(),
             to: to.into_iter().map(|member| member.at).collect(),
-            body: format!("{}: {text}", line.by),
+            body: letter(&from, line.seq, &line.by, &text),
             operation,
         };
         for tried in 1..=TRIES {
