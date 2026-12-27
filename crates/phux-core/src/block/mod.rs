@@ -6,9 +6,9 @@
 //! ([`Op`]) that change them. [`Model`] holds one host's records and answers
 //! where a block is; [`Model::check`] names every record that breaks a rule.
 //!
-//! Nothing outside this module uses it yet. It stands beside the 1.x records
-//! ([`crate::org`]) until the server moves over, so names that exist in both
-//! are reached through this module and not re-exported from the crate root.
+//! The records of 1.x ([`crate::org`]) are here to be read once, so names that
+//! exist in both are reached through this module and not re-exported from the
+//! crate root.
 //!
 //! # What survives a build that does not understand it
 //!
