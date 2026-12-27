@@ -42,6 +42,8 @@ const PROTOCOL: u64 = 1;
 /// Longest request.
 const MOST_BYTES: u64 = 256 * 1024;
 
+const NOBODY: &str = "phux can't tell which program asks, so it does nothing for it";
+
 /// What failed is told in its own words.
 type Why = Box<dyn Error>;
 type Answer = Result<Value, Why>;
@@ -177,8 +179,12 @@ async fn speak(mut program: UnixStream, server: Option<UnixStream>) -> io::Resul
 }
 
 async fn answer(server: Option<UnixStream>, what: What, cwd: PathBuf) -> Answer {
-    let server = server.ok_or("phux can't tell which program asks, so it does nothing for it")?;
+    let server = server.ok_or(NOBODY)?;
     let link = Link::over(server, "terminal-browser").await?;
+    // It may have ended since it was looked at.
+    if *link.asker() == Asker::Unconfirmed {
+        return Err(NOBODY.into());
+    }
     let mut tiles = Tiles::read(link).await?;
     match what {
         What::Hello { protocol: PROTOCOL } => Ok(json!({ "name": "phux", "methods": METHODS })),
@@ -348,7 +354,73 @@ async fn ttys(tiles: &[Tile]) -> HashMap<i32, String> {
 
 #[cfg(test)]
 mod tests {
+    use bytes::BytesMut;
+    use phux_protocol::v2::server::HelloOk;
+    use phux_protocol::v2::{Attribution, Evidence, HostKey, InstanceId, Open, Party, ToClient};
+    use phux_protocol::wire::framing::split_frame;
+
     use super::*;
+
+    /// A server that lets one in and knows nobody. What it is asked after
+    /// that.
+    async fn knows_nobody(mut client: UnixStream) -> Result<Vec<u8>, Why> {
+        let mut bytes = BytesMut::new();
+        while split_frame(&mut bytes)?.is_none() {
+            assert_ne!(client.read_buf(&mut bytes).await?, 0, "it hung up");
+        }
+        let nobody = Attribution {
+            party: Open::Known(Party::Unknown),
+            evidence: Open::Known(Evidence::Unconfirmed),
+            label: None,
+        };
+        let hello = HelloOk {
+            major: wire::VERSION.major,
+            minor: wire::VERSION.minor,
+            patch: wire::VERSION.patch,
+            server: InstanceId::from_bytes([1; 16]),
+            max_chunk_bytes: 1 << 16,
+            compression: None,
+            typed_stream: None,
+            typed_resumed: None,
+            host: HostKey::from_bytes([1; 16]),
+            client: 1,
+            you: Some(Box::new(nobody.into())),
+            features: None,
+            program: "0".to_owned(),
+            within: None,
+        };
+        let mut said = BytesMut::new();
+        ToClient::from(hello).encode(&mut said)?;
+        client.write_all(&said).await?;
+        let mut asked = Vec::new();
+        client.read_to_end(&mut asked).await?;
+        Ok(asked)
+    }
+
+    /// One that ended between its line and the hello.
+    #[tokio::test]
+    async fn nothing_is_done_for_who_is_gone() -> Result<(), Why> {
+        let from = json!({ "id": "@1", "tab": "x" });
+        let split = json!({ "from": from, "direction": "right", "command": ["cat"] });
+        for (method, params) in [
+            ("split", split),
+            ("sendText", json!({ "pane": "@1", "text": "a" })),
+        ] {
+            let (mut program, theirs) = UnixStream::pair()?;
+            let (ours, server) = UnixStream::pair()?;
+            let caller = json!({ "pid": 1, "cwd": "/" });
+            let line = json!({ "id": "1", "method": method, "params": params, "caller": caller });
+            program.write_all(format!("{line}\n").as_bytes()).await?;
+            let (asked, spoke) = tokio::join!(knows_nobody(server), speak(theirs, Some(ours)));
+            spoke?;
+            assert!(asked?.is_empty(), "{method}");
+            let mut said = String::new();
+            program.read_to_string(&mut said).await?;
+            let said: Value = serde_json::from_str(&said)?;
+            assert_eq!(said, json!({ "id": "1", "error": { "message": NOBODY } }));
+        }
+        Ok(())
+    }
 
     #[test]
     fn the_new_tile_has_the_part_that_was_asked_for() -> Result<(), Why> {
