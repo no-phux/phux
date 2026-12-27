@@ -29,12 +29,14 @@ pub struct Linked {
     creator: Arc<dyn Creator>,
     runs: Runs,
     carried: Rc<RefCell<BTreeMap<(BlockKey, RunId), Resume>>>,
-    /// Stops that came while their run was still being taken back.
-    stops: Rc<RefCell<BTreeMap<(BlockKey, RunId), Stop>>>,
+    /// The runs that are being taken back, each with the stop that came
+    /// meanwhile.
+    resuming: Rc<RefCell<Resuming>>,
     proof: Rc<RefCell<Option<Secret>>>,
 }
 
 type Runs = Rc<RefCell<BTreeMap<(BlockKey, RunId), Held>>>;
+type Resuming = BTreeMap<(BlockKey, RunId), Option<Stop>>;
 
 /// Bytes that may still be sent.
 #[derive(Debug, Default)]
@@ -74,6 +76,15 @@ struct Held {
 }
 
 impl Linked {
+    /// A stop for a run that isn't here yet. One for a run that is over is
+    /// nobody's.
+    fn stop_later(&self, key: (BlockKey, RunId), how: Stop) {
+        let mut resuming = self.resuming.borrow_mut();
+        if self.carried.borrow().contains_key(&key) || resuming.contains_key(&key) {
+            resuming.insert(key, Some(how));
+        }
+    }
+
     /// Hold `creator` as a server would.
     #[must_use]
     pub fn new(creator: Arc<dyn Creator>) -> Self {
@@ -81,7 +92,7 @@ impl Linked {
             creator,
             runs: Runs::default(),
             carried: Rc::default(),
-            stops: Rc::default(),
+            resuming: Rc::default(),
             proof: Rc::default(),
         }
     }
@@ -289,8 +300,7 @@ impl Serve {
                 if let Some(io) = self.io(at) {
                     io.stop(how);
                 } else {
-                    let key = (at.block, at.run);
-                    self.linked.stops.borrow_mut().insert(key, how);
+                    self.linked.stop_later((at.block, at.run), how);
                 }
             }
             ToCreator::BlockClosed { at, gone } => {
@@ -355,6 +365,17 @@ impl Serve {
     }
 
     async fn resume(&self, at: RunAt, resume: Resume) -> bool {
+        let key = (at.block, at.run);
+        self.linked.resuming.borrow_mut().entry(key).or_default();
+        let is_back = self.take_back(at, resume).await;
+        let stop = self.linked.resuming.borrow_mut().remove(&key).flatten();
+        if let (Some(how), Some(io)) = (stop, self.io(at)) {
+            io.stop(how);
+        }
+        is_back
+    }
+
+    async fn take_back(&self, at: RunAt, resume: Resume) -> bool {
         let start = resume.start.clone();
         let Some(port) = self.port(at, &start.flavor) else {
             return false;
@@ -364,12 +385,7 @@ impl Serve {
             return false;
         };
         let proc = started.proc;
-        let io = started.io.clone();
         hold(&self.linked.runs, at, started, Some(start));
-        let stop = self.linked.stops.borrow_mut().remove(&(at.block, at.run));
-        if let Some(how) = stop {
-            io.stop(how);
-        }
         if proc.is_some() {
             self.core.said(FromCreator::RunResumed { at, proc });
         }

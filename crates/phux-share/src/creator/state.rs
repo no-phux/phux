@@ -8,7 +8,9 @@ use phux_core::{OperationId, PrincipalId};
 use phux_resource::creator::{Body, Call, MAX_SNAPSHOT_BYTES, NewSnapshot, REMEMBER_MS};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
+use super::table::table;
 use crate::changes::{Feed, Mine, Said};
 use crate::declare::{MARKDOWN, PNG, TEXT, named};
 use crate::folder::{Folder, No, Result};
@@ -25,8 +27,6 @@ const MOST_AT_ONCE: u64 = 32 * 1024 * 1024;
 const WINDOW_MS: u64 = 10_000;
 /// The most operations whose answers are remembered.
 const MOST_REMEMBERED: usize = 4096;
-/// The most files that are shown.
-const MOST_SHOWN: usize = 500;
 
 fn now() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -92,11 +92,28 @@ pub(crate) fn read(folder: &Folder, call: &Call) -> Result<Opaque> {
     }
 }
 
+/// What is asked and by whom, so that a name for one request is no name for
+/// another.
+fn digest(call: &Call) -> Result<String> {
+    let party = json(&call.from.party)?;
+    let mut hash = Sha256::new();
+    for part in [
+        call.method.as_str().as_bytes(),
+        &party.bytes,
+        &call.args.bytes,
+    ] {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part);
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
 /// A change that somebody asks for.
 #[derive(Debug)]
 pub(crate) struct Asked {
     what: Ask,
     operation: OperationId,
+    request: String,
     by: String,
     is_owner: bool,
 }
@@ -128,6 +145,7 @@ impl Asked {
         Ok(Self {
             what,
             operation: operation.ok_or_else(|| No::new("it does more than read"))?,
+            request: digest(call)?,
             by: who(&call.from),
             is_owner: is_owner(&call.from),
         })
@@ -180,6 +198,8 @@ impl Ask {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Finished {
     operation: OperationId,
+    /// See [`digest`].
+    request: String,
     at: u64,
     done: Done,
 }
@@ -238,6 +258,11 @@ impl State {
         let now = now();
         let had = self.finished.iter();
         if let Some(had) = had.rev().find(|one| one.operation == asked.operation) {
+            if had.request != asked.request {
+                return Err(No::new(
+                    "nothing was done: this idempotency key was used for another request",
+                ));
+            }
             return json(&had.done);
         }
         // What others did before this was not done by this one.
@@ -260,6 +285,7 @@ impl State {
         }
         self.finished.push_back(Finished {
             operation: asked.operation,
+            request: asked.request.clone(),
             at: now,
             done: done.clone(),
         });
@@ -296,7 +322,11 @@ impl State {
     /// The names of the files, or the one file.
     pub(crate) fn draw(&mut self, folder: &Folder) -> NewSnapshot {
         self.drawn = Some(self.feed.last());
-        let names = || (TEXT, self.names().into_bytes());
+        let names = || {
+            let files = self.feed.files().iter();
+            let files = files.map(|(path, stamp)| (path.as_str(), stamp.size));
+            (MARKDOWN, table(files).into_bytes())
+        };
         let (format, body) = folder.only().map_or_else(names, |only| {
             let read = folder.read(only).map(|(_, bytes)| file(only, bytes));
             read.unwrap_or_else(|No(why)| (TEXT, why.into_bytes()))
@@ -306,30 +336,6 @@ impl State {
             size: None,
             body: Body::from(body),
         }
-    }
-
-    fn names(&self) -> String {
-        let files = self.feed.files();
-        if files.is_empty() {
-            return "no files yet\n".to_owned();
-        }
-        let shown = files.iter().take(MOST_SHOWN);
-        let mut lines: Vec<_> = shown
-            .map(|(path, stamp)| format!("{path}  {}\n", size(stamp.size)))
-            .collect();
-        let more = files.len().saturating_sub(MOST_SHOWN);
-        if more > 0 {
-            lines.push(format!("and {more} more\n"));
-        }
-        lines.concat()
-    }
-}
-
-fn size(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{} KiB", bytes.div_ceil(1024)),
-        _ => format!("{} MiB", bytes.div_ceil(1_048_576)),
     }
 }
 
@@ -351,4 +357,64 @@ fn file(name: &str, bytes: Vec<u8>) -> (&'static str, Vec<u8>) {
     let extension = std::path::Path::new(name).extension();
     let is_markdown = extension.is_some_and(|it| it.eq_ignore_ascii_case("md"));
     (if is_markdown { MARKDOWN } else { TEXT }, bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Tested<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    fn asks(operation: u8, by: PrincipalId, text: &str) -> Tested<Asked> {
+        let ask = Write {
+            path: "a.md".to_owned(),
+            base: words::Base::Any,
+        };
+        let args = words::with_bytes(&ask, text.as_bytes())?;
+        let call = Call {
+            method: named(WRITE),
+            args: opaque(WITH_BYTES, args),
+            from: Attribution {
+                party: Open::Known(Party::Principal(Open::Known(by))),
+                evidence: Open::Known(Evidence::Issued),
+                label: None,
+            },
+            operation: Some(OperationId::from_bytes([operation; 16])),
+            within_ms: 1000,
+        };
+        Ok(Asked::new(&call)?)
+    }
+
+    #[test]
+    fn a_name_for_one_request_is_none_for_another() -> Tested {
+        let home = tempfile::tempdir()?;
+        let notes = home.path().join("notes");
+        std::fs::create_dir(&notes)?;
+        let file = notes.join("a.md");
+        let text = || std::fs::read_to_string(&file);
+        let options = words::Options {
+            folder: notes.to_str().ok_or("no text")?.to_owned(),
+            only: None,
+            leave_out: None,
+        };
+        let folder = Folder::open(&options, Some(home.path()))?;
+        let mut state = State::new(&folder, None)?;
+        let owner = || PrincipalId::Owner;
+        let first = state.change(&folder, &asks(1, owner(), "one")?)?;
+        std::fs::write(&file, "since")?;
+        for _ in ["here", "in the next server"] {
+            let again = state.change(&folder, &asks(1, owner(), "one")?)?;
+            assert_eq!(again, first);
+            let guest = PrincipalId::Credential("guest".to_owned());
+            for other in [asks(1, owner(), "two")?, asks(1, guest, "one")?] {
+                let No(why) = state.change(&folder, &other).err().ok_or("it was done")?;
+                assert!(why.contains("another request"), "{why}");
+            }
+            assert_eq!(text()?, "since");
+            state = State::new(&folder, Some(&state.write()?))?;
+        }
+        state.change(&folder, &asks(2, owner(), "two")?)?;
+        assert_eq!(text()?, "two");
+        Ok(())
+    }
 }

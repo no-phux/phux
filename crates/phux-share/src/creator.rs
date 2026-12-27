@@ -2,6 +2,7 @@
 //! holds up nobody but who asked.
 
 mod state;
+mod table;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
