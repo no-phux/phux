@@ -464,6 +464,23 @@ fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
 }
 
 #[test]
+fn the_find_field_leaves_a_hold_its_paste() {
+    let (_client, mut rt) = fixture(true);
+    rt.state.native = Some(crate::mobile::Platform::test());
+    rt.update(|d, _| d.open_find());
+    poll(&mut rt);
+    assert_eq!(rt.state.modal(), Some(Modal::FindField));
+    let (x, y) = in_grid(&rt);
+    touch(&mut rt, Started, x, y);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.4);
+    touch(&mut rt, Ended, x, y);
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert!(requests["paste_menu"].is_array(), "{requests}");
+    assert_eq!(requests["covered"], false, "the terminal is in plain view");
+}
+
+#[test]
 fn a_paste_into_a_pane_read_back_in_history_returns_to_live() {
     let (client, mut rt) = fixture(true);
     let tail = offset(&client, &rt);

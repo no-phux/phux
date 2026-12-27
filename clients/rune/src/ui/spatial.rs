@@ -30,7 +30,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     };
     let page = super::phone::page_look(desk);
     let content = canvas(desk, phone, &all, *focus, ink, &page);
-    let content = if desk.phone_content_blocked() {
+    let content = if desk.is_covered() {
         content.inert()
     } else {
         content

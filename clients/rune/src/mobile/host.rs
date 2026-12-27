@@ -100,7 +100,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let presence = state.take_presence();
     let attached = state.is_attached();
     // A menu of the system over the terminal must not outlast it.
-    let covered = state.modal().is_some();
+    let covered = state.is_covered();
     let attaching = state.attaching_now();
     let native = state.native.as_mut();
     let (connection, paste, attach, in_app, paste_menu) =

@@ -403,7 +403,7 @@ impl Desk {
         };
         let shown = self.shown_resource();
         shown != Some(&touch.terminal)
-            || self.phone_content_blocked()
+            || self.is_covered()
             || (touch.mode == Mode::Pane && self.pane_swipe_blocked())
     }
 
