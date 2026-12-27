@@ -1,4 +1,4 @@
-# A throwaway, on this branch alone: how long a letter takes on GitHub's machines before and after.
+# A throwaway, on this branch alone: what a letter waits for next to a flood on GitHub's AMD machines.
 name: blood
 on:
   workflow_dispatch:
@@ -6,37 +6,33 @@ permissions:
   contents: read
   actions: read
 jobs:
-  cli:
-    uses: ./.github/workflows/build-cli.yml
-    with:
-      ref: 63dfbf812a97c5d341a2bec9d72b6d8bfb82d356
-      channel: blood
-      hosts: linux
-      sign: false
   try:
-    needs: cli
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4, 5]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: cpu
+        run: |
+          lscpu | grep 'Model name'
+          if lscpu | grep -q AMD; then echo "amd=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.cpu.outputs.amd == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - run: |
-          gh run download 52108764054 -n cli-x86_64-unknown-linux-gnu -D "$RUNNER_TEMP/before"
-          gh run download "$GITHUB_RUN_ID" -n cli-x86_64-unknown-linux-gnu -D "$RUNNER_TEMP/after"
-          for side in before after; do tar -xzf "$RUNNER_TEMP/$side"/phux-*.tar.gz -C "$RUNNER_TEMP/$side" --strip-components=1; "$RUNNER_TEMP/$side/phux" --version; done
-          lscpu | grep 'Model name'
-      - run: |
-          old=$(bun tools/main.ts old-phux)
-          for side in before after before after; do
-            echo "== $side"
-            bun tools/main.ts blood-echo --gate --rounds 2 --letters 100 "$old" "$RUNNER_TEMP/$side/phux" || true
-          done
+      - if: steps.cpu.outputs.amd == 'true'
+        uses: ./.github/actions/setup-bun
+      - if: steps.cpu.outputs.amd == 'true'
+        run: bash .github/try/run.sh
+      - if: always() && steps.cpu.outputs.amd == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: way-${{ matrix.machine }}
+          path: |
+            ${{ runner.temp }}/*.trace
+            ${{ runner.temp }}/*.typed
+            ${{ runner.temp }}/*.pids
