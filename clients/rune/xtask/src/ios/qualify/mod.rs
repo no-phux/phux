@@ -7,6 +7,7 @@
 
 mod capture;
 mod diagnostics;
+mod hands;
 pub(crate) mod lane;
 mod opencode;
 mod reader;
@@ -213,12 +214,15 @@ impl Lane {
         self.qualify_reader(pid)?;
         let resumed = self.resume_identity(&report)?;
         self.write_evidence(&report, &resumed, pid)?;
-        // Over 1.x the composer takes a paste, not the terminal.
-        if self.line_two {
-            let resumed = self.diagnostic_pid;
-            self.qualify_paste(resumed.context("no relaunched app to paste into")?)?;
+        if !self.line_two {
+            // Over 1.x the composer takes a paste, not the terminal.
+            let skipped = "skipped over 1.x: paste, tab, swipe, copy, answer";
+            writeln!(std::io::stdout(), "{skipped}")?;
+            return Ok(());
         }
-        Ok(())
+        let resumed = self.diagnostic_pid.context("no relaunched app")?;
+        self.qualify_paste(resumed)?;
+        self.qualify_hands(resumed)
     }
 
     pub(crate) fn write_evidence(&self, report: &Value, resumed: &Value, pid: u32) -> Result<()> {
