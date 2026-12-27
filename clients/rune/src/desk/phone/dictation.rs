@@ -110,7 +110,8 @@ impl Desk {
             return Some(dictation);
         };
         let ready = self.connection.client.as_ref().is_some_and(|client| {
-            client.with_control(|control| control.input_ready(owner.terminal()))
+            let is_ready = |terminal| client.with_control(|control| control.input_ready(terminal));
+            owner.terminal().is_some_and(is_ready)
         });
         if !ready {
             return Some(dictation);

@@ -127,11 +127,8 @@ fn words(desk: &Desk) -> (String, String) {
         Link::Refused(_) => Some(format!("Not let in · {name}")),
         Link::Here(_) | Link::Old => None,
     };
-    let here = two.look(|view, own| {
-        let block = own.focused(view)?;
-        Some((title(view, block), view.session().name.clone()))
-    });
-    match (here.flatten(), away) {
+    let session = two.look(|view, _| view.session().name.clone());
+    match (two.title().zip(session), away) {
         (Some((title, _)), Some(away)) => (title, away),
         (Some((title, session)), None) => (title, format!("{session} · {name}")),
         // The stage says how far it is.

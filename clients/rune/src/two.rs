@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use phux_client::blocks::{Computer, News, Once, State};
-use phux_client_core::blocks::{HostView, Own, Request, SessionView};
+use phux_client::blocks::{Became, Computer, News, Once, State};
+use phux_client_core::blocks::{HostView, Own, Request, SessionView, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_protocol::v2 as wire;
@@ -83,6 +83,8 @@ pub(crate) struct Turn {
     pub(crate) arrived: bool,
     /// Something closes, which can be taken back.
     pub(crate) closed: Option<Closed>,
+    /// Drafts whose fate is known, by their numbers.
+    pub(crate) drafts: Vec<(u64, Became)>,
 }
 
 impl Two {
@@ -145,11 +147,7 @@ impl Two {
             News::Records => self.read += 1,
             News::Became { operation, how } => {
                 self.follow(operation, &how, turn);
-                if let Some(words) = self.became(operation, &how, "")
-                    && !turn.refused.contains(&words)
-                {
-                    turn.refused.push(words);
-                }
+                self.became(operation, how, "", turn);
             }
             News::Said(message) => self.said_to_us(&message, turn),
         }
@@ -432,6 +430,11 @@ impl Two {
         let session = self.session?;
         self.computer
             .records(|records| Some(look(records.session(session)?, &self.own)))
+    }
+
+    /// What the block on the screen is called.
+    pub(crate) fn title(&self) -> Option<String> {
+        self.look(|view, own| Some(title(view, own.focused(view)?)))?
     }
 
     /// What is being done while it does not answer.

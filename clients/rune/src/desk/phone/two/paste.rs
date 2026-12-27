@@ -13,6 +13,13 @@ use crate::two::pane::Pane;
 impl Desk {
     /// The person asked to paste.
     pub(in crate::desk) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
+        if self.active_composer().is_some()
+            && let Some(native) = &mut self.native
+        {
+            // Into the draft, wherever that goes.
+            native.paste_requested = true;
+            return;
+        }
         if !self.pastes_allowed() {
             return;
         }

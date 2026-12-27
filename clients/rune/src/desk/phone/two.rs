@@ -27,9 +27,10 @@ use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
 mod approvals;
-mod changes;
 mod beside;
+mod changes;
 mod choosing;
+mod composer;
 mod files;
 mod find;
 mod paste;
@@ -221,6 +222,7 @@ impl Desk {
     /// Say what a turn brought, and have its picture ready to paint.
     pub(crate) fn took_turn(&mut self, mut turn: Turn) -> bool {
         self.took_changes(&mut turn);
+        self.settle_drafts(std::mem::take(&mut turn.drafts));
         for refused in turn.refused {
             self.input_refusals += 1;
             self.say(NoticeKind::Error, refused);

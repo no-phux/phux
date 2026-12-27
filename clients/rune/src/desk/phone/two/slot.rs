@@ -73,6 +73,7 @@ impl Desk {
             all.changed |= turn.changed;
             all.refused.extend(turn.refused);
             all.closed = turn.closed.or(all.closed);
+            all.drafts.extend(turn.drafts);
         }
         let changed = self.took_turn(all);
         let Some(phone) = &mut self.phone else {

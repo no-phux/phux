@@ -139,7 +139,10 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
         #[cfg(feature = "line2")]
         Pending::PasteInto(_, held) => paste(held),
         Pending::SendDraft(owner) => Question::new(
-            format!("Send this draft to {}?", names.pane(owner.terminal())),
+            owner.terminal().map_or_else(
+                || "Send this draft?".to_owned(),
+                |terminal| format!("Send this draft to {}?", names.pane(terminal)),
+            ),
             Some("Line breaks may run as separate commands.".to_owned()),
             "Send draft",
         ),
