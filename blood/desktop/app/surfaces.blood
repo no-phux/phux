@@ -4,9 +4,9 @@ namespace desk.app
 priv const SURFACE_PAD: f32 = 11.0
 priv const SURFACE_HEAD: f32 = 34.0
 
-/// With no sidebar, the native controls share the first pane's title row.
-pub fn Window.button_center(w: Window, glass: bool) -> u32 {
-    if glass && !w.list { (EDGE + SURFACE_HEAD / 2.0).to_u32() } else { 0 }
+/// The native controls stay on the pane title centerline as the sidebar moves.
+pub fn button_center(glass: bool) -> u32 {
+    if glass { (EDGE + SURFACE_HEAD / 2.0).to_u32() } else { 0 }
 }
 
 /// A pane spanning a split in another branch also spans its gutter. Include

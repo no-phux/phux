@@ -82,25 +82,24 @@ priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes,
 priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
-    let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached)
-    if out.show is .Some(r) && w.facts.glass {
-        out.show = .Some(ui.Rect.new(std.num.max(r.x, EDGE + SURFACE_PAD - 6.0), 0.0, r.w, 2.0 * EDGE + SURFACE_HEAD))
-    }
+    let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
     w.add_dock(mut out)
     out
 }
 
 /// The frames in columns beside each other, and those of a column below each other.
 /// `size` is that of the text.
-priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held], detached: bool = false) -> Plan {
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
     let out = Plan {}
+    let strip = if glass { 2.0 * button_center(true).to_f32() } else { corner.h }
+    let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
     let left: f32 = 0.0
     if list is .Some(wide) {
         left = std.num.min(wide, w.w / 2.0).floor()
         // The list's first strip is beside the window's buttons if it has the room, and else below them.
         let beside = left >= corner.w + size * STRIP
-        if beside { out.corner = ui.Size { w: corner.w, h: corner.h } }
-        let y = if beside { 0.0 } else { corner.h }
+        if beside { out.corner = ui.Size { w: if glass { toggle + 6.0 } else { corner.w }, h: strip } }
+        let y = if beside || corner.h == 0.0 { 0.0 } else { strip }
         out.list = .Some(ui.Rect.new(0.0, y, left, std.num.max(w.h - y, 0.0)))
         out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left - GRIP / 2.0, 0.0, GRIP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
     }
@@ -122,8 +121,8 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, hel
     }
     // Without the list the buttons are where the first name would be.
     if list is .None {
-        let taken = corner.w + if detached { 0.0 } else { size * SHOW }
-        if !detached { out.show = .Some(ui.Rect.new(corner.w, 0.0, size * SHOW, std.num.max(HEAD, corner.h))) }
+        let taken = if detached { corner.w } else { toggle + size * SHOW }
+        if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, size * SHOW, std.num.max(HEAD, strip))) }
         for f in mut out.frames {
             if f.0.y > 0.0 || f.0.x >= taken { continue }
             let from = std.num.min(taken, f.0.x + f.0.w)
