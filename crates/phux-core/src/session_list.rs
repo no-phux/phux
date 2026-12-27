@@ -331,13 +331,6 @@ impl SessionListJson {
         self.hosts = hosts;
         self
     }
-
-    /// Set [`Self::unreachable`].
-    #[must_use]
-    pub fn with_unreachable(mut self, unreachable: Vec<String>) -> Self {
-        self.unreachable = unreachable;
-        self
-    }
 }
 
 #[cfg(test)]

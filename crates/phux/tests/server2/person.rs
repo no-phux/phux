@@ -40,7 +40,7 @@ fn a_shell_is_the_one_of_the_config() -> Result<(), Box<dyn Error>> {
 fn it_does_not_start_with_a_broken_config() -> Result<(), Box<dyn Error>> {
     let home = tempfile::tempdir()?;
     configure(home.path(), "[defaults\n")?;
-    let said = refused(home.path(), &home.path().join("two"));
+    let said = refused(home.path());
     assert!(said.contains("config.toml"), "{said}");
     Ok(())
 }
@@ -48,7 +48,7 @@ fn it_does_not_start_with_a_broken_config() -> Result<(), Box<dyn Error>> {
 /// Whether something ended its program or the server did.
 #[test]
 fn a_terminal_goes_on_in_the_directory_it_was_last_in() -> Result<(), Box<dyn Error>> {
-    let mut server = Server::new();
+    let mut server = Server::that_waits();
     let home = server.home.path().canonicalize()?;
     fs::create_dir(home.join("first"))?;
     fs::create_dir(home.join("second"))?;

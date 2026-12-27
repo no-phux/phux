@@ -23,7 +23,8 @@ pub(crate) fn confirmed_for(json: bool, yes: bool, action: &str) -> Result<(), E
     consent_for(json, yes, interactive, action, || read_answer(&stdin))
 }
 
-/// The part of [`confirmed_for`] that does not look at the terminal itself.
+/// The part of [`confirmed_for`] that does not look at the terminal itself. It
+/// adds the computer that `action` is about, when that is another one.
 pub(crate) fn consent_for(
     json: bool,
     yes: bool,

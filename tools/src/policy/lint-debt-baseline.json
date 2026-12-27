@@ -6,9 +6,9 @@
     "sleep": 0
   },
   "phux-agent-session": {
-    "allow": 4,
-    "unwrap": 3,
-    "expect": 40,
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 5,
     "sleep": 0
   },
   "phux-beneath": {
@@ -120,10 +120,10 @@
     "sleep": 2
   },
   "phux-plugin": {
-    "allow": 2,
+    "allow": 1,
     "unwrap": 117,
-    "expect": 150,
-    "sleep": 19
+    "expect": 29,
+    "sleep": 7
   },
   "phux-producer": {
     "allow": 13,
@@ -170,7 +170,7 @@
   "phux-terminal": {
     "allow": 41,
     "unwrap": 287,
-    "expect": 833,
+    "expect": 831,
     "sleep": 23
   },
   "phux-usage": {
@@ -199,7 +199,7 @@
   },
   "phux": {
     "allow": 45,
-    "unwrap": 672,
+    "unwrap": 671,
     "expect": 574,
     "sleep": 56
   }

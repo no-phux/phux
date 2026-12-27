@@ -55,5 +55,5 @@ test "only what can be an address is taken as one" {
 }
 
 test "a link that names no pane, session or tab has no address" {
-    for bad in ["phux://pane/3", "phux://pane/", "phux://session/", "phux://session/@3", "phux://session/a%0Ab", "phux://session/a%FF", "phux://tab/work/0", "phux://tab/2", "phux://folder/a", "work"] { assert linked_address(bad) is .None }
+    for bad in ["phux://pane/3", "phux://pane/", "phux://session/", "phux://session/@3", "phux://session/a%0Ab", "phux://session/a%FF", "phux://tab/work/0", "phux://tab/2", "phux://folder/a", "work"] { assert bphux.state.linked_address(bad) is .None }
 }

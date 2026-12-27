@@ -424,14 +424,6 @@ impl ControlPlane {
         })
     }
 
-    /// Give the wheel back (`RELEASE_INPUT`); a no-op when this connection
-    /// does not hold it. The reply is [`Event::CommandResult`].
-    pub fn release_input(&mut self, terminal_id: &ResourceId) -> u32 {
-        self.send_command(Command::ReleaseInput {
-            terminal_id: terminal_id.clone(),
-        })
-    }
-
     /// Extension point: send any `COMMAND` and receive its reply as
     /// [`Event::CommandResult`]. Returns zero for a subscription or input request
     /// targeting a known process.

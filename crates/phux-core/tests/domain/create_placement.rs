@@ -132,7 +132,7 @@ fn create_and_place_commit_together_and_replay_without_effects() {
     let mut h = Harness::new();
     let (session, anchor, entry) = first(&mut h);
     let arrangement = h.session(session).arrangement.unwrap();
-    let before = h.reg.org().arrangement(&arrangement).unwrap().clone();
+    let before = h.org.arrangement(&arrangement).unwrap().clone();
     let command = Command {
         operation: h.next_op(),
         op: Op::ResourceCreate {
@@ -149,18 +149,18 @@ fn create_and_place_commit_together_and_replay_without_effects() {
     };
     assert_eq!(created.arrangement, Some(arrangement));
     assert!(created.entry.is_some());
-    let after = h.reg.org().arrangement(&arrangement).unwrap();
+    let after = h.org.arrangement(&arrangement).unwrap();
     assert_eq!(after.revision, before.revision.next());
     assert_eq!(after.groups.len(), 1);
     assert_eq!(after.groups[0].tree.leaves().len(), 2);
     assert_eq!(after.groups[0].tree.leaves()[0].entry, entry);
     assert_eq!(after.groups[0].tree.leaves()[1].resource(), Some(resource));
-    let snapshot = h.reg.org().clone();
+    let snapshot = h.org.clone();
     let replay = h.run_cmd(&Actor::owner(), &command).unwrap();
     assert!(replay.replayed);
     assert!(replay.effects.is_empty());
     assert_eq!(replay.reply, result.reply);
-    assert_eq!(h.reg.org(), &snapshot);
+    assert_eq!(h.org, snapshot);
     let mut changed = command;
     let Op::ResourceCreate { placement, .. } = &mut changed.op else {
         unreachable!()
@@ -229,7 +229,7 @@ fn resource_create_receipt_hashes_env_values() {
     };
     let operation = h.next_op();
     let applied = h.run_op(operation, op).unwrap();
-    let receipt = h.reg.org().receipt(&operation).unwrap();
+    let receipt = h.org.receipt(&operation).unwrap();
     let stored = serde_json::to_string(receipt).unwrap();
     assert!(!stored.contains("super-secret-value"));
     assert!(stored.contains("sha256:"));
@@ -271,7 +271,7 @@ fn assert_receipt_hides_env(
     operation: phux_core::OperationId,
     launch: Option<&LaunchSpec>,
 ) {
-    let receipt = h.reg.org().receipt(&operation).expect("receipt");
+    let receipt = h.org.receipt(&operation).expect("receipt");
     let stored = serde_json::to_string(receipt).expect("receipt json");
     assert!(!stored.contains("alpha-secret-value"), "{stored}");
     assert!(!stored.contains("beta-secret-value"), "{stored}");
@@ -302,7 +302,7 @@ fn session_create_receipt_hashes_every_env_value() {
     };
     assert_eq!(live.env[0].1, "alpha-secret-value");
     assert_eq!(live.env[1].1, "beta-secret-value");
-    let receipt = h.reg.org().receipt(&operation).unwrap();
+    let receipt = h.org.receipt(&operation).unwrap();
     let Op::SessionCreate { resource, .. } = &receipt.op else {
         panic!("session create receipt")
     };
@@ -341,7 +341,7 @@ fn resource_relaunch_receipt_hashes_every_env_value() {
     };
     assert_eq!(live.env[0].1, "alpha-secret-value");
     assert_eq!(live.env[1].1, "beta-secret-value");
-    let receipt = h.reg.org().receipt(&operation).unwrap();
+    let receipt = h.org.receipt(&operation).unwrap();
     let Op::ResourceRelaunch { launch, .. } = &receipt.op else {
         panic!("relaunch receipt")
     };
@@ -382,7 +382,7 @@ fn unrelated_arrangement_edits_do_not_conflict_with_stable_entry_intent() {
         .unwrap();
     h.create(Some(session), shell(), Some(intended)).unwrap();
     let arrangement = h.session(session).arrangement.unwrap();
-    let groups = &h.reg.org().arrangement(&arrangement).unwrap().groups;
+    let groups = &h.org.arrangement(&arrangement).unwrap().groups;
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].tree.leaves().len(), 2);
 }
@@ -407,9 +407,7 @@ fn a_split_beside_a_hidden_slot_tab_splits_its_slot() {
         .unwrap();
     let created = created(&applied).1;
     let key = h.session(work).arrangement.unwrap();
-    let leaves = h.reg.org().arrangement(&key).unwrap().groups[0]
-        .tree
-        .leaves();
+    let leaves = h.org.arrangement(&key).unwrap().groups[0].tree.leaves();
     let [first, second] = leaves[..] else {
         panic!("one split, got {leaves:?}")
     };

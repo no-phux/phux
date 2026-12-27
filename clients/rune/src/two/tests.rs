@@ -390,7 +390,8 @@ fn what_is_muted_waits_for_nobody_and_says_that_it_is() {
             .into_iter()
             .find(|e| e.key.as_ref() == Some(&row));
         let label = row.and_then(|row| row.label).unwrap();
-        assert!(label.contains(word), "{how:?}: {label}");
+        let before = label.split("The arm64").next().unwrap();
+        assert!(before.contains(word), "{how:?}: {label}");
         phone.does(Desk::close_phone_sessions_picked);
     }
 }

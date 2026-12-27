@@ -12,7 +12,7 @@ use proptest::prelude::*;
 
 use crate::known_faults::KNOWN;
 use crate::layout_steps::{LayoutStep, layout_step};
-use crate::oracle::{faults, terminal_of, undo_brings_back};
+use crate::oracle::{faults, undo_brings_back};
 use crate::support::{Harness, job, shell};
 
 #[derive(Debug, Clone)]
@@ -139,11 +139,11 @@ pub struct World {
 
 impl World {
     pub fn sessions(&self) -> Vec<SessionKey> {
-        self.h.reg.org().sessions().map(|s| s.key).collect()
+        self.h.org.sessions().map(|s| s.key).collect()
     }
 
     pub fn resources(&self) -> Vec<ResourceKey> {
-        self.h.reg.org().resources().map(|r| r.key).collect()
+        self.h.org.resources().map(|r| r.key).collect()
     }
 
     fn srev(&self, s: SessionKey) -> Revision {
@@ -346,7 +346,7 @@ impl World {
                     session.members.iter().take(*take).copied().collect();
                 let expected = session
                     .arrangement
-                    .and_then(|k| self.h.reg.org().arrangement(&k))
+                    .and_then(|k| self.h.org.arrangement(&k))
                     .map_or(Revision::ZERO, |a| a.revision);
                 let mut tree: Option<LayoutNode<EntryRef>> = None;
                 for resource in members {
@@ -449,11 +449,11 @@ impl World {
         self.retire_children(&op);
         let operation = self.h.next_op();
         let cmd = Command { operation, op };
-        let before = self.h.reg.org().clone();
+        let before = self.h.org.clone();
         if self.h.run_cmd(&actor, &cmd).is_err() {
             return;
         }
-        let mut broken = faults(&before, self.h.reg.org(), &(&cmd.op).into());
+        let mut broken = faults(&before, &self.h.org, &(&cmd.op).into());
         let mut known = KNOWN.to_vec();
         if let Op::OrganizationUndo { original, .. } = &cmd.op {
             known.extend(undo_brings_back(&before, original));
@@ -495,32 +495,6 @@ fn pick_cmd(history: &[Command], i: usize) -> Option<Command> {
     (!history.is_empty()).then(|| history[i % history.len()].clone())
 }
 
-/// Every record has exactly one live handle and every handle resolves.
-fn check_handles(h: &Harness) -> Result<(), TestCaseError> {
-    let org = h.reg.org();
-    prop_assert_eq!(h.reg.session_count(), org.sessions().count());
-    prop_assert_eq!(h.reg.resources().count(), org.resources().count());
-    for s in org.sessions() {
-        let id = h.reg.session_id(&s.key);
-        prop_assert!(id.is_some());
-        let id = id.unwrap();
-        prop_assert_eq!(h.reg.session_key(id), Some(s.key));
-        prop_assert_eq!(h.reg.members(id).len(), s.members.len());
-    }
-    for r in org.resources() {
-        let id = h.reg.resource_id(&r.key);
-        prop_assert!(id.is_some());
-        let id = id.unwrap();
-        prop_assert_eq!(h.reg.session_of(id), h.reg.session_id(&r.session));
-        let desc = h.reg.resource(id).unwrap();
-        prop_assert_eq!(desc.kind, r.kind);
-        let parent = terminal_of(h.reg.org(), r);
-        let parent = parent.and_then(|p| h.reg.resource_id(&p.key));
-        prop_assert_eq!(desc.parent, parent);
-    }
-    Ok(())
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
@@ -529,7 +503,7 @@ proptest! {
         let mut world = World { h: Harness::new(), history: Vec::new(), entries: 0 };
         for step in &steps {
             world.run(step);
-            let org = world.h.reg.org();
+            let org = &world.h.org;
             prop_assert!(org.check_invariants().is_ok(), "{:?}", org.check_invariants());
             for r in org.resources() {
                 if let Some(a) = &r.activation {
@@ -537,7 +511,6 @@ proptest! {
                     prop_assert_eq!(a.ended.is_some(), !(a.state.is_current() || a.state == ExecState::Lost));
                 }
             }
-            check_handles(&world.h)?;
         }
     }
 }

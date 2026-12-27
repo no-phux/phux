@@ -299,7 +299,7 @@ fn one_whom_the_server_cannot_place_is_not_taken_for_the_person() -> Tested {
     };
     let home = tempfile::tempdir()?;
     let inside = home.path().join("inside");
-    let server = built("phux2-server");
+    let server = built("phux");
     let script = format!("#!/bin/sh\nexec {sandbox} {} \"$@\"\n", server.display());
     std::fs::write(&inside, script)?;
     std::fs::set_permissions(&inside, std::fs::Permissions::from_mode(0o700))?;

@@ -218,29 +218,6 @@ pub fn merged_config_with_provenance(
     Ok((merged, provenance))
 }
 
-/// [`parse_with_defaults`] that also caps each `extends` file.
-///
-/// A layer that is not a regular file, or that yields more than
-/// `max_file_bytes`, is unreadable. The root text is the string already read.
-///
-/// # Errors
-///
-/// As [`parse_with_defaults`], plus that per-file cap.
-pub fn parse_with_defaults_file_cap(
-    user_input: &str,
-    path: &Path,
-    max_file_bytes: u64,
-) -> Result<Config, ConfigError> {
-    let layers = layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        None,
-        Some(max_file_bytes),
-    )?;
-    parse_layers(layers, user_input, path).map(|(config, _)| config)
-}
-
 /// Keep the unbound keys so a plugin cannot rebind a key the user removed.
 fn parse_layers(
     (mut merged, mut provenance): (toml::Table, ConfigProvenance),

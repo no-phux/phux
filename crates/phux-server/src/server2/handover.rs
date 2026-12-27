@@ -207,11 +207,6 @@ impl Again {
         self.resume.is_some()
     }
 
-    /// Its arguments, without what says that it goes on from another.
-    pub fn args(&self) -> impl Iterator<Item = OsString> + '_ {
-        self.args.iter().cloned()
-    }
-
     fn read(mut all: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let (mut args, mut resume) = (Vec::new(), None);
         while let Some(arg) = all.next() {

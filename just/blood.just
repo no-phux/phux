@@ -41,7 +41,7 @@ web-check: worktree-claim && (worktree-verify "web-check")
 # phux's programs from a `just test-archive` archive, which has them for its tests.
 [private]
 blood-unpack:
-    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux target/debug/phux2-server
+    tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux
 
 # Clippy also as phux is built alone, with only the features that it asks for itself.
 [private]
@@ -85,9 +85,7 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       # As the channel ships it.
-      cargo build --locked -p phux \
-        --bin phux --bin phux2-server
+      cargo build --locked -p phux
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
-    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
-      target/debug/phux2-server
+    bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux

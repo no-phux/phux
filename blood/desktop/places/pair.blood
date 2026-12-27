@@ -39,8 +39,8 @@ priv fn split_fields(text: str) -> Option<Vec<(str, str)>> {
     for part in text.replace("#", "&").split("&") {
         if part.is_empty() { continue }
         let cut = part.find("=") ?? { return .None }
-        let key = desk.base.unescaped(part[..cut])?
-        let value = desk.base.unescaped(part[cut + 1..])?
+        let key = bphux.state.unescaped(part[..cut])?
+        let value = bphux.state.unescaped(part[cut + 1..])?
         if out.any({ had => had.0 == key }) { return .None }
         out.push((key, value))
     }

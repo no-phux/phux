@@ -1,0 +1,26 @@
+# needs creator run
+# A document acts: a word in the colour of its meaning, a link to a pane, and buttons that call its own block.
+focus
+size 1100 700
+wait $
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/board.sh" @2 > "$HOME/made" 2>&1 & echo $! > "$HOME/creator"
+wait Round four hidden
+click Round four hidden
+wait Take
+shot board.png
+click Take
+wait working
+gone Take
+# The person who reads it is "you" there, by their right and not by their name.
+wait you
+gone Pat Hall
+sh base64 -d < "$HOME/asked" 2>/dev/null; cat "$HOME/asked"
+click Drop
+wait somebody else has task 3
+shot board-said.png
+click @99
+wait There is no pane @99
+# With the keyboard: the first link is the pane that did the first task.
+key tab
+key enter
+gone somebody else has task 3

@@ -259,9 +259,9 @@ fn install(at: &Path, program: impl FnOnce(&Path) -> std::io::Result<()>) -> std
 #[test]
 fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     let home = tempfile::tempdir()?;
-    let installed = home.path().join("phux2-server");
+    let installed = home.path().join("phux");
     install(&installed, |at| {
-        std::fs::copy(built("phux2-server"), at).map(|_| ())
+        std::fs::copy(built("phux"), at).map(|_| ())
     })?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["cat"]);
@@ -287,9 +287,9 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
 #[test]
 fn a_program_with_another_engine_gets_pictures() -> Tested {
     let home = tempfile::tempdir()?;
-    let installed = home.path().join("phux2-server");
+    let installed = home.path().join("phux");
     install(&installed, |at| {
-        std::fs::copy(built("phux2-server"), at).map(|_| ())
+        std::fs::copy(built("phux"), at).map(|_| ())
     })?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["/bin/sh", "-c", "echo drawn; exec cat"]);

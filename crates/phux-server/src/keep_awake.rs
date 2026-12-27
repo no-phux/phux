@@ -5,8 +5,8 @@
 //! is a child process that watches the server's pid, so it exits by itself
 //! if the server dies: `caffeinate` on macOS, `systemd-inhibit` on Linux,
 //! nothing elsewhere. The outcome is published at [`STATUS_KEY`] for
-//! `phux status` and Rune. A client switches the mode until the server
-//! restarts by writing [`KeepAwake::MODE_KEY`]; the write wakes the ticker.
+//! `phux status` and Rune. A client switches the mode
+//! until the server restarts, and that wakes the ticker.
 
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -21,7 +21,7 @@ use tracing::{info, warn};
 /// How often the ticker re-decides.
 const TICK: Duration = Duration::from_secs(15);
 
-/// Wakes the ticker when a client writes [`KeepAwake::MODE_KEY`].
+/// Wakes the ticker when a client switches the mode.
 static NUDGE: Notify = Notify::const_new();
 
 /// Re-decide now rather than at the next tick.

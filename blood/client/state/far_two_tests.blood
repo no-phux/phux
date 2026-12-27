@@ -279,3 +279,20 @@ test "a plugin's action is told that it cannot reach a tile of another computer"
     assert (c.talk_reply() ?? { assert false; return }).0.contains("runs on box")
     assert gone_out(mut c).is_empty() && sent_there(mut c).is_empty()
 }
+
+test "a button in a document there calls its block there, and its answer comes from there" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    draw_both(mut c)
+    let opened = sent_there(mut c)
+    c.hear_far(0, bphux.two.VIEW_OPENED, frame([(1, (bphux.field(opened[0].1, 1) ?? b"").to_vec()), (2, num(5, 8)), (5, std.bytes.of_str(bphux.paper.OWN)), (7, [])]))?
+    let _ = sent_there(mut c)
+    let _ = gone_out(mut c)
+    let i = c.pane_of(GUEST) ?? { assert false; 0 }
+    c.drive(c.client.panes[i].id.clone(), .Do { method: "take", args: "{\"task\":\"3\"}" })
+    let asked = sent_there(mut c)
+    assert gone_out(mut c).is_empty() && asked.len() == 1 && std.text.from_utf8_lossy(asked[0].1).contains("take")
+    let no = frame([(1, (bphux.field(asked[0].1, 1) ?? b"").to_vec()), (3, std.bytes.of_str("somebody has it"))])
+    c.hear_far(0, bphux.ERROR, no)?
+    assert c.client.notices.any({ n => n.text == "somebody has it" })
+}

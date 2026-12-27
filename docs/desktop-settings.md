@@ -73,6 +73,17 @@ than `"program"` overrides the program. Ligature features are dropped.
 Bring a theme of your own, from a Ghostty or OpenCode file too, with
 [`phux theme install`](./themes.md#install-and-select).
 
+Your own themes are files in a `themes` folder beside `config.toml`
+(`~/.config/phux/themes/`): Ghostty's (no extension or `.ghostty`), iTerm's
+(`.itermcolors`) and OpenCode's (`.json`). They stand in Settings, Color
+schemes, by the name of the file; in `desktop.toml` it is
+`theme = "file:<name>"`. An OpenCode file with both modes is `<name>` and
+`<name>-light`. A theme follows its file a few seconds after a save. Only a
+background is needed: a text colour or a hue that is missing comes from
+Catppuccin, Mocha or Latte, and the list says how many did. A file that can't be
+read is listed with the reason. The terminal client takes the same files:
+`[theme] file = "~/.config/phux/themes/<name>"` in `config.toml`.
+
 `quick-terminal` shows a `quick` session over the front app;
 `phux attach quick` reaches it. `ssh-agent` supplies the agent to an app
 opened from the Dock, which misses your shell's `SSH_AUTH_SOCK`

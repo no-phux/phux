@@ -31,18 +31,11 @@ fn process_is_a_headless_root_with_a_durable_outcome() {
     assert_eq!(session.members, [resource]);
     assert!(session.recent.is_none());
     assert!(
-        h.reg
-            .org()
+        h.org
             .arrangement(&session.arrangement.unwrap())
             .unwrap()
             .groups
             .is_empty()
-    );
-    assert_eq!(h.reg.terminal_count(), 0);
-    assert!(
-        h.reg
-            .terminal(h.reg.resource_id(&resource).unwrap())
-            .is_none()
     );
     assert!(
         matches!(applied.effects.as_slice(), [Effect::Launch { spec: launch, activation, .. }]
@@ -82,7 +75,7 @@ fn replacing_an_arrangement_cannot_give_a_process_a_pane() {
     let session = h.create_session("batch", SessionLifetime::Persistent);
     let resource = h.create_resource(session, process());
     let key = h.session(session).arrangement.unwrap();
-    let expected = h.reg.org().arrangement(&key).unwrap().revision;
+    let expected = h.org.arrangement(&key).unwrap().revision;
     let group = Group {
         id: [1; 16],
         name: None,

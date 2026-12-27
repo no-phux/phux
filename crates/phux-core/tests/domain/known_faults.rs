@@ -33,7 +33,7 @@ fn a_pane_has_one_place() {
     let (mut h, work, _) = two_sessions();
     let pane = h.shell_in(work);
     let key = h.session(work).arrangement.expect("arranged");
-    let expected = h.reg.org().arrangement(&key).expect("kept").revision;
+    let expected = h.org.arrangement(&key).expect("kept").revision;
     let _ = h.judge(&Op::ArrangementReplace {
         owner: ArrangementOwner::Session(work),
         expected,

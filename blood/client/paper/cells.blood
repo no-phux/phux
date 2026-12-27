@@ -1,0 +1,225 @@
+/// Sets a document in the cells of a pane, in the terminal's own colours. What the text has of its own for a terminal was
+/// taken out before: only what is written here reaches the screen.
+namespace bphux.paper
+
+/// A way out of the document: where to, and the row it is in, from 0.
+@derive(Eq)
+pub struct Way { pub to: str, pub row: u64 }
+
+/// It as a terminal is told it. Its links are numbered from 1 there: `uri` of a cell is `#` and the number.
+pub struct Sheet {
+    pub sent: std.bytes.Bytes,
+    pub ways: Vec<Way> = [],
+    pub heads: Vec<(str, u64)> = [],
+    priv rows: u64 = 0,
+    /// Where the text begins, and how far it goes.
+    priv left: u64 = 0,
+    priv wide: u64 = 0,
+    priv across: u64 = 0,
+    /// The link that keys chose.
+    pub chosen: u64 = 0,
+}
+
+/// What was written elsewhere, which has no ways out.
+pub fn Sheet.of(move sent: std.bytes.Bytes) -> Sheet {
+    let rows: u64 = 1
+    for b in sent.view_of() { if b == '\n' { rows += 1 } }
+    Sheet { rows, sent }
+}
+
+/// Has its last row be the one number `last` at least.
+pub fn Sheet.lower(mut s: Sheet, last: u64) {
+    let by = last.saturating_sub(s.rows)
+    if by == 0 { return }
+    let sent = std.mem.take(mut s.sent)
+    for _ in 0..by { s.sent.push_str("\r\n") }
+    s.sent.push_bytes(sent.view_of())
+    s.rows += by
+    for w in mut s.ways { w.row += by }
+    for h in mut s.heads { h.1 += by }
+}
+
+/// Longer lines are hard to follow with the eye. Nobody reads a table across in one go.
+priv const WIDEST: u64 = 100
+priv const TABLE: u64 = 180
+priv const LEAST: u64 = 8
+/// How far a list and a quote move their text in, and code its lines.
+priv const LIST: u64 = 3
+priv const QUOTE: u64 = 2
+priv const CODE: u64 = 2
+/// Between two columns of a table.
+priv const APART: u64 = 2
+
+pub fn Doc.in_cells(d: Doc, cols: u64, most: u64, chosen: u64) -> Sheet {
+    let left = if cols < 40 { 0 } else { 1 }
+    let s = Sheet { sent: std.bytes.Bytes.new(), ways: [Way { to: to.clone(), row: 0 } for to in d.links], left, wide: std.num.clamp(cols - 2 * left, 1, WIDEST), across: std.num.clamp(cols - 2 * left, 1, TABLE), chosen }
+    let widths: Vec<f32> = []
+    for i in 0..d.items.len() {
+        if s.rows >= most { s.begin(); s.sent.push_str("\x1b[7mThe rest is left out here.\x1b[0m"); break }
+        let x = d.items[i]
+        if x.kind is .Head { .. } && d.heads.find({ h => h.1 == x.line }) is .Some(h) { s.heads.push((h.0.clone(), s.rows)) }
+        if x.kind is .Cells { table } {
+            let first = i == 0 || d.items[i - 1].kind != x.kind
+            if first { widths = d.columns(d.items[i..], table, s.across - std.num.min(s.inner(x), s.across - 1)) }
+            s.cells(d, x, d.tables[table.to_u64()], widths)
+            if first { s.across(d, x, widths) }
+        } else { s.item(d, x) }
+    }
+    s
+}
+
+/// Onto the next row, and as far in as the document is.
+priv fn Sheet.begin(mut s: Sheet) {
+    if s.rows > 0 { s.sent.push_str("\r\n") }
+    s.rows += 1
+    s.blanks(s.left)
+}
+
+priv fn Sheet.blanks(mut s: Sheet, n: u64) { for _ in 0..n { s.sent.push_str(" ") } }
+
+/// How far in the text of an item begins. However deep it is, some room is left.
+priv fn Sheet.inner(s: Sheet, x: Item) -> u64 { std.num.min(x.quotes * QUOTE + x.lists * LIST, s.wide - std.num.min(s.wide, LEAST)) }
+
+/// A row of an item up to its text, which begins at `at`. `mark` stands before that on its first one.
+priv fn Sheet.lead(mut s: Sheet, d: Doc, x: Item, at: u64, mark: Option<Run>) {
+    s.begin()
+    let bars = std.num.min(x.quotes * QUOTE, at)
+    for i in 0..bars { s.sent.push_str(if i % QUOTE == 0 { "\x1b[2m▎\x1b[0m" } else { " " }) }
+    let of = if mark is .Some(m) { d.glyphs_in(m) } else { [] }
+    let wide = wide_in(of).to_u64()
+    s.blanks(at.saturating_sub(bars + wide))
+    s.words(d, x.kind, of)
+}
+
+priv fn Sheet.item(mut s: Sheet, d: Doc, x: Item) {
+    if x.kind is .Space { s.lead(d, x, x.quotes * QUOTE, .None); return }
+    let at = s.inner(x)
+    if x.kind is .Rule { s.lead(d, x, at, .None); s.rule(s.wide - at); return }
+    if x.mark is .Some(m) { at = std.num.max(at, x.quotes * QUOTE + wide_in(d.glyphs_in(m)).to_u64()) }
+    if x.kind is .Code { at += CODE }
+    let all = d.glyphs(x.from, x.to)
+    let lines = broken(all, std.num.max(s.wide.saturating_sub(at), 1).to_f32(), if x.kind is .Code || d.plain { .Anywhere } else { .AtBlanks })
+    for i in 0..lines.len() {
+        s.lead(d, x, at, if i == 0 { x.mark } else { .None })
+        s.words(d, x.kind, all[lines[i].0..lines[i].1])
+    }
+}
+
+priv fn Sheet.rule(mut s: Sheet, wide: u64) {
+    s.sent.push_str("\x1b[2m")
+    for _ in 0..wide { s.sent.push_str("─") }
+    s.sent.push_str("\x1b[0m")
+}
+
+/// Under the names of a table's columns.
+priv fn Sheet.across(mut s: Sheet, d: Doc, x: Item, widths: [f32]) {
+    s.lead(d, x, s.inner(x), .None)
+    s.rule(std.num.min(wide_with_gaps(widths), s.across - s.inner(x)))
+}
+
+priv fn wide_with_gaps(widths: [f32]) -> u64 {
+    let n = APART * widths.len.saturating_sub(1)
+    for w in widths { n += w.to_u64() }
+    n
+}
+
+/// How wide the columns of the table are that these begin with.
+priv fn Doc.columns(d: Doc, items: [Item], table: u32, room: u64) -> Vec<f32> {
+    let wants = Vec.filled(d.tables[table.to_u64()].aligns.len(), (1.0f32, 1.0f32))
+    for x in items {
+        if x.kind != (.Cells { table }) { break }
+        for i in x.from..x.to {
+            let all = d.glyphs(d.cells[i].from, d.cells[i].to)
+            let was = wants[i - x.from]
+            wants[i - x.from] = (std.num.max(was.0, wide_in(all)), std.num.max(was.1, widest_word(all)))
+        }
+    }
+    let gaps = APART * wants.len().saturating_sub(1)
+    [std.num.max(w.floor(), 1.0) for w in shared_out(wants, room.saturating_sub(gaps).to_f32(), 3.0)]
+}
+
+priv fn Sheet.cells(mut s: Sheet, d: Doc, x: Item, t: Table, widths: [f32]) {
+    let all = [d.glyphs(d.cells[i].from, d.cells[i].to) for i in x.from..x.to]
+    let lines = [broken(all[i], widths[i], .AtBlanks) for i in 0..all.len()]
+    let high: u64 = 1
+    for l in lines { high = std.num.max(high, l.len()) }
+    let (at, room) = (s.inner(x), s.across - s.inner(x))
+    for k in 0..high {
+        s.lead(d, x, at, .None)
+        let used: u64 = 0
+        for c in 0..all.len() {
+            let wide = widths[c].to_u64()
+            // One that has no room at all is left out.
+            if used + wide > room { break }
+            let line: (u64, u64) = if k < lines[c].len() { lines[c][k] } else { (0, 0) }
+            let text = trimmed(all[c][line.0..line.1])
+            let blank = wide.saturating_sub(wide_in(text).to_u64())
+            let before = match t.aligns[c] { .Right => blank, .Center => blank / 2, .None | .Left => 0 }
+            s.blanks(before)
+            s.words(d, x.kind, text)
+            if c + 1 < all.len() { s.blanks(blank - before + APART) }
+            used += wide + APART
+        }
+    }
+}
+
+/// Without the blank that a line ends with.
+priv fn trimmed(all: [Glyph]) -> [Glyph] { if all.len > 0 && all[all.len - 1].end is .Blank { all[..all.len - 1] } else { all } }
+
+priv fn Doc.glyphs(d: Doc, from: u64, to: u64) -> Vec<Glyph> {
+    let out: Vec<Glyph> = []
+    for i in from..to { d.measure(d.runs[i], i, mut out) }
+    out
+}
+
+/// Those of a mark, which is no run of the document.
+priv fn Doc.glyphs_in(d: Doc, mark: Run) -> Vec<Glyph> {
+    let out: Vec<Glyph> = []
+    d.measure(mark, d.runs.len(), mut out)
+    out
+}
+
+priv fn Doc.measure(d: Doc, r: Run, i: u64, mut out: Vec<Glyph>) {
+    let run = bphux.screen.Joining.new()
+    let at = r.from
+    for ch in d.text[r.from..r.to].chars() {
+        let len = scalar_len(ch)
+        out.push(Glyph { at, len, wide: (run.take(ch) ?? 1).to_f32(), run: i, end: end_at(ch) })
+        at += len
+    }
+}
+
+priv fn Sheet.words(mut s: Sheet, d: Doc, kind: Kind, all: [Glyph]) {
+    let line = trimmed(all)
+    let i: u64 = 0
+    while i < line.len {
+        let from = i
+        while i < line.len && line[i].run == line[from].run { i += 1 }
+        let text = d.text[line[from].at..line[i - 1].at + line[i - 1].len]
+        // A mark is no run.
+        if line[from].run >= d.runs.len() { s.sent.push_str(text); continue }
+        let r = d.runs[line[from].run]
+        let chosen = r.link > 0 && r.link == s.chosen
+        let look = look_of(r, kind, chosen)
+        if chosen && text == ROOM { text = if from > 0 && d.runs[line[from - 1].run].link == r.link { "‹" } else { "›" } }
+        if r.link > 0 {
+            if s.ways[r.link - 1].row == 0 { s.ways[r.link - 1].row = s.rows - 1 }
+            s.sent.push_str("\x1b]8;;#${r.link}\x1b\\")
+        }
+        s.sent.push_str(if look.is_empty() { text } else { "\x1b[${look}m${text}\x1b[0m" })
+        if r.link > 0 { s.sent.push_str("\x1b]8;;\x1b\\") }
+    }
+    if all.len > line.len { s.sent.push_str(" ") }
+}
+
+/// The numbers of its colour and face. A button and what is chosen have the colours of plain text the other way round,
+/// which can be read in every theme.
+priv fn look_of(r: Run, kind: Kind, chosen: bool) -> str {
+    if chosen { return "1;7" }
+    let ink = match r.ink {
+        .Plain | .Open => "", .Strong | .Head => "1", .Slant => "3", .Struck => "9", .Quiet => "2",
+        .Code => if kind is .Code { "" } else { "36" },
+        .Done | .Good => "32", .Warn => "33", .Bad => "31", .Busy => "34", .Button => "1;7",
+    }
+    if r.link == 0 || r.ink is .Button { ink } else if ink.is_empty() { "4" } else { "4;${ink}" }
+}
