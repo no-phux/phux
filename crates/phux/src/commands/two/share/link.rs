@@ -1,5 +1,5 @@
 //! `phux share link`: a link that shows one block or one session in a browser
-//! (`docs/remote.md#sharing-a-session-read-only`).
+//! (`docs/security.md#share-links`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
