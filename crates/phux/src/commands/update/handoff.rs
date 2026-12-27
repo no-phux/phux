@@ -67,7 +67,8 @@ impl Handoff {
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
                            `phux channel blood` brings you back to it";
 
-const LEFT_IN_ONE: &str = "a phux 1.x server goes on with its own program, and everything in it too";
+const LEFT_IN_ONE: &str =
+    "a phux 1.x server goes on with its own program, and everything in it too";
 
 /// A server, and what became of it.
 #[derive(Debug, Clone, PartialEq, Eq)]

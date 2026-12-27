@@ -75,6 +75,7 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
     let (remote, json) = match command {
         C::Ls(args) => (&mut args.remote, args.json.json),
         C::Whoami(args) => (&mut args.remote, args.json.json),
+        C::Version(args) => (&mut args.remote, args.json.json),
         C::New(args) => (&mut args.remote, args.json),
         // A server is only ended on its own computer, which `kill` says.
         C::Kill(args) if !args.server => (&mut args.remote, args.json),

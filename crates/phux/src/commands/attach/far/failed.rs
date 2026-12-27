@@ -96,11 +96,10 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     }
     let known = lost.take_if(|lost| lost.0 == computer);
     drop(lost);
-    refused(
-        computer,
-        &known.map_or_else(|| in_words(why), |(_, why)| why),
-        exit,
-    )
+    let said = known.map_or_else(|| in_words(why), |(_, why)| why);
+    // ssh ends with one code for all, and only says that nobody answered.
+    let exit = exit.max(crate::exit_codes::ssh_exit(&said));
+    refused(computer, &said, exit)
 }
 
 /// Whether nobody listens on a socket of this computer.
