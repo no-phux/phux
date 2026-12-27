@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::{SignedDuration, Timestamp};
-use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::v2 as wire;
@@ -16,6 +15,10 @@ use serde_json::json;
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
 use crate::commands::pair::{Advertised, PairHost, advertised_wss_url};
+
+/// The page that shows what a link gives. `https://phux.sh/connect` is another
+/// one, for pairing a device, and the phone app takes its links.
+const PAGE: &str = "https://phux.sh/connect/2/";
 
 fn refused(why: impl Into<String>, remedy: &str) -> Refusal {
     Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE)
@@ -49,7 +52,7 @@ pub(super) async fn link(
     let ends = Timestamp::now() + SignedDuration::from_secs(lasts.secs_i64());
     let made = mint_share_link(&tokens, to, ends);
     let made = made.map_err(|why| refused(format!("could not make a link: {why}"), ""))?;
-    let link = format!("{CONNECT_URI_PREFIX}?url={url}#token={}", made.secret());
+    let link = link_to(&url, made.secret());
     if two.json {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
@@ -75,6 +78,11 @@ pub(super) async fn link(
     info!("whoever has this link sees {name} until {ends}, and can change nothing");
     info!("`phux pair revoke {}` ends it before", made.id);
     Ok(ExitCode::SUCCESS)
+}
+
+/// The secret goes behind the `#`, which a browser sends to nobody.
+fn link_to(url: &str, secret: &str) -> String {
+    format!("{PAGE}?url={url}#token={secret}")
 }
 
 /// How to get a link that opens: with something in front that has a
@@ -162,7 +170,18 @@ impl Two {
 
 #[cfg(test)]
 mod tests {
-    use super::in_front;
+    use phux_client_runtime::pairing::{is_connect_link, redact_uri};
+
+    use super::{in_front, link_to};
+
+    #[test]
+    fn a_link_leads_to_the_page_that_shows_and_not_to_the_one_that_pairs() {
+        let link = link_to("wss://box.test:7443", "5ec2e7");
+        let page = "https://phux.sh/connect/2/?url=wss://box.test:7443#token=5ec2e7";
+        assert_eq!(link, page);
+        assert!(!is_connect_link(&link));
+        assert!(!redact_uri(&link).contains("5ec2e7"));
+    }
 
     #[test]
     fn it_says_what_to_run_for_a_link_that_opens() -> Result<(), std::net::AddrParseError> {
