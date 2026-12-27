@@ -401,6 +401,14 @@ impl SettingsSnapshot {
             .filter(|layer| **layer != LayerSource::Defaults)
     }
 
+    /// What a 2.0 server does instead of what someone set here, if it makes
+    /// a difference.
+    #[must_use]
+    pub fn unused_at(&self, dotted_key: &str) -> Option<&'static crate::unused::Unused> {
+        self.origin_at(dotted_key)?;
+        crate::unused::of(dotted_key, self.value_at(dotted_key)?)
+    }
+
     /// The shipped default at a dotted key, if any.
     #[must_use]
     pub fn default_at(&self, dotted_key: &str) -> Option<&toml::Value> {

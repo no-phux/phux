@@ -164,9 +164,9 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `sidebar.view` | the sidebar has one view |
 | `sidebar.views` | the sidebar has one view |
 | `sessions` | the terminal UI draws no colour for it |
-| `host.color` | the terminal UI draws no colour for it |
-| `remote[].color` | the terminal UI draws no colour for it |
-| `satellites[].color` | the terminal UI draws no colour for it |
+| `host.color` | the terminal UI draws no colour for it; `phux host list --json` still names it |
+| `remote[].color` | the terminal UI draws no colour for it; `phux host list --json` still names it |
+| `satellites[].color` | the terminal UI draws no colour for it; `phux host list --json` still names it |
 | `projects` | `phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder |
 | `organize` | nothing there sorts panes into sessions; `phux mv` moves one |
 | `share` | `phux share` is not in phux 2.0 yet |
