@@ -6,13 +6,15 @@ use std::ffi::{OsStr, OsString};
 #[cfg(target_os = "linux")]
 use std::fs::File;
 use std::fs::Metadata;
-use std::io::{self, Write as _};
+use std::io;
+#[cfg(target_os = "linux")]
+use std::io::{Seek as _, Write as _};
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::process::{CommandExt as _, parent_id};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command as Process, ExitCode, Stdio};
+use std::process::{Command as Process, ExitCode, Stdio};
 
 use phux_config::instance::without_deleted_suffix;
 use phux_config::socket::{default_socket_path, is_line_two};
@@ -32,19 +34,29 @@ const HANDED_BY: &str = "_PHUX_HANDED_BY";
 /// Answer `command` with the program of the 1.x server on `socket`. `None`
 /// when none of this user listens there, or when no server is asked.
 pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<ExitCode> {
-    if command.is_some_and(is_ours) {
+    let named = Named::by(&crate::argv::argv()[1..]);
+    if named.a_computer || command.is_some_and(is_ours) {
         return None;
     }
+    // A command that is none here takes whatever follows it as its own.
+    let socket = socket.or(named.socket.as_deref());
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     if is_line_two(&socket) || is_way(&socket) {
         return None;
     }
     // Of a process of this user alone, and before a byte is read from it.
     let pid = server_pid(&socket)?;
+    let refuse = |why: No| Some(refusal(&socket, pid, &why).emit(crate::json_output_requested()));
     let kept = match kept_by(&socket, pid) {
         Ok(kept) => kept,
-        Err(why) => return Some(refusal(&socket, pid, why).emit(crate::json_output_requested())),
+        Err(No::OldAtAll) if matches!(command, Some(Command::Mcp(_))) => {
+            return refuse(No::ToolsAnyMore);
+        }
+        Err(why) => return refuse(why),
     };
+    if crate::argv::is_on_stdin() && !kept.asks_here() {
+        return refuse(No::WayForTools);
+    }
     let mut program = Process::new(kept.path());
     program.arg0("phux");
     if !is_in_a_pane_of(&socket) {
@@ -53,6 +65,8 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
             program.env_remove(name);
         }
     }
+    // From `packaging/phux-mcp`, which may come after that program again.
+    program.env_remove("PHUX_MCP_PID");
     program.env("PHUX_SOCKET", &socket);
     if let Some(Command::Server(ServerArgs {
         action: Some(ServerAction::Stop { yes, json }),
@@ -61,33 +75,58 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
     {
         return Some(stop::with(&socket, *yes, json.json, || ends(program)));
     }
-    Some(hand_over(program).unwrap_or_else(|failed| does_not_start(&failed)))
+    Some(does_not_start(&becomes(program)))
 }
 
 /// [`run`] for words that this phux can't read, and 1.x may.
 pub(crate) fn run_unread(words: &[OsString]) -> Option<ExitCode> {
-    let words: Vec<_> = words.iter().map(|word| word.to_string_lossy()).collect();
-    let mut words = words
-        .iter()
-        .map(AsRef::as_ref)
-        .take_while(|word| *word != "--");
-    let mut socket = None;
-    while let Some(word) = words.next() {
-        if word == "--socket" {
-            socket = words.next().map(PathBuf::from);
-        } else if let Some(named) = word.strip_prefix("--socket=") {
-            socket = Some(PathBuf::from(named));
-        } else if word.starts_with("--remote") || OURS.contains(&word) {
-            return None;
-        }
+    let verb = Named::by(words).verb;
+    if verb.is_some_and(|verb| OURS.contains(&verb.as_str())) {
+        return None;
     }
-    run(None, socket.as_deref())
+    run(None, None)
+}
+
+/// What a command line names, as far as anyone can tell who does not know its
+/// command.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Named {
+    verb: Option<String>,
+    socket: Option<PathBuf>,
+    /// Another one, by `--remote`.
+    a_computer: bool,
+}
+
+impl Named {
+    fn by(words: &[OsString]) -> Self {
+        let mut named = Self::default();
+        let mut words = words.iter().take_while(|word| *word != "--");
+        while let Some(word) = words.next() {
+            let text = word.to_string_lossy();
+            if text == "--socket" {
+                named.socket = words.next().map(PathBuf::from);
+            } else if let Some(path) = text.strip_prefix("--socket=") {
+                named.socket = Some(PathBuf::from(path));
+            } else if text == "--color" {
+                words.next();
+            } else if text == "--remote" || text.starts_with("--remote=") {
+                named.a_computer = true;
+            } else if named.verb.is_none() && !text.starts_with('-') {
+                named.verb = Some(text.into_owned());
+            }
+        }
+        named
+    }
 }
 
 /// What is this program's own, whichever server is named: another version, the
-/// files it reads itself, and starting a server.
+/// files it reads itself, another computer, and starting a server.
 fn is_ours(command: &Command) -> bool {
     let is_kept_up = |args: &ServerArgs| !matches!(args.action, Some(ServerAction::Stop { .. }));
+    // The tools speak to the server of the pane, though they take no socket.
+    if let Command::Mcp(tools) = command {
+        return !tools.args.is_empty();
+    }
     socketless_verb(command).is_some()
         || verb_remote(command).is_some()
         || matches!(command, Command::Server(args) if is_kept_up(args))
@@ -104,29 +143,50 @@ fn is_ours(command: &Command) -> bool {
                 | Command::StdioBridge(_)
                 | Command::HostPipe(_)
                 | Command::AgentPipe(_)
+                | Command::TargetPipe(_)
                 | Command::Bootstrap(_)
                 | Command::Pair(_)
                 | Command::Relay(_)
         )
 }
 
-/// The commands of [`is_ours`] by name.
-const OURS: [&str; 15] = [
+/// The commands of which [`is_ours`] keeps some form here, by name.
+const OURS: &[&str] = &[
+    "agent-pipe",
+    "audit",
+    "bootstrap",
+    "channel",
+    "claim",
+    "completion",
+    "config",
+    "creator",
+    "fleet",
+    "gen-reference-docs",
+    "host",
+    "host-pipe",
+    "logs",
+    "lua",
+    "mail",
+    "man",
+    "omarchy",
+    "pair",
+    "plugin",
+    "policy",
+    "preview-upgrade",
+    "project",
+    "relay",
+    "report",
+    "runtime-info",
     "server",
+    "service",
+    "skill",
+    "stdio-bridge",
+    "target-pipe",
+    "terminfo",
+    "theme",
     "update",
     "upgrade",
-    "channel",
-    "service",
-    "creator",
-    "preview-upgrade",
-    "theme",
-    "omarchy",
-    "stdio-bridge",
-    "host-pipe",
-    "agent-pipe",
-    "bootstrap",
-    "pair",
-    "relay",
+    "workload",
 ];
 
 /// What tells a program in which pane it runs.
@@ -147,30 +207,41 @@ fn is_in_a_pane_of(socket: &Path) -> bool {
 
 /// Why nothing is handed over.
 enum No {
-    /// The version it was, when that is known.
+    /// The version it was, when it is known that it was a phux.
     Program(Option<String>),
     /// This phux was started as the program of a 1.x server, and is none.
     OldAtAll,
+    /// It has `phux mcp` in another file, which an update has replaced.
+    ToolsAnyMore,
+    /// Words came on standard input, which no released 1.x reads there.
+    WayForTools,
     /// It ended just now.
     ServerAnyMore,
 }
 
-fn refusal(socket: &Path, pid: i32, why: No) -> Refusal {
+fn refusal(socket: &Path, pid: i32, why: &No) -> Refusal {
     let at = format!("at {} (pid {pid})", socket.display());
+    let mut remedy = "this phux speaks only 2.0; for a 1.x server, `phux channel stable` brings \
+                      back a phux that speaks it, and ends nothing";
     let message = match why {
-        No::Program(None) => {
-            format!("a phux 1.x server runs {at}, and its program is gone from this computer")
-        }
+        No::Program(None) => format!("something that is not phux 2.0 answers {at}"),
         No::Program(Some(version)) => format!(
             "a phux 1.x server ({version}) runs {at}, and that version is gone from this computer"
         ),
         No::OldAtAll => {
-            format!("a phux 1.x server runs {at}, and its program turned out to be none of 1.x")
+            format!("something that is not phux 2.0 answers {at}, and its program is not phux 1.x")
         }
-        No::ServerAnyMore => format!("the phux 1.x server {at} has just ended"),
+        No::ToolsAnyMore => {
+            remedy = "phux's commands still work there, in a shell too; for the tools, start the \
+                      agent in a pane of phux 2.0";
+            format!("the tools of the phux 1.x server {at} went with the update")
+        }
+        No::WayForTools => {
+            remedy = "start `phux mcp` in a pane of that server, or run the command in a shell";
+            format!("a phux 1.x server runs {at}, and the tools of 2.0 do not reach it")
+        }
+        No::ServerAnyMore => format!("the server {at} has just ended"),
     };
-    let remedy = "this phux speaks only 2.0; `phux channel stable` brings one back that speaks \
-                  1.x, and ends nothing";
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_FAILURE)
 }
 
@@ -216,6 +287,17 @@ impl Kept {
     fn path(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.file.as_raw_fd()))
     }
+
+    /// Whether this very program started the process: its `phux mcp` runs the
+    /// `phux` that is installed, and tells it the words in its own way.
+    fn asks_here(&self) -> bool {
+        let is = |kept: &Self| kept.file.metadata().map(|file| (file.dev(), file.ino()));
+        i32::try_from(parent_id())
+            .ok()
+            .and_then(|parent| Self::of(parent).ok())
+            .and_then(|parent| Some(is(&parent).ok()? == is(self).ok()?))
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -236,6 +318,12 @@ impl Kept {
     fn path(&self) -> PathBuf {
         self.path.clone()
     }
+
+    /// Here it runs the `phux` beside it, which is of its own version.
+    #[expect(clippy::unused_self, reason = "as on Linux")]
+    const fn asks_here(&self) -> bool {
+        false
+    }
 }
 
 /// Whoever names the socket of something else must not start that.
@@ -251,54 +339,50 @@ fn is_trusted(about: &Metadata) -> bool {
     about.is_file() && !is_this && (about.uid() == user || about.uid() == 0)
 }
 
-/// Become `program` with the words of this one. Words that came on standard
-/// input go on that way, as everybody can read the arguments of a process.
-fn hand_over(mut program: Process) -> io::Result<ExitCode> {
-    let words = &crate::argv::argv()[1..];
+/// Become `program` with the words of this one, and what follows them on
+/// standard input. Answers only when that fails.
+fn becomes(mut program: Process) -> io::Error {
+    let by = format!("is-{}", std::process::id());
+    program.env(HANDED_BY, by);
     if !crate::argv::is_on_stdin() {
-        let by = format!("is-{}", std::process::id());
-        return Err(program.args(words).env(HANDED_BY, by).exec());
+        return program.args(&crate::argv::argv()[1..]).exec();
     }
-    let words: Vec<_> = words
+    match all_on_stdin() {
+        Ok(all) => program.arg(phux_mcp::words::ON_STDIN).stdin(all).exec(),
+        Err(failed) => failed,
+    }
+}
+
+/// The words as they came, and the rest. `phux mcp` closes it after that, and
+/// may stop the program that it started: that has to be this process.
+#[cfg(target_os = "linux")]
+fn all_on_stdin() -> io::Result<File> {
+    let words: Vec<_> = crate::argv::argv()[1..]
         .iter()
-        .map(OsString::as_os_str)
         .map(|word| word.to_string_lossy())
         .collect();
-    let mut child = program
-        .arg(phux_mcp::words::ON_STDIN)
-        .env(HANDED_BY, by_this())
-        .stdin(Stdio::piped())
-        .spawn()?;
-    tell(&mut child, &serde_json::to_vec(&words)?);
-    let code = child
-        .wait()?
-        .code()
-        .and_then(|code| u8::try_from(code).ok());
-    Ok(code.map_or(ExitCode::FAILURE, ExitCode::from))
+    let mut all = File::from(rustix::fs::memfd_create(
+        "phux-words",
+        rustix::fs::MemfdFlags::CLOEXEC,
+    )?);
+    all.write_all(&serde_json::to_vec(&words)?)?;
+    all.write_all(b"\n")?;
+    io::copy(&mut io::stdin().lock(), &mut all)?;
+    all.rewind()?;
+    Ok(all)
 }
 
-fn by_this() -> String {
-    format!("of-{}", std::process::id())
-}
-
-/// The words, and what follows them on standard input. One that ends without
-/// reading all of it is no fault.
-fn tell(child: &mut Child, words: &[u8]) {
-    let Some(mut to) = child.stdin.take() else {
-        return;
-    };
-    let words = [words, b"\n"].concat();
-    std::thread::spawn(move || {
-        to.write_all(&words)?;
-        io::copy(&mut io::stdin().lock(), &mut to)
-    });
+/// Never asked for: see `Kept::asks_here`.
+#[cfg(not(target_os = "linux"))]
+fn all_on_stdin() -> io::Result<Stdio> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// `phux server stop`, which released versions of 1.x have by another name.
 fn ends(mut program: Process) -> ExitCode {
     let ended = program
         .args(["kill", "--server"])
-        .env(HANDED_BY, by_this())
+        .env(HANDED_BY, format!("of-{}", std::process::id()))
         .stdin(Stdio::null())
         .output();
     match ended {
@@ -321,25 +405,4 @@ fn does_not_start(failed: &io::Error) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_is_handed_to_this_phux_or_to_what_is_none() {
-        let own = i32::try_from(std::process::id()).unwrap();
-        assert!(Kept::of(own).is_err());
-        let mut other = Process::new("sleep").arg("60").spawn().unwrap();
-        let pid = i32::try_from(other.id()).unwrap();
-        let of_other = Kept::of(pid);
-        other.kill().unwrap();
-        other.wait().unwrap();
-        assert!(of_other.is_err());
-    }
-
-    #[test]
-    fn a_file_of_another_kind_is_not_trusted() {
-        assert!(!is_trusted(&std::fs::metadata("/").unwrap()));
-        let this = std::env::current_exe().unwrap();
-        assert!(!is_trusted(&std::fs::metadata(this).unwrap()));
-    }
-}
+mod tests;

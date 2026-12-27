@@ -103,18 +103,6 @@ impl Connection {
         Self::connect_dial(&Dial::uds(socket)).await
     }
 
-    /// [`Self::connect_quic`] with a short incomplete-Terminal-frame deadline.
-    #[cfg(feature = "testkit")]
-    pub(crate) async fn connect_quic_with_terminal_frame_deadline_for_test(
-        dial: &QuicDial,
-        terminal_frame_deadline: std::time::Duration,
-    ) -> Result<Self, AttachError> {
-        let mut conn = Self::connect_quic(dial).await?;
-        conn.session
-            .set_terminal_frame_deadline_for_test(terminal_frame_deadline);
-        Ok(conn)
-    }
-
     /// Connect over `dial` and negotiate the control-plane profile.
     pub async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
         Self::connect_dial_with_hello(dial, default_client_name(), control_caps()).await

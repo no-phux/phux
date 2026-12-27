@@ -374,15 +374,6 @@ impl Session {
             mux.unbind_all();
         }
     }
-
-    /// Bound how long a Terminal frame may take from its first byte to its
-    /// complete body, for streams bound from now on. A test seam.
-    #[cfg(any(test, feature = "testing"))]
-    pub const fn set_terminal_frame_deadline_for_test(&mut self, deadline: std::time::Duration) {
-        if let Some(mux) = self.multistream.as_mut() {
-            mux.set_terminal_frame_deadline(deadline);
-        }
-    }
 }
 
 /// The negotiated [`ServerInfo`] from the server's answer to `HELLO`.

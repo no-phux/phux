@@ -185,12 +185,20 @@ pub(crate) fn json_output_requested() -> bool {
         })
 }
 
+/// `phux mcp`. In a pane of a 1.x server the tools are those of its program.
+fn serve_tools(args: &[std::ffi::OsString]) -> ExitCode {
+    let tools = Command::Mcp(commands::McpArgs {
+        args: args.to_vec(),
+    });
+    commands::own_program::run(Some(&tools), None).unwrap_or_else(|| phux_mcp::run(args))
+}
+
 /// Endpoints answered straight from argv, before clap parses anything.
 fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     // Before the parser, so that every byte after `mcp` belongs to it,
     // including names that overlap root flags.
     if args.first().is_some_and(|arg| arg == "mcp") {
-        return Some(phux_mcp::run(&args[1..]));
+        return Some(serve_tools(&args[1..]));
     }
     // Hidden: a server starts a resumed OSC 7577 command under it. Every byte
     // after it belongs to the shell and the program, `--` included.
