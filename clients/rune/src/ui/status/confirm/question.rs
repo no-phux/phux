@@ -198,6 +198,12 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
             ),
             "Open",
         ),
+        // A prompt that looks at the folder may run what is set up in it.
+        Pending::Folder(folder) => Question::new(
+            format!("Open a pane in {}?", quoted(folder.display())),
+            Some("A link asks for it.".to_owned()),
+            "Open",
+        ),
         Pending::SshSign(text) => ask(text.clone(), "Sign"),
         Pending::CloseSession(key, name) => Question::new(
             format!("Close session {}?", quoted(name)),

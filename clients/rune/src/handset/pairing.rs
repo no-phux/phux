@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
+use super::identity::DeviceKey;
 use super::store::{Computer, Issued, host_of};
+use crate::mobile::pairing_code;
 
 /// The command a person runs on their computer, joined so it never wraps
 /// mid-flag with "--" ending one line and "enroll" starting the next.
@@ -160,8 +162,9 @@ pub(crate) enum Stage {
     Welcome,
     /// A checked link waits for the person's consent.
     Review(Invite),
-    /// Enrolling with this invite's ticket.
-    Enrolling(Invite),
+    /// Enrolling with this invite's ticket, showing the code the computer
+    /// shows (`docs/remote.md#confirming-a-pairing`), spaced as there.
+    Enrolling(Invite, Option<String>),
     /// Enrolled, but the save failed: retrying saves the same identity.
     Finish { issued: Arc<Issued>, name: String },
 }
@@ -172,6 +175,8 @@ pub(crate) enum Job {
     Enroll {
         generation: u64,
         invite: Invite,
+        /// The fresh key the shown code was made from.
+        key: Arc<DeviceKey>,
     },
     Save {
         generation: u64,
@@ -266,8 +271,9 @@ impl Flow {
         (true, discard)
     }
 
-    /// The person's consent: enroll a staged invite, or retry saving an
-    /// issued identity. None when there is nothing to confirm.
+    /// The person's consent: enroll a staged invite under a fresh device
+    /// key, or retry saving an issued identity. None when there is nothing
+    /// to confirm.
     pub(crate) fn confirm(&mut self) -> Option<Job> {
         if self.is_busy() {
             return None;
@@ -275,11 +281,23 @@ impl Flow {
         match &self.stage {
             Stage::Review(invite) => {
                 let invite = invite.clone();
+                let key = match DeviceKey::generate() {
+                    Ok(key) => Arc::new(key),
+                    Err(error) => {
+                        self.problem = Some(Failure::classify(&error).problem(&invite.name));
+                        return None;
+                    }
+                };
+                let code = pairing_code(&invite.ticket, key.as_ref()).ok();
                 let generation = self.bump();
                 self.busy = Some(generation);
                 self.problem = None;
-                self.stage = Stage::Enrolling(invite.clone());
-                Some(Job::Enroll { generation, invite })
+                self.stage = Stage::Enrolling(invite.clone(), code.as_deref().map(spaced));
+                Some(Job::Enroll {
+                    generation,
+                    invite,
+                    key,
+                })
             }
             Stage::Finish { issued, name } => {
                 let generation = self.current();
@@ -290,7 +308,7 @@ impl Flow {
                     name: name.clone(),
                 })
             }
-            Stage::Welcome | Stage::Enrolling(_) => None,
+            Stage::Welcome | Stage::Enrolling(..) => None,
         }
     }
 
@@ -322,7 +340,8 @@ impl Flow {
                 Effect::Connect(computer)
             }
             Outcome::Failed(error) => {
-                let Stage::Enrolling(invite) = std::mem::replace(&mut self.stage, Stage::Welcome)
+                let Stage::Enrolling(invite, _) =
+                    std::mem::replace(&mut self.stage, Stage::Welcome)
                 else {
                     return Effect::Nothing;
                 };
@@ -336,7 +355,7 @@ impl Flow {
             }
             Outcome::Unsaved(issued) => {
                 let name = match &self.stage {
-                    Stage::Enrolling(invite) => invite.name.clone(),
+                    Stage::Enrolling(invite, _) => invite.name.clone(),
                     Stage::Finish { name, .. } => name.clone(),
                     _ => host_of(
                         issued.configuration["endpoint"]
@@ -357,7 +376,12 @@ impl Flow {
     }
 }
 
-/// `error` without the ticket or token it may echo.
+/// `123 456`, as `phux pair` prints it.
+pub(crate) fn spaced(code: &str) -> String {
+    code.split_at_checked(3)
+        .map_or_else(|| code.to_owned(), |(head, tail)| format!("{head} {tail}"))
+}
+
 /// The redacted reason enrollment failed, on the app's log (logcat on
 /// Android): the screen shows only its class, and a person diagnosing a
 /// pairing needs the transport's own words.
@@ -366,6 +390,7 @@ fn log_failure(redacted: &str) {
     eprintln!("phux: pairing failed: {redacted}");
 }
 
+/// `error` without the ticket or token it may echo.
 pub(crate) fn redact(mut error: String, secrets: &[&str]) -> String {
     for secret in secrets.iter().filter(|s| !s.is_empty()) {
         error = error.replace(secret, "[redacted]");

@@ -375,10 +375,10 @@ async fn pane_handoff_with_a_closed_mailbox_aborts_for_retry() {
     );
 }
 
-/// A live actor that accepted the request but never answered still
-/// aborts: its PTY may be alive and must not be stranded.
+/// A program that ends while it is handed over is asked for again, or not at
+/// all once it is reaped.
 #[tokio::test]
-async fn pane_handoff_aborts_when_a_live_actor_drops_its_reply() {
+async fn a_pane_that_ends_while_it_is_handed_over_aborts_for_retry() {
     let (upgrade, mut receiver) = mpsc::channel::<UpgradeHandleRequest>(1);
     tokio::spawn(async move {
         drop(receiver.recv().await);
@@ -386,11 +386,5 @@ async fn pane_handoff_aborts_when_a_live_actor_drops_its_reply() {
 
     let result = request_pane_handoff(phux_core::ids::ResourceId::default(), &upgrade).await;
 
-    assert!(matches!(
-        result,
-        Err(UpgradeError::PaneHandoff {
-            reason: "actor dropped its reply",
-            ..
-        })
-    ));
+    assert!(matches!(result, Err(UpgradeError::PaneExiting { .. })));
 }

@@ -11,23 +11,19 @@ import {
   evaluate as evaluateIn,
   job,
   jobs,
-  needs,
   run,
   steps,
   uses,
   workflow,
   workflowNames,
-  withInput,
 } from "../policy/workflows.ts";
 import { Classifier } from "./classify.ts";
 import { runeMacosPlan } from "./rune-macos.ts";
-import { LANES } from "./plan.ts";
 
-/** The expression context: an unqualified run with auto-release on, overridable per case. */
+/** The expression context: a run with auto-release on, overridable per case. */
 function context(github: Table, extra: Table): Table {
   return {
     github,
-    inputs: { qualify: false },
     vars: { RUNE_AUTO_RELEASE: "true" },
     cancelled: () => false,
     ...extra,
@@ -60,14 +56,7 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
     CARGO_PROFILE_DEV_DEBUG: "0",
     CARGO_PROFILE_DEV_OPT_LEVEL: "0",
   });
-  for (const name of [
-    "linux-x86_64",
-    "linux-aarch64",
-    "macos",
-    "ios-native",
-    "ios-qualify",
-    "ios-device",
-  ]) {
+  for (const name of ["linux-x86_64", "linux-aarch64", "macos", "ios-native", "ios-qualify"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
   }
 });
@@ -255,77 +244,51 @@ test("only rune-macos.yml publishes a check named rune-macos", () => {
   }
 });
 
-test("the existing required ci check depends on real Apple qualification on the queue", () => {
-  const ci = workflow("ci.yml");
-  const apple = job(ci, "queue-apple");
-  expect(str(apple["name"])).toBe("queue-apple");
-  expect(uses(apple)).toBe("./.github/workflows/rune-macos.yml");
-  // Only a release bot's PR waits on the macOS pool; main pushes qualify Apple.
-  expect(str(apple["if"])).toContain("github.event_name == 'merge_group'");
-  expect(str(apple["if"])).toContain("needs.plan.outputs.release_qualify == 'true'");
-  expect(withInput(apple, "qualify")).toBe(true);
-  expect(needs(job(ci, "ci"))).toContain("queue-apple");
+test("rune-macos runs on its own events, never as a job of ci", () => {
   const mac = workflow("rune-macos.yml");
-  expect(table(mac["on"])["workflow_call"]).toBeDefined();
-  // Only ci calls the queue leg: no second standalone native queue build.
-  expect(table(mac["on"])["merge_group"]).toBeUndefined();
+  expect(Object.keys(table(mac["on"])).toSorted()).toEqual([
+    "pull_request",
+    "push",
+    "schedule",
+    "workflow_dispatch",
+  ]);
   expect(table(mac["on"])["schedule"]).toEqual([{ cron: "47 11 * * *" }]);
-  expect(table(mac["on"])["workflow_dispatch"]).toBeDefined();
+  expect(Object.values(jobs(workflow("ci.yml"))).map(uses)).not.toContain(
+    "./.github/workflows/rune-macos.yml",
+  );
 });
 
-test("only a release PR admits Apple, and the required child's concurrency stays apart from the cheap check", () => {
+test("the cheap check builds nothing and shares no group with ci or a dispatch", () => {
   const pr = {
     ...push,
     event_name: "pull_request",
     head_ref: "topic",
     event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
   };
-  const apple = job(workflow("ci.yml"), "queue-apple");
-  for (const [release, rune, want] of [
-    ["true", "true", true],
-    ["false", "true", false],
-    ["", "true", false],
-    ["true", "false", false],
-  ] as const) {
-    expect(
-      evaluate(apple["if"], pr, {
-        needs: { plan: { outputs: { release_qualify: release, rune } } },
-      }),
-    ).toBe(want);
-  }
   const mac = workflow("rune-macos.yml");
   const selected = { needs: { plan: { outputs: { macos: "true" } } } };
   expect(evaluate(job(mac, "build")["if"], pr, selected)).toBe(false);
-  const required = { ...selected, inputs: { qualify: true } };
-  expect(evaluate(job(mac, "build")["if"], pr, required)).toBe(true);
-  expect(group("rune-macos.yml", pr, required)).not.toBe(group("rune-macos.yml", pr));
-  expect(group("rune-macos.yml", pr, required)).not.toBe(group("ci.yml", pr));
+  expect(group("rune-macos.yml", pr)).not.toBe(group("ci.yml", pr));
   const prefixedFork = {
     ...pr,
-    event: { pull_request: { head: { repo: { full_name: "required-no-phux/phux" } } } },
+    event: { pull_request: { head: { repo: { full_name: "dispatch-no-phux/phux" } } } },
   };
-  expect(group("rune-macos.yml", pr, required)).not.toBe(group("rune-macos.yml", prefixedFork));
-  const requiredGroup = group("rune-macos.yml", pr, required);
-  expect(requiredGroup).toContain("required:no-phux/phux:refs/heads/topic");
-  expect(group("rune-macos.yml", prefixedFork)).toContain(
-    "standalone:required-no-phux/phux:refs/heads/topic",
-  );
+  expect(group("rune-macos.yml", pr)).not.toBe(group("rune-macos.yml", prefixedFork));
   const forkDispatch = {
     ...pr,
     event_name: "workflow_dispatch",
-    repository: "required-no-phux/phux",
+    repository: "dispatch-no-phux/phux",
     ref: "refs/heads/topic",
   };
   // The dispatch namespace keeps the same repository/ref suffix but never
   // shares a group with the fork's standalone pull request.
   expect(group("rune-macos.yml", forkDispatch)).toBe(
-    "rune-macos-dispatch:required-no-phux/phux:refs/heads/topic",
+    "rune-macos-dispatch:dispatch-no-phux/phux:refs/heads/topic",
   );
   expect(group("rune-macos.yml", prefixedFork)).toBe(
-    "rune-macos-standalone:required-no-phux/phux:refs/heads/topic",
+    "rune-macos-standalone:dispatch-no-phux/phux:refs/heads/topic",
   );
   expect(group("rune-macos.yml", forkDispatch)).not.toBe(group("rune-macos.yml", prefixedFork));
-  expect(requiredGroup).not.toBe(group("rune-macos.yml", forkDispatch));
 });
 
 test("Apple qualification grants no signing, release or provisioning authority", () => {
@@ -333,10 +296,9 @@ test("Apple qualification grants no signing, release or provisioning authority",
   const mac = workflow("rune-macos.yml");
   expect(ci["permissions"]).toEqual({ actions: "read", contents: "read" });
   expect(mac["permissions"]).toEqual({ actions: "read", contents: "read" });
-  for (const caller of [job(ci, "queue-apple"), job(mac, "build")]) {
-    expect(caller["secrets"]).toBeUndefined();
-    expect(caller["permissions"]).toBeUndefined();
-  }
+  const caller = job(mac, "build");
+  expect(caller["secrets"]).toBeUndefined();
+  expect(caller["permissions"]).toBeUndefined();
   const fork = {
     ...push,
     event_name: "pull_request",
@@ -356,7 +318,7 @@ test("Apple qualification grants no signing, release or provisioning authority",
       }),
     ).toBe(false);
   }
-  const ios = ["ios-native", "ios-qualify", "ios-device"]
+  const ios = ["ios-native", "ios-qualify"]
     .map((id) =>
       steps(job(workflow("rune-build.yml"), id))
         .map(run)
@@ -366,41 +328,6 @@ test("Apple qualification grants no signing, release or provisioning authority",
   expect(ios).not.toContain("package_ota.py");
   expect(ios).not.toContain("secrets.");
   expect(ios).not.toContain("--provision");
-});
-
-test("ci rejects a failed or cancelled native queue dependency", () => {
-  const script = run(
-    steps(job(workflow("ci.yml"), "ci")).find((step) =>
-      run(step).includes("tools/main.ts ci-aggregate"),
-    ) ?? {},
-  );
-  expect(needs(job(workflow("ci.yml"), "ci"))).toContain("queue-apple");
-  for (const state of ["success", "failure", "cancelled", "skipped"]) {
-    const proc = Bun.spawnSync(["bash", "-euo", "pipefail", "-c", script], {
-      cwd: repoPath("."),
-      env: {
-        ...process.env,
-        EVENT_NAME: "merge_group",
-        RESULTS: JSON.stringify({
-          ...Object.fromEntries(
-            needs(job(workflow("ci.yml"), "ci")).map((id) => [id, { result: "skipped" }]),
-          ),
-          plan: {
-            result: "success",
-            outputs: Object.fromEntries(
-              [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
-            ),
-          },
-          native: { result: "success" },
-          icount: { result: "success" },
-          "queue-apple": { result: state },
-        }),
-      },
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    expect([state, proc.exitCode]).toEqual([state, state === "success" ? 0 : 1]);
-  }
 });
 
 test("the native aggregate cannot waive a selected build as skipped", () => {

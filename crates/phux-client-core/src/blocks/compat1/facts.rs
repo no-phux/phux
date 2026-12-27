@@ -175,7 +175,10 @@ impl Facts {
                 question,
                 suggestions,
                 ..
-            } => self.ask(id.clone(), question.clone(), suggestions, false),
+            } => {
+                let suggestions = phux_protocol::text::plain_answers(suggestions);
+                self.ask(id.clone(), question.clone(), &suggestions, false);
+            }
             _ => {}
         }
     }

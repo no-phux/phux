@@ -141,17 +141,24 @@ impl Desk {
 
     /// The signal of a new size, though the size is what it was.
     pub fn signals_its_size(&self) {
-        let pid = self.child.process_id().unwrap();
-        let pid = rustix::process::Pid::from_raw(pid.try_into().unwrap()).unwrap();
-        rustix::process::kill_process(pid, rustix::process::Signal::WINCH).unwrap();
+        self.signals(rustix::process::Signal::WINCH);
     }
 
     /// Whether the program wrote exactly this to the terminal.
     pub fn was_written(&self, text: &str) -> bool {
-        let wrote = self.wrote.lock().unwrap();
-        wrote
-            .windows(text.len())
-            .any(|some| some == text.as_bytes())
+        self.times_written(text) > 0
+    }
+
+    pub fn times_written(&self, text: &str) -> usize {
+        let wrote = self.wrote.lock().unwrap().clone();
+        let all = wrote.windows(text.len());
+        all.filter(|some| *some == text.as_bytes()).count()
+    }
+
+    pub fn signals(&self, signal: rustix::process::Signal) {
+        let pid = self.child.process_id().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid.try_into().unwrap()).unwrap();
+        rustix::process::kill_process(pid, signal).unwrap();
     }
 
     pub fn is_cooked(&self) -> bool {
@@ -166,6 +173,11 @@ impl Desk {
     /// Detach, and check that the terminal is as it was.
     pub fn detaches(&mut self) {
         self.types(b"\x01d");
+        self.is_over();
+    }
+
+    /// Check that it detached and left the terminal as it was.
+    pub fn is_over(&mut self) {
         let status = until("it ends", || self.child.try_wait().unwrap());
         assert!(status.success(), "{status:?}");
         assert!(self.is_cooked());

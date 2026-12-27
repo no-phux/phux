@@ -383,10 +383,9 @@ impl Desk {
         let Some(view) = self.view_of(terminal) else {
             return;
         };
-        let before = self.history_offset(terminal);
+        let before = self.place(terminal);
         let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(-steps)));
-        let moved = before.zip(self.history_offset(terminal));
-        self.glide_landed(steps.unsigned_abs(), moved);
+        self.glide_landed(terminal, steps, before);
         self.generation += 1;
     }
 

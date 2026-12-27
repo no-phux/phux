@@ -514,3 +514,21 @@ fn appearance_previews_draw_traffic_lights_only_on_the_mac() -> Result<(), Strin
     }
     Ok(())
 }
+
+/// A mouse has only a vertical wheel: over the theme strip it must reach the
+/// themes past the edge, or they can't be picked.
+#[test]
+fn a_vertical_wheel_scrolls_the_theme_strip() {
+    let mut rt = window(Step::Look);
+    let left = |rt: &Runtime<Desk>| crate::ui::element(rt, "look-theme-phux").rect[0];
+    let strip = crate::ui::element(&rt, "look-themes").rect;
+    let at = (strip[0] + strip[2] / 2.0, strip[1] + strip[3] / 2.0);
+    let before = left(&rt);
+    rt.wheel_xy(at.0, at.1, 0.0, -40.0);
+    settle(&mut rt);
+    let after = left(&rt);
+    assert!(
+        after < before - 1.0,
+        "the strip stayed at {before}, {after}"
+    );
+}

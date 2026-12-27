@@ -49,12 +49,15 @@ pub const fn tab_of(layout: LayoutNode<NewStack>) -> Op {
     }
 }
 
+/// 32 times the byte 7.
+const DIGEST: &str = "a4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dq";
+
 fn new_block_json() -> Value {
     json!({
         "key": block_key(7),
         "made_by": {"creator": "acme.board", "flavor": "wide", "from": "acme", "base": "plain"},
         "name": "notes",
-        "options_digest": vec![7; 32],
+        "options_digest": DIGEST,
         "on_end": "remove",
         "bound_to": block_key(1),
         "runs_in": {"host": FAR, "block": block_key(2)},
@@ -104,7 +107,6 @@ fn every_place_is_written_as_its_name_and_fields() {
 fn every_request_is_written_as_its_name_and_fields() {
     let (session, tab, block) = (session_key(1), tab_key(1), block_key(1));
     let at = json!({"beside": {"block": block, "side": "above", "share": null}});
-    let digest = vec![7; 32];
     let attrs = json!({
         "project": null, "directory": "/tmp", "host_label": null, "repository": null,
     });
@@ -162,13 +164,13 @@ fn every_request_is_written_as_its_name_and_fields() {
             "holds_server": false, "converses": false,
         }}}),
         json!({"stop_run": {"block": block, "run": 1, "force": false}}),
-        json!({"run_again": {"block": block, "expected": 2, "options_digest": digest}}),
+        json!({"run_again": {"block": block, "expected": 2, "options_digest": DIGEST}}),
         json!({"undo": {"original": session_key(5)}}),
         json!({"run_started": {"block": block, "run": 1, "generation": 2, "proc": proc}}),
         json!({"run_resumed": {"block": block, "run": 1, "generation": 3, "proc": null}}),
         json!({"run_ended": {"block": block, "run": 1, "outcome": {"exited": {"code": 0}}}}),
         json!({"run_lost": {"block": block, "run": 1}}),
-        json!({"run_saved": {"block": block, "run": 1, "digest": digest}}),
+        json!({"run_saved": {"block": block, "run": 1, "digest": DIGEST}}),
         json!({"withdraw": {"block": block, "why": "archived"}}),
         json!({"withdraw": {"block": block, "why": {"ended": {"outcome": {"finished": {"ok": true}}}}}}),
         json!({"hand_over": {"block": block, "run": 1, "generation": 2}}),

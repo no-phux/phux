@@ -255,7 +255,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
             StreamFrame::Begin(begin) => {
                 let kind = LaneKind::of_profile(begin.profile);
                 self.expect_kind(terminal_id, kind.resource_kind())?;
-                kind.admit_begin(self.selected_profile, begin)?;
+                kind.admit_begin(self.selected_profile, self.lag_screens, begin)?;
                 Ok(Some(kind))
             }
             StreamFrame::Chunk(chunk) => {

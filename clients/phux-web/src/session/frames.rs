@@ -19,6 +19,9 @@ impl Connection {
         if self.resolve_input_frame(&frame) {
             return Outcome::default();
         }
+        if let Some(outcome) = self.reduce_switch(&frame) {
+            return outcome;
+        }
         if let FrameKind::ResourceClosed { terminal_id, .. } = &frame {
             self.retire_input(terminal_id, "the terminal was closed");
         }
@@ -170,18 +173,7 @@ impl Connection {
                 });
                 self.bootstrap_limits = Some(bootstrap_limits);
                 self.selected_profile = Some(selected_profile);
-                let history_config = HistoryCacheConfig {
-                    request_max_bytes: bootstrap_limits.max_history_page_bytes(),
-                    ..HistoryCacheConfig::default()
-                };
-                self.kernel = Some(SessionKernel::with_history_config(
-                    WebEngine {
-                        vt: Rc::clone(&self.vt),
-                        limits: bootstrap_limits,
-                    },
-                    selected_profile,
-                    history_config,
-                ));
+                self.kernel = Some(self.new_kernel(selected_profile, bootstrap_limits));
                 let subscribe = encode(&FrameKind::SubscribeEvents {
                     terminal: None,
                     after_seq: None,

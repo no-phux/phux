@@ -30,6 +30,8 @@ suggestions := answer ("|" answer)*
 - Question runs from `:` to the first `?s=`; suggestions split on `|`, empty
   dropped, order kept. `phux-ask` without `:` is not a question; any other
   title withdraws it.
+- phux sends clients at most 16 suggestions of up to 512 bytes, each as one line
+  with single spaces. That text is what an answer types.
 
 ```sh
 printf '\033]2;phux-ask[deploy-7]:Deploy v2.4.1 to production??s=yes|no\033\\'

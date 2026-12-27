@@ -9,7 +9,6 @@ use phux_protocol::v2::server::{EndWhy, Failed, ToClient, ViewOpened};
 use phux_protocol::v2::terminal::{act_of, event_bytes, older_bytes};
 use phux_protocol::v2::{Data, Size};
 
-use super::acts::By;
 use super::face::{Face, Fault};
 use super::pane::{Of, Pane, View};
 use super::{draw, note, pane};
@@ -63,6 +62,7 @@ impl Face {
                 self.redraw();
             }
         }
+        self.show().await?;
         Ok(true)
     }
 
@@ -111,7 +111,10 @@ impl Face {
         match message {
             ToClient::ViewOpened(answer) => self.opened(&answer).await?,
             ToClient::Failed(failed) => self.failed(failed),
-            ToClient::AppliedOk(done) if self.made(&done) || self.changed(&done) => {}
+            ToClient::AppliedOk(done) if self.made(&done) || self.changed(&done) => {
+                self.made_session(&done)?;
+            }
+            ToClient::HostViewed(answer) => self.host_viewed(&answer)?,
             ToClient::AppliedOk(done) => {
                 let mut panes = self.panes.values_mut();
                 let pane = panes.find(|pane| pane.doing == Some(done.request_id));
@@ -142,6 +145,7 @@ impl Face {
                     pane.output(&output.bytes.0);
                     self.redraw();
                 }
+                self.program_copied(output.stream)?;
             }
             ToClient::ViewRefused(refused) if refused.input.is_some() => {
                 if let Some(pane) = self.of_stream(refused.stream) {
@@ -156,6 +160,7 @@ impl Face {
                     self.redraw();
                 }
             }
+            ToClient::EventSent(sent) => self.told(&sent)?,
             _ => {}
         }
         Ok(())
@@ -182,6 +187,9 @@ impl Face {
         let Some(id) = failed.request_id else {
             return;
         };
+        if self.no_way(id, &failed.message) {
+            return;
+        }
         if self.not_made(id, &failed.message) || self.not_changed(id, &failed.message) {
             return;
         }
@@ -221,14 +229,22 @@ impl Face {
 
     /// Move through what a block showed before, and ask for what is older
     /// than what is here.
-    pub(super) async fn scroll(&mut self, key: BlockKey, by: By) -> Result<(), Fault> {
+    pub(super) async fn scroll(&mut self, key: BlockKey, lines: isize) -> Result<(), Fault> {
         let Some(pane) = self.panes.get_mut(&key) else {
             return Ok(());
         };
-        let wants_older = pane.scroll(by);
-        let view = pane.view;
+        let wants_older = pane.scroll(lines);
         self.redraw();
-        if let (true, View::Open { stream, .. }) = (wants_older, view)
+        if wants_older {
+            self.send_for_older(key).await?;
+        }
+        Ok(())
+    }
+
+    /// Ask for the older lines that a pane wants.
+    pub(super) async fn send_for_older(&mut self, key: BlockKey) -> Result<(), Fault> {
+        let view = self.panes.get(&key).map(|pane| pane.view);
+        if let Some(View::Open { stream, .. }) = view
             && self.away.is_none()
         {
             let bytes = Data(older_bytes(0));

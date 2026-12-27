@@ -5,7 +5,11 @@ use std::os::fd::OwnedFd;
 
 use tokio::sync::oneshot;
 
-/// Request a Terminal's graceful-upgrade handoff; read-only.
+/// Request a Terminal's graceful-upgrade handoff.
+///
+/// The engine reads no more of the program's output until [`ProcessHandoff::hold`]
+/// is dropped, and takes the program back then. It drops `reply` when the
+/// program ended meanwhile or does not read what was typed.
 #[derive(Debug)]
 pub struct UpgradeHandleRequest {
     /// Reply channel; dropping the receiver is benign.
@@ -41,6 +45,39 @@ pub struct ProcessHandoff {
     /// The pane's OSC 7577 token, so a report after the upgrade still verifies.
     /// [`Debug`] prints only that a token is present.
     pub program_resume_token: Option<RedactedToken>,
+    /// The start of a sequence or a character whose rest is still to come. It
+    /// goes into the next engine after everything else.
+    pub unfinished: Vec<u8>,
+    /// Dropping it gives the program back to this engine.
+    pub hold: TakeBack,
+}
+
+/// Held while a program is handed over.
+#[derive(Debug)]
+pub struct TakeBack(#[expect(dead_code, reason = "only its drop is heard")] oneshot::Sender<Never>);
+
+/// Nothing is ever said but that the hold is gone.
+#[derive(Debug)]
+enum Never {}
+
+/// The engine's end of a [`TakeBack`].
+#[derive(Debug)]
+pub struct TakenBack(oneshot::Receiver<Never>);
+
+impl TakeBack {
+    /// One, and what hears when it is dropped.
+    #[must_use]
+    pub fn new() -> (Self, TakenBack) {
+        let (hold, back) = oneshot::channel();
+        (Self(hold), TakenBack(back))
+    }
+}
+
+impl TakenBack {
+    /// Until the hold is dropped. A call that is dropped loses nothing.
+    pub async fn wait(&mut self) {
+        let _ = (&mut self.0).await;
+    }
 }
 
 /// A token that debug output never shows. Serialized only inside the upgrade blob.

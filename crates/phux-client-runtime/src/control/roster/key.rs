@@ -2,8 +2,8 @@
 
 use phux_protocol::wire::frame::{
     RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY,
-    RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY, RESOURCE_SIZED_BY_KEY,
-    RESOURCE_UNSEEN_KEY,
+    RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY, RESOURCE_RECAP_KEY,
+    RESOURCE_SIZED_BY_KEY, RESOURCE_UNSEEN_KEY,
 };
 
 /// The Terminal-scoped keys every inventoried terminal is subscribed to and
@@ -28,10 +28,12 @@ pub(super) enum RosterKey {
     SizedBy,
     /// `phux.ports/v1`: the TCP ports its process tree listens on.
     Ports,
+    /// `phux.recap/v1`: what its agent's last turn did.
+    Recap,
 }
 
 impl RosterKey {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::Agent,
         Self::Asked,
         Self::Occupant,
@@ -41,6 +43,7 @@ impl RosterKey {
         Self::Unseen,
         Self::SizedBy,
         Self::Ports,
+        Self::Recap,
     ];
 
     pub(super) const fn wire(self) -> &'static str {
@@ -54,6 +57,7 @@ impl RosterKey {
             Self::Unseen => RESOURCE_UNSEEN_KEY,
             Self::SizedBy => RESOURCE_SIZED_BY_KEY,
             Self::Ports => RESOURCE_PORTS_KEY,
+            Self::Recap => RESOURCE_RECAP_KEY,
         }
     }
 
@@ -63,7 +67,7 @@ impl RosterKey {
     /// subscription to it with an `UNSUPPORTED_SATELLITE_ROUTE` push that a
     /// consumer would surface as a refused request on every connect.
     pub(super) const fn federates(self) -> bool {
-        // ponytail: a hub doesn't mirror notes; a satellite pane's notes show
+        // ponytail: a hub doesn't mirror notes or recaps; a satellite pane's show
         // when its own server is attached.
         !matches!(
             self,
@@ -74,6 +78,7 @@ impl RosterKey {
                 | Self::Unseen
                 | Self::SizedBy
                 | Self::Ports
+                | Self::Recap
         )
     }
 

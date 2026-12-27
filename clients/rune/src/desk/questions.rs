@@ -24,6 +24,7 @@ mod tests;
 /// question only once the agent is slow to take it (`ui::delay::SLOW_AFTER`).
 pub(crate) const SUBMITTING: &str = "Sending your answer…";
 pub(crate) const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
+pub(crate) const ON_ITS_WAY: &str = "That response is already on its way.";
 const UNSCHEDULED: &str = "Response not scheduled; your draft is preserved.";
 
 /// One open question's controls, as the person has set them.
@@ -437,18 +438,13 @@ pub(crate) fn admit<'a>(
 }
 
 impl Desk {
-    /// Answer the captured owner's question: with `response` from its
-    /// button, or with what its draft holds, which its Submit sends.
-    pub fn answer_question(&mut self, owner: &Owner, response: Option<Value>) {
-        let submit = response
-            .is_none()
-            .then(|| owner.widget(Widget::Action("submit")));
-        self.answer_from(owner, response, submit);
-    }
-
-    /// [`Self::answer_question`] from the control keyed `from`, which says
-    /// the answer is on its way until the agent takes it.
-    pub fn answer_from(&mut self, owner: &Owner, response: Option<Value>, from: Option<String>) {
+    /// Send `response` for the captured owner now.
+    pub(super) fn send_question_answer(
+        &mut self,
+        owner: &Owner,
+        response: Value,
+        from: Option<String>,
+    ) {
         // Never resolve a delayed callback's terminal/id to a replacement owner.
         let result = self.schedule_answer(owner, response);
         let questions = &mut self.inbox.questions;
@@ -470,16 +466,12 @@ impl Desk {
         }
     }
 
-    fn schedule_answer(&self, owner: &Owner, response: Option<Value>) -> Result<u64, String> {
+    fn schedule_answer(&self, owner: &Owner, response: Value) -> Result<u64, String> {
         let questions = &self.inbox.questions;
         if questions.status.contains_key(owner) {
-            return Err("That response is already on its way.".into());
+            return Err(ON_ITS_WAY.into());
         }
         let draft = questions.draft(owner).ok_or(CLOSED)?;
-        let response = match response {
-            Some(response) => response,
-            None => response::build(draft)?,
-        };
         let client = self
             .connection
             .client

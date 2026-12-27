@@ -486,6 +486,18 @@ pub(crate) fn typed(
     option_as_meta: bool,
 ) -> Option<Typed> {
     let set = mods(key_mods);
+    // Option+Left/Right jump a word as in Terminal.app and Ghostty's macOS
+    // defaults: ESC b / ESC f, which shells read without any bindings.
+    if cfg!(any(target_os = "macos", target_os = "ios"))
+        && set == ModSet::ALT
+        && let Some(ch) = match key {
+            Key::Left => Some('b'),
+            Key::Right => Some('f'),
+            _ => None,
+        }
+    {
+        return Some(Typed::Key(meta(physical_key_for_char(ch), set, ch)));
+    }
     if let Some(named) = named(key) {
         // Keypad Enter is its own key: Shift with it still submits a shell
         // line, and the kitty protocol reports it as keypad Enter (57414).
@@ -501,7 +513,7 @@ pub(crate) fn typed(
         }
         Key::Text(text) => {
             let (key, ch) = chord(physical, base, text.chars().next())?;
-            Some(Typed::Key(atom(key, set, Some(ch))))
+            Some(Typed::Key(meta(key, set, ch)))
         }
         // Off macOS a Ctrl chord arrives as `Command`; it is terminal input
         // unless `shortcut` claimed it.
@@ -511,6 +523,21 @@ pub(crate) fn typed(
         }
         _ => None,
     }
+}
+
+/// A chord atom; a Meta one without Ctrl carries its letter, which the
+/// legacy encoder needs to send ESC and the letter.
+fn meta(key: PhysicalKey, mods: ModSet, ch: char) -> KeyEvent {
+    let mut event = atom(key, mods, Some(ch));
+    if mods.contains(ModSet::ALT) && !mods.contains(ModSet::CTRL) {
+        let text = if mods.contains(ModSet::SHIFT) {
+            ch.to_ascii_uppercase()
+        } else {
+            ch
+        };
+        event.text = Some(text.to_string());
+    }
+    event
 }
 
 /// macOS Option types layout characters (å, ∑), as Ghostty's default does,

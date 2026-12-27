@@ -3,6 +3,7 @@
 //! owner never inserts a channel between the input lane and that gate.
 
 use std::cell::{Cell, RefCell};
+use std::sync::PoisonError;
 
 use tokio::sync::{mpsc, watch};
 
@@ -92,6 +93,29 @@ impl TerminalProcess {
         if let Some(completion) = request.completion {
             completion.complete(WriteCompletion::NotWritten);
         }
+    }
+
+    /// Stop reading what the program writes. `false`: nobody reads it. What was
+    /// read is still to come, and then the channel ends.
+    pub(super) fn stop_reading(&mut self) -> bool {
+        let Some(pty) = self.pty.as_mut().filter(|_| self.pty_rx.is_some()) else {
+            return false;
+        };
+        pty.reader.stop();
+        true
+    }
+
+    /// Read on after [`Self::stop_reading`], from where that stopped.
+    pub(super) fn read_on(&mut self) -> Result<(), super::TerminalActorError> {
+        let Some(pty) = self.pty.as_mut().filter(|_| self.pty_rx.is_none()) else {
+            return Ok(());
+        };
+        let master = pty.master.lock().unwrap_or_else(PoisonError::into_inner);
+        let (reader, output) = super::spawn::read_master(&**master, pty.drain_budget)?;
+        drop(master);
+        pty.reader = reader;
+        self.pty_rx = Some(output);
+        Ok(())
     }
 
     /// Close both direct and queued admission before observing process exit.

@@ -199,6 +199,8 @@ messages! {
             bytes: Data = 12,
             /// Whether more of it follows.
             more: Option<bool> = 13,
+            /// Whether it leaves out older output that the creator still has.
+            leaves_out: Option<bool> = 14,
         }
         /// Output of a stream.
         StreamOutput = 0x4C "BLOCK_OUTPUT" {

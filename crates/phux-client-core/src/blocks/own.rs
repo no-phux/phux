@@ -93,9 +93,11 @@ impl Own {
     }
 
     /// This client has another number, after a reconnect, or after it was
-    /// read from where it was written down.
-    pub const fn set_client(&mut self, us: Option<u32>) {
+    /// read from where it was written down. What it had asked for before is
+    /// not answered any more.
+    pub fn set_client(&mut self, us: Option<u32>) {
         self.us = us;
+        self.forget_asked();
     }
 
     /// Follow the session after it changed.

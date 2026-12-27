@@ -1,7 +1,7 @@
 //! Chrome pointer ownership: sidebar/tab clicks and menus, plus divider and
 //! window drag admission, motion, release and cancellation.
 
-use crate::attach::input_dispatch::args::{bare_action, tab_click_action};
+use crate::attach::input_dispatch::args::bar_click_action;
 use crate::attach::input_dispatch::effects::broadcast_layout;
 
 use super::super::{
@@ -242,21 +242,6 @@ const fn strip_contains(rect: crate::layout::Rect, x: u16, y: u16) -> bool {
         && x < rect.x.saturating_add(rect.w)
         && y >= rect.y
         && y < rect.y.saturating_add(rect.h)
-}
-
-/// Map a press on the status-bar row to its action: a tab commits
-/// `select-tab`, the `switch` chip the fleet, a navigation hint its
-/// action. The hit test lives with the painter, so targets match the paint.
-pub(in crate::attach::input_dispatch) fn bar_click_action(
-    painter: Option<&crate::render::chrome::status_bar::StatusBarPainter>,
-    x: u16,
-) -> Option<phux_config::keybind::ResolvedAction> {
-    use crate::render::chrome::status_bar::widgets::CellHit;
-    match painter?.hit_at(x)? {
-        CellHit::Window(index) => tab_click_action(index),
-        CellHit::Switch => Some(bare_action("agent-fleet")),
-        CellHit::Action(action) => Some(bare_action(action)),
-    }
 }
 
 /// Push `spec` as a context menu at `anchor`, clamped inside the

@@ -332,35 +332,36 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .on_hover_change(toast_hover)
         .child(body);
     let contents = match notice.action {
-        Some((label, _)) => contents.child(
-            pressable("toast-offer", t)
-                .role("button")
-                .label(label)
-                .focusable(true)
-                .w_full()
-                .mt(s.s2)
-                .min_h(s.touch_min)
-                .px(s.s2)
-                .py(s.s1)
-                .radius(t.radius.sm)
-                .continuous_corners()
-                .center()
-                .fill(t.roles.layer.raised.paint())
-                .border(s.hairline, t.roles.border.control.paint())
-                .on_press(move |d: &mut Desk| d.take_offer_of(id))
-                .child(
-                    text(label)
-                        .font(notice_font(t).semibold())
-                        .color(t.roles.accent.accent_text.paint())
-                        .align(rune::Align::Center)
-                        .w_full()
-                        .min_w(0.0)
-                        .wrap_anywhere(),
-                ),
-        )
-        // Scroll padding alone does not provide content past the last
-        // action. Keep its outward keyboard ring inside the viewport.
-        .child(el().h(s.s2)),
+        Some((label, _)) => contents
+            .child(
+                pressable("toast-offer", t)
+                    .role("button")
+                    .label(label)
+                    .focusable(true)
+                    .w_full()
+                    .mt(s.s2)
+                    .min_h(s.touch_min)
+                    .px(s.s2)
+                    .py(s.s1)
+                    .radius(t.radius.sm)
+                    .continuous_corners()
+                    .center()
+                    .fill(t.roles.layer.raised.paint())
+                    .border(s.hairline, t.roles.border.control.paint())
+                    .on_press(move |d: &mut Desk| d.take_offer_of(id))
+                    .child(
+                        text(label)
+                            .font(notice_font(t).semibold())
+                            .color(t.roles.accent.accent_text.paint())
+                            .align(rune::Align::Center)
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap_anywhere(),
+                    ),
+            )
+            // Scroll padding alone does not provide content past the last
+            // action. Keep its outward keyboard ring inside the viewport.
+            .child(el().h(s.s2)),
         None => contents,
     };
     let card = toast_column(t).min_h(0.0).shrink().child(contents);

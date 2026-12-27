@@ -6,6 +6,7 @@ use phux_client_runtime::Runtime as ClientRuntime;
 use phux_client_runtime::control::ControlOptions;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::forward::ForwardOp;
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{AgentEvent, Command, FrameKind};
 use rune::{Key, Tx};
 

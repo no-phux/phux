@@ -129,6 +129,7 @@ impl Desk {
             ask: None,
             host: None,
             background: self.activities.background(terminal),
+            recap: pane.recap.clone().filter(|_| mark == Mark::Done),
         });
         if let Some(alert) = crate::alerts::alert(&item) {
             self.inbox.alerts.raise_edge(alert);
@@ -147,8 +148,9 @@ impl Desk {
                     terminal,
                     question,
                     text,
-                } => self.answer(&terminal, &question, &text),
-                Picked::Decide { id, decision } => self.decide(&id, decision),
+                    // A notification shows no Undo, so its answer is not held.
+                } => self.send_reply(&terminal, &question, &text),
+                Picked::Decide { id, decision } => self.send_decision(&id, decision),
             }
         }
         clicked

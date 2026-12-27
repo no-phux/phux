@@ -174,7 +174,7 @@
         font-weight: var(--phux-weight-semibold);
       }
 
-      /* Controls: the find bar, the path picker and the approval inbox. */
+      /* Controls: the find bar, the path and session pickers, and the approval inbox. */
       .phux-find,
       .phux-path-panel {
         display: flex;
@@ -186,7 +186,7 @@
       .phux-path-panel[hidden] {
         display: none;
       }
-      :is(.phux-find, #phux-path-picker, #phux-approvals) :is(input, button) {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) :is(input, button) {
         position: relative;
         font: inherit;
         min-block-size: var(--phux-space-pointer-min);
@@ -197,16 +197,16 @@
         padding-block: var(--phux-space-s1);
         padding-inline: var(--phux-space-s2);
       }
-      :is(.phux-find, #phux-path-picker, #phux-approvals) input::placeholder {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) input::placeholder {
         color: var(--phux-text-faint);
       }
-      :is(.phux-find, #phux-path-picker, #phux-approvals) button {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button {
         cursor: pointer;
         transition: transform var(--phux-motion-press-exit-duration) var(--phux-motion-press-exit-easing);
       }
       /* Hover and press are washes laid over the control; press replaces
          hover and adds the press scale. */
-      :is(.phux-find, #phux-path-picker, #phux-approvals) button::after {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -217,23 +217,23 @@
         transition: opacity var(--phux-motion-control-exit-duration) var(--phux-motion-control-exit-easing);
       }
       @media (hover: hover) {
-        :is(.phux-find, #phux-path-picker, #phux-approvals) button:hover:not(:disabled)::after {
+        :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button:hover:not(:disabled)::after {
           opacity: 1;
           transition-duration: var(--phux-motion-control-duration);
           transition-timing-function: var(--phux-motion-control-easing);
         }
       }
-      :is(.phux-find, #phux-path-picker, #phux-approvals) button:active:not(:disabled) {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button:active:not(:disabled) {
         transform: scale(0.98);
         transition-duration: var(--phux-motion-press-duration);
         transition-timing-function: var(--phux-motion-press-easing);
       }
-      :is(.phux-find, #phux-path-picker, #phux-approvals) button:active:not(:disabled)::after {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button:active:not(:disabled)::after {
         background: var(--phux-wash-press);
         opacity: 1;
       }
       /* Disabled: faint ink and a muted edge, never opacity. */
-      :is(.phux-find, #phux-path-picker, #phux-approvals) button:disabled {
+      :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button:disabled {
         cursor: not-allowed;
         color: var(--phux-control-disabled, var(--phux-text-faint));
         border-color: var(--phux-border-muted);
@@ -301,13 +301,13 @@
       /* Forced colours: controls take the system button colours; badges
          keep their mark and word in CanvasText (the tokens map the tones). */
       @media (forced-colors: active) {
-        :is(.phux-find, #phux-path-picker, #phux-approvals) button,
+        :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button,
         #phux-approvals button:is([data-variant="primary"], [data-variant="danger"]):not(:disabled) {
           background: var(--phux-control-button-face);
           color: var(--phux-control-button-text);
           border-color: var(--phux-control-button-border);
         }
-        :is(.phux-find, #phux-path-picker, #phux-approvals) button:disabled {
+        :is(.phux-find, #phux-path-picker, #phux-sessions, #phux-approvals) button:disabled {
           color: var(--phux-control-disabled);
         }
       }

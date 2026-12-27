@@ -112,7 +112,7 @@ covers tags and bad releases.
 | `launch`, `updates`, `diag` | CLI discovery and `phux server --ensure`; update feed/staging/swap and phux CLI; logs, panic hook, Copy diagnostics |
 | `desk` | preferences, platform services, window composition; `desk/connection` owns one client's workspace, view leases and request namespace |
 | `desk/surfaces`, `ui` | one back-to-front surface order for paint, keyboard, paste and native editing; `ui/*`: sidebar, tabs, panes, overlays, inbox, settings, palette |
-| `features/changes`, `features/plugins`, `features/opencode`, `features/scenes` | changes presentation, plugin surfaces, [OpenCode](./OPENCODE.md), [scenes](./SCENES.md) |
+| `features/changes`, `features/plugins`, `features/opencode`, `features/scenes`, `features/chat` | changes presentation, plugin surfaces, [OpenCode](./OPENCODE.md), [scenes](./SCENES.md), an agent's transcript as a phone chat |
 | `desk/fleet`, `galaxy`, `desk/galaxy`, `ui/galaxy`, `playground`, `ui/playground` | fleet projection and navigation, galaxy geometry/state/view, harness colours and its chrome |
 | `test_support` | isolated window preferences, configurable embedded clients, snapshots and review packaging |
 | `links`, `activity`, `inbox`, `alerts`, `dock`, `features/opened`, `handoff` | OSC 8/URL links; per-terminal agent state and what needs you; waiting work; notifications, clicks, Dock count, [macOS](./MAC.md); `NSUserActivity` handoff |

@@ -6,6 +6,8 @@ pub struct SnapshotBytes {
     pub rows: u16,
     pub bytes: Vec<u8>,
     pub scrollback: Vec<u8>,
+    /// There is history that `scrollback` does not have.
+    pub leaves_out: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

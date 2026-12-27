@@ -324,7 +324,7 @@ fn fold_agent_ask<W: crate::attach::RenderSink>(
         slot.ask = Some(phux_client_core::ask::AskMarker {
             id,
             question,
-            suggestions,
+            suggestions: phux_protocol::text::plain_answers(suggestions),
         })
         .filter(|ask| !ask.question.trim().is_empty());
     }

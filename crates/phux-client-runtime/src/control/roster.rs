@@ -25,6 +25,8 @@ pub(super) struct RosterRecovery {
     subscribed: HashSet<ResourceId>,
     /// Re-read every inventoried declaration at the next inventory.
     resync: bool,
+    /// Re-read only who is asking, for terminals the next inventory keeps.
+    reask: bool,
     /// Terminals the grant inventories but may not observe: their reads are
     /// refused with `PERMISSION_DENIED`, a stable answer for the connection.
     denied: HashSet<ResourceId>,
@@ -92,6 +94,14 @@ impl ControlPlane {
     pub(super) fn forget_roster_subscriptions(&mut self) {
         self.roster.subscribed.clear();
         self.invalidate_questions();
+    }
+
+    /// A new attachment retires held questions but keeps the metadata
+    /// subscriptions: only a detach ends those, and its DETACHED already
+    /// forgot them here. The next inventory re-reads only who is asking.
+    pub(super) fn retire_attachment_questions(&mut self) {
+        self.invalidate_questions();
+        self.roster.reask = true;
     }
 
     pub(super) fn observe_roster_event(&mut self, event: &AgentEvent) {
@@ -173,6 +183,7 @@ impl ControlPlane {
             .map(|pane| pane.terminal_id.clone())
             .collect();
         let resync = std::mem::take(&mut self.roster.resync);
+        let reask = std::mem::take(&mut self.roster.reask);
         // There is no unsubscribe frame. The server tears these down on detach;
         // keep only live inventory locally and tolerate an idempotent resubscribe.
         self.roster.subscribed.retain(|id| terminals.contains(id));
@@ -195,6 +206,9 @@ impl ControlPlane {
             // plain inventory refresh leaves a known terminal alone. Recovery
             // re-reads them all, since the loss may have hidden a change.
             if !self.roster.subscribed.insert(terminal_id.clone()) && !resync {
+                if reask && self.roster.observes(&terminal_id, RosterKey::Asked) {
+                    self.read_agent_metadata(terminal_id, RosterKey::Asked);
+                }
                 continue;
             }
             let keys: Vec<RosterKey> = RosterKey::ALL

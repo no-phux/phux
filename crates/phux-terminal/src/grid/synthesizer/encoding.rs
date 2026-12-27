@@ -1,7 +1,9 @@
 use super::{
     BoundedSnapshotBytes, CellIteration, CellWide, CursorVisualStyle, GRAPHEME_INLINE,
-    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, SynthesisError, write_reset_and_sgr,
+    GhosttyTerminal, MOUSE_MODES, Mode, Pen, Snapshot, Style, SynthesisError,
+    write_reset_and_sgr_unresolved,
 };
+use libghostty_vt::{screen::CellContentTag, style::StyleColor};
 use std::io::Write as _;
 
 /// Emit one cell: SGR delta when the pen changes, then its grapheme (or a
@@ -24,23 +26,39 @@ pub(super) fn emit_cell_bounded(
     write_cell_graphemes_bounded(cell, out, len)
 }
 
-/// Reproduce the cell's pen (attributes + resolved fg/bg) into `out` whenever
-/// it differs from `prev`, then adopt it as the new active pen.
+/// Reproduce the cell's pen into `out` whenever it differs from `prev`, then
+/// adopt it as the new active pen. Palette colors stay indexed, as in the
+/// history walk and a native checkpoint, so the client draws them in its own
+/// theme rather than the server's palette.
 fn apply_pen_bounded(
     cell: &CellIteration<'_, '_>,
     out: &mut BoundedSnapshotBytes,
     prev: &mut Option<Pen>,
 ) -> Result<(), SynthesisError> {
-    let style = cell.style()?;
-    let fg = cell.fg_color()?;
-    let bg = cell.bg_color()?;
-    let pen = (style, fg, bg);
+    let style = cell_style(cell)?;
+    let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
-        write_reset_and_sgr(&mut out.bytes, &style, fg, bg);
+        write_reset_and_sgr_unresolved(&mut out.bytes, &style);
         out.check()?;
         *prev = Some(pen);
     }
     Ok(())
+}
+
+/// The cell's style, with the background that erasure stores directly on a
+/// blank cell (as the history walk reads it): a line cleared or scrolled in
+/// under a colored pen keeps that color.
+fn cell_style(cell: &CellIteration<'_, '_>) -> Result<Style, SynthesisError> {
+    let mut style = cell.style()?;
+    let raw = cell.raw_cell()?;
+    match raw.content_tag()? {
+        CellContentTag::BgColorPalette => {
+            style.bg_color = StyleColor::Palette(raw.bg_color_palette()?);
+        }
+        CellContentTag::BgColorRgb => style.bg_color = StyleColor::Rgb(raw.bg_rgb_color()?),
+        CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => {}
+    }
+    Ok(style)
 }
 
 /// Write a cell's grapheme cluster, via the inline buffer when it fits. The
@@ -98,12 +116,11 @@ pub(super) fn emit_cell(
 
     // Pen before glyph, blank cells included: a colored blank cell must keep
     // its background.
-    let style = cell.style()?;
-    let fg = cell.fg_color()?;
-    let bg = cell.bg_color()?;
-    let pen = (style, fg, bg);
+    // Palette colors stay indexed (see `apply_pen_bounded`).
+    let style = cell_style(cell)?;
+    let pen = (style, None, None);
     if prev.as_ref() != Some(&pen) {
-        write_reset_and_sgr(out, &style, fg, bg);
+        write_reset_and_sgr_unresolved(out, &style);
         *prev = Some(pen);
     }
 

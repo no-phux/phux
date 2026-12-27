@@ -43,7 +43,11 @@ pub(super) fn timeline(
                 .gap(t.space.s1)
                 // grow(0) also resets the flex basis to zero. Preserve the
                 // status's intrinsic width when it shares the picker row.
-                .child(if controls && !stacked { status } else { status.grow(1.0) })
+                .child(if controls && !stacked {
+                    status
+                } else {
+                    status.grow(1.0)
+                })
                 .children((controls && !stacked).then(choices))
                 .children(open_terminal(desk, id, t)),
         )

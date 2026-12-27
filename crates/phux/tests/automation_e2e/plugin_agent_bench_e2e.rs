@@ -13,12 +13,12 @@ fn repo_root() -> PathBuf {
 fn run_with_env(args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
     crate::common::Out::of(
         common::phux_cmd(crate::runner::phux_bin())
-        // Plugin actions launch nested `phux` commands. CI does not install
-        // the just-built binary on PATH, so always pass its exact location.
-        .env("PHUX_BIN", crate::runner::phux_bin())
-        .envs(envs.iter().copied())
-        .args(args)
-        .stdin(Stdio::null()),
+            // Plugin actions launch nested `phux` commands. CI does not install
+            // the just-built binary on PATH, so always pass its exact location.
+            .env("PHUX_BIN", crate::runner::phux_bin())
+            .envs(envs.iter().copied())
+            .args(args)
+            .stdin(Stdio::null()),
     )
     .into_parts()
 }

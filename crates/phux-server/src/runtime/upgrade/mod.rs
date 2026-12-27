@@ -61,19 +61,11 @@ pub(crate) enum UpgradeError {
     /// upgrade is refused while the panes are still ours.
     #[error("satellite registry would fail hub startup after upgrade: {0}")]
     HubRegistry(String),
-    /// A live pane actor did not return the handoff required to preserve it.
-    #[error("pane {pane:?} did not provide an upgrade handoff: {reason}")]
-    PaneHandoff {
-        /// The pane whose actor failed to answer.
-        pane: phux_core::ids::ResourceId,
-        /// What went wrong after the actor accepted the request.
-        reason: &'static str,
-    },
     /// The live session tree changed while the upgrade was being prepared.
     #[error("server state changed while preparing the upgrade; retry the upgrade")]
     TreeChanged,
-    /// A pane in the tree has an exited engine its exit watcher has not
-    /// reaped yet. Same class as [`Self::TreeChanged`]: the reap is imminent.
+    /// A pane's engine is gone or stopped while it handed over, as its program
+    /// ended. Same class as [`Self::TreeChanged`]: the reap is imminent.
     #[error("pane {pane:?} is exiting and not yet reaped; retry the upgrade")]
     PaneExiting {
         /// The pane whose engine is gone.
@@ -91,15 +83,34 @@ pub(crate) enum UpgradeError {
         /// The pane whose actor returned an inconsistent pair.
         pane: phux_core::ids::ResourceId,
     },
-    /// All pane actors share one bounded preparation window.
-    #[error("pane upgrade handoffs did not complete within the aggregate deadline")]
-    HandoffDeadline,
+    /// A pane did not hand over within the window that all share. It hands over
+    /// once its program has taken everything that was typed.
+    #[error(
+        "a pane did not hand over in time, as its program does not read what was typed; \
+         retry the upgrade when it does"
+    )]
+    HandoffDeadline {
+        /// The pane that was waited for.
+        pane: phux_core::ids::ResourceId,
+    },
     /// SDK-owned streams are part of a durable provider session, so unlike
     /// optional attached streams they may never be dropped at an upgrade cut.
     #[error("native agent {agent:?} did not provide its mandatory upgrade cut")]
     NativeAgentHandoff {
         agent: phux_protocol::ids::ResourceId,
     },
+}
+
+impl UpgradeError {
+    /// The one pane that is in the way.
+    pub(super) const fn pane(&self) -> Option<phux_core::ids::ResourceId> {
+        match self {
+            Self::PaneExiting { pane }
+            | Self::InvalidPaneHandoff { pane }
+            | Self::HandoffDeadline { pane } => Some(*pane),
+            _ => None,
+        }
+    }
 }
 
 /// Everything `prepare_upgrade` reads out of the live server under one lock,

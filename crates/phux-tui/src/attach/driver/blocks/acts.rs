@@ -28,12 +28,31 @@ pub(super) enum Does {
     Close(What),
     /// Call it this, or ask for a name.
     Rename(Called, Option<String>),
-    /// Move through what a block showed before.
-    Scroll(By),
-    /// Back to what it shows now.
-    Return,
+    /// Move through what the block showed before, as the action of this name
+    /// does.
+    Scroll(String),
+    /// Select and copy with the keys.
+    Copy,
+    /// Choose from everything that can be done.
+    Commands,
+    /// Show another session.
+    Go(Go),
     /// It has a meaning in 1.x, and none here yet.
     NotYet(String),
+}
+
+/// Which session to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Go {
+    /// The one so many further by name, round the end.
+    Further(isize),
+    /// The one that was on screen before.
+    Last,
+    /// The one the person chooses from a list.
+    Choose,
+    Named(String),
+    /// A new one of this name, or first ask for a name.
+    New(Option<String>),
 }
 
 /// What ends.
@@ -41,6 +60,7 @@ pub(super) enum Does {
 pub(super) enum What {
     Pane,
     Tab,
+    Session,
 }
 
 /// What has a name.
@@ -64,6 +84,8 @@ pub(super) enum To {
     Tab(isize),
     /// The tab in this place, from 0.
     TabAt(usize),
+    /// The same, or the one before when it is on screen already.
+    TabOrBack(usize),
     /// The tab that was looked at before.
     LastTab,
     /// The block on that side.
@@ -74,15 +96,6 @@ pub(super) enum To {
     LastBlock,
     /// Only the block with the keyboard, or all of them again.
     Zoom,
-}
-
-/// How far to move, up when it is less than 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum By {
-    Lines(isize),
-    /// Halves of the block's height.
-    Halves(isize),
-    Top,
 }
 
 /// What an action does. Those that change the keys themselves are
@@ -106,7 +119,15 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "next-tab" => Does::Look(To::Tab(1)),
         "previous-tab" => Does::Look(To::Tab(-1)),
         "last-tab" => Does::Look(To::LastTab),
-        "select-tab" => Does::Look(To::TabAt(index_arg(action)?)),
+        "select-tab" => {
+            let at = index_arg(action)?;
+            let toggles = action.args.get("toggle").and_then(toml::Value::as_bool);
+            Does::Look(if toggles == Some(true) {
+                To::TabOrBack(at)
+            } else {
+                To::TabAt(at)
+            })
+        }
         "focus-direction" => Does::Look(To::Side(side(direction_arg(action)?))),
         "resize-pane" => {
             let (side, by) = (side(direction_arg(action)?), amount_arg(action)?);
@@ -121,11 +142,28 @@ fn known(action: &ResolvedAction) -> Option<Does> {
         "kill-pane" => Does::Close(What::Pane),
         "close-tab" => Does::Close(What::Tab),
         "rename-tab" => Does::Rename(Called::Tab, name_arg(action)),
+        "session-picker" => Does::Go(Go::Choose),
+        "next-session" => Does::Go(Go::Further(1)),
+        "previous-session" => Does::Go(Go::Further(-1)),
+        "last-session" => Does::Go(Go::Last),
+        "switch-session" if !elsewhere => Does::Go(Go::Named(name_arg(action)?)),
+        "new-session" if !elsewhere && !action.args.contains_key("cwd") => {
+            Does::Go(Go::New(name_arg(action)))
+        }
+        "kill-session" if action.args.is_empty() => Does::Close(What::Session),
         "rename-session" => Does::Rename(Called::Session, name_arg(action)),
         "next-pane" => Does::Look(To::Block(1)),
         "previous-pane" => Does::Look(To::Block(-1)),
         "last-pane" => Does::Look(To::LastBlock),
         "toggle-zoom" => Does::Look(To::Zoom),
+        "copy-mode" => Does::Copy,
+        "command-palette" | "show-help" => Does::Commands,
+        "scroll-page-up"
+        | "scroll-page-down"
+        | "scroll-half-page-up"
+        | "scroll-half-page-down"
+        | "scroll-to-top"
+        | "scroll-to-bottom" => Does::Scroll(action.action.clone()),
         _ => return None,
     })
 }

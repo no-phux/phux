@@ -294,6 +294,10 @@ pub struct PaneBlob {
     /// Replayable scrollback history that precedes the viewport, or empty.
     #[serde(default)]
     pub scrollback_bytes: Vec<u8>,
+    /// The start of a character or an escape sequence whose rest the program had
+    /// not written yet. Replayed last, as the rest comes from the PTY. Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfinished: Vec<u8>,
     /// How the process ended, for a pane retained after its exit (ADR-0124);
     /// the resumed image closes it with `SERVER_SHUTDOWN` carrying this exit.
     #[serde(default)]

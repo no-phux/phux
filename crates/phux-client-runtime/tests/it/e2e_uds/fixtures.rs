@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// A client that attaches to `main` at 40x8 and redials on the agent ladder.
+pub(super) fn options() -> ClientOptions {
+    ClientOptions {
+        control: ControlOptions {
+            client_name: "phux-client-runtime-e2e".to_owned(),
+            attach: Some(AttachTarget::ByName("main".to_owned())),
+            viewport: (40, 8),
+            ..ControlOptions::default()
+        },
+        connect: ConnectOptions {
+            // A local socket comes back in well under a second.
+            ladder: Ladder::AGENT_VERB,
+            ..ConnectOptions::default()
+        },
+    }
+}
+
 pub(super) fn send_text(client: &Client, terminal: &ResourceId, text: &str) -> bool {
     client.with_control(|control| control.send_text(terminal, text))
 }

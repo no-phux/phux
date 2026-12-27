@@ -3,7 +3,7 @@
 
 use phux_protocol::input::key::{KeyEvent, PhysicalKey};
 
-use super::super::selection::SearchMatch;
+use super::super::selection::{SearchMatch, SelectionRect};
 use super::super::{OverlayCommand, SelectionMode};
 use super::CopyModeOverlay;
 
@@ -47,6 +47,8 @@ pub(super) struct SearchState {
     backward: bool,
     matches: Vec<SearchMatch>,
     current: Option<usize>,
+    /// The hit it was on is not known any more: the pane was drawn anew.
+    is_old: bool,
 }
 
 /// What the painter shows for copy-mode search.
@@ -58,6 +60,41 @@ pub(crate) struct CopySearchView<'a> {
     pub(crate) current: Option<usize>,
 }
 
+impl CopySearchView<'_> {
+    /// The hits a `cols`x`rows` viewport whose first row is document row `top`
+    /// shows, as pane-local rectangles, minus the current one (the selection
+    /// already inverts it).
+    #[must_use]
+    pub(crate) fn others_in(&self, top: u32, rows: u16, cols: u16) -> Vec<SelectionRect> {
+        self.matches
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != self.current)
+            .filter_map(|(_, hit)| hit.viewport_rect(top, rows, cols))
+            .collect()
+    }
+}
+
+#[cfg(feature = "line2")]
+impl SearchState {
+    /// Every row is `by` further than before. What is not there any more goes,
+    /// and with `None` that is all of it.
+    pub(super) fn rows_moved(&mut self, by: Option<i64>) {
+        let moved = |row: u32| u32::try_from(i64::from(row).saturating_add(by?)).ok();
+        let gone = self
+            .matches
+            .partition_point(|hit| moved(hit.start_row).is_none());
+        self.matches.drain(..gone);
+        let current = self.current.and_then(|at| at.checked_sub(gone));
+        self.is_old |= self.current.is_some() && current.is_none();
+        self.current = current;
+        for hit in &mut self.matches {
+            hit.start_row = moved(hit.start_row).unwrap_or_default();
+            hit.end_row = moved(hit.end_row).unwrap_or_default();
+        }
+    }
+}
+
 impl CopyModeOverlay {
     /// Adopt a search result: jump the cursor to the current hit and select
     /// it, so Enter copies it and the painter inverts it.
@@ -65,6 +102,7 @@ impl CopyModeOverlay {
         let Some(search) = self.search.as_mut() else {
             return;
         };
+        search.is_old = false;
         let CopySearchResult::Found {
             matches,
             current,
@@ -118,6 +156,9 @@ impl CopyModeOverlay {
         }
         let search = self.search.as_ref()?;
         let prompt = if search.backward { '?' } else { '/' };
+        if search.is_old {
+            return Some(format!("{prompt}{}", search.needle));
+        }
         Some(search.current.map_or_else(
             || format!("{prompt}{}: no match", search.needle),
             |index| {
@@ -138,6 +179,7 @@ impl CopyModeOverlay {
             backward,
             matches: Vec::new(),
             current: None,
+            is_old: false,
         });
         self.search_request(needle, backward)
     }

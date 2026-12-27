@@ -229,7 +229,11 @@ fn search_cell_graphemes(
 ///
 /// A row that is not soft-wrapped ends a logical line, so a newline scalar is fed
 /// at its end; the needle therefore matches across the engine's own row wrapping.
-pub(super) fn scan_history_for_needle(
+///
+/// # Errors
+///
+/// [`GhosttyEngineError`] when the terminal can't be read.
+pub fn scan_history_for_needle(
     terminal: &GhosttyTerminal<'_>,
     needle: &str,
     max_matches: usize,

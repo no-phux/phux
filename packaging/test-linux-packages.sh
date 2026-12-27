@@ -80,9 +80,9 @@ docker run -d --name "$net-fedora" --network "$net" -v "$TMP:/w:ro" fedora:43 sl
 on() { docker exec -e PHUX_REPO_URL=http://pkgs:8000 -e PHUX_NO_SERVICE=1 "$net-$1" sh -c "$2"; }
 on ubuntu 'sh /w/install.sh' || fail "install.sh on Ubuntu"
 on fedora 'sh /w/install.sh' || fail "install.sh on Fedora"
-on ubuntu 'dpkg -S /usr/bin/phux' | grep -q '^phux:' || fail "apt did not install /usr/bin/phux"
+[[ "$(on ubuntu 'dpkg -S /usr/bin/phux')" == phux:* ]] || fail "apt did not install /usr/bin/phux"
 for host in ubuntu fedora; do
-  on "$host" 'phux --version' | grep -q " $want_old" || fail "$host did not install $old"
+  [[ "$(on "$host" 'phux --version')" == *" $want_old"* ]] || fail "$host did not install $old"
 done
 
 builder new
@@ -90,7 +90,7 @@ on ubuntu 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get upgrade 
 # The hour metadata_expire allows, passed.
 on fedora 'dnf clean expire-cache -q && dnf upgrade -y -q' >/dev/null || fail "dnf upgrade"
 for host in ubuntu fedora; do
-  on "$host" 'phux --version' | grep -q " $want_new" || fail "$host did not upgrade to $new"
+  [[ "$(on "$host" 'phux --version')" == *" $want_new"* ]] || fail "$host did not upgrade to $new"
   on "$host" 'phux-mcp --help >/dev/null' || fail "$host phux-mcp does not run"
 done
 # Tab works on the first shell: the packages ship the completion scripts.
@@ -105,7 +105,7 @@ grep -qx /usr/share/zsh/site-functions/_phux "$TMP/rpm.list" || fail "the .rpm d
 
 # makepkg refuses root, and Arch publishes x86_64 images only.
 bash "$ROOT/packaging/aur-pkgbuild.sh" "$new" "$TMP/dist" "$TMP/aur"
-docker run --rm --platform linux/amd64 -v "$TMP/aur:/aur:ro" archlinux:base-devel bash -euc '
+arch="$(docker run --rm --platform linux/amd64 -v "$TMP/aur:/aur:ro" archlinux:base-devel bash -euc '
   useradd -m builder && cp -r /aur /home/builder/phux-bin && chown -R builder /home/builder/phux-bin
   cd /home/builder/phux-bin
   su builder -c "makepkg --printsrcinfo" | diff -u .SRCINFO - || { echo ".SRCINFO drifted from makepkg" >&2; exit 1; }
@@ -116,5 +116,6 @@ docker run --rm --platform linux/amd64 -v "$TMP/aur:/aur:ro" archlinux:base-deve
   test -s /usr/share/zsh/site-functions/_phux
   test -s /usr/share/fish/vendor_completions.d/phux.fish
   pacman -Qo /usr/bin/phux
-' | grep -q "owned by phux-bin" || fail "the AUR PKGBUILD did not build and install on Arch"
+')" || true
+[[ "$arch" == *"owned by phux-bin"* ]] || fail "the AUR PKGBUILD did not build and install on Arch"
 echo "ok: install.sh added the repositories; apt and dnf upgraded $old to $new with completions; phux-bin built on Arch"

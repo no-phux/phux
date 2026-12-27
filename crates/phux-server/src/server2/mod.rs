@@ -55,11 +55,14 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod answers;
 mod asks;
 mod before;
+mod calls;
 mod client;
 mod host;
 mod keep;
+mod lease;
 mod place;
 mod rest;
 mod same;
@@ -74,9 +77,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use phux_config::shell::resolve_shell;
+use phux_config::{FromPrograms, loader};
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
+use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
@@ -89,8 +95,11 @@ use keep::Stored;
 use rest::Rest;
 use terminal::Terminals;
 
+pub use answers::JUDGES_WITHIN;
 pub use place::SOCKET;
-pub use terminal::{COMMAND, CREATOR, EVENT, OPTIONS, SCREEN, SHELL, TYPED, VT};
+pub use terminal::{
+    BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+};
 
 /// What a 2.0 server is started with.
 #[derive(Debug)]
@@ -102,6 +111,15 @@ pub struct Config {
     pub name: String,
     /// What draws terminals.
     pub engine: Arc<dyn TerminalEngineFactory>,
+    /// What runs in a terminal that was opened with nothing to run.
+    pub shell: String,
+    /// Whether what a program notifies of (OSC 9 and 777) is for the person.
+    pub notes: bool,
+    /// More creators that are built into it, beside the one of terminals.
+    pub creators: Vec<Arc<dyn Creator>>,
+    /// How long a creator gets to judge an answer before its sender hears
+    /// that nobody knows.
+    pub judges_within: Duration,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -112,6 +130,14 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
+    /// The person's config is broken.
+    #[error("the config {} can't be used: {why}", path.display())]
+    Config {
+        /// Where it is.
+        path: PathBuf,
+        /// What is wrong with it.
+        why: phux_config::ConfigError,
+    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -139,26 +165,35 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
+    if !opened.claimed.is_empty() {
+        tracing::warn!(
+            store = %path.display(),
+            requests = opened.claimed.len(),
+            "the answers to some earlier requests can't be read; they stay carried out, and asking again is refused"
+        );
+    }
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
     let known = opened.model.clone();
     let stored = Stored::new(opened.store, opened.journal_seq);
     let registry = Registry::new(opened.model, stored, Rest::default(), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
-    let host = Host::new(registry, known, id, config.name, opened.claimed);
+    let host = Host::new(
+        registry,
+        known,
+        id,
+        config.name,
+        opened.claimed,
+        config.judges_within,
+    );
 
     before::settle(&host).await;
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
-    let terminals = Arc::new(Terminals::new(config.engine));
-    let (linked, said) = Linked::new(terminals.clone(), BTreeMap::new(), None);
-    let creator = host.with(|server, _| {
-        let name = Terminals::name();
-        server
-            .registry
-            .connect_built_in(&name, linked, said.clone())
-    });
-    let mut pump = tokio::task::spawn_local(host.clone().pump(creator, said));
+    let terminals = Arc::new(Terminals::new(config.engine, config.shell, config.notes));
+    let mut pump = hold(&host, terminals.clone());
+    let others = config.creators.into_iter();
+    let others: Vec<_> = others.map(|creator| hold(&host, creator)).collect();
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
@@ -170,12 +205,23 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump] {
+    for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
     terminals.shut(LAST_WORDS).await;
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
+}
+
+/// Take a creator that is built in, and all it says until it is over.
+fn hold(host: &Host, creator: Arc<dyn Creator>) -> tokio::task::JoinHandle<()> {
+    let name = creator.declare().name;
+    let (linked, said) = Linked::new(creator, BTreeMap::new(), None);
+    let id = host.with(|server, _| {
+        let registry = &mut server.registry;
+        registry.connect_built_in(&name, linked, said.clone())
+    });
+    tokio::task::spawn_local(host.clone().pump(id, said))
 }
 
 fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
@@ -195,6 +241,9 @@ fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
 /// Be the server process: serve on this thread until the system asks it to
 /// end, and say what goes wrong on stderr.
 ///
+/// It follows the person's config, and like 1.x it does not start with a broken
+/// one.
+///
 /// # Errors
 ///
 /// [`enum@Error`].
@@ -212,6 +261,10 @@ pub fn run(
             .with_max_level(tracing::Level::INFO)
             .try_init(),
     );
+    let theirs = loader::load().map_err(|why| Error::Config {
+        path: loader::config_path(),
+        why,
+    })?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -220,6 +273,10 @@ pub fn run(
         dir,
         name,
         engine,
+        shell: resolve_shell(theirs.defaults.shell.as_deref()),
+        notes: theirs.notifications.from_programs == FromPrograms::Notes,
+        creators: Vec::new(),
+        judges_within: JUDGES_WITHIN,
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {

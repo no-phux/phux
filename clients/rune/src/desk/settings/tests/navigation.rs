@@ -388,6 +388,25 @@ fn closing_an_agents_terminal_asks_until_the_setting_is_chosen() {
     assert!(!desk.asks_to_close(&agent), "turned off by hand");
 }
 
+/// Output nobody has seen is not lost to a stray close: it asks until seen.
+#[test]
+fn closing_a_terminal_with_unseen_output_asks_until_it_is_seen() {
+    use phux_protocol::ids::ResourceId;
+    use phux_protocol::wire::frame::PaneUnseen;
+
+    let shell = ResourceId::local(2);
+    let mut desk = settings_desk();
+    assert!(!desk.asks_to_close(&shell), "nothing to lose");
+    desk.activities.marked(&shell, Some(PaneUnseen::Output));
+    assert!(desk.asks_to_close(&shell), "printed off screen");
+    desk.activities.seen(&shell);
+    assert!(!desk.asks_to_close(&shell), "seen");
+    desk.activities.marked(&shell, Some(PaneUnseen::Output));
+    desk.toggle_confirm_close();
+    desk.toggle_confirm_close();
+    assert!(!desk.asks_to_close(&shell), "turned off by hand");
+}
+
 #[test]
 fn the_general_palette_previews_a_highlighted_theme_and_puts_it_back() {
     let mut runtime = runtime(settings_desk());

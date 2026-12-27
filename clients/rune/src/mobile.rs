@@ -15,7 +15,9 @@ pub use crate::desk::Desk as State;
 pub use crate::desk::native_input::{Action, Bridge as Input, Operation};
 pub use crate::desk::phone::navigation::native::{menu_dismiss, menu_pick};
 pub use phux_client_runtime::TlsClientIdentity;
-pub use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, held_identity};
+pub use phux_client_runtime::enroll::{
+    DeviceSigner, enroll_target_blocking, held_identity, pairing_code,
+};
 pub use rune;
 
 /// Who draws the phone's floating controls and menus and answers its
@@ -73,6 +75,10 @@ pub struct Platform {
     /// When the app left the foreground. Wall time: a monotonic clock may
     /// stand still while the device sleeps.
     pub away_since: Option<SystemTime>,
+    /// The link already started back as the app came to the front
+    /// ([`Native::foreground`]): the activation that follows is no second
+    /// return.
+    returned: bool,
     /// The floating controls the last view run left for `UIKit` to draw as
     /// Liquid Glass ([`Control`]). The view only has `&Desk`, so it notes
     /// them here; the host reads where they landed after each frame.
@@ -84,6 +90,8 @@ pub struct Platform {
     /// the `Key::Escape` Rune sends after it leaves the app rather than
     /// reaching the terminal ([`rune_host::back`]).
     pub(crate) back_leaves: bool,
+    /// The demo host ([`demo`]): nothing dials, nothing is delivered.
+    pub(crate) demo: bool,
 }
 
 impl Platform {
@@ -107,9 +115,11 @@ impl Platform {
             presence: None,
             live: None,
             away_since: None,
+            returned: false,
             controls: RefCell::default(),
             handset: None,
             back_leaves: false,
+            demo: false,
         }
     }
 
@@ -127,8 +137,21 @@ impl Platform {
         if !active {
             // Resigning and then backgrounding is one absence, from the first.
             self.away_since.get_or_insert(now);
+            self.returned = false;
             return None;
         }
+        self.away(now)
+    }
+
+    /// Coming back from the background, before the activation that follows
+    /// it (iOS's will-enter-foreground, a quarter second sooner): how long
+    /// the app was away.
+    fn foreground(&mut self, now: SystemTime) -> Option<Duration> {
+        self.returned = true;
+        self.away(now)
+    }
+
+    fn away(&mut self, now: SystemTime) -> Option<Duration> {
         // A clock set back while away measures nothing: only probe then.
         let since = self.away_since.take()?;
         Some(now.duration_since(since).unwrap_or_default())
@@ -372,6 +395,9 @@ pub(crate) fn state_for_host(
     signer: Option<Arc<dyn DeviceSigner>>,
     host: HostKind,
 ) -> Result<State, String> {
+    if configuration.endpoint == demo::ENDPOINT {
+        return Ok(demo::state(host));
+    }
     let target = configuration.target_with_identity(signer)?;
     let session = configuration.session.filter(|s| !s.trim().is_empty());
     let mut state = with_host(target, session, host);
@@ -421,6 +447,7 @@ impl State {
 mod accessibility;
 mod composer_report;
 mod control;
+pub(crate) mod demo;
 mod endpoint;
 mod host;
 mod invite;
@@ -428,13 +455,14 @@ mod report;
 pub(crate) mod rune_host;
 pub use accessibility::accessibility_action;
 pub(crate) use control::Control;
+pub use demo::ENDPOINT as DEMO_ENDPOINT;
 use endpoint::is_hex_secret;
 use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{
-    attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, scroll, secondary_click, set_accessibility, set_active, set_assistive,
-    set_display_hz, set_hardware_keyboard, set_live, set_talk_host, take_requests, talk, talk_menu,
-    touch, viewport_changed, wants_frames,
+    attach, before_frame, controls, dictate, edge_srgb, foreground, keyboard, open_link, paste,
+    path_changed, pinch, press, scroll, secondary_click, set_accessibility, set_active,
+    set_assistive, set_display_hz, set_hardware_keyboard, set_live, set_talk_host, take_requests,
+    talk, talk_menu, touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 pub use report::{report, trace_input_ready};

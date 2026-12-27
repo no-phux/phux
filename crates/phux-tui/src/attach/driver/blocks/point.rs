@@ -1,5 +1,5 @@
-//! What the pointer does: it picks a pane, drags a divider, moves through
-//! what a pane showed before, and is a program's that asked for it.
+//! What the pointer does: it picks a pane, drags a divider, selects, moves
+//! through what a pane showed before, and is a program's that asked for it.
 
 use phux_client::attach::input::make_named_key;
 use phux_core::block::{Axis, BlockKey};
@@ -7,7 +7,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 
-use super::acts::By;
+use super::acts::Does;
 use super::face::{Face, Fault};
 use super::keys;
 use super::pane::Pane;
@@ -23,6 +23,23 @@ pub(super) struct Drag {
 }
 
 impl Face {
+    /// Whether an event is the bar's. What a pane or a divider holds is not,
+    /// wherever it goes.
+    pub(super) fn is_on_bar(&self, event: &MouseEvent) -> bool {
+        let row = Some(pointer_cell(event.y));
+        row == self.bar_row() && self.drag.is_none() && !self.pointer.is_held()
+    }
+
+    /// A press on a tab shows it, and one on the tab on screen goes back to
+    /// the one before.
+    pub(super) fn pointed_at_bar(&self, event: &MouseEvent) -> Does {
+        if event.action == MouseAction::Press && event.button == MouseButton::Left {
+            self.pressed_bar(pointer_cell(event.x))
+        } else {
+            Does::Nothing
+        }
+    }
+
     /// A divider that is pressed on goes along until it is let go, and only
     /// then others see it move. Whether the pointer is taken by that.
     async fn dragged(&mut self, event: &MouseEvent) -> Result<bool, Fault> {
@@ -78,6 +95,9 @@ impl Face {
             }
             self.settle().await?;
         }
+        if self.copy_with_pointer(block, &event) {
+            return Ok(());
+        }
         self.put(block, routed).await
     }
 
@@ -111,6 +131,6 @@ impl Face {
                 return Ok(());
             }
         }
-        self.scroll(block, By::Lines(lines)).await
+        self.scroll(block, lines).await
     }
 }

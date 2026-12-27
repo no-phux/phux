@@ -149,7 +149,13 @@ fn rune(
         .arg(&a.socket)
         .args(["--session", SESSION, "--snap"])
         .arg(cfg.artifacts.join(format!("{label}.png")))
-        .args(["--realtime", "--at", &lifetime(cfg).to_string(), "--size", size])
+        .args([
+            "--realtime",
+            "--at",
+            &lifetime(cfg).to_string(),
+            "--size",
+            size,
+        ])
         // A headless window draws every frame. On lavapipe at 60 fps and
         // scale 2 the desktop window took 8.3 cores and the phone 3.7. The
         // producer writes 20 times a second, so 20 fps at scale 1 still

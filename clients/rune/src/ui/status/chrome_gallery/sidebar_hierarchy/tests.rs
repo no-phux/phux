@@ -198,7 +198,7 @@ fn real_split_members_are_inline_and_attention_is_not_hidden_by_the_lead() {
             rt.elements()
                 .iter()
                 .any(|e| e.path.contains("sidebar-member-@3/")
-                    && e.text.as_deref() == Some("codex")
+                    && e.text.as_deref() == Some("Verify keyboard routing")
                     && e.text_color == Some(expected))
         );
         rt.pointer_up(x + 200.0, y + 50.0);
@@ -221,17 +221,20 @@ fn wanted_or_shown(rt: &Runtime<Desk>, id: u32) -> bool {
 
 #[test]
 fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
-    const AGENT: &str = "Release qualification agent";
+    const TASK: &str = "Release qualification agent";
     const PLACE: &str = "nightly-release-qualification-worktree";
     for size in [(1100, 720), (640, 360)] {
         for mode in ["normal", "large", "forced"] {
             let mut rt = window(size, true, mode);
             state(&mut rt, "split");
             rt.update(|d, _| {
-                d.activities.apply(&agent(1, AGENT, "working"), &[]);
-                d.activities.apply(&agent(2, AGENT, "blocked"), &[]);
-                d.connection.topology.as_mut().unwrap().panes[0].cwd =
-                    Some(format!("/workspace/{PLACE}"));
+                let panes = &mut d.connection.topology.as_mut().unwrap().panes;
+                for pane in &mut panes[..2] {
+                    pane.name = None;
+                    pane.title = Some(TASK.to_owned());
+                }
+                panes[2].name = Some("Tests".to_owned());
+                panes[0].cwd = Some(format!("/workspace/{PLACE}"));
             });
             crate::test_support::drive::settle(&mut rt);
             // A small window with large text puts the row below the fold.
@@ -284,7 +287,7 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                     .unwrap()
             };
             for (i, target) in targets.iter().take(2).enumerate() {
-                let caption = format!("{AGENT} {}", i + 1);
+                let caption = format!("{TASK} {}", i + 1);
                 let caption = lookup(&caption);
                 assert!(caption.path.starts_with(&format!("{}/", target.path)));
                 assert!(caption.rect[2] >= min * 2.0, "{caption:?}");

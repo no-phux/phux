@@ -32,6 +32,7 @@ mod handle;
 mod output_pump;
 mod output_pump_gap;
 mod output_pump_resync;
+mod output_pump_screens;
 mod pane_capture;
 mod prepare;
 mod publication;

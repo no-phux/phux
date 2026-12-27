@@ -11,11 +11,10 @@
 
 use std::collections::HashMap;
 
-use phux_core::PrincipalId;
-use phux_core::actor::PrincipalKind;
 use phux_core::ids::ResourceId;
 
 use super::client::ClientId;
+use crate::policy::WatchedConnection;
 
 /// The local input-lease ledger.
 #[derive(Debug, Default)]
@@ -23,9 +22,10 @@ pub(crate) struct LeaseTable {
     /// Per-pane lease: only the holder's input reaches the PTY (others are
     /// dropped but still acked). Absent means `Open`.
     input: HashMap<ResourceId, ClientId>,
-    /// The principal a TTL lease belongs to: every connection of it may
-    /// type and give, and the taker's detach leaves it held.
-    principals: HashMap<ResourceId, (PrincipalId, PrincipalKind)>,
+    /// The taker of a TTL lease, whose grant's principal it belongs to:
+    /// every connection of it may type and give, the taker's detach leaves
+    /// it held, and revoking the grant releases it.
+    principals: HashMap<ResourceId, WatchedConnection>,
     /// Per-pane lease epoch (ADR-0163 §7): the number of holder changes,
     /// so `0` until the first grant. Kept after the lease is released so
     /// epochs never repeat while the pane lives.
@@ -74,22 +74,23 @@ impl LeaseTable {
             .is_some_and(|holder| *holder != client)
     }
 
-    /// The principal `terminal`'s lease belongs to, when it outlives its
-    /// connection.
+    /// The taker whose principal `terminal`'s lease belongs to, when it
+    /// outlives its connection.
     #[must_use]
-    pub(crate) fn principal(&self, terminal: ResourceId) -> Option<&(PrincipalId, PrincipalKind)> {
+    pub(crate) fn principal(&self, terminal: ResourceId) -> Option<&WatchedConnection> {
         self.principals.get(&terminal)
     }
 
-    /// Hand the lease to the principal of the connection now holding it.
-    pub(super) fn pin(
-        &mut self,
-        terminal: ResourceId,
-        principal: PrincipalId,
-        kind: PrincipalKind,
-    ) {
+    /// Every lease that outlives its connection, with its taker.
+    pub(super) fn pinned(&self) -> impl Iterator<Item = (ResourceId, &WatchedConnection)> {
+        self.principals.iter().map(|(pane, taker)| (*pane, taker))
+    }
+
+    /// Hand the lease to the principal of `taker`, the connection now
+    /// holding it.
+    pub(super) fn pin(&mut self, terminal: ResourceId, taker: WatchedConnection) {
         if self.input.contains_key(&terminal) {
-            self.principals.insert(terminal, (principal, kind));
+            self.principals.insert(terminal, taker);
         }
     }
 

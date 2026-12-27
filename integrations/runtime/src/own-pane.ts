@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { otherMajorProblem, protocolMajor } from "./version-gate.js";
 
 /** The agent starts behind this. A server that is slow to answer changes nothing. */
-const TIMEOUT_MS = 3_000;
+const TIMEOUT_MS = 1_000;
 
 export interface OwnPaneOptions {
   /** The `phux` to run; defaults to `$PHUX_BIN` in `env`, else `phux`. */

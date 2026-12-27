@@ -90,6 +90,7 @@ pub(super) async fn answer_native_attach(
         .send(Ok(phux_terminal::actor::ConsumerAttachOutcome {
             tick_managed: false,
             state_sync_bootstrap: None,
+            replaced_last_seq: None,
         }))
         .expect("consumer registration reply");
     let native = native_bootstrap_rx.recv().await.expect("native preflight");

@@ -35,6 +35,10 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
         error!("stdio-bridge: {refusal}");
         return ExitCode::FAILURE;
     }
+    if let Err(refusal) = phux_config::socket::refuse_shared_tmp(&socket_path) {
+        error!("stdio-bridge: {refusal}");
+        return ExitCode::FAILURE;
+    }
     let origin = ssh_origin_from_env(
         std::env::var("SSH_CONNECTION").ok().as_deref(),
         std::env::var("SSH_CLIENT").ok().as_deref(),

@@ -22,6 +22,7 @@ use phux_wire_fixtures::v2::messages;
 use schemars::SchemaGenerator;
 use serde_json::{Map, Value, json};
 
+use crate::formats;
 use crate::support::{SETS, build, fields};
 
 const BYTES: [ByteSpec; 8] = [
@@ -157,9 +158,11 @@ fn schema() -> Value {
             "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
             "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
             "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
-            "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends."
+            "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends.",
+            "`formats` are bytes that this protocol only carries: the ones a client of a terminal reads and writes. A creator may have others."
         ],
         "version": "2.0.0",
+        "formats": formats::schema(),
         "types": TYPES.iter().map(|(name, doc)| ((*name).to_owned(), json!(doc))).collect::<Map<_, _>>(),
         "choices": choices.collect::<Map<_, _>>(),
         "messages": all.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
@@ -203,7 +206,8 @@ fn the_committed_schema_is_what_the_code_declares() {
     matches_file("../../docs/spec/wire-schema-2.json", &text);
 }
 
-/// The exact bytes of every message with every field set.
+/// The exact bytes of every message with every field set, then of what a
+/// client of a terminal writes.
 #[test]
 fn every_message_keeps_its_exact_bytes() {
     let mut text = String::new();
@@ -220,6 +224,7 @@ fn every_message_keeps_its_exact_bytes() {
             let _ = writeln!(text, "  {id} {shown}");
         }
     }
+    text += &formats::vectors();
     matches_file("tests/v2/frames.txt", &text);
 }
 

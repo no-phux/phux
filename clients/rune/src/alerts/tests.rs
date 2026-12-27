@@ -81,6 +81,7 @@ fn a_reader_hears_each_new_alert_once_wherever_it_is() {
             ask: None,
             host: None,
             background: false,
+            recap: None,
         })
     };
     let on = |_: &ResourceId| PaneNotify::On;
@@ -118,6 +119,7 @@ fn waiting(mark: Mark, ask: Option<&str>) -> Item {
         }),
         host: None,
         background: false,
+        recap: None,
     })
 }
 

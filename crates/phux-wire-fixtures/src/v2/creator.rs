@@ -241,6 +241,7 @@ fn outputs() -> Vec<FromCreator> {
             why: Some(CutWhy::Resized),
             bytes: data(),
             more: Some(true),
+            leaves_out: Some(true),
         }
         .into(),
         about!(StreamOutput {

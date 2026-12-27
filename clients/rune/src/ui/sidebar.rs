@@ -411,8 +411,8 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
         .items_center()
         // An empty session's heading already says `no panes`.
         .children((session.indicators && session.pane_count > 0).then(|| {
-            let panes = phux_design::plural("count.panes", session.pane_count as u64)
-                .unwrap_or_default();
+            let panes =
+                phux_design::plural("count.panes", session.pane_count as u64).unwrap_or_default();
             text(session.pane_count.to_string())
                 .font(t.ty.caption.figures())
                 .color(t.roles.text.dim.paint())

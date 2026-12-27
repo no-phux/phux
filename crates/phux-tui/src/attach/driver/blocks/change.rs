@@ -5,6 +5,8 @@
 //! 1.x's, and stands for the tab or pane it was opened on, whatever is on
 //! screen by the time it is answered.
 
+use std::io;
+
 use phux_client_core::blocks::{
     Divider, Done, Measure, NotDone, Outcome, Request, Spot, Then, Tiles, title,
 };
@@ -13,30 +15,50 @@ use phux_core::{OperationId, SessionKey};
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2::server::AppliedOk;
 
-use super::acts::{Place, What};
+use super::acts::{Does, Place, What};
 use super::face::{Face, Fault};
+use crate::attach::copy::write_host_clipboard;
 use crate::attach::input_dispatch::args::offset_index;
 use crate::attach::resolved;
 use crate::render::overlay::{ConfirmOverlay, OverlayOutcome, OverlayState, PromptOverlay};
 
 /// What an open dialog is about.
 #[derive(Debug, Clone, Copy)]
-enum About {
+pub(super) enum About {
     Close(CloseTarget),
     Tab(TabKey),
     Session(SessionKey),
+    /// What to do, of everything there is.
+    Commands,
+    /// Whether a program may copy.
+    Copy,
 }
 
 /// The dialog on screen, if there is one.
 #[derive(Default)]
 pub(super) struct Dialog {
     pub(super) overlays: OverlayState,
-    about: Option<About>,
+    pub(super) about: Option<About>,
 }
 
 impl Dialog {
-    pub(super) const fn is_open(&self) -> bool {
-        self.overlays.is_active()
+    /// Whether what is typed is for it. The popup with the keys takes none.
+    pub(super) fn is_open(&self) -> bool {
+        self.overlays.is_active() && !self.overlays.top_is_passthrough()
+    }
+
+    /// Give it what the person did.
+    pub(super) fn hand(&mut self, event: InputEvent) -> OverlayOutcome {
+        match event {
+            InputEvent::Key(key) => self.overlays.handle_key(&key),
+            InputEvent::Mouse(mouse) => self.overlays.handle_mouse(&mouse),
+            InputEvent::Paste(paste) => {
+                let text = String::from_utf8_lossy(&paste.data);
+                self.overlays.handle_paste(&text);
+                OverlayOutcome::None
+            }
+            _ => OverlayOutcome::None,
+        }
     }
 }
 
@@ -199,6 +221,10 @@ impl Face {
             (What::Pane, _) => (CloseTarget::Block(focus), "kill-pane", "Kill pane"),
             (What::Tab, Some(tab)) => (CloseTarget::Tab(tab), "close-tab", "Kill tab"),
             (What::Tab, None) => return,
+            (What::Session, _) => {
+                let session = CloseTarget::Session(view.session().key);
+                (session, "kill-session", "Kill session")
+            }
         };
         let along = view.takes_along(target);
         let mut lines = vec![match target {
@@ -206,7 +232,13 @@ impl Face {
                 let name = view.tab(tab).and_then(|tab| tab.name.clone());
                 ConfirmOverlay::ends_in_tab(&plain(&name.unwrap_or_default()), along.ends.len())
             }
-            _ => format!("End {} and what runs in it.", plain(&title(view, focus))),
+            CloseTarget::Session(_) => {
+                let name = plain(&view.session().name);
+                format!("End session {name} and everything that runs in it.")
+            }
+            CloseTarget::Block(_) => {
+                format!("End {} and what runs in it.", plain(&title(view, focus)))
+            }
         }];
         let others = along.ends.len().saturating_sub(1);
         if what == What::Pane && others > 0 {
@@ -255,38 +287,46 @@ impl Face {
         Ok(())
     }
 
-    fn prompt(&mut self, about: About, dialog: PromptOverlay) {
+    pub(super) fn prompt(&mut self, about: About, dialog: PromptOverlay) {
         self.dialog.about = Some(about);
         self.dialog.overlays.push(Box::new(dialog));
         self.redraw_all();
     }
 
-    /// Everything that is typed is for the dialog while there is one.
-    pub(super) async fn answer(&mut self, event: InputEvent) -> Result<(), Fault> {
-        let overlays = &mut self.dialog.overlays;
-        let outcome = match event {
-            InputEvent::Key(key) => overlays.handle_key(&key),
-            InputEvent::Mouse(mouse) => overlays.handle_mouse(&mouse),
-            InputEvent::Paste(paste) => {
-                overlays.handle_paste(&String::from_utf8_lossy(&paste.data));
-                OverlayOutcome::None
-            }
-            _ => return Ok(()),
-        };
+    /// Everything that is typed is for the dialog while there is one. A
+    /// command that was chosen is returned.
+    pub(super) async fn answer(&mut self, event: InputEvent) -> Result<Option<Does>, Fault> {
+        let outcome = self.dialog.hand(event);
         self.redraw_all();
-        let OverlayOutcome::RunAction(action) = outcome else {
-            return Ok(());
+        let action = match outcome {
+            OverlayOutcome::RunAction(action) => action,
+            OverlayOutcome::SetClipboard(text) => {
+                write_host_clipboard(&mut io::stdout().lock(), &text.0)?;
+                return Ok(None);
+            }
+            _ => {
+                let is_over = !self.dialog.overlays.is_active();
+                if is_over && matches!(self.dialog.about, Some(About::Copy)) {
+                    self.person.says.denied();
+                }
+                return Ok(None);
+            }
         };
+        let about = self.dialog.about.take();
+        if matches!(about, Some(About::Commands)) {
+            return Ok(Some(self.person.keys.act(&action)));
+        }
         let name = action.args.get("name").and_then(toml::Value::as_str);
-        let request = match (self.dialog.about.take(), name) {
+        let request = match (about, name) {
             (Some(About::Close(target)), _) => Request::close(target, 0),
             (Some(About::Tab(tab)), Some(name)) => Request::rename_tab(tab, Some(name.to_owned())),
             (Some(About::Session(session)), Some(name)) => {
                 Request::rename_session(session, name.to_owned())
             }
-            _ => return Ok(()),
+            _ => return Ok(None),
         };
-        self.change(&request).await
+        self.change(&request).await?;
+        Ok(None)
     }
 
     async fn change(&mut self, request: &Request) -> Result<(), Fault> {
@@ -297,7 +337,7 @@ impl Face {
     }
 
     /// Ask for something that the person is told of if it can't be done.
-    async fn ask(&mut self, request: &Request) -> Result<u32, Fault> {
+    pub(super) async fn ask(&mut self, request: &Request) -> Result<u32, Fault> {
         let request = self.link.ask(request).await?;
         self.asked.push(request);
         Ok(request)
@@ -327,7 +367,7 @@ impl Face {
         is_it
     }
 
-    fn was_asked(&mut self, request: u32) -> bool {
+    pub(super) fn was_asked(&mut self, request: u32) -> bool {
         self.asked.extract_if(.., |asked| *asked == request).count() > 0
     }
 
@@ -345,6 +385,6 @@ fn share_at(divider: &Divider, to: u32) -> Share {
 }
 
 /// A program chooses its title. It is only to be read.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }

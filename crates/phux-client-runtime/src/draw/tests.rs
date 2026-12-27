@@ -38,6 +38,7 @@ fn frame(rows: &[&[&str]], cols: u16) -> GridFrame {
         rows: u16::try_from(rows.len()).unwrap_or(0),
         cursor: Cursor::default(),
         scrollbar: Scrollbar::default(),
+        scrolled: 0,
         colors: FrameColors {
             foreground: WHITE,
             background: rgb(0, 0, 0),

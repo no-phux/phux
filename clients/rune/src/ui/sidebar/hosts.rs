@@ -79,7 +79,11 @@ pub(super) fn host_header(
         .label(named)
         .on_press(press)
         .help(Level::Host.fold_help(!open))
-        .child(el().w(s.s5 + s.s1).center().child(ringed(dot, label, health, t)))
+        .child(
+            el().w(s.s5 + s.s1)
+                .center()
+                .child(ringed(dot, label, health, t)),
+        )
         .child(Level::Host.tree_title(label, t))
         .children(count.map(|count| text(count).font(t.ty.caption.figures()).color(dim)))
         .child(attention_count(needs_you, &t.ty, t))

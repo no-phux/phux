@@ -41,6 +41,9 @@ char *phux_rune_ios_enrollment_validate(const char *configuration);
 // BLOCKING: call off the main thread. Returns owned JSON {"chain_pem":...}.
 // A one-use ticket is borrowed for this call only and never stored or logged.
 char *phux_rune_ios_enroll(const char *configuration, const char *ticket, void *identity);
+// Returns owned JSON {"code":"123456"}: the code `phux pair --confirm` shows for
+// this ticket and key (docs/remote.md#confirming-a-pairing). No network.
+char *phux_rune_ios_pairing_code(const char *ticket, void *identity);
 void phux_rune_ios_destroy(void *host);
 void phux_rune_ios_resize(void *host, double width, double height, double scale);
 // Report the display's maximum refresh rate in Hz (e.g. 120 Hz on ProMotion).
@@ -91,6 +94,8 @@ void phux_rune_ios_attach(void *host, uint64_t id, const char *extension,
 // and where it is drawn this frame. The layout takes the settled edge at
 // once; the key bar, composer and notices ride the drawn one.
 void phux_rune_ios_keyboard(void *host, double target, double presented);
+// The app is coming back from the background: start the link back now.
+void phux_rune_ios_foreground(void *host);
 // The network path changed: rebind the connection and probe it now.
 void phux_rune_ios_path_changed(void *host);
 // A pinch over the terminal: phase 0 began, 1 changed, 2 ended, 3 cancelled;

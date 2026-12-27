@@ -9,7 +9,7 @@ use rune::{El, text};
 
 use crate::desk::Desk;
 use crate::ui::tokens::Paint;
-use crate::ui::{Tokens, pane_mode, pressable};
+use crate::ui::{PaneMode, Tokens, pane_mode, pressable};
 
 pub(super) fn available(desk: &Desk, parent: &ResourceId, id: &ResourceId) -> bool {
     let Some(session) = session_name(desk, parent) else {
@@ -135,7 +135,15 @@ fn open_terminal(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
                 d.show(&terminal, &session);
             }
         });
-    Some(pane_mode(true, desk, pane_header(desk), action, &suffix, t))
+    Some(pane_mode(
+        true,
+        PaneMode::OpenCode,
+        desk,
+        pane_header(desk),
+        action,
+        &suffix,
+        t,
+    ))
 }
 
 fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
@@ -157,6 +165,7 @@ fn conversation(desk: &Desk, parent: &ResourceId, t: &Tokens) -> Option<El> {
         });
     Some(pane_mode(
         false,
+        PaneMode::OpenCode,
         desk,
         pane_header(desk),
         action,

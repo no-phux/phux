@@ -113,9 +113,10 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag }}
       MOBILE_ARTIFACTS: target/mobile-ffi-xcframework/Artifacts
     steps:
+      # Only this commit. A full fetch also brings every branch, and the names
+      # BLOOD and blood/... cannot both exist on a Mac's disk.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
           ref: ${{ inputs.tag || inputs.commit || github.sha }}
 
@@ -199,7 +200,7 @@ jobs:
         id: mobile-package
         run: |
           set -euo pipefail
-          stem="PhuxMobileFFI-${RELEASE_TAG:-$(git rev-parse --short HEAD)}"
+          stem="PhuxMobileFFI-${RELEASE_TAG:-$(git rev-parse --short=9 HEAD)}"
           cd "$MOBILE_ARTIFACTS"
           test -f design/manifest.json
           zip -qry "${stem}.xcframework.zip" PhuxFFI.xcframework Generated design provenance

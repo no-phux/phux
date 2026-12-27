@@ -17,9 +17,9 @@ fn a_person_uses_a_session_and_comes_back_to_it() {
     let mut desk = Desk::new(&server, "work");
     // Typed at once, before anything is drawn.
     desk.runs("echo $((40+2))", "42");
-    desk.runs("stty size", "24 80");
+    desk.runs("stty size", "23 80");
     desk.resize(100, 30);
-    desk.runs("clear; stty size", "30 100");
+    desk.runs("clear; stty size", "29 100");
     desk.runs("kept=$((6*7000)); clear; echo a$kept", "a42000");
     desk.detaches();
     drop(desk);
@@ -28,7 +28,7 @@ fn a_person_uses_a_session_and_comes_back_to_it() {
     let mut desk = Desk::sized(server.home.path(), &server.dir(), "work", cells(60, 20));
     desk.shows("a42000");
     desk.runs("clear; echo b$kept; stty size", "b42000");
-    desk.shows("20 60");
+    desk.shows("19 60");
     desk.detaches();
 }
 
@@ -53,9 +53,9 @@ fn it_draws_every_pane_and_types_into_one() {
     let block = made(&client.done(&Request::open(&right, at, None)));
     // Both are on one line, and the shell knows that it is narrower.
     desk.until("two panes", |screen| {
-        screen[0].contains("2left") && screen[0].contains('│') && screen[0].contains("ready")
+        screen[1].contains("2left") && screen[1].contains('│') && screen[1].contains("ready")
     });
-    desk.runs_left("clear; stty size", "24 40");
+    desk.runs_left("clear; stty size", "23 40");
     // A click there gives it the keyboard.
     desk.types(b"\x1b[<0;60;5M\x1b[<0;60;5mthere\r");
     desk.until("typed on the right", |screen| {
@@ -69,7 +69,7 @@ fn it_draws_every_pane_and_types_into_one() {
     desk.until("one pane", |screen| {
         screen.iter().all(|line| !line.contains('│'))
     });
-    desk.runs("clear; stty size", "24 80");
+    desk.runs("clear; stty size", "23 80");
     desk.detaches();
 }
 

@@ -91,7 +91,8 @@ final class NativeIdentity: @unchecked Sendable {
     /// The dictionary remains on the main actor. Only immutable JSON, ticket
     /// and Sendable result strings enter/leave the blocking background task.
     @MainActor
-    static func enroll(configuration: [String: Any], ticket: String) async throws -> [String: Any] {
+    static func enroll(configuration: [String: Any], ticket: String,
+                       shown: @escaping @Sendable (String) -> Void = { _ in }) async throws -> [String: Any] {
         try Task.checkCancellation()
         let data = try JSONSerialization.data(withJSONObject: configuration)
         let json = String(decoding: data, as: UTF8.self)
@@ -101,7 +102,7 @@ final class NativeIdentity: @unchecked Sendable {
             throw IdentityFailure(message: "The enrollment ticket must contain 64 hex digits.")
         }
         let issued = try await Task.detached(priority: .userInitiated) {
-            try blockingEnroll(json: json, ticket: ticket)
+            try blockingEnroll(json: json, ticket: ticket, shown: shown)
         }.value
         if Task.isCancelled {
             do { try deleteKey(issued.keyID) }
@@ -116,12 +117,17 @@ final class NativeIdentity: @unchecked Sendable {
 
     private struct Issued: Sendable { let chain: String; let keyID: String }
 
-    private static func blockingEnroll(json: String, ticket: String) throws -> Issued {
+    private static func blockingEnroll(json: String, ticket: String,
+                                       shown: @Sendable (String) -> Void) throws -> Issued {
         // Never re-enroll a registered key (including a revoked key). A fresh
         // tag also leaves any saved, working identity untouched on failure.
         let keyID = UUID().uuidString
         do {
             let identity = try NativeIdentity(newKeyID: keyID)
+            // The code `phux pair --confirm` asks about; showing it is never fatal.
+            if let code = (try? ticket.withCString({
+                try Self.object(phux_rune_ios_pairing_code($0, identity.handle))
+            }))?["code"] as? String { shown(code) }
             let response: [String:Any] = try json.withCString { configuration in
                 try ticket.withCString { ticket in
                     try Self.object(phux_rune_ios_enroll(configuration, ticket, identity.handle))

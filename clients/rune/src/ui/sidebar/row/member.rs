@@ -147,8 +147,8 @@ impl Member {
                 let p = m.presentation(desk);
                 Self {
                     id: m.id.clone(),
+                    caption: p.name.clone(),
                     name: p.name,
-                    caption: p.caption,
                     selected: shown == Some(&m.id),
                     mark: desk.activities.mark(&m.id),
                 }

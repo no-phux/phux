@@ -1,6 +1,7 @@
 //! `ResolvedAction` argument parsers and the pure workspace/kill
 //! helpers they feed.
 
+use crate::render::overlay::copy_mode::FAR;
 use phux_protocol::ResourceId;
 use phux_protocol::ids::SessionId;
 use phux_protocol::wire::frame::{Command, FrameKind, TerminalSignal};
@@ -28,6 +29,21 @@ pub(super) fn tab_click_action(index: usize) -> Option<phux_config::keybind::Res
         .args
         .insert("toggle".to_owned(), toml::Value::Boolean(true));
     Some(action)
+}
+
+/// Map a press on the status-bar row to its action: a tab commits
+/// `select-tab`, the `switch` chip the fleet, a navigation hint its
+/// action. The hit test lives with the painter, so targets match the paint.
+pub(in crate::attach) fn bar_click_action(
+    painter: Option<&crate::render::chrome::status_bar::StatusBarPainter>,
+    x: u16,
+) -> Option<phux_config::keybind::ResolvedAction> {
+    use crate::render::chrome::status_bar::widgets::CellHit;
+    match painter?.hit_at(x)? {
+        CellHit::Window(index) => tab_click_action(index),
+        CellHit::Switch => Some(bare_action("agent-fleet")),
+        CellHit::Action(action) => Some(bare_action(action)),
+    }
 }
 
 /// `focus-pane { tab, pane }`: the pane at DFS leaf ordinal `pane` of
@@ -99,6 +115,21 @@ pub(in crate::attach) fn offset_index(from: usize, delta: i64, len: usize) -> us
         from.saturating_sub(magnitude)
     } else {
         from.saturating_add(magnitude).min(last)
+    }
+}
+
+/// How many lines a scroll action moves a pane of so many rows, up when it is
+/// less than 0. A page is the rows less one, as copy mode pages.
+pub(in crate::attach) fn scroll_lines(action: &str, rows: u16) -> isize {
+    let page = isize::try_from(rows.saturating_sub(1).max(1)).unwrap_or(1);
+    let half = (page / 2).max(1);
+    match action {
+        "scroll-page-up" => -page,
+        "scroll-page-down" => page,
+        "scroll-half-page-up" => -half,
+        "scroll-half-page-down" => half,
+        "scroll-to-top" => -FAR,
+        _ => FAR,
     }
 }
 

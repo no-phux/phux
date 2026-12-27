@@ -67,6 +67,10 @@ impl TerminalActor {
             read_at,
         }) = evt
         else {
+            if evt.is_none() && self.reader_stopped() {
+                return PtyTurn::Continue;
+            }
+            self.leave = crate::actor::leave::Leave::No;
             // `Some(PtyEvent::Eof)` or a dropped sender (`None`).
             self.handle_pty_eof().await;
             return PtyTurn::Continue;
@@ -185,6 +189,7 @@ impl TerminalActor {
         self.observe_icon(payload);
         let started = std::time::Instant::now();
         self.terminal.borrow_mut().vt_write(payload);
+        self.unfinished.wrote(payload);
         let parsed = std::time::Instant::now();
         self.publish_input_snapshot();
         self.terminal_dirty_since_tick = true;

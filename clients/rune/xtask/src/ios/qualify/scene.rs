@@ -13,6 +13,9 @@ use super::reader::{READER_SIGNAL, validate_reader};
 use super::reports::{GLASS_SIGNAL, INPUT_GATE, SESSION, Scene, input_gate_reason};
 use super::reports::{validate_cycle, validate_glass, validate_report, validate_tree};
 
+/// Tries of bringing the running app forward.
+const FOREGROUND_ATTEMPTS: u32 = 2;
+
 fn json(path: &Path) -> Result<Value> {
     let data = fs::read(path)?;
     serde_json::from_slice(&data).context(format!("malformed {}", path.display()))
@@ -110,7 +113,10 @@ impl Lane {
         let foreground = documents.join("rune-foreground.json");
         remove(&lifecycle)?;
         remove(&foreground)?;
-        self.simctl(&["launch", &udid, &bundle])?;
+        // On a loaded runner this command hung for 30s although the app had
+        // come forward and taken input. The app is running, so a second one
+        // only brings it forward again; the receipts below prove the rest.
+        self.simctl_with(&["launch", &udid, &bundle], 30, FOREGROUND_ATTEMPTS)?;
         let input = "no native terminal input after foregrounding";
         self.await_file(&foreground, pid, input)?;
         let ready = fs::read(&foreground)?;

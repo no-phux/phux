@@ -224,6 +224,27 @@ pub(crate) fn search_loaded(
     hits
 }
 
+/// The most hits of a search in a terminal that nothing else tracks.
+#[cfg(feature = "line2")]
+const MAX_PLAIN_MATCHES: usize = 128 * 1024;
+
+/// Every hit for `needle` in `terminal`, oldest first, as [`search_loaded`]
+/// has them.
+#[cfg(feature = "line2")]
+pub(crate) fn search_terminal(terminal: &GhosttyTerminal<'_>, needle: &str) -> Vec<SearchMatch> {
+    use phux_client_core::engine::ghostty::scan_history_for_needle;
+
+    let found = scan_history_for_needle(terminal, needle, MAX_PLAIN_MATCHES, true);
+    let hits = found.unwrap_or_default().into_iter();
+    hits.map(|(start, end)| SearchMatch {
+        start_row: start.y,
+        start_col: start.x,
+        end_row: end.y,
+        end_col: end.x,
+    })
+    .collect()
+}
+
 /// The hit a search from document cell `from` lands on: the first one after
 /// it, or (`backward`) the last one before it, wrapping around the ends.
 #[must_use]

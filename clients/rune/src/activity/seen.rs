@@ -62,6 +62,17 @@ impl Activities {
         self.settled(id, before)
     }
 
+    /// Whether `id` holds something nobody has looked at: output the server
+    /// marked, or a bell, finish or result this window holds.
+    pub fn unseen(&self, id: &ResourceId) -> bool {
+        self.terminals.get(id).is_some_and(|a| {
+            a.unseen.is_some_and(|mark| mark > PaneUnseen::Seen)
+                || a.held_bell()
+                || a.held_done()
+                || a.held_finish().is_some()
+        })
+    }
+
     /// Whether `id` waits on a person: a mark that needs you, but not a
     /// bell rung where no agent runs, which asks nobody anything.
     pub fn waits_on_you(&self, id: &ResourceId) -> bool {

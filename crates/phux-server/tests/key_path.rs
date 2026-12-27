@@ -24,7 +24,13 @@ static ALLOC: alloc::Counting = alloc::Counting::system();
 /// time, so a multiple of that; a cost not paid by every key still shows.
 const KEYS: u64 = 64;
 
-/// What [`KEYS`] keys took, divided among them.
+/// Batches of [`KEYS`] that are counted; the one with the fewest allocations
+/// is taken. The allocator counts every thread of the process, the test
+/// harness too, and what those add is no cost of a key. A cost of a key is in
+/// every batch.
+const BATCHES: usize = 5;
+
+/// What one key took.
 #[derive(Debug, PartialEq, Eq)]
 struct PerKey {
     /// The server's one state lock, taken by any thread.
@@ -35,6 +41,16 @@ struct PerKey {
     handoffs: u64,
     /// Heap allocations.
     allocations: u64,
+}
+
+/// `total` divided among [`KEYS`] keys, which all cost the same.
+fn each(total: u64) -> u64 {
+    assert_eq!(total % KEYS, 0, "{total} over {KEYS} keys");
+    total / KEYS
+}
+
+fn allocations() -> u64 {
+    alloc::stats().unwrap().allocs
 }
 
 struct Typing {
@@ -61,29 +77,33 @@ impl Typing {
         for _ in 0..KEYS {
             self.press(&framed);
         }
-        let marks = |pane: &TypingPane| {
-            (
-                SharedState::locks_taken(),
-                fast_pty::locks_taken(),
-                pane.written(),
-            )
-        };
-        let before = marks(&self.pane);
-        let allocs = alloc::stats().unwrap().allocs;
-        let handoffs: usize = (0..KEYS).map(|_| self.press(&framed)).sum();
-        let allocs = alloc::stats().unwrap().allocs - allocs;
-        let after = marks(&self.pane);
-        assert_eq!(after.2 - before.2, KEYS, "each key is one byte");
-        let each = |total: u64| {
-            assert_eq!(total % KEYS, 0, "{total} over {KEYS} keys");
-            total / KEYS
-        };
+        let quietest = (0..BATCHES)
+            .map(|_| self.batch(&framed))
+            .min_by_key(|took| took.allocations)
+            .unwrap();
         PerKey {
-            state_locks: each(after.0 - before.0),
-            writer_locks: each(after.1 - before.1),
-            handoffs: each(handoffs as u64),
-            allocations: each(allocs),
+            state_locks: each(quietest.state_locks),
+            writer_locks: each(quietest.writer_locks),
+            handoffs: each(quietest.handoffs),
+            allocations: each(quietest.allocations),
         }
+    }
+
+    /// What [`KEYS`] keys took together.
+    fn batch(&mut self, framed: &bytes::BytesMut) -> PerKey {
+        let written = self.pane.written();
+        let locks = (SharedState::locks_taken(), fast_pty::locks_taken());
+        let allocs = allocations();
+        let handoffs: usize = (0..KEYS).map(|_| self.press(framed)).sum();
+        let allocs = allocations() - allocs;
+        let took = PerKey {
+            state_locks: SharedState::locks_taken() - locks.0,
+            writer_locks: fast_pty::locks_taken() - locks.1,
+            handoffs: handoffs as u64,
+            allocations: allocs,
+        };
+        assert_eq!(self.pane.written() - written, KEYS, "each key is one byte");
+        took
     }
 
     /// Allocations and state locks for one chunk of output, from the actor
@@ -98,12 +118,14 @@ impl Typing {
         // when it is first locked.
         let ring = phux_server::resource::output_broadcast_capacity() as u64;
         (0..ring.max(KEYS)).for_each(|_| forward());
-        let before = (alloc::stats().unwrap().allocs, SharedState::locks_taken());
-        (0..KEYS).for_each(|_| forward());
-        let after = (alloc::stats().unwrap().allocs, SharedState::locks_taken());
-        let (allocs, locks) = (after.0 - before.0, after.1 - before.1);
-        assert_eq!((allocs % KEYS, locks % KEYS), (0, 0), "{allocs} {locks}");
-        (allocs / KEYS, locks / KEYS)
+        let mut batch = || {
+            let before = (allocations(), SharedState::locks_taken());
+            (0..KEYS).for_each(|_| forward());
+            let after = (allocations(), SharedState::locks_taken());
+            (after.0 - before.0, after.1 - before.1)
+        };
+        let (allocs, locks) = (0..BATCHES).map(|_| batch()).min().unwrap();
+        (each(allocs), each(locks))
     }
 }
 

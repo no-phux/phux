@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
+use phux_core::PrincipalId;
 use phux_protocol::kinds::Verbs;
 use phux_protocol::scope::{EffectiveClause, Selector, TerminalScopeSet};
 use tokio_util::sync::CancellationToken;
@@ -88,7 +89,8 @@ impl Watcher {
     /// or `None` when nothing is watched.
     pub(crate) fn sweep(&mut self, state: &SharedState) -> Option<Duration> {
         let watched = state.with(ServerState::watched_connections);
-        if watched.is_empty() {
+        let leases = state.with(ServerState::watched_leases);
+        if watched.is_empty() && leases.is_empty() {
             return None;
         }
         let registry = self.observe(state);
@@ -104,6 +106,14 @@ impl Watcher {
                     }
                     next_expiry = earliest(next_expiry, kept.expires_at);
                 }
+            }
+        }
+        // A `--ttl` lease outlives its taker's connection, so its grant is
+        // judged here too.
+        for taker in &leases {
+            match judge(taker, &registry, &mut stores, now) {
+                Err(_) => release_principal_leases(state, taker.grant.principal()),
+                Ok(kept) => next_expiry = earliest(next_expiry, kept.expires_at),
             }
         }
         if let RegistryView::Snapshot { registry, .. } = registry {
@@ -234,6 +244,17 @@ pub(crate) fn revoke_connection(state: &SharedState, client: ClientId, revocatio
     }
     info!(target: POLICY_TARGET, ?client, ?revocation, "authority withdrawn; closing the connection");
     crate::runtime::connections::fire_client_detached(state, client, detached_from);
+}
+
+/// Release every input lease `principal` holds past its connections, its
+/// credential gone, announced as a revoked connection's own leases are.
+pub(crate) fn release_principal_leases(state: &SharedState, principal: &PrincipalId) {
+    state.with_mut(|s| {
+        for pane in s.release_principal_leases(principal) {
+            info!(target: POLICY_TARGET, ?principal, ?pane, "authority withdrawn; input lease released");
+            crate::runtime::connections::announce_lease_release(s, pane, None);
+        }
+    });
 }
 
 /// Whether `connection`'s authority still stands at `now`, and until when.

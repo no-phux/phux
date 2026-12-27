@@ -21,6 +21,14 @@ pub unsafe extern "C" fn phux_rune_ios_keyboard(pointer: *mut c_void, target: f6
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_foreground(pointer: *mut c_void) {
+    attempt(|| {
+        mobile::foreground(unsafe { host(pointer)? }.layer.runtime_mut());
+        Ok(())
+    });
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
     attempt(|| {
         mobile::path_changed(unsafe { host(pointer)? }.layer.runtime_mut());

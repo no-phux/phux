@@ -74,6 +74,12 @@ impl FrameAssembler {
             }
         }
     }
+
+    /// Whether a whole frame is already buffered (see
+    /// [`FrameReader::frame_waiting`]).
+    pub(crate) fn frame_waiting(&self) -> bool {
+        frame_complete(&self.buf, phux_protocol::wire::frame::MAX_FRAME_LEN).unwrap_or(false)
+    }
 }
 
 /// Whether `buf` starts with one whole frame within `max_len`; a bad length
@@ -122,6 +128,10 @@ impl FrameReader for UdsReader {
         self.frames
             .read_frame_capped(&mut self.reader, max_len)
             .await
+    }
+
+    fn frame_waiting(&self) -> bool {
+        self.frames.frame_waiting()
     }
 }
 

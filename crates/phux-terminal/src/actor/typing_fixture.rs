@@ -138,6 +138,7 @@ impl TypingPane {
             master,
             child: Box::new(NoChild),
             reader: park::PtyReader::absent(),
+            drain_budget: std::time::Duration::ZERO,
             writer_thread: None,
             fast: Arc::clone(&fast),
         };

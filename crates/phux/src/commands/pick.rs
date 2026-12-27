@@ -11,13 +11,10 @@ use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
 use phux_client_core::ask::PICK_ID_PREFIX;
+use phux_protocol::text::{plain_answer, plain_answers};
 use rustix::termios::{self, LocalModes, OptionalActions};
 
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
-
-/// The ask contract's own ceiling on suggestions (`REPORT_ASKED`).
-// ponytail: a client card offers only the first 16; the terminal list has all.
-const MAX_SUGGESTIONS: usize = 16;
 
 /// What one chunk of terminal input decided.
 #[derive(Debug, PartialEq, Eq)]
@@ -79,10 +76,10 @@ impl Picker<'_> {
 /// The item `typed` names: its exact text (what a client's card types), else
 /// its 1-based number in the list.
 fn resolve<'a>(items: &'a [String], typed: &str) -> Option<&'a str> {
-    let typed = typed.trim();
+    let typed = &plain_answer(typed);
     items
         .iter()
-        .find(|item| item.trim() == typed)
+        .find(|item| plain_answer(item) == *typed)
         .or_else(|| {
             let index: usize = typed.parse().ok()?;
             items.get(index.checked_sub(1)?)
@@ -91,19 +88,18 @@ fn resolve<'a>(items: &'a [String], typed: &str) -> Option<&'a str> {
 }
 
 /// The OSC 2 sentinel offering `items` as answers to `prompt`. Items a title
-/// cannot carry (a `|`, a control character) stay terminal-only.
+/// cannot carry (a `|`), and those past the first 16, stay terminal-only.
 fn ask_title(id: &str, prompt: &str, items: &[String]) -> String {
     let clean = |text: &str| text.chars().filter(|c| !c.is_control()).collect::<String>();
-    let suggestions: Vec<String> = items
+    let suggestions: Vec<&str> = items
         .iter()
-        .map(|item| clean(item))
-        .filter(|item| !item.contains('|') && !item.trim().is_empty())
-        .take(MAX_SUGGESTIONS)
+        .filter(|item| !item.contains('|'))
+        .map(String::as_str)
         .collect();
     let question = clean(prompt).replace("?s=", "? s=");
     format!(
         "\x1b]2;phux-ask[{id}]:{question}?s={}\x07",
-        suggestions.join("|")
+        plain_answers(suggestions).join("|")
     )
 }
 

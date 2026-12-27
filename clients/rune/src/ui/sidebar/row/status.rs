@@ -1,10 +1,12 @@
 //! What a row says beyond its name and place: a pane on its way, one that
 //! never came (both in its tile's place), and how much room its words get.
 
-use rune::{Color, El};
+use rune::{Color, El, text};
 
+use super::super::super::state_marks::{dot_size, face};
 use super::super::super::{Paint, Tokens, element_keys, motion};
-use super::{Row, place};
+use super::{Row, STATE_WORD, place};
+use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::ui::tokens::Voice;
 
@@ -59,6 +61,33 @@ impl Row<'_> {
         }
     }
 
+    /// Attention earns a word in the row, in its state's tone. The tile's
+    /// badge already shows routine states, and every state is named in the
+    /// row's description.
+    pub(super) fn attention(&self, t: &Tokens) -> Option<El> {
+        self.attention_el(false, t)
+    }
+
+    pub(super) fn attention_el(&self, truncate: bool, t: &Tokens) -> Option<El> {
+        if !self.mark.needs_you() || self.mark == Mark::Done {
+            return None;
+        }
+        let f = face(self.mark, t);
+        f.word.map(|word| {
+            let word = text(word)
+                .key(STATE_WORD)
+                .font(t.ty.caption.medium())
+                .color(f.ink)
+                .a11y_hidden();
+            let word = if truncate {
+                word.min_w(0.0).truncate()
+            } else {
+                word
+            };
+            motion::turn(word, t)
+        })
+    }
+
     /// What leads a row: its tile, or in the tile's place (as a browser's
     /// tab trades its icon for a spinner) a pane on its way, or one that
     /// never came, its whole story in the tooltip. The two take turns in
@@ -73,12 +102,27 @@ impl Row<'_> {
         let shown = self
             .status(t)
             .unwrap_or_else(|| rune::el().key("row-tile").child(self.identity(ground, t)));
+        // Output nobody has seen: a quiet dot at the tile's corner, where a
+        // louder mark would wear its badge.
+        let dot = dot_size(t);
+        let unread = self.unread.then(|| {
+            (rune::el()
+                .key("row-unread")
+                .size(dot, dot)
+                .radius(dot / 2.0))
+            .pin(None, None, Some(t.space.s0), Some(t.space.s0))
+            .inert()
+            .fill(t.roles.text.dim.paint())
+            .border(t.space.hairline, ground)
+            .a11y_hidden()
+        });
         motion::turns(
             rune::el()
                 .key("row-lead")
                 .size(size, size)
                 .center()
-                .child(motion::turn(shown, t)),
+                .child(motion::turn(shown, t))
+                .children(unread),
         )
     }
 

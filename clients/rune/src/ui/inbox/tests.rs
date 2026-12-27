@@ -15,8 +15,10 @@ use crate::test_support::{QUESTION_TIME, assert_no_typing};
 
 mod delivery;
 mod grid;
+mod hold;
 mod layout;
 mod polish;
+mod recap;
 mod scene;
 mod surface;
 mod unanswerable;
@@ -571,6 +573,7 @@ fn a_waiting_card_places_its_pane_without_repeating_the_title() {
         ask: None,
         host: None,
         background: false,
+        recap: None,
     };
     assert_eq!(super::place(&shell), "phux");
     let remote = crate::inbox::Waiting {

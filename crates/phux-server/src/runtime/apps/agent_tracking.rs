@@ -42,8 +42,10 @@ impl ServerState {
         &mut self,
         terminal: ResourceId,
         source: AskedSource,
-        payload: AskedPayload,
+        mut payload: AskedPayload,
     ) -> AskedTransition {
+        // Every source comes through here, so no client is offered less than it sends.
+        payload.suggestions = phux_protocol::text::plain_answers(payload.suggestions);
         self.app_slot_mut::<AgentState>()
             .asked
             .report(terminal, source, payload)

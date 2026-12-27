@@ -114,6 +114,7 @@ async fn native_preflight_failure_flushes_error_then_duplex_eof() {
                 .send(Ok(ConsumerAttachOutcome {
                     tick_managed: false,
                     state_sync_bootstrap: None,
+                    replaced_last_seq: None,
                 }))
                 .expect("registration reply");
             stub.native_bootstrap

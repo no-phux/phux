@@ -9,11 +9,11 @@ use crate::server::Server;
 
 const UP: &[u8] = b"\x1b[<64;5;5M";
 const DOWN: &[u8] = b"\x1b[<65;5;5M";
-/// On the first line while the person reads back.
+/// On the first line below the bar while the person reads back.
 const MARK: &str = " lines down";
 
 fn first(screen: &[String]) -> Option<&str> {
-    screen[0].split_whitespace().next()
+    screen[1].split_whitespace().next()
 }
 
 fn is_now(screen: &[String]) -> bool {
@@ -31,12 +31,14 @@ fn a_person_reads_back_and_returns() {
     desk.shows(" 3 lines down");
     desk.types(DOWN);
     desk.until("it is back", is_now);
-    desk.types(b"\x01[k");
-    desk.shows(" 1 lines down");
-    desk.types(b"g");
+    desk.types(b"\x01[g");
     desk.until("the first line", |screen| first(screen) == Some("1"));
-    // Nothing of that was typed.
+    // It stays there when copying is over, until something is typed.
     desk.types(b"q");
+    desk.until("no more copying", |screen| {
+        first(screen) == Some("1") && !screen.iter().any(|line| line.contains("Copy mode"))
+    });
+    desk.runs("echo $((30+3))", "33");
     desk.until("it is back", is_now);
     desk.types(UP);
     desk.shows(" 3 lines down");
@@ -110,8 +112,8 @@ fn output_does_not_move_what_is_read() {
     std::fs::write(go, "").unwrap();
     desk.shows(" 103 lines down");
     assert_eq!(first(&desk.screen()), first(&read));
-    assert_eq!(desk.screen()[1..], read[1..]);
-    desk.types(b"\x01[q");
+    assert_eq!(desk.screen()[2..], read[2..]);
+    desk.types(b"\r");
     desk.shows("1100");
     desk.detaches();
 }
@@ -133,7 +135,8 @@ fn the_wheel_is_for_a_program_that_wants_it() {
     let mut desk = Desk::new(&server, "work");
     desk.shows("ready");
     desk.types(UP);
-    desk.shows("^[[<64;5;5M");
+    // The bar is above it.
+    desk.shows("^[[<64;5;4M");
     desk.detaches();
 }
 

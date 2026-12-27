@@ -84,7 +84,10 @@ fn search(desk: &Desk, t: &Tokens) -> El {
         // Reserve the clear target so typing the first character or clearing
         // the last one never resizes the editor under its caret.
         .child(if desk.settings_ui.query.text.is_empty() {
-            el().size(s.touch_min, s.touch_min).opacity(rune::Color::TRANSPARENT.a).inert().a11y_hidden()
+            el().size(s.touch_min, s.touch_min)
+                .opacity(rune::Color::TRANSPARENT.a)
+                .inert()
+                .a11y_hidden()
         } else {
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::Ghost)
@@ -309,7 +312,10 @@ fn content(desk: &Desk, t: &Tokens) -> El {
     } else {
         results
     };
-    let body = col().w_full().padding(s.s4).gap(s.s4)
+    let body = col()
+        .w_full()
+        .padding(s.s4)
+        .gap(s.s4)
         .frame_motion(rune::Anim::INSTANT)
         // A search must never conceal an update failure or protocol warning.
         .children(updates::warnings(desk, t))

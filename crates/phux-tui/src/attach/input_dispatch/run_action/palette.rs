@@ -8,6 +8,7 @@
 
 use crate::attach::input_dispatch::pickers::{WindowNames, window_picker_items};
 use crate::attach::palette_recent;
+use crate::render::Theme;
 use crate::render::overlay::{SelectItem, SelectList};
 
 use super::ActionCall;
@@ -47,20 +48,22 @@ pub(in crate::attach) fn push_action_finder(ActionCall { ctx, panes, .. }: Actio
         },
     });
     *ctx.host_refresh_request = true;
-    ctx.overlays.push(Box::new(
-        SelectList::new("Commands", items, ctx.theme)
-            .with_placeholder(PLACEHOLDER)
-            .with_recents(palette_recent::default_path())
-            .with_live_key(PALETTE_LIVE_KEY)
-            .without_vi_navigation(),
-    ));
+    ctx.overlays.push(Box::new(finder(items, ctx.theme)));
+}
+
+/// The palette with these rows in it.
+pub(in crate::attach) fn finder(items: Vec<SelectItem>, theme: &Theme) -> SelectList {
+    SelectList::new("Commands", items, theme)
+        .with_placeholder(PLACEHOLDER)
+        .with_recents(palette_recent::default_path())
+        .with_live_key(PALETTE_LIVE_KEY)
+        .without_vi_navigation()
 }
 
 /// The palette's rows: recent commands (empty query only), every command
 /// under its category with a recency boost, then every session's tabs. The
 /// recording marker shows only while a recording is live.
 pub(in crate::attach) fn palette_rows(src: &PaletteSources<'_>) -> Vec<SelectItem> {
-    let recent = palette_recent::load(&palette_recent::default_path());
     let mut commands = crate::attach::action_registry::palette_items(
         Some(src.keybindings),
         src.plugin_actions,
@@ -72,9 +75,6 @@ pub(in crate::attach) fn palette_rows(src: &PaletteSources<'_>) -> Vec<SelectIte
     ));
     if !phux_record::recording_live() {
         commands.retain(|item| item.action.action != "rec-mark");
-    }
-    for item in commands.iter_mut().filter(|item| !item.is_header()) {
-        item.boost = palette_recent::boost(&recent, &item.action);
     }
     let places = window_picker_items(
         src.workspace,
@@ -88,9 +88,19 @@ pub(in crate::attach) fn palette_rows(src: &PaletteSources<'_>) -> Vec<SelectIte
         src.peers.focused_session,
         src.peers.session_order,
     );
+    let mut items = led_by_recent(commands);
+    items.extend(named_switches(places));
+    items
+}
+
+/// `commands` with a recency boost, after those run lately.
+pub(in crate::attach) fn led_by_recent(mut commands: Vec<SelectItem>) -> Vec<SelectItem> {
+    let recent = palette_recent::load(&palette_recent::default_path());
+    for item in commands.iter_mut().filter(|item| !item.is_header()) {
+        item.boost = palette_recent::boost(&recent, &item.action);
+    }
     let mut items = recent_rows(&recent, &commands);
     items.extend(commands);
-    items.extend(named_switches(places));
     items
 }
 

@@ -220,6 +220,7 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>, hidden: bool) ->
         .standard_menus()
         .on_quit(|desk: &mut Desk, _| {
             desk.flush_closed_tabs();
+            desk.send_held_answer();
             desk.save_frame();
         })
         .on_close(|desk: &mut Desk, tx| desk.window_closed(tx))

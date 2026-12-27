@@ -266,6 +266,15 @@ pub(super) fn badge_windows(
     }
 }
 
+/// A tab's name in the chrome. A locked one (`lock-tab`) wears a lock.
+pub(super) fn tab_label(name: String, locked: bool) -> String {
+    if locked {
+        format!("\u{1f512}{name}")
+    } else {
+        name
+    }
+}
+
 /// The window widget's input. Labels prefer a user-given name, then the
 /// agent name, the OSC title, the cwd, and finally the auto-numbered name.
 pub(super) fn window_infos(
@@ -298,12 +307,7 @@ pub(super) fn window_infos(
             let branch = focus.and_then(|fid| vcs.branch_for_pane(fid));
             let name = display_window_name(&w.name, focus, panes, agent_meta);
             crate::render::chrome::status_bar::widgets::WindowInfo {
-                // A locked tab (`lock-tab`) wears a lock.
-                name: if w.locked {
-                    format!("\u{1f512}{name}")
-                } else {
-                    name
-                },
+                name: tab_label(name, w.locked),
                 active,
                 zoomed: active && zoomed.is_some(),
                 attention,

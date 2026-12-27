@@ -129,6 +129,19 @@ pub unsafe extern "C" fn phux_rune_ios_enroll(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_pairing_code(
+    ticket: *const c_char,
+    identity: *mut c_void,
+) -> *mut c_char {
+    attempt(|| {
+        let signer =
+            unsafe { optional_signer(identity) }.ok_or("The device key is unavailable.")?;
+        let code = mobile::pairing_code(unsafe { text(ticket)? }, signer.as_ref())?;
+        string(json!({"code": code}))
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_enrollment_validate(config: *const c_char) -> *mut c_char {
     attempt(|| {
         unsafe { parse_configuration(config)? }.enrollment_target()?;

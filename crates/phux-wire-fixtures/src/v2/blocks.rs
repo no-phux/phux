@@ -63,6 +63,9 @@ pub(super) fn outcomes() -> Vec<Value> {
     ]
 }
 
+/// 32 times the byte 1.
+const DIGEST: &str = "aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaq";
+
 fn whys() -> Vec<Value> {
     vec![
         json!("not_placed"),
@@ -166,7 +169,7 @@ pub(super) fn stop() -> Value {
 
 fn new_block(start: &str, acts_for: &Value) -> Value {
     json!({
-        "key": block(9), "made_by": made_by(), "name": "tests", "options_digest": vec![1; 32],
+        "key": block(9), "made_by": made_by(), "name": "tests", "options_digest": DIGEST,
         "on_end": "keep", "bound_to": block(1), "runs_in": here(1), "acts_for": acts_for,
         "reach": "granted", "external": "x", "borrow": true, "start": start,
     })
@@ -230,7 +233,7 @@ fn ops() -> Vec<Value> {
         json!({"undo_close": {"close": OPERATION}}),
         json!({"stop_run": {"block": block(1), "run": 2, "force": true}}),
         json!({"run_again": {
-            "block": block(1), "expected": 2, "options_digest": vec![1; 32],
+            "block": block(1), "expected": 2, "options_digest": DIGEST,
         }}),
         json!({"undo": {"original": OPERATION}}),
     ];

@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -47,7 +47,7 @@ pub(super) struct PtyReader {
 #[derive(Debug)]
 enum ReaderInner {
     Shared(u64),
-    Dedicated(JoinHandle<()>),
+    Dedicated(JoinHandle<()>, Arc<AtomicBool>),
 }
 
 impl PtyReader {
@@ -63,9 +63,18 @@ impl PtyReader {
     pub(super) fn shutdown(&mut self) -> Option<JoinHandle<()>> {
         match self.inner.take() {
             Some(ReaderInner::Shared(id)) => shared_shutdown(id),
-            Some(ReaderInner::Dedicated(handle)) => Some(handle),
+            Some(ReaderInner::Dedicated(handle, _)) => Some(handle),
             None => None,
         }
+    }
+
+    /// Read no more, and leave what is not read yet to whoever reads the
+    /// master next. The channel closes once the last of it is sent.
+    pub(super) fn stop(&mut self) {
+        if let Some(ReaderInner::Dedicated(_, cancel)) = &self.inner {
+            cancel.store(true, Ordering::Release);
+        }
+        self.detach();
     }
 
     /// Like [`Self::shutdown`], but do not join. Used when the child is
@@ -102,7 +111,7 @@ pub(super) enum ReaderPlace {
 #[cfg(test)]
 pub(super) fn reader_place(reader: &PtyReader) -> ReaderPlace {
     match reader.inner.as_ref() {
-        Some(ReaderInner::Dedicated(_)) => ReaderPlace::Dedicated,
+        Some(ReaderInner::Dedicated(..)) => ReaderPlace::Dedicated,
         Some(ReaderInner::Shared(id)) => shared_park()
             .and_then(|park| park.place(*id))
             .unwrap_or(ReaderPlace::Gone),
@@ -121,9 +130,7 @@ pub(super) fn attach(file: File, tx: mpsc::Sender<PtyEvent>, drain_budget: Durat
     let file = PtyMaster { file, drain_budget };
     match shared_park() {
         Some(park) => park.deposit(file, tx),
-        None => PtyReader {
-            inner: Some(ReaderInner::Dedicated(spawn_dedicated(file, tx))),
-        },
+        None => spawn_dedicated(file, tx),
     }
 }
 
@@ -159,7 +166,7 @@ struct Park {
 
 struct Slot {
     state: SlotState,
-    cancel: std::sync::Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -211,15 +218,13 @@ impl Park {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         if let Err(err) = self.reactor.add(file.as_fd(), id) {
             tracing::warn!(?err, "parking a pty failed; using a dedicated reader");
-            return PtyReader {
-                inner: Some(ReaderInner::Dedicated(spawn_dedicated(file, tx))),
-            };
+            return spawn_dedicated(file, tx);
         }
         self.slots().insert(
             id,
             Slot {
                 state: SlotState::Parked(ParkedPty { file, tx }),
-                cancel: std::sync::Arc::new(AtomicBool::new(false)),
+                cancel: Arc::new(AtomicBool::new(false)),
                 join: None,
             },
         );
@@ -313,7 +318,7 @@ impl Park {
         else {
             return None;
         };
-        let cancel = std::sync::Arc::clone(&slot.cancel);
+        let cancel = Arc::clone(&slot.cancel);
         drop(slots);
         Some(ReadJob {
             file: parked.file,
@@ -341,9 +346,9 @@ impl Park {
 
     fn spawn_hot(&'static self, id: u64, job: ReadJob, pending: Vec<PtyEvent>) {
         self.reactor.delete(job.file.as_fd());
-        let ready = std::sync::Arc::new(AtomicBool::new(false));
-        let ready_for_thread = std::sync::Arc::clone(&ready);
-        let cancel = std::sync::Arc::clone(&job.cancel);
+        let ready = Arc::new(AtomicBool::new(false));
+        let ready_for_thread = Arc::clone(&ready);
+        let cancel = Arc::clone(&job.cancel);
         let file = job.file;
         let tx = job.tx;
         let handle = std::thread::Builder::new()

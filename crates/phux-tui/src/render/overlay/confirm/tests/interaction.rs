@@ -20,18 +20,17 @@ fn tab_moves_focus_to_the_approval_button_and_enter_presses_it() {
     );
 }
 
-#[test]
-fn clicking_a_button_presses_it() {
-    let mut overlay = clipboard();
+/// Press and release the left button on `label`.
+fn click(overlay: &mut ConfirmOverlay, label: &str) -> [OverlayCommand; 2] {
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     overlay.render(area, &mut buf);
     let (x, y) = (0..area.height)
         .find_map(|y| {
             let row: String = (0..area.width).map(|x| buf[(x, y)].symbol()).collect();
-            row.find("Allow").map(|x| (x, y))
+            row.find(label).map(|x| (x, y))
         })
-        .expect("the Allow button is painted");
+        .expect("the button is painted");
     let at = |action| MouseEvent {
         action,
         button: MouseButton::Left,
@@ -39,14 +38,45 @@ fn clicking_a_button_presses_it() {
         x: f64::from(u16::try_from(x).expect("fits") + 1),
         y: f64::from(y),
     };
-    assert_eq!(
-        overlay.handle_mouse(&at(MouseAction::Press)),
-        OverlayCommand::Stay
-    );
-    assert_eq!(
-        overlay.handle_mouse(&at(MouseAction::Release)),
-        OverlayCommand::SetClipboard(ClipboardText("secret".to_owned()))
-    );
+    [MouseAction::Press, MouseAction::Release].map(|action| overlay.handle_mouse(&at(action)))
+}
+
+fn copies() -> OverlayCommand {
+    OverlayCommand::SetClipboard(ClipboardText("secret".to_owned()))
+}
+
+#[test]
+fn clicking_a_button_presses_it() {
+    let clicked = click(&mut clipboard(), "Allow");
+    assert_eq!(clicked, [OverlayCommand::Stay, copies()]);
+}
+
+/// A program raises this one while the person may be typing.
+#[test]
+fn a_copy_is_allowed_only_after_a_pause_and_denied_at_once() {
+    let mut overlay = new_clipboard();
+    let stays = [OverlayCommand::Stay, OverlayCommand::Stay];
+    assert_eq!(click(&mut overlay, "Allow"), stays);
+    let y = press(PhysicalKey::Y);
+    assert_eq!(overlay.handle_key(&y), OverlayCommand::Stay);
+    let mut on_allow = new_clipboard();
+    let area = Rect::new(0, 0, 80, 24);
+    on_allow.render(area, &mut Buffer::empty(area));
+    for key in [PhysicalKey::Tab, PhysicalKey::Enter] {
+        assert_eq!(on_allow.handle_key(&press(key)), OverlayCommand::Stay);
+    }
+    on_allow.shown = on_allow.shown.map(Shown::armed);
+    assert_eq!(on_allow.handle_key(&press(PhysicalKey::Enter)), copies());
+    // The same dialog, once the person had time to see it.
+    overlay.shown = overlay.shown.map(Shown::armed);
+    assert_eq!(overlay.handle_key(&y), copies());
+
+    for key in [PhysicalKey::Escape, PhysicalKey::N, PhysicalKey::Enter] {
+        let denied = new_clipboard().handle_key(&press(key));
+        assert_eq!(denied, OverlayCommand::Dismiss);
+    }
+    let denied = click(&mut new_clipboard(), "Deny");
+    assert_eq!(denied, [OverlayCommand::Stay, OverlayCommand::Dismiss]);
 }
 
 #[test]

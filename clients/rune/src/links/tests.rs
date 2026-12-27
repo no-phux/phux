@@ -116,6 +116,7 @@ fn frame(rows: &[&str], cols: u16, link: Option<&(&str, std::ops::Range<u16>)>) 
         rows: u16::try_from(rows.len()).unwrap(),
         cursor: Cursor::default(),
         scrollbar: Scrollbar::default(),
+        scrolled: 0,
         colors: FrameColors::default(),
         images: Vec::new(),
         damage: GridDamage::default(),

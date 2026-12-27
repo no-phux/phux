@@ -1,3 +1,4 @@
+use phux_core::PrincipalId;
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::LeaseEpoch;
 use phux_protocol::wire::frame::AgentEvent;
@@ -43,9 +44,44 @@ impl ServerState {
     /// outlives `client`'s connection (a `phux take --ttl`): any connection
     /// of that principal may type and give it back.
     pub(crate) fn pin_input_lease(&mut self, terminal: ResourceId, client: ClientId) {
-        let principal = self.actor_for(client).principal;
-        let kind = self.principal_kind(client);
-        self.leases.pin(terminal, principal, kind);
+        let taker = crate::policy::WatchedConnection {
+            client,
+            grant: self
+                .connection_grant(client)
+                .cloned()
+                .unwrap_or_else(crate::policy::ConnectionGrant::owner),
+            bearer: self.bearer_admission(client).cloned(),
+        };
+        self.leases.pin(terminal, taker);
+    }
+
+    /// Every lease that outlives its connection on a grant the revocation
+    /// watcher must re-judge (see [`Self::watched_connections`]), as its
+    /// taker.
+    #[must_use]
+    pub(crate) fn watched_leases(&self) -> Vec<crate::policy::WatchedConnection> {
+        self.leases
+            .pinned()
+            .filter(|(_, taker)| !taker.grant.is_owner() || taker.bearer.is_some())
+            .map(|(_, taker)| taker.clone())
+            .collect()
+    }
+
+    /// Release, as the server, every lease `principal` holds past its
+    /// connections: its credential was revoked. The panes released.
+    pub(crate) fn release_principal_leases(&mut self, principal: &PrincipalId) -> Vec<ResourceId> {
+        let panes: Vec<_> = self
+            .leases
+            .pinned()
+            .filter(|(_, taker)| taker.grant.principal() == principal)
+            .map(|(pane, _)| pane)
+            .collect();
+        for pane in &panes {
+            // The lease's TTL goes with it.
+            self.refresh_input_lease_expiry(*pane, false);
+            self.expire_input_lease(*pane);
+        }
+        panes
     }
 
     /// Whether someone else's lease on `terminal` keeps `client`'s input
@@ -57,7 +93,7 @@ impl ServerState {
             && self
                 .leases
                 .principal(terminal)
-                .is_none_or(|(principal, _)| *principal != self.actor_for(client).principal)
+                .is_none_or(|taker| *taker.grant.principal() != self.actor_for(client).principal)
     }
 
     /// `client`'s `RELEASE_INPUT`: release `terminal`'s lease if it is
@@ -121,7 +157,7 @@ impl ServerState {
             let held_by = self
                 .leases
                 .principal(terminal)
-                .map_or_else(|| self.principal_kind(holder), |(_, kind)| *kind);
+                .map_or_else(|| self.principal_kind(holder), |taker| taker.grant.kind());
             holder != client && held_by.is_human() && !self.principal_kind(client).is_human()
         })
     }

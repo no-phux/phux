@@ -92,6 +92,9 @@ pub struct ConsumerAttachOutcome {
     pub tick_managed: bool,
     /// Atomic synthesized bootstrap when the actor owns live emission.
     pub state_sync_bootstrap: Option<StateSyncBootstrap>,
+    /// The last `seq` the state-sync consumer this registration replaced
+    /// emitted, for the tombstone that retires its generation.
+    pub replaced_last_seq: Option<u64>,
 }
 
 /// Errors from registering a consumer.

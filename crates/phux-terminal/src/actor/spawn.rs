@@ -50,6 +50,8 @@ pub(crate) struct PtyOwned {
     pub(crate) child: Box<dyn Child + Send + Sync>,
     /// Quiet-poller registration, or a dedicated reader when the pane is hot.
     pub(super) reader: super::park::PtyReader,
+    /// How long that reads on once the actor is gone.
+    pub(super) drain_budget: std::time::Duration,
     /// Writer thread; exits when its receiver closes.
     pub(crate) writer_thread: Option<JoinHandle<()>>,
     /// Inline-write gate shared with the receive task.
@@ -261,6 +263,20 @@ fn dup_master(master: &dyn MasterPty) -> Result<std::fs::File, TerminalActorErro
     Ok(std::fs::File::from(owned))
 }
 
+/// Read what the program writes, from here on.
+pub(super) fn read_master(
+    master: &dyn MasterPty,
+    drain_budget: std::time::Duration,
+) -> Result<(super::park::PtyReader, mpsc::Receiver<PtyEvent>), TerminalActorError> {
+    let reader = dup_master(master)?;
+    // One open file description backs the master, reader, and writer.
+    // `O_NONBLOCK` is shared, so writes wait out `EAGAIN` instead of
+    // treating it as fatal. Only the reader consumes output.
+    super::park::set_nonblock(&reader).map_err(|err| TerminalActorError::PtyIo(err.to_string()))?;
+    let (sends, output) = mpsc::channel(PTY_CHANNEL_DEPTH);
+    Ok((super::park::attach(reader, sends, drain_budget), output))
+}
+
 /// Shared tail of [`spawn_pty`] / [`adopt_pty`]: start the bridge threads and
 /// assemble the [`PtyOwned`] bundle and channel endpoints.
 fn start_pty_bridge(
@@ -268,22 +284,16 @@ fn start_pty_bridge(
     child: Box<dyn Child + Send + Sync>,
     drain_budget: std::time::Duration,
 ) -> Result<SpawnedPty, TerminalActorError> {
-    let reader = dup_master(&*master)?;
-    // One open file description backs the master, reader, and writer.
-    // `O_NONBLOCK` is shared, so writes wait out `EAGAIN` instead of
-    // treating it as fatal. Only the reader consumes output.
-    super::park::set_nonblock(&reader).map_err(|err| TerminalActorError::PtyIo(err.to_string()))?;
+    let (reader, pty_rx_for_actor) = read_master(&*master, drain_budget)?;
     let writer: Box<dyn std::io::Write + Send> = Box::new(dup_master(&*master)?);
     let master = Arc::new(Mutex::new(master));
     // The writer inspects termios before writes; `PtyOwned::master` keeps the
     // other clone for resize ioctls.
     let master_for_writer = Arc::clone(&master);
 
-    let (pty_tx_to_actor, pty_rx_for_actor) = mpsc::channel::<PtyEvent>(PTY_CHANNEL_DEPTH);
     let (input_tx_to_writer, input_rx_for_writer) =
         mpsc::channel::<EncodedInputRequest>(super::PTY_WRITER_QUEUE);
 
-    let reader = super::park::attach(reader, pty_tx_to_actor, drain_budget);
     let fast =
         super::fast_pty::PtyFastPath::new(input_tx_to_writer.clone(), master_for_writer, writer);
     let writer_fast = Arc::clone(&fast);
@@ -300,6 +310,7 @@ fn start_pty_bridge(
             master,
             child,
             reader,
+            drain_budget,
             writer_thread: Some(writer_thread),
             fast,
         },

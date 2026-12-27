@@ -9,15 +9,25 @@
     reason = "integration tests"
 )]
 
+mod asks;
 mod attach;
 mod away;
+mod bar;
 mod change;
 mod client;
+mod commands;
+mod copy;
 mod desk;
 mod history;
 mod input;
+mod lease;
 mod life;
 mod open;
+mod person;
+mod pictures;
 mod place;
+mod says;
 mod server;
+mod sessions;
+mod signals;
 mod watch;

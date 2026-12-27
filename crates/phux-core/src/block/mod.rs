@@ -37,6 +37,7 @@
 
 mod busy;
 mod check;
+mod digest;
 mod facts;
 mod geometry;
 mod ids;

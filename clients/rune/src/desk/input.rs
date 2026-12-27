@@ -74,6 +74,10 @@ impl Desk {
             return false;
         }
         phux_perf::echo_hop::record("stdin");
+        // Esc takes back an answer still waiting out its hold, wherever it was given.
+        if event.key == rune::Key::Escape && self.undo_held_answer() {
+            return true;
+        }
         if self.pane_number_key(event) {
             return true;
         }
@@ -223,16 +227,6 @@ impl Desk {
         {
             self.confirm_key(event);
         }
-    }
-
-    /// The confirm bar's keys. True when `event` answered it.
-    pub(super) fn confirm_key(&mut self, event: &rune::KeyEvent) -> bool {
-        match event.key {
-            rune::Key::Enter => self.confirm_pending(),
-            rune::Key::Escape => self.pending = None,
-            _ => return false,
-        }
-        true
     }
 
     /// A key that is terminal input, or `false` when it isn't.

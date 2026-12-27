@@ -43,6 +43,8 @@ uuid.workspace = true
 # The scripted server, kept out of the shipped adapter.
 phux-client = { path = "../phux-client", default-features = false, features = ["testkit"] }
 tempfile.workspace = true
+# OSC-133 cell marks for the `phux_wait` scope tests.
+phux-core.workspace = true
 phux-server.workspace = true
 phux-server-testkit.workspace = true
 # Reuse the workspace CLI's locked validator to pin input/output contracts.

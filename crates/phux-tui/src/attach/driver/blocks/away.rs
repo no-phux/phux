@@ -22,7 +22,7 @@ pub(super) enum Back {
 /// The least time between two tries.
 const AGAIN: Duration = Duration::from_millis(200);
 /// How long one try may take.
-const TRY: Duration = Duration::from_secs(5);
+pub(super) const TRY: Duration = Duration::from_secs(5);
 
 /// Try until a server answers, at most so long.
 pub(super) async fn rejoin(socket: PathBuf, session: SessionKey, patience: Duration) -> Back {

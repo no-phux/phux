@@ -50,6 +50,7 @@ mod ask;
 pub mod client;
 pub mod creator;
 mod declaration;
+mod digest;
 mod event;
 mod facts;
 mod fault;

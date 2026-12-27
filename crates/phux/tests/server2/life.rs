@@ -1,15 +1,17 @@
 //! A terminal from its opening to after a restart.
 
+use std::time::Duration;
+
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{
     BlockKey, CloseTarget, FlavorRef, OnEnd, Opaque, Outcome, PlaceAt, RunState, Side,
 };
 use phux_core::{LaunchSpec, OperationId, SessionKey, SessionLifetime, TerminalLaunch};
 use phux_protocol::v2 as wire;
-use phux_server::server2::{COMMAND, CREATOR, OPTIONS, SHELL};
+use phux_server::server2::{COMMAND, CREATOR, OPTIONS, SHELL, SOCKET};
 
 use crate::client::{Client, rand_bytes, same};
-use crate::server::{Server, runs, until};
+use crate::server::{Server, program, runs, until};
 
 fn flavor(name: &str) -> FlavorRef {
     FlavorRef {
@@ -28,7 +30,7 @@ fn options(bytes: Vec<u8>) -> Opaque {
 }
 
 /// The person's shell.
-fn shell() -> Opening {
+pub fn shell() -> Opening {
     Opening::new(flavor(SHELL), options(Vec::new()))
 }
 
@@ -278,4 +280,30 @@ fn the_persons_shell_needs_no_options() {
     client.until("it is gone", |client| {
         client.mirror.view().unwrap().block(block).is_none()
     });
+}
+
+/// Closing what runs is nothing to warn of.
+#[test]
+fn a_block_closed_while_it_runs_ends_quietly() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("two");
+    let mut server = program(home.path(), &dir).spawn().unwrap();
+    let socket = dir.join(SOCKET);
+    until("a socket", || socket.exists().then_some(()));
+    let mut client = Client::new(&socket);
+    let key = session(&mut client, "work");
+    let block = made(&client.done(&Request::open_tab(key, None, &OpenTab::of(sh()))));
+    let view = client.open_view(block, Some((80, 24)));
+    client.type_in(view, "echo $((6*7))now\n");
+    client.shows(view, "42now");
+    client.done(&Request::close(CloseTarget::Block(block), 0));
+    // It looks every 20 ms whether the program is gone.
+    std::thread::sleep(Duration::from_millis(500));
+    let pid = rustix::process::Pid::from_child(&server);
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(server.wait().unwrap().success());
+    let mut said = String::new();
+    let mut log = server.stderr.take().unwrap();
+    std::io::Read::read_to_string(&mut log, &mut said).unwrap();
+    assert!(!said.contains("WARN"), "{said}");
 }

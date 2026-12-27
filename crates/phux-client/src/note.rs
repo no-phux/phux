@@ -3,7 +3,9 @@
 //! or its `phux.notify/v1` mode.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{PaneNotify, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY, Scope};
+use phux_protocol::wire::frame::{
+    PaneNotify, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY, RESOURCE_RECAP_KEY, Scope,
+};
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -19,6 +21,16 @@ pub async fn post(
     value: Vec<u8>,
 ) -> Result<(bool, Degradation), AttachError> {
     write(conn, request_id, pane, RESOURCE_NOTE_KEY, value).await
+}
+
+/// Write `value` as `pane`'s `phux.recap/v1`, confirmed as [`post`] is.
+pub async fn post_recap(
+    conn: &mut Connection,
+    request_id: u32,
+    pane: &ResourceId,
+    value: Vec<u8>,
+) -> Result<(bool, Degradation), AttachError> {
+    write(conn, request_id, pane, RESOURCE_RECAP_KEY, value).await
 }
 
 /// Set `pane`'s notify mode, confirmed the same way as [`post`].

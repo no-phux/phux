@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.104"
+version = "0.1.108"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
@@ -99,6 +99,11 @@ plugin-ui = ["dep:rune-psychoscript"]
 [dev-dependencies]
 # Frame builders the tests feed the embedded client; pure Rust, no new graph.
 phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
+# A real terminal's checkpoint, for tests whose history arrives in pages; the
+# engine and its codec the runtime already links, so no new graph.
+phux-vt = { path = "../../crates/phux-vt", features = ["kitty"] }
+libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "2187a6574fbf572c2ff7783e288a37cb47917503", default-features = false, features = ["vendored"] }
+bytes = "1"
 # Encodes the GIF and WebP fixtures that typed documents must draw through
 # Rune's own decoders; already in Rune's graph.
 image = { version = "0.25", default-features = false, features = ["gif", "png", "webp"] }
@@ -123,10 +128,9 @@ rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "931dfda4
 libc = "0.2"
 
 # The desktop's light or dark preference from the XDG portal (src/theme/portal.rs);
-# the same zbus/async-io stack Rune's `dbus` feature already builds.
+# zbus runs it by itself, without tokio.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
-async-io = "2"
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy"] }
 futures-lite = { version = "2", default-features = false, features = ["std"] }
 
 # The Dock count and System Settings' window; same objc2 as Rune's. Rune's
@@ -184,6 +188,8 @@ unused_must_use = "deny"
 missing_debug_implementations = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unreachable_pub = "warn"
+# Rune exception: Apple's linker says that the test program's unwind table is large, and nobody can mend that.
+linker_messages = "allow"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

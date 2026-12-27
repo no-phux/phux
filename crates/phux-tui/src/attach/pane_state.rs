@@ -172,6 +172,8 @@ pub(super) struct PaneSlot {
     /// The pane's own shell has the foreground and is not reading a line:
     /// whatever asked is gone, and a typed answer would run as a command.
     pub asker_gone: bool,
+    /// The pane's own shell has the foreground, so no `phux pick` runs there.
+    pub shell_in_front: bool,
     /// The attention ladder's "looked at" bit: set while focused, cleared when
     /// an unfocused pane's agent record changes, so "finished, unread" ranks
     /// above "working" until visited.
@@ -236,6 +238,7 @@ impl PaneSlot {
             program_icon: None,
             background: false,
             asker_gone: false,
+            shell_in_front: false,
             seen: false,
             satellite_down: false,
             history_degraded: false,

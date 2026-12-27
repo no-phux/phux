@@ -9,8 +9,10 @@ use phux_core::block::{Caller, Model, YOUNG_MS, Young};
 use phux_core::{Actor, InstanceId, OperationId, Stamp};
 use tokio::sync::Notify;
 
+use super::answers::Answers;
 use super::client::Client;
 use super::keep::Stored;
+use super::lease::Leases;
 use super::rest::Rest;
 use super::sizes::Sizes;
 use super::views::Views;
@@ -40,9 +42,11 @@ pub(super) struct Server {
     pub(super) clients: BTreeMap<u32, Client>,
     pub(super) views: Views,
     pub(super) sizes: Sizes,
+    pub(super) leases: Leases,
     pub(super) young: Young,
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
+    pub(super) answers: Answers,
     pub(super) last_client: u32,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
@@ -58,6 +62,7 @@ impl Host {
         id: InstanceId,
         name: String,
         claimed: Vec<Claimed>,
+        judges_within: Duration,
     ) -> Self {
         let waits = Rc::new(Notify::new());
         let young = Young::of(&known, now_stamp());
@@ -71,8 +76,10 @@ impl Host {
                 clients: BTreeMap::new(),
                 views: Views::default(),
                 sizes: Sizes::default(),
+                leases: Leases::default(),
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
+                answers: Answers::new(judges_within),
                 last_client: 0,
                 me: me.clone(),
                 waits: waits.clone(),

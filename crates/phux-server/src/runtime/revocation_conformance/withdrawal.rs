@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use phux_protocol::wire::frame::{
-    AgentEvent, ControlAction, DetachReason, ErrorCode, FrameKind, Scope,
+    AgentEvent, Command, ControlAction, DetachReason, ErrorCode, FrameKind, InputMode, Scope,
 };
 use tokio::sync::mpsc;
 
@@ -267,6 +267,60 @@ async fn a_sync_that_drops_a_managed_credential_ends_its_live_connections() {
             .assert_ended_with(DetachReason::AuthorizationRevoked)
             .await;
         agent.finish().await;
+    })
+    .await;
+}
+
+/// A `--ttl` lease outlives its taker's connection
+/// (`features_ext2.PRINCIPAL_LEASE`), so revoking the taker's credential
+/// releases it as the server, and anyone may then take the pane.
+#[tokio::test(flavor = "current_thread")]
+async fn revocation_releases_a_ttl_lease_its_taker_left_behind() {
+    local(async {
+        let fx = Fixture::paired(&["*@global"]);
+        let observer = fx.state.with_mut(|s| s.clients_mut().new_client_id());
+        let (observer_tx, mut observer_rx) = mpsc::channel(256);
+        fx.state
+            .with_mut(|s| s.subscribe_events(observer, None, observer_tx));
+        let agent = fx.workload().await;
+        let take = Command::AcquireInput {
+            terminal_id: fx.alpha.clone(),
+            mode: InputMode::Seize,
+            ttl_ms: 60_000,
+        };
+        agent.command_ok(1, take).await;
+        let taker = agent.client;
+        agent.finish().await;
+        // What the accept loop does as the transport closes.
+        crate::runtime::connections::detach_and_release_consumer_state(&fx.state, taker);
+        fx.state.with_mut(|s| s.forget_connection(taker));
+        assert_eq!(fx.lease_holder(), Some(taker), "it outlived the command");
+
+        fx.revoke_key();
+        fx.sweep();
+
+        assert_eq!(fx.lease_holder(), None, "the revoked credential's lease");
+        let released = tokio::time::timeout(PATIENCE, async {
+            loop {
+                if let Some(Outbound::Frame(FrameKind::Event {
+                    event:
+                        AgentEvent::TerminalControl {
+                            action: ControlAction::Released,
+                            actor,
+                            ..
+                        },
+                    ..
+                })) = observer_rx.recv().await
+                {
+                    return actor;
+                }
+            }
+        })
+        .await;
+        assert_eq!(released.ok(), Some(None), "announced, by the server");
+        let owner = fx.owner().await;
+        owner.command_ok(1, acquire(&fx.alpha)).await;
+        owner.finish().await;
     })
     .await;
 }

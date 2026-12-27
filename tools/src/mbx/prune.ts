@@ -17,6 +17,7 @@ const MAIN = "refs/heads/main";
  */
 export const SWEEP = [
   "linux-arm64-mbx-phux-check-",
+  "linux-arm64-mbx-phux-builds-",
   "linux-arm64-mbx-phux-test-",
   "v0-rust-phux-uniffi-",
   "v0-rust-phux-web-vt-",
@@ -37,6 +38,7 @@ export const SWEEP = [
   "v0-rust-rune-macos-motion-",
   "v0-rust-rune-linux-x86_64-Linux-",
   "v0-rust-rune-linux-aarch64-Linux-",
+  "v0-rust-rune-linux-x86_64-package-Linux-",
   "v0-rust-rune-linux-x86_64-test-Linux-",
   "v0-rust-rune-linux-aarch64-test-Linux-",
   "v0-rust-rune-ios-native-",

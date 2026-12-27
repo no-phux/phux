@@ -10,7 +10,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::approvals::{Approval, Decision, DecisionOutcome};
 use phux_client_runtime::control::{DeliveryOutcome, Event, Status};
 use phux_client_runtime::engine::ReplicaPrompt;
-use phux_protocol::ids::{ApprovalId, ResourceId};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::PaneNotify;
 use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
 
@@ -58,6 +58,8 @@ pub struct Inbox {
     pub muted: HashMap<ResourceId, PaneNotify>,
     /// What the person cleared without visiting (`dismiss`).
     pub dismissed: dismiss::Dismissed,
+    /// An answer given but not yet sent, while Undo can take it back.
+    pub held: Option<hold::Held>,
 }
 
 /// A receipt can retire only the untouched draft submitted for this question.
@@ -191,6 +193,8 @@ impl Desk {
             return true;
         }
         match event.key {
+            // The reply field hands its keys here, not to `Desk::key`.
+            Key::Escape if self.undo_held_answer() => {}
             Key::Escape => {
                 self.close_inbox();
                 tx.blur();
@@ -259,37 +263,6 @@ impl Desk {
         }
     }
 
-    /// Type `text` as the answer to `question`. The runtime refuses a stale
-    /// question, so a reply can't land on whatever the agent moved on to.
-    pub fn answer(&mut self, terminal: &ResourceId, question: &str, text: &str) {
-        self.hand_back_asked_screen(terminal, question);
-        let Some(client) = &self.connection.client else {
-            return;
-        };
-        if self.answering(terminal) {
-            return;
-        }
-        let draft = match self.picked_item() {
-            Some(Item::Terminal(w))
-                if &w.terminal == terminal && self.inbox.reply.text.trim() == text =>
-            {
-                w.ask
-                    .filter(|ask| ask.id == question)
-                    .map(|ask| (ask, self.inbox.reply.clone()))
-            }
-            _ => None,
-        };
-        let delivery = client.apply_answer(terminal, question, text);
-        self.inbox.answers.insert(
-            delivery,
-            Answer {
-                terminal: terminal.clone(),
-                reply_epoch: self.inbox.reply_epoch,
-                draft,
-            },
-        );
-    }
-
     /// The client these answers' receipts belonged to ended, and its delivery
     /// ids mean nothing to the next one: say how they stand, never resend.
     pub(super) fn retire_answers(&mut self) {
@@ -334,19 +307,6 @@ impl Desk {
             .map(|p| (p.terminal_id.clone(), p.session_name.clone()));
         if let Some((terminal, session)) = next {
             self.show(&terminal, &session);
-        }
-    }
-
-    /// Send one decision. Never retried: the event reports how it ended.
-    pub fn decide(&mut self, id: &str, decision: Decision) {
-        let Some(client) = &self.connection.client else {
-            return;
-        };
-        let Some(id) = ApprovalId::parse(id) else {
-            return;
-        };
-        if !client.with_control(|control| control.decide_approval(id, decision)) {
-            self.say(NoticeKind::Error, "That decision is already on its way.");
         }
     }
 
@@ -543,6 +503,7 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
 }
 
 mod dismiss;
+pub(super) mod hold;
 mod notify;
 mod tap;
 #[cfg(test)]

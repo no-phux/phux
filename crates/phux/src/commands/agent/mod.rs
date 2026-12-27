@@ -3,6 +3,7 @@ mod action_flags;
 mod answer;
 mod fork;
 mod hook_payload;
+mod hook_recap;
 mod hook_transcript;
 mod list;
 mod native_host;
@@ -178,6 +179,7 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
         AgentAction::Stats { publish } => crate::commands::agent_stats::run(*publish, socket),
         AgentAction::HookPayload => hook_payload::run(),
         AgentAction::HookTranscript => hook_transcript::run(),
+        AgentAction::HookRecap { target } => hook_recap::run(target, socket),
     }
 }
 

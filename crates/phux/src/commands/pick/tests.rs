@@ -27,6 +27,11 @@ fn a_typed_answer_picks_by_text_then_by_number() {
     assert_eq!(feed(&["a", "b"], &[b"2", b"\r"]), Step::Picked("b".into()));
     // Exact text wins over a number, so a card's answer is never misread.
     assert_eq!(feed(&["2", "1"], &[b"1\r"]), Step::Picked("1".into()));
+    // A card types an item as it shows it, with one space for a run.
+    assert_eq!(
+        feed(&["main    2h ago"], &[b"main 2h ago\r"]),
+        Step::Picked("main    2h ago".into())
+    );
     // Backspace drops a whole character before the choice is read.
     assert_eq!(
         feed(&["é", "ab"], &["éx".as_bytes(), b"\x7f\r"]),

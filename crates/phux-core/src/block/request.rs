@@ -298,6 +298,7 @@ pub enum Op {
         /// The revision the caller saw.
         expected: Revision,
         /// SHA-256 of new options; absent keeps the stored ones.
+        #[serde(default, with = "super::digest")]
         options_digest: Option<[u8; 32]>,
     },
     /// Undo an earlier request that only organized things, exactly: a tab
@@ -407,6 +408,7 @@ pub enum Op {
         /// The run.
         run: RunId,
         /// SHA-256 of the bytes; absent when there is nothing any more.
+        #[serde(default, with = "super::digest")]
         digest: Option<[u8; 32]>,
     },
     /// A creator takes back what it announced ([`Withdrawn`]). The block goes,

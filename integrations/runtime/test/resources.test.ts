@@ -95,3 +95,25 @@ test("tree and surface documents keep the CLI's facts", () => {
   assert.throws(() => parseTreeDocument({ schema_version: 2, seq: 0, document: null }), /\$\.schema_version/);
   assert.throws(() => parseSurfaceFacts({ schema_version: 2, seq: 0, bytes: 0, format: null, width: null, height: null }), /\$\.schema_version/);
 });
+
+test("the inventory of a 2.0 server is read into the same rows", () => {
+  const session = { name: "work", key: "k1", windows: 1, members: 3, attached: false };
+  const block = { name: null, state: "running", place: { kind: "tab", tab: "t1", behind: false } };
+  const list = parseSessionList({
+    schema_version: 5,
+    sessions: [session],
+    blocks: [
+      { ...block, id: "b1", at: "@1", creator: "phux.terminal", flavor: "command", state: "ended" },
+      { ...block, id: "b2", at: "@2", creator: "phux.agent", flavor: "session", place: { kind: "detached", reason: "shown_with", with: "b1" } },
+      { ...block, id: "b3", at: "@3", creator: "acme.board", flavor: "wide", name: "plan" },
+      { ...block, id: "b4", at: null, creator: null, flavor: null },
+    ],
+  });
+  assert.deepEqual(list.sessions, [{ name: "work", windows: 1, attached: false, key: "k1" }]);
+  assert.deepEqual(list.terminals, ["@1"]);
+  assert.deepEqual(list.resources, [
+    { id: "@1", kind: "terminal", name: null, parent: null, lifecycle: "exited", exit: null, key: "b1" },
+    { id: "@2", kind: "agent_session", name: null, parent: "@1", lifecycle: "running", exit: null, key: "b2" },
+    { id: "@3", kind: "acme.board/wide", name: "plan", parent: null, opaque: true },
+  ]);
+});

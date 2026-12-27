@@ -15,6 +15,57 @@ pub const fn is_bidi_control(ch: char) -> bool {
     )
 }
 
+/// The most bytes of one suggested answer.
+pub const MAX_SUGGESTION_BYTES: usize = 512;
+
+/// The most suggested answers of one question.
+pub const MAX_SUGGESTIONS: usize = 16;
+
+/// Whether `ch` shows as a gap, or as nothing at all.
+const fn is_blank(ch: char) -> bool {
+    ch.is_whitespace()
+        || ch.is_control()
+        || matches!(
+            ch,
+            '\u{200b}'
+                | '\u{2800}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{ffa0}'
+                | '\u{feff}'
+        )
+}
+
+/// A suggested answer on one line, as it is both shown and sent: no control
+/// or bidi characters, and one space for each run of blanks.
+#[must_use]
+pub fn plain_answer(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let words = text
+        .split(is_blank)
+        .map(|word| word.replace(is_bidi_control, ""))
+        .filter(|word| !word.is_empty());
+    for word in words {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&word);
+    }
+    out
+}
+
+/// The answers a question may offer: each a [`plain_answer`], without those
+/// that are empty or too long, and at most [`MAX_SUGGESTIONS`].
+pub fn plain_answers<T: AsRef<str>>(answers: impl IntoIterator<Item = T>) -> Vec<String> {
+    answers
+        .into_iter()
+        .map(|answer| plain_answer(answer.as_ref()))
+        .filter(|answer| !answer.is_empty() && answer.len() <= MAX_SUGGESTION_BYTES)
+        .take(MAX_SUGGESTIONS)
+        .collect()
+}
+
 /// `value` quoted for human text: `'value'`.
 ///
 /// These are the single quotes the argument parser also uses; commands to
@@ -36,7 +87,7 @@ pub fn quoted(value: impl fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::quoted;
+    use super::{plain_answers, quoted};
 
     #[test]
     fn quotes_once_and_escapes_controls_and_bidi() {
@@ -44,5 +95,19 @@ mod tests {
         assert_eq!(quoted("a\nb"), "'a\\nb'");
         assert_eq!(quoted("x\u{202e}y"), "'x\\u{202e}y'");
         assert_eq!(quoted(7), "'7'");
+    }
+
+    #[test]
+    fn a_suggested_answer_is_one_plain_line() {
+        assert_eq!(
+            plain_answers([
+                " Yes \u{a0}\u{2800}\n and\u{202e} more ",
+                "\t\u{200b}",
+                "No"
+            ]),
+            ["Yes and more", "No"]
+        );
+        assert!(plain_answers(["x".repeat(513)]).is_empty());
+        assert_eq!(plain_answers(["x"; 20]).len(), 16);
     }
 }

@@ -13,7 +13,10 @@ use crate::desk::{Desk, Ground, NoticeKind};
 /// never read the real file.
 pub(in crate::desk) fn load_file() -> (ClientConfig, Option<String>) {
     if cfg!(test) {
-        return (ClientConfig::default(), None);
+        // Answers send at once unless a test holds them (`desk::inbox::hold`).
+        let mut config = ClientConfig::default();
+        config.rune.answer_hold_ms = Some(0);
+        return (config, None);
     }
     match phux_config_core::loader::load_client() {
         Ok(mut config) => {
