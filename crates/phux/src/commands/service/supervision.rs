@@ -113,22 +113,36 @@ fn launchd_enabled(settings: &str, label: &str) -> bool {
         .is_none_or(|value| value.trim() == "=> enabled")
 }
 
+/// A program of the init system and its arguments.
+pub(crate) type UnitCommand = (&'static str, Vec<String>);
+
 /// The init-system call `phux server restart` brings the unit back with once
 /// its server has stopped, or `None` when the server starts the ordinary way:
 /// no unit supervises it, or one is armed and that start hands over to it. A
 /// loaded launchd job is kickstarted (`-k` stops one still running), one not
 /// loaded is bootstrapped; systemd restarts either way.
-pub(crate) fn restart_command(supervision: Supervision) -> Option<(&'static str, Vec<String>)> {
+pub(crate) fn restart_command(supervision: Supervision) -> Option<UnitCommand> {
+    unit_command(supervision, true)
+}
+
+/// The same for a server that is not there. If it is after all, or on its way,
+/// this changes nothing.
+pub(crate) fn start_command(supervision: Supervision) -> Option<UnitCommand> {
+    unit_command(supervision, false)
+}
+
+fn unit_command(supervision: Supervision, ends_first: bool) -> Option<UnitCommand> {
     let loaded = match supervision {
         Supervision::Running { .. } => true,
         Supervision::Stopped => false,
         Supervision::Unsupported | Supervision::Unsupervised | Supervision::Armed => return None,
     };
     Some(match Manager::host()? {
-        Manager::Launchd if loaded => (
-            "launchctl",
-            vec!["kickstart".to_owned(), "-k".to_owned(), launchd_target()],
-        ),
+        Manager::Launchd if loaded => {
+            let ends = ends_first.then(|| "-k".to_owned());
+            let start = std::iter::once("kickstart".to_owned()).chain(ends);
+            ("launchctl", start.chain([launchd_target()]).collect())
+        }
         Manager::Launchd => (
             "launchctl",
             vec![
@@ -141,10 +155,11 @@ pub(crate) fn restart_command(supervision: Supervision) -> Option<(&'static str,
                 ),
             ],
         ),
-        Manager::Systemd => (
-            "systemctl",
-            vec!["--user".to_owned(), "restart".to_owned(), systemd_unit()],
-        ),
+        Manager::Systemd => {
+            let verb = if ends_first { "restart" } else { "start" };
+            let args = ["--user".to_owned(), verb.to_owned(), systemd_unit()];
+            ("systemctl", args.into())
+        }
     })
 }
 
@@ -186,6 +201,18 @@ mod tests {
         assert!(launchd_enabled(settings, "server.dev"));
         assert!(launchd_enabled(settings, "other"));
         assert!(!launchd_enabled("", "server"));
+    }
+
+    #[test]
+    fn a_start_ends_no_server() {
+        let running = Supervision::Running {
+            manager: "launchd",
+            linger: true,
+        };
+        for there in [running, Supervision::Stopped] {
+            let args = start_command(there).map_or_default(|(_, args)| args);
+            assert!(!args.iter().any(|arg| arg == "-k" || arg == "restart"));
+        }
     }
 
     #[test]
