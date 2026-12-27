@@ -259,7 +259,7 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         applied => applied?,
     };
     if !json {
-        return two.present(AttachTarget::ByName(name), None, false).await;
+        return two.present(AttachTarget::ByName(name), None).await;
     }
     let made = two.made(&applied).await?;
     Ok(crate::output::json(&made))

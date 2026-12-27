@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use phux_client_core::blocks::Card;
-use phux_client_core::shown::{Fit, Heard, Of, Picture, Shown};
+use phux_client_core::shown::{Fit, Heard, Letter, Of, Picture, Shown};
 use phux_client_runtime::engine::TerminalTheme;
 use phux_client_runtime::publication::GridFrame;
 use phux_client_runtime::shown::Frames;
@@ -33,6 +33,8 @@ pub(crate) struct Pane {
     pub(crate) run: Option<wire::RunId>,
     /// Whether this phone's size was asked for, for everybody.
     pub(crate) claimed: bool,
+    /// How wide this phone has room for.
+    room: u32,
     /// It has no output that this app draws, and never had.
     no_picture: bool,
     /// How far the first line on screen is above the room, less than one
@@ -101,6 +103,7 @@ impl Pane {
             stale: false,
             run: None,
             claimed: false,
+            room: 0,
             no_picture: false,
             rise: 0.0,
             at: None,
@@ -134,6 +137,7 @@ impl Pane {
         number: impl FnOnce() -> u32,
         block: wire::BlockRef,
     ) -> Option<Say> {
+        self.room = size.width;
         match self.shown.fit(size, of) {
             Fit::Fits => None,
             Fit::Resize(resize) => Some(resize.into()),
@@ -146,6 +150,12 @@ impl Pane {
         }
     }
 
+    /// Whether it is as wide as this phone, as far as is known.
+    pub(super) fn has_our_size(&self) -> bool {
+        let frame = self.frame.as_ref();
+        frame.is_none_or(|frame| u32::from(frame.cols) == self.room)
+    }
+
     /// Draw what is new since the last frame, before one is painted.
     pub(crate) fn draw(&mut self) {
         if !std::mem::take(&mut self.stale) {
@@ -154,6 +164,21 @@ impl Pane {
         if let Some(picture) = self.shown.seen() {
             self.frame = self.frames.draw(picture).ok();
         }
+    }
+
+    /// Choose the words between two letters, or nothing.
+    pub(crate) fn choose(&mut self, words: Option<(Letter, Letter)>) {
+        let Some(picture) = self.shown.seen() else {
+            return;
+        };
+        match words {
+            Some((from, to)) => {
+                let _ = picture.choose(from, to);
+            }
+            None => picture.choose_nothing(),
+        }
+        self.stale = true;
+        self.draw();
     }
 
     /// Give it the colors of a theme. Whether that was possible.

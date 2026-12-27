@@ -29,6 +29,7 @@ use refusals::{emit_usage_error, usage_refusal};
 #[macro_use]
 mod output;
 
+mod actions;
 mod argv;
 mod capabilities;
 mod commands;
@@ -152,7 +153,6 @@ const fn is_interactive_client(cli: &Cli) -> bool {
     match &cli.command {
         Some(
             Command::Attach(..)
-            | Command::Native(..)
             | Command::Host(commands::HostArgs {
                 action: commands::host::HostAction::Attach { .. },
             })
@@ -256,17 +256,12 @@ fn init_noninteractive_tracing(
 }
 
 pub fn run() -> ExitCode {
-    // A `switch-host` successor starts on the alt screen its predecessor
-    // left up; until the attach adopts it, every way out (a diagnostic, a
-    // signal, a panic, a plain return) hands the shell its screen back.
-    phux_tui::attach::adopt_alt_screen_handoff();
     // The producers report through this binary's error contract and stdout.
     phux_producer::install(&commands::agent::tree::ProducerCli);
     let code = run_cli();
     // Under `--json`, a failure reported only as prose becomes the one
     // error document; see `output::machine`.
     output::finish(code);
-    phux_tui::attach::leave_inherited_alt_screen();
     code
 }
 

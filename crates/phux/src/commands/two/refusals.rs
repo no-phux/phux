@@ -56,7 +56,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
-        Command::Native(_) => ("native", "`phux attach` shows a session in this terminal"),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
             "organize",

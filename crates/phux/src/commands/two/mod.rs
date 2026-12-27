@@ -29,6 +29,7 @@ mod doctor;
 mod document;
 mod download;
 mod enter;
+mod film;
 mod fork;
 mod forward;
 mod git;
@@ -407,7 +408,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Snapshot(args) => snapshot::run(two, args).await,
         Command::Take(args) => wheel::take(two, args).await,
         Command::Wait(args) => wait::wait(two, args).await,
-        other => for_a_person(two, other).await,
+        other => Box::pin(for_a_person(two, other)).await,
     }
 }
 

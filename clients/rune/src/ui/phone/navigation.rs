@@ -72,7 +72,8 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         })
         .child(header)
         .child(body.max_w(column_max()))
-        .children(menu::view(desk, p));
+        .children(menu::view(desk, p))
+        .children(notices_over(desk, top, p));
     let sheet = drawer(desk, sheet, page, p);
     // Pulled or open, Sessions is the one element in the one frame, so a
     // lift that opens it springs on from where the finger left it rather
@@ -87,6 +88,22 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         open,
         p,
     ))
+}
+
+/// What is said of something done on the page of a computer over protocol 2,
+/// where the page would cover it.
+fn notices_over(desk: &Desk, top: f32, p: &Look) -> Option<El> {
+    let room = || {
+        el().key("phone-navigation-notices")
+            .pin(
+                Some(0.0),
+                Some(top + super::top_bar_slot()),
+                Some(0.0),
+                Some(0.0),
+            )
+            .children(super::notices(desk, p))
+    };
+    desk.shows_two().then(room)
 }
 
 /// An open page's modal: the frame its layer comes and goes in, which owns
@@ -230,11 +247,16 @@ fn note(words: impl Into<String>, p: &Look) -> El {
 }
 
 #[cfg(feature = "line2")]
-use two::other_version;
+use two::{footer as two_footer, other_version};
 
 #[cfg(not(feature = "line2"))]
 const fn other_version(_: &Desk, _: &Look) -> Option<El> {
     None
+}
+
+#[cfg(not(feature = "line2"))]
+fn two_footer(_: &Desk, _: &str, _: &Look) -> El {
+    el()
 }
 
 /// The sessions of the computer on the phone.
@@ -282,7 +304,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
         list.children(destinations).child(inventory)
     };
     let footer = if desk.shows_two() {
-        el()
+        two_footer(desk, query, p)
     } else {
         dock::footer(desk, query, starter, p)
     };

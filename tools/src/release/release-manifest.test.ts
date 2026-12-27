@@ -4,7 +4,7 @@ import { mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
+import { git, overtaken } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import {
@@ -28,7 +28,6 @@ import {
   ltsRefusal,
   newestStable,
   recordedDigest,
-  refuseOlder,
   releaseManifest,
   soakPassed,
   staleAssets,
@@ -245,8 +244,14 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
   test("a published desktop app never goes back to an older commit", () => {
     const commit = (ref: string): string => git(["rev-parse", ref], ROOT).trim();
     const [newer, older] = [commit("HEAD"), commit("HEAD~1")];
-    for (const previous of ["", older, newer]) refuseOlder(previous, newer, ROOT);
-    expect(() => refuseOlder(newer, older, ROOT)).toThrow("is not older than");
+    for (const previous of ["", older, newer]) expect(overtaken(previous, newer, ROOT)).toBe(false);
+    // Two pushes shortly after each other: the run of the first is done last. Nothing failed there.
+    expect(overtaken(newer, older, ROOT)).toBe(true);
+    const tree = commit("HEAD^{tree}");
+    const who = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    const beside = [...who, "commit-tree", tree, "-p", older, "-m", "beside"];
+    const other = git(beside, ROOT).trim();
+    expect(() => overtaken(other, newer, ROOT)).toThrow("is not older than");
   });
 });
 

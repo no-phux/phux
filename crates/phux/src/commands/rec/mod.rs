@@ -1,7 +1,7 @@
 //! `phux rec` — capture a pane and export it as a cast, a GIF, or an APNG.
 //! [`run_rec`] is the headless verb (a pure observer via
-//! `phux_client::record`, or a zero-vote composited attach); [`finalize`] is
-//! the tail of the interactive `--rec` path, whose cast is already on disk.
+//! `phux_client::record`); [`finalize`] is the tail of the interactive
+//! `--rec` path, whose cast is already on disk.
 //! Both go through [`spec::plan`]. [`mark::run_mark`] posts an asciicast `m` event
 //! to every recording in progress.
 //!
@@ -20,16 +20,15 @@ use phux_record::render::{OutputFormat, RenderOptions};
 use phux_record::timeline::clamp_idle;
 use usage::Subcommands;
 
-use crate::commands::{RecFormat, json_err};
+use crate::commands::{RecFormat, json_err, snapshot::undrawn};
 
 pub(crate) use spec::RecordSpec;
 
-mod attach_target;
 mod capture;
 mod output;
+use capture::capture;
 #[cfg(feature = "line2")]
-pub(crate) use capture::{Counter, composite_cells, into_timeline};
-use capture::{capture, capture_composited};
+pub(crate) use capture::{Counter, into_timeline};
 use output::{export, read_cast_file, report, report_export_failure, write_cast_file};
 pub(crate) use output::{finalize, human_bytes};
 mod mark;
@@ -73,10 +72,8 @@ pub(crate) struct RecArgs<'a> {
     pub(crate) json: bool,
     /// Override the UDS path.
     pub(crate) socket: Option<PathBuf>,
-    /// Capture the session composite at a virtual viewport.
+    /// Capture the whole session.
     pub(crate) composited: bool,
-    /// `WIDTHxHEIGHT` pixels for [`Self::composited`]. `None` is `1920x1080`.
-    pub(crate) size: Option<&'a str>,
     /// Render-time factor for marker spans. The archival cast is unchanged.
     pub(crate) speed_marked: Option<f64>,
     /// Draw opening-marker labels while rendering GIF/APNG.
@@ -99,8 +96,8 @@ pub(crate) fn run_rec(mut args: RecArgs<'_>) -> ExitCode {
     }
 }
 
-/// Source the timeline: an existing cast (`--from`, no server), a
-/// composited session (`--composited`, zero viewport), or one pane.
+/// Source the timeline: an existing cast (`--from`, no server),
+/// or one pane.
 fn source(
     args: &RecArgs<'_>,
     socket: Option<PathBuf>,
@@ -114,15 +111,7 @@ fn source(
         });
     }
     if args.composited {
-        return capture_composited(
-            args.target,
-            socket,
-            &plan.spec.cast_path,
-            args.size,
-            plan.version,
-            duration,
-            args.json,
-        );
+        return Err(undrawn(args.json));
     }
     capture(args.target, socket, duration, args.json, plan.idle_limit)
 }
@@ -284,7 +273,6 @@ pub(crate) fn asked<'a>(
         json: args.json.json,
         socket,
         composited: args.composited,
-        size: args.size.as_deref(),
         speed_marked: args.speed_marked,
         marker_labels: args.marker_labels,
     }

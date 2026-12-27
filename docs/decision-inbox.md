@@ -9,27 +9,12 @@ The default build leaves the inbox off. From a checkout, run the `decision`
 command with the optional `decision-inbox` feature:
 
 ```sh
-cargo run --locked -p phux --features decision-inbox -- decision
+cargo run --locked -p phux --features decision-inbox -- decision list --json
 ```
 
-In the terminal, **Tab** cycles through **Needs you**,
-**In progress** and **Closed**. Higher urgency comes first, then older
-requests. **j/k** move, **Page Up/Down** scroll the card, and **/** filters
-by agent, source or title. Submit an empty filter to clear it.
-
-| Key | When offered |
-| --- | --- |
-| Enter | Select a choice with j/k and Enter, type an answer, visit a live pane, or expand a card. Esc returns to the list. |
-| a / n | Accept the displayed primary action or deny. |
-| Space | Type, paste or dictate feedback with hex or OS dictation. Enter sends; Esc cancels. |
-| d / r | Defer or resolve. |
-| z | Undo a reversible decision on the selected row or the last reversible receipt. |
-| p | Visit the exact live local pane. Ctrl-] returns to the inbox. |
-| q | Quit from the list. |
-
-Steer moves a request to **In progress**. When the producer publishes a new
-revision, it returns to **Needs you**. Undo cannot retract delivered input
-or reverse a command. An observed wait may only offer a pane visit. A
+Higher urgency comes first, then older requests. Steer moves a request to
+**In progress**. When the producer publishes a new revision, it returns to
+**Needs you**. Undo cannot retract delivered input or reverse a command. A
 partial list means live decisions could be missing.
 
 Scripts and other clients use the same calls. For example, from that checkout:

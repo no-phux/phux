@@ -17,6 +17,25 @@ pub fn attached(mut a: App, n: u64, ids: [u32]) {
     let _ = a.settle()
 }
 
+test "a link to a session that was just made waits for the server's word of it, and one to no session is refused soon" {
+    let a = typing_app()
+    a.ask(.At { address: "late" })
+    let _ = a.settle()
+    assert a.lines[0].notes.is_empty() && a.early_wake() is .Some(_)
+    a.lines[0].core.client.sessions.push(bphux.state.SessionRow { id: 9, name: "late" })
+    let _ = a.settle()
+    assert a.asked.is_empty() && a.effects.any({ e => e is .Dial { target: .Name { name }, .. } && name == "late" })
+    let b = typing_app()
+    b.ask(.At { address: "never" })
+    // The list came late, and what was just made may still be missing in it.
+    b.now += FRESH_NS * 2
+    let _ = b.settle()
+    assert !b.asked.is_empty()
+    b.now += FRESH_NS
+    let _ = b.settle()
+    assert b.asked.is_empty() && b.lines[0].notes == ["There is no session \"never\". Nothing was opened."]
+}
+
 /// Makes the connections that were asked for. None of them has answered.
 priv fn dialled(mut a: App) {
     let had = a.lines.len()

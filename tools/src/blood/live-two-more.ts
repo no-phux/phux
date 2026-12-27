@@ -9,13 +9,13 @@ export const WORK = "main";
 /** The two clients, by what is typed into them, and the half of ours that shows the shared pane. */
 export interface Both {
   readonly keys: (...keys: string[]) => void;
-  readonly rust: (...keys: string[]) => void;
+  readonly other: (...keys: string[]) => void;
   readonly right: () => string[];
   readonly step: (name: string, done: () => boolean) => Promise<void>;
 }
 
 /** Whoever types in a pane sizes it, unless a client locks its own size. */
-export async function sizes({ keys, rust, right, step }: Both): Promise<void> {
+export async function sizes({ keys, other, right, step }: Both): Promise<void> {
   const width = (): number =>
     Number(
       [
@@ -33,14 +33,14 @@ export async function sizes({ keys, rust, right, step }: Both): Promise<void> {
   await step("typed in here, a pane has our width", () => (own = measured(keys)) > 20);
   await step(
     "typed in by the other client, theirs",
-    () => (theirs = measured(rust)) > 0 && theirs !== own,
+    () => (theirs = measured(other)) > 0 && theirs !== own,
   );
   keys("C-a", "L");
-  await step("locked, it has ours", () => measured(rust) === own);
+  await step("locked, it has ours", () => measured(other) === own);
   await Bun.sleep(500);
-  await step("and keeps it while they type", () => measured(rust) === own);
+  await step("and keeps it while they type", () => measured(other) === own);
   keys("C-a", "U");
-  await step("until it is unlocked", () => measured(rust) === theirs);
+  await step("until it is unlocked", () => measured(other) === theirs);
   await step("typing here takes it back", () => measured(keys) === own);
 }
 

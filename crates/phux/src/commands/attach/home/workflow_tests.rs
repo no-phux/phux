@@ -17,12 +17,11 @@ fn configured() -> super::ConfiguredSession {
 async fn configured_attach_ensures_existing_and_missing_without_extra_launch() {
     for reply in [Reply::Existing, Reply::Created, Reply::ReusedName] {
         let fixture = Fixture::start(reply);
-        let (conn, target) = configured()
+        let target = configured()
             .ensure_target(&fixture.dial(), None)
             .await
             .unwrap();
         assert_eq!(target, AttachTarget::ById(SessionId::new(7)));
-        drop(conn);
         let commands = fixture.finish().await;
         assert_eq!(
             commands.len(),
@@ -101,11 +100,10 @@ async fn startup_disposition_preserves_first_server_command_without_launching_on
             ..phux_config::DefaultsCfg::default()
         };
         let configured = super::target_for(&defaults, None).unwrap();
-        let (conn, _) = configured
+        configured
             .ensure_target(&fixture.dial(), Some(disposition))
             .await
             .unwrap();
-        drop(conn);
         let commands = fixture.finish().await;
         assert_eq!(commands.len(), 2);
         let Command::SessionEnsure {

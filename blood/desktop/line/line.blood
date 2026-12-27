@@ -27,6 +27,8 @@ pub struct Line {
     /// The actions of plugins that run for it, and which list of plugins it was told of.
     pub acting: bphux.net.Acting = bphux.net.Acting.new(),
     pub listed: u64 = 0,
+    /// How it stood when its last turn was over: how, whether it was left, and why. More than its turns changes that.
+    priv stood: Option<(desk.base.Stands, bool, Option<str>)> = .None,
 }
 
 /// The pane that had the keyboard, by its lasting name, and the run of its program.
@@ -57,8 +59,9 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let dials = l.server.dials
     // Something of the core's own is over now, which only the picture has to say.
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
-    let stood = l.server.stands
-    let changed = l.server.turn(mut l.core) || due || l.server.stands != stood
+    let changed = l.server.turn(mut l.core) || due
+    let stands: Option<(desk.base.Stands, bool, Option<str>)> = .Some((l.server.stands, l.server.left, l.why()))
+    if stands != l.stood { l.stood = stands; changed = true }
     if l.server.dials != dials { l.id.gen += 1 }
     l.tell_silence()
     if l.keep_failures() { changed = true }

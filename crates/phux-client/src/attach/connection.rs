@@ -50,9 +50,6 @@ pub struct Connection {
     reply_deadline: Option<Duration>,
 }
 
-/// Product token the interactive client sends in `HELLO.client_name`.
-pub const TUI_CLIENT_PRODUCT: &str = "phux-tui";
-
 /// Product token a headless `phux` verb sends (`send-keys`, `paste`, `run`,
 /// and the other one-shot commands).
 pub const CLI_CLIENT_PRODUCT: &str = "phux-cli";
@@ -60,9 +57,8 @@ pub const CLI_CLIENT_PRODUCT: &str = "phux-cli";
 /// Product token a connection opened by the MCP adapter sends.
 pub const MCP_CLIENT_PRODUCT: &str = "phux-mcp";
 
-// One process is one product. Headless verbs use the default below. The
-// interactive client passes [`TUI_CLIENT_PRODUCT`] on its attach connection.
-// The MCP adapter installs [`MCP_CLIENT_PRODUCT`] before it serves, because
+// One process is one product. Headless verbs use the default below. The MCP
+// adapter installs [`MCP_CLIENT_PRODUCT`] before it serves, because
 // its tools call [`Connection::connect`] inside this crate.
 static INSTALLED_CLIENT_NAME: Mutex<Option<String>> = Mutex::new(None);
 
@@ -475,13 +471,12 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, TUI_CLIENT_PRODUCT, product_client_name};
+    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, product_client_name};
 
     #[test]
     fn product_client_names_are_name_version_and_distinct() {
         let version = env!("CARGO_PKG_VERSION");
         let names = [
-            product_client_name(TUI_CLIENT_PRODUCT),
             product_client_name(CLI_CLIENT_PRODUCT),
             product_client_name(MCP_CLIENT_PRODUCT),
         ];

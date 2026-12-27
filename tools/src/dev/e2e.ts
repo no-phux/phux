@@ -1,3 +1,5 @@
+import { filterset } from "../blood/suites.ts";
+
 // The e2e lane's selection, read by `just test-archive` and `just e2e`
 // through `eval "$(bun tools/main.ts e2e-select)"`. These are nextest binary
 // IDs; Cargo's --test names are their suffixes. Keep them unique across
@@ -29,9 +31,10 @@ export interface E2eSelection {
 /**
  * The binaries `PHUX_UNIT_TARGETS` (`pkg:bin[:features]`, comma-separated)
  * names. Narrow only when every requested target maps to this lane: a mixed
- * selection may contain an e2e consumer outside this list.
+ * selection may contain an e2e consumer outside this list. The tests in
+ * `attaching` are left out: they need a terminal client.
  */
-export function selectE2e(unitTargets: string): E2eSelection {
+export function selectE2e(unitTargets: string, attaching: readonly string[] = []): E2eSelection {
   // `IFS=, read -ra` drops one trailing empty field.
   const specs = unitTargets === "" ? [] : unitTargets.replace(/,$/, "").split(",");
   const selected: string[] = [];
@@ -47,9 +50,10 @@ export function selectE2e(unitTargets: string): E2eSelection {
     chosen = E2E_BINARIES;
   }
   const targets = chosen.flatMap((id) => ["--test", id.slice(id.indexOf("::") + 2)]);
+  const all = chosen.map((id) => `binary_id(${id})`).join(" + ");
   return {
     targets,
-    filter: chosen.map((id) => `binary_id(${id})`).join(" + "),
+    filter: attaching.length === 0 ? all : `(${all}) - (${filterset(attaching)})`,
     partitionExtra,
   };
 }

@@ -208,8 +208,8 @@ test "a file that is not there may be created" {
     assert out.asks.any({ a => a is .Save { .. } })
 }
 
-/// Every setting the sheet can change, written the way the app writes it, must pass `phux config check`.
-test "phux accepts the file after every setting" {
+/// `scripts/settings-file.desk` asks phux about such a file.
+test "what phux shares goes into its file, and what the app has alone into its own" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.with_prefix("desk-cfg")?
         defer std.test.TempDir.close_quiet(move dir)
@@ -221,7 +221,6 @@ test "phux accepts the file after every setting" {
         std.sys.Fs.write_atomic(path, std.bytes.of_str("# keep\n"))?
         let out = drive_all(path, desk, colors)
         apply_saves(out)
-        let said = sh("phux config check '${path}'; printf ' EXIT:%s' $?")?
         let wrote = std.sys.Fs.read_text(path)?
         assert !wrote.contains("[desktop]")
         assert !wrote.contains("text-size")
@@ -231,7 +230,6 @@ test "phux accepts the file after every setting" {
         assert wrote.contains("copy-on-select")
         assert wrote.contains("history-limit")
         assert wrote.contains("theme.file") || wrote.contains("file =")
-        assert said.contains("EXIT:0")
         let own = std.sys.Fs.read_text(desk) ?? ""
         assert own.contains("start")
         assert !wrote.contains("start =")

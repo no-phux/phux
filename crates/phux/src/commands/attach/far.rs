@@ -45,13 +45,11 @@ pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
 pub(super) use failed::{none_runs, tried};
 use here::is_number;
-#[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 #[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
-#[cfg(feature = "blood-tui")]
 pub(super) use ways::{WAY_ENV, behind};
 use ways::{Way, computer_of, starts};
 

@@ -11,13 +11,16 @@ use phux_client_core::blocks::{OpenTab, Request};
 use crate::cli::{phux, shows, with};
 use crate::client::Client;
 use crate::life::{command, made, session};
-use crate::server::Server;
+use crate::server::{Server, until};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 const AGENTS: usize = 45;
 /// It is replaced this often while it runs.
 const UPGRADES: u32 = 8;
+/// A visit leaves at most five receipts, and one caller may leave 9,000 in two
+/// hours (`phux_core::block::Busy`).
+const EVERY: Duration = Duration::from_secs(5);
 /// What prints as an agent does: a title, lines in colors, and a new page.
 const AGENT: &str = r"n=0; while :; do n=$((n+1))
 printf '\033]2;task %d\007\033[3%dm* step %d\033[0m reads some file\n' $((n/40)) $((n%8)) $n
@@ -114,6 +117,9 @@ fn nothing_rises() -> Tested {
         if start.elapsed() > all {
             break;
         }
+        until("the next visit is due", || {
+            (start.elapsed() >= EVERY * turn).then_some(())
+        });
         let key = visit(&server, &full, turn);
         saw.push(takes(&server, key)?);
         if upgrades < UPGRADES && start.elapsed() > all * (upgrades + 1) / (UPGRADES + 1) {

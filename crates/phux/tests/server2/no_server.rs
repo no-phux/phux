@@ -6,9 +6,9 @@ use std::io::Read as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
-use crate::box_there::Any;
+use crate::box_there::{Any, adds_up};
 use crate::line::Computer;
-use crate::server::until;
+use crate::server::{SOON, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -17,10 +17,11 @@ const NONE: &str = "no phux server runs on 'box'";
 const STARTS: &str = "--ensure";
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
-    for goes in [
-        &["attach", "box"][..],
-        &["new", "--remote", "box", "-s", "work"],
+    for (verb, args) in [
+        ("attach", &["box"][..]),
+        ("new", &["--remote", "box", "-s", "work"]),
     ] {
         let (near, far) = (Any::start(2), Computer::new()?);
         near.knows("remote", &far.command(&[]));
@@ -34,17 +35,15 @@ fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
         }
         assert!(!near.ran_there().contains(STARTS));
 
-        let mut desk = near.at_a_terminal(goes);
-        desk.runs("clear; echo $((40+2))", "42");
-        desk.detaches();
-        assert!(desk.was_written("started phux on box"), "{goes:?}");
+        let mut person = near.at_a_terminal(verb, args);
+        adds_up(&mut person, "40+2", "42");
+        assert!(person.painted().contains("started phux on box"), "{verb}");
         far.does(&["ls"])?;
         // It runs now, so nothing is started and nothing said.
-        let mut desk = near.at_a_terminal(&["attach", "box"]);
-        desk.runs("clear; echo $((50+2))", "52");
-        desk.detaches();
-        assert!(!desk.was_written("started phux"));
-        assert_eq!(near.ran_there().matches(STARTS).count(), 2, "{goes:?}");
+        let mut person = near.at_a_terminal("attach", &["box"]);
+        adds_up(&mut person, "50+2", "52");
+        assert!(!person.painted().contains("started phux"));
+        assert_eq!(near.ran_there().matches(STARTS).count(), 2, "{verb}");
     }
     Ok(())
 }
@@ -112,19 +111,22 @@ fn a_script_reads_whether_it_was_started() -> Tested {
 fn nothing_is_started_on_a_linked_computer() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);
     near.knows("satellites", &far.command(&[]));
-    near.at_a_terminal(&["attach", "box"]).shows(NONE);
+    near.at_a_terminal("attach", &["box"])
+        .await_painted(&[NONE], SOON);
     assert!(!near.ran_there().contains(STARTS));
     Ok(())
 }
 
 /// Somebody may have ended it on purpose.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_client_that_loses_the_server_does_not_start_it_again() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);
     let mut server = far.starts(&["--session", "work"])?;
     near.knows("remote", &far.command(&[]));
-    let mut desk = near.at_a_terminal(&["attach", "box"]);
-    desk.runs("clear; echo $((40+2))", "42");
+    let mut person = near.at_a_terminal("attach", &["box"]);
+    person.send(b"clear; echo is-$((40+2))\r");
+    person.await_painted(&["is-42"], SOON);
     let before = near.ran_there().lines().count();
     server.kill()?;
     server.wait()?;
@@ -141,10 +143,10 @@ fn a_computer_nobody_added_is_not_set_up_without_a_word() {
     let near = Any::start(2);
     let said = near.says(&["ls", "--remote", "nobox"]);
     assert!(said.err.contains("phux host add nobox"), "{said:?}");
-    let mut desk = near.at_a_terminal(&["attach", "--remote", "nobox"]);
-    desk.shows("over ssh, and pair with it? [y/N]");
-    desk.types(b"n\r");
-    desk.shows("phux host add nobox");
+    let mut person = near.at_a_terminal("attach", &["--remote", "nobox"]);
+    person.await_painted(&["over ssh, and pair with it? [y/N]"], SOON);
+    person.send(b"n\r");
+    person.await_painted(&["phux host add nobox"], SOON);
     assert_eq!(near.ran_there(), "");
 }
 

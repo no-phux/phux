@@ -28,7 +28,7 @@ use crate::links::Link;
 /// How far a finger travels, in points, before its touch is a drag.
 pub(super) const SLOP: f32 = 8.0;
 /// A finger held still this long, in seconds, selects instead of scrolling.
-const HOLD: f64 = 0.35;
+pub(super) const HOLD: f64 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {

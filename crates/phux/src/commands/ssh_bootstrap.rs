@@ -129,9 +129,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    // The probe's connection is the attach's first, so the attach does not
-    // pay a second QUIC handshake and HELLO.
-    let (plan, first) = match probe(&rt, &target, &report, args.identity.clone()) {
+    let plan = match probe(&rt, &target, &report, args.identity.clone()) {
         Ok(probed) => probed,
         Err(reason) => {
             return fall_back(
@@ -141,16 +139,7 @@ fn attach_after_preflight(args: SshAttach<'_>) -> ExitCode {
         }
     };
     info!("attaching over QUIC to {target}; ssh is out of the path");
-    attach::remote::attach_quic_planned(
-        &rt,
-        plan,
-        &target,
-        args.session,
-        args.rec,
-        Some(first),
-        None,
-    )
-    .code
+    attach::remote::attach_quic_planned(&rt, plan, &target, args.session, args.rec).code
 }
 
 /// While this attach rides ssh, bootstrap a listener without a prompt and
@@ -224,7 +213,7 @@ fn run_attach_over_ssh(host: &str, remote_phux: &str, session: Option<&str>) -> 
     command.args(phux_client_runtime::connection::ssh_control_options());
     command.arg("-t").arg(host).arg(remote_phux).arg("attach");
     // Who only looks does not type there because another way was taken.
-    if phux_tui::attach::attach_role().is_viewer() {
+    if attach::asks::role().is_viewer() {
         command.arg("--viewer");
     }
     if let Some(session) = session {

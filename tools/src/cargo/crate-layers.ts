@@ -14,7 +14,6 @@ const LAYERS = [
       "phux-config",
       "phux-config-core",
       "phux-coordinator",
-      "phux-crash",
       "phux-creator-kit",
       "phux-design",
       "phux-dial",
@@ -44,14 +43,7 @@ const LAYERS = [
   },
   {
     name: "adapters",
-    crates: [
-      "phux-agent-host",
-      "phux-client-ffi",
-      "phux-lua",
-      "phux-mcp",
-      "phux-producer",
-      "phux-tui",
-    ],
+    crates: ["phux-agent-host", "phux-client-ffi", "phux-lua", "phux-mcp", "phux-producer"],
   },
   { name: "composition", crates: ["phux"] },
 ];

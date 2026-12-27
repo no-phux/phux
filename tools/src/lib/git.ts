@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Failure } from "./command.ts";
 import { capture, captureBytes } from "./process.ts";
 import { ROOT } from "./repo.ts";
 
@@ -36,4 +37,13 @@ export function trackedText(cwd = ROOT): Record<string, string> {
     if (!bytes.includes(0)) files[path] = bytes.toString("utf8");
   }
   return files;
+}
+
+/** Whether PREVIOUS comes after SHA and has it in it. Fails when neither comes after the other. */
+export function overtaken(previous: string, sha: string, cwd = process.cwd()): boolean {
+  if (previous === "" || previous === sha) return false;
+  const shared = git(["merge-base", previous, sha], cwd).trim();
+  if (shared === previous) return false;
+  if (shared === sha) return true;
+  throw new Failure(`${previous} is not older than ${sha}`);
 }

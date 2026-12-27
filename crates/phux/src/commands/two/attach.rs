@@ -2,32 +2,23 @@
 
 use std::cmp::Reverse;
 use std::process::ExitCode;
-use std::time::Duration;
 
-#[cfg(feature = "blood-tui")]
-use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_client::attach::{AttachError, Dial};
 use phux_protocol::v2 as wire;
-use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
-use phux_tui::attach::driver::blocks::{Left, run as show};
-use phux_tui::attach::hosts::{AttachOrigin, set_attach_origin};
-use phux_tui::attach::{attach_role, set_attach_role};
+use phux_protocol::wire::frame::AttachTarget;
 
-use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::attach::far::asked_at;
-#[cfg(feature = "blood-tui")]
-use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
+use crate::commands::attach::{asks, attach, finalize_recording};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
 use crate::commands::rec::RecordSpec;
 use crate::commands::{AttachArgs, RecOpts};
-use crate::output::quoted;
 
-/// How long a server that goes away is waited for.
-const AWAY: Duration = Duration::from_secs(30);
 /// The session of a server that has none.
 const FIRST: &str = "main";
 
 pub(super) async fn run(two: Two, args: AttachArgs) -> Done {
-    set_attach_role(declared_attach_role(args.viewer, args.take));
+    asks::set_role(declared_attach_role(args.viewer, args.take));
     look(two, args.session, args.lock_size, &args.rec).await
 }
 
@@ -44,7 +35,7 @@ async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecO
         Err(code) => return Ok(code),
     };
     let target = two.target(session).await?;
-    two.present(target, rec.as_ref(), lock_size).await
+    two.present(target, rec.as_ref()).await
 }
 
 /// A session on another computer.
@@ -54,9 +45,9 @@ pub(super) async fn there(
     session: Option<String>,
     rec: Option<&RecordSpec>,
 ) -> Done {
-    set_attach_origin(AttachOrigin::Remote(computer.to_owned()));
+    asks::set_computer(computer);
     let target = two.target(session).await?;
-    two.present(target, rec, false).await
+    two.present(target, rec).await
 }
 
 fn not_found(name: &str, there: Option<String>) -> Refusal {
@@ -100,86 +91,24 @@ impl Two {
     }
 
     /// Show a session until the person leaves.
-    pub(super) async fn present(
-        mut self,
-        target: AttachTarget,
-        rec: Option<&RecordSpec>,
-        lock_size: bool,
-    ) -> Done {
+    pub(super) async fn present(mut self, target: AttachTarget, rec: Option<&RecordSpec>) -> Done {
         self.check_outside().await?;
-        #[cfg(feature = "blood-tui")]
-        {
-            // That UI has a connection of its own.
-            let Self { link, json, socket } = self;
-            drop(link);
-            let card = || super::old::card(&socket);
-            let dial = Dial::uds(&socket);
-            if let Some(end) = attach_in_blood(&dial, &target, rec, card).await {
-                finalize_recording(rec);
-                return over(end);
-            }
-            let link = super::connect(&socket).await?;
-            self = Self { link, json, socket };
-        }
-        without(&[
-            ("--viewer", attach_role() == RolePolicy::VIEWER, ""),
-            ("--take", attach_role() == RolePolicy::TAKEOVER, ""),
-            ("--lock-size", lock_size, ""),
-            (
-                "--rec",
-                rec.is_some(),
-                "`phux rec --help` says how to record a block",
-            ),
-        ])?;
-        let name = match target {
-            AttachTarget::ByName(name) => name,
-            _ => self.last_session().await?,
-        };
-        self.show_in_rust(&name).await
-    }
-
-    /// Show a session, made with a shell if there is none, in the Rust UI.
-    async fn show_in_rust(self, name: &str) -> Done {
-        // The UI has a connection of its own, which it opens again when the
-        // server comes back.
-        let Self { socket, link, .. } = self;
+        // The client has a connection of its own.
+        let Self { link, socket, .. } = self;
         drop(link);
-        let left = Box::pin(show(&socket, name, AWAY))
-            .await
-            .map_err(|why| Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE))?;
-        let name = quoted(name);
-        match left {
-            Left::Detached => info!("detached from {name}; it goes on"),
-            Left::Empty => info!("nothing is left in {name}"),
-            Left::Ended => info!("{name} has ended"),
-            Left::Told => {}
-            Left::NoServer | Left::Away => {
-                let message = format!("the server is away; the tabs and panes of {name} are kept");
-                let remedy = "start it, and attach again";
-                let code = codes::SERVER_DISCONNECTED;
-                return Err(Refusal::new(code, message, remedy, EXIT_UNREACHABLE));
-            }
+        let shown = attach(&Dial::uds(&socket), &target, rec, super::old::card(&socket)).await;
+        finalize_recording(rec);
+        match shown {
+            Ok(()) => Ok(ExitCode::SUCCESS),
+            // It has been said.
+            Err(AttachError::Disconnected) => Ok(ExitCode::FAILURE),
+            Err(why) => Err(Refusal::new(
+                codes::CLI_ERROR,
+                why.to_string(),
+                super::LIST,
+                EXIT_FAILURE,
+            )),
         }
-        Ok(ExitCode::SUCCESS)
-    }
-}
-
-/// How the Blood UI ended.
-#[cfg(feature = "blood-tui")]
-fn over(end: Result<AttachEnd, AttachError>) -> Done {
-    match end {
-        Ok(end) => {
-            report_attach_end(end);
-            Ok(ExitCode::SUCCESS)
-        }
-        // It has been said.
-        Err(AttachError::Disconnected) => Ok(ExitCode::FAILURE),
-        Err(why) => Err(Refusal::new(
-            codes::CLI_ERROR,
-            why.to_string(),
-            super::LIST,
-            EXIT_FAILURE,
-        )),
     }
 }
 

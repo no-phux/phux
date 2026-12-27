@@ -3,43 +3,7 @@
 
 use std::fmt::Write as _;
 
-use phux_client::snapshot::{RenderedFrame, ScreenState};
-
-/// A composited [`RenderedFrame`]'s rows as text; wide-glyph tails are
-/// empty, so a joined row is already `cols` wide.
-fn rendered_rows(frame: &RenderedFrame) -> impl Iterator<Item = String> + '_ {
-    (0..frame.rows).map(|row| {
-        (0..frame.cols)
-            .filter_map(|col| frame.cell(row, col))
-            .map(|cell| cell.grapheme.as_str())
-            .collect()
-    })
-}
-
-/// The composited frame for a pipe: its rows alone, trailing blanks trimmed.
-pub(super) fn print_rendered_rows(frame: &RenderedFrame) {
-    for line in rendered_rows(frame) {
-        outln!("{}", line.trim_end());
-    }
-}
-
-/// Boxed text view of a composited [`RenderedFrame`].
-pub(super) fn print_rendered_box(frame: &RenderedFrame) {
-    let bar = "─".repeat(usize::from(frame.cols));
-    outln!("┌{bar}┐");
-    for line in rendered_rows(frame) {
-        outln!("│{line}│");
-    }
-    outln!("└{bar}┘");
-    let cursor = frame.cursor.as_ref().map_or_else(
-        || "none".to_owned(),
-        |c| {
-            let vis = if c.visible { "visible" } else { "hidden" };
-            format!("{},{} {vis}", c.x, c.y)
-        },
-    );
-    outln!("{}x{} cursor={cursor}", frame.cols, frame.rows);
-}
+use phux_client::snapshot::ScreenState;
 
 /// Boxed rendering of a captured screen, with any scrollback dimmed above a
 /// `╌` rule.

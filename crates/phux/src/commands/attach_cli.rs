@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use phux_client::selector::{Selector, parse};
 use phux_config::socket::default_socket_path;
 
+use crate::commands::attach::asks;
 use crate::{commands, exit_codes};
 
 /// usage-rs `requires(a, b)` is all-of, so `--token` / `--cert-fingerprint` /
@@ -172,7 +173,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     } = args;
     // Every ATTACH this process sends carries it, whichever transport the
     // flags below pick, so a reconnect keeps the role too.
-    phux_tui::attach::set_attach_role(declared_attach_role(viewer, take));
+    asks::set_role(declared_attach_role(viewer, take));
 
     // `phux attach` owns its own `--rec`; the root copy is reserved
     // for the naked invocation below.
@@ -241,7 +242,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             relay,
-            config,
             rec_spec,
         ),
         (None, Some(url)) => commands::attach::remote::run_attach_ws(
@@ -250,7 +250,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             tls_server_name,
-            config,
             rec_spec,
         ),
         (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec, config),
@@ -262,15 +261,15 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
 }
 
 /// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
-/// claims the view size lock. Local and direct WS/QUIC attaches reuse this
-/// result, including failures. An explicit flag defers the read to dispatch.
+/// claims the view size lock. A local attach reuses the config that was read,
+/// failures included. An explicit flag defers the read to dispatch.
 pub(crate) fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
     if flag {
-        phux_tui::attach::set_size_lock(true);
+        asks::lock_size(true);
         return None;
     }
     let config = phux_config::loader::load();
-    phux_tui::attach::set_size_lock(config.as_ref().is_ok_and(|cfg| cfg.defaults.lock_size));
+    asks::lock_size(config.as_ref().is_ok_and(|cfg| cfg.defaults.lock_size));
     Some(config)
 }
 

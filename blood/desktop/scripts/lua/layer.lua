@@ -1,4 +1,3 @@
--- From crates/phux-tui/src/attach/driver/loop_state_tests/extensions/lua.rs.
 rex.action{ name = "layer", title = "Layer", run = function()
   local layer, err = rex.session.new_layer{ layout = { block = {
     options = { command = { "/bin/cat" } }

@@ -18,7 +18,13 @@ use phux_core::{
 };
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, ViewOpened};
+use phux_protocol::v2::host::{REPLY, reply_bytes};
+use phux_protocol::v2::server::{
+    BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, ViewOpened,
+};
+use phux_protocol::wire::frame::{
+    CommandResult, CommandValue, ErrorCode, FileUploadAck, FrameKind,
+};
 
 use super::Two;
 
@@ -97,6 +103,18 @@ impl Scene {
             tabs: Vec::new(),
         });
         made.session.unwrap()
+    }
+
+    /// A session with a shell is made. This phone reads of it when
+    /// [`Self::tell`] is called.
+    pub(crate) fn makes(&mut self, name: &str) -> (SessionKey, BlockKey) {
+        let session = self.session(name);
+        let at = PlaceAt::NewTab {
+            session,
+            index: None,
+            name: None,
+        };
+        (session, self.open(SHELL, "zsh", at))
     }
 
     fn open(&mut self, creator: &str, name: &str, at: PlaceAt) -> BlockKey {
@@ -232,7 +250,7 @@ impl Scene {
         self.stand_in.became(operation, how);
     }
 
-    fn tell(&self) {
+    pub(crate) fn tell(&self) {
         let sessions = self.model.sessions().map(|session| {
             let blocks = self.blocks(session.key);
             SessionLine {
@@ -333,6 +351,32 @@ impl Scene {
             self.stand_in.says(CutReady { stream, cut: 1 });
         }
         (once, rest)
+    }
+
+    /// The answer to a piece of a file: the next byte, and where all of it is.
+    pub(crate) fn landed(&self, request_id: u32, next_offset: u64, path: Option<&str>) {
+        let path = path.map(str::to_owned);
+        let ack = CommandValue::FileUpload(FileUploadAck { next_offset, path });
+        let answer = FrameKind::CommandResult {
+            request_id: 0,
+            result: CommandResult::OkWith(ack),
+        };
+        self.stand_in.says(BlockResult {
+            request_id,
+            operation: None,
+            result: wire::Opaque::new(REPLY, reply_bytes(&answer)),
+        });
+    }
+
+    pub(crate) fn refuses(&self, request_id: u32, message: &str) {
+        self.stand_in.says(Failed {
+            request_id: Some(request_id),
+            code: ErrorCode::PermissionDenied,
+            message: message.to_owned(),
+            refusal: None,
+            outcome: Some(Failure::Refused),
+            operation: None,
+        });
     }
 
     /// The agent waits for an answer.

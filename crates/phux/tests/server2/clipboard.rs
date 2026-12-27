@@ -13,7 +13,7 @@ use phux_protocol::v2::{self as wire};
 use crate::box_there::Any;
 use crate::cli::phux;
 use crate::client::{Client, rand_bytes, same};
-use crate::desk::with_sh;
+use crate::life::with_sh;
 use crate::server::{Server, built, until};
 
 /// The number of the read that waits for a request, which no other has.

@@ -3,13 +3,11 @@
 //! It goes to the program that was on the screen when it was asked for, or
 //! nowhere.
 
-use phux_protocol::input::InputEvent;
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use rune::Tx;
 
 use crate::desk::input::paste::paste_needs_confirmation;
 use crate::desk::{Desk, NoticeKind, Pending};
-use crate::two::given::{GONE, Place, What};
+use crate::two::given::{GONE, Place, What, paste};
 use crate::two::pane::Pane;
 
 impl Desk {
@@ -23,6 +21,8 @@ impl Desk {
             return;
         };
         if self.native.is_some() && !self.rune_hosted() {
+            // What was copied may be a picture, which answers this number.
+            self.note_pick(place.clone());
             self.wait_for_paste(Some(place));
             if let Some(native) = &mut self.native {
                 native.paste_requested = true;
@@ -30,7 +30,7 @@ impl Desk {
             return;
         }
         tx.read_clipboard(move |desk: &mut Self, content, _| {
-            desk.paste_into_place(place, content.text());
+            desk.paste_copied(place, content);
         });
     }
 
@@ -70,13 +70,4 @@ impl Desk {
             self.say(NoticeKind::Error, words.unwrap_or_default());
         }
     }
-}
-
-/// A paste of the person's own. What needs a question had it here, as in 1.x,
-/// so that the server doesn't refuse its lines.
-fn paste(text: &str) -> InputEvent {
-    InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Trusted,
-        data: text.as_bytes().to_vec(),
-    })
 }

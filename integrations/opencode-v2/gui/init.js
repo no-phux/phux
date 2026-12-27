@@ -24,7 +24,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "open",
     title: "Phux: Open terminal",
-    description: "Create a terminal or enter /phux @7 to view an existing local terminal.",
+    description: "Begin a session, or enter /phux NAME to come back to one.",
     section: "terminal",
     slash: { name: "phux", arguments: true },
     enabled: available,
@@ -33,9 +33,9 @@ module.exports = plugin.defineWindow((ctx) => {
       const session = sessions.Routed()
       if (!available() || session?.serverId !== "local") return
       const target = (input || "").trim()
-      // Match the CLI's nonzero u32 address before allocating a persistent tab.
-      if (target && (!/^@[1-9][0-9]*$/.test(target) || Number(target.slice(1)) > 4294967295)) {
-        return error("Expected a local address such as @7.")
+      // One word that is no option, before a persistent tab is made for it.
+      if (target && !/^[^-\s]\S*$/.test(target)) {
+        return error("Expected the name of a session, or an address such as @7.")
       }
       const { executable = "phux", socket } = ctx.options
       if (typeof executable !== "string" || !executable.trim() ||
@@ -43,8 +43,8 @@ module.exports = plugin.defineWindow((ctx) => {
         return error("Check the executable and socket options.")
       }
       const args = socket ? ["--socket", socket] : []
-      if (target) args.push("native", "attach", target)
-      else args.push("native", "create", "-s", "opencode", "-c", session.directory)
+      if (target) args.push("attach", target)
+      else args.push("new", "-c", session.directory)
       try {
         const pty = terminal.Create({
           directory: session.directory, cwd: session.directory,
