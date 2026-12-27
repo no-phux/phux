@@ -41,7 +41,6 @@ fn a_process_is_catalogued_without_a_terminal_stream_or_input() {
     assert!(!plane.terminal_is_admitted(&id));
     assert_eq!(plane.detach_terminal(&id), 0);
     assert!(!plane.send_text(&id, "x"));
-    assert_eq!(plane.acquire_input(&id, false), 0);
     let delivery = plane.apply_line(&id, "x");
     assert!(plane.take_events().iter().any(|event| matches!(event,
         Event::InputDelivery { delivery_id, outcome: crate::control::DeliveryOutcome::Refused, .. }

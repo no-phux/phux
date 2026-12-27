@@ -121,8 +121,7 @@ impl PortOffers {
     }
 
     /// Forget the forwards no longer `running`, and say which panes no
-    /// forward comes from any more: stop following their ports
-    /// (`ControlPlane::unfollow_ports`). Their ports are offered afresh if a
+    /// forward comes from any more. Their ports are offered afresh if a
     /// link from them is forwarded again.
     pub fn retire(&mut self, running: &[Forward]) -> Vec<ResourceId> {
         let before: BTreeSet<ResourceId> = self.origins.values().cloned().collect();

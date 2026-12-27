@@ -78,12 +78,6 @@ impl Client {
         self.acknowledged(|control| control.apply_paste(terminal_id, text))
     }
 
-    /// Atomically flush a draft and press Tab through the acknowledged path.
-    #[must_use]
-    pub fn apply_tab_completion(&self, terminal_id: &ResourceId, text: &str) -> u64 {
-        self.acknowledged(|control| control.apply_tab_completion(terminal_id, text))
-    }
-
     /// Publish an immediate binding-boundary refusal from the runtime's
     /// correlation sequence (for example, an invalid textual resource id).
     #[must_use]

@@ -3,16 +3,11 @@
 //! resent with the same id after a reconnect inside the horizon, and resolved
 //! into [`Event::OrganizationOperation`] reports.
 
-use std::time::Instant;
-
-use phux_client_core::org_ops::{
-    ORG_JOURNAL_MAX_OPS, OrgOutcome, OrgReport, OrganizationCommand, SubmitError,
-};
+use phux_client_core::org_ops::{OrgOutcome, OrgReport, SubmitError};
 use phux_protocol::ids::OperationId;
 use phux_protocol::wire::frame::{Command, CommandResult};
 
 use super::super::{ControlPlane, Event};
-use super::bulk::BulkPhase;
 
 impl ControlPlane {
     /// Submit a mutating organization command. It is sent now, or once a
@@ -35,7 +30,7 @@ impl ControlPlane {
             return Err(SubmitError::Unsupported);
         }
         let now_ms = self.now_ms();
-        let operation = self.journal_org_operation(command)?;
+        let operation = self.org.journal.submit(command, now_ms)?;
         if self.handshake_ready && !self.organization_supported() {
             // This server cannot take it; a later connection to one that can
             // must not run it unasked.
@@ -47,31 +42,6 @@ impl ControlPlane {
         Ok(operation)
     }
 
-    /// All producers use this gate: deferred chunks reserve real journal
-    /// slots, and an exact retry of an already journaled operation needs none.
-    pub(in crate::control) fn journal_org_operation(
-        &mut self,
-        command: Command,
-    ) -> Result<OperationId, SubmitError> {
-        let operation = command
-            .organization_operation()
-            .ok_or(SubmitError::NotAnOperation)?;
-        if self.org.journal.command(operation).is_none()
-            && self.org.journal.len() + self.org.deferred >= ORG_JOURNAL_MAX_OPS
-        {
-            return Err(SubmitError::Full);
-        }
-        if self
-            .org
-            .moves
-            .iter()
-            .any(|run| run.remaining.iter().any(|(id, _)| id == operation))
-        {
-            return Err(SubmitError::DuplicateOperation);
-        }
-        self.org.journal.submit(command, self.now_ms())
-    }
-
     pub(in crate::control) fn flush_org_journal(&mut self) {
         if !self.org.ready || !self.handshake_ready {
             return;
@@ -81,12 +51,8 @@ impl ControlPlane {
                 .features_ext2
                 .contains(phux_protocol::caps::ServerFeatureExt2::ArchivedLaunchAdmission)
         }) {
-            // Reports re-enter this flush through the bulk-move advance; only
-            // an actual rejection may do so, or every flush recurses.
             let reports = self.org.journal.reject_unenforced_relaunches();
-            if !reports.is_empty() {
-                self.handle_org_reports(reports);
-            }
+            self.handle_org_reports(reports);
         }
         let mut seq = self.request_seq;
         let frames = self.org.journal.next_frames(&mut || {
@@ -122,19 +88,7 @@ impl ControlPlane {
         let now_ms = self.now_ms();
         let reports = self.org.journal.expire(now_ms);
         self.handle_org_reports(reports);
-        let now = self.observed_time();
-        self.expire_bulk_reads(now);
         self.events.len() != before
-    }
-
-    /// The earliest bulk-inventory deadline.
-    pub(in crate::control) fn next_org_deadline(&self) -> Option<Instant> {
-        self.org
-            .moves
-            .iter()
-            .filter(|run| !matches!(run.phase, BulkPhase::Submitted(_)))
-            .map(|run| run.deadline)
-            .min()
     }
 
     pub(super) fn handle_org_reports(&mut self, reports: Vec<OrgReport>) {
@@ -163,16 +117,11 @@ impl ControlPlane {
                 continue;
             }
             self.resolve_session_spawn(&report);
-            let cancelled = self.resolve_bulk_move(&report);
             self.push_event(Event::OrganizationOperation {
                 operation: report.operation,
                 outcome: report.outcome,
             });
-            if let Some(run) = cancelled {
-                self.cancel_bulk_tail(run, "a prior bulk move chunk did not commit");
-            }
         }
-        self.advance_bulk_moves();
     }
 }
 

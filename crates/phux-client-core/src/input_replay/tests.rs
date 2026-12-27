@@ -187,51 +187,6 @@ fn an_unrelated_terminal_progresses_while_first_terminal_waits() {
 }
 
 #[test]
-fn unsent_suffix_rolls_back_to_definite_refusal_after_send_failure() {
-    let mut journal = armed_journal();
-    for terminal in 1..=3 {
-        submit(&mut journal, tid(terminal), paste(&terminal.to_string())).expect("queue");
-    }
-    let (_, frames) = journal.next_frames(&mut 1);
-    assert_eq!(frames.len(), 3);
-
-    // Sending A failed. A reached the transport API, but B/C never did.
-    journal.rollback_unsent(&frames[1..]);
-    let reports = journal.drain_unresolved("the connection send failed");
-    let dispositions: Vec<_> = reports.iter().map(|report| report.disposition).collect();
-    assert_eq!(
-        dispositions,
-        vec![
-            ReplayDisposition::Unknown,
-            ReplayDisposition::Refused,
-            ReplayDisposition::Refused,
-        ]
-    );
-}
-
-#[test]
-fn rollback_of_replay_suffix_preserves_prior_attempt_uncertainty() {
-    let mut journal = armed_journal();
-    for terminal in 1..=3 {
-        submit(&mut journal, tid(terminal), paste(&terminal.to_string())).expect("queue");
-    }
-    let _ = journal.next_frames(&mut 1);
-    journal.connection_lost();
-    assert!(journal.begin_connection(Some(&SERVER_A), true).is_empty());
-
-    let (_, replay_frames) = journal.next_frames(&mut 10);
-    assert_eq!(replay_frames.len(), 3);
-    journal.rollback_unsent(&replay_frames[1..]);
-    let reports = journal.drain_unresolved("the replay send failed");
-    assert!(
-        reports
-            .iter()
-            .all(|report| report.disposition == ReplayDisposition::Unknown),
-        "every operation retains its prior attempt: {reports:?}"
-    );
-}
-
-#[test]
 fn queue_overflow_is_explicit_and_does_not_consume_capacity() {
     let mut journal = armed_journal();
     let mut refused = None;
@@ -244,7 +199,7 @@ fn queue_overflow_is_explicit_and_does_not_consume_capacity() {
     }
     let report = refused.expect("journal byte cap must refuse");
     assert_eq!(report.disposition, ReplayDisposition::Refused);
-    assert!(report.notice_line().contains("queue full"));
+    assert!(report.message.contains("queue full"));
     let (reports, frames) = journal.next_frames(&mut 1);
     assert_eq!(reports, vec![report]);
     assert_eq!(frames.len(), 1);
@@ -308,9 +263,7 @@ fn coalesced_mixed_reports_preserve_delivery_certainty() {
     let summaries = &reports[MAX_DEFERRED_REPORTS..];
     assert_eq!(summaries.len(), 2);
     assert_eq!(summaries[0].disposition, ReplayDisposition::Unknown);
-    assert!(!summaries[0].notice_line().contains("safe to retype"));
     assert_eq!(summaries[1].disposition, ReplayDisposition::Refused);
-    assert!(summaries[1].notice_line().contains("safe to retype"));
     assert!(journal.take_reports().is_empty());
 }
 

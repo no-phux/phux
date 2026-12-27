@@ -54,14 +54,14 @@ pub(in crate::wire) use command_decode::decode_org_command;
 pub(in crate::wire) use command_encode::encode_org_command;
 pub(in crate::wire) use events::{decode_org_event, encode_org_event};
 use field_values::{
-    bounded_dec_str, bounded_str, decode_filter, decode_launch, decode_live_target,
-    decode_move_item, decode_outcome, decode_pair, decode_pin, encode_filter, encode_launch,
-    encode_live_target, encode_move_item, encode_outcome, encode_pair, encode_pin, enum_byte,
-    key_bytes, push_bounded, read_key, read_operation, req, write_key,
+    bounded_dec_str, bounded_str, decode_filter, decode_launch, decode_live_target, decode_outcome,
+    decode_pair, decode_pin, encode_filter, encode_launch, encode_live_target, encode_outcome,
+    encode_pair, encode_pin, enum_byte, key_bytes, push_bounded, read_key, read_operation, req,
+    write_key,
 };
 pub use model::{
     ArrangementDoc, ArrangementGroup, ArrangementNode, ArrangementOwner, CreatePlacement, EntryRef,
-    EntryTarget, LaunchSpec, LiveTarget, MoveItem, OrgFilter, Outcome, RecordRevision,
+    EntryTarget, LaunchSpec, LiveTarget, OrgFilter, Outcome, RecordRevision,
 };
 use model::{
     FILTER_ALL, FILTER_INTAKE, FILTER_RESOURCE, FILTER_SESSION, FILTER_WORKSPACE,
@@ -69,15 +69,14 @@ use model::{
     TARGET_SATELLITE,
 };
 pub use records::{
-    ActivationInfo, ArrangementValue, Committed, Delegation, MAX_CREDENTIAL_ID_BYTES,
-    MAX_SOCKET_PATH_BYTES, OrganizationPage, ResourceRecord, SessionRecord,
+    ActivationInfo, ArrangementValue, Committed, OrganizationPage, ResourceRecord, SessionRecord,
 };
 pub use refusal::Refusal;
 pub(in crate::wire) use refusal::{decode_refusal, encode_refusal};
 use values::write_owner;
 pub(in crate::wire) use values::{
-    decode_arrangement_value, decode_committed, decode_delegation, decode_organization_page,
-    encode_arrangement_value, encode_committed, encode_delegation, encode_organization_page,
+    decode_arrangement_value, decode_committed, decode_organization_page, encode_arrangement_value,
+    encode_committed, encode_organization_page,
 };
 
 /// Most bytes in an organization name (a session, resource, or group name).

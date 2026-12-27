@@ -58,7 +58,6 @@ rule_table! {
         NamedTerminal,
     );
     F_VIEWPORT_RESIZE = verbs("`VIEWPORT_RESIZE`", [Bind], AttachedTerminals);
-    F_VIEWPORT_COLORS = verbs("`VIEWPORT_COLORS`", [Bind], AttachedTerminals);
     F_SPAWN_SATELLITE = verbs(
         "`SPAWN_RESOURCE { satellite: Some, owner_terminal: None }`", [Create], SatelliteHost
     );
@@ -89,7 +88,6 @@ rule_table! {
     // (`docs/authority.md`).
     F_SPAWN_MACHINE_CONTROL = deny("`SPAWN_RESOURCE { control: Some }`");
     F_RESIZE_TERMINAL = verbs("`RESIZE_TERMINAL`", [Bind], NamedTerminal);
-    F_MOVE_RESOURCE = verbs("`MOVE_RESOURCE`", [Organize], MoveSessions);
     F_SUBSCRIBE_EVENTS_ONE = verbs(
         "`SUBSCRIBE_EVENTS { terminal: Some }`", [Observe], NamedTerminal
     );
@@ -156,7 +154,6 @@ rule_table! {
     C_ATTACH_RESOURCE = verbs("`ATTACH_RESOURCE`", [Bind, Observe], NamedTerminal);
     C_DETACH_RESOURCE = exempt("`DETACH_RESOURCE`", Cleanup, CallingConnection);
     C_KILL_RESOURCE = verbs("`KILL_RESOURCE`", [Signal], NamedTerminal);
-    C_KILL_RESOURCE_IF = verbs("`KILL_RESOURCE_IF`", [Signal], NamedTerminal);
     C_GET_SCREEN = verbs("`GET_SCREEN`", [Observe], NamedTerminal);
     // Every Terminal is judged by itself, as `GET_SCREEN` would be, and one
     // that the caller may not observe is skipped like one that is gone.
@@ -175,13 +172,11 @@ rule_table! {
     C_GET_STATE = verbs("`GET_STATE { SERVER }`", [Inventory], InventoryMatches);
     C_RUN_HOOK = deny("`RUN_HOOK` (unallocated)");
     C_GET_TERMINAL_STATE = verbs("`GET_TERMINAL_STATE`", [Inventory], NamedTerminal);
-    C_SUBSCRIBE_RESOURCE_EVENTS = verbs("`SUBSCRIBE_RESOURCE_EVENTS`", [Observe], NamedTerminal);
     C_UPGRADE = verbs("`UPGRADE`", [Signal], Global);
     C_INPUT_LEASE = verbs("`ACQUIRE_INPUT`, `RELEASE_INPUT`", [Bind], NamedTerminal);
     C_SIGNAL_TERMINAL = verbs("`SIGNAL_TERMINAL`", [Signal], NamedTerminal);
-    C_AGENT_REPORT = verbs("`REPORT_ASKED`, `REPORT_AGENT_STATE`", [Bind], NamedTerminal);
+    C_AGENT_REPORT = verbs("`REPORT_ASKED`", [Bind], NamedTerminal);
     C_PUT_FILE = verbs("`PUT_FILE`", [Input], NamedTerminal);
-    C_GET_FILE = verbs("`GET_FILE`", [Input], Global);
     // A share reads and writes the server's folders. On `QUIC_ALPN` that is
     // the owner, and only on the local socket: a terminal credential with
     // `INPUT` on Global does not reach `SHARE`.
@@ -219,17 +214,6 @@ rule_table! {
         [Input],
         NamedTerminal,
     );
-    C_TRANSCRIBE = verbs("`TRANSCRIBE`", [Input], NamedTerminal);
-    C_DETACH_CLIENTS_SESSION = verbs("`DETACH_CLIENTS { session: Some }`", [Signal], ResolvedGroup);
-    C_DETACH_CLIENTS_ALL = verbs("`DETACH_CLIENTS { session: None }`", [Signal], Global);
-    C_SHUTDOWN = verbs("`SHUTDOWN`", [Signal], GlobalOwnerUds);
-    C_OPEN_LISTENER = verbs("`OPEN_LISTENER`", [Signal], GlobalOwnerUds);
-    C_GET_PERF = verbs("`GET_PERF { reset: false }`", [Observe], Global);
-    C_GET_PERF_RESET = verbs("`GET_PERF { reset: true }`", [Observe, Bind], Global);
-    // Owner socket only: a trace writes files on the server host and heap
-    // accounting taxes every allocation, which no remote grant should reach.
-    C_PERF_CONTROL = verbs("`PERF_CONTROL`", [Observe, Bind], GlobalOwnerUds);
-    C_APPEND_RESOURCE_OUTPUT = verbs("`APPEND_RESOURCE_OUTPUT`", [Bind, Input], ParentOfNamed);
     C_PUBLISH_RESOURCE_STATE = verbs("`PUBLISH_RESOURCE_STATE`", [Bind, Input], ParentOfNamed);
     // Input to a page, window or display is control of what it shows, so no
     // terminal grant reaches it: only a grant naming the document's control
@@ -240,10 +224,6 @@ rule_table! {
     // `display` for `display[:OUTPUT]`; listing is `window`), as for the
     // documents it opens. Rune's macOS runner reports from the owner socket.
     C_MIRROR = verbs("`MIRROR`", [Observe], ControlledDocument);
-    C_MIRROR_PROVIDE = verbs("`MIRROR_PROVIDE`", [Observe], GlobalOwnerUds);
-    // Which grants the host's server holds says what its panes can read: owner,
-    // Unix socket only.
-    C_PRIVACY_STATUS = verbs("`PRIVACY_STATUS`", [Inventory], GlobalOwnerUds);
     // Full Global control, never pane-scoped agent keys or control-class grants.
     // Every Request also goes through the mandatory per-exchange approval gate.
     C_CREDENTIALS = verbs("`CREDENTIALS`", [Bind, Input], Global);
@@ -280,24 +260,18 @@ rule_table! {
         "`NATIVE_AGENT { type: register/receive/complete/publish/close }`", [Bind], ParentOfNamed
     );
     C_GET_ORGANIZATION = verbs("`GET_ORGANIZATION`", [Inventory], OrganizationView);
-    C_API_DESCRIBE = verbs("`DESCRIBE_API`", [Inventory], Global);
-    C_GET_CREATION = verbs("`GET_CREATION`", [Inventory], KeyedSession);
     C_SESSION_CREATE = verbs("`SESSION_CREATE`, `SESSION_ENSURE`", [Create], Global);
     C_SESSION_ORGANIZE = verbs(
-        "`SESSION_RENAME`, `SESSION_SET_PROJECT`, `SESSION_SET_LIFETIME` otherwise, `INBOX_RESOLVE`",
+        "`SESSION_RENAME`",
         [Organize],
         KeyedSession,
-    );
-    // As `F_KEEP_EMPTY_CLEAR`, for the organization command.
-    C_SESSION_SET_EPHEMERAL = verbs(
-        "`SESSION_SET_LIFETIME { lifetime: Ephemeral }`", [Organize, Terminate], KeyedSession
     );
     C_SESSION_DELETE = verbs("`SESSION_DELETE`, `SESSION_KILL`", [Terminate], KeyedSession);
     C_RESOURCE_CREATE = verbs("`RESOURCE_CREATE`", [Create], KeyedSession);
     C_RESOURCE_CREATE_PLACED = verbs(
         "`RESOURCE_CREATE` with placement", [Create, Organize], KeyedSession
     );
-    C_RESOURCE_MOVE = verbs("`RESOURCE_MOVE`, `RESOURCE_MOVE_MANY`", [Organize], MoveSessions);
+    C_RESOURCE_MOVE = verbs("`RESOURCE_MOVE`", [Organize], MoveSessions);
     C_RESOURCE_RENAME = verbs("`RESOURCE_RENAME`", [Organize], KeyedResource);
     C_RESOURCE_TERMINATE = verbs("`RESOURCE_TERMINATE`", [Terminate], NamedTerminal);
     C_RESOURCE_REMOVE = verbs("`RESOURCE_REMOVE`", [Terminate], KeyedResource);
@@ -308,6 +282,5 @@ rule_table! {
     C_ARRANGEMENT_REPLACE = verbs(
         "`ARRANGEMENT_REPLACE`, `ARRANGEMENT_LOCK`", [Organize], ArrangementOwner
     );
-    C_DELEGATION = verbs("`DELEGATE_AGENT`, `REVOKE_DELEGATION`", [Terminate], GlobalOwnerUds);
     C_UNCLASSIFIED = deny("Unknown, retired, or otherwise unclassified command tag");
 }

@@ -17,7 +17,7 @@ use tokio::io::{AsyncBufReadExt as _, BufReader};
 use crate::cli_adapter::{CliAdapter, read_stderr};
 use crate::cli_inputs;
 use crate::document_tools::{WAIT_DEFAULT_SECS, surface_json};
-use crate::tool_table::{self, Touches};
+use crate::tool_table;
 use crate::tools::document::WatchDocument;
 use crate::tools::{ToolError, ToolSpec, contract_error, socket_arg};
 
@@ -32,7 +32,7 @@ const TIMED_OUT: i32 = 124;
 pub(crate) fn without_outputs(mut catalog: Value) -> Value {
     for tool in catalog.as_array_mut().into_iter().flatten() {
         let row = tool["name"].as_str().and_then(tool_table::row);
-        if row.is_some_and(|row| matches!(row.touches, Touches::Wire(_))) {
+        if row.is_some_and(|row| row.touches.asks_server()) {
             take(tool, "outputSchema");
         }
     }

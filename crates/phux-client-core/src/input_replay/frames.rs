@@ -51,40 +51,6 @@ impl InputReplayJournal {
         self.build_frames(next_request_id, usize::MAX, now_ms)
     }
 
-    /// Roll back a suffix returned by [`Self::next_frames_at`] that the caller
-    /// never handed to its connection.
-    ///
-    /// A sequential sender must exclude the frame whose `send` returned an
-    /// error: that handoff is uncertain. Only later frames are provably
-    /// unsent. Rolling those back removes their connection-local request ids
-    /// and reverses this build's attempt, while preserving any earlier attempt
-    /// (and therefore its unknown-delivery risk) across a replay.
-    pub fn rollback_unsent(&mut self, frames: &[FrameKind]) {
-        for frame in frames {
-            let FrameKind::Command { request_id, .. } = frame else {
-                continue;
-            };
-            let Some(attempt) = self
-                .connection
-                .as_mut()
-                .and_then(|ctx| ctx.in_flight.remove(request_id))
-            else {
-                continue;
-            };
-            let Some(op) = self
-                .ops
-                .iter_mut()
-                .find(|op| op.operation_id == attempt.operation_id)
-            else {
-                continue;
-            };
-            op.attempts = op.attempts.saturating_sub(1);
-            if op.attempts == 0 {
-                op.expected_server_id = None;
-            }
-        }
-    }
-
     pub(super) fn build_frames(
         &mut self,
         next_request_id: &mut u32,

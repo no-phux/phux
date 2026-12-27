@@ -19,8 +19,6 @@ pub static SUBSTRATE_METHODS: &[MethodSpec] = methods! {
     "ATTACH_RESOURCE" => Command(COMMAND_TAG_ATTACH_RESOURCE) [C_ATTACH_RESOURCE];
     "DETACH_RESOURCE" => Command(COMMAND_TAG_DETACH_RESOURCE) [C_DETACH_RESOURCE];
     "KILL_RESOURCE" => Command(COMMAND_TAG_KILL_RESOURCE) [C_KILL_RESOURCE] dangerous;
-    "KILL_RESOURCE_IF" => Command(COMMAND_TAG_KILL_RESOURCE_IF) [C_KILL_RESOURCE_IF]
-        feature(ConditionalKill) dangerous;
     "KILL_RESOURCES" => Command(COMMAND_TAG_KILL_RESOURCES) [C_KILL_RESOURCES] dangerous;
     "CLOSE_TAB_RESOURCES" => Command(COMMAND_TAG_CLOSE_TAB_RESOURCES) [C_CLOSE_TAB_RESOURCES]
         feature(CloseTabResources) dangerous;
@@ -28,8 +26,6 @@ pub static SUBSTRATE_METHODS: &[MethodSpec] = methods! {
         ext2(UndoClose) dangerous;
     "REOPEN_CLOSED" => Command(COMMAND_TAG_REOPEN_CLOSED) [C_REOPEN_CLOSED, C_REOPEN_NEWEST]
         ext2(UndoClose);
-    "SUBSCRIBE_RESOURCE_EVENTS" => Command(COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS)
-        [C_SUBSCRIBE_RESOURCE_EVENTS];
     "SUBSCRIBE_EVENTS" => Frame(TYPE_SUBSCRIBE_EVENTS)
         [F_SUBSCRIBE_EVENTS_ONE, F_SUBSCRIBE_EVENTS_ALL];
     "GET_STATE" => Command(COMMAND_TAG_GET_STATE) [C_GET_STATE];
@@ -152,7 +148,6 @@ pub static KINDS: [KindSpec; 6] = [
             "RESIZE_TERMINAL" => Frame(TYPE_RESIZE_TERMINAL) [F_RESIZE_TERMINAL];
             "HISTORY_REQUEST" => Frame(TYPE_HISTORY_REQUEST) [F_HISTORY_REQUEST];
             "FRAME_ACK" => Frame(TYPE_FRAME_ACK) [F_FRAME_ACK];
-            "MOVE_RESOURCE" => Frame(TYPE_MOVE_RESOURCE) [F_MOVE_RESOURCE] feature(MoveResource);
             "GET_SCREEN" => Command(COMMAND_TAG_GET_SCREEN) [C_GET_SCREEN];
             "SEARCH" => Command(COMMAND_TAG_SEARCH) [C_SEARCH] ext2(Search);
             "ROUTE_INPUT" => Command(COMMAND_TAG_ROUTE_INPUT) [C_INPUT];
@@ -165,14 +160,11 @@ pub static KINDS: [KindSpec; 6] = [
             "CLIPBOARD_PASTE" => Command(COMMAND_TAG_CLIPBOARD_PASTE) [C_CLIPBOARD] ext2(Clipboard);
             "CLIPBOARD_REFUSE" => Command(COMMAND_TAG_CLIPBOARD_REFUSE) [C_CLIPBOARD]
                 ext2(Clipboard);
-            "TRANSCRIBE" => Command(COMMAND_TAG_TRANSCRIBE) [C_TRANSCRIBE] feature(Transcribe);
             "GET_TERMINAL_STATE" => Command(COMMAND_TAG_GET_TERMINAL_STATE) [C_GET_TERMINAL_STATE];
             "ACQUIRE_INPUT" => Command(COMMAND_TAG_ACQUIRE_INPUT) [C_INPUT_LEASE];
             "RELEASE_INPUT" => Command(COMMAND_TAG_RELEASE_INPUT) [C_INPUT_LEASE];
             "SIGNAL_TERMINAL" => Command(COMMAND_TAG_SIGNAL_TERMINAL) [C_SIGNAL_TERMINAL] dangerous;
             "REPORT_ASKED" => Command(COMMAND_TAG_REPORT_ASKED) [C_AGENT_REPORT];
-            "REPORT_AGENT_STATE" => Command(COMMAND_TAG_REPORT_AGENT_STATE) [C_AGENT_REPORT]
-                feature(ReportAgentState);
         },
         events: events! {
             "command_started" => EVENT_TAG_COMMAND_STARTED;
@@ -232,8 +224,6 @@ pub static KINDS: [KindSpec; 6] = [
             true,
         ),
         methods: methods! {
-            "APPEND_RESOURCE_OUTPUT" => Command(COMMAND_TAG_APPEND_RESOURCE_OUTPUT)
-                [C_APPEND_RESOURCE_OUTPUT] feature(ResourceKinds);
             "NATIVE_AGENT" => Command(COMMAND_TAG_NATIVE_AGENT) [
                 C_NATIVE_SPAWN,
                 C_NATIVE_LIST,

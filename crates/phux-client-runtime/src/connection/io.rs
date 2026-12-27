@@ -19,7 +19,7 @@ use crate::dial::dial_message;
 
 const MAX_INBOUND_BATCH: usize = 256;
 
-/// Only decode a PONG candidate when looking for an ordered barrier.
+/// Whether `frame` is the `PONG` for `nonce`; decodes nothing but a `PONG`.
 pub(crate) fn is_pong(frame: &[u8], nonce: u64) -> bool {
     frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PONG)
         && matches!(
@@ -150,19 +150,18 @@ impl Io {
         Self::framed(Box::new(reader), Box::new(writer), None, None)
     }
 
-    /// A lane over a dialed QUIC stream. Only a plain stream may later carry
-    /// per-Terminal streams; an end-to-end session a relay splices may not.
+    /// A lane over a dialed QUIC stream.
     pub(crate) fn quic(
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
         stream: phux_dial::quic::DialedStream,
     ) -> Self {
-        let terminal_streams = matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
+        let relayed = !matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
         let (reader, writer) = host_halves(stream);
         let link = QuicLink::Quinn {
             endpoint,
             connection,
-            terminal_streams,
+            relayed,
         };
         Self::framed(reader, writer, Some(link), None)
     }
@@ -251,30 +250,6 @@ impl Io {
             } => link.rtt(),
             _ => None,
         }
-    }
-
-    /// The QUIC connection per-Terminal streams may open on, when this lane
-    /// can carry them (see [`QuicLink`]).
-    pub(crate) fn terminal_stream_connection(&self) -> Option<quinn::Connection> {
-        match self {
-            Self::Stream {
-                quic:
-                    Some(QuicLink::Quinn {
-                        connection,
-                        terminal_streams: true,
-                        ..
-                    }),
-                ..
-            } => Some(connection.clone()),
-            _ => None,
-        }
-    }
-
-    /// Whether writes can be batched into one: a byte stream that is not
-    /// QUIC (QUIC coalesces in its own send buffer, and WebSocket needs one
-    /// message per frame).
-    pub(crate) const fn batches_writes(&self) -> bool {
-        matches!(self, Self::Stream { quic: None, .. })
     }
 
     /// Borrow a byte stream's reader and writer apart for duplex progress.

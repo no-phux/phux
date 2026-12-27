@@ -1,19 +1,15 @@
-use phux_protocol::ids::{ArrangementKey, IdempotencyKey, ResourceKey, Revision, SessionKey};
+use phux_protocol::ids::{ArrangementKey, IdempotencyKey, ResourceKey, Revision};
 use phux_protocol::wire::DecodeError;
 use phux_protocol::wire::frame::{
     ArrangementDoc, ArrangementGroup, ArrangementNode, Command, EntryRef, EntryTarget, FrameKind,
     MAX_ARRANGEMENT_BYTES, MAX_ORG_ATTRS, MAX_ORG_BATCH, MAX_ORG_CURSOR_BYTES, MAX_ORG_NAME_BYTES,
-    MoveItem, OrgFilter, RecordRevision, SessionLifetime,
+    OrgFilter, RecordRevision, SessionLifetime,
 };
 
 use super::{ALLOC_CEILING, largest_alloc_during};
 
 fn op() -> IdempotencyKey {
     IdempotencyKey::new([1; 16]).unwrap()
-}
-
-fn session() -> SessionKey {
-    SessionKey::new([2; 16]).unwrap()
 }
 
 fn frame(command: Command) -> Vec<u8> {
@@ -98,23 +94,6 @@ fn arrangement_documents_are_bounded_at_64_kib() {
 
 #[test]
 fn batches_and_cursors_are_bounded() {
-    let items = |n: usize| Command::ResourceMoveMany {
-        operation: op(),
-        items: (0..n)
-            .map(|_| MoveItem {
-                resource: ResourceKey::new([4; 16]).unwrap(),
-                from: session(),
-                from_expected: Revision::new(1),
-            })
-            .collect(),
-        to: SessionKey::new([5; 16]).unwrap(),
-        to_expected: Revision::new(1),
-    };
-    assert_eq!(decodes(items(MAX_ORG_BATCH)), Ok(()));
-    assert_eq!(
-        decodes(items(MAX_ORG_BATCH + 1)),
-        Err(DecodeError::OrganizationLimitExceeded)
-    );
     let undo = |n: usize| Command::OrganizationUndo {
         operation: op(),
         undo: IdempotencyKey::new([6; 16]).unwrap(),
@@ -125,6 +104,7 @@ fn batches_and_cursors_are_bounded() {
             })
             .collect(),
     };
+    assert_eq!(decodes(undo(MAX_ORG_BATCH)), Ok(()));
     assert_eq!(
         decodes(undo(MAX_ORG_BATCH + 1)),
         Err(DecodeError::OrganizationLimitExceeded)

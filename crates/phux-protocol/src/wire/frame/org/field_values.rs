@@ -3,10 +3,10 @@
 use super::{
     ActivationId, DecodeError, Decoder, Encoder, FILTER_ALL, FILTER_INTAKE, FILTER_RESOURCE,
     FILTER_SESSION, FILTER_WORKSPACE, LaunchSpec, LiveTarget, MAX_LAUNCH_LIST,
-    MAX_LAUNCH_RESTORE_BYTES, MoveItem, OUTCOME_EXITED, OUTCOME_SIGNALED, OUTCOME_UNOBSERVED,
-    OperationId, OrgFilter, Outcome, RecordRevision, ResourceKey, Revision, SessionKey,
-    WorkspaceKey, decode_server_instance, decode_terminal_id, encode_server_instance,
-    encode_terminal_id, field, u64_value, utf8_value,
+    MAX_LAUNCH_RESTORE_BYTES, OUTCOME_EXITED, OUTCOME_SIGNALED, OUTCOME_UNOBSERVED, OperationId,
+    OrgFilter, Outcome, RecordRevision, ResourceKey, Revision, SessionKey, WorkspaceKey,
+    decode_server_instance, decode_terminal_id, encode_server_instance, encode_terminal_id, field,
+    u64_value, utf8_value,
 };
 
 pub(super) fn write_key(enc: &mut Encoder<'_>, field_id: u32, key: &[u8; 16]) {
@@ -207,27 +207,6 @@ pub(super) fn decode_launch(value: &[u8]) -> Result<LaunchSpec, DecodeError> {
         }
     });
     Ok(launch)
-}
-
-pub(super) fn encode_move_item(item: &MoveItem, enc: &mut Encoder<'_>) {
-    enc.write_field_with(field::org::MOVE_ITEM, |e| {
-        e.write_raw(item.resource.as_bytes());
-        e.write_raw(item.from.as_bytes());
-        e.write_u64_be(item.from_expected.get());
-    });
-}
-
-pub(super) fn decode_move_item(value: &[u8]) -> Result<MoveItem, DecodeError> {
-    if value.len() < 32 {
-        return Err(DecodeError::UnexpectedEof);
-    }
-    let (resource, rest) = value.split_at(16);
-    let (from, expected) = rest.split_at(16);
-    Ok(MoveItem {
-        resource: read_key(resource, ResourceKey::new)?,
-        from: read_key(from, SessionKey::new)?,
-        from_expected: Revision::new(u64_value(expected)?),
-    })
 }
 
 pub(super) fn encode_pin(pin: &RecordRevision, enc: &mut Encoder<'_>) {

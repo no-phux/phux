@@ -1,20 +1,17 @@
 //! The typed organization commands a consumer submits.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
 
 use phux_client_core::layout::ArrangementDoc as HandleDoc;
 use phux_client_core::layout::wire::{WireError, to_protocol};
-use phux_client_core::org_ops::{
-    ORG_JOURNAL_MAX_OPS, ORG_RETRY_HORIZON_MS, SubmitError, live_target,
-};
+use phux_client_core::org_ops::{SubmitError, live_target};
 use phux_protocol::ResourceId;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{OperationId, ResourceKey, Revision, SessionKey};
-use phux_protocol::wire::frame::{Command, Committed, MAX_ORG_BATCH, TerminateMode};
+use phux_protocol::wire::frame::{Command, Committed, TerminateMode};
 
 use super::super::{ControlPlane, Event};
-use super::{BulkMove, BulkPhase, CloseBatch, mint_operation};
+use super::{CloseBatch, mint_operation};
 
 impl ControlPlane {
     pub(super) fn session_record(
@@ -40,31 +37,6 @@ impl ControlPlane {
             operation: mint_operation(),
             session,
             name: name.to_owned(),
-        })
-    }
-
-    /// Link a session into a named project, or clear its link
-    /// (`SESSION_SET_PROJECT`; the last writer wins). The link is the
-    /// session's `"project.link"` attribute, separate from the free-text
-    /// `"project"` label; clients group sessions across hosts by it ahead of
-    /// the repository identity.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError::Unsupported`] unless the connected server advertises
-    /// `SESSION_PROJECT`; [`Self::submit_organization`]'s errors.
-    pub fn set_session_project(
-        &mut self,
-        session: SessionKey,
-        project: Option<&str>,
-    ) -> Result<OperationId, SubmitError> {
-        if !self.handshake_ready || !self.session_project_supported() {
-            return Err(SubmitError::Unsupported);
-        }
-        self.submit_organization(Command::SessionSetProject {
-            operation: mint_operation(),
-            session,
-            project: project.map(str::to_owned),
         })
     }
 
@@ -104,21 +76,12 @@ impl ControlPlane {
         })
     }
 
-    /// Clear a session's Intake mark using the legacy-compatible wire command.
-    ///
-    /// # Errors
-    ///
-    /// Session absent from the replica or submission refused.
-    pub fn intake_resolve(&mut self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        let expected = self.session_record(&session)?.revision;
-        self.submit_organization(Command::intake_resolve(mint_operation(), session, expected))
-    }
-
     /// Move one resource into `to` (membership only; it keeps running).
     ///
     /// # Errors
     ///
-    /// As [`Self::intake_resolve`], for the resource or either session.
+    /// The resource or either session absent from the replica, or submission
+    /// refused.
     pub fn move_resource(
         &mut self,
         resource: ResourceKey,
@@ -139,73 +102,6 @@ impl ControlPlane {
             to,
             to_expected,
         })
-    }
-
-    /// Move many resources into `to`, chunked at the server's batch bound:
-    /// one atomic `RESOURCE_MOVE_MANY` per chunk, each with its own
-    /// operation and outcome. Chunks run sequentially, refreshing the replica
-    /// after each receipt; the whole selection is not atomic. A failed or
-    /// uncertain chunk cancels every remaining chunk as `NotSent`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::intake_resolve`]; nothing is submitted when any resource
-    /// or session is unknown, a resource is duplicated, or capacity is full.
-    pub fn move_resources(
-        &mut self,
-        resources: &[ResourceKey],
-        to: SessionKey,
-    ) -> Result<Vec<OperationId>, SubmitError> {
-        let mut chunks = self.plan_bulk_move(resources, to)?;
-        let operations = chunks.iter().map(|(id, _)| *id).collect();
-        let Some((operation, first)) = chunks.pop_front() else {
-            return Ok(operations);
-        };
-        let command = self.bulk_move_command(operation, &first, to)?;
-        let authority = self
-            .organization
-            .authority()
-            .ok_or(SubmitError::NotAnOperation)?;
-        self.journal_org_operation(command)?;
-        if !chunks.is_empty() {
-            self.org.deferred += chunks.len();
-            self.org.moves.push(BulkMove {
-                authority,
-                to,
-                remaining: chunks,
-                phase: BulkPhase::Submitted(operation),
-                deadline: self.observed_time() + Duration::from_millis(ORG_RETRY_HORIZON_MS),
-            });
-        }
-        if self.handshake_ready && !self.organization_supported() {
-            let reports = self.org.journal.begin_connection(false, self.now_ms());
-            self.handle_org_reports(reports);
-        }
-        self.flush_org_journal();
-        Ok(operations)
-    }
-
-    fn plan_bulk_move(
-        &self,
-        resources: &[ResourceKey],
-        to: SessionKey,
-    ) -> Result<VecDeque<(OperationId, Vec<ResourceKey>)>, SubmitError> {
-        self.session_record(&to)?;
-        if resources.iter().collect::<HashSet<_>>().len() != resources.len() {
-            return Err(SubmitError::NotAnOperation);
-        }
-        let chunks = resources
-            .chunks(MAX_ORG_BATCH)
-            .map(|chunk| {
-                let operation = mint_operation();
-                self.bulk_move_command(operation, chunk, to)?;
-                Ok((operation, chunk.to_vec()))
-            })
-            .collect::<Result<VecDeque<_>, SubmitError>>()?;
-        if self.org.journal.len() + self.org.deferred + chunks.len() > ORG_JOURNAL_MAX_OPS {
-            return Err(SubmitError::Full);
-        }
-        Ok(chunks)
     }
 
     /// Undo a committed organization edit by its receipt.
@@ -237,7 +133,7 @@ impl ControlPlane {
     ///
     /// # Errors
     ///
-    /// As [`Self::intake_resolve`].
+    /// The resource absent from the replica, or submission refused.
     pub fn relaunch_resource(&mut self, resource: ResourceKey) -> Result<OperationId, SubmitError> {
         let expected = self
             .organization
@@ -315,11 +211,12 @@ impl ControlPlane {
                     .push(format!("{id}: the live activation is unavailable"));
                 continue;
             };
-            match self.journal_org_operation(Command::ResourceTerminate {
+            let terminate = Command::ResourceTerminate {
                 operation: mint_operation(),
                 target,
                 mode: TerminateMode::Graceful,
-            }) {
+            };
+            match self.org.journal.submit(terminate, self.now_ms()) {
                 Ok(operation) => {
                     batch.operations.insert(operation, id.clone());
                 }

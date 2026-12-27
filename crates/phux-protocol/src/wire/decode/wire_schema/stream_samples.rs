@@ -4,7 +4,7 @@
 use super::{
     AgentEvent, BootstrapStreamProfile, Bytes, CloseReason, CommandResult, CommandValue,
     DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError, EventStamp,
-    FrameKind, HistoryRejectionReason, HistoryTombstoneReason, MoveResult, PathErrorCode, PathKind,
+    FrameKind, HistoryRejectionReason, HistoryTombstoneReason, PathErrorCode, PathKind,
     PathQueryError, PathRow, PathStatus, Scope, ServerInstance, SpawnResult, TombstoneReason,
     actor, generation, key, stream, terminal,
 };
@@ -218,10 +218,6 @@ pub(super) fn spawn_samples() -> Vec<FrameKind> {
                 id: terminal(),
                 instance: Some(instance),
             },
-        },
-        FrameKind::ResourceMoved {
-            request_id: 1,
-            result: MoveResult::Ok(terminal()),
         },
     ]
 }

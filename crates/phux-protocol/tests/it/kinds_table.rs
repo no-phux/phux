@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::{Command, FrameKind};
 
 #[test]
 fn host_methods_are_not_resource_facets_but_checkout_is() {
-    let name = "GET_FILE";
+    let name = "LIST_DIRECTORY";
     let method = kinds::SERVER_METHODS
         .iter()
         .find(|method| method.name == name)
@@ -57,39 +57,30 @@ fn host_methods_are_not_resource_facets_but_checkout_is() {
     );
 }
 
-/// `MIRROR` and `MIRROR_PROVIDE` name no resource: they are server methods,
-/// listed on no kind's facet, and only their serving app comes from a kind.
+/// `MIRROR` names no resource: it is a server method, listed on no kind's
+/// facet, and only its serving app comes from a kind.
 #[test]
-fn mirrors_are_host_methods_served_by_the_surface_app() {
-    for name in ["MIRROR", "MIRROR_PROVIDE"] {
-        let method = kinds::SERVER_METHODS
+fn mirror_is_a_host_method_served_by_the_surface_app() {
+    let method = kinds::SERVER_METHODS
+        .iter()
+        .find(|method| method.name == "MIRROR")
+        .expect("a server method");
+    assert_eq!(method.served_by, Some(ResourceKind::PixelSurface));
+    assert!(
+        kinds::KINDS
             .iter()
-            .find(|method| method.name == name)
-            .expect("a server method");
-        assert_eq!(method.served_by, Some(ResourceKind::PixelSurface), "{name}");
-        assert!(
-            kinds::KINDS
-                .iter()
-                .all(|kind| kind.methods.iter().all(|method| method.name != name)),
-            "{name} is on a facet row"
-        );
-    }
+            .all(|kind| kind.methods.iter().all(|method| method.name != "MIRROR"))
+    );
     let mirror = Command::Mirror {
         host: None,
         op: phux_protocol::wire::frame::MirrorOp::Targets,
     };
-    let provide = Command::MirrorProvide {
-        targets: "[]".to_owned(),
-    };
-    for command in [&mirror, &provide] {
-        assert_eq!(kinds::command_kind(command), None, "{command:?}");
-        assert_eq!(
-            kinds::command_served_by(command),
-            Some(ResourceKind::PixelSurface),
-            "{command:?}"
-        );
-    }
-    assert_eq!(kinds::command_served_by(&Command::DescribeApi), None);
+    assert_eq!(kinds::command_kind(&mirror), None);
+    assert_eq!(
+        kinds::command_served_by(&mirror),
+        Some(ResourceKind::PixelSurface)
+    );
+    assert_eq!(kinds::command_served_by(&Command::HostChecklist), None);
 }
 
 /// Only a host-addressed method names a serving kind; a facet or substrate

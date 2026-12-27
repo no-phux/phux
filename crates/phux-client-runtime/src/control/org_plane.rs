@@ -13,13 +13,11 @@ use phux_protocol::wire::frame::{
     AgentEvent, Command, CommandResult, CommandValue, OrgFilter, Refusal,
 };
 
-mod bulk;
 mod commands;
 mod journal;
 #[cfg(test)]
 mod tests;
 
-use bulk::{BulkMove, BulkPhase};
 pub use commands::ArrangementSubmitError;
 pub use journal::mint_operation;
 pub(super) use journal::outcome_sentence;
@@ -51,8 +49,6 @@ pub(super) struct OrgLane {
         phux_protocol::ids::AuthorityId,
         phux_protocol::ids::SessionKey,
     )>,
-    moves: Vec<BulkMove>,
-    deferred: usize,
     seed_has_cursor: bool,
     seed_restarts: u8,
 }
@@ -75,23 +71,9 @@ impl ControlPlane {
             .is_some_and(|server| server.has_ext(ServerFeatureExt::Organization))
     }
 
-    /// Whether the connected server advertises `SESSION_PROJECT`, so
-    /// [`Self::set_session_project`] can be sent.
-    #[must_use]
-    pub fn session_project_supported(&self) -> bool {
-        self.server
-            .as_ref()
-            .is_some_and(|server| server.has_ext(ServerFeatureExt::SessionProject))
-    }
-
-    /// Unresolved organization operations, including deferred bulk chunks.
+    /// The organization operations not yet resolved, in submit order.
     pub fn pending_organization_operations(&self) -> impl Iterator<Item = OperationId> + '_ {
-        self.org.journal.pending().chain(
-            self.org
-                .moves
-                .iter()
-                .flat_map(|run| run.remaining.iter().map(|(id, _)| *id)),
-        )
+        self.org.journal.pending()
     }
 
     // ----- seeding and events --------------------------------------------
@@ -153,15 +135,11 @@ impl ControlPlane {
         let now_ms = self.now_ms();
         let reports = self.org.journal.begin_connection(supported, now_ms);
         self.handle_org_reports(reports);
-        if !supported {
-            self.cancel_bulk_moves("the server does not advertise ORGANIZATION");
-            if self.org.pending_attach.take().is_some() {
-                self.attach_target = None;
-                self.error = Some(
-                    "cannot recover an exact session key on a peer without ORGANIZATION".into(),
-                );
-                self.set_status(super::Status::Failed);
-            }
+        if !supported && self.org.pending_attach.take().is_some() {
+            self.attach_target = None;
+            self.error =
+                Some("cannot recover an exact session key on a peer without ORGANIZATION".into());
+            self.set_status(super::Status::Failed);
         }
         if supported && self.options.automatic_lifecycle {
             self.queue_org_seed(OrgFilter::All);
@@ -180,7 +158,6 @@ impl ControlPlane {
     pub(super) fn org_strand(&mut self, why: &str) {
         let reports = self.org.journal.drain(why);
         self.handle_org_reports(reports);
-        self.cancel_bulk_moves(why);
         self.org.pending_attach = None;
     }
 
@@ -203,7 +180,6 @@ impl ControlPlane {
             }
             (Pending::OrgPage(_), other) => {
                 self.organization.abandon_seed();
-                self.cancel_bulk_moves("the organization read failed");
                 self.push_event(Event::OrganizationUnavailable {
                     message: format!("GET_ORGANIZATION answered {other:?}"),
                 });
@@ -254,7 +230,6 @@ impl ControlPlane {
             self.org.seed_restarts = 1;
             return;
         }
-        self.cancel_bulk_moves("the organization read was refused");
         self.push_event(Event::OrganizationUnavailable {
             message: format!("GET_ORGANIZATION answered {refusal:?}"),
         });
@@ -300,11 +275,9 @@ impl ControlPlane {
                 self.queue_arrangement_read(arrangement);
             }
         }
-        self.advance_bulk_moves();
     }
 
     fn org_seeded(&mut self) {
-        self.bulk_moves_seeded();
         if !self.org.ready
             && let Some(authority) = self.organization.authority()
         {

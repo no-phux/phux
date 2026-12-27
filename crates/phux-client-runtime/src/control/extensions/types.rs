@@ -96,36 +96,6 @@ pub struct FileUploadReceipt {
     pub message: String,
 }
 
-/// How a transcription request ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TranscribeOutcome {
-    /// The server answered.
-    Completed,
-    /// The server or runtime refused the request.
-    Refused,
-    /// The carrying connection ended before the answer.
-    Unknown,
-}
-
-/// Terminal result for one transcription request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TranscribeReceipt {
-    /// Wire request correlation, or zero for a local refusal.
-    pub request_id: u32,
-    /// The completed upload this request names.
-    pub transfer_id: u64,
-    /// The terminal outcome.
-    pub outcome: TranscribeOutcome,
-    /// Recognized text on success.
-    pub text: Option<String>,
-    /// Whether the server pasted the text into the terminal.
-    pub pasted: bool,
-    /// Wire refusal code, when present.
-    pub code: Option<u16>,
-    /// Diagnostic detail.
-    pub message: String,
-}
-
 /// Why a directory listing produced no listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectoryFailure {

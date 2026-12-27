@@ -1,18 +1,8 @@
-//! Serving a reverse forward's connection: the server accepted it on its
-//! listener ([`super::ListenerEvent::Accepted`]); this side dials its own
-//! target and pumps the forward with [`super::relay`].
+//! What a reverse forward reaches on this machine, and dialing it.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::time::Duration;
 
 use tokio::net::TcpStream;
-
-use super::{ForwardError, relay};
-use crate::runtime::Client;
-
-/// The whole of one dial to the local target, both loopback families
-/// included: the server's own dial deadline.
-const DIAL_DEADLINE: Duration = Duration::from_secs(10);
 
 /// What a reverse forward reaches on this machine.
 ///
@@ -54,46 +44,6 @@ impl LocalTarget {
     }
 }
 
-/// Dial `target` here and carry forward `forward` through it.
-///
-/// The forward is carried until both directions have ended. A target that
-/// cannot be reached closes the forward at once, so the connection the
-/// server accepted ends too.
-pub async fn serve_accepted(
-    client: &Client,
-    forward: u64,
-    target: &LocalTarget,
-) -> Result<(), ForwardError> {
-    let label = target.label();
-    let local = match tokio::time::timeout(DIAL_DEADLINE, dial(target)).await {
-        Ok(Ok(local)) => local,
-        Ok(Err(err)) => {
-            return Err(abandon(
-                client,
-                forward,
-                format!("cannot connect to {label}: {err}"),
-            ));
-        }
-        Err(_) => {
-            let secs = DIAL_DEADLINE.as_secs();
-            return Err(abandon(
-                client,
-                forward,
-                format!("no answer from {label} within {secs} s"),
-            ));
-        }
-    };
-    match local {
-        Local::Tcp(local) => {
-            // Small interactive writes should not wait on Nagle.
-            let _ = local.set_nodelay(true);
-            relay(client, forward, local).await
-        }
-        #[cfg(unix)]
-        Local::Unix(local) => relay(client, forward, local).await,
-    }
-}
-
 /// A dialed local target.
 #[derive(Debug)]
 pub enum Local {
@@ -102,13 +52,6 @@ pub enum Local {
     /// A Unix socket's.
     #[cfg(unix)]
     Unix(tokio::net::UnixStream),
-}
-
-/// Close `forward`, whose target could not be reached, and say why.
-fn abandon(client: &Client, forward: u64, why: String) -> ForwardError {
-    // Nobody waits for the answer; after a disconnect there is none to send.
-    let _ = client.with_control(|control| control.forward_close(forward));
-    ForwardError::Local(why)
 }
 
 /// Connect to `target`.

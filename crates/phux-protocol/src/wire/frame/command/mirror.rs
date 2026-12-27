@@ -3,8 +3,6 @@
 
 /// The longest `target` a [`MirrorOp`] carries, in bytes.
 pub const MAX_MIRROR_TARGET: usize = 1024;
-/// The longest target list `MIRROR_PROVIDE` carries, in bytes.
-pub const MAX_MIRROR_TARGETS: usize = 256 * 1024;
 
 /// One request about a host's screen mirrors. Every reply is
 /// `OkWith(Json)`.

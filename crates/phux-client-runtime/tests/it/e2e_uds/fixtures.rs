@@ -13,7 +13,7 @@ pub(super) fn options() -> ClientOptions {
         },
         connect: ConnectOptions {
             // A local socket comes back in well under a second.
-            ladder: Ladder::AGENT_VERB,
+            ladder: Ladder::LOCAL_UPGRADE,
             ..ConnectOptions::default()
         },
     }

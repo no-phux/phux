@@ -13,7 +13,7 @@ use super::ErrorCode;
 use super::FrameKind;
 use super::org::{
     ArrangementDoc, ArrangementValue, Committed, ExitPolicy, LaunchMode, LaunchSpec, LiveTarget,
-    MoveItem, OrgFilter, OrganizationPage, RecordRevision, Refusal, SessionLifetime, TerminateMode,
+    OrgFilter, OrganizationPage, RecordRevision, Refusal, SessionLifetime, TerminateMode,
 };
 
 mod args;
@@ -29,15 +29,15 @@ mod supervisory;
 
 pub use args::{
     AttachSize, FileChunk, FileUploadAck, GET_SCREEN_FORMAT_SELECTOR_MASK,
-    GET_SCREEN_FORMAT_UNWRAP, GET_SCREEN_SINCE_AGENT, InputMode, KillConditions, KillPrecondition,
-    ListenerTransport, PerfOp, ReportedAgentState, ResourceEventType, StateScope, TerminalSignal,
+    GET_SCREEN_FORMAT_UNWRAP, GET_SCREEN_SINCE_AGENT, InputMode, ReportedAgentState, StateScope,
+    TerminalSignal,
 };
 pub use document_input::{
     CONTROL_UNRESTRICTED, ControlClass, ControlClasses, DocumentInput, DocumentKey,
     MAX_CLIPBOARD_TEXT, MAX_DOCUMENT_INPUT_TEXT, MAX_ON_BEHALF_OF, OnBehalfOf,
 };
 pub use event::{AgentEvent, ApprovalOutcome, ControlAction, ResourceLifecycle};
-pub use mirror::{MAX_MIRROR_TARGET, MAX_MIRROR_TARGETS, MirrorOp};
+pub use mirror::{MAX_MIRROR_TARGET, MirrorOp};
 
 /// Declares [`Command`] around the variant list the family macros build.
 macro_rules! command_enum {
@@ -59,20 +59,6 @@ pub enum Command {
 supervisory_commands!(host_commands!(organization_commands!(command_enum!())));
 
 impl Command {
-    /// Clear an imported session's Intake mark with the existing `0x2b` wire tag.
-    #[must_use]
-    pub const fn intake_resolve(
-        operation: OperationId,
-        session: SessionKey,
-        expected: Revision,
-    ) -> Self {
-        Self::InboxResolve {
-            operation,
-            session,
-            expected,
-        }
-    }
-
     /// Subscribe to a Terminal content stream.
     ///
     /// Carries no agent cursor. Send a non-default `role_policy` only to a
@@ -140,25 +126,20 @@ impl Command {
     pub const fn idempotency_key(&self) -> Option<&crate::ids::IdempotencyKey> {
         match self {
             Self::KillResource { operation_id, .. }
-            | Self::KillResourceIf { operation_id, .. }
             | Self::KillResources { operation_id, .. }
             | Self::SignalTerminal { operation_id, .. } => operation_id.as_ref(),
             Self::SessionCreate { operation, .. }
             | Self::SessionEnsure { operation, .. }
             | Self::SessionRename { operation, .. }
-            | Self::SessionSetProject { operation, .. }
-            | Self::SessionSetLifetime { operation, .. }
             | Self::SessionDelete { operation, .. }
             | Self::SessionKill { operation, .. }
             | Self::ResourceCreate { operation, .. }
             | Self::ProcessStop { operation, .. }
             | Self::ResourceMove { operation, .. }
-            | Self::ResourceMoveMany { operation, .. }
             | Self::ResourceRename { operation, .. }
             | Self::ResourceTerminate { operation, .. }
             | Self::ResourceRemove { operation, .. }
             | Self::ResourceRelaunch { operation, .. }
-            | Self::InboxResolve { operation, .. }
             | Self::OrganizationUndo { operation, .. }
             | Self::ArrangementReplace { operation, .. }
             | Self::ArrangementLock { operation, .. } => Some(operation),
@@ -176,23 +157,18 @@ impl Command {
         matches!(
             self,
             Self::GetOrganization { .. }
-                | Self::GetCreation { .. }
                 | Self::SessionCreate { .. }
                 | Self::SessionEnsure { .. }
                 | Self::SessionRename { .. }
-                | Self::SessionSetProject { .. }
-                | Self::SessionSetLifetime { .. }
                 | Self::SessionDelete { .. }
                 | Self::SessionKill { .. }
                 | Self::ResourceCreate { .. }
                 | Self::ProcessStop { .. }
                 | Self::ResourceMove { .. }
-                | Self::ResourceMoveMany { .. }
                 | Self::ResourceRename { .. }
                 | Self::ResourceTerminate { .. }
                 | Self::ResourceRemove { .. }
                 | Self::ResourceRelaunch { .. }
-                | Self::InboxResolve { .. }
                 | Self::OrganizationUndo { .. }
                 | Self::ArrangementGet { .. }
                 | Self::ArrangementReplace { .. }
@@ -220,8 +196,6 @@ pub enum CommandValue {
     Bytes(Vec<u8>),
     /// Acknowledgement for a sandboxed file-upload chunk.
     FileUpload(FileUploadAck),
-    /// One chunk of a host file (reply to `GET_FILE`).
-    FileChunk(FileChunk),
     /// A checkout answer (reply to `CHECKOUT`).
     Checkout(Box<crate::checkout::CheckoutAnswer>),
     /// An agent session's provider endpoint (reply to
@@ -245,8 +219,6 @@ pub enum CommandValue {
     /// A committed organization edit and its receipt (reply to a mutating
     /// organization command).
     Committed(Box<Committed>),
-    /// A minted delegated agent credential (reply to `DELEGATE_AGENT`).
-    Delegation(Box<super::Delegation>),
 }
 
 /// The outcome of a [`Command`], carried by

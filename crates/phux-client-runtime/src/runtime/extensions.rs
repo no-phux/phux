@@ -27,19 +27,6 @@ impl Client {
         id
     }
 
-    /// Transcribe a completed upload.
-    #[must_use]
-    pub fn transcribe(&self, transfer_id: u64) -> u32 {
-        let (request_id, refused) = self.inner.with(|control| {
-            let request_id = control.transcribe(transfer_id);
-            (request_id, request_id == 0)
-        });
-        if refused {
-            self.inner.wake();
-        }
-        request_id
-    }
-
     /// Send one `MIRROR` to this server, or the satellite `host` names, and
     /// wait for its JSON answer.
     pub async fn mirror(

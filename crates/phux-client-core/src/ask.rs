@@ -12,7 +12,7 @@ const ASK_TITLE_PREFIX: &str = "phux-ask";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskMarker {
     /// Stable question id an answer correlates against. Empty when the title
-    /// omits the `[id]` segment — see [`AskMarker::is_identified`].
+    /// omits the `[id]` segment.
     pub id: String,
     pub question: String,
     /// Suggested answers, in presentation order; empty when none were given.
@@ -20,13 +20,6 @@ pub struct AskMarker {
 }
 
 impl AskMarker {
-    /// Whether this ask carries an id an answer can be correlated against;
-    /// an anonymous ask is indistinguishable from the next one worded alike.
-    #[must_use]
-    pub const fn is_identified(&self) -> bool {
-        !self.id.is_empty()
-    }
-
     /// The 1-based `index`'th suggestion, or `None` when out of range.
     #[must_use]
     pub fn suggestion(&self, index: usize) -> Option<&str> {
@@ -122,7 +115,7 @@ mod tests {
         assert_eq!(marker.suggestions, ["Yes", "No", "Hold"]);
         let spaced = parse_ask_title("phux-ask[q]:Go??s=Yes   now| ").map(|ask| ask.suggestions);
         assert_eq!(spaced, Some(vec!["Yes now".to_owned()]), "as it is shown");
-        assert!(marker.is_identified());
+        assert!(!marker.id.is_empty());
         assert_eq!(marker.suggestion(2), Some("No"));
         assert_eq!(marker.suggestion(4), None);
         // 1-based: index 0 must not silently mean the first suggestion.
@@ -139,7 +132,7 @@ mod tests {
         assert_eq!(marker.id, "");
         assert_eq!(marker.question, "Continue?");
         assert!(marker.suggestions.is_empty());
-        assert!(!marker.is_identified());
+        assert!(marker.id.is_empty());
     }
 
     /// Everything that is not a sentinel reads as "no live ask" — including

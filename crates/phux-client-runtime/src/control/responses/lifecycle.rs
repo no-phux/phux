@@ -183,8 +183,9 @@ impl ControlPlane {
             Pending::CurrentQuestion(terminal_id) => {
                 self.resolve_current_question(request_id, terminal_id, result);
             }
-            pending @ (Pending::PutFile(_) | Pending::Transcribe(_)) => {
-                self.resolve_extension_result(&pending, request_id, result);
+            Pending::PutFile(transfer_id) => {
+                self.resolve_upload(transfer_id, result);
+                self.queue_next_upload();
             }
             pending @ (Pending::OrgPage(_) | Pending::OrgArrangement(_)) => {
                 self.resolve_org_read(&pending, result);

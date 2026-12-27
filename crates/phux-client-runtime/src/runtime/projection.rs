@@ -215,16 +215,6 @@ impl Client {
         predicted
     }
 
-    /// Clear predictive text and republish authoritative state.
-    pub fn clear_predictions(
-        &self,
-        terminal_id: &ResourceId,
-    ) -> Result<bool, crate::engine::EngineError> {
-        self.engine()
-            .ok_or(crate::engine::EngineError::Stopped)?
-            .clear_predictions(terminal_id)
-    }
-
     /// Search the terminal's loaded history, replacing its previous search
     /// handles. At most `max_matches` (capped at
     /// [`crate::engine::SEARCH_MATCH_LIMIT`]) come back, in document order.

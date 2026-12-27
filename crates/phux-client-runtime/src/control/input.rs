@@ -33,7 +33,7 @@ fn paste(text: &str, trust: PasteTrust) -> Vec<InputEvent> {
     })]
 }
 
-/// A paste of `text`, then `key`: `apply_line` and `apply_tab_completion`.
+/// A paste of `text`, then `key`: `apply_line`.
 fn paste_then_key(text: &str, trust: PasteTrust, key: PhysicalKey) -> Vec<InputEvent> {
     let mut events = paste(text, trust);
     events.push(InputEvent::Key(keys::named(key)));
@@ -209,16 +209,6 @@ impl ControlPlane {
                 delivery_id: self.refuse_acknowledged_input(message),
             },
         }
-    }
-
-    /// Atomically flush a draft and press Tab through the acknowledged
-    /// path, so a reconnect can neither reorder nor duplicate them.
-    pub fn apply_tab_completion(&mut self, terminal_id: &ResourceId, text: &str) -> u64 {
-        if text.len() > MAX_APPLY_INPUT_COMMAND_BODY - APPLY_LINE_OVERHEAD {
-            return self.refuse_acknowledged_input("input exceeds the 64 KiB command limit");
-        }
-        let events = paste_then_key(text, PasteTrust::Untrusted, PhysicalKey::Tab);
-        self.begin_acknowledged_input(terminal_id, events, ReplayPolicy::SameServer)
     }
 
     /// Whether the terminal's shell is running a command, as this

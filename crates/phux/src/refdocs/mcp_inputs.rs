@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use usage::spec::CommandMeta;
 
 use crate::Cli;
-use phux_mcp::tool_table::{Exec, Surface, TOOLS, Touches};
+use phux_mcp::tool_table::{Exec, Surface, TOOLS};
 
 /// Where `just docs-gen` writes the file, relative to the checkout root.
 pub(crate) const FILE: &str = "crates/phux-mcp/src/cli_inputs.json";
@@ -34,7 +34,7 @@ pub(crate) fn render() -> String {
             }
         };
         if let Surface::Cli(verb) = row.surface
-            && (has_schema || matches!(row.touches, Touches::Wire(_)))
+            && (has_schema || row.touches.asks_server())
             && let Some(meta) = command(verb)
         {
             let mut inputs = inputs_of(meta);

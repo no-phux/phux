@@ -72,8 +72,8 @@ Clients stay tolerant through `phux_protocol::wire::decode::newer_server_fallbac
 - Unknown tagged fields and record tails are skipped.
 - An unreadable reply (`COMMAND_RESULT`, `METADATA_VALUE`, `METADATA_KEYS`,
   `DIRECTORY_LISTING`, `PATH_RESULTS`) settles its request as error `0`,
-  `UNREADABLE_REPLY`. An unreadable `RESOURCE_SPAWNED` or `RESOURCE_MOVED`
-  settles as an `Unknown` result. Either is outcome unknown, never refused:
+  `UNREADABLE_REPLY`. An unreadable `RESOURCE_SPAWNED` settles as an
+  `Unknown` result. Either is outcome unknown, never refused:
   the request may have taken effect, so never resend input or prompts.
 - An unreadable `ATTACHED` or `ATTACH_READY` ends the connection with a
   protocol error. Any other frame with an unknown value is skipped with a

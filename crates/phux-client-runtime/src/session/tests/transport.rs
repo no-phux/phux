@@ -1,4 +1,4 @@
-//! Spawn/move replies, corked batches, framing violations, and routing.
+//! Spawn/move replies, framing violations and probes.
 
 use super::*;
 
@@ -53,31 +53,6 @@ fn spawn_rejects_a_frame_of_another_kind() {
 }
 
 // ----- framed send and receive -------------------------------------------
-
-/// Nothing reaches the peer while corked, and everything arrives in send
-/// order on the uncork, in one batch.
-#[test]
-fn a_corked_batch_is_withheld_then_shipped_in_order() {
-    block_on(async {
-        let (mut client, mut peer) = pair();
-        client.cork();
-        for seq in 1..=3 {
-            client.send(&seq_ack(seq)).await.expect("corked send");
-        }
-        let mut early = [0u8; 64];
-        assert!(
-            matches!(peer.try_read(&mut early), Err(ref err) if err.kind() == io::ErrorKind::WouldBlock),
-            "corked frames must not reach the peer before the uncork",
-        );
-        client.uncork().await.expect("uncork");
-        let one = encode(&seq_ack(1)).len();
-        let frames = read_frames(&mut peer, 3 * one).await;
-        assert_eq!(frames, vec![seq_ack(1), seq_ack(2), seq_ack(3)]);
-        // The uncork un-corks: the next send goes straight through.
-        client.send(&seq_ack(9)).await.expect("send");
-        assert_eq!(read_frames(&mut peer, one).await, vec![seq_ack(9)]);
-    });
-}
 
 #[test]
 fn try_recv_drains_a_burst_without_waiting() {
@@ -190,44 +165,6 @@ fn a_framing_violation_is_answered_with_frame_too_large() {
     });
 }
 
-/// The goodbye is not stuck behind a corked batch: the batch is dropped.
-#[test]
-fn a_framing_violation_drops_a_corked_batch() {
-    block_on(async {
-        let (mut client, mut peer) = pair();
-        client.cork();
-        client.send(&seq_ack(1)).await.expect("corked");
-        peer.write_all(&0u32.to_be_bytes()).await.expect("header");
-        assert!(client.recv().await.is_err());
-        assert_frame_too_large(&goodbye(&mut peer).await, 0u32.to_be_bytes());
-        client.uncork().await.expect("nothing left to ship");
-    });
-}
-
-// ----- multistream off a QUIC link ----------------------------------------
-
-#[test]
-fn a_unix_session_routes_every_terminal_frame_on_control() {
-    block_on(async {
-        let (mut client, mut peer) = pair();
-        let terminal = ResourceId::local(5);
-        assert!(!client.multistream_enabled());
-        assert!(client.can_route_terminal(&terminal));
-        client
-            .bind_terminal(&terminal)
-            .await
-            .expect("a no-op off QUIC");
-        client.send(&seq_ack(4)).await.expect("on control");
-        assert_eq!(
-            read_frames(&mut peer, encode(&seq_ack(4)).len()).await,
-            vec![seq_ack(4)]
-        );
-        client.unbind_terminal(&terminal);
-        client.unbind_all_terminals();
-        client.shutdown().await;
-    });
-}
-
 #[test]
 fn the_pong_check_reads_only_a_matching_pong() {
     let pong = Bytes::from(encode(&FrameKind::Pong { nonce: 9 }));
@@ -237,7 +174,4 @@ fn the_pong_check_reads_only_a_matching_pong() {
         &Bytes::from(encode(&FrameKind::Ping { nonce: 9 })),
         9
     ));
-    let held = vec![Bytes::from_static(b"x"); MUX_FRAME_CHANNEL + 1];
-    assert!(check_barrier_bound(held.iter().take(MUX_FRAME_CHANNEL)).is_ok());
-    assert!(check_barrier_bound(held.iter()).is_err());
 }

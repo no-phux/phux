@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use phux_client_runtime::session::{Dial, Session, SessionError, control_caps};
+use phux_client_runtime::session::{Dial, Session, control_caps};
 use phux_old_server::{OldServer, run_local, spawn};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
@@ -94,7 +94,6 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
         );
         assert!(session.server_id().is_some_and(|id| !id.is_empty()));
         assert!(session.negotiated_bootstrap().is_some());
-        assert!(!session.multistream_enabled());
 
         let state = session
             .request(
@@ -114,8 +113,6 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
         );
 
         let cat = spawn_cat(&mut session, 2).await;
-        // An observer could not type; this attach must.
-        assert!(session.observer_role_policy().is_some());
         let attach = Command::attach_terminal(cat.clone(), None);
         let (ack, interleaved) = session
             .request(3, attach)
@@ -178,54 +175,25 @@ fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
             "the change notice is kept: {interleaved:?}"
         );
 
-        let keys = session
-            .request_metadata_keys(12, Scope::Global)
-            .await
-            .expect("LIST_METADATA")
-            .into_result_ignoring_interleaved()
-            .expect("answered");
-        assert!(keys.contains(&key), "{keys:?}");
-
-        let reads = vec![
-            (Scope::Global, key.clone()),
-            (Scope::Global, "test.session/unset".to_owned()),
-        ];
-        let answers = session
-            .request_metadata_many(20, reads)
-            .await
-            .expect("pipelined reads")
-            .into_result_ignoring_interleaved();
-        assert_eq!(answers.len(), 2);
-        assert_eq!(answers[0].as_ref().expect("set"), &Some(b"v1".to_vec()));
-        assert_eq!(answers[1].as_ref().expect("unset"), &None);
         session.shutdown().await;
         server.stop().await.unwrap();
     })
     .unwrap();
 }
 
-/// QUIC multistream: a Terminal has no route until it is bound, its input
-/// rides its own stream once bound, its content comes back on it, and an
-/// unbind takes the route away again. The viewport barrier settles.
+/// A terminal is attached, typed into and read over QUIC as over a Unix
+/// socket, and the close drains.
 #[test]
-fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
+fn a_quic_session_types_and_reads_a_terminal() {
     run_local(async {
         let server = OldServer::setup().listen().start().unwrap();
         let target = device::quic(&server, device::FULL);
         let mut session = Session::connect_target(&target, CLIENT.to_owned(), control_caps())
             .await
             .expect("connect over QUIC");
-        assert!(session.multistream_enabled(), "QUIC_STREAMS negotiated");
         assert_eq!(session.peer_pid(), None);
 
         let cat = spawn_cat(&mut session, 1).await;
-        assert!(!session.can_route_terminal(&cat), "unbound");
-        let refused = session.send(&paste(&cat, "early\n")).await;
-        assert!(
-            matches!(refused, Err(SessionError::Protocol(_))),
-            "{refused:?}"
-        );
-
         let attach = Command::attach_terminal(cat.clone(), None);
         let ack = session
             .request(2, attach)
@@ -233,30 +201,19 @@ fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
             .expect("ATTACH_RESOURCE")
             .into_result_ignoring_interleaved();
         assert!(matches!(ack, CommandResult::Ok), "{ack:?}");
-        session.bind_terminal(&cat).await.expect("bind");
-        session
-            .bind_terminal(&cat)
-            .await
-            .expect("a second bind is a no-op");
-        assert!(session.can_route_terminal(&cat));
 
         session
             .send(&FrameKind::ViewportResize {
                 viewport: ViewportInfo::new(100, 30),
             })
             .await
-            .expect("the viewport barrier settles");
+            .expect("resize");
         session
             .send(&paste(&cat, "over-quic\n"))
             .await
             .expect("type");
         wait_for_output(&mut session, &cat, "over-quic").await;
 
-        session.unbind_terminal(&cat);
-        assert!(!session.can_route_terminal(&cat), "unbound again");
-        session.bind_terminal(&cat).await.expect("rebind");
-        session.unbind_all_terminals();
-        assert!(!session.can_route_terminal(&cat));
         timeout(STEP, session.shutdown())
             .await
             .expect("QUIC close drains");
@@ -299,7 +256,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
                 ..ControlOptions::default()
             },
             connect: ConnectOptions {
-                ladder: Ladder::AGENT_VERB,
+                ladder: Ladder::LOCAL_UPGRADE,
                 ..ConnectOptions::default()
             },
         };

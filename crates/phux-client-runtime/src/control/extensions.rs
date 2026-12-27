@@ -1,8 +1,8 @@
 //! Binding-neutral durable operations used by native clients.
 //!
 //! File upload owns chunking and reconnect replay here so a language binding
-//! only projects receipts. Transcription and directory listing keep their
-//! correlations in dedicated lossless queues for the same reason.
+//! only projects receipts. Directory listing keeps its
+//! correlations in a lossless queue for the same reason.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -10,9 +10,9 @@ use std::time::Instant;
 use phux_client_core::input_replay::INPUT_RETRY_HORIZON;
 use phux_protocol::ids::{FileUploadId, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{
-    Command, CommandResult, DirectoryEntry, DirectoryErrorCode, DirectoryListingError,
-    DirectoryListingResult, ErrorCode, FrameKind, MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE,
-    PathErrorCode, PathKind, PathQueryResult, PathStatus,
+    DirectoryEntry, DirectoryErrorCode, DirectoryListingError, DirectoryListingResult, ErrorCode,
+    FrameKind, MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE, PathErrorCode, PathKind,
+    PathQueryResult, PathStatus,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -29,7 +29,6 @@ const _: () = assert!(UPLOAD_CHUNK_BYTES <= MAX_FILE_UPLOAD_CHUNK);
 pub use types::{
     DirectoryChild, DirectoryFailure, DirectoryListing, FileUploadOutcome, FileUploadReceipt,
     MAX_PATH_ANSWERS, PathAnswer, PathFailure, PathMatch, PathMatchKind, PathSearchStatus,
-    TranscribeOutcome, TranscribeReceipt,
 };
 
 struct PendingUpload {
@@ -53,7 +52,6 @@ pub(super) struct Extensions {
     upload_order: VecDeque<u64>,
     upload_receipts: Vec<FileUploadReceipt>,
     completed_uploads: VecDeque<(u64, FileUploadId, ResourceId)>,
-    transcribe_receipts: Vec<TranscribeReceipt>,
     pending_listings: HashMap<u32, String>,
     directory_listings: Vec<DirectoryListing>,
     pending_paths: HashMap<u32, String>,
@@ -165,46 +163,6 @@ impl ControlPlane {
     /// Drain file-upload receipts. This queue is lossless.
     pub fn take_file_upload_receipts(&mut self) -> Vec<FileUploadReceipt> {
         std::mem::take(&mut self.extensions.upload_receipts)
-    }
-
-    /// Transcribe a completed upload. Returns zero for a local refusal.
-    pub fn transcribe(&mut self, transfer_id: u64) -> u32 {
-        let refusal = if !self.handshake_ready {
-            Some("not connected")
-        } else if !self.method_advertised("TRANSCRIBE") {
-            Some("the server does not support TRANSCRIBE; dictate on-device")
-        } else {
-            None
-        };
-        let completed = self
-            .extensions
-            .completed_uploads
-            .iter()
-            .find(|(id, _, _)| *id == transfer_id)
-            .cloned();
-        let Some((_, upload_id, terminal_id)) = completed else {
-            self.push_transcribe_refusal(
-                transfer_id,
-                refusal.unwrap_or("no completed upload with that transfer id"),
-            );
-            return 0;
-        };
-        if let Some(message) = refusal {
-            self.push_transcribe_refusal(transfer_id, message);
-            return 0;
-        }
-        self.queue_command(
-            Command::Transcribe {
-                upload_id,
-                terminal_id,
-            },
-            Pending::Transcribe(transfer_id),
-        )
-    }
-
-    /// Drain transcription receipts. This queue is lossless.
-    pub fn take_transcribe_receipts(&mut self) -> Vec<TranscribeReceipt> {
-        std::mem::take(&mut self.extensions.transcribe_receipts)
     }
 
     /// Ask the server for child directories. Returns zero when unavailable.
@@ -332,22 +290,6 @@ impl ControlPlane {
         true
     }
 
-    pub(super) fn resolve_extension_result(
-        &mut self,
-        pending: &Pending,
-        request_id: u32,
-        result: CommandResult,
-    ) {
-        match pending {
-            Pending::PutFile(transfer_id) => self.resolve_upload(*transfer_id, result),
-            Pending::Transcribe(transfer_id) => {
-                self.resolve_transcribe(request_id, *transfer_id, result);
-            }
-            _ => unreachable!("not an extension result"),
-        }
-        self.queue_next_upload();
-    }
-
     pub(super) fn resolve_directory_listing(
         &mut self,
         request_id: u32,
@@ -385,21 +327,6 @@ impl ControlPlane {
         for upload in self.extensions.uploads.values_mut() {
             upload.in_flight = None;
         }
-        self.pending.retain(|&request_id, pending| {
-            let Pending::Transcribe(transfer_id) = pending else {
-                return true;
-            };
-            self.extensions.transcribe_receipts.push(TranscribeReceipt {
-                request_id,
-                transfer_id: *transfer_id,
-                outcome: TranscribeOutcome::Unknown,
-                text: None,
-                pasted: false,
-                code: None,
-                message: message.to_owned(),
-            });
-            false
-        });
         for (request_id, path) in self.extensions.pending_listings.drain() {
             self.extensions.directory_listings.push(DirectoryListing {
                 request_id,

@@ -1,8 +1,7 @@
 //! [`ArrangementDoc`]: a session's groups and its active index.
 
 use super::{
-    Cow, Group, LayoutError, LayoutState, ResourceId, kill_pane, leaves, repair_focus,
-    shifted_index,
+    Group, LayoutError, LayoutState, ResourceId, kill_pane, leaves, repair_focus, shifted_index,
 };
 
 /// A session's arrangement as a client edits it: the groups the TUI
@@ -58,21 +57,6 @@ impl ArrangementDoc {
     /// arrangement is empty.
     pub fn active_group_mut(&mut self) -> Option<&mut LayoutState> {
         self.groups.get_mut(self.active).map(|g| &mut g.state)
-    }
-
-    /// The layout to render and reflow against: a single-leaf layout when
-    /// `zoomed` is a live leaf of the active group, else the active group
-    /// (so a stale zoom heals itself). Mutation and input routing use
-    /// [`Self::active_group`].
-    #[must_use]
-    pub fn render_group(&self, zoomed: Option<&ResourceId>) -> Option<Cow<'_, LayoutState>> {
-        let active = self.active_group()?;
-        if let Some(id) = zoomed
-            && active.tree.as_ref().is_some_and(|t| leaves(t).contains(id))
-        {
-            return Some(Cow::Owned(LayoutState::single(id.clone())));
-        }
-        Some(Cow::Borrowed(active))
     }
 
     /// Append a new group named `name` holding a single `seed` pane and
@@ -198,13 +182,6 @@ impl ArrangementDoc {
         self.groups.insert(to, group);
         self.active = shifted_index(self.active, from, to);
         true
-    }
-
-    /// Rename the active group. No-op when the arrangement is empty.
-    pub fn rename_active(&mut self, name: String) {
-        if let Some(g) = self.groups.get_mut(self.active) {
-            g.rename(name);
-        }
     }
 
     /// The lowest unused positive-integer name (`"1"`, `"2"`, …), used

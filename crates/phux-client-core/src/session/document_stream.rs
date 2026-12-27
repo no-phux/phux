@@ -9,10 +9,7 @@
 //! A stream that stalls is recovered on its own ([`stall`]): the rest of
 //! the connection carries on.
 
-mod lane;
 mod stall;
-
-pub use lane::DocumentLane;
 
 use super::lane::{ChunkFrame, LaneCx, OutputFrame, ReadyFrame};
 use super::staging_rules::{GenerationFence, StagingClock, chunk_admission};

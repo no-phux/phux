@@ -1,9 +1,9 @@
 //! Encoding organization commands: the nested tag, then a field-tagged body.
 
 use super::{
-    Command, Encoder, LaunchMode, encode_filter, encode_launch, encode_live_target,
-    encode_move_item, encode_pair, encode_pin, field, write_document, write_key, write_name,
-    write_operation, write_project, write_resource, write_session,
+    Command, Encoder, LaunchMode, encode_filter, encode_launch, encode_live_target, encode_pair,
+    encode_pin, field, write_document, write_key, write_name, write_operation, write_resource,
+    write_session,
 };
 
 /// The nested tag of an organization command, or `None` for another
@@ -11,36 +11,28 @@ use super::{
 pub(super) const fn org_command_tag(command: &Command) -> Option<u8> {
     use crate::wire::frame::{
         COMMAND_TAG_ARRANGEMENT_GET, COMMAND_TAG_ARRANGEMENT_REPLACE, COMMAND_TAG_GET_ORGANIZATION,
-        COMMAND_TAG_INBOX_RESOLVE, COMMAND_TAG_ORGANIZATION_UNDO, COMMAND_TAG_RESOURCE_CREATE,
-        COMMAND_TAG_RESOURCE_MOVE, COMMAND_TAG_RESOURCE_MOVE_MANY, COMMAND_TAG_RESOURCE_RELAUNCH,
-        COMMAND_TAG_RESOURCE_REMOVE, COMMAND_TAG_RESOURCE_RENAME, COMMAND_TAG_RESOURCE_TERMINATE,
-        COMMAND_TAG_SESSION_CREATE, COMMAND_TAG_SESSION_DELETE, COMMAND_TAG_SESSION_RENAME,
-        COMMAND_TAG_SESSION_SET_LIFETIME,
+        COMMAND_TAG_ORGANIZATION_UNDO, COMMAND_TAG_RESOURCE_CREATE, COMMAND_TAG_RESOURCE_MOVE,
+        COMMAND_TAG_RESOURCE_RELAUNCH, COMMAND_TAG_RESOURCE_REMOVE, COMMAND_TAG_RESOURCE_RENAME,
+        COMMAND_TAG_RESOURCE_TERMINATE, COMMAND_TAG_SESSION_CREATE, COMMAND_TAG_SESSION_DELETE,
+        COMMAND_TAG_SESSION_RENAME,
     };
     Some(match command {
         Command::GetOrganization { .. } => COMMAND_TAG_GET_ORGANIZATION,
-        Command::GetCreation { .. } => crate::wire::frame::COMMAND_TAG_GET_CREATION,
         Command::SessionCreate { .. } => COMMAND_TAG_SESSION_CREATE,
         Command::SessionEnsure { .. } => crate::wire::frame::COMMAND_TAG_SESSION_ENSURE,
         Command::SessionRename { .. } => COMMAND_TAG_SESSION_RENAME,
-        Command::SessionSetLifetime { .. } => COMMAND_TAG_SESSION_SET_LIFETIME,
         Command::SessionDelete { .. } => COMMAND_TAG_SESSION_DELETE,
         Command::ResourceCreate { .. } => COMMAND_TAG_RESOURCE_CREATE,
         Command::ProcessStop { .. } => crate::wire::frame::COMMAND_TAG_PROCESS_STOP,
         Command::ResourceMove { .. } => COMMAND_TAG_RESOURCE_MOVE,
-        Command::ResourceMoveMany { .. } => COMMAND_TAG_RESOURCE_MOVE_MANY,
         Command::ResourceRename { .. } => COMMAND_TAG_RESOURCE_RENAME,
         Command::ResourceTerminate { .. } => COMMAND_TAG_RESOURCE_TERMINATE,
         Command::ResourceRemove { .. } => COMMAND_TAG_RESOURCE_REMOVE,
         Command::ResourceRelaunch { .. } => COMMAND_TAG_RESOURCE_RELAUNCH,
-        Command::InboxResolve { .. } => COMMAND_TAG_INBOX_RESOLVE,
         Command::OrganizationUndo { .. } => COMMAND_TAG_ORGANIZATION_UNDO,
         Command::ArrangementGet { .. } => COMMAND_TAG_ARRANGEMENT_GET,
         Command::ArrangementReplace { .. } => COMMAND_TAG_ARRANGEMENT_REPLACE,
-        Command::DelegateAgent { .. } => crate::wire::frame::COMMAND_TAG_DELEGATE_AGENT,
-        Command::RevokeDelegation { .. } => crate::wire::frame::COMMAND_TAG_REVOKE_DELEGATION,
         Command::SessionKill { .. } => crate::wire::frame::COMMAND_TAG_SESSION_KILL,
-        Command::SessionSetProject { .. } => crate::wire::frame::COMMAND_TAG_SESSION_SET_PROJECT,
         Command::ArrangementLock { .. } => crate::wire::frame::COMMAND_TAG_ARRANGEMENT_LOCK,
         _ => return None,
     })
@@ -113,38 +105,10 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             write_session(enc, field::org::SESSION, session);
             write_name(enc, name);
         }
-        Command::SessionSetProject {
-            operation,
-            session,
-            project,
-        } => {
-            write_operation(enc, operation);
-            write_session(enc, field::org::SESSION, session);
-            write_project(enc, project.as_deref());
-        }
-        Command::SessionSetLifetime {
-            operation,
-            session,
-            lifetime,
-        } => {
-            write_operation(enc, operation);
-            write_session(enc, field::org::SESSION, session);
-            enc.write_u8_field(field::org::LIFETIME, lifetime.to_u8());
-        }
-        Command::GetCreation { operation, session }
-        | Command::SessionDelete { operation, session }
+        Command::SessionDelete { operation, session }
         | Command::SessionKill { operation, session } => {
             write_operation(enc, operation);
             write_session(enc, field::org::SESSION, session);
-        }
-        Command::InboxResolve {
-            operation,
-            session,
-            expected,
-        } => {
-            write_operation(enc, operation);
-            write_session(enc, field::org::SESSION, session);
-            enc.write_u64_field(field::org::EXPECTED, expected.get());
         }
         Command::ResourceCreate {
             operation,
@@ -193,19 +157,6 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             enc.write_u64_field(field::org::FROM_REVISION, from_expected.get());
             write_session(enc, field::org::TO, to);
             enc.write_u64_field(field::org::TO_REVISION, to_expected.get());
-        }
-        Command::ResourceMoveMany {
-            operation,
-            items,
-            to,
-            to_expected,
-        } => {
-            write_operation(enc, operation);
-            write_session(enc, field::org::TO, to);
-            enc.write_u64_field(field::org::TO_REVISION, to_expected.get());
-            for item in items {
-                encode_move_item(item, enc);
-            }
         }
         Command::ResourceRename {
             operation,
@@ -293,22 +244,6 @@ pub(in crate::wire) fn encode_org_command(command: &Command, enc: &mut Encoder<'
             write_key(enc, field::org::ARRANGEMENT, arrangement.as_bytes());
             write_key(enc, field::org::GROUP, group);
             enc.write_u8_field(field::org::LOCKED, u8::from(*locked));
-        }
-        Command::DelegateAgent {
-            operation,
-            session,
-            ttl_secs,
-        } => {
-            write_operation(enc, operation);
-            write_session(enc, field::org::SESSION, session);
-            enc.write_u32_field(field::org::TTL_SECS, *ttl_secs);
-        }
-        Command::RevokeDelegation {
-            operation,
-            credential_id,
-        } => {
-            write_operation(enc, operation);
-            enc.write_field(field::org::CREDENTIAL, credential_id.as_bytes());
         }
         _ => return false,
     }

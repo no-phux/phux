@@ -14,14 +14,13 @@ use crate::wire::decode::{Decoder, utf8_value};
 use crate::wire::encode::Encoder;
 use crate::wire::error::DecodeError;
 use crate::wire::frame::{
-    ActorRef, AttachTarget, CommandResult, ErrorCode, MAX_CLIPBOARD_TEXT, MoveResult, RolePolicy,
-    Scope, TombstoneReason, ViewportInfo, decode_actor_ref, decode_attach_target,
-    decode_bootstrap_id, decode_command_result, decode_focus_event, decode_key_event,
-    decode_mouse_event, decode_move_result, decode_paste_event, decode_scope, decode_stream_id,
-    decode_string_list, decode_terminal_id, decode_viewport_info, encode_actor_ref,
-    encode_attach_target, encode_command_result, encode_focus_event, encode_key_event,
-    encode_mouse_event, encode_move_result, encode_paste_event, encode_scope, encode_string_list,
-    encode_terminal_id, encode_viewport_info,
+    ActorRef, AttachTarget, CommandResult, ErrorCode, MAX_CLIPBOARD_TEXT, RolePolicy, Scope,
+    TombstoneReason, ViewportInfo, decode_actor_ref, decode_attach_target, decode_bootstrap_id,
+    decode_command_result, decode_focus_event, decode_key_event, decode_mouse_event,
+    decode_paste_event, decode_scope, decode_stream_id, decode_string_list, decode_terminal_id,
+    decode_viewport_info, encode_actor_ref, encode_attach_target, encode_command_result,
+    encode_focus_event, encode_key_event, encode_mouse_event, encode_paste_event, encode_scope,
+    encode_string_list, encode_terminal_id, encode_viewport_info,
 };
 use crate::wire::info::{
     SessionSnapshot, decode_client_id, decode_session_snapshot, encode_client_id,
@@ -95,7 +94,6 @@ tlv_positional! {
     AttachTarget, encode_attach_target, decode_attach_target;
     ViewportInfo, encode_viewport_info, decode_viewport_info;
     SessionSnapshot, encode_session_snapshot, decode_session_snapshot;
-    MoveResult, encode_move_result, decode_move_result;
     CommandResult, encode_command_result, decode_command_result;
     KeyEvent, encode_key_event, decode_key_event;
     MouseEvent, encode_mouse_event, decode_mouse_event;

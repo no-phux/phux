@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use phux_protocol::forward::{ForwardListener, ForwardSpec};
 
 use super::{Forward, LocalForwards, Running};
-use crate::control::forward::{self, ForwardCall, ListenerEvent};
+use crate::control::forward::{self, ForwardCall};
 use crate::control::{Event, Status};
 use crate::runtime::Client;
 
@@ -132,12 +132,10 @@ impl LocalForwards {
             }
             return Vec::new();
         }
-        match forward::listener_event(event) {
-            Some(ListenerEvent::Stopped { listener }) => {
-                self.stopped(listener).into_iter().collect()
-            }
-            _ => Vec::new(),
-        }
+        forward::stopped_listener(event)
+            .and_then(|listener| self.stopped(listener))
+            .into_iter()
+            .collect()
     }
 
     /// Close the forward the server knows as `listener`, already stopped

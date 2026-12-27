@@ -232,14 +232,6 @@ impl Request {
         Self { op, options }
     }
 
-    /// Accept an imported session. `seen` is its revision as the person saw
-    /// it.
-    #[must_use]
-    pub const fn accept_session(session: SessionKey, seen: Revision) -> Self {
-        let expected = seen;
-        Self::plain(Op::SessionAccept { session, expected })
-    }
-
     /// Link a session into a project, or unlink it.
     #[must_use]
     pub const fn set_project(session: SessionKey, project: Option<String>) -> Self {

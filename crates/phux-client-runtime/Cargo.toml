@@ -84,7 +84,7 @@ rustls.workspace = true
 # minisign author's verify-only crate: no dependencies of its own, no C, and
 # already locked by the `phux` crate at this spec.
 minisign-verify = "0.3"
-# TRANSCRIBE returns the protocol's open-shaped JSON command value.
+# The open questions of an agent are a JSON command value.
 serde_json.workspace = true
 # Predictive text commits are segmented by grapheme before entering the
 # shared phux-client-core predictor.

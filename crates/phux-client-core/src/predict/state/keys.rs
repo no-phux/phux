@@ -13,17 +13,12 @@ impl PredictionState {
     /// Ctrl/Alt/Super (Shift is fine); Backspace past column 0; Enter past
     /// column 0 above the last row; bare Ctrl-U with a known prompt
     /// boundary. Arrows need the grid ([`Self::predict_key_with_grid_at`]) and
-    /// are skipped here. Timeless (`now_ms = 0`).
-    pub fn predict_key(&mut self, event: &KeyEvent) -> PredictionOutcome {
-        self.predict_key_with_grid_at(event, 0, |_, _| None)
-    }
-
-    /// [`Self::predict_key`] with a caller-supplied monotonic clock.
+    /// are skipped here.
     pub fn predict_key_at(&mut self, event: &KeyEvent, now_ms: u64) -> PredictionOutcome {
         self.predict_key_with_grid_at(event, now_ms, |_, _| None)
     }
 
-    /// [`Self::predict_key`] with a read closure into the authoritative
+    /// [`Self::predict_key_at`] with a read closure into the authoritative
     /// grid, consulted only for the width of the glyph an arrow steps over.
     #[cfg(test)]
     pub(crate) fn predict_key_with_grid<F>(
@@ -37,7 +32,7 @@ impl PredictionState {
         self.predict_key_with_grid_at(event, 0, read_cell)
     }
 
-    /// [`Self::predict_key`] with a grid read and a caller-supplied monotonic
+    /// [`Self::predict_key_at`] with a grid read and a caller-supplied monotonic
     /// clock.
     pub fn predict_key_with_grid_at<F>(
         &mut self,

@@ -113,10 +113,7 @@ fn a_large_cut_on_a_slow_link_lands_while_it_keeps_moving() {
         .unwrap();
     }
     let mut effects = EffectBuffer::new();
-    assert_eq!(
-        kernel.expire_bootstrap_staging(256_000 + IDLE, &mut effects),
-        0
-    );
+    assert_eq!(kernel.sweep_at(256_000 + IDLE, &mut effects), 0);
     ready(&mut kernel, 256_000 + IDLE, 1, &mut effects).unwrap();
     assert_eq!(documents(&effects)[0].bytes.len(), 16 * 1024 * 1024);
 }
@@ -128,14 +125,8 @@ fn a_cut_that_stops_or_trickles_still_expires() {
     begin(&mut kernel, 0, &surface(), 1).unwrap();
     chunk(&mut kernel, 20_000, 0, &vec![1; 1024 * 1024]).unwrap();
     let mut effects = EffectBuffer::new();
-    assert_eq!(
-        kernel.expire_bootstrap_staging(20_000 + IDLE, &mut effects),
-        0
-    );
-    assert_eq!(
-        kernel.expire_bootstrap_staging(20_001 + IDLE, &mut effects),
-        1
-    );
+    assert_eq!(kernel.sweep_at(20_000 + IDLE, &mut effects), 0);
+    assert_eq!(kernel.sweep_at(20_001 + IDLE, &mut effects), 1);
     // A document stalls on its own; nothing else resyncs.
     assert!(resyncs(&effects).is_empty());
     assert_eq!(stalls(&effects), [(surface(), TombstoneReason::Other, 1)]);
@@ -164,22 +155,16 @@ fn a_fenced_document_whose_recut_never_begins_is_reported_once() {
     begin(&mut kernel, 0, &surface(), 1).unwrap();
     ready(&mut kernel, 0, 1, &mut effects).unwrap();
     tombstone(&mut kernel, 1_000, 1);
-    assert_eq!(kernel.next_deadline_in_ms(), Some(IDLE + 1));
-    assert_eq!(
-        kernel.expire_bootstrap_staging(1_000 + IDLE, &mut effects),
-        0
-    );
-    assert_eq!(
-        kernel.expire_bootstrap_staging(1_001 + IDLE, &mut effects),
-        1
-    );
+    assert_eq!(kernel.deadline_ms(), Some(1_001 + IDLE));
+    assert_eq!(kernel.sweep_at(1_000 + IDLE, &mut effects), 0);
+    assert_eq!(kernel.sweep_at(1_001 + IDLE, &mut effects), 1);
     assert_eq!(
         stalls(&effects),
         [(surface(), TombstoneReason::OutboundGap, 1)]
     );
     assert!(resyncs(&effects).is_empty());
     // The re-attach's recut is awaited twice as long.
-    assert_eq!(kernel.next_deadline_in_ms(), Some(2 * IDLE + 1));
+    assert_eq!(kernel.deadline_ms(), Some(1_002 + 3 * IDLE));
 
     // A server that recuts at once is never reported.
     let mut kernel = self::kernel();
@@ -188,18 +173,16 @@ fn a_fenced_document_whose_recut_never_begins_is_reported_once() {
     tombstone(&mut kernel, 0, 1);
     begin(&mut kernel, 0, &surface(), 2).unwrap();
     ready(&mut kernel, 0, 2, &mut effects).unwrap();
-    assert_eq!(kernel.expire_bootstrap_staging(9 * IDLE, &mut effects), 0);
-    assert_eq!(kernel.next_deadline_in_ms(), None);
+    assert_eq!(kernel.sweep_at(9 * IDLE, &mut effects), 0);
+    assert_eq!(kernel.deadline_ms(), None);
 }
 
-fn fenced_then_output_elsewhere(host_ticks: bool) -> EffectBuffer {
+#[test]
+fn any_update_reports_an_overdue_recut() {
     let mut kernel = kernel();
     let mut effects = EffectBuffer::new();
     begin(&mut kernel, 0, &surface(), 1).unwrap();
     ready(&mut kernel, 0, 1, &mut effects).unwrap();
-    if host_ticks {
-        kernel.expire_bootstrap_staging(0, &mut effects);
-    }
     tombstone(&mut kernel, 0, 1);
     kernel
         .update_at(
@@ -214,18 +197,46 @@ fn fenced_then_output_elsewhere(host_ticks: bool) -> EffectBuffer {
             &mut effects,
         )
         .unwrap_err();
-    effects
+    assert_eq!(
+        stalls(&effects),
+        [(surface(), TombstoneReason::OutboundGap, 1)]
+    );
 }
 
 #[test]
-fn without_a_host_timer_any_update_reports_an_overdue_recut() {
-    let reported = fenced_then_output_elsewhere(false);
-    assert_eq!(
-        stalls(&reported),
-        [(surface(), TombstoneReason::OutboundGap, 1)]
-    );
-    // A host that ticks owns the deadlines; its tick reports them.
-    assert!(stalls(&fenced_then_output_elsewhere(true)).is_empty());
+fn each_stall_waits_longer_for_its_recut_until_the_document_is_lost() {
+    let mut kernel = kernel();
+    let mut effects = EffectBuffer::new();
+    begin(&mut kernel, 0, &surface(), 1).unwrap();
+    let mut at = 0;
+    for (window, attempt) in [(IDLE, 1), (2 * IDLE, 2), (4 * IDLE, 3), (4 * IDLE, 0)] {
+        assert_eq!(kernel.sweep_at(at + window, &mut effects), 0);
+        at += window + 1;
+        assert_eq!(kernel.sweep_at(at, &mut effects), 1);
+        assert_eq!(
+            stalls(&effects),
+            [(surface(), TombstoneReason::Other, attempt)]
+        );
+    }
+    assert_eq!(kernel.deadline_ms(), None);
+}
+
+#[test]
+fn a_delivered_document_resets_the_stall_count() {
+    let mut kernel = kernel();
+    let mut effects = EffectBuffer::new();
+    let mut now = 0;
+    for raw in [1, 2] {
+        begin(&mut kernel, now, &surface(), raw).unwrap();
+        ready(&mut kernel, now, raw, &mut effects).unwrap();
+        tombstone(&mut kernel, now, raw);
+        now += IDLE + 1;
+        assert_eq!(kernel.sweep_at(now, &mut effects), 1);
+        assert_eq!(
+            stalls(&effects),
+            [(surface(), TombstoneReason::OutboundGap, 1)]
+        );
+    }
 }
 
 #[test]
@@ -276,15 +287,6 @@ fn a_stalled_cut_from_an_earlier_connection_stops_holding_the_ceiling() {
     );
     assert!(kernel.staging(&stale).is_none());
     chunk(&mut kernel, IDLE + 1, 0, b"x").unwrap();
-    // A host that ticks owns expiry: an update leaves the cut to its tick.
-    let mut kernel = self::kernel();
-    begin(&mut kernel, 0, &stale, 1).unwrap();
-    let mut effects = EffectBuffer::new();
-    assert_eq!(kernel.expire_bootstrap_staging(0, &mut effects), 0);
-    begin(&mut kernel, IDLE + 1, &surface(), 1).unwrap();
-    assert!(kernel.staging(&stale).is_some());
-    assert_eq!(kernel.next_deadline_in_ms(), Some(0));
-    assert_eq!(kernel.expire_bootstrap_staging(IDLE + 1, &mut effects), 1);
 }
 
 #[test]

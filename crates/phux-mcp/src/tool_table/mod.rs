@@ -41,6 +41,8 @@ pub enum Exec {
 pub enum Touches {
     /// Catalog methods, by wire name or metadata key.
     Wire(&'static [&'static str]),
+    /// Sends this frame of protocol 2, which cuts others off.
+    Dangerous(&'static str),
     /// Runs a local program (a plugin action): arbitrary effects.
     LocalExec,
     /// Reads local configuration only.
@@ -48,6 +50,14 @@ pub enum Touches {
     /// Writes this host's work store (mail, claims): no server state, no
     /// PTY, nothing ended.
     LocalWrite,
+}
+
+impl Touches {
+    /// Whether the tool asks the server for something.
+    #[must_use]
+    pub const fn asks_server(self) -> bool {
+        matches!(self, Self::Wire(_) | Self::Dangerous(_))
+    }
 }
 
 /// One tool.
@@ -187,7 +197,11 @@ pub const TOOLS: &[Row] = &[
         "relaunch",
         Touches::Wire(&[RESOLVE, "GET_ORGANIZATION", "RESOURCE_RELAUNCH"]),
     ),
-    cli("phux_detach", "detach", Touches::Wire(&["DETACH_CLIENTS"])),
+    cli(
+        "phux_detach",
+        "detach",
+        Touches::Dangerous("DETACH_CLIENTS"),
+    ),
     cli(
         "phux_watch",
         "watch",
@@ -347,7 +361,7 @@ pub const TOOLS: &[Row] = &[
         "phux_agent_emit",
         "agent emit",
         AGENT_SESSION,
-        Touches::Wire(&[RESOLVE, "APPEND_RESOURCE_OUTPUT"]),
+        Touches::Wire(&[RESOLVE, "PUBLISH_RESOURCE_STATE"]),
     ),
     residue("phux_agent_log", "agent log", AGENT_SESSION, ATTACH_DETACH),
     cli("phux_mail_send", "mail send", Touches::LocalWrite),
