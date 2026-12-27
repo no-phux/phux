@@ -35,6 +35,7 @@ mod git;
 mod launch;
 mod look;
 mod ls;
+mod migrate;
 mod named;
 mod old;
 mod open;
@@ -63,6 +64,7 @@ pub(crate) mod worktree;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use doctor::doctor;
+pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
@@ -114,6 +116,9 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
     let Some((runtime, two)) = there(socket, starts) else {
         return Err(Box::new(command));
     };
+    if two.is_err() && matches!(command, Command::Version(_)) {
+        about::client_version();
+    }
     Ok(done(runtime, two, |two| verb(two, command)))
 }
 
@@ -203,6 +208,8 @@ const fn stays(command: &Command) -> bool {
             | Command::PreviewUpgrade(_)
             // A script asks what server there is once it runs.
             | Command::Lua(_)
+            // Asks one only to start an agent.
+            | Command::Migrate(_)
             | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)

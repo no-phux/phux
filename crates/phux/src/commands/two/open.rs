@@ -431,7 +431,7 @@ pub(super) async fn where_to(
     })
 }
 
-async fn beside(
+pub(super) async fn beside(
     two: &mut Two,
     target: &str,
     split: SpawnSplit,
