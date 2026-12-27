@@ -1,5 +1,9 @@
 namespace desk.settings
 
+priv fn has_quick(layers: [bphux.input.Layer], own: str, prefs: str, mac: bool) -> bool {
+    read_of(layers, own).keeps_quick(layers, prefs, mac)
+}
+
 priv const PREFS: str = """
 {"font_size": 15.4, "font_family": "Iosevka, Menlo", "cursor_style": "bar", "copy_on_select": true, "glass": 40, "smooth_scroll": true,
  "theme": "midnight", "notifications": false, "line_height": 1.4, "onboarding_done": true, "window_frame": [1, 2], "density": "compact"}
