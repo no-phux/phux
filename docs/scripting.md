@@ -394,7 +394,7 @@ refused by name with `unsupported_server`, exit 2.
 | `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
-| `share`, `chat`, `fleet`, `project`, `mission` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
+| `share`, `fleet` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
 | `credentials`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
 | [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 

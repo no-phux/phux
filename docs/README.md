@@ -44,6 +44,7 @@ Change the keys, the colours and what happens when.
 - [Themes](./themes.md): pick one or write one
 - [Status bar and sidebar](./status-bar.md): show what you care about
 - [Screens, colours and icons](./client-options.md): several screens, one session
+- [Projects](./projects.md): open a project with its layout
 - [Hooks](./hooks.md): run something when something happens
 - [Built-in plugins](./builtin-plugins.md): switch on what ships with phux
 - [Write a plugin](./plugins.md): add commands, panes and themes
@@ -67,9 +68,9 @@ Drive terminals and agents from your own code.
 - [MCP tools](./mcp-tools.md): what each tool accepts
 - [ACP sessions](./acp.md): run an agent without its screen
 - [Pane and session results](./cli-results.md): JSON fields
-- [Workspace results](./workspace-results.md): JSON fields for layout, repositories and setup
+- [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
 - [Host results](./host-results.md): JSON fields for diagnostics, services and access
-- [Agent and plugin results](./json-results.md): JSON fields
+- [Agent, mission and plugin results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
 ## Machines and access

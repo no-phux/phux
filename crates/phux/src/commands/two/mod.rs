@@ -39,6 +39,7 @@ mod launch;
 mod look;
 pub(crate) mod ls;
 mod migrate;
+mod mission;
 mod named;
 mod notices;
 mod old;
@@ -49,6 +50,7 @@ mod paste;
 mod pieces;
 mod place;
 pub(crate) mod play;
+pub(crate) mod project;
 mod rec;
 mod refusals;
 mod reopen;
@@ -68,6 +70,7 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
+pub(crate) use archive::share;
 pub(crate) use refusals::only_in_one;
 use refusals::{
     LIST, no_agent_command, no_command, no_execution, no_tree_command, not_yet, without,
@@ -252,6 +255,8 @@ const fn stays(command: &Command) -> bool {
             | Command::Keeper { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
+            // Files of this computer, but for the session a checkout has.
+            | Command::Project(_)
             // None that runs is as good as one that was ended.
             | Command::Kill(KillArgs { server: true, .. })
             // Read or kept here.
@@ -496,6 +501,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::NotifyMode(args) => notices::run(two, args).await,
+        Command::Mission(args) => mission::run(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,

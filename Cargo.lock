@@ -3187,6 +3187,7 @@ dependencies = [
  "qrcode",
  "rcgen",
  "ring",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",
@@ -3383,20 +3384,6 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "tracing",
-]
-
-[[package]]
-name = "phux-coordinator"
-version = "0.192.4"
-dependencies = [
- "getrandom 0.4.3",
- "rusqlite",
- "rustix",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3818,7 +3805,6 @@ dependencies = [
  "getrandom 0.4.3",
  "jiff",
  "phux-frozen",
- "phux-protocol",
  "rusqlite",
  "rustix",
  "schemars",

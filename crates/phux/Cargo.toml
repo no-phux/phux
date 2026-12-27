@@ -133,6 +133,8 @@ libc = "0.2"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
+# Writes the store of phux 1.x that `phux mission import` reads.
+rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"
 blake2 = "0.11"

@@ -73,7 +73,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "fleet",
             "`phux pair --only BLOCK --may start` lets another computer start one command here",
         ),
-        Command::Mission(_) => ("mission", ""),
         Command::Pane(_) => (
             "pane",
             "`phux://pane/@N` is the link, with the number that `phux ls NAME` shows; `phux rename --help` says how to name it",
@@ -82,10 +81,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Process(_) => (
             "process",
             "`phux spawn --help` says how to run a program in a block",
-        ),
-        Command::Project(_) => (
-            "project",
-            "`phux new --help` says how to begin a session in a folder",
         ),
         Command::Share(_) => ("share", ""),
         Command::Terminal(_) => ("terminal", ONCE),

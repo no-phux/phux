@@ -386,7 +386,7 @@ const HIDDEN = new Set([
 ]);
 
 /** What phux 1.x has and 2.0 does not yet: known, and refused in words (`two::refusals`). */
-const NOT_YET = new Set(["credentials", "fleet", "mission", "project", "share"]);
+const NOT_YET = new Set(["credentials", "fleet", "share"]);
 
 interface Known {
   readonly paths: ReadonlySet<string>;

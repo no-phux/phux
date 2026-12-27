@@ -23,12 +23,12 @@ pub(crate) fn replay<T: DeserializeOwned>(
 
 /// Whether two digests name one request: by value, because the order a build
 /// writes JSON keys in is not part of the request.
-pub(crate) fn same_request(stored: &str, digest: &str) -> bool {
+fn same_request(stored: &str, digest: &str) -> bool {
     let value = |text| serde_json::from_str::<serde_json::Value>(text).ok();
     stored == digest || value(stored).is_some_and(|stored| Some(stored) == value(digest))
 }
 
-pub(crate) fn load_operation(
+fn load_operation(
     conn: &Connection,
     operation_id: &OperationId,
 ) -> Result<Option<(String, String)>, Error> {

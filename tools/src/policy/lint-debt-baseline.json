@@ -53,12 +53,6 @@
     "expect": 259,
     "sleep": 2
   },
-  "phux-coordinator": {
-    "allow": 0,
-    "unwrap": 0,
-    "expect": 0,
-    "sleep": 0
-  },
   "phux-core": {
     "allow": 4,
     "unwrap": 14,
@@ -194,8 +188,8 @@
   "phux-work": {
     "allow": 0,
     "unwrap": 43,
-    "expect": 205,
-    "sleep": 12
+    "expect": 59,
+    "sleep": 10
   },
   "phux": {
     "allow": 45,

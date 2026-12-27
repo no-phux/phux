@@ -8,12 +8,14 @@ mod creator;
 mod git;
 mod machines;
 mod maintain;
+mod mission;
 mod more;
 mod open_url;
 mod options;
 mod pane_input;
 mod pane_read;
 mod panes;
+mod project;
 mod recording;
 mod reopen;
 mod server;
@@ -30,12 +32,14 @@ pub(crate) use self::creator::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
+pub(crate) use self::mission::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
+pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
 pub(crate) use self::reopen::*;
 pub(crate) use self::server::*;
@@ -156,9 +160,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),
 
-    /// Tasks for agents
-    #[usage(hide)]
-    Mission(Refused),
+    #[usage(help_heading = "Agents", display_order = 64)]
+    Mission(MissionArgs),
 
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
@@ -417,9 +420,8 @@ pub(crate) enum Command {
     Doctor(DoctorArgs),
 
     #[usage(alias = "p")]
-    /// Sessions from a recipe in a folder
-    #[usage(hide)]
-    Project(Refused),
+    #[usage(help_heading = "Sessions", display_order = 18)]
+    Project(ProjectArgs),
 
     #[usage(help_heading = "Sessions", display_order = 22)]
     Worktree(WorktreeArgs),

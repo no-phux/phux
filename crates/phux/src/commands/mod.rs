@@ -26,7 +26,10 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Cp(CpArgs { remote, .. }) => remote.remote.as_deref(),
+        | Command::Cp(CpArgs { remote, .. })
+        | Command::Project(ProjectArgs {
+            action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
+        }) => remote.remote.as_deref(),
         Command::Forward(args) => args.verb_remote(),
         _ => None,
     }
@@ -88,6 +91,7 @@ pub(crate) mod play;
 pub(crate) mod plugin;
 pub(crate) mod policy;
 pub(crate) mod preview_upgrade;
+pub(crate) mod project;
 pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
@@ -194,6 +198,16 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         Command::Archive(ArchiveArgs { action }) => match action {
             ArchiveAction::Import { plan: true, .. } => Some("archive import --plan"),
             ArchiveAction::Import { .. } | ArchiveAction::Export { .. } => None,
+        },
+        Command::Project(ProjectArgs { action }) => match action {
+            ProjectAction::Open { .. }
+            | ProjectAction::List { .. }
+            | ProjectAction::Link { .. }
+            | ProjectAction::Unlink { .. } => None,
+            ProjectAction::Init { .. } => Some("project init"),
+            ProjectAction::Trust { .. } => Some("project trust"),
+            ProjectAction::Untrust { .. } => Some("project untrust"),
+            ProjectAction::Status { .. } => Some("project status"),
         },
         Command::Service(ServiceArgs { action }) => match action {
             // `install` bakes the socket into the generated unit.
