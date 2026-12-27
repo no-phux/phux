@@ -128,6 +128,14 @@ Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` af
 
 Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
 
+- Measure toolbar controls in points. `list.toolbar_width()` includes the waiting badge even when it is
+  absent. `app/window.blood` uses that width and the native button bounds to decide where the row fits.
+- Lay out the final terminal grid once. Use `base/reflow.blood` for the moving surface and clip the
+  picture to it. Keep input at the destination throughout. Key motion by connection and pane so a
+  reorder preserves identity. A split has a surviving sibling; selecting another tab may have none.
+- Check the first, intermediate and settled frames. `app/reflow_tests.blood` measures the Glass
+  surfaces; `pane/reveal_tests.blood` checks clipping, opacity and input while the split opens.
+
 ## Polish it live
 
 ```sh
