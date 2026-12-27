@@ -97,8 +97,8 @@
   },
   "phux-mcp": {
     "allow": 8,
-    "unwrap": 58,
-    "expect": 19,
+    "unwrap": 56,
+    "expect": 15,
     "sleep": 2
   },
   "phux-old-server": {
@@ -199,7 +199,7 @@
   },
   "phux": {
     "allow": 45,
-    "unwrap": 671,
+    "unwrap": 668,
     "expect": 574,
     "sleep": 56
   }

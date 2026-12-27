@@ -1,6 +1,6 @@
 //! The CLI/MCP parity gate (R4): every agent-facing CLI verb is reachable as
 //! an MCP tool, every tool names the verb it mirrors (or why it has none),
-//! and every tool's annotations are the kind table's.
+//! and every tool's annotations are its row's.
 //!
 //! The table under test is `phux_mcp::tool_table`, which the
 //! adapter annotates its catalog from and the generated
@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use phux_mcp::tool_table::{self, CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
+use phux_mcp::tool_table::{self, CLI_ONLY, Exec, Surface, TOOLS};
 
 fn repo_file(relative: &str) -> String {
     let path = std::path::PathBuf::from(
@@ -221,72 +221,20 @@ fn every_tool_names_its_verb_or_is_automation_only() {
     }
 }
 
-/// (c) Each tool's served annotations are the kind table's: `readOnlyHint`
-/// is "no method it can send is mutating" by `MethodSpec::mutating`, and
-/// `destructiveHint` is the kind table's `dangerous` flag or an `INPUT`
-/// method (ADR-0128).
-///
-/// The hint comparison is mostly self-referential: the adapter annotates
-/// its catalog through `tool_table::hints_for`, which reads the same table
-/// `hints` does here. The independent check is the loop below, which asks
-/// the kind table directly (`method_named(..).mutating()`) whether any
-/// method a read-only tool names can change state.
+/// (c) Each tool's served annotations are its row's.
 #[test]
-fn tool_annotations_equal_the_kind_table() {
-    assert!(DESTRUCTIVE_SOURCE.contains("MethodSpec.dangerous"));
+fn tool_annotations_are_the_rows() {
     for tool in catalog() {
         let name = tool["name"].as_str().expect("name");
         let row = tool_table::row(name).unwrap_or_else(|| panic!("{name} has no row"));
-        let hints = tool_table::hints(row.touches)
-            .unwrap_or_else(|| panic!("{name} names a method the kind table does not have"));
+        assert_eq!(
+            tool["inputSchema"]["properties"].get("confirm").is_some(),
+            row.touches == tool_table::Touches::Ends,
+            "{name} confirmation schema"
+        );
+        let hints = tool_table::hints(row.touches);
         let annotations = &tool["annotations"];
-        assert_eq!(
-            annotations["readOnlyHint"],
-            Value::Bool(hints.read_only),
-            "{name}: readOnlyHint is not the kind table's `mutating`"
-        );
-        assert_eq!(
-            annotations["destructiveHint"],
-            Value::Bool(hints.destructive),
-            "{name}: destructiveHint is not {DESTRUCTIVE_SOURCE}"
-        );
-        if !hints.read_only {
-            continue;
-        }
-        if let tool_table::Touches::Wire(methods) = row.touches {
-            for method in methods {
-                if *method == tool_table::CURRENT_QUESTIONS {
-                    // The native carrier also handles mutations. Its two
-                    // current-question rows must independently remain reads.
-                    use phux_protocol::ids::{AuthorityId, ResourceId, ResourceKey};
-                    use phux_protocol::native_agent::questions::QuestionTarget;
-                    use phux_protocol::native_agent::{NativeRequest, NativeRequestPayload};
-                    use phux_protocol::wire::frame::Command;
-
-                    for target in [
-                        QuestionTarget::Handle {
-                            resource: ResourceId::local(1),
-                        },
-                        QuestionTarget::Key {
-                            authority: AuthorityId::new([1; 16]).unwrap(),
-                            resource: ResourceKey::new([2; 16]).unwrap(),
-                        },
-                    ] {
-                        let request =
-                            NativeRequestPayload::new(NativeRequest::CurrentQuestions { target })
-                                .unwrap();
-                        assert!(
-                            !phux_protocol::kinds::command_rule(&Command::NativeAgent { request })
-                                .verb_set()
-                                .mutates()
-                        );
-                    }
-                    continue;
-                }
-                let spec = phux_protocol::kinds::method_named(method)
-                    .unwrap_or_else(|| panic!("{name}: {method} is not in the kind table"));
-                assert!(!spec.mutating(), "{name} is read-only but {method} mutates");
-            }
-        }
+        assert_eq!(annotations["readOnlyHint"], hints.read_only, "{name}");
+        assert_eq!(annotations["destructiveHint"], hints.destructive, "{name}");
     }
 }

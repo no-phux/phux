@@ -34,7 +34,7 @@ use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::{LaunchArgs, MissionAction, MissionArgs, SpawnSplit};
 use crate::output::quoted;
 
-pub(crate) use self::creator::mission_boards;
+pub(crate) use self::creator::{mission_boards, mission_declaration};
 
 const NOT_FOUND: ErrorCode = ErrorCode::NotFound;
 const SCHEMA_VERSION: u8 = 2;

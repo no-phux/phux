@@ -239,17 +239,22 @@ fn started(io: Arc<Session>) -> Started {
     }
 }
 
+/// What agents' sessions say of themselves.
+pub(super) fn declaration() -> Declaration {
+    Declaration {
+        name: Agents::name(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        contract: CONTRACT,
+        requires: BTreeSet::new(),
+        takes_flavors: false,
+        flavors: vec![flavor()],
+        methods: Vec::new(),
+    }
+}
+
 impl Creator for Agents {
     fn declare(&self) -> Declaration {
-        Declaration {
-            name: Self::name(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            contract: CONTRACT,
-            requires: BTreeSet::new(),
-            takes_flavors: false,
-            flavors: vec![flavor()],
-            methods: Vec::new(),
-        }
+        declaration()
     }
 
     /// Everything it has was started by core.

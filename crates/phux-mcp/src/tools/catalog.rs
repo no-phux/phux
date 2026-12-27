@@ -12,7 +12,7 @@ pub(crate) fn catalog() -> Value {
     let mut entries: Vec<Value> = registry().map(|spec| (spec.schema)()).collect();
     entries.push(crate::contracts::operation_status_schema());
     let mut tools = Value::Array(entries);
-    // Hints derived from the kind catalog, never hand-set (ADR-0125).
+    // Of what the row says the tool does.
     crate::annotations::annotate(&mut tools);
     crate::contracts::enhance(&mut tools);
     tools

@@ -130,7 +130,7 @@ use std::time::Duration;
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
 use phux_core::{FreshKeys as _, Stamp};
-use phux_resource::creator::Creator;
+use phux_resource::creator::{Creator, Declaration};
 use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -188,6 +188,12 @@ pub enum Error {
     /// The system refused.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+/// What the creators that no server is without say of themselves.
+#[must_use]
+pub fn declarations() -> [Declaration; 2] {
+    [terminal::declaration(), agents::declaration()]
 }
 
 /// How long programs get to end when the server does.

@@ -138,7 +138,7 @@ if [ "$smoke" -eq 1 ]; then
       ;;
   esac
   "${stage_dir}/phux" --skill=quick >/dev/null
-  "${stage_dir}/phux" --capabilities --json | jq -e '.schema_version == 1' >/dev/null
+  "${stage_dir}/phux" --capabilities --json | jq -e '.schema_version == 2' >/dev/null
   "${stage_dir}/phux-mcp" --skill >/dev/null
   "${stage_dir}/phux-mcp" --schema | jq -e 'length > 0' >/dev/null
   "${stage_dir}/phux-mcp" </dev/null

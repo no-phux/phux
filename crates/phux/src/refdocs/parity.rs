@@ -2,14 +2,14 @@
 //! (`crates/phux-mcp/src/tool_table/`).
 //!
 //! The same table annotates the adapter's catalog and is held to the live
-//! catalog, the CLI grammar, and the kind table by the parity gate
+//! catalog and the CLI grammar by the parity gate
 //! (`crates/phux/tests/mcp/parity.rs`); this page is its human rendering.
 
 use std::fmt::Write as _;
 
 use super::Page;
 
-use phux_mcp::tool_table::{self, CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
+use phux_mcp::tool_table::{self, CLI_ONLY, Exec, Surface, TOOLS};
 
 /// Render `docs/reference/parity.md`.
 pub(crate) fn page() -> Page {
@@ -20,14 +20,13 @@ pub(crate) fn page() -> Page {
          `phux-client` function. A `CLI` tool runs the \
          canonical `phux` binary with argv, never a shell, for the reason \
          listed. On a phux 2.0 server every tool that asks the server runs \
-         its verb that way. The parity gate holds this table to the live tool catalog, \
-         the CLI grammar, and the kind table, so it cannot drift from the \
-         adapter.\n\n\
+         its verb that way. The parity gate holds this table to the live tool catalog \
+         and the CLI grammar, so it cannot drift from the adapter.\n\n\
          | Tool | CLI verb | Runs | Read-only | Destructive |\n\
          |---|---|---|---|---|\n",
     );
     for row in TOOLS {
-        let hints = tool_table::hints(row.touches).unwrap_or(tool_table::UNMAPPED);
+        let hints = tool_table::hints(row.touches);
         let _ = writeln!(
             body,
             "| `{}` | {} | {} | {} | {} |",
@@ -44,11 +43,13 @@ pub(crate) fn page() -> Page {
     push_residue(&mut body);
     push_automation_only(&mut body);
     push_cli_only(&mut body);
-    let _ = write!(
-        body,
-        "\n## Annotation sources\n\n`Read-only` is the kind table's \
-         `mutating` rule: a tool is read-only only when no method it can send \
-         changes server state. `Destructive` comes from {DESTRUCTIVE_SOURCE}.\n"
+    body.push_str(
+        "\n## Annotation sources\n\nThe hints describe the most a tool can do. \
+         Read-only tools change nothing. Destructive tools can end a process, disconnect clients, \
+         release a held action, change files, send input or execute a program.\n\n\
+         The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, \
+         `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) \
+         and `phux_approve` (approval only).\n",
     );
 
     Page {

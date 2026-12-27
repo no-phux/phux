@@ -32,6 +32,6 @@ mod page;
 mod tools;
 
 pub use browser::{Settings, is_browser};
-pub use declare::{CREATOR, FLAVOR, FORMAT, Options};
+pub use declare::{CREATOR, FLAVOR, FORMAT, Options, declaration};
 pub use host::run;
 pub use open::opening;

@@ -19,7 +19,7 @@ mod page;
 use phux_core::block::BlockKey;
 use serde::{Deserialize, Serialize};
 
-pub use creator::{Chats, MOST_LETTER_BYTES, Mail, Post};
+pub use creator::{Chats, MOST_LETTER_BYTES, Mail, Post, declaration};
 
 /// The creator.
 pub const CREATOR: &str = "phux.chat";

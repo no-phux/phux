@@ -1,6 +1,6 @@
 # Resource kinds
 
-Resource kinds, their methods and events, and the authorization verb each wire method needs.
+Built-in block creators, their flavors and methods, and 1.x wire permissions.
 
 <!--
 GENERATED FILE - do not edit. A unit test byte-compares this page
@@ -8,9 +8,25 @@ against `phux gen-reference-docs` output and fails on any drift, so
 hand edits do not survive. Regenerate with `just docs-gen`.
 -->
 
-Everything below is compiled into the binary from `phux_protocol::kinds`. The same rows drive `phux --capabilities --json` and the workload-auth classifier, so the verbs listed for a method are the verbs dispatch requires. A method is invoked through its typed frame or command. The catalog describes methods and is never an invocation handle, and reading it grants nothing.
+## Built-in block creators
 
-Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing words is marked `(features_ext)` or `(features_ext2)`. Unmarked gates live in `features`. In `phux --capabilities --json` every gate is `feature_gate: { "word": "features" | "features_ext" | "features_ext2", "feature": name, "mask": value }`, where `mask` is the bit's value in that word of `HELLO_OK.server_caps`, not a bit index. The older `gate: { "feature", "mask" }` field covers only the `features` word and is `null` for gates in either trailing word.
+`phux --capabilities --json` (schema 2) lists these declarations in `kinds.creators` with `built_in: true`. If a local 2.0 server answers, `kinds.server_answered` is true and additional creators appear with `built_in: false`. Each flavor declares its own methods.
+
+| Creator | Flavor | Block methods |
+|---|---|---|
+| `phux.agent` | `session` | `add`, `read` |
+| `phux.chat` | `chat` | `phux.tell/1`, `read`, `add`, `remove` |
+| `phux.mission` | `board` | `start`, `take`, `done`, `reopen` |
+| `phux.share` | `folder` | `share.list`, `share.read`, `share.grep`, `share.changes`, `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
+| `phux.terminal` | `shell` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |
+| `phux.terminal` | `command` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |
+| `sh.phux.page` | `page` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `copy`, `tree`, `look` |
+
+## 1.x wire permissions
+
+The following tables come from `phux_protocol::kinds`. The same rows drive the 1.x workload-auth classifier, so the verbs listed for a method are the verbs dispatch requires. A method is invoked through its typed frame or command. The catalog describes methods and is never an invocation handle, and reading it grants nothing.
+
+Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing words is marked `(features_ext)` or `(features_ext2)`. Unmarked gates live in `features`.
 
 Transport ALPNs are not methods. `phux-quic/1` is the terminal channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay connector, `phux-satellite/1` a satellite's link, `phux-coord/1` mail and claims, and `phux-share/1` the terminal-free share channel. A share key and a full-join satellite (`link = "full"`) dial `phux-share/1` only. The full join is read-write on configured shares and nothing else; a missing marker is not a join. `Command::Share` on `phux-quic/1` is owner and local clients only. There is no separate SHARE feature bit in this slice. See `docs/remote.md#linking-machines`.
 
