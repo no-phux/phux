@@ -5,8 +5,10 @@ use phux_protocol::v2::client::Hello;
 
 use crate::cli::{phux, shows};
 use crate::client::Client;
-use crate::life::with_sh;
-use crate::server::{Server, built};
+use crate::life::{with_sh, with_sh_at};
+use crate::line::Computer;
+use crate::person::configure;
+use crate::server::{Server, built, until};
 
 /// Whoever asks learns whether the person agreed, and nothing is typed.
 #[test]
@@ -69,4 +71,36 @@ fn a_link_is_asked_about_from_a_pane_only() {
     let server = Server::new();
     let said = phux(&server, &["open-url", "--json", "https://phux.sh"]).refusal();
     assert_eq!(said.0, "usage_error");
+}
+
+/// A program that opens a browser comes to the same question.
+#[test]
+fn the_browser_of_a_pane_is_that_of_the_person() -> Result<(), Box<dyn std::error::Error>> {
+    let here = Computer::new()?;
+    configure(here.home.path(), "[defaults]\nbrowser-shim = true\n")?;
+    let mut server = here.starts(&[])?;
+    let mut client = with_sh_at(&here.socket());
+    let view = client.session_view();
+    let key = client.mirror.view().unwrap().blocks().next().unwrap().key;
+    let at = format!("@{}", view.blocks[0].block.alias.0);
+    let mut hello = Hello::new("a browser");
+    hello.features = Some(vec!["open_link".to_owned()]);
+    let mut other = Client::greets(&here.socket(), hello);
+    other.host_view();
+    for (n, agrees) in [true, false].into_iter().enumerate() {
+        let typed = format!("\"$BROWSER\" https://acme.example/{n}; echo over-{n}");
+        here.does(&["send-keys", &at, &typed, "Enter"])?;
+        let asked = client.confirms(key, agrees);
+        let link = format!("https://acme.example/{n}");
+        assert_eq!(asked.open_in.as_deref(), Some(&*link));
+        until("it goes on", || {
+            let shown = here.phux(&["snapshot", &at]).ok()?.out;
+            shown.contains(&format!("\nover-{n}")).then_some(shown)
+        });
+    }
+    let shown = here.phux(&["snapshot", &at])?.out;
+    assert!(shown.contains("Open this on your own machine"), "{shown}");
+    here.stops()?;
+    server.wait()?;
+    Ok(())
 }
