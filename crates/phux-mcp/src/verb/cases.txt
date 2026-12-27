@@ -81,6 +81,6 @@ phux_git {"target":"@1","op":"show","sha":"abcd"}
 phux_app_open {"name":"chrome","browser":true,"url":"http://x","headless":true}
     spawn --app chrome --browser http://x --headless --json
 phux_show {"what":"/a/plan.md","type":"md","network":true,"target":"@1"}
-    show --type md --network --target @1 --json -- /a/plan.md
+    show --network --target @1 --type md --json -- /a/plan.md
 phux_app_close {"pane":"@1","confirm":true}
     kill --yes --json -- @1
