@@ -12,13 +12,10 @@
 //! After that, or when the 1.x records make no model, there is none until the
 //! next start or upgrade, and [`Kept::model`] says so.
 
-mod agree;
-mod describe;
 mod given;
 mod take;
 #[cfg(test)]
 mod tests;
-mod translate;
 
 pub(crate) use take::give_tags;
 pub(crate) use take::tab_key;

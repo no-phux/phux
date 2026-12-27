@@ -1,1 +1,0 @@
-//! Resource-scoped event subscriptions.

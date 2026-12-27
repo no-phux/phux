@@ -31,7 +31,6 @@ use super::run::{Before, Prompted, Run, Told};
 use super::signals::{Sent, Signals};
 use super::start::{Reports, launch};
 use super::{Terminals, lock, typing};
-use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
 /// How [`Head`] and what follows it are written: one line of JSON, and then
 /// the picture and the rest of an [`EngineState`], one after the other.
@@ -350,6 +349,12 @@ impl Terminals {
     }
 }
 
+/// What sets a title that the engine is to have again.
+fn osc_title_sequence(title: &str) -> Vec<u8> {
+    let clean: String = title.chars().filter(|c| !c.is_control()).collect();
+    format!("\x1b]2;{clean}\x1b\\").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -359,6 +364,12 @@ mod tests {
     use super::{FORMAT, read};
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_title_loses_its_control_characters() {
+        let title = super::osc_title_sequence("a\x07b\x1b]0;c");
+        assert_eq!(title, b"\x1b]2;ab]0;c\x1b\\");
+    }
 
     #[test]
     fn a_picture_may_have_any_bytes() -> Tested {

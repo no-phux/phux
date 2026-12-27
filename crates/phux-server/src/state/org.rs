@@ -13,11 +13,6 @@
 
 use phux_core::{FreshKeys, Stamp};
 
-mod activation;
-mod create;
-mod first_free;
-mod journal;
-
 /// [`FreshKeys`] from the OS CSPRNG.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct OsKeys;
@@ -37,15 +32,5 @@ impl FreshKeys for OsKeys {
 /// Wall-clock now as a [`Stamp`]; `0` for a clock before the epoch.
 #[must_use]
 pub fn now_stamp() -> Stamp {
-    Stamp(super::now_unix_ms())
+    Stamp(phux_resource::now_unix_ms())
 }
-
-pub(super) mod launch;
-pub(crate) mod operation;
-
-#[cfg(test)]
-mod creation_bounds;
-mod lifecycle;
-
-#[cfg(test)]
-mod tests;

@@ -18,7 +18,7 @@ use super::host::Host;
 use super::machine::{self, Answered};
 use crate::creators::Method;
 use crate::runtime::ServerEnv;
-use crate::runtime::apps::terminal::upload::{self, PutFileChunk, UploadLimits};
+use crate::runtime::upload::{self, PutFileChunk, UploadLimits};
 
 pub(super) async fn answer(host: &Host, client: u32, call: &Method) -> Answered {
     let put = asked(call)?;
@@ -115,7 +115,7 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::{bound_id, land_in};
-    use crate::runtime::apps::terminal::upload::UploadLimits;
+    use crate::runtime::upload::UploadLimits;
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
 

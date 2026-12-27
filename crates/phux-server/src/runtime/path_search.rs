@@ -17,8 +17,6 @@ use phux_protocol::wire::frame::{
 };
 use tokio::sync::Semaphore;
 
-use crate::hub::relay::RelayHandle;
-
 use super::directory;
 
 const MAX_DEPTH: usize = 12;
@@ -34,18 +32,8 @@ const QUERY_DEADLINE: Duration = Duration::from_secs(5);
 static PATH_WORKERS: Semaphore = Semaphore::const_new(8);
 static INDEX: OnceLock<PathIndex> = OnceLock::new();
 
-enum PathRoute {
-    Local,
-    Relay(RelayHandle),
-    Refused(String),
-}
-
 /// What matches on this host.
 pub(crate) async fn search(root: String, query: String, recursive: bool) -> PathQueryResult {
-    answer(PathRoute::Local, root, query, recursive).await
-}
-
-async fn answer(route: PathRoute, root: String, query: String, recursive: bool) -> PathQueryResult {
     if root.len() > MAX_ROOT_BYTES
         || root.contains('\0')
         || query.len() > MAX_QUERY_BYTES
@@ -56,32 +44,7 @@ async fn answer(route: PathRoute, root: String, query: String, recursive: bool) 
     if recursive && query.is_empty() {
         return Err(refusal(&root, "recursive search requires a query"));
     }
-    match route {
-        PathRoute::Local => local_request(root, query, recursive).await,
-        PathRoute::Relay(relay) => relay_request(relay, root, query, recursive).await,
-        PathRoute::Refused(message) => Err(refusal(&root, message)),
-    }
-}
-
-async fn relay_request(
-    relay: RelayHandle,
-    root: String,
-    query: String,
-    recursive: bool,
-) -> PathQueryResult {
-    let Some(_host_slot) = directory::RELAYED_PER_HOST.try_acquire(relay.host()) else {
-        return Err(refusal(
-            &root,
-            format!(
-                "satellite {} already has too many host queries in flight",
-                relay.host()
-            ),
-        ));
-    };
-    let Ok(_permit) = directory::RELAYED_LISTINGS.try_acquire() else {
-        return Err(refusal(&root, "too many relayed host queries in flight"));
-    };
-    relay.path_query(root, query, recursive).await
+    local_request(root, query, recursive).await
 }
 
 async fn local_request(root: String, query: String, recursive: bool) -> PathQueryResult {

@@ -32,14 +32,11 @@ use tracing::info;
 use super::{HubEntry, SatelliteTarget};
 
 mod framing;
-mod inbox;
-mod negotiate;
 pub mod net;
 mod net_conn;
 mod net_io;
 mod plan;
 mod raw;
-pub mod session;
 mod status;
 mod writer;
 

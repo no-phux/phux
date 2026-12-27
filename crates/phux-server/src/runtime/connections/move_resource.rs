@@ -1,1 +1,0 @@
-//! `MOVE_RESOURCE` handling.

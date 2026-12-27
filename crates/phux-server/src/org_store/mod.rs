@@ -36,17 +36,6 @@ pub(crate) const RECEIPT_CAP: usize = 10_000;
 /// Tombstones of removed resources are kept this long.
 pub(crate) const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
-/// Where a server keeps its organization store.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum OrgStoreLocation {
-    /// A SQLite file at this path.
-    Path(PathBuf),
-    /// Process memory only: records die with the server. In-process tests
-    /// and embedders that persist nothing use it.
-    #[default]
-    Memory,
-}
-
 /// Where in the state directory `state` the server on `socket` keeps its store.
 pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
     let org = state.join("org");

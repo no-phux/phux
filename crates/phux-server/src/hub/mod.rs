@@ -12,10 +12,6 @@
 
 pub(crate) mod adopt;
 pub mod link;
-pub(crate) mod metadata_mirror;
-pub(crate) mod operation_fence;
-pub mod relay;
-mod status;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

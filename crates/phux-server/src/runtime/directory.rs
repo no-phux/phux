@@ -1,15 +1,12 @@
 //! `LIST_DIRECTORY` host query (`docs/protocol.md`): child directories of a
 //! path, as the server's user, walked on the blocking pool under a deadline,
-//! an in-flight cap, and entry bounds. Satellite requests are relayed by a
-//! hub. Nothing here exceeds what a shell as the same user could learn.
+//! an in-flight cap, and entry bounds. Nothing here exceeds what a shell as the
+//! same user could learn.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{
     DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError,
     DirectoryListingResult, MAX_DIRECTORY_ENTRIES,
@@ -35,77 +32,6 @@ const MAX_LISTINGS_IN_FLIGHT: usize = 8;
 
 /// Permits for [`MAX_LISTINGS_IN_FLIGHT`], server-wide across connections.
 static LISTINGS: Semaphore = Semaphore::const_new(MAX_LISTINGS_IN_FLIGHT);
-
-/// Most relayed listings waiting on satellites at once, server-wide.
-const MAX_RELAYED_LISTINGS_IN_FLIGHT: usize = 8;
-
-/// Permits for [`MAX_RELAYED_LISTINGS_IN_FLIGHT`].
-pub(super) static RELAYED_LISTINGS: Semaphore =
-    Semaphore::const_new(MAX_RELAYED_LISTINGS_IN_FLIGHT);
-
-/// Most relayed listings one satellite may hold, so a silent satellite cannot
-/// starve healthy ones of the server-wide pool.
-const MAX_RELAYED_LISTINGS_PER_HOST: usize = 2;
-
-/// Per-satellite counts for [`MAX_RELAYED_LISTINGS_PER_HOST`].
-pub(super) static RELAYED_PER_HOST: HostSlots = HostSlots::new(MAX_RELAYED_LISTINGS_PER_HOST);
-
-/// In-flight relayed listings per satellite, capped at `per_host` each.
-pub(super) struct HostSlots {
-    per_host: usize,
-    in_flight: Mutex<BTreeMap<SatelliteHost, usize>>,
-}
-
-impl HostSlots {
-    const fn new(per_host: usize) -> Self {
-        Self {
-            per_host,
-            in_flight: Mutex::new(BTreeMap::new()),
-        }
-    }
-
-    /// Take one of `host`'s slots, or `None` when it already holds all of
-    /// them. The slot returns when the permit drops.
-    pub(super) fn try_acquire(&'static self, host: &SatelliteHost) -> Option<HostPermit> {
-        let mut in_flight = self.lock();
-        let held = in_flight.get(host).copied().unwrap_or(0);
-        if held >= self.per_host {
-            return None;
-        }
-        in_flight.insert(host.clone(), held + 1);
-        drop(in_flight);
-        Some(HostPermit {
-            slots: self,
-            host: host.clone(),
-        })
-    }
-
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<SatelliteHost, usize>> {
-        self.in_flight
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// One held per-satellite slot; dropping it returns the slot and forgets a
-/// host with none left.
-pub(super) struct HostPermit {
-    slots: &'static HostSlots,
-    host: SatelliteHost,
-}
-
-impl Drop for HostPermit {
-    fn drop(&mut self) {
-        let mut in_flight = self.slots.lock();
-        let remaining = in_flight.get_mut(&self.host).map(|held| {
-            *held = held.saturating_sub(1);
-            *held
-        });
-        if remaining == Some(0) {
-            in_flight.remove(&self.host);
-        }
-    }
-}
 
 /// Refuse a path over [`MAX_REQUEST_PATH_BYTES`].
 fn check_path_len(path: &str) -> Result<(), DirectoryListingError> {

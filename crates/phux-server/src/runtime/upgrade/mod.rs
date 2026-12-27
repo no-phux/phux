@@ -4,8 +4,6 @@
 //! [`prepare_upgrade`] is reversible; [`UpgradePlan::exec`] is not, and the
 //! caller acks the client between the two.
 
-pub(crate) mod gate;
-pub(crate) mod kinds;
 mod plan;
 pub(crate) use plan::FdFlagsGuard;
 

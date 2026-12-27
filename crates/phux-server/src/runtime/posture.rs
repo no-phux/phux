@@ -1,37 +1,34 @@
 //! Resolve and install the authority posture before binding remote entry points.
 
-use crate::runtime::config::{ServerConfig, ServerError};
 use crate::runtime::listeners::{AutoOverlayPorts, auto_overlay_gate_open};
 use crate::runtime::workload_auth;
+use crate::runtime::{ServerEnv, ServerError};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
 use std::net::SocketAddr;
 use tracing::{error, info};
-
-/// The engine a posture calls for; `None` keeps the state's current engine.
-pub(in crate::runtime) type PostureEngine = Option<std::sync::Arc<dyn crate::policy::PolicyEngine>>;
 
 /// Resolve the startup posture from `[policy] mode` and the entry points,
 /// refuse contradictions (`docs/remote.md#who-can-connect`), and build its
 /// engine. A `resuming` image never exits on a refusal (the old process is
 /// gone): it takes [`crate::policy::PolicyPosture::resume_fallback`].
 pub(in crate::runtime) fn startup_policy(
-    cfg: &ServerConfig,
+    env: &ServerEnv,
+    policy: &phux_config::PolicyCfg,
     remote_listener: bool,
     resuming: bool,
 ) -> Result<
     (
         crate::policy::PolicyPosture,
-        PostureEngine,
+        std::sync::Arc<dyn crate::policy::PolicyEngine>,
         Option<crate::policy::ResumeFallback>,
     ),
     ServerError,
 > {
     let inputs = crate::policy::PostureInputs {
-        mode: cfg.policy_mode,
-        retired_workload_mtls_env: cfg.env.retired_workload_mtls,
+        mode: policy.mode,
+        retired_workload_mtls_env: env.retired_workload_mtls,
         remote_listener,
-        workload_authority_configured: cfg.env.workload_authority_configured(),
-        embedder_engine: cfg.policy_engine.is_some(),
+        workload_authority_configured: env.workload_authority_configured(),
     };
     let (posture, fallback) = match crate::policy::PolicyPosture::resolve(inputs) {
         Ok(posture) => (posture, None),
@@ -49,7 +46,7 @@ pub(in crate::runtime) fn startup_policy(
         }
         Err(refusal) => return Err(refusal.into()),
     };
-    let engine = posture_policy_engine(cfg, posture)?;
+    let engine = posture_policy_engine(env, policy, posture)?;
     Ok((posture, engine, fallback))
 }
 
@@ -73,34 +70,29 @@ pub(in crate::runtime) const fn refused_iroh() -> RemoteListenerSlot {
     )
 }
 
-/// The engine the posture calls for, or `None` when the embedder injected
-/// one through [`ServerConfig::policy_engine`].
+/// The engine the posture calls for.
 ///
 /// `paired` loads the workload authority here, before anything binds, so
 /// missing, malformed, or unsafe material refuses to start
 /// (`docs/remote.md#who-can-connect`).
 pub(in crate::runtime) fn posture_policy_engine(
-    cfg: &ServerConfig,
+    env: &ServerEnv,
+    policy: &phux_config::PolicyCfg,
     posture: crate::policy::PolicyPosture,
-) -> Result<Option<std::sync::Arc<dyn crate::policy::PolicyEngine>>, ServerError> {
+) -> Result<std::sync::Arc<dyn crate::policy::PolicyEngine>, ServerError> {
     use crate::policy::{PolicyPosture, ScopedPolicy};
 
-    if cfg.policy_engine.is_some() {
-        return Ok(None);
-    }
     let engine: std::sync::Arc<dyn crate::policy::PolicyEngine> = match posture {
-        PolicyPosture::Local | PolicyPosture::Embedded => {
-            std::sync::Arc::new(ScopedPolicy::local())
-        }
+        PolicyPosture::Local => std::sync::Arc::new(ScopedPolicy::local()),
         PolicyPosture::Paired => {
-            let authority = workload_auth::WorkloadAuth::configured(&cfg.env)
+            let authority = workload_auth::WorkloadAuth::configured(env)
                 .map_err(ServerError::PolicyMaterial)?;
             std::sync::Arc::new(
-                ScopedPolicy::paired(authority.registry).with_tailnet_owner(cfg.tailnet_owner),
+                ScopedPolicy::paired(authority.registry).with_tailnet_owner(policy.tailnet_owner),
             )
         }
     };
-    Ok(Some(engine))
+    Ok(engine)
 }
 
 /// Whether a remote entry point is configured: a WebSocket or QUIC

@@ -6,10 +6,8 @@
 //! client's backpressure. The listener registry (`-R`, and announced `-L`
 //! listeners) is in [`registry`] and server listeners in [`listen`].
 
-pub(crate) mod agent;
 pub(crate) mod listen;
 pub(crate) mod registry;
-mod slots;
 pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
