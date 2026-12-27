@@ -182,7 +182,7 @@ export const commands: Record<string, Command> = {
   "blood-compiler": {
     summary: "Take the Blood compiler that an earlier run kept (CI).",
     usage: "NAME FILE [--trial]",
-    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, or from a green package run whose commit is on origin/BLOOD. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/BLOOD, or from a push to BLOOD in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
