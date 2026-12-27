@@ -127,6 +127,42 @@ fn a_computer_with_another_key_is_not_shown() -> Tested {
     Ok(())
 }
 
+/// By its address, over QUIC. `terminal_e2e::quic_restore_e2e` does so with a 1.x
+/// server, which is greeted another way.
+#[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
+fn a_server_is_shown_by_its_address() -> Tested {
+    let mut paired = Paired::at(Computer::socket, |_| {
+        Ok("inventory,observe,create,bind,input,signal@global".to_owned())
+    })?;
+    let token = std::fs::read_to_string(paired.here.home.path().join("token"))?;
+    let of = |key: &str| {
+        let mut lines = paired.trust.lines();
+        let value = lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(" = "));
+        value
+            .map(|value| value.trim_matches('"'))
+            .ok_or("no such line")
+    };
+    let (cert, key) = (of("client-cert")?, of("client-key")?);
+    let env = [("PHUX_WORKLOAD_CERT", cert), ("PHUX_WORKLOAD_KEY", key)];
+    let quic = paired.quic.to_string();
+    let args = [
+        "--quic",
+        &quic,
+        "--token",
+        token.trim(),
+        "--cert-fingerprint",
+        &paired.pin,
+        "work",
+    ];
+    let mut person = paired.here.at_a_terminal_with(&env, "attach", &args);
+    adds_up(&mut person, "40+2", "42");
+    assert!(paired.here.phux(&["snapshot", "@1"])?.out.contains("42"));
+    paired.here.stops()?;
+    paired.server.wait()?;
+    Ok(())
+}
+
 #[test]
 fn who_is_not_let_in_hears_why_at_a_terminal() -> Tested {
     let mut paired = Paired::at(Computer::socket, |_| {

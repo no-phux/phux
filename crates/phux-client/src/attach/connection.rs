@@ -93,6 +93,19 @@ pub(crate) fn default_client_name() -> String {
         .unwrap_or_else(|| product_client_name(CLI_CLIENT_PRODUCT))
 }
 
+/// Whether a 1.x server answers there.
+///
+/// Over QUIC one hangs up before its
+/// refusal of a 2.0 client is out, so it is asked in its own words. Nowhere
+/// else: another way may ask the person to sign in once more.
+pub async fn is_old(dial: &Dial, name: &str, within: Duration) -> bool {
+    if !matches!(dial, Dial::Quic(_) | Dial::Iroh(_)) {
+        return false;
+    }
+    let asks = Box::pin(Session::connect(dial, name.to_owned(), control_caps()));
+    matches!(tokio::time::timeout(within, asks).await, Ok(Ok(_)))
+}
+
 impl Connection {
     /// Open the UDS at `socket` and negotiate the control-plane profile
     /// (L3 included, for metadata requests).
