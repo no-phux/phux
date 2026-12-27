@@ -215,6 +215,7 @@ A script has one step a line. `#` starts a comment.
 | `click cell ROW COLUMN` | Any place `X Y` in these steps may be a place in the pane that has the keyboard, counted from 1: `drag cell 3 5 cell 4 10`. Fonts differ, so use this inside a pane. |
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
+| `held key CHORD` | The key again, as a key that stays down gives it. Comes after `key CHORD`. |
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
 | `motion` | From here on things move as they do for a person. Without it each picture shows the end. |

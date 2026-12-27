@@ -179,15 +179,18 @@ pub fn Link.listed(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]
 }
 
 /// An event of the server's own lists.
-pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
     if !l.sessions.here { return .Nothing }
     let was = l.sessions.live
     let live = bphux.uint(body, 7)
     if live < was { return .Nothing }
     let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { std.json.Bad => false, std.Malformed { .. } => false }
     if !follows { l.sessions.here = false; l.list(mut out); return .Nothing }
+    if std.mem.take(mut l.sessions.config) { l.read_others(mut out); return .ReadConfig }
+    // Nothing was open there so far.
+    if l.stage is .Choosing { return l.choose(mut out, seed) }
     l.read_others(mut out)
-    if std.mem.take(mut l.sessions.config) { .ReadConfig } else { .Changed }
+    .Changed
 }
 
 /// A link to another session of the same server. One that the list has is not asked for by its name,

@@ -56,7 +56,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         if show && fits > 0.0 { tools(f, t, fits, here, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
-    v.describe(0, "Pane header")
+    v.describe_label("Pane header")
     v.on_input { move _e => .Pass }
 }
 
@@ -100,7 +100,7 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
     if t.below > 0 && (lasting == 0.0 || lasting + news_take(t, room) <= room) { news(f, t, room, mut v) }
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
-        v.describe(0, "Answer what this pane asks")
+        v.describe_label("Answer what this pane asks")
     }
     if t.over is .Some(over) {
         v.text("over", over, v.style(small(if t.well { f.look.quiet } else { f.look.warn })))
@@ -128,7 +128,7 @@ priv fn news_take(t: desk.base.Tile, room: f32) -> f32 { if t.below == 0 { 0.0 }
 priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
     let label = if room > 150.0 { "New output below" } else { "Below" }
     desk.base.small_button(f, "below", label, .Calm, mut v, .Bottom { on: t.pane.clone() })
-    v.describe(0, "New output below")
+    v.describe_label("New output below")
 }
 
 /// Drag, rename and the context menu belong to the name alone.
@@ -139,7 +139,7 @@ priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut 
         let letters = if width >= 40.0 { width - 22.0 } else { width }
         v.text("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), v.style(small(ink)))
     }
-    v.describe(0, t.name)
+    v.describe_label(t.name)
     v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => if clicks % 2 == 0 { .Send(.Rename { on: t.pane.clone() }) } else { .Pass },

@@ -80,7 +80,7 @@ impl Server {
 /// of those and the ones they may open. `None`: they need not know of it.
 fn as_seen(mut one: Known, made: &[&FlavorRef], model: &Model, rights: &Rights) -> Option<Known> {
     let own = made.iter().filter(|made| made.creator == one.name);
-    let own: Vec<_> = own.map(|made| &made.flavor).collect();
+    let own: Vec<_> = own.map(|made| made.stands_on()).collect();
     one.blocks = u32::try_from(own.len()).unwrap_or(u32::MAX);
     let mut opens = false;
     if let Some(declared) = &mut one.declaration {
@@ -285,7 +285,40 @@ fn parts<T>(items: Vec<T>, most: usize, bytes_of: impl Fn(&T) -> usize) -> Vec<V
 
 #[cfg(test)]
 mod tests {
+    use phux_creator_kit::toy::Echo;
+    use phux_resource::creator::Creator as _;
+
     use super::*;
+    use crate::policy::testing::{parse_scopes, scoped_grant};
+    use crate::server2::rights::tests::a_model;
+    use crate::server2::rights::tests::guest::Tested;
+
+    /// What it looks like and does is told by the flavor that it stands on.
+    #[test]
+    fn a_plugins_flavor_is_told_with_the_one_it_stands_on() -> Tested {
+        let declared = Echo::default().declare();
+        let (creator, line) = (declared.name.clone(), declared.flavors[0].name.clone());
+        let made = FlavorRef {
+            creator: creator.clone(),
+            flavor: "notes".parse()?,
+            from: Some("tools".parse()?),
+            base: Some(line.clone()),
+        };
+        let known = Known {
+            name: creator,
+            declaration: Some(declared),
+            up: true,
+            blocks: 5,
+        };
+        let model = a_model();
+        let grant = scoped_grant(&parse_scopes(&["observe@global"]), None)?;
+        let rights = Rights::new(&grant, false, &model);
+        let seen = as_seen(known, &[&made], &model, &rights).ok_or("hidden")?;
+        assert_eq!(seen.blocks, 1);
+        let flavors = seen.declaration.ok_or("nothing declared")?.flavors;
+        assert!(flavors.iter().any(|flavor| flavor.name == line));
+        Ok(())
+    }
 
     #[test]
     fn a_list_is_cut_where_a_record_ends() {

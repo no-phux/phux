@@ -36,7 +36,7 @@ index 5d9b37b96ada337ae6ba6db6e449acdd44d41e11..4d95aa3e06aca8395a13cb4f302add85
  pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
      c.items.push(ui.Effect<Msg>.Send { msg: move msg })
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 64ebc97e690def1f91bb72fbd0b5ec5fc1f26600..176a6b64f3cd63ef48e2ac7b23b5eac7878d5178 100644
+index fa59846f2ed62649e762e282eadf2d8a033a6c73..6ed290bf3c8f0273daad0c2483c2ae1584e7d2ee 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
 @@ -2504,6 +2504,7 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
@@ -57,7 +57,7 @@ index 64ebc97e690def1f91bb72fbd0b5ec5fc1f26600..176a6b64f3cd63ef48e2ac7b23b5eac7
          .On { msg } => .On { slot: .Some(slot), msg: move msg }
          _ => {
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index 4c43aede2a82e14a66c3ad110d33d8da52eb7e43..e7bb24d195526248019fc125ae6d1712fb443774 100644
+index 187b065ce518de87f2ad6737d07aa5eb23e2d622..a68a93ad6a4716e34fe633624bb8922a58b166f1 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -154,6 +154,9 @@ pub struct Scene<Msg> {
@@ -87,7 +87,7 @@ index 4c43aede2a82e14a66c3ad110d33d8da52eb7e43..e7bb24d195526248019fc125ae6d1712
  }
  
  /// Internal step state carried between `step_begin` and `step_finish*`.
-@@ -1833,9 +1839,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
+@@ -1835,9 +1841,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
  /// Internal to `pkg/ui`: marks a rebuild and takes the reusable `Cmds` sink before calling `on`.
  fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      w.hover_only_paint = false
@@ -99,7 +99,7 @@ index 4c43aede2a82e14a66c3ad110d33d8da52eb7e43..e7bb24d195526248019fc125ae6d1712
      sink
  }
  
-@@ -1855,6 +1863,7 @@ fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
+@@ -1850,6 +1858,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
  /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
  pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
@@ -107,7 +107,7 @@ index 4c43aede2a82e14a66c3ad110d33d8da52eb7e43..e7bb24d195526248019fc125ae6d1712
      w.cmd_buf = move sink
  }
  
-@@ -1912,6 +1921,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
+@@ -1907,6 +1916,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
          w.cmd_pending.truncate(floor)
      }
      w.staged = false

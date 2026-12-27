@@ -16,6 +16,8 @@ pub struct MenuCommand {
     pub with_control: bool = false,
     pub enabled: bool = true,
     pub checked: bool = false,
+    /// Whether it is sent again and again while its key is held.
+    pub holds: bool = false,
 }
 
 /// One entry of a menu.
@@ -69,6 +71,7 @@ priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error
     if c.with_control { mods.push_byte('t') }
     if !c.enabled { mods.push_byte('d') }
     if c.checked { mods.push_byte('x') }
+    if c.holds { mods.push_byte('r') }
     app_push_field(mut out, "command")
     app_push_field(mut out, c.title)
     app_push_field(mut out, c.command)

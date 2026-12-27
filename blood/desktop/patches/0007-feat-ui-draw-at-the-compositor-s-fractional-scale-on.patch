@@ -22,7 +22,7 @@ index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecc
  // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
  WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 5c1fd996adeb2b7c09e58af825918a7d3d2fcae8..da29b76f0acf8f09ccba0ac8096e3cebd844d22f 100644
+index 13289fbf0c93318f74454bdb87554c7ceb8b0571..058e02208c3f211c98ea50882af1bbee5cdfbf81 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -451,7 +451,17 @@ static void compute_wayland_gpu_dims(

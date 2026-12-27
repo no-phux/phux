@@ -5,10 +5,10 @@ Subject: [PATCH] feat(ui): give screen readers on a Mac the text of a terminal
 
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 8d38e710997164b46f40a4530f3ffef5fef71b3b..e71eeea075eeb419e19e5a0f8a314609937260b7 100644
+index 3538419919adf77a3925977c5de446f5243c6c48..c83597b0619f6f6367d5b3019612ab1128c7eb69 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -88,6 +88,8 @@ pub const SELECTED: u8 = 4u8
+@@ -89,6 +89,8 @@ pub const SELECTED: u8 = 4u8
  pub const DISABLED: u8 = 8u8
  pub const SELECTABLE: u8 = 16u8
  pub const READ_ONLY: u8 = 32u8
@@ -288,10 +288,10 @@ index ce8e597dc83b0fb720ec6ab3318a69cbebb8b794..24a61207f24f336c5c472ec8ad9b6cbe
  // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).
  // EV_RESIZE (kind == 2) carries logical client width/height in 1/16 pt in a/b (width = a / 16.0,
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 170264a909724ceac4b6ee0c32f04a80a1d11ecd..5ec0cdf1be0a3daebc777b149abe910396d9763f 100644
+index a3b53e98aa4390aa2a1631c82e425cd582e2f25e..34ef8a280c113e6fd99e37c0190ef12123849f5e 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3460,7 +3460,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3466,7 +3466,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

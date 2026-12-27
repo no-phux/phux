@@ -165,7 +165,10 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
 }
 
 /// It took the connection and has not answered yet.
-pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed }
+pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed && !core.no_session }
+
+/// Nothing is open on that computer, and its server says when something is.
+priv fn Server.stays(s: Server, core: bphux.state.Core) -> bool { core.no_session && core.is_two() && !s.host.is_empty() && s.target is .Last }
 
 pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
@@ -275,7 +278,7 @@ priv fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
     if core.stopping { core.client.connection = .Attached }
-    if core.client.connection is .Ended { .. } { return true }
+    if core.client.connection is .Ended { .. } && !s.stays(core) { return true }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
     s.stands = .Lost
@@ -322,7 +325,8 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 
 /// Goes where the person or the server says: another session, or away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = .Here; }
+    let stays = s.stays(core)
+    if (core.placed || stays) && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = if stays { .Empty } else { .Here } }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
@@ -339,6 +343,7 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
     if core.stopping { return s.lose(mut core, "the server has stopped") }
     if core.client.connection is .Ended { .. } {
+        if stays { return false }
         s.close()
         s.left = true
         return true

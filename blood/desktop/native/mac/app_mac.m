@@ -161,7 +161,10 @@ static void app_pass_key(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ app_pass_key(); });
 }
 
+/* The tag says that a command goes on while its key is held. */
 - (void)menuCommand:(NSMenuItem *)item {
+    NSEvent *event = NSApp.currentEvent;
+    if (item.tag == 0 && event.type == NSEventTypeKeyDown && event.isARepeat) return;
     if ([item.representedObject isKindOfClass:[NSString class]]) native_push_event('m', @[ item.representedObject ]);
 }
 
@@ -249,6 +252,7 @@ static NSMenuItem *app_command_item(NSArray<NSString *> *f) {
     item.keyEquivalentModifierMask = mask;
     item.state = has(@"x") ? NSControlStateValueOn : NSControlStateValueOff;
     item.representedObject = f[3];
+    item.tag = has(@"r") ? 1 : 0;
     /* An item without a target stays disabled. */
     if (!has(@"d")) item.target = g_app;
     return item;
