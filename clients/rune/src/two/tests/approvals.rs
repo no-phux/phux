@@ -4,9 +4,11 @@ use phux_client::blocks::{Became, Once, State};
 use phux_protocol::approvals::{Approval, Requester};
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{APPROVALS, ApprovalsAsked};
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::{BUILD, Phone};
 use crate::desk::Desk;
+use crate::desk::phone::Phone as DeskPhone;
 use crate::test_support::notice;
 
 fn held(id: char) -> Approval {
@@ -142,4 +144,18 @@ fn a_device_that_may_not_decide_is_told_nothing_and_asks_once() {
     assert!(phone.rt.state.toasts().front().is_none());
     assert_eq!(phone.rt.state.two().unwrap().needs_you(), 0);
     assert!(phone.scene.asked().1.is_empty());
+}
+
+/// Else an approval would wait unseen until the next connection.
+#[test]
+fn a_list_that_did_not_come_is_asked_for_again() {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    let (number, _) = phone.listens();
+    let code = ErrorCode::InternalError;
+    phone.scene.fails(number, code, "it broke");
+    phone.turn();
+    let on = phone.rt.state.phone.as_mut().and_then(DeskPhone::two_mut);
+    assert!(on.unwrap().two.listen_again().is_some());
 }

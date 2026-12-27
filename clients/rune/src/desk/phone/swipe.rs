@@ -69,10 +69,26 @@ pub struct Swipe {
 /// Where a sideways drag goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Beside {
-    /// This session's tab at this index.
-    Tab(usize),
+    /// Another tab of this session.
+    Tab(TabAt),
     /// Past this session's last or first tab, the next session over.
-    Session(String),
+    Session(SessionAt),
+}
+
+/// A tab, as the server names it: 1.x by its place among the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabAt {
+    Index(usize),
+    #[cfg(feature = "line2")]
+    Key(phux_core::block::TabKey),
+}
+
+/// A session, as the server names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionAt {
+    Name(String),
+    #[cfg(feature = "line2")]
+    Key(phux_core::SessionKey),
 }
 
 impl Beside {
@@ -234,8 +250,9 @@ impl Desk {
         if let Some(two) = self.two() {
             return two.beside(step);
         }
-        (self.tab_beside(step).map(Beside::Tab))
-            .or_else(|| self.session_beside(step).map(Beside::Session))
+        let tab = self.tab_beside(step).map(TabAt::Index);
+        let session = || self.session_beside(step).map(SessionAt::Name);
+        (tab.map(Beside::Tab)).or_else(|| session().map(Beside::Session))
     }
 
     /// The tab beside, else the session beside, as a sideways swipe pages
@@ -258,8 +275,10 @@ impl Desk {
             return;
         }
         match next {
-            Beside::Tab(at) => self.select_tab(*at),
-            Beside::Session(name) => self.show_session(name),
+            Beside::Tab(TabAt::Index(at)) => self.select_tab(*at),
+            Beside::Session(SessionAt::Name(name)) => self.show_session(name),
+            #[cfg(feature = "line2")]
+            _ => {}
         }
     }
 
@@ -270,11 +289,13 @@ impl Desk {
             return two.beside_name(next);
         }
         match next {
-            Beside::Tab(at) => {
+            Beside::Tab(TabAt::Index(at)) => {
                 let tab = self.connection.tabs.list.get(*at)?;
                 Some(self.tab_label(tab))
             }
-            Beside::Session(name) => Some(name.clone()),
+            Beside::Session(SessionAt::Name(name)) => Some(name.clone()),
+            #[cfg(feature = "line2")]
+            _ => None,
         }
     }
 

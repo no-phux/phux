@@ -2,23 +2,40 @@
 //! the owner's own devices only, and answers anew whenever it is another list.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use phux_client::blocks::Once;
 use phux_protocol::approvals::Approval;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::{APPROVALS, ApprovalsAnswer, ApprovalsAsked, JSON};
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::Two;
 use super::given::What;
+
+/// How long to wait after a failure that may pass.
+const PAUSE: Duration = Duration::from_secs(5);
 
 /// The list, and the request that waits for the next one.
 #[derive(Debug, Default)]
 pub(crate) struct Approvals {
     list: Vec<Approval>,
     listens: Option<u32>,
+    /// When to listen again after a failure.
+    again: Option<Instant>,
     /// The decisions that are on their way, by what they are about.
     decided: BTreeMap<String, wire::OperationId>,
+}
+
+const fn is_final(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::PermissionDenied
+            | ErrorCode::InvalidCommand
+            | ErrorCode::Unsupported
+            | ErrorCode::UnknownMessageType
+    )
 }
 
 impl Approvals {
@@ -39,6 +56,7 @@ impl Two {
             return;
         };
         let ask = wire::Opaque::new(JSON, ask);
+        self.approvals.again = None;
         self.approvals.listens = self.computer.call(wire::Target::Host, APPROVALS, ask);
     }
 
@@ -53,21 +71,37 @@ impl Two {
             return false;
         }
         self.approvals.listens = None;
-        let answer = match message {
+        match message {
             ToClient::BlockResult(answer) => {
-                serde_json::from_slice::<ApprovalsAnswer>(&answer.result.bytes).ok()
+                let answer = serde_json::from_slice::<ApprovalsAnswer>(&answer.result.bytes);
+                self.take_approvals(answer.ok());
             }
-            _ => None,
-        };
+            // Nobody asked by hand, so none of it is for the screen. A server
+            // that tells it to no such device, or knows no approvals, is asked
+            // once for each connection.
+            ToClient::Failed(failed) if is_final(failed.code) => self.take_approvals(None),
+            _ => self.approvals.again = Some(Instant::now() + PAUSE),
+        }
+        true
+    }
+
+    fn take_approvals(&mut self, answer: Option<ApprovalsAnswer>) {
         let seen = answer.as_ref().map(|answer| answer.seen);
         self.approvals.list = answer.map_or_else(Vec::new, |answer| answer.approvals);
         self.read += 1;
-        // A server that tells it to no such device is asked once for each
-        // connection. Nobody asked by hand, so that is not for the screen.
         if seen.is_some() {
             self.listen_for_approvals(seen);
         }
-        true
+    }
+
+    /// Listen again when it is time. How long until then, else.
+    pub(crate) fn listen_again(&mut self) -> Option<Duration> {
+        let left = (self.approvals.again?).saturating_duration_since(Instant::now());
+        if !left.is_zero() {
+            return Some(left);
+        }
+        self.listen_for_approvals(None);
+        None
     }
 
     pub(crate) fn has_approval(&self, id: &str) -> bool {

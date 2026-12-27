@@ -197,6 +197,9 @@ impl Desk {
         }
         on.two.set_seen(self.focused && shows);
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
+        if let Some(left) = on.two.listen_again() {
+            tx.wake_after(left);
+        }
         if on.two.sends_files() {
             // They end by the clock when it stays away.
             tx.wake_after(Duration::from_secs(1));

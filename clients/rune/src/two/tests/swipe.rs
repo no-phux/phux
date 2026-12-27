@@ -91,3 +91,15 @@ fn the_page_under_the_finger_shows_where_it_goes() {
         .beside_name(&phone.rt.state.two().unwrap().beside(1).unwrap());
     assert_eq!(name.as_deref(), Some("Sprint 12"));
 }
+
+#[test]
+fn a_tab_that_closes_under_the_finger_is_gone_to_no_more() {
+    let mut phone = Phone::showing(BUILD);
+    let first = phone.shown();
+    let next = phone.rt.state.page_target(-1.0).unwrap();
+    let board = phone.scene.board;
+    phone.scene.closes(board);
+    phone.turn();
+    phone.does(|desk| assert!(desk.go_beside_on_two(&next)));
+    assert_eq!(phone.shown(), first);
+}

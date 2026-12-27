@@ -126,3 +126,34 @@ fn a_paste_goes_into_the_open_draft() {
     assert_eq!(draft(&phone.rt.state).edit.text, words);
     assert!(typed(&phone.scene.asked()).is_empty());
 }
+
+/// The system asks for the newest number, whatever that was picked for.
+#[test]
+fn a_picture_that_is_pasted_goes_to_the_block_of_the_draft() {
+    let mut phone = composing();
+    let shell = phone.rt.state.place_of_two().unwrap();
+    let (work, agent) = (phone.scene.work, phone.scene.agent);
+    phone.does(|desk| desk.open_block_of_two(work, agent));
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    phone.does(Desk::ask_file_for_two);
+    let first = phone.scene.shell;
+    phone.does(|desk| desk.open_block_of_two(work, first));
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    assert!(phone.rt.state.active_composer().is_some());
+    phone.rt.update(|desk, tx| desk.ask_paste_for_two(tx));
+    let newest = phone.rt.state.newest_pick().unwrap();
+    assert_eq!(phone.rt.state.place_picked_for(newest), Some(shell));
+}
+
+#[test]
+fn dictated_words_are_sent_to_the_session_they_are_for() {
+    let mut phone = composing();
+    phone.does(|desk| desk.dictate("release", "and the tests"));
+    let sent = typed(&phone.scene.asked());
+    assert_eq!(sent.len(), 1, "with its Enter, and once");
+    phone.does(|desk| desk.dictate("nowhere", "and the tests"));
+    assert!(notice(&phone.rt.state).starts_with("Dictation not sent: there is no session"));
+    assert!(typed(&phone.scene.asked()).is_empty());
+}

@@ -98,6 +98,20 @@ impl Composer {
         self.drafts.get_mut(owner)
     }
 
+    /// The draft that is being written for `block`. It stays that one while the
+    /// person looks at another block.
+    #[cfg(feature = "line2")]
+    pub(super) fn open_draft_for(
+        &mut self,
+        block: phux_protocol::v2::BlockRef,
+    ) -> Option<&mut Draft> {
+        let owner = Owner::Block(block);
+        if self.active.as_ref() != Some(&owner) {
+            return None;
+        }
+        self.drafts.get_mut(&owner)
+    }
+
     /// `owner`'s draft, begun empty if it had none.
     pub(crate) fn draft_entry(&mut self, owner: &Owner) -> &mut Draft {
         self.drafts.entry(owner.clone()).or_insert_with(|| Draft {

@@ -10,8 +10,9 @@ use phux_client_core::blocks::{
     Status,
 };
 use phux_core::block::{
-    BlockKey, Caller, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef, Given,
-    HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow, apply,
+    BlockKey, Caller, CloseTarget, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
+    Given, HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow,
+    apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
@@ -163,6 +164,17 @@ impl Scene {
             generation: CreatorGeneration(3),
             proc: None,
         });
+    }
+
+    /// It is closed, for good.
+    pub(crate) fn closes(&mut self, block: BlockKey) {
+        self.apply(Op::Close {
+            target: CloseTarget::Block(block),
+            undo_for_ms: 0,
+            only_if_empty: false,
+            force: true,
+        });
+        self.tell();
     }
 
     fn apply(&mut self, op: Op) -> phux_core::block::Reply {
@@ -418,9 +430,13 @@ impl Scene {
     }
 
     pub(crate) fn refuses(&self, request_id: u32, message: &str) {
+        self.fails(request_id, ErrorCode::PermissionDenied, message);
+    }
+
+    pub(crate) fn fails(&self, request_id: u32, code: ErrorCode, message: &str) {
         self.stand_in.says(Failed {
             request_id: Some(request_id),
-            code: ErrorCode::PermissionDenied,
+            code,
             message: message.to_owned(),
             refusal: None,
             outcome: Some(Failure::Refused),

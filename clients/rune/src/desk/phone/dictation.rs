@@ -72,6 +72,10 @@ impl Desk {
 
     /// One step: `Some` to keep waiting.
     fn dictation_step(&mut self, mut dictation: Dictation) -> Option<Dictation> {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.dictation_step_on_two(dictation);
+        }
         let Some(topology) = self.connection.topology.as_ref() else {
             return Some(dictation);
         };
@@ -80,13 +84,7 @@ impl Desk {
             .iter()
             .any(|s| s.name == dictation.session)
         {
-            let why = format!(
-                "Dictation not sent: there is no session {}. Make one, or name another for the \
-                 Action Button in Shortcuts.",
-                quoted(&dictation.session)
-            );
-            self.say(NoticeKind::Error, why);
-            return None;
+            return self.no_session_for(&dictation);
         }
         let showing = self.connection.shown.as_ref().is_some_and(|shown| {
             topology
@@ -94,11 +92,8 @@ impl Desk {
                 .is_some_and(|p| p.session_name == dictation.session)
         });
         if !dictation.shown {
-            // The pages the phone puts over its terminal; the words are for it.
             dictation.shown = true;
-            self.close_inbox();
-            self.close_phone_navigation();
-            self.close_settings();
+            self.uncover();
             if !showing {
                 self.show_session(&dictation.session);
             }
@@ -116,6 +111,50 @@ impl Desk {
         if !ready {
             return Some(dictation);
         }
+        self.deliver_dictation(&owner, &dictation.text);
+        None
+    }
+
+    fn no_session_for(&mut self, dictation: &Dictation) -> Option<Dictation> {
+        let why = format!(
+            "Dictation not sent: there is no session {}. Make one, or name another for the \
+             Action Button in Shortcuts.",
+            quoted(&dictation.session)
+        );
+        self.say(NoticeKind::Error, why);
+        None
+    }
+
+    /// Close the pages the phone puts over its terminal; the words are for it.
+    fn uncover(&mut self) {
+        self.close_inbox();
+        self.close_phone_navigation();
+        self.close_settings();
+    }
+
+    /// The same over protocol 2: into the block that this person looked at
+    /// last in that session.
+    #[cfg(feature = "line2")]
+    fn dictation_step_on_two(&mut self, mut dictation: Dictation) -> Option<Dictation> {
+        let two = self.two()?;
+        let here = two.session();
+        let Some(found) = two.session_named(&dictation.session) else {
+            return Some(dictation);
+        };
+        let Some(session) = found else {
+            return self.no_session_for(&dictation);
+        };
+        if !dictation.shown {
+            dictation.shown = true;
+            self.uncover();
+            if here != Some(session) {
+                self.open_session_of_two(session);
+            }
+        }
+        let shows = self.two().and_then(crate::two::Two::session) == Some(session);
+        let Some(owner) = self.composer_owner().filter(|_| shows) else {
+            return Some(dictation);
+        };
         self.deliver_dictation(&owner, &dictation.text);
         None
     }

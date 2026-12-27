@@ -4,14 +4,16 @@
 use phux_core::SessionKey;
 use phux_core::block::TabKey;
 
-use crate::desk::phone::swipe::Beside;
+use crate::desk::phone::swipe::{Beside, SessionAt, TabAt};
 use crate::two::{Turn, Two, is_here};
 
 impl Two {
     /// What is `step` places on. Past an end there is nothing.
     pub(crate) fn beside(&self, step: isize) -> Option<Beside> {
-        self.tab_beside(step)
-            .or_else(|| self.session_beside(step).map(Beside::Session))
+        self.tab_beside(step).or_else(|| {
+            self.session_beside(step)
+                .map(|key| Beside::Session(SessionAt::Key(key)))
+        })
     }
 
     fn tabs(&self) -> Vec<TabKey> {
@@ -24,15 +26,16 @@ impl Two {
         let tabs = self.tabs();
         let at = tabs.iter().position(|other| *other == tab)?;
         let next = at.checked_add_signed(step)?;
-        (next < tabs.len()).then_some(Beside::Tab(next))
+        let tab = *tabs.get(next)?;
+        Some(Beside::Tab(TabAt::Key(tab)))
     }
 
-    fn session_beside(&self, step: isize) -> Option<String> {
+    fn session_beside(&self, step: isize) -> Option<SessionKey> {
         let sessions = self.sessions();
         let here = self.session()?;
         let at = sessions.iter().position(|(key, _)| *key == here)?;
         let next = sessions.get(at.checked_add_signed(step)?)?;
-        Some(next.1.clone())
+        Some(next.0)
     }
 
     /// The sessions of this computer with something in them, as every list
@@ -50,31 +53,41 @@ impl Two {
         sessions.unwrap_or_default()
     }
 
+    /// The session that a person calls that, once the list is here.
+    pub(crate) fn session_named(&self, name: &str) -> Option<Option<SessionKey>> {
+        self.computer.records(|records| {
+            let host = records.host()?;
+            let lines = host.sessions().into_iter();
+            let mut here = lines.filter(|line| is_here(host, line));
+            let found = here.find(|line| line.session.name == name);
+            Some(found.map(|line| line.session.key))
+        })
+    }
+
     /// What a person calls it.
     pub(crate) fn beside_name(&self, next: &Beside) -> Option<String> {
         match next {
-            Beside::Tab(at) => {
-                let tab = *self.tabs().get(*at)?;
-                self.look(|view, own| own.tab_title(view, tab))
+            Beside::Tab(TabAt::Key(tab)) => self.look(|view, own| own.tab_title(view, *tab)),
+            Beside::Session(SessionAt::Key(key)) => {
+                let sessions = self.sessions();
+                let session = sessions.into_iter().find(|(other, _)| other == key);
+                session.map(|(_, name)| name)
             }
-            Beside::Session(name) => Some(name.clone()),
+            // Those are of 1.x.
+            _ => None,
         }
     }
 
     pub(crate) fn go_beside(&mut self, next: &Beside) -> Turn {
         match next {
-            Beside::Tab(at) => {
-                let tab = self.tabs().get(*at).copied();
-                tab.map_or_else(Turn::default, |tab| self.show_tab(tab))
+            // One that was closed meanwhile is nowhere to go.
+            Beside::Tab(TabAt::Key(tab)) if self.tabs().contains(tab) => self.show_tab(*tab),
+            Beside::Session(SessionAt::Key(key))
+                if self.sessions().iter().any(|(other, _)| other == key) =>
+            {
+                self.pick_session(*key)
             }
-            Beside::Session(name) => {
-                let sessions = self.sessions();
-                let session = sessions.iter().find(|(_, other)| other == name);
-                match session {
-                    Some((key, _)) => self.pick_session(*key),
-                    None => Turn::default(),
-                }
-            }
+            _ => Turn::default(),
         }
     }
 }

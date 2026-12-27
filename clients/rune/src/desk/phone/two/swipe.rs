@@ -41,7 +41,7 @@ impl Desk {
     }
 
     /// False when no computer over protocol 2 is on the screen.
-    pub(in crate::desk::phone) fn go_beside_on_two(&mut self, next: &Beside) -> bool {
+    pub(crate) fn go_beside_on_two(&mut self, next: &Beside) -> bool {
         self.goes_on_two(|two| two.go_beside(next))
     }
 
