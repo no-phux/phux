@@ -186,7 +186,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == APPLIED { return l.done(mut out, seed, body)? }
     if kind == HOST_VIEW { return l.listed(mut out, seed, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
-    if kind == EVENT { return l.event(mut out, body) }
+    if kind == EVENT { return l.event(mut out, seed, body) }
     if kind == VIEW_OPENED {
         let .Some((block, lost)) = l.opened(mut out, opened(body)?) else { return .Nothing }
         return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), takes: if lost { .Lost } else if l.takes_events(block) { .Events } else { .Nothing } }
@@ -312,9 +312,9 @@ pub fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
     .Changed
 }
 
-pub fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
-    if l.session is .None && !(l.start is .Looks) { return .Nothing }
-    if bphux.field(body, 5) is .None { return l.list_event(mut out, body) }
+pub fn Link.event(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
+    if l.session is .None && !(l.start is .Looks) && !(l.stage is .Choosing) { return .Nothing }
+    if bphux.field(body, 5) is .None { return l.list_event(mut out, seed, body) }
     let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
     if of != l.session { return if of is .Some(s) { l.event_other(mut out, s, body) } else { .Nothing } }
     let news = l.heard(mut out, l.arriving.event(mut l.mirror, l.server, body))

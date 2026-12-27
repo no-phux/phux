@@ -6,10 +6,10 @@ Subject: [PATCH] feat(ui): let an app read a window's accessibility tree
 For screen readers where ui serves none, and for tests of an app.
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index e71eeea075eeb419e19e5a0f8a314609937260b7..4ddeb3610df0634b466e9f0c88b4460552dea60f 100644
+index c83597b0619f6f6367d5b3019612ab1128c7eb69..077e73ff5656da7b9338824d47d087766e0a79f1 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
-@@ -134,7 +134,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
+@@ -135,7 +135,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
  }
  
  /// One frame's semantic nodes, their ids (which `index` finds them by) and their text.
@@ -19,7 +19,7 @@ index e71eeea075eeb419e19e5a0f8a314609937260b7..4ddeb3610df0634b466e9f0c88b44605
  pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
      ui.engine.SemTree {
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 176a6b64f3cd63ef48e2ac7b23b5eac7878d5178..35e3f72c1f0dab89a02da17d4f0c4c4e933f1445 100644
+index 6ed290bf3c8f0273daad0c2483c2ae1584e7d2ee..f68f10e997c2f64c7ef657dfc02cea5e69005f46 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
 @@ -648,6 +648,13 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -

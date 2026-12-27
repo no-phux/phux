@@ -191,7 +191,7 @@ index 4ee45d3e7a94b76efa65d01a7a062a79e7b1525a..ce8e597dc83b0fb720ec6ab3318a69cb
  // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
  // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 5c51001cec8ff58e00c45ff7b76fbacd812e12e0..170264a909724ceac4b6ee0c32f04a80a1d11ecd 100644
+index ff3720d49e37133580dec63c9b20ca087a057c0b..a3b53e98aa4390aa2a1631c82e425cd582e2f25e 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1710,12 +1710,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg

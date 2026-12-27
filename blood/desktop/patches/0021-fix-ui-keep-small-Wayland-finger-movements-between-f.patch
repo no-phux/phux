@@ -58,7 +58,7 @@ index 25827a344af5b592d1c1eb267541307013c21822..34672293bb3500137be8f7be6f171be4
      s->axis_x = s->axis_y = 0.0;
      s->axis_source = WL_POINTER_AXIS_SOURCE_WHEEL;
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index f869fc9492db5866c63cc19893482cf19f7bbb83..748434915c45a7b8478371ab31daeb6a925ff96e 100644
+index 91fafbac1b393dd6b07438ec465906da36f4c439..33ef423c42cefdeea5a7d9a654f4024822405bf4 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -2999,6 +2999,27 @@ static void check_scrolls(LinuxShell *s) {

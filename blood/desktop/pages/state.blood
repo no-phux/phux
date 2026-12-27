@@ -273,7 +273,7 @@ pub fn key(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.paper.
     match e.kind {
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .None } else { desk.paper.key(f, key, e.mods) }
+            if f.takes(chord) { .None } else { desk.paper.key(f, key, e.mods) }
         },
         .Text { text } => desk.paper.letter(text),
         _ => .None,

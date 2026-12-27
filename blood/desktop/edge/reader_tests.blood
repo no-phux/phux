@@ -16,7 +16,7 @@ priv fn drawn(at_pane: bool) -> ui.Scene<Msg> {
                 }
             }
             v.button_box("find", "Ctrl+K", .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style {}), .Pressed)
-            v.describe(0, "Find")
+            v.describe_label("Find")
             v.field("name", "Name", "phux", ui.FieldSpec { w: .Fill, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style {}) }, |move text: str| -> Msg { .Typed { text } })
         }
     })

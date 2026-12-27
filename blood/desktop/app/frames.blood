@@ -126,7 +126,7 @@ pub fn Window.carry(mut w: Window, on: desk.base.PaneRef, drag: ui.DragEvent, mu
 
 priv fn own_commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "go-back", title: "Go Back", group: .Window, mac: "cmd-[", linux: "ctrl-shift-[" },
+        desk.base.Command { name: "go-back", title: "Go Back", group: .Window, holds: true, mac: "cmd-[", linux: "ctrl-shift-[" },
         desk.base.Command { name: "quick-terminal", title: "Quick Terminal", group: .Window, also: "drop down dropdown quake scratch global hotkey" },
         desk.base.Command { name: "toggle-list", title: "Show or Hide the List", group: .Window, also: "sidebar panel", mac: "cmd-b", linux: "ctrl-shift-b" },
         desk.base.Command { name: "fill-window", title: "Fill Window", group: .Pane, also: "zoom maximize full", mac: "cmd-enter", linux: "ctrl-shift-enter", needs: .Pane, menu: true },

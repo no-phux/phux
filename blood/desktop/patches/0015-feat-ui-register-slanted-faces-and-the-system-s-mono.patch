@@ -9,7 +9,7 @@ Window.font takes ui.FONT_SLANTED with a weight, and the name monospace, so that
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 diff --git a/pkg/ui/gpu/abi.blood b/pkg/ui/gpu/abi.blood
-index b21068467426b83d7e0937353751b0b9189ee328..fa194d90bee43a5e4ecc671212cd39c0333d2c57 100644
+index 069a41538741307824775b9e924b474cde1eea64..12ea552eedeb1f95f94368469bf6301287b72c41 100644
 --- a/pkg/ui/gpu/abi.blood
 +++ b/pkg/ui/gpu/abi.blood
 @@ -570,6 +570,8 @@ pub const FACE_MONO: u8 = 4u8
@@ -22,7 +22,7 @@ index b21068467426b83d7e0937353751b0b9189ee328..fa194d90bee43a5e4ecc671212cd39c0
  namespace ui.engine
  
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 4e472362eb3322c2cc4216c3c7ea63da7b4ea7ee..35adcbec7778f2f17c78855a73b8cd3268a9e28a 100644
+index b82b9fedd461ba37f2ed543fd923a1c5371d2355..81025201e8618f28cb08800ed31bb7d9f01e6842 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -1824,7 +1824,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {

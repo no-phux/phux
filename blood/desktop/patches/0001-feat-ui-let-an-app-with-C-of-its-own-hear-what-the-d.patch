@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): let an app with C of its own hear what the display
 blood_linux_tap gives the window of the system and its events before ui has them, and blood_linux_ime takes what an input method composes or enters.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index ca2e88f5151aff8698f762f707a541fdc384b40a..915ac2b55cd7528c592f3610a6d2ed7f2cd86e3a 100644
+index 0fc9cd381a1f168fc5fdf4f74d477314144b953e..945aa03af9a86febb3b1d4f8e5d2d41613407714 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -598,6 +598,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {

@@ -60,6 +60,29 @@ test "an app that is opened starts nothing on another computer" {
     }
 }
 
+/// The server says that its list has changed.
+priv fn list_changes(mut c: Core, live: u64, line: str) -> Vec<u8> fails { std.Malformed } {
+    c.apply(bphux.two.EVENT, frame([(7, num(live, 8)), (8, std.bytes.of_str("{\"change\":{\"line\":${line}}}"))]))?
+    asked_now(mut c).0
+}
+
+test "who found nothing open on another computer goes to a session that starts there later" {
+    let (c, _, _) = arrives(.Last, .Joins, 0, "")?
+    // It listens to the list from now on.
+    c.look_everywhere()
+    let out = gone_out(mut c)
+    assert out[0].0 == bphux.two.SUBSCRIBE && out[1].0 == bphux.two.HOST_READ
+    c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[1].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"live\":1,\"sessions\":[],\"clients\":[]}"))]))?
+    // One without a tab is not there yet.
+    assert list_changes(mut c, 2, session_line(S, "work", ""))?.is_empty() && c.no_session
+    c.apply(bphux.two.EVENT, frame([(7, num(3, 8)), (8, std.bytes.of_str("{\"change\":{\"line\":${session_line(S, "work", "\"${T.text()}\"")}}}"))]))?
+    let out = gone_out(mut c)
+    let read = out.find_index({ f => f.0 == bphux.two.SESSION_READ }) ?? { assert false; return }
+    assert c.client.connection is .Ended { .. }
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, (bphux.field(out[read].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(session_json()))]))?
+    assert c.placed && c.client.connection is .Attached && !c.no_session
+}
+
 test "the session with something in it is the one that is there" {
     let all = "${session_line(S, "empty", "")},${session_line(OTHER, "work", "\"${S.text()}\"")}"
     for start in [bphux.two.Start.Begins {}, bphux.two.Start.Joins] {

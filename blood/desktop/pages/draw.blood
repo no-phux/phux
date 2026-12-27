@@ -9,14 +9,14 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
         v.spacer("rest", .Fill, .Fill)
         foot(s, f, at.w, mut v)
     }
-    v.describe(0, "Pages and documents")
+    v.describe_label("Pages and documents")
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => {
+        .Key { key, .. } => if f.is_held(e) { .Take } else {
             let chord = desk.base.Chord.of(key, e.mods)
             let m = if uses { page_key(key, e.mods, f.mac, drives) } else { document_key(s, f, key, e.mods) }
-            if m is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
+            if m is .Some(m) { .Send(m) } else if f.takes(chord) { .Pass } else { .Take }
         },
-        .Text { text } => if uses { .Send(.Use { input: .Type { text } }) } else if text == "n" { .Send(.Next) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
+        .Text { text } => if uses { .Send(.Use { input: .Type { text: text.clone() } }) } else if text == "n" { .Send(.Next) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,
@@ -111,7 +111,7 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
     let uses = may_use(x)
     v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>
         v.image("picture", size, p.image)
-        v.describe(0, "${if x.name.is_empty() { "Page" } else { x.name }}, a picture")
+        v.describe_image(if x.name.is_empty() { "Page" } else { x.name })
         v.on_input { move e => match e.kind {
             .Down { button: .Left, .. } => if uses { .Send(.Press { x: e.x, y: e.y, scale }) } else { .Send(.Take) },
             .Up { button: .Left } => if uses { .Send(.Lift { x: e.x, y: e.y, scale }) } else { .Pass },
@@ -186,5 +186,5 @@ priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.V
 
 priv fn button(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, mut v: ui.View<Msg>) {
     desk.base.small_button(f, key, label, .Bare, mut v, move msg)
-    v.describe(0, says)
+    v.describe_label(says)
 }

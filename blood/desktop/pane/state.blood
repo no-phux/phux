@@ -65,7 +65,7 @@ pub enum Msg {
 pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
-        desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
+        desk.base.Command { name: "paste", title: "Paste", group: .Pane, holds: true, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
         desk.base.Command { name: "open-under", title: "Open Link", group: .Pane, given: "link" },
         desk.base.Command { name: "copy-under", title: "Copy Link", group: .Pane, given: "link" },
         // The way to its card for somebody who has only a keyboard.
@@ -77,16 +77,16 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
         desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
         desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
-        desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
-        desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
-        desk.base.Command { name: "scroll-up-half", title: "Scroll Up Half a Page", group: .Pane, mac: "cmd-shift-pageup", linux: "alt-shift-pageup", needs: .Pane },
-        desk.base.Command { name: "scroll-down-half", title: "Scroll Down Half a Page", group: .Pane, mac: "cmd-shift-pagedown", linux: "alt-shift-pagedown", needs: .Pane },
-        desk.base.Command { name: "scroll-up-line", title: "Scroll Up a Line", group: .Pane, mac: "cmd-alt-pageup", linux: "ctrl-shift-up", needs: .Pane },
-        desk.base.Command { name: "scroll-down-line", title: "Scroll Down a Line", group: .Pane, mac: "cmd-alt-pagedown", linux: "ctrl-shift-down", needs: .Pane },
+        desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, holds: true, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, holds: true, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-half", title: "Scroll Up Half a Page", group: .Pane, holds: true, mac: "cmd-shift-pageup", linux: "alt-shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down-half", title: "Scroll Down Half a Page", group: .Pane, holds: true, mac: "cmd-shift-pagedown", linux: "alt-shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-line", title: "Scroll Up a Line", group: .Pane, holds: true, mac: "cmd-alt-pageup", linux: "ctrl-shift-up", needs: .Pane },
+        desk.base.Command { name: "scroll-down-line", title: "Scroll Down a Line", group: .Pane, holds: true, mac: "cmd-alt-pagedown", linux: "ctrl-shift-down", needs: .Pane },
         desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
         desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
-        desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, needs: .Pane },
-        desk.base.Command { name: "next-prompt", title: "Next Prompt", group: .Pane, needs: .Pane },
+        desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, holds: true, needs: .Pane },
+        desk.base.Command { name: "next-prompt", title: "Next Prompt", group: .Pane, holds: true, needs: .Pane },
         desk.base.Command { name: "ask-link", title: "Open a Link", group: .Pane, needs: .Pane, given: "url" },
     ]
 }
