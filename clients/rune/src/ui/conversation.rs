@@ -5,15 +5,15 @@ use phux_design::State;
 use rune::{El, col, row, text};
 use rune_kit::ButtonVariant;
 
-use super::{Row, rows};
+use super::tokens::{Paint, Tokens, Voice};
+use super::{Button, PaneMode, Size, icons, pane_mode, pressable};
+use crate::conversation::{Row, rows};
 use crate::desk::Desk;
-use crate::ui::tokens::{Paint, Tokens, Voice};
-use crate::ui::{Button, PaneMode, Size, icons, pane_mode, pressable};
 
 /// The two views of the shown agent, the current one selected.
 pub(crate) fn switch(on: bool, toggle: impl Fn(&mut Desk) + 'static, t: &Tokens) -> El {
     let (key, label, help) = if on {
-        ("chat-show-terminal", "Terminal", "Show the live terminal")
+        ("chat-show-terminal", "Terminal", "Show the live screen")
     } else {
         (
             "chat-show-chat",
@@ -30,9 +30,12 @@ pub(crate) fn switch(on: bool, toggle: impl Fn(&mut Desk) + 'static, t: &Tokens)
 }
 
 /// The transcript, newest at the bottom, and a way to reply under it.
-pub(crate) fn conversation(desk: &Desk, key: &str, entries: &[TranscriptEntry], t: &Tokens) -> El {
+pub(crate) fn log(desk: &Desk, key: &str, entries: &[TranscriptEntry], t: &Tokens) -> El {
     let s = &t.space;
-    let open = &desk.features.chat.open;
+    let is_open = |first: &str| {
+        let phone = desk.phone.as_ref();
+        phone.is_some_and(|phone| phone.steps_shown.contains(first))
+    };
     let reply = (desk.composer_owner().is_some() && desk.active_composer().is_none()).then(|| {
         Button::new("chat-reply", "Reply", ButtonVariant::Outline, Size::LARGE)
             .icon(&icons::PENCIL)
@@ -56,7 +59,7 @@ pub(crate) fn conversation(desk: &Desk, key: &str, entries: &[TranscriptEntry], 
             Row::Assistant(words) => said(words, t.roles.text.text.paint(), t),
             Row::Notice(words) => said(words, t.roles.text.dim.paint(), t),
             Row::Worked(steps) => {
-                let shown = open.contains(&steps[0].id);
+                let shown = is_open(&steps[0].id);
                 worked(&steps, shown, t)
             }
         }))
@@ -109,14 +112,14 @@ fn worked(steps: &[&TranscriptEntry], shown: bool, t: &Tokens) -> El {
             row()
                 .gap(s.s1)
                 .items_center()
-                .child(crate::ui::rows::disclosure(!shown, t.icon.size.sm, t))
+                .child(super::rows::disclosure(!shown, t.icon.size.sm, t))
                 .child(
                     text(words)
                         .font(t.phone.caption.medium())
                         .color(t.roles.text.dim.paint()),
                 ),
         )
-        .on_press(move |d: &mut Desk| d.features.chat.toggle_fold(&first));
+        .on_press(move |d: &mut Desk| toggle_steps(d, &first));
     let lines = shown.then(|| {
         col()
             .w_full()
@@ -125,6 +128,16 @@ fn worked(steps: &[&TranscriptEntry], shown: bool, t: &Tokens) -> El {
             .children(steps.iter().map(|entry| step(entry, t)))
     });
     col().w_full().child(head).children(lines)
+}
+
+/// Open the run of tool calls that starts with `first`, or fold it again.
+fn toggle_steps(desk: &mut Desk, first: &str) {
+    let Some(phone) = desk.phone.as_mut() else {
+        return;
+    };
+    if !phone.steps_shown.remove(first) {
+        phone.steps_shown.insert(first.to_owned());
+    }
 }
 
 fn step(entry: &TranscriptEntry, t: &Tokens) -> El {

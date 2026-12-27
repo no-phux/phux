@@ -21,6 +21,7 @@ pub(crate) use controls::{
     Size, button, centred_line, close_button, empty_state, error_line, form_type, grown, heading,
     icon_press, keep_from_pane, keycap, lifted, note, pane_chip, pane_tag, pressable, status_line,
 };
+pub(crate) mod conversation;
 pub(crate) mod delay;
 mod documents;
 pub(crate) mod element_keys;

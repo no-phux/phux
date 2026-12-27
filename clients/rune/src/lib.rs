@@ -7,6 +7,7 @@ mod activity;
 mod addressable;
 mod alerts;
 mod connect;
+mod conversation;
 mod creature;
 mod desk;
 mod diag;

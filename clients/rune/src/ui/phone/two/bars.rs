@@ -75,11 +75,7 @@ fn chat(desk: &Desk, p: &Look) -> Option<El> {
             on.two.toggle_chat();
         }
     };
-    Some(crate::features::chat::view::switch(
-        two.reads_chat(),
-        toggle,
-        p,
-    ))
+    Some(crate::ui::conversation::switch(two.reads_chat(), toggle, p))
 }
 
 /// Looks for words in what the block showed. A second tap has it away.
