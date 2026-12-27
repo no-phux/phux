@@ -16,7 +16,7 @@ use phux_resource::creator::{
 use phux_terminal_api::actor::ResizeRequest;
 
 use super::super::asks::There;
-use super::super::picture::draw;
+use super::super::left::draw_or_left;
 use super::super::reader::agent_in_front;
 use super::super::start::cells;
 use super::super::{VT, asks, carry, lock, named, ports, ready, report, screen, text};
@@ -187,9 +187,9 @@ impl BlockIo for Run {
         }
         let older = open.up.and_then(|up| read_older(&up));
         let lines = older.unwrap_or(USUAL_HISTORY);
-        let terminal = self.terminal.clone();
+        let (terminal, last) = (self.terminal.clone(), self.last.clone());
         Box::pin(async move {
-            let drawn = draw(&terminal, lines).await;
+            let drawn = draw_or_left(&terminal, &last, lines).await;
             let cut = drawn.ok_or_else(|| ViewFailed::Refused {
                 why: "it can't be drawn".to_owned(),
             })?;

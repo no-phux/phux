@@ -20,6 +20,7 @@ use crate::server2::client::Client;
 
 mod beside;
 mod last;
+mod older;
 
 type Got<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -97,12 +98,13 @@ fn declaration() -> serde_json::Value {
     })
 }
 
-fn picture(after: u64) -> Got<Cut> {
+/// One for everybody leaves something out, and one that a client wants does not.
+fn picture(after: u64, own: bool) -> Got<Cut> {
     Ok(Cut {
         format: Tag::new("test.frames/1")?,
         size: None,
         after,
-        leaves_out: false,
+        leaves_out: !own,
         body: vec![0; PICTURE].into(),
     })
 }
@@ -221,6 +223,8 @@ impl Play {
             state: State::Behind,
             pace: None,
             turn: 0,
+            size: None,
+            lacks: false,
             missed: false,
             up: None,
             ending: None,
@@ -235,14 +239,15 @@ impl Play {
     /// The creator's answer to the newest request for a picture.
     fn arrives(&self, after: u64) -> Tested {
         let asked = self.heard.0.borrow_mut().drain(..).rev().find_map(|one| {
-            let ToCreator::BlockView { request, .. } = one else {
+            let ToCreator::BlockView { request, view, .. } = one else {
                 return None;
             };
-            Some(request)
+            Some((request, view.up.is_some()))
         });
+        let (request, own) = asked.ok_or("nobody asked for a picture")?;
         self.hears(ToCore::Said(FromCreator::BlockCut {
-            request: asked.ok_or("nobody asked for a picture")?,
-            answer: Answered::Ok(picture(after)?),
+            request,
+            answer: Answered::Ok(picture(after, own)?),
         }));
         Ok(())
     }
@@ -281,7 +286,7 @@ impl Real for Play {
             'C' => self.change()?,
             'W' => self.shows(Item::Cut {
                 why: CutWhy::Resized,
-                cut: picture(self.seq)?,
+                cut: picture(self.seq, false)?,
             })?,
             'D' => self.client.drawn = Some(self.drew.max(self.seq)),
             'A' => {
@@ -328,7 +333,7 @@ impl Real for Play {
                     State::Follows(last) => (last - self.began).to_string(),
                     State::Behind => "behind".to_owned(),
                     State::Shows(_) => "shows".to_owned(),
-                },
+                } + if view.up.is_some() { "?" } else { "" },
             )
         });
         let mut out = state;
@@ -336,7 +341,10 @@ impl Real for Play {
         for message in &client.sent {
             match message {
                 ToClient::Output(change) => write!(out, ",{}", change.seq - self.began)?,
-                ToClient::CutBegin(cut) => write!(out, ",p{}", cut.after - self.began)?,
+                ToClient::CutBegin(cut) => {
+                    let which = if cut.leaves_out.is_none() { 'o' } else { 'p' };
+                    write!(out, ",{which}{}", cut.after - self.began)?;
+                }
                 ToClient::CutChunk(part) => picture += part.bytes.0.len(),
                 ToClient::CutReady(_) => assert_eq!(std::mem::take(&mut picture), PICTURE),
                 other => return Err(format!("it was sent {other:?}").into()),

@@ -106,6 +106,8 @@ impl Waiting {
             }),
             pace: None,
             turn: 0,
+            size: None,
+            lacks: false,
             missed: false,
             up: None,
             ending: None,
@@ -207,6 +209,8 @@ fn like(of: &View, state: State) -> View {
         state,
         pace: None,
         turn: 0,
+        size: None,
+        lacks: false,
         missed: false,
         up: None,
         ending: None,
@@ -346,7 +350,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         assert_eq!(waiting.shown_to()?, [0; 0]);
         waiting
             .host
-            .with(|server, _| server.cut(waiting.id, &large));
+            .with(|server, _| server.cut(waiting.id, &large, true));
         assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
         waiting.written.wrote(4 * BEHIND_BYTES);
         waiting.host.with(|server, _| server.caught_up(1));
@@ -407,7 +411,7 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
             let of = &server.views.all[&waiting.id];
             let view = like(of, State::Waits(held(None, &[])));
             server.views.all.insert(beside, view);
-            server.cut(beside, &small);
+            server.cut(beside, &small, true);
             server.chunk(beside, 10, &key);
         });
         let first = [
