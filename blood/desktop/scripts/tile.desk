@@ -1,3 +1,4 @@
+# only 1.x: phux agent doc is of a 1.x server, see tile-two
 # needs agent doc
 # A document is a pane like any other: beside a terminal, with the same find, copy, zoom, close and undo.
 focus

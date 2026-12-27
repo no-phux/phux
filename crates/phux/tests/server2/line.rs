@@ -439,6 +439,8 @@ fn its_service_starts_it_and_outlasts_an_update() -> Tested {
     service
         .env_clear()
         .env("HOME", here.home.path())
+        // As systemd sets it.
+        .env("XDG_RUNTIME_DIR", here.home.path().join("run"))
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .envs(set)
         .args(["-c", &format!("exec {starts}")])

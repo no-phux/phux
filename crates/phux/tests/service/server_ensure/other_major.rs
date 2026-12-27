@@ -10,7 +10,7 @@ use super::{Fixture, bounded_output};
 /// can use it, so a script must not go on.
 #[test]
 fn a_server_of_another_major_is_not_reported_as_ready() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::line_one();
     let listener = UnixListener::bind(&fixture.socket).expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     std::thread::spawn(move || {

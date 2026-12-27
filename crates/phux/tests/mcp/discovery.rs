@@ -78,9 +78,16 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 /// The comparison is on parsed JSON, not bytes: the key order inside an object
 /// is not part of the contract. Array order, including the tool order, is
 /// still compared.
+///
+/// It is that of a 1.x server, which names what each tool answers: the types of
+/// the integrations are made from it. For 2.0 those are left out.
 #[test]
 fn schema_matches_the_catalog_golden() {
-    let schema = run(&["--schema"]);
+    let schema = mcp()
+        .env("PHUX_SOCKET", "/nowhere/phux.sock")
+        .args(["--schema"])
+        .output()
+        .expect("schema");
     assert!(schema.status.success());
     assert!(schema.stderr.is_empty());
     let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
@@ -92,7 +99,7 @@ fn schema_matches_the_catalog_golden() {
     assert!(
         served == golden,
         "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
-         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
+         `PHUX_SOCKET=/nowhere/phux.sock cargo run -p phux -- mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
@@ -246,7 +253,9 @@ fn a_non_utf8_share_key_refuses_to_start() {
 
 #[test]
 fn a_share_key_cannot_read_the_owner_change_feed() {
-    let (status, stdout, stderr) = mcp_rpc(
+    let (status, stdout, stderr) = mcp_rpc_at(
+        // Shares are of a 1.x server.
+        &[("PHUX_SOCKET", "/nowhere/phux.sock")],
         "sandbox-share-key",
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_changes","arguments":{"name":"notes"}}}"#,
     );
@@ -279,7 +288,12 @@ fn a_share_key_rejects_a_caller_supplied_socket() {
 
 /// One JSON-RPC line, with stdin held open until the reply is read.
 fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
+    mcp_rpc_at(&[], share_key, line)
+}
+
+fn mcp_rpc_at(env: &[(&str, &str)], share_key: &str, line: &str) -> (ExitStatus, String, String) {
     let mut child = mcp()
+        .envs(env.iter().copied())
         .env("PHUX_SHARE_KEY", share_key)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

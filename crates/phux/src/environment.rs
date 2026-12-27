@@ -66,9 +66,9 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_SOCKET",
         lines: &[
             "Server socket. `--socket` wins. The `default` profile",
-            "uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR",
-            "is unset, /run/user/<uid>/phux/phux.sock if that directory",
-            "exists, else /tmp/phux-$USER/phux.sock.",
+            "uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR",
+            "is unset, /run/user/<uid>/phux/phux2.sock if that directory",
+            "exists, else /tmp/phux-$USER/phux2.sock.",
         ],
     },
     EnvVarSpec {
