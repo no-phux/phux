@@ -210,7 +210,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         },
         Command::Service(ServiceArgs { action }) => match action {
             // `install` bakes the socket into the generated unit.
-            ServiceAction::Install { .. } => None,
+            ServiceAction::Install { .. } | ServiceAction::Start { .. } => None,
             // `reconcile` reads the socket out of the unit it is reconciling —
             // the only socket whose liveness is relevant — so a `--socket` on
             // the command line would be silently ignored.

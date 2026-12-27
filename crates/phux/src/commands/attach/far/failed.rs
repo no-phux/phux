@@ -12,6 +12,7 @@ use crate::commands::attach::bridge::Ending;
 use crate::commands::attach::lost::Lost;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::remote;
+use crate::commands::remote_target::{DEFAULT_QUIC_PORT, endpoint_port};
 use crate::exit_codes::EXIT_FAILURE;
 
 /// The computer that can't be reached any more, and why. The verb sees only
@@ -166,7 +167,12 @@ fn repairs(computer: &str) -> String {
     if is_ssh {
         format!("`ssh {there}` shows whether it answers; `phux host ls` lists it")
     } else {
-        format!("`phux host add {there} --name {computer}` checks the connection and repairs it")
+        let port = endpoint_port(&entry.endpoint)
+            .filter(|port| entry.endpoint.starts_with("quic://") && *port != DEFAULT_QUIC_PORT)
+            .map_or_else(String::new, |port| format!(" --quic-port {port}"));
+        format!(
+            "`phux host add {there} --name {computer}{port}` checks the connection and repairs it"
+        )
     }
 }
 
