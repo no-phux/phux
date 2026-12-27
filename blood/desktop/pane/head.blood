@@ -139,7 +139,7 @@ priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Ms
 priv fn name(f: desk.base.Facts, t: desk.base.Tile, here: bool, width: f32, mut v: ui.View<Msg>) {
     let ink = if here { f.look.text } else { f.look.quiet }
     v.row("title", ui.Box { w: .Hug, h: .Fixed { pt: t.head.h }, min_w: std.num.min(40.0, width), max_w: width, gap: 6.0, align: .Center }) { mut v =>
-        if width >= 40.0 { v.canvas_static("prompt", ui.Size { w: 16.0, h: 16.0 }) { mut p => prompt(mut p, ink) } }
+        if width >= 40.0 { v.canvas_static("kind", ui.Size { w: 16.0, h: 16.0 }) { mut p => desk.base.kind_mark(mut p, t.kind, ui.canvas.Pt.new(0.0, 0.0), 1.0, ink) } }
         let letters = if width >= 40.0 { width - 22.0 } else { width }
         v.text("name", ui.tokens.fit(t.name, (letters / desk.base.LETTER).to_u64(), .Right), v.style(small(ink)))
     }

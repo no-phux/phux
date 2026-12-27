@@ -31,13 +31,6 @@ priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32,
     p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), pen)
 }
 
-priv fn prompt(mut p: ui.canvas.Ctx, ink: ui.Color) {
-    let pen = ui.canvas.StrokeStyle { width: 1.5, ink }
-    stroke(mut p, pen, 1.5, 3.5, 6.0, 8.0)
-    stroke(mut p, pen, 6.0, 8.0, 1.5, 12.5)
-    stroke(mut p, pen, 8.0, 12.5, 14.5, 12.5)
-}
-
 priv fn outline(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
     stroke(mut p, pen, x, y, right, y)
     stroke(mut p, pen, right, y, right, bottom)

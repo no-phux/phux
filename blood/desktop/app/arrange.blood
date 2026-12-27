@@ -132,6 +132,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: grid.text(t.rect), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = called(p)
+            tile.kind = a.lines[n].core.shown_in(t.pane)
             tile.state = desk.base.if_any(p.agent_state)
             tile.runs = runs_of(a.lines[n].core, p)
             tile.folder = folder_of(a.lines[n].core.client, p)

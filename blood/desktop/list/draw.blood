@@ -201,7 +201,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         if attached && r.names && r.pane is .Some(pane) {
             v.on_drag { drag => .Some(.Carry { on: desk.base.PaneRef { line: r.line, pane: pane.clone() }, session: r.session.clone(), drag }) }
         } else if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
-        if r.pane is .Some(_) { terminal(f.look, r.count, mut v) }
+        if r.pane is .Some(_) { tile(f.look, r.kind, r.count, mut v) }
         let pop = attached && f.focus is .Some(_) && v.hover_within(v.scope_id())
         let close = pop && r.names
         // What runs stands out from the folder it runs in.
