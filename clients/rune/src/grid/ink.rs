@@ -45,7 +45,7 @@ pub(crate) struct Ink {
 
 impl Ink {
     /// The system selection with nothing else chosen.
-    pub(crate) fn plain(selection: Selection) -> Self {
+    pub(crate) const fn plain(selection: Selection) -> Self {
         Self {
             selection,
             bold_is_bright: false,
