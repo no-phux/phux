@@ -22,7 +22,7 @@ use super::run::{
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::service::SERVICE_MANAGED_ENV;
+use crate::commands::service::{SERVICE_MANAGED_ENV, listeners_on_resume};
 use crate::exit_codes::EXIT_FAILURE;
 
 /// Be the server until it is to end.
@@ -101,7 +101,7 @@ fn prepared(
     let again = again.on(&socket);
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args, policy).map_err(|why| {
+    let listen = listens(&mut theirs, args, &socket, policy).map_err(|why| {
         error!("server failed: {why}");
         ExitCode::FAILURE
     })?;
@@ -162,10 +162,16 @@ pub fn programs() -> Programs {
 fn listens(
     theirs: &mut phux_config::Config,
     args: &ServerArgs,
+    socket: &Path,
     policy: &MachinePolicy,
 ) -> Result<Listen, String> {
-    let asked = [args.listen, args.quic];
-    let ([ws, quic], relay) = machine_policy::apply(policy, theirs, asked, args.connect.clone());
+    let asked = match args.resume {
+        // Its service may name others than it began with.
+        Some(_) => listeners_on_resume(socket, args.listen, args.quic),
+        None => (args.listen, args.quic),
+    };
+    let ([ws, quic], relay) =
+        machine_policy::apply(policy, theirs, asked.into(), args.connect.clone());
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
@@ -296,5 +302,87 @@ mod tests {
             let said = says(text).expect_err(text);
             assert!(said.contains(why), "{text}: {said}");
         }
+    }
+
+    /// The address that the service names in the test after this.
+    const NAMED: &str = "127.0.0.1:18788";
+
+    /// Where a server that resumes comes in, with its service armed and the
+    /// machine policy `text`. This process has a home of its own.
+    fn resumed_under(text: &str) -> Result<(Listen, phux_config::Config), String> {
+        let line = crate::parse_cli(["phux", "server", "--resume", "9"])?;
+        let Some(crate::commands::Command::Server(args)) = line.command else {
+            return Err("no server".to_owned());
+        };
+        let policy = crate::commands::policy::policy_from(text).map_err(|why| why.to_string())?;
+        let mut theirs = phux_config::Config::default();
+        theirs.policy.mode = Some(phux_config::PolicyMode::Paired);
+        let socket = phux_config::socket::profile_socket_path();
+        listens(&mut theirs, &args, &socket, &policy).map(|listen| (listen, theirs))
+    }
+
+    /// Arm a service that names [`NAMED`], as `phux service install --adopt`.
+    fn arm(home: &Path) -> std::io::Result<()> {
+        let (unit, body) = if cfg!(target_os = "macos") {
+            (
+                "Library/LaunchAgents/com.phux.server.plist",
+                format!("<key>PHUX_QUIC_ADDR</key>\n<string>{NAMED}</string>\n"),
+            )
+        } else {
+            (
+                ".config/systemd/user/phux.service",
+                format!("[Service]\nEnvironment=\"PHUX_QUIC_ADDR={NAMED}\"\n"),
+            )
+        };
+        let state = phux_config::instance::state_dir();
+        assert!(state.starts_with(home), "{}", state.display());
+        for (path, text) in [
+            (home.join(unit), body),
+            (state.join("service-adopt-pending"), String::new()),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap_or(home))?;
+            std::fs::write(path, text)?;
+        }
+        Ok(())
+    }
+
+    /// It runs itself once more, as the service and the state are found by the
+    /// variables of the process.
+    #[test]
+    fn one_that_resumes_opens_nothing_against_the_machine_policy() {
+        const HOME: &str = "TEST_RESUMES_IN";
+        let Some(home) = std::env::var_os(HOME).map(PathBuf::from) else {
+            let home = tempfile::tempdir().expect("tempdir");
+            let own = std::thread::current();
+            let again = std::process::Command::new(std::env::current_exe().expect("this test"))
+                .args(["--exact", own.name().expect("its name")])
+                .env_clear()
+                .env(HOME, home.path())
+                .env("HOME", home.path())
+                .env("XDG_RUNTIME_DIR", home.path().join("run"))
+                .env("PHUX_PROFILE", "default")
+                .output()
+                .expect("run it again");
+            let said = String::from_utf8_lossy(&again.stdout);
+            assert!(
+                again.status.success() && said.contains("1 passed"),
+                "{again:?}"
+            );
+            return;
+        };
+        arm(&home).expect("arm");
+
+        let (open, theirs) = resumed_under("").expect("it goes on");
+        assert_eq!(
+            open.env.quic_addr,
+            NAMED.parse().ok(),
+            "its service is read"
+        );
+        assert_eq!(theirs.policy.mode, Some(phux_config::PolicyMode::Paired));
+
+        let (locked, _) = resumed_under("allow-remote = false\n").expect("it goes on");
+        assert_eq!((locked.env.ws_addr, locked.env.quic_addr), (None, None));
+        assert_eq!(locked.policy.mode, Some(phux_config::PolicyMode::Local));
+        assert!(locked.iroh.is_none());
     }
 }
