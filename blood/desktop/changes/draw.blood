@@ -272,7 +272,7 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 
 /// What the keys do, while they do it, or what the last one did.
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let text = if s.away { "Its computer is out of reach. This is from before." } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else { s.said.clone() }
+    let text = if s.away { "Its computer is not reached. This is from before." } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else { s.said.clone() }
     v.row("foot", row_box(FOOT, mut v)) { mut v =>
         if text.is_empty() { desk.base.keys_row(f, s.keys(f), at.w - 2.0 * EDGE, mut v) } else { desk.base.one_line("text", text, .Fill, face(f, if s.away { f.look.warn } else { f.look.quiet }), mut v) }
     }
