@@ -59,12 +59,19 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
                 "a phone offers no keyboard tour"
             );
             first.zoom(Some(16.0));
+            let cyber = crate::theme::find("cyber-terminal").unwrap();
+            first.choose_theme(Some(cyber));
+            assert_eq!(first.settings.phone_style.id(), "classic");
+            first.choose_phone_style("angular");
             drop(first);
             let mut saved = configured();
             saved.resume = true;
             let reopened = state_with_identity(saved, None).unwrap();
             assert!(reopened.link.prefer_remembered);
             assert_eq!(reopened.settings.font_size, 16.0);
+            assert_eq!(reopened.settings.theme, Some(cyber));
+            assert_eq!(reopened.settings.phone_style.id(), "angular");
+            assert!(!reopened.settings.square_phone_corners);
             assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
             assert_eq!(reopened.prefs.path(), Some(path.as_path()));
         },

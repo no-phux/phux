@@ -125,14 +125,14 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
     let button = el()
         .key(key)
         .size(p.round(), p.round())
-        .radius(p.radius.full)
+        .radius(p.phone_icon_radius)
         .center()
         .label(label)
         .disabled(!enabled)
         .on_press(Desk::send_composer)
         .child(
             el().size(p.icon.button.lg, p.icon.button.lg)
-                .radius(p.radius.full)
+                .radius(p.phone_icon_radius)
                 .fill(fill)
                 .center()
                 .child(content),

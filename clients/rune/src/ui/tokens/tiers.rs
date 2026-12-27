@@ -26,12 +26,15 @@ pub(crate) struct Tiers {
     pub(crate) overlay: Vec<Shadow>,
 }
 
-fn layer(s: &tok::Shadow, ring: Color) -> Shadow {
+fn layer(s: &tok::Shadow, ring: Color, depth: f32) -> Shadow {
     let color = if s.kind == "ring" {
         ring
     } else {
         let c = s.color.paint();
-        Color { a: s.alpha, ..c }
+        Color {
+            a: s.alpha * depth,
+            ..c
+        }
     };
     Shadow {
         x: s.x,
@@ -44,7 +47,7 @@ fn layer(s: &tok::Shadow, ring: Color) -> Shadow {
 }
 
 impl Tiers {
-    pub(crate) fn new(roles: &Roles) -> Self {
+    pub(crate) fn new(roles: &Roles, depth: f32) -> Self {
         let e = if roles.mode.is_dark() {
             tok::ELEVATION.dark
         } else {
@@ -55,7 +58,7 @@ impl Tiers {
             t.iter()
                 .filter(|s| s.kind != "lit")
                 .take(max)
-                .map(|s| layer(s, ring))
+                .map(|s| layer(s, ring, depth))
                 .collect()
         };
         Self {

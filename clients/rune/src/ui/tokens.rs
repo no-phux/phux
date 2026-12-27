@@ -36,6 +36,7 @@ mod tests;
 mod tiers;
 mod ty;
 
+use crate::desk::PhoneStyle;
 pub(crate) use form::Form;
 pub(crate) use glass::GlassSurface;
 pub(crate) use list::List;
@@ -122,6 +123,7 @@ fn icon_at(scale: f32) -> tok::Icon {
 )]
 pub(crate) struct Inputs {
     pub(crate) form: Form,
+    pub(crate) phone_style: PhoneStyle,
     pub(crate) square_corners: bool,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
     pub(crate) theme: Option<Theme>,
@@ -156,6 +158,7 @@ impl Hash for Inputs {
         // hashed here, so the version can never miss a knob.
         let Self {
             form,
+            phone_style,
             square_corners,
             theme,
             dark,
@@ -172,6 +175,7 @@ impl Hash for Inputs {
             accent,
         } = *self;
         (form, square_corners, theme, dark, forced, density, accent).hash(h);
+        phone_style.hash(h);
         motion.hash(h);
         (
             increased_contrast,
@@ -191,6 +195,7 @@ impl Inputs {
         Self {
             form: Form::Desktop,
             square_corners: false,
+            phone_style: PhoneStyle::Classic,
             theme: None,
             dark,
             forced: None,
@@ -230,6 +235,9 @@ pub(crate) struct Tokens {
     pub(crate) form: Form,
     pub(crate) space: tok::Space,
     pub(crate) radius: tok::Radius,
+    /// A phone style can flatten raised surfaces without changing hit sizes.
+    depth: f32,
+    pub(crate) phone_icon_radius: f32,
     /// A list's rows and gaps at the window's density.
     pub(crate) list: List,
     pub(crate) icon: tok::Icon,
@@ -259,10 +267,12 @@ pub(crate) struct Tokens {
 
 mod forced;
 
-/// The house look's mode: the theme's own, else the system appearance.
-fn mode_of(inputs: &Inputs) -> Mode {
-    let dark = inputs.theme.map_or(inputs.dark, |t| t.dark);
-    if dark { Mode::Dark } else { Mode::Light }
+/// The theme whose colours read on this surface.
+fn palette(inputs: &Inputs) -> Option<Theme> {
+    // A program may reverse the terminal ground. Use matching house colours.
+    inputs
+        .theme
+        .filter(|t| inputs.form != Form::Phone || t.dark == inputs.dark)
 }
 
 /// The solver's input for a Rune theme.
@@ -283,6 +293,13 @@ pub(crate) fn theme_input(t: &Theme) -> phux_design::Theme {
 /// Under increased contrast, the same solved for its higher floors.
 fn roles_for(inputs: &Inputs) -> Roles {
     let mut roles = solved(inputs);
+    if inputs.form == Form::Phone
+        && !inputs.increased_contrast
+        && inputs.forced.is_none()
+        && let Some(theme) = palette(inputs).and_then(|t| phux_design::catalog().find(t.id))
+    {
+        phone::apply_inks(theme, &mut roles);
+    }
     if let Some(accent) = inputs.accent {
         follow_accent(&mut roles, accent);
     }
@@ -326,11 +343,11 @@ pub(crate) fn srgb8(c: Color) -> Rgb8 {
 }
 
 fn solved(inputs: &Inputs) -> Roles {
-    let mode = mode_of(inputs);
+    let palette = palette(inputs);
+    let dark = palette.map_or(inputs.dark, |t| t.dark);
+    let mode = if dark { Mode::Dark } else { Mode::Light };
     let params = phux_design::Params::house();
-    let theme = inputs
-        .theme
-        .filter(|t| !matches!(t.id, "phux" | "phux-light"));
+    let theme = palette.filter(|t| !matches!(t.id, "phux" | "phux-light"));
     match (theme, inputs.increased_contrast) {
         (None, false) => Roles::house(mode),
         (None, true) => Roles::house_contrast_more(mode),
@@ -355,23 +372,32 @@ impl Tokens {
     }
 
     fn build_bold(inputs: &Inputs) -> Self {
+        let finish = match inputs.form {
+            Form::Phone => tok::finish(inputs.phone_style.id()),
+            Form::Desktop => None,
+        };
         let roles = roles_for(inputs);
         let scale = inputs.type_scale;
         let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
         let (phone, bar, radius) = match inputs.form {
             Form::Desktop => (ty, ty, tok::RADIUS),
-            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners),
+            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners, finish.as_ref()),
         };
+        let depth = finish.as_ref().map_or(1.0, |f| f.depth);
         let motion = MotionPairs::for_window(inputs.motion, inputs.reduce_motion, inputs.active);
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
-        let tiers = if forced {
+        let tiers = if forced || depth == 0.0 {
             Tiers::default()
         } else {
-            Tiers::new(&roles)
+            Tiers::new(&roles, depth)
         };
-        let kit = kit::build(&roles, &tiers, &motion, scale, radius);
+        let mut kit = kit::build(&roles, &tiers, &motion, scale, radius);
+        if depth == 0.0 {
+            // Rune Kit also supplies its own switch, knob and button shadows.
+            kit.elevation = rune_kit::Elevation::default();
+        }
         let controls = [false, true].map(|disabled| kit::controls(&kit, &roles, disabled));
         Self {
             kit,
@@ -381,6 +407,12 @@ impl Tokens {
             form: inputs.form,
             space: tok::SPACE,
             radius,
+            depth,
+            phone_icon_radius: if finish.is_some() {
+                radius.xs
+            } else {
+                radius.full
+            },
             list: List::at(inputs.density),
             icon: icon_at(scale),
             ty,

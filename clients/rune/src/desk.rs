@@ -105,10 +105,10 @@ pub(crate) use notice::{Notice, NoticeKind};
 pub(crate) use palette::CONTEXT_MENU;
 pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
-pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::{
     CURSOR_THICKNESSES, FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch,
 };
+pub(crate) use settings::{Category as SettingsCategory, PhoneStyle};
 pub(crate) use settings::{
     Ground, login_can_change, login_detail, notice_corner, notice_corner_title,
 };

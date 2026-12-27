@@ -13,6 +13,16 @@ fn desk_with(saved: Option<bool>, phone: bool) -> Desk {
 }
 
 #[test]
+fn unknown_phone_style_keeps_the_classic_square_corner_preference() {
+    let mut prefs = rune::prefs::Prefs::memory();
+    prefs.set("phone_style", &"unknown").unwrap();
+    prefs.set("square_phone_corners", &true).unwrap();
+    let settings = Settings::load(&prefs);
+    assert_eq!(settings.phone_style.id(), "classic");
+    assert!(settings.square_phone_corners);
+}
+
+#[test]
 fn ergonomics_preferences_are_saved_and_survive_the_config_overlay() {
     let mut desk = crate::test_support::window();
     assert!(desk.settings.pin_arrows);

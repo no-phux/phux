@@ -102,6 +102,7 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
     let Inputs {
         form,
         square_corners: _,
+        phone_style: _,
         theme,
         dark,
         forced,
@@ -246,6 +247,16 @@ fn chrome_turned(
             "square_corners",
             Inputs {
                 square_corners: !base.square_corners,
+                ..base
+            },
+        ),
+        (
+            "phone_style",
+            Inputs {
+                phone_style: match base.phone_style {
+                    PhoneStyle::Classic => PhoneStyle::Angular,
+                    PhoneStyle::Angular => PhoneStyle::Classic,
+                },
                 ..base
             },
         ),

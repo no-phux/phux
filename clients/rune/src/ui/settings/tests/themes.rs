@@ -124,6 +124,31 @@ fn large_phone_theme_names_wrap_below_the_title_without_a_narrow_value_column() 
 }
 
 #[test]
+fn phone_picker_previews_and_keeps_cyber_terminal_without_changing_style() {
+    use crate::test_support::drive::{settle_animations, tap};
+    use crate::ui::tokens::phone::Scale;
+
+    let mut rt = scene(Category::Appearance, true, (393, 852), 2, false, true);
+    let cyber = crate::theme::find("cyber-terminal").unwrap();
+    assert!(rt.accessibility_action("settings-theme", Action::Click, None));
+    rt.frame(1.0);
+    rt.key(crate::keys::plain(Key::Text("Cyber Terminal".into())));
+    settle_animations(&mut rt);
+    assert_eq!(rt.state.settings.theme, Some(cyber));
+    let preview = Tokens::for_phone(&rt.state, true, rt.state.theme(), Scale::Free);
+    assert!(preview.kit.radius.md > 0.0);
+    assert_eq!(preview.roles.accent.accent.rgb().to_u32(), cyber.accent);
+    tap(&mut rt, "palette-row-0", 0.3);
+    settle_animations(&mut rt);
+    assert!(rt.state.settings_open && !rt.state.palette_open);
+    assert_eq!(
+        rt.state.terminal_theme().background,
+        cyber.terminal().background
+    );
+    assert_eq!(rt.state.settings.theme, Some(cyber));
+}
+
+#[test]
 fn phone_theme_help_matches_tap_to_keep_and_cancel_to_restore() {
     use crate::test_support::drive::{settle_animations, tap};
 
