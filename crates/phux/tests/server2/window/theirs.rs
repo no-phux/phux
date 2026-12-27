@@ -258,6 +258,17 @@ fn whoever_only_watches_gets_the_picture_and_nothing_more() {
     says(&mut hands, form, "empty");
     says(&mut watcher, form, "empty");
 
+    let scope = format!("inventory,observe,input@session:{}", host.session);
+    let mut typist = host.device("typist", &[&scope]);
+    says(&mut typist, form, "empty");
+    let bind = call(
+        &mut typist,
+        form,
+        phux_window::ENDS_WITH,
+        &json!({"block": form}),
+    );
+    is_refused("change what the screen ends with", &bind);
+
     for method in ["copy", "tree", "env"] {
         is_refused(method, &reads(&mut watcher, form, method));
     }

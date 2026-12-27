@@ -7,10 +7,9 @@ use std::process::Stdio;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use phux_core::block::{BlockKey, Outcome};
+use phux_core::block::Outcome;
 use phux_resource::creator::{Call, CallFailed, Report, Size, Start, Status, Stop, status_line};
 use phux_tile::{Order, Said, Voice, failed_at};
-use serde::Deserialize;
 use serde_json::json;
 use tokio::process::Child;
 use tokio::sync::mpsc;
@@ -27,11 +26,6 @@ use crate::view::{View, WIDEST, until};
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
 /// A program that only starts another one is gone before that has a window.
 const HANDS_OVER_WITHIN: Duration = Duration::from_secs(5);
-
-#[derive(Deserialize)]
-struct With {
-    block: BlockKey,
-}
 
 pub(crate) struct App {
     pub(crate) private: Private,
@@ -257,8 +251,10 @@ impl App {
             }
             "tree" => self.reads(request),
             ENDS_WITH => {
-                let With { block } = args(call)?;
-                self.view.voice.say(Said::With(block));
+                let named = call
+                    .names
+                    .ok_or_else(|| failed("no block was authorized"))?;
+                self.view.voice.say(Said::With(named.block));
                 says(&self.view.voice, request, &json!({}));
             }
             "click" if args::<Node>(call).is_ok() => {

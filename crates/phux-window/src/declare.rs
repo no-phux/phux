@@ -155,7 +155,7 @@ mod said {
         // pasted, or text that is scrolled away. And whoever knows the way there
         // can type there.
         let verb = if *name == LOOK { "observe" } else { "input" };
-        json!({
+        let mut method = json!({
             "name": name,
             "effect": if *reads { "read" } else { "write" },
             "need": need(verb, class),
@@ -163,7 +163,12 @@ mod said {
             "args_schema": object(args).to_string(),
             "repeat": if *reads { "safe" } else { "once" },
             "timeout_ms": 30_000,
-        })
+        });
+        if *name == ENDS_WITH {
+            method["need"]["verbs"] = json!(["input", "organize"]);
+            method["names"] = json!({"arg": "block", "need": need("organize", None)});
+        }
+        method
     }
 
     /// The declaration, as the server reads it. Such a screen shows what was
@@ -269,10 +274,17 @@ mod said {
                     let verb = verb.map(|(_, verb)| *verb);
                     assert_eq!(method["need"]["verbs"][0].as_str(), verb, "{name}");
                     assert_eq!(&method["need"]["class"], class, "{name}");
+                    if name == super::ENDS_WITH {
+                        assert_eq!(method["need"]["verbs"][1], "organize");
+                        assert_eq!(method["names"]["arg"], "block");
+                        assert_eq!(method["names"]["need"]["verbs"][0], "organize");
+                    }
                     seen.insert(name.to_owned());
                 }
             }
             // On a Mac nothing has a way in for others.
+            #[cfg(target_os = "linux")]
+            assert!(seen.contains(super::ENDS_WITH));
             assert!(seen.len() >= RIGHTS.len() - 2, "{seen:?}");
         }
     }

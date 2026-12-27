@@ -76,7 +76,8 @@ picture does not show, such as a password that was pasted.
 
 What runs in a tile is yours: it reads and writes your files and uses your
 network, like a program in a terminal. On Linux, opening one, watching it and
-typing in it take the same rights as a terminal.
+typing in it take the same rights as a terminal. Linking a private screen to a
+terminal with `--display` also takes `organize` on both blocks.
 
 There it is kept away from your own screen. It is not told of your Wayland or
 X11 display, and has a session bus of its own, so it does not find your
