@@ -31,7 +31,7 @@ pub enum Step {
 }
 
 /// Held down during the step after it, as the system gives them.
-priv const HELD: [(str, u32); 3] = [("shift", 2), ("alt", 4), ("ctrl", 8)]
+priv const HELD: [(str, u32); 4] = [("shift", 2), ("alt", 4), ("ctrl", 8), ("held", ui.engine.MOD_REPEAT)]
 
 priv const BUTTONS: [(str, u32); 5] = [("left", 0), ("right", 1), ("middle", 2), ("back", 3), ("forward", 4)]
 

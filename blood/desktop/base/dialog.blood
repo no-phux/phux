@@ -44,7 +44,7 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
             }
             v.describe_label(name)
             keys(mut v)
-            v.on_input { move _e => .Pass }
+            v.on_input { move e => left(f, e) }
         }
         return
     }
@@ -59,7 +59,7 @@ pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: 
         v.describe_label(name)
         keys(mut v)
         // Of two the first counts, so this is for a dialog that takes none of its own.
-        v.on_input { move _e => .Pass }
+        v.on_input { move e => left(f, e) }
     }
 }
 

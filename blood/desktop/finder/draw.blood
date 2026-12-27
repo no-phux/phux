@@ -66,7 +66,9 @@ priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut 
 
 priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
-        .Key { key, .. } => {
+        .Key { key, repeat } => {
+            // Held, it is still the one that opened this or armed the row.
+            if f.is_held(e) || repeat && armed(s, o) { return .Take }
             if armed(s, o) && !(key is .Escape) { return .Send(.Bind { chord: desk.base.Chord.of(key, e.mods) }) }
             if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) {
                 if name == "find" || name == "keys" { return .Send(.Chord { name }) }

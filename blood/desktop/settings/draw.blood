@@ -19,8 +19,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         else { preferences(s, f, mut v) }
     }) { mut v =>
         v.on_input { move e => match e.kind {
-            .Key { key, .. } => navigation(key, e.mods.shift),
-            .Text { text } => .Send(.Letter { text }),
+            .Key { key, .. } => if f.is_held(e) { .Take } else { navigation(key, e.mods.shift) },
+            .Text { text } => .Send(.Letter { text: text.clone() }),
             .Wheel { dy, .. } => .Send(.Turn { dy }),
             _ => .Pass,
         } }

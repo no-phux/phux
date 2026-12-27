@@ -11,12 +11,12 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
     v.describe_label("Pages and documents")
     v.on_input { move e => match e.kind {
-        .Key { key, .. } => {
+        .Key { key, .. } => if f.is_held(e) { .Take } else {
             let chord = desk.base.Chord.of(key, e.mods)
             let m = if uses { page_key(key, e.mods, f.mac, drives) } else { document_key(s, f, key, e.mods) }
-            if m is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
+            if m is .Some(m) { .Send(m) } else if f.takes(chord) { .Pass } else { .Take }
         },
-        .Text { text } => if uses { .Send(.Use { input: .Type { text } }) } else if text == "n" { .Send(.Next) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
+        .Text { text } => if uses { .Send(.Use { input: .Type { text: text.clone() } }) } else if text == "n" { .Send(.Next) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,

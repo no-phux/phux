@@ -6,6 +6,7 @@ priv fn press(f: desk.base.Facts, n: u8, repeat: bool) -> ui.Reply<Msg> {
 
 test "a held key repeats in the program, and full screen goes on or off once" {
     let f = facts(tile_of())
+    f.commands = desk.app.all_commands()
     f.keys = [(desk.base.Chord { key: .F { n: 11 } }, "full-screen"), (desk.base.Chord { key: .F { n: 6 } }, "next-pane")]
     assert press(f, 11, false) is .Pass && press(f, 11, true) is .Take
     assert press(f, 6, true) is .Pass

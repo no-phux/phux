@@ -27,6 +27,7 @@ pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order
         v.on_key(.Up, ui.Mods {}, .Step { older: true })
         v.on_key(.Down, ui.Mods {}, .Step { older: false })
         v.on_key(.Escape, ui.Mods {}, .End)
+        v.on_input { move e => left(f, e) }
         v.text("count", counted(text, now), v.style(words(SMALL, f.look.quiet)))
         tool(f, "case", "Aa", "Match capitals", .Case, exact, mut v)
         tool(f, "older", "\u{2191}", if order is .Back { "Older match" } else { "Match above" }, .Step { older: true }, false, mut v)
