@@ -35,7 +35,7 @@ pub(crate) fn version_lines(desk: &Desk) -> Vec<String> {
         .collect()
 }
 
-/// The phone's About: its versions, a way to copy them, and What's new.
+/// The phone's About: its versions and a way to copy them.
 pub(super) fn about(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let lines = version_lines(desk);
@@ -57,8 +57,6 @@ pub(super) fn about(desk: &Desk, t: &Tokens) -> El {
         t,
     )
     .on_press(move |_: &mut Desk, tx: &mut rune::Tx| tx.copy(copied.clone()));
-    let news = button("about-news", "What's new", ButtonVariant::Outline, size, t)
-        .on_press(|d: &mut Desk, tx: &mut rune::Tx| d.phone_news(tx));
     col()
         .w_full()
         .gap(s.s2)
@@ -70,5 +68,5 @@ pub(super) fn about(desk: &Desk, t: &Tokens) -> El {
                 .color(t.roles.text.dim.paint())
                 .wrap(),
         )
-        .child(row().w_full().gap(s.s2).flex_wrap().child(copy).child(news))
+        .child(row().w_full().child(copy))
 }

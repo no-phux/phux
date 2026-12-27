@@ -103,7 +103,6 @@ impl Desk {
         match modal {
             Modal::ContextMenu => self.close_menu(),
             Modal::Rename => self.cancel_rename(),
-            Modal::News => self.close_news(),
             Modal::Machines => self.close_machines(),
             Modal::RawRelaunch => self.cancel_raw_relaunch(),
             _ => return false,

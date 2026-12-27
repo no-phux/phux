@@ -49,7 +49,6 @@ pub(crate) mod local_forward;
 pub(crate) mod machines;
 pub(crate) mod mouse;
 pub(crate) mod native_input;
-pub(crate) mod news;
 pub(crate) mod notice;
 pub(crate) mod open_url;
 pub(crate) mod outcome;
@@ -183,8 +182,6 @@ pub struct Desk {
     /// `[labs]` as config.toml holds it; Settings writes it back there.
     pub(crate) labs: phux_config_core::LabsCfg,
     pub settings_open: bool,
-    /// What's new, and whether its bell is lit.
-    pub news: news::News,
     /// Navigation and search belong to this window, never to stored preferences.
     pub settings_ui: settings::SettingsUi,
     pub machines: machines::Machines,
@@ -304,7 +301,6 @@ impl Desk {
             fleet: fleet::Fleet::default(),
             settings,
             settings_open: false,
-            news: news::News::load(&prefs),
             settings_ui: settings::SettingsUi::default(),
             machines: machines::Machines::new(machine, resolved.phux.clone()),
             link: link::Link::default(),

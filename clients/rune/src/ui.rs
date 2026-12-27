@@ -31,7 +31,6 @@ mod inbox;
 mod item;
 mod machines;
 pub(crate) mod motion;
-mod news;
 mod overlay;
 pub(crate) use inbox::item_key as inbox_item_key;
 pub(crate) use overlay::key_hint;
@@ -166,7 +165,6 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
             Some(galaxy::view(desk, p).child(playground::esc_chip(p, Desk::close_galaxy, right)))
         }
         Surface::Machines => machines::sheet(desk, p),
-        Surface::News => Some(news::view(desk, p)),
         Surface::FeatureSheet => crate::features::sheet(desk, p),
         Surface::Rename => tabs::rename_sheet(desk, p),
         // A phone's page starts under its top inset; a desktop's panel

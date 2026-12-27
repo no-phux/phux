@@ -207,7 +207,7 @@ fn sheets(put: &mut impl FnMut(String, Geometry)) {
         }
     }
     let actions = [
-        "top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled",
+        "top", "find", "rename", "machine", "close", "back", "bottom", "disabled",
     ];
     for state in actions {
         for theme in THEMES {
@@ -383,8 +383,8 @@ fn opencode_launch(put: &mut impl FnMut(String, Geometry)) {
 
 /// The exporter test that paints `navigation/stem`.
 pub(crate) fn exporter(stem: &str) -> &'static str {
-    const ACTIONS: [&str; 9] = [
-        "top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled",
+    const ACTIONS: [&str; 8] = [
+        "top", "find", "rename", "machine", "close", "back", "bottom", "disabled",
     ];
     if ACTIONS
         .iter()

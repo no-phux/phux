@@ -14,7 +14,7 @@ use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone as form;
 use super::tokens::{Paint, Tokens};
-use super::{icons, news, overlay, panes, status};
+use super::{icons, overlay, panes, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::mobile::Control;

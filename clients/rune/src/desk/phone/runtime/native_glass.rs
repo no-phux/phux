@@ -185,26 +185,6 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     assert_eq!(rt.state.phone_page(), None);
 }
 
-#[test]
-fn more_carries_whats_new_unread_dot_natively() {
-    let (_client, mut rt) = native();
-    rt.update(|d, tx| {
-        d.news.unread = false;
-        tx.instant();
-    });
-    settle_ticks(&mut rt);
-    assert_eq!(control(&rt, "phone-more")["label"], "Pane actions");
-    assert_eq!(control(&rt, "phone-more")["badge"], Value::Null);
-    rt.update(|d, tx| {
-        d.news.unread = true;
-        tx.instant();
-    });
-    settle_ticks(&mut rt);
-    let more = control(&rt, "phone-more");
-    assert_eq!(more["label"], "Pane actions, What's new has updates");
-    assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
-}
-
 /// The system keyboard has its own Return; it never needs a duplicate.
 #[test]
 fn the_system_keyboard_owns_return_while_it_shows() {

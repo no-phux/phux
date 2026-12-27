@@ -194,7 +194,6 @@ impl Desk {
             Modal::Palette => Away::Palette,
             Modal::Settings => Away::Settings,
             Modal::Machines => Away::Bottom(Bottom::Machines),
-            Modal::News => Away::Bottom(Bottom::News),
             // An edited name, like a typed reply, takes Cancel to discard.
             Modal::Rename if !self.rename_edited() => Away::Bottom(Bottom::Rename),
             _ => return None,
@@ -230,7 +229,6 @@ impl Desk {
                 // As its close does: a field it held lets the keyboard go.
                 match sheet {
                     Bottom::Machines => self.close_machines(),
-                    Bottom::News => self.close_news(),
                     Bottom::Rename => self.cancel_rename(),
                 }
                 tx.blur();

@@ -17,7 +17,6 @@ pub enum Surface {
     Galaxy,
     Settings,
     Machines,
-    News,
     /// A feature's sheet (`features::sheet`), above terminal popups it may control.
     FeatureSheet,
     Rename,
@@ -40,7 +39,6 @@ impl Surface {
             Self::Galaxy => Modal::Galaxy,
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
-            Self::News => Modal::News,
             Self::FeatureSheet => Modal::FeatureSheet,
             Self::Rename => Modal::Rename,
             Self::Palette => Modal::Palette,
@@ -63,7 +61,6 @@ impl Desk {
             self.inbox.open.then_some(Surface::Inbox),
             (self.galaxy.open && !self.settings_open).then_some(Surface::Galaxy),
             self.machines.open.then_some(Surface::Machines),
-            self.news.open.then_some(Surface::News),
             crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection
                 .tabs

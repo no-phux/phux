@@ -12,7 +12,6 @@ pub enum Modal {
     /// The open galaxy view.
     Galaxy,
     Machines,
-    News,
     /// A feature's sheet over the panes (Changes): it takes its own keys.
     FeatureSheet,
     Settings,
@@ -51,7 +50,6 @@ impl Modal {
             Self::Inbox | Self::Galaxy => action.works_over_sheets(),
             Self::ContextMenu
             | Self::Machines
-            | Self::News
             | Self::FeatureSheet
             | Self::Rename
             | Self::Confirm

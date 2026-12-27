@@ -143,7 +143,7 @@ fn find_text(d: &mut Desk, query: &str) {
     d.run_search();
 }
 
-const SURFACES: [(&str, Open); 13] = [
+const SURFACES: [(&str, Open); 12] = [
     ("palette", Desk::toggle_palette),
     ("palette-sessions", |d| {
         d.toggle_palette();
@@ -171,7 +171,6 @@ const SURFACES: [(&str, Open); 13] = [
         );
     }),
     ("inbox", Desk::toggle_inbox),
-    ("news", Desk::toggle_news),
 ];
 
 #[test]
@@ -186,7 +185,7 @@ fn ui_cycle_overlays() {
     press(&mut rt, Key::Escape);
     assert!(rt.find("rename-field").is_none());
     assert!(rt.state.modal().is_none());
-    assert_eq!(SURFACES.len(), 13);
+    assert_eq!(SURFACES.len(), 12);
     for (name, open) in SURFACES {
         rt.update(|d, tx| {
             d.close_palette();

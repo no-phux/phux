@@ -116,11 +116,11 @@ fn a_modal_never_reports_or_exports_a_terminal_composer_owner() {
     for open in [
         Desk::open_phone_sessions,
         Desk::open_phone_actions,
-        Desk::toggle_news,
+        Desk::toggle_inbox,
     ] {
         rt.update(|d, tx| {
             d.close_phone_navigation();
-            d.close_news();
+            d.close_inbox();
             open(d);
             tx.instant();
         });

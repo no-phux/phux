@@ -67,8 +67,8 @@ workspace lock entries, changelogs, and skill/integration versions) may also
 reuse a verified `rune-macos` content receipt
 ([`content-hash.ts`](../tools/src/routing/content-hash.ts)) when an earlier
 qualified run proved identical Rune source content. Any missing or failed
-native qualification, code change, lock mismatch, or compiled `news.json`
-edit fails closed and runs full Apple qualification.
+native qualification, code change or lock mismatch
+fails closed and runs full Apple qualification.
 
 ## Stale reverts
 

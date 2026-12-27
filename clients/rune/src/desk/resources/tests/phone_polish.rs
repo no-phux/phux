@@ -198,10 +198,10 @@ fn texts(rt: &Runtime<Desk>) -> Vec<String> {
 }
 
 /// About on the phone lists the app, the device and its system and the
-/// computer's phux, copies them in one tap, opens What's new, and says
+/// computer's phux, copies them in one tap, and says
 /// nothing of desktop binaries.
 #[test]
-fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
+fn about_lists_versions_and_copies_them() -> Checked {
     let (client, mut rt) = lone();
     rt.update(|d, _| {
         if let Some(native) = d.native.as_mut() {
@@ -250,13 +250,6 @@ fn about_lists_versions_copies_them_and_opens_whats_new() -> Checked {
     let copied = write.as_ref().map_or_default(|w| w.content().text());
     if !lines.iter().all(|line| copied.contains(line)) {
         return Err(format!("copied: {copied:?}"));
-    }
-    if !rt.accessibility_action("about-news", rune::a11y::Action::Click, None) {
-        return Err("What's new".to_owned());
-    }
-    step(&mut rt);
-    if !rt.state.news.open {
-        return Err("What's new opens".to_owned());
     }
     Ok(())
 }

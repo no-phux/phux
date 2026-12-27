@@ -39,7 +39,7 @@ pub(crate) const OVERLAY: Overlay = Overlay {
 /// never differ by a few points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SheetWidth {
-    /// A list or a short form: Machines, What's new, permissions.
+    /// A list or a short form: Machines, permissions.
     Compact,
     /// Long reading, or a rail beside its detail: Settings, a raw recipe.
     Wide,

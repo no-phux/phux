@@ -146,8 +146,6 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-design/tokens/src/house.json"], ["phux", "web", "rune"]],
   [["tools/src/design/tokens.ts"], []],
   [["clients/rune/scripts/notices.ts"], ["rune"]],
-  [["clients/rune/news.json"], ["rune"]],
-  [["brand.lock.json", "clients/rune/news.json"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
     ["phux", "web", "rune"],
@@ -156,7 +154,6 @@ test.each<[string[], Surface[]]>([
   [["just/rune.just"], ["rune"]],
   [[".github/workflows/rune-build.yml"], ["rune"]],
   [[".github/workflows/rune-macos.yml"], ["rune"]],
-  [[".github/workflows/rune-client.yml"], []],
   [["crates/phux-client-runtime/src/lib.rs"], ["phux", "web", "rune"]],
   [["docs/development.md", "tools/src/dev/doctor.ts"], ["native"]],
   [["docs/development.md", "clients/phux-web/src/lib.rs"], ["web"]],

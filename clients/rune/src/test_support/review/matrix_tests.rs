@@ -27,7 +27,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
     let matrices: [(&str, usize, &str); 21] = [
         ("navigation/native-keyboard-", 64, "phone_native_keyboard"),
         ("navigation/titles-", 72, "phone_resource_titles"),
-        ("navigation/actions-", 216, "phone_actions"),
+        ("navigation/actions-", 192, "phone_actions"),
         ("navigation/terminal-find-", 120, "terminal_find"),
         ("navigation/menu-", 12, "phone_session_menu"),
         ("navigation/composer-", 112, "phone_composer"),
@@ -36,7 +36,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ("navigation/session-search-", 144, "phone_session_search"),
         ("navigation/batched-swipe-", 80, "batched_swipe"),
         ("navigation/dismiss-", 560, "dismiss_motion"),
-        ("navigation/motion-", 408, "page_motion"),
+        ("navigation/motion-", 384, "page_motion"),
         ("navigation/switcher-swipe-", 24, "switcher_swipe"),
         ("inbox/acp-form-", 136, "acp_form"),
         ("inbox/acp-ask-owner-", 40, "acp_ask_owner"),

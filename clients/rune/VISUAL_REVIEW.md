@@ -46,8 +46,8 @@ changes.
 | Terminal recovery | First row visible through disconnect; offline typing suppressed; one key reaches recovered pane |
 | Phone grid | Hold URL copies full link; tap restores keyboard or sends press+release to tracking program |
 | ACP answers | Cancelled Submit/Cancel preserve draft on two phone sizes with keyboard shown/hidden |
-| Overlays | Palette/sessions matches/no-match/resize; context menu; find/long query/miss; toast/error/inbox/news/empty |
-| Sheets | Machines, news and raw relaunch |
+| Overlays | Palette/sessions matches/no-match/resize; context menu; find/long query/miss; toast/error/inbox/empty |
+| Sheets | Machines and raw relaunch |
 | Palette | Empty/typed/no-match/themes/sessions; session switch opens phone Sessions |
 | OpenCode | Session row before auth and transcript over injected live lanes; empty search + Enter/tap requests launch in exact session/folder |
 | Surface transitions | Close Settings to Galaxy; cancel partial Sessions pull; focus/dismiss Rename |
