@@ -54,7 +54,7 @@ fn block(line: &Line, chat: &str, zone: &TimeZone) -> String {
         What::Added(member) => return format!("{time} {by} added {}\n\n", member.at),
         What::Removed(member) => {
             let how = line.undone_by(chat);
-            let how = how.map(|how| format!(". {how}")).unwrap_or_default();
+            let how = how.map_or_default(|how| format!(". {how}"));
             return format!("{time} {by} took {} out{how}\n\n", member.at);
         }
     };
