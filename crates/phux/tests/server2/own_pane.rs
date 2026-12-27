@@ -50,6 +50,155 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
     Ok(())
 }
 
+/// A server with a block for a shell, and another that ran a command. Only a
+/// person may have that run again.
+struct Asking {
+    server: Server,
+    shell: String,
+}
+
+impl Asking {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let server = Server::new();
+        let shell = with(&server, "work", &["sh"]);
+        let spawn = ["spawn", "--retain", "--session", "work", "--"];
+        let made = phux(&server, &[&spawn[..], &["true"]].concat());
+        // It asks once who began it ($1) is gone.
+        let script = format!(
+            "cd {}\nwhile kill -0 $1 2>/dev/null; do :; done\n\
+             phux={}\n$phux whoami --json >who 2>&1\n\
+             $phux relaunch {} >part 2>&1\nmv part again\n",
+            server.home.path().display(),
+            built("phux").display(),
+            made.out.trim()
+        );
+        std::fs::write(server.home.path().join("ask"), script)?;
+        Ok(Self { server, shell })
+    }
+
+    /// A line that starts it by `how`, and is over at once.
+    fn line(&self, how: &str) -> String {
+        let ask = self.server.home.path().join("ask");
+        format!("{how} sh {} $$ </dev/null >/dev/null 2>&1 &", ask.display())
+    }
+
+    fn in_the_block(&self, line: &str) -> Result<String, Box<dyn Error>> {
+        let begins = self.server.home.path().join("begins");
+        std::fs::write(&begins, line)?;
+        let line = format!("sh {}", begins.display());
+        phux(
+            &self.server,
+            &["run", "--timeout", "30", &self.shell, &line],
+        )
+        .ok();
+        self.answer()
+    }
+
+    fn outside(&self, line: &str) -> Result<String, Box<dyn Error>> {
+        let mut shell = Command::new("/bin/sh");
+        let shell = shell.env_clear().env("PATH", "/usr/bin:/bin");
+        let shell = shell.env("HOME", self.server.home.path());
+        let shell = shell.env("PHUX_SOCKET", self.server.socket());
+        assert!(shell.args(["-c", line]).status()?.success());
+        self.answer()
+    }
+
+    /// What it was told. That it is in no block was seen each time.
+    fn answer(&self) -> Result<String, Box<dyn Error>> {
+        let home = self.server.home.path();
+        let again = home.join("again");
+        let said = until("it has asked", || std::fs::read_to_string(&again).ok());
+        std::fs::remove_file(again)?;
+        let who = std::fs::read_to_string(home.join("who"))?;
+        let who: Value = serde_json::from_str(&who)?;
+        let place = (&who["pane"], &who["pane_doubt"]);
+        assert_eq!(place, (&Value::Null, &Value::Null), "{who}");
+        Ok(said)
+    }
+}
+
+const IS_NOBODY: &str = "not a program that was started in a block";
+const IS_A_PERSON: &str = "--approve-raw";
+/// In a process session of its own.
+const DAEMON: &str = "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'";
+
+#[test]
+fn a_daemon_from_a_block_is_not_the_person() -> Tested {
+    let asking = Asking::new()?;
+    let daemon = asking.line(DAEMON);
+    let said = asking.in_the_block(&daemon)?;
+    assert!(said.contains(IS_NOBODY), "{said}");
+    let said = asking.outside(&daemon)?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
+
+/// Somebody who goes to this server from a pane of another phux has the number
+/// of that pane beside the socket of this server.
+#[test]
+fn one_in_a_block_of_another_phux_is_the_person() -> Tested {
+    let asking = Asking::new()?;
+    let other = Server::new();
+    let shell = with(&other, "elsewhere", &["sh"]);
+    let how = format!("env PHUX_SOCKET={}", asking.server.socket().display());
+    let begins = other.home.path().join("begins");
+    std::fs::write(&begins, asking.line(&how))?;
+    let line = format!("sh {}", begins.display());
+    phux(&other, &["run", "--timeout", "30", &shell, &line]).ok();
+    let said = asking.answer()?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
+
+/// The desktop app does this at its start (`left_pane` in blood/desktop), in a
+/// process session of its own.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_app_that_starts_itself_outside_of_the_block_is_the_persons() -> Tested {
+    let asking = Asking::new()?;
+    let app = asking.line(&format!("{DAEMON} env -u PHUX_TERMINAL_ID"));
+    let said = asking.in_the_block(&app)?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
+
+/// The system starts it, and gives it all that the block's program had.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_app_opened_from_a_block_is_the_persons() -> Tested {
+    let asking = Asking::new()?;
+    let home = asking.server.home.path();
+    let app = home.join("Ask.app/Contents");
+    std::fs::create_dir_all(app.join("MacOS"))?;
+    let entry = |key: &str, value: &str| format!("<key>{key}</key><string>{value}</string>");
+    let about = [
+        entry("CFBundleIdentifier", "dev.phux.test.ask"),
+        entry("CFBundleExecutable", "ask"),
+        entry("CFBundlePackageType", "APPL"),
+    ];
+    let about = about.concat();
+    std::fs::write(
+        app.join("Info.plist"),
+        format!("<plist version=\"1.0\"><dict>{about}</dict></plist>"),
+    )?;
+    let program = app.join("MacOS/ask");
+    let mark = home.join("mark");
+    // No process has the number that it waits for.
+    let script = format!(
+        "#!/bin/sh\necho $PHUX_TERMINAL_ID >{}\nexec sh {} 999999\n",
+        mark.display(),
+        home.join("ask").display()
+    );
+    std::fs::write(&program, script)?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))?;
+    let said = asking.in_the_block(&format!("open {}", home.join("Ask.app").display()))?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    // Else it says nothing about how such an app is told apart.
+    let mark = std::fs::read_to_string(mark)?;
+    assert_eq!(mark.trim(), asking.shell.trim_start_matches('@'));
+    Ok(())
+}
+
 /// A sandbox that gives a program process numbers of its own, as agents run
 /// their commands in. `None` where this machine allows none.
 #[expect(clippy::print_stderr, reason = "a test that did not run says so")]

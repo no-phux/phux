@@ -17,6 +17,11 @@ describe("the address", () => {
       watches: true,
     });
   });
+  test("an invitation is not tried, and says where it can be used", () => {
+    const invitation = `https://phux.sh/connect?url=wss://box.example&name=plan#enroll=abc&token=${SECRET}`;
+    expect(aimOf(invitation)).toContain("phux chat join");
+    expect(aimOf(invitation)).not.toContain(SECRET);
+  });
   test("nothing unencrypted goes to another computer", () => {
     for (const url of [
       "ws://box.example",

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_config::Action;
+use phux_config::socket::TERMINAL_SERVER_ENV;
 #[cfg(test)]
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -274,14 +275,19 @@ fn matched_runs(
 }
 
 /// The hook child's env: `PHUX_EVENT`, `PHUX_<KEY>` per context key, and
-/// `PHUX_SOCKET` when known.
+/// `PHUX_SOCKET` when known, which is also who gave a pane its number.
 fn event_env(event: &HookEvent, server_socket: Option<&Path>) -> Vec<(String, String)> {
     let mut env = vec![("PHUX_EVENT".to_owned(), event.name.clone())];
     for (key, value) in &event.context {
         env.push((context_env_var(key), value.clone()));
     }
     if let Some(path) = server_socket {
-        env.push(("PHUX_SOCKET".to_owned(), path.display().to_string()));
+        let at = path.display().to_string();
+        // The server may have been started in a pane of another one.
+        if event.context.contains_key("terminal-id") {
+            env.push((TERMINAL_SERVER_ENV.to_owned(), at.clone()));
+        }
+        env.push(("PHUX_SOCKET".to_owned(), at));
     }
     env
 }

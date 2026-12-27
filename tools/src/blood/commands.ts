@@ -255,7 +255,8 @@ export const commands: Record<string, Command> = {
     usage: "2.0|all OLDER NEWER",
     help:
       "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
-      "`all` upgrades a 2.0 server beside a 1.x one, which goes on with its own program.",
+      "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
+      "its own program.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
