@@ -3,10 +3,10 @@
 //! `phux attach --ssh HOST` runs this on HOST through ssh. It makes sure the
 //! user's server there is running (handing an older build to this one in
 //! place, the way naked `phux` does), asks it for a listener that exists for
-//! one attach (`OPEN_LISTENER`), and prints one JSON line: the port to dial,
-//! the certificate fingerprint to pin, and the token to present. ssh already
-//! authenticated whoever is on the other end, and the three values travel
-//! back to them over that same channel.
+//! one attach (`host.open_listener`, `OPEN_LISTENER` on 1.x), and prints one
+//! JSON line: the port to dial, the certificate fingerprint to pin, and the
+//! token to present. ssh already authenticated whoever is on the other end,
+//! and the three values travel back to them over that same channel.
 //!
 //! Hidden: a human never types it. stdout carries exactly the one JSON line;
 //! every diagnostic goes to stderr, which ssh relays to the dialing terminal.
@@ -15,12 +15,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
+#[cfg(feature = "line2")]
+use phux_client::blocks::Link;
 use phux_config::socket::default_socket_path;
-use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::ServerFeature;
+#[cfg(feature = "line2")]
+use phux_protocol::v2::host::one_attach::{Asked, OPEN};
 use phux_protocol::wire::frame::{
     Command as WireCommand, CommandResult, CommandValue, ListenerTransport,
 };
+use phux_protocol::{PROTOCOL_VERSION, Version};
 
 use super::{cli_runtime, command_on};
 
@@ -80,7 +84,7 @@ pub(crate) fn run_request(args: &BootstrapArgs) -> ExitCode {
     };
     match rt.block_on(open_listener(&socket_path, port_range, args.linger)) {
         Ok(listener) => {
-            outln!("{}", document(listener));
+            outln!("{}", document(listener, spoken(&socket_path)));
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -96,6 +100,17 @@ async fn open_listener(
     port_range: Option<(u16, u16)>,
     linger_secs: u32,
 ) -> Result<serde_json::Value, String> {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket_path) {
+        return two(
+            socket_path,
+            Asked {
+                port_range,
+                linger_secs,
+            },
+        )
+        .await;
+    }
     let mut conn = Connection::connect(socket_path).await.map_err(|err| {
         format!(
             "could not reach the server at {}: {err}",
@@ -128,6 +143,17 @@ async fn open_listener(
     }
 }
 
+#[cfg(feature = "line2")]
+async fn two(socket: &Path, asked: Asked) -> Result<serde_json::Value, String> {
+    let opened = async {
+        let mut link = Link::connect(socket, "phux").await?;
+        link.call_host(OPEN, &serde_json::json!(asked)).await
+    };
+    opened
+        .await
+        .map_err(|why| format!("the server opened no way in for one attach: {why}"))
+}
+
 /// The listener document in an `OPEN_LISTENER` reply, or why there is none:
 /// a refusal names its code, any other reply its kind.
 fn listener_reply(reply: CommandResult) -> Result<serde_json::Value, String> {
@@ -147,24 +173,33 @@ fn listener_reply(reply: CommandResult) -> Result<serde_json::Value, String> {
 
 /// The one line `phux bootstrap` prints: the server's listener reply plus
 /// the versions the dialing side checks before it dials.
-fn document(mut listener: serde_json::Value) -> String {
+fn document(mut listener: serde_json::Value, speaks: Version) -> String {
     if let Some(fields) = listener.as_object_mut() {
         fields.insert("schema_version".to_owned(), SCHEMA_VERSION.into());
         fields.insert(
             "phux_version".to_owned(),
             env!("CARGO_PKG_VERSION").to_owned().into(),
         );
-        fields.insert("protocol_version".to_owned(), protocol_version().into());
+        let protocol = protocol_version(speaks);
+        fields.insert("protocol_version".to_owned(), protocol.into());
     }
     listener.to_string()
 }
 
-/// This build's protocol version as `major.minor.patch`.
-pub(crate) fn protocol_version() -> String {
-    format!(
-        "{}.{}.{}",
-        PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor, PROTOCOL_VERSION.patch
-    )
+/// The protocol of the server on `socket`.
+pub(crate) fn spoken(socket: &Path) -> Version {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        return phux_protocol::v2::VERSION;
+    }
+    #[cfg(not(feature = "line2"))]
+    let _ = socket;
+    PROTOCOL_VERSION
+}
+
+/// A protocol version as `major.minor.patch`.
+pub(crate) fn protocol_version(of: Version) -> String {
+    format!("{}.{}.{}", of.major, of.minor, of.patch)
 }
 
 /// Parse `MIN-MAX` (or a single `PORT`) into an inclusive, nonzero range.
@@ -213,6 +248,7 @@ mod tests {
     use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
     use super::{document, listener_reply, parse_port_range, protocol_version};
+    use phux_protocol::PROTOCOL_VERSION;
 
     #[test]
     fn a_listener_refusal_names_its_code_and_an_odd_reply_its_kind() {
@@ -241,12 +277,15 @@ mod tests {
 
     #[test]
     fn the_document_carries_the_listener_and_both_versions_on_one_line() {
-        let line = document(serde_json::json!({
-            "schema_version": 1,
-            "port": 60123,
-            "cert_fingerprint": "AB:CD",
-            "token": "00ff",
-        }));
+        let line = document(
+            serde_json::json!({
+                "schema_version": 1,
+                "port": 60123,
+                "cert_fingerprint": "AB:CD",
+                "token": "00ff",
+            }),
+            PROTOCOL_VERSION,
+        );
         assert!(
             !line.contains('\n'),
             "one line, so the reader can pick it out"
@@ -255,6 +294,9 @@ mod tests {
         assert_eq!(parsed["port"], 60123);
         assert_eq!(parsed["token"], "00ff");
         assert_eq!(parsed["phux_version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(parsed["protocol_version"], protocol_version());
+        assert_eq!(
+            parsed["protocol_version"],
+            protocol_version(PROTOCOL_VERSION)
+        );
     }
 }

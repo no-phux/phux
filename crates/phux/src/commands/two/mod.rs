@@ -126,7 +126,12 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         // Before a server is started for it.
         return Ok(why.emit(args.json));
     }
-    let starts = matches!(command, Command::Attach(_) | Command::New(_));
+    // Who only looks begins nothing, so a server would have nothing to show.
+    let starts = match &command {
+        Command::Attach(args) => !args.viewer,
+        Command::New(_) => true,
+        _ => false,
+    };
     let Some((runtime, two)) = there(socket.clone(), starts) else {
         return Err(Box::new(command));
     };
