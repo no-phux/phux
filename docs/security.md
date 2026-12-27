@@ -386,7 +386,7 @@ credential's owner and organization.
 
 An administrator can turn features off for every user of a machine in
 `/etc/phux/policy.toml` or, on macOS, a configuration profile: remote access,
-pairing, relays, forwarding, sharing, phux's and its app's update checks,
+pairing, relays, forwarding, sharing, update checks,
 WebSocket origins, audit read logging, and network/transport rules. Root must
 own it, no user config or flag overrides it, and a policy that cannot be
 trusted locks everything. `phux policy` shows it. The keys, sample profile and
