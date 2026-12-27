@@ -1,0 +1,398 @@
+//! A computer without a network, for the tests: the real model of sessions,
+//! tabs and blocks, and what its server would say.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use phux_client::blocks::{Became, Computer, StandIn, State, Welcome};
+use phux_client_core::blocks::{
+    Activity, AnswerBy, Ask, AskForm, AskOption, BlockRead, HostRead, Live, Read, SessionLine,
+    Status,
+};
+use phux_core::block::{
+    BlockKey, Caller, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef, Given,
+    HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow, apply,
+};
+use phux_core::{
+    Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
+};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, ViewOpened};
+
+use super::Two;
+
+const HOST: HostKey = HostKey::from_bytes([0xaa; 16]);
+const SHELL: &str = "phux.terminal";
+/// One that this app knows nothing of.
+const BOARD: &str = "acme.board";
+const AGENT: &str = "phux.claude";
+
+/// The computer, and what is true of it.
+pub(crate) struct Scene {
+    stand_in: StandIn,
+    model: Model,
+    live: BTreeMap<BlockKey, Live>,
+    keys: SequentialKeys,
+    clock: u64,
+    streams: u64,
+    pub(crate) work: SessionKey,
+    pub(crate) shell: BlockKey,
+    pub(crate) agent: BlockKey,
+    pub(crate) board: BlockKey,
+    /// Whether the person looked at a session here before.
+    pub(crate) visited: bool,
+}
+
+/// What a client asked for.
+pub(crate) type Asked = (
+    Vec<(wire::OperationId, phux_client::blocks::Once)>,
+    Vec<FromClient>,
+);
+
+impl Scene {
+    /// Two sessions: a shell beside an agent, a board nobody here can draw in
+    /// a tab of its own, and an empty session.
+    pub(crate) fn new() -> (Two, Self) {
+        let (computer, stand_in) = Computer::stand_in(Arc::new(|| {}));
+        let none = SessionKey::from_bytes([0; 16]);
+        let nothing = BlockKey::from_bytes([0; 16]);
+        let mut scene = Self {
+            stand_in,
+            model: Model::new(HOST, none, Stamp(1)),
+            live: BTreeMap::new(),
+            keys: SequentialKeys::new(*b"phonekey"),
+            clock: 1000,
+            streams: 0,
+            work: none,
+            shell: nothing,
+            agent: nothing,
+            board: nothing,
+            visited: true,
+        };
+        scene.session("notes");
+        scene.work = scene.session("release");
+        let new_tab = |session| PlaceAt::NewTab {
+            session,
+            index: None,
+            name: None,
+        };
+        scene.shell = scene.open(SHELL, "build", new_tab(scene.work));
+        let beside = PlaceAt::Beside {
+            block: scene.shell,
+            side: Side::Right,
+            share: None,
+        };
+        scene.agent = scene.open(AGENT, "Release review", beside);
+        scene.board = scene.open(BOARD, "Sprint 12", new_tab(scene.work));
+        scene.runs(scene.shell);
+        (Two::new(computer, "studio".to_owned()), scene)
+    }
+
+    fn session(&mut self, name: &str) -> SessionKey {
+        let made = self.apply(Op::SessionCreate {
+            name: name.to_owned(),
+            lifetime: SessionLifetime::Persistent,
+            attrs: Attrs::default(),
+            tabs: Vec::new(),
+        });
+        made.session.unwrap()
+    }
+
+    fn open(&mut self, creator: &str, name: &str, at: PlaceAt) -> BlockKey {
+        let is_shell = creator == SHELL;
+        let block = NewBlock {
+            key: None,
+            made_by: FlavorRef {
+                creator: creator.parse().unwrap(),
+                flavor: "plain".parse().unwrap(),
+                from: None,
+                base: None,
+            },
+            name: Some(name.to_owned()),
+            options_digest: [7; 32],
+            on_end: OnEnd::Remove,
+            bound_to: None,
+            runs_in: None,
+            acts_for: None,
+            reach: Reach::Granted,
+            external: (!is_shell).then(|| "it".parse().unwrap()),
+            borrow: false,
+            start: if is_shell {
+                StartNow::Yes
+            } else {
+                StartNow::AlreadyRunning
+            },
+        };
+        let block = Box::new(block);
+        let made = self.apply(Op::Open {
+            block,
+            at,
+            on: None,
+        });
+        made.blocks[0].block
+    }
+
+    /// Its program is up.
+    fn runs(&mut self, block: BlockKey) {
+        self.apply(Op::RunStarted {
+            block,
+            run: self.model.block(block).unwrap().run.as_ref().unwrap().id,
+            generation: CreatorGeneration(3),
+            proc: None,
+        });
+    }
+
+    fn apply(&mut self, op: Op) -> phux_core::block::Reply {
+        self.clock += 1;
+        let generation = CreatorGeneration(3);
+        let creator = match &op {
+            Op::Open { block, .. } => Some(block.made_by.creator.clone()),
+            _ => None,
+        };
+        let is_shell = creator.as_ref().is_some_and(|name| name.as_str() == SHELL);
+        let person = Caller {
+            actor: Actor::owner(),
+            creator: creator
+                .clone()
+                .filter(|_| !is_shell)
+                .map(|name| Registered { name, generation }),
+            ..Caller::server()
+        };
+        // Only the server says that something runs.
+        let caller = match op {
+            Op::RunStarted { .. } => Caller::server(),
+            _ => person,
+        };
+        let facts = Facts {
+            placeable: true,
+            needs_binding: false,
+            can_be_bound_to: true,
+            can_run_again: is_shell,
+            controllable: is_shell,
+            ends_with: if is_shell {
+                EndsWith::Server
+            } else {
+                EndsWith::Itself
+            },
+            holds_server: true,
+            converses: creator.as_ref().is_some_and(|name| name.as_str() == AGENT),
+        };
+        let started_by = caller.attribution();
+        let filled: Vec<_> = creator
+            .iter()
+            .map(|_| Filled {
+                facts,
+                started_by: started_by.clone(),
+            })
+            .collect();
+        let creators = [SHELL, AGENT, BOARD];
+        let creators = creators.map(|name| (name.parse().unwrap(), [generation].into()));
+        let given = Given {
+            server: InstanceId::from_bytes([1; 16]),
+            creators: &creators.into(),
+            filled: &filled,
+            line1: false,
+            may: &|_, _| true,
+        };
+        let operation = OperationId::from_bytes(u128::from(self.clock).to_be_bytes());
+        let command = Command { operation, op };
+        let now = Stamp(self.clock);
+        let keys = &mut self.keys;
+        let applied = apply(&self.model, &command, &given, &caller, now, keys).unwrap();
+        self.model.commit(&applied.transition);
+        applied.reply
+    }
+
+    /// Something about a block is another now.
+    pub(crate) fn now(&mut self, block: BlockKey, change: impl FnOnce(&mut Live)) {
+        change(self.live.entry(block).or_default());
+        self.clock += 1;
+        self.tell();
+    }
+
+    /// The computer answers, with everything it has.
+    pub(crate) fn comes(&self) {
+        self.stand_in.comes(Welcome {
+            host: wire::HostKey::from_bytes(*HOST.as_bytes()),
+            client: 7,
+            protocol: phux_protocol::v2::VERSION,
+            version: "2.0.0".to_owned(),
+            old_too: false,
+        });
+        self.tell();
+    }
+
+    pub(crate) fn goes(&self, state: State) {
+        self.stand_in.goes(state);
+    }
+
+    /// What came of something that was asked for.
+    pub(crate) fn became(&self, operation: wire::OperationId, how: Became) {
+        self.stand_in.became(operation, how);
+    }
+
+    fn tell(&self) {
+        let sessions = self.model.sessions().map(|session| {
+            let blocks = self.blocks(session.key);
+            SessionLine {
+                host: HOST,
+                session: session.clone(),
+                blocks: blocks.len().try_into().unwrap(),
+                needs_you: count(&blocks, |live| !live.asks.is_empty()),
+                unseen: count(&blocks, Live::finished_unseen),
+                shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
+            }
+        });
+        self.stand_in.host(HostRead {
+            host: HOST,
+            server: InstanceId::from_bytes([1; 16]),
+            name: "studio".to_owned(),
+            intake: self.model.intake(),
+            live: self.clock,
+            sessions: sessions.collect(),
+            hosts: Vec::new(),
+            clients: Vec::new(),
+        });
+        for session in self.model.sessions() {
+            let tabs = session.tabs.iter().map(|tab| self.model.tab(*tab).unwrap());
+            self.stand_in.session(Read {
+                host: HOST,
+                server: InstanceId::from_bytes([1; 16]),
+                view: session.view,
+                live: self.clock,
+                session: session.clone(),
+                tabs: tabs.cloned().collect(),
+                blocks: self.blocks(session.key),
+                closes: Vec::new(),
+                left: Vec::new(),
+            });
+        }
+    }
+
+    fn blocks(&self, session: SessionKey) -> Vec<BlockRead> {
+        let blocks = self.model.blocks().filter(|block| block.session == session);
+        let read = |block: &phux_core::block::Block| BlockRead {
+            live: self.live.get(&block.key).cloned().unwrap_or_default(),
+            block: block.clone(),
+        };
+        blocks.map(read).collect()
+    }
+
+    pub(crate) fn asked(&self) -> Asked {
+        self.stand_in.asked()
+    }
+
+    /// Answer the views that were asked for since, each with `screen` as what
+    /// its program wrote. What else was asked.
+    pub(crate) fn shows(&mut self, screen: &str, size: Option<(u32, u32)>) -> Asked {
+        let (once, said) = self.asked();
+        let mut rest = Vec::new();
+        for message in said {
+            let FromClient::ViewOpen(open) = message else {
+                rest.push(message);
+                continue;
+            };
+            let mut at = open.size.unwrap_or(wire::Size {
+                width: 80,
+                height: 24,
+                unit: wire::Open::Known(wire::SizeUnit::Cells),
+                cell: None,
+            });
+            if let Some((width, height)) = size {
+                (at.width, at.height) = (width, height);
+            }
+            self.streams += 1;
+            let stream = stream(self.streams);
+            self.stand_in.says(ViewOpened {
+                request_id: open.request_id,
+                stream,
+                delivery: wire::DeliveryKind::Stream,
+                format: wire::terminal::VT.to_owned(),
+                run: wire::RunId(1),
+                input: vec![
+                    wire::terminal::EVENT.to_owned(),
+                    wire::terminal::EVENTS.to_owned(),
+                ],
+                log: None,
+            });
+            self.stand_in.says(CutBegin {
+                stream,
+                cut: 1,
+                after: 0,
+                size: Some(at),
+                format: wire::terminal::VT.into(),
+                leaves_out: None,
+            });
+            self.stand_in.says(CutChunk {
+                stream,
+                cut: 1,
+                index: 0,
+                bytes: wire::Data(screen.as_bytes().to_vec().into()),
+            });
+            self.stand_in.says(CutReady { stream, cut: 1 });
+        }
+        (once, rest)
+    }
+
+    /// The agent waits for an answer.
+    pub(crate) fn asks(&mut self, form: AskForm) {
+        let ask = Ask {
+            id: "publish".to_owned(),
+            revision: 1,
+            title: "The arm64 build is ready. Should I run the native checks before \
+                    publishing the phone update?"
+                .to_owned(),
+            body: None,
+            form: form.into(),
+            open_in: None,
+            answerable: true,
+            answer_by: Open::Known(AnswerBy::Person),
+            until: None,
+            exact: true,
+        };
+        self.now(self.agent, |live| live.asks = vec![ask]);
+    }
+
+    /// A block says how it is doing.
+    pub(crate) fn says(&mut self, block: BlockKey, activity: Activity, note: &str) {
+        self.now(block, |live| {
+            live.status = Some(Status {
+                title: None,
+                activity: activity.into(),
+                directory: None,
+                progress: None,
+                note: Some(note.to_owned()),
+                detail: None,
+            });
+        });
+    }
+}
+
+fn count(blocks: &[BlockRead], is: impl Fn(&Live) -> bool) -> u32 {
+    let count = blocks.iter().filter(|read| is(&read.live)).count();
+    count.try_into().unwrap()
+}
+
+/// Three answers to choose from.
+pub(crate) fn choice(many: bool) -> AskForm {
+    let labels = [
+        ("run", "Run the native checks"),
+        ("review", "Let me review the changes before publishing"),
+        ("wait", "Wait"),
+    ];
+    let options = labels.map(|(id, label)| AskOption {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        note: None,
+    });
+    AskForm::Choice {
+        options: options.into(),
+        many,
+        custom: false,
+    }
+}
+
+fn stream(number: u64) -> phux_protocol::ids::StreamId {
+    phux_protocol::ids::StreamId::new(number).unwrap()
+}

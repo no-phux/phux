@@ -245,6 +245,10 @@ impl Desk {
         if weight(typed) == 0 {
             return;
         }
+        #[cfg(feature = "line2")]
+        if self.type_into_two(typed) {
+            return;
+        }
         if self.hold_typed(typed) {
             return;
         }

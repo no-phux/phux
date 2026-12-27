@@ -133,6 +133,10 @@ pub struct RemoteListenerSlot {
     /// peer looks like this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_failure: Option<String>,
+    /// The configured address this row stands in for, because a server of phux
+    /// 1.x has it. It takes nobody in any more once that address is had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<String>,
 }
 
 impl RemoteListenerSlot {
@@ -147,7 +151,22 @@ impl RemoteListenerSlot {
             disabled_reason: None,
             waiting: None,
             reply_failure: None,
+            instead_of: None,
         }
+    }
+
+    /// The same row, standing in for `addr`.
+    #[must_use]
+    pub fn standing_in_for(mut self, addr: impl Into<String>) -> Self {
+        self.instead_of = Some(addr.into());
+        self
+    }
+
+    /// Why a row that stands in for another is there, for humans.
+    #[must_use]
+    pub fn stand_in_label(&self) -> Option<String> {
+        let addr = self.instead_of.as_ref()?;
+        Some(format!("for {addr} while phux 1.x has that port"))
     }
 
     /// A transport that was asked for and did not bind.
@@ -165,6 +184,7 @@ impl RemoteListenerSlot {
             disabled_reason: Some(reason),
             waiting: None,
             reply_failure: None,
+            instead_of: None,
         }
     }
 
@@ -244,10 +264,11 @@ impl RemoteListenerSlot {
         }
     }
 
-    /// True when doctor should treat this row as a problem.
+    /// True when doctor should treat this row as a problem. One that only
+    /// stands in for another is none.
     #[must_use]
     pub const fn is_unhealthy(&self) -> bool {
-        self.expected && !self.bound
+        self.expected && !self.bound && self.instead_of.is_none()
     }
 }
 
@@ -277,10 +298,19 @@ impl RemoteListenersReport {
     }
 
     /// Upsert a slot by transport (later writes win for the same transport);
-    /// relay rows are keyed by transport and relay, one per connector.
+    /// relay rows are keyed by transport and relay, one per connector. A row
+    /// that stands in for another is kept beside it, until it is known what became of that one.
     pub fn upsert(&mut self, slot: RemoteListenerSlot) {
+        let gave_up = slot.disabled_reason.is_some() && slot.waiting.is_none();
+        let is_settled = slot.bound || gave_up;
+        if is_settled && slot.instead_of.is_none() {
+            let stands_in = |row: &RemoteListenerSlot| row.instead_of.is_some();
+            self.listeners
+                .retain(|row| row.transport != slot.transport || !stands_in(row));
+        }
         let same = |row: &RemoteListenerSlot| {
             row.transport == slot.transport
+                && row.instead_of.is_some() == slot.instead_of.is_some()
                 && (slot.transport != RemoteListenerTransport::Relay || row.addr == slot.addr)
         };
         if let Some(existing) = self.listeners.iter_mut().find(|row| same(row)) {
@@ -288,6 +318,21 @@ impl RemoteListenersReport {
         } else {
             self.listeners.push(slot);
         }
+    }
+
+    /// What is open, or could not be, only because phux 1.x has a port that
+    /// the person configured. For humans.
+    pub fn stand_ins(&self) -> impl Iterator<Item = String> + '_ {
+        self.listeners.iter().filter_map(|slot| {
+            let why = slot.stand_in_label()?;
+            let addr = slot.addr.as_deref().unwrap_or("?");
+            let is = if slot.bound {
+                "open"
+            } else {
+                "taken, so not open"
+            };
+            Some(format!("{} {addr} {is} {why}", slot.transport))
+        })
     }
 
     /// Rows where the server expected a bind and does not have one.
@@ -380,6 +425,26 @@ mod tests {
             old.listeners[0].unbound_label(),
             "disabled (no_overlay_address)"
         );
+    }
+
+    /// Its port is closed when the search for the real one ends, however it
+    /// ends.
+    #[test]
+    fn a_second_port_is_named_only_while_the_first_is_waited_for() {
+        let quic = RemoteListenerTransport::Quic;
+        let refused = ListenerDisabledReason::BindFailed;
+        for ended in [
+            RemoteListenerSlot::bound(quic, "a:1"),
+            RemoteListenerSlot::disabled(quic, Some("a:1".into()), refused),
+        ] {
+            let mut report = RemoteListenersReport::new();
+            report.upsert(RemoteListenerSlot::waiting(quic, "a:1", "in use"));
+            report.upsert(RemoteListenerSlot::bound(quic, "a:3").standing_in_for("a:1"));
+            report.upsert(RemoteListenerSlot::waiting(quic, "a:1", "no address"));
+            assert_eq!(report.stand_ins().count(), 1);
+            report.upsert(ended.clone());
+            assert_eq!(report.listeners, [ended]);
+        }
     }
 
     /// Each connector keeps its own relay row, replaced in place as its

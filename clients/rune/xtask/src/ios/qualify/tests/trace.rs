@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use super::super::diagnostics::{PHASES, row as parse_row, validate_trace};
 use super::{Fixture, error, ok, read, row, trace, write};
 
+mod two;
+
 /// Both fixture processes launched and reported, each with a sealed trace.
 fn diagnostics_lane() -> Fixture {
     let mut fixture = Fixture::launched(|_| ok());

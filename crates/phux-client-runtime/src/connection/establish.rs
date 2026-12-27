@@ -184,14 +184,8 @@ async fn establish_quic(plan: &QuicDial) -> Result<Io, DialFailure> {
 pub(super) async fn dial(target: &Target, options: ConnectOptions) -> Result<Io, ConnectionEnd> {
     let name = target.name.as_str();
     tokio::time::timeout(options.dial_timeout, async {
-        super::trace::phase("dial_plan_started");
-        let plan = target.plan_dial().await.map_err(|error| match error {
-            PlanError::Refused(message) => ConnectionEnd::Refused(message),
-            PlanError::Unresolved(message) => ConnectionEnd::Dropped(Some(message)),
-        })?;
-        super::trace::phase("dial_plan_ready");
         // As 1.x clients expect.
-        let plan = plan.without_a_server(NoServer::Start);
+        let plan = plan(target).await?.without_a_server(NoServer::Start);
         establish(&plan).await.map_err(|failure| failure.end(name))
     })
     .await
@@ -199,6 +193,17 @@ pub(super) async fn dial(target: &Target, options: ConnectOptions) -> Result<Io,
         super::trace::phase("dial_deadline");
         ConnectionEnd::Dropped(Some(timed_out(name, options.dial_timeout)))
     })?
+}
+
+/// What to dial for `target`.
+pub(super) async fn plan(target: &Target) -> Result<Dial, ConnectionEnd> {
+    super::trace::phase("dial_plan_started");
+    let plan = target.plan_dial().await.map_err(|error| match error {
+        PlanError::Refused(message) => ConnectionEnd::Refused(message),
+        PlanError::Unresolved(message) => ConnectionEnd::Dropped(Some(message)),
+    })?;
+    super::trace::phase("dial_plan_ready");
+    Ok(plan)
 }
 
 #[cfg(test)]

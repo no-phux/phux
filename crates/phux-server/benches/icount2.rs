@@ -181,6 +181,7 @@ impl Who {
             up: None,
             answers: None,
             scale: None,
+            gives_way: None,
             asked_by: None,
         };
         ready.room.hear(seat, &framed(open));

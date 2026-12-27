@@ -13,8 +13,8 @@ use phux_protocol::v2::server::AppliedOk;
 use tokio::time::Instant;
 
 use super::face::{Face, Fault};
-use super::pane::MOST_WAITING;
 use super::shell;
+use phux_client_core::shown::MOST_WAITING;
 
 /// How long what is typed waits for a new block.
 const PATIENCE: Duration = Duration::from_secs(5);

@@ -52,6 +52,8 @@ pub(super) struct View {
     pub(super) input: Vec<Tag>,
     /// It has no say in how large the block is.
     pub(super) looks: bool,
+    /// Its size counts only while no other has one, whenever it comes.
+    pub(super) gives_way: bool,
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,

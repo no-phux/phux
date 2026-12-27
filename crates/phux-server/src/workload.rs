@@ -49,6 +49,8 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 use jiff::Timestamp;
+#[cfg(feature = "line2")]
+use phux_protocol::scope::{EffectiveClause, EffectiveScopeSet};
 use serde::{Deserialize, Serialize};
 
 // Names `tests` reaches through `use super::*`.
@@ -320,6 +322,29 @@ pub(crate) const PAIRED_DEVICE_WATCH_SCOPES: [&str; 2] = ["observe@display", "ob
 /// inference and an explicit owner-requested repair. Loading it never adds verbs.
 pub(crate) const LEGACY_PAIRED_DEVICE_SCOPE: &str =
     "inventory,observe,create,bind,input,signal@global";
+
+/// Whether these are the rights of a device that was paired with
+/// [`LEGACY_PAIRED_DEVICE_SCOPE`] and not repaired since. It may have been
+/// given the watch grants later.
+#[cfg(feature = "line2")]
+pub(crate) fn is_legacy_pairing(clauses: &[EffectiveClause]) -> bool {
+    let gives = |scope: &str| {
+        let scope = parse_ceiling(&[scope.to_owned()]).ok()?;
+        EffectiveScopeSet::unattenuated(&scope).ok()
+    };
+    let is_of = |scope: &str, clause: &EffectiveClause| {
+        gives(scope).is_some_and(|gives| gives.clauses().contains(clause))
+    };
+    let mut others = clauses
+        .iter()
+        .filter(|clause| !is_of(LEGACY_PAIRED_DEVICE_SCOPE, clause));
+    let watches = |clause| {
+        PAIRED_DEVICE_WATCH_SCOPES
+            .iter()
+            .any(|to| is_of(to, clause))
+    };
+    others.clone().count() < clauses.len() && others.all(watches)
+}
 
 /// Who a registry credential was enrolled for (ADR-0163 §6,
 /// `docs/remote.md#who-can-connect`): a person's paired device, or an automation.

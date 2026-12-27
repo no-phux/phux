@@ -20,8 +20,6 @@ use phux_client_core::engine::ghostty::{GhosttyAdapter, GhosttyReplica};
 use phux_client_core::engine::{
     CanonicalGeometry, DocumentPoint, DocumentSpace, EngineDocumentSelection,
 };
-#[cfg(feature = "engine")]
-use phux_client_core::grid::GridProjector;
 use phux_client_core::history::HistoryCacheConfig;
 #[cfg(feature = "engine")]
 use phux_client_core::history::{DocumentAnchorId, HistoryStatus};
@@ -37,9 +35,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{AgentEvent, CloseReason};
 
 #[cfg(feature = "engine")]
-use crate::publication::{
-    CatchUp, FrameColors, FrameKey, GridBuffer, GridDamage, GridFrame, Publication, Rgb, Scrollbar,
-};
+use crate::publication::{CatchUp, FrameKey, GridBuffer, GridDamage, GridFrame, Publication};
 
 #[cfg(feature = "engine")]
 type Adapter = GhosttyAdapter;

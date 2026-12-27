@@ -29,7 +29,7 @@ pub(super) fn receipt() -> Value {
 
 #[test]
 fn rows_then_the_terminal_a_row_opened_then_the_inbox_is_valid() {
-    validate_reader(&receipt()).unwrap();
+    validate_reader(&receipt(), false).unwrap();
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn rejects_unread_rows_unopened_terminals_and_a_missing_inbox() {
     for (index, case) in cases.iter().enumerate() {
         let mut value = receipt();
         case(&mut value);
-        assert!(validate_reader(&value).is_err(), "case {index}");
+        assert!(validate_reader(&value, false).is_err(), "case {index}");
     }
 }
 
@@ -88,4 +88,18 @@ fn an_invalid_or_missing_reader_receipt_fails_before_the_screenshot() {
         assert!(fixture.lane.qualify_reader(42).is_err());
         assert!(!fixture.out("ios-reader-inbox.png").exists());
     }
+}
+
+#[test]
+fn over_protocol_2_a_block_is_a_row_under_its_session() {
+    let mut two = receipt();
+    validate_reader(&two, true).unwrap_err();
+    let block = stop("phone-two-block-row-@1", "button", "zsh, Running");
+    let head = stop("phone-two-session-head-@1", "button", SESSION);
+    two["sessions"] = json!([head, block]);
+    two["activated"] = json!("phone-two-block-row-@1");
+    validate_reader(&two, true).unwrap();
+    validate_reader(&two, false).unwrap_err();
+    two["sessions"][0]["label"] = json!("elsewhere");
+    validate_reader(&two, true).unwrap_err();
 }

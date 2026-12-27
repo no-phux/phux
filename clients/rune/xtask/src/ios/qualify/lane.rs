@@ -83,6 +83,8 @@ pub(crate) struct Lane {
     pub transport: String,
     pub app: PathBuf,
     pub phux: PathBuf,
+    /// Serve with a 2.0 server.
+    pub line_two: bool,
     pub out: PathBuf,
     pub scratch: PathBuf,
     pub bundle_id: String,

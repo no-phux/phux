@@ -277,6 +277,12 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
     if d.native.is_some() && super::accessory::editing(d) {
         return None;
     }
+    #[cfg(feature = "line2")]
+    if let Some(two) = d.two() {
+        let pane = two.pane.as_ref().filter(|pane| pane.takes_typing())?;
+        let block = pane.block;
+        return Some(Target::Terminal(format!("{connection}:two:{block}")));
+    }
     let shown = d.connection.shown.as_ref()?;
     if d.is_document(&shown.resource) || crate::features::draws(d, &shown.resource).is_some() {
         return None;

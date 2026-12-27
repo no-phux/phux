@@ -110,7 +110,7 @@ pub(in crate::server2) struct Place {
 /// One at the other end of a connection.
 pub(in crate::server2) struct Guest {
     pub(in crate::server2) host: Host,
-    pub(super) id: u32,
+    pub(in crate::server2) id: u32,
     written: Written,
     /// Bytes of it that were not read yet.
     bytes: BytesMut,
@@ -448,6 +448,7 @@ pub(in crate::server2) fn view(block: wire::BlockRef, request_id: u32) -> FromCl
         up: None,
         answers: None,
         scale: None,
+        gives_way: None,
         asked_by: None,
     };
     open.into()
@@ -475,6 +476,7 @@ pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromCl
         input: wire::Opaque::new("text/plain", &b"sent"[..]),
         quiet_ms: None,
         for_reader: None,
+        run: None,
         asked_by: None,
     };
     send.into()

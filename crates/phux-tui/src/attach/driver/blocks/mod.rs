@@ -27,7 +27,6 @@ mod note;
 mod open;
 mod pane;
 mod person;
-mod picture;
 mod point;
 mod run;
 mod says;

@@ -128,10 +128,11 @@ fn pane_in(
     let mut cursor = None;
     let mut below = 0;
     let mut is_cut_off = false;
-    if let Some((picture, renderer)) = pane.drawable() {
+    let renderer = &mut pane.renderer;
+    if let Some(picture) = pane.shown.seen() {
         let walk = ReplicaWalk {
-            terminal: &picture.terminal,
-            generation: picture.number,
+            terminal: picture.terminal(),
+            generation: picture.number(),
         };
         if whole {
             renderer.invalidate_front();
@@ -140,7 +141,7 @@ fn pane_in(
             .render_at_letterboxed(walk, out, at, size, picture.extent(), whole)
             .map_err(io::Error::other)?;
         below = picture.below();
-        is_cut_off = picture.leaves_out && picture.is_at_top();
+        is_cut_off = picture.leaves_out() && picture.is_at_top();
         cursor = renderer.last_cursor().filter(|_| below == 0);
     }
     if below > 0 {

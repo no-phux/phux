@@ -24,6 +24,8 @@ mod resource;
 mod section;
 mod states;
 mod switcher;
+#[cfg(feature = "line2")]
+mod two;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;
@@ -227,11 +229,30 @@ fn note(words: impl Into<String>, p: &Look) -> El {
         .child(crate::ui::note(crate::ui::Note::Body, words, p))
 }
 
+#[cfg(feature = "line2")]
+use two::other_version;
+
+#[cfg(not(feature = "line2"))]
+const fn other_version(_: &Desk, _: &Look) -> Option<El> {
+    None
+}
+
+/// The sessions of the computer on the phone.
+fn inventory_of(desk: &Desk, query: &str, p: &Look) -> El {
+    #[cfg(feature = "line2")]
+    if let Some(sessions) = two::sessions(desk, &inventory::terms(query), p) {
+        return sessions;
+    }
+    #[cfg(not(feature = "line2"))]
+    let _ = query;
+    session_list(desk, p)
+}
+
 fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
     let search = search(phone, p);
     let query = phone.query.text.trim();
-    let inventory = session_list(desk, p).key("phone-session-inventory");
+    let inventory = inventory_of(desk, query, p).key("phone-session-inventory");
     // Done dismisses the keyboard, not the filter. Keep matches (including
     // Show all) in place, with destinations still reachable below them.
     let destinations = (!phone.query.focused).then(|| {
@@ -240,6 +261,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .w_full()
             .gap(grid::block_gap(p))
             .child(connections(desk, p))
+            .children(other_version(desk, p))
     });
     let list = col().w_full().gap(grid::block_gap(p));
     let large_text = p.large_text();
@@ -259,7 +281,11 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     } else {
         list.children(destinations).child(inventory)
     };
-    let footer = dock::footer(desk, query, starter, p);
+    let footer = if desk.shows_two() {
+        el()
+    } else {
+        dock::footer(desk, query, starter, p)
+    };
     let margin = grid::margin();
     // The scroller spans the page and its content keeps the margin, so a
     // keyboard ring around a card-wide row is never cut by the viewport.

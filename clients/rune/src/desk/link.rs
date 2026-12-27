@@ -328,7 +328,17 @@ impl Desk {
         );
     }
 
-    fn connect(&mut self, mut target: Target) {
+    /// Connect to the computer at `target`, in the newest version that it
+    /// speaks.
+    fn connect(&mut self, target: Target) {
+        #[cfg(feature = "line2")]
+        if self.meet_two(&target) {
+            return;
+        }
+        self.connect_old(target);
+    }
+
+    pub(in crate::desk) fn connect_old(&mut self, mut target: Target) {
         // The machine the person chose may ask for a password or 2FA code;
         // background watchers never get a dialog and ride its login.
         target.ssh_askpass = crate::askpass::program();

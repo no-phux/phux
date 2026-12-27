@@ -51,7 +51,7 @@ fn resumed_marker() -> String {
 fn ready_zero_snapshots_pass_for_both_transports_and_phases() {
     for transport in ["quic", "wss"] {
         for resumed in [false, true] {
-            validate_report(&report_for(transport, resumed), transport, resumed).unwrap();
+            validate_report(&report_for(transport, resumed), transport, resumed, false).unwrap();
         }
     }
 }
@@ -59,7 +59,7 @@ fn ready_zero_snapshots_pass_for_both_transports_and_phases() {
 #[test]
 fn report_rejects_missing_false_wrong_type_and_error() {
     let report = valid_report();
-    validate_report(&report, "quic", false).unwrap();
+    validate_report(&report, "quic", false, false).unwrap();
     let bad = [
         ("connected", json!(false)),
         ("schema", json!("1")),
@@ -76,7 +76,7 @@ fn report_rejects_missing_false_wrong_type_and_error() {
     for (field, value) in bad {
         let report = with(&report, field, value.clone());
         assert!(
-            validate_report(&report, "quic", false).is_err(),
+            validate_report(&report, "quic", false, false).is_err(),
             "{field}={value}"
         );
     }
@@ -88,12 +88,12 @@ fn report_rejects_missing_false_wrong_type_and_error() {
         "input_contracts",
     ] {
         assert!(
-            validate_report(&without(&report, field), "quic", false).is_err(),
+            validate_report(&without(&report, field), "quic", false, false).is_err(),
             "{field}"
         );
     }
     for error in [Value::Null, json!(false), json!("")] {
-        validate_report(&with(&report, "error", error), "quic", false).unwrap();
+        validate_report(&with(&report, "error", error), "quic", false, false).unwrap();
     }
 }
 
@@ -110,10 +110,12 @@ fn readiness_and_refusal_counts_are_present_and_strictly_typed() {
             for (field, values) in &invalid {
                 for bad in values {
                     let report = with(&report, field, bad.clone());
-                    let result = validate_report(&report, transport, resumed);
+                    let result = validate_report(&report, transport, resumed, false);
                     assert!(result.is_err(), "{transport} {resumed} {field}={bad}");
                 }
-                assert!(validate_report(&without(&report, field), transport, resumed).is_err());
+                assert!(
+                    validate_report(&without(&report, field), transport, resumed, false).is_err()
+                );
             }
         }
     }
@@ -122,9 +124,11 @@ fn readiness_and_refusal_counts_are_present_and_strictly_typed() {
 #[test]
 fn native_report_proves_the_requested_transport_not_just_any_connection() {
     let report = report_for("quic", false);
-    assert!(validate_report(&report, "wss", false).is_err());
+    assert!(validate_report(&report, "wss", false, false).is_err());
     for transport in [json!("quic"), json!("paired-wss"), json!(null)] {
-        assert!(validate_report(&with(&report, "transport", transport), "quic", false).is_err());
+        assert!(
+            validate_report(&with(&report, "transport", transport), "quic", false, false).is_err()
+        );
     }
 }
 
@@ -147,39 +151,45 @@ fn initial_composer_claim_requires_completed_strict_state() {
         let report = report_for(transport, false);
         for bad in &invalid {
             let report = with(&report, "composer", bad.clone());
-            assert!(validate_report(&report, transport, false).is_err(), "{bad}");
+            assert!(
+                validate_report(&report, transport, false, false).is_err(),
+                "{bad}"
+            );
         }
-        assert!(validate_report(&without(&report, "composer"), transport, false).is_err());
+        assert!(validate_report(&without(&report, "composer"), transport, false, false).is_err());
         let unclaimed = without(&report, "composer_through_native");
-        assert!(validate_report(&unclaimed, transport, false).is_err());
+        assert!(validate_report(&unclaimed, transport, false, false).is_err());
     }
 }
 
 #[test]
 fn resumed_composer_claim_requires_state_but_absence_does_not() {
     let report = report_for("quic", true);
-    validate_report(&report, "quic", true).unwrap();
+    validate_report(&report, "quic", true, false).unwrap();
     let report = with(&report, "composer_through_native", json!(true));
-    assert!(validate_report(&report, "quic", true).is_err());
+    assert!(validate_report(&report, "quic", true, false).is_err());
     let done = json!({"draft_empty": true, "pending": false});
-    validate_report(&with(&report, "composer", done), "quic", true).unwrap();
+    validate_report(&with(&report, "composer", done), "quic", true, false).unwrap();
 }
 
 #[test]
 fn import_confirmation_and_key_tag_are_required() {
     let report = valid_report();
     for field in ["onboarding_import", "onboarding_confirmed"] {
-        assert!(validate_report(&with(&report, field, json!(false)), "quic", false).is_err());
-        assert!(validate_report(&without(&report, field), "quic", false).is_err());
+        assert!(
+            validate_report(&with(&report, field, json!(false)), "quic", false, false).is_err()
+        );
+        assert!(validate_report(&without(&report, field), "quic", false, false).is_err());
     }
     let resumed = report_for("quic", true);
     for field in ["onboarding_import", "onboarding_confirmed"] {
-        assert!(validate_report(&with(&resumed, field, json!(true)), "quic", true).is_err());
+        assert!(validate_report(&with(&resumed, field, json!(true)), "quic", true, false).is_err());
     }
     assert!(
         validate_report(
             &with(&report, "resumed_identity", json!(true)),
             "quic",
+            false,
             false
         )
         .is_err()
@@ -192,7 +202,7 @@ fn import_confirmation_and_key_tag_are_required() {
         json!("11111111111141118111111111111111"),
     ] {
         assert!(
-            validate_report(&with(&report, "key_id", key.clone()), "quic", false).is_err(),
+            validate_report(&with(&report, "key_id", key.clone()), "quic", false, false).is_err(),
             "{key}"
         );
     }
@@ -222,7 +232,7 @@ fn native_report_requires_the_control_stability_contract() {
         let kept: Vec<_> = INPUT_CONTRACTS.iter().filter(|c| **c != contract).collect();
         let report = with(&valid_report(), "input_contracts", json!(kept));
         assert!(
-            validate_report(&report, "quic", false).is_err(),
+            validate_report(&report, "quic", false, false).is_err(),
             "{contract}"
         );
     }
@@ -479,4 +489,17 @@ fn resumed_composer_claim_also_requires_its_selected_grid_output() {
     assert!(validate_tree(&tree, &report, &marker).is_err());
     grid(&mut tree).push(label(COMPOSER));
     validate_tree(&tree, &report, &marker).unwrap();
+}
+
+#[test]
+fn a_report_must_be_of_the_protocol_that_the_server_speaks() {
+    let one = report_for("quic", false);
+    validate_report(&one, "quic", false, true).unwrap_err();
+    let two = with(
+        &without(&one, "composer_through_native"),
+        "protocol",
+        json!(2),
+    );
+    validate_report(&two, "quic", false, true).unwrap();
+    validate_report(&two, "quic", false, false).unwrap_err();
 }

@@ -24,12 +24,12 @@ use super::away::TRY;
 use super::change::{About, plain};
 use super::face::{Face, Fault};
 use super::next::Typing;
-use super::pane::MOST_WAITING;
 use super::{Left, join, shell};
 use crate::attach::input_dispatch::pickers::{needs_you, new_session_item};
 use crate::attach::resolved;
 use crate::attach::tty_input::TtyInput;
 use crate::render::overlay::{PromptOverlay, SelectItem, SelectList};
+use phux_client_core::shown::MOST_WAITING;
 
 /// How long the terminal has to be quiet until all that was typed is read.
 const QUIET: Duration = Duration::from_millis(20);

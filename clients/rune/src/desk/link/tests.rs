@@ -492,6 +492,8 @@ fn transport_errors_read_as_words() {
 #[test]
 fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
     let mut desk = crate::test_support::window();
+    // One on no socket of its own, which is what an install helps.
+    desk.launch.pinned = None;
     assert_eq!(desk.standing(), Standing::NoCli(None));
     // What `install_phux` sets before its worker runs the real installer.
     desk.link.installing = true;

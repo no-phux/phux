@@ -1,4 +1,6 @@
 use super::*;
+use crate::desk::phone::navigation::Page;
+use crate::ui::tokens::phone::Scale;
 
 fn contrast(a: Color, b: Color) -> f32 {
     crate::theme::contrast(a, b)
@@ -63,7 +65,7 @@ fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
     for (dark, theme) in [(true, "phux"), (false, "phux-light")] {
         desk.follow_appearance(dark);
         let expected = crate::theme::color(crate::theme::find(theme).unwrap().background);
-        assert_eq!(terminal_ground(&desk), expected);
+        assert_eq!(super::ground::terminal_ground(&desk), expected);
         assert_eq!(edge_color(&desk), expected);
     }
     desk.follow_appearance(true);

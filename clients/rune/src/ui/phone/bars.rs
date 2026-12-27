@@ -368,7 +368,7 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
 // Remount only this invisible marker on selection or keyboard dismissal.
 // The label keeps its identity throughout the change, and scrolling by
 // hand doesn't trigger another reveal.
-fn reveal_selection(strip: &'static str, key: String) -> El {
+pub(super) fn reveal_selection(strip: &'static str, key: String) -> El {
     el().key(format!("{key}-reveal"))
         .pin(Some(0.0), Some(0.0), None, None)
         .a11y_hidden()

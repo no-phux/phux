@@ -14,7 +14,7 @@ use super::lane::{Lane, copy_private, remove, text};
 
 /// The bridge's closed phase vocabulary (ios/bridge/src/diagnostics.rs).
 #[rustfmt::skip]
-pub(crate) const PHASES: [&str; 55] = [
+pub(crate) const PHASES: [&str; 67] = [
     "attempt_started", "dial_started", "dial_connected", "dial_deadline", "dial_plan_started",
     "dial_plan_ready", "ws_resolve", "ws_tcp_connect", "ws_tls_config", "ws_tls_handshake",
     "ws_upgrade", "ws_upgraded", "tls_sign_started", "tls_sign_returned", "hello_sent",
@@ -26,7 +26,9 @@ pub(crate) const PHASES: [&str; 55] = [
     "enroll_relay_connect", "enroll_open_stream", "enroll_write", "enroll_read", "enroll_drain",
     "enroll_decode", "enroll_chain", "enroll_succeeded", "enroll_failed", "enroll_deadline",
     "enroll_refused", "enroll_authority_changed", "enroll_unreachable", "enroll_stalled",
-    "enroll_exchange_failed",
+    "enroll_exchange_failed", "over_socket", "over_ssh", "over_link", "over_quic", "over_ws",
+    "over_iroh", "beside_old", "hello_deadline", "answered_old", "answered_two", "end_old",
+    "end_nonsense",
 ];
 /// The phases one attempt passes on its way to a usable inventory.
 #[rustfmt::skip]
@@ -119,6 +121,25 @@ pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
             bail!("enrollment failure cannot be erased by later inventory");
         }
         validate_input_sequence(&rows)?;
+    }
+    Ok(summary)
+}
+
+/// Over protocol 2 a run that reported passes the same phases as over 1.x, and
+/// on the attempt that became usable a server of protocol 2 answered.
+pub(crate) fn validate_trace_two(data: &[u8], ready: bool) -> Result<Summary> {
+    let summary = validate_trace(data, ready)?;
+    if ready {
+        let rows = std::str::from_utf8(data)?.lines().map(row);
+        let mut attempts: HashMap<_, BTreeSet<String>> = HashMap::new();
+        for row in rows.collect::<Result<Vec<_>>>()? {
+            let attempt = attempts.entry((row.connection, row.attempt)).or_default();
+            attempt.insert(row.phase);
+        }
+        let answered = attempts.values().any(|phases| {
+            phases.contains("answered_two") && READY.iter().all(|phase| phases.contains(*phase))
+        });
+        ensure!(answered, "no usable attempt that protocol 2 answered");
     }
     Ok(summary)
 }
@@ -283,7 +304,12 @@ impl Lane {
         row["completion_file"] = completion_file.into();
         row["completion_sha256"] = sha256(&completion).into();
         row["sha256"] = sha256(&data).into();
-        let summary = validate_trace(&data, self.diagnostic_reports.contains(prefix))?;
+        let reported = self.diagnostic_reports.contains(prefix);
+        let summary = if self.line_two {
+            validate_trace_two(&data, reported)?
+        } else {
+            validate_trace(&data, reported)?
+        };
         if let (Some(fields), Value::Object(more)) = (row.as_object_mut(), json!(summary)) {
             fields.extend(more);
         }

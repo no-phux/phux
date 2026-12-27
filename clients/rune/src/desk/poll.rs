@@ -14,6 +14,19 @@ impl Desk {
         self.waits.begin(key, self.clock + wait);
     }
 
+    /// Keep on with what is dictated. True when that is over.
+    fn tend_dictation(&mut self, tx: &mut Tx) -> bool {
+        let dictating = self
+            .phone
+            .as_ref()
+            .is_some_and(|p| p.dictation.is_some() || p.agent.is_some());
+        if self.follow_dictation() {
+            tx.wake_after(Duration::from_millis(250));
+            return false;
+        }
+        dictating
+    }
+
     /// Drain the runtime once. True when anything on screen may have changed.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.clock = clock;
@@ -48,6 +61,8 @@ impl Desk {
         // Before the client check: keys waiting on a link that lost its
         // client are refused out loud, not kept.
         let updated = updated | self.tend_waiting(tx);
+        #[cfg(feature = "line2")]
+        let updated = updated | self.poll_two(tx);
         self.sync_menu();
         // The which-key panel's coming up moves as a notice's going does.
         let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
@@ -66,15 +81,7 @@ impl Desk {
         } else {
             changed |= held && self.connection.reveal.is_none();
         }
-        let dictating = self
-            .phone
-            .as_ref()
-            .is_some_and(|p| p.dictation.is_some() || p.agent.is_some());
-        if self.follow_dictation() {
-            tx.wake_after(Duration::from_millis(250));
-        } else {
-            changed |= dictating;
-        }
+        changed |= self.tend_dictation(tx);
         let rearrange = updated || observed.rearrange;
         changed |= self.drop_dead_views(&client) | self.tend_popup(&client, tx);
         let opened = self.settle_home(&client) | self.open_wanted(&client);

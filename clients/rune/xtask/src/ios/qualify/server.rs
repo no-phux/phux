@@ -49,6 +49,17 @@ struct Pair {
     enrollment_ticket: String,
 }
 
+/// Whether the server that wrote `log` is the one asked for: a phux without 2.0
+/// would serve 1.x at any socket.
+pub(crate) fn came_up(line_two: bool, log: &str) -> Result<()> {
+    let is_two = log.contains("server: phux 2.0 (");
+    ensure!(
+        is_two == line_two,
+        "the wrong server came up; see server.log"
+    );
+    Ok(())
+}
+
 impl Lane {
     /// Prepare this lane's private environment, policy and workload authority.
     fn prepare_server(&mut self) -> Result<Env> {
@@ -80,7 +91,10 @@ impl Lane {
     /// Start the isolated, paired dev server: the connection document the
     /// fresh simulator imports.
     pub(crate) fn start_server(&mut self) -> Result<Value> {
-        let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
+        // A 2.0 server is asked for by the name of its socket.
+        let name = if self.line_two { "phux2.sock" } else { "s" };
+        let socket = self.scratch.join(name);
+        let address = text(&socket);
         let env = self.prepare_server()?;
         let log = File::create(self.out.join("server.log"))?;
         let mut command = Command::new(&self.phux);
@@ -110,6 +124,10 @@ impl Lane {
             ensure!(!late, "isolated dev server never listened");
             self.host.clock.sleep(0.1);
         }
+        came_up(
+            self.line_two,
+            &fs::read_to_string(self.out.join("server.log"))?,
+        )?;
         self.pair_server(&env, &address)
     }
 

@@ -126,7 +126,7 @@ pub struct Resolved {
     pub aimed: bool,
     /// The socket a flag or the environment named. `socket` holds the last
     /// answer, which may be a failure; this never stops being the address.
-    pinned: Option<PathBuf>,
+    pub(crate) pinned: Option<PathBuf>,
     /// `--phux`, kept for searching again.
     named_phux: Option<PathBuf>,
     embedded: bool,
@@ -134,6 +134,9 @@ pub struct Resolved {
 
 impl Resolved {
     /// A run with no server, for tests that only want a window's state.
+    /// Its socket is pinned to one that is not there: without that, a window
+    /// polled for longer than the retry waits would find the server of
+    /// whoever runs the tests, and attach to it.
     #[cfg(test)]
     pub(crate) fn offline(why: &str) -> Self {
         Self {
@@ -141,7 +144,7 @@ impl Resolved {
             session: None,
             phux: None,
             aimed: true,
-            pinned: None,
+            pinned: Some("/nonexistent/phux.sock".into()),
             named_phux: None,
             embedded: false,
         }

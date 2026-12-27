@@ -182,6 +182,7 @@ pub fn look(
             up: None,
             answers: Some(true),
             scale,
+            gives_way: None,
             asked_by: None,
         };
         open.into()

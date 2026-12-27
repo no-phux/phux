@@ -1,8 +1,10 @@
 //! Replica lifetime, projection state, and input-mode queries.
 
+use crate::projection::Projection;
+
 use super::{
-    CanonicalGeometry, ClosedReplica, EngineError, GhosttyReplica, GridProjector, InputEligibility,
-    MouseMode, ProjectorSlot, ReplicaInfo, engine_error, images, monotonic_ms,
+    CanonicalGeometry, ClosedReplica, EngineError, GhosttyReplica, InputEligibility, MouseMode,
+    ProjectorSlot, ReplicaInfo, engine_error, monotonic_ms,
 };
 use super::{Owner, ResourceId};
 
@@ -149,16 +151,13 @@ impl Owner {
                 .set_cell_pixels(*width, *height)
                 .map_err(|error| engine_error(error.to_string()))?;
         }
-        let projector = GridProjector::new().map_err(|error| {
-            EngineError::Engine(format!("render state allocation failed: {error}"))
-        })?;
+        let projection = Projection::new()?;
         self.reset_generation_presentations(id, geometry);
         self.projectors.insert(
             id.clone(),
             ProjectorSlot {
                 token,
-                projector,
-                images: images::Images::default(),
+                projection,
                 reader: None,
                 valid: false,
             },
