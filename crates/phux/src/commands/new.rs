@@ -4,9 +4,7 @@ use std::process::ExitCode;
 use phux_protocol::ids::IdempotencyKey;
 use phux_protocol::wire::frame::SessionLifetime;
 
-use crate::commands::attach::{
-    client_cwd, interactive_tty_preflight, report_attach_end, run_attach_once,
-};
+use crate::commands::attach::{attach, client_cwd, interactive_tty_preflight};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 
 mod create;
@@ -201,13 +199,8 @@ fn run_new_attached(
     };
 
     let dial = target.dial();
-    match rt.block_on(run_attach_once(&dial, session_target)) {
-        Ok(attach_end) => {
-            // phux-i0e8.2.2: same one-line ending explanation as `phux
-            // attach` — a last-pane death is named, a detach stays quiet.
-            report_attach_end(attach_end);
-            ExitCode::SUCCESS
-        }
+    match rt.block_on(attach(&dial, &session_target, None, None)) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             warn!("session '{name}' was created; inspect `phux ls` before retrying the attach");
             target.report_attach_failure(&err, &name);

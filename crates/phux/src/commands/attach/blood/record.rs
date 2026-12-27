@@ -1,5 +1,5 @@
 //! `--rec` for the Blood client. The client writes into a pipe, and what comes
-//! out goes on to the terminal and to the recorder of the built-in UI.
+//! out goes on to the terminal and to the recorder.
 //!
 //! The recorder has a thread of its own, so that a slow disk does not hold up
 //! the screen. When it falls too far behind, or cannot write, the recording
@@ -54,7 +54,7 @@ fn start_with(path: &Path, most: usize) -> Result<(Tap, Recording), AttachError>
     let thread = std::thread::Builder::new()
         .name("phux-rec".to_owned())
         .spawn(move || {
-            // The interoperable version, as in the built-in UI's `--rec`.
+            // The version that other players read.
             match SessionRecorder::create(&path, None, CastVersion::V2) {
                 Ok(recorder) => {
                     let _ = opened.send(Ok(()));

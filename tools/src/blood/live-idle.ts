@@ -104,7 +104,7 @@ export async function idleCheck(
     server.run("new", "--json", "-s", "idle", "--", "/bin/sh", "-c", "echo ready; exec cat");
     const glass = new Glass(
       "blood",
-      clientCommand("blood", client, server, "idle"),
+      clientCommand(client, server, "idle"),
       server.env,
       80,
       24,

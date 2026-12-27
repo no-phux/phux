@@ -1,11 +1,13 @@
-# The end-to-end tests that attach phux's terminal UI, and which of them can
-# judge another client. `just blood-tui-check` runs `judges` with the Blood
-# client in its place, through $PHUX_TEST_BLOOD_TUI (crates/phux/tests/common/pty.rs).
-# Each of them fails with a client that does nothing, so a pass says something.
+# The end-to-end tests that attach. `just blood-tui-check` runs `judges` with the
+# client that $PHUX_TEST_BLOOD_TUI names (crates/phux/tests/common/pty.rs), and
+# `just e2e`, which has none, leaves them out. Each of them fails with a client
+# that does nothing, so a pass says something.
 # tools/src/blood/suites.test.ts fails when a file attaches a client and has no line here.
 
 judges = [
+  "automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp",
   "automation_e2e::send_keys_e2e::send_submit_counts_events_before_a_tagged_pane_times_out",
+  "first_five_minutes_e2e::installed_first_five_minutes_are_safe_and_coherent",
   "lifecycle_e2e::failure_ux_e2e::enabled_builtin_reaches_the_command_palette",
   "lifecycle_e2e::failure_ux_e2e::enabling_builtin_reloads_the_attached_palette",
   "lifecycle_e2e::failure_ux_e2e::malformed_chord_keeps_detach_alive",
@@ -16,6 +18,7 @@ judges = [
   "terminal_e2e::clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers",
   "terminal_e2e::cursor_color_e2e::a_program_cursor_colour_reaches_the_host_and_detach_resets_it",
   "terminal_e2e::ending_signals_e2e::a_signal_right_after_the_entry_gives_the_terminal_back",
+  "terminal_e2e::ending_signals_e2e::a_later_signal_ends_as_that_signal",
   "terminal_e2e::far_host_e2e::a_broken_link_is_made_again_and_the_attach_leaves_nothing_behind",
   "terminal_e2e::far_host_e2e::a_recording_goes_on_over_a_broken_link",
   "terminal_e2e::far_host_e2e::keys_lost_with_the_link_are_reported_and_not_sent_again",
@@ -49,16 +52,12 @@ judges = [
   "terminal_e2e::update_notice_e2e::harness_attach_hides_a_stubbed_newer_release",
 ]
 
-# Tests, or whole files, that attach a client and cannot judge this one.
+# Tests, or whole files, that show nothing of a client.
 [not-applicable]
-"automation_e2e::controller_client_e2e::watch_json_distinguishes_tui_cli_and_mcp" = "expects the Rust client's own name; this client says bphux"
 "lifecycle_e2e::failure_ux_e2e::attaching_a_missing_session_names_phux_new" = "`phux` refuses before it starts a client"
-"terminal_e2e::ending_signals_e2e::a_later_signal_leaves_in_order" = "expects the questions the Rust client asks the terminal before it leaves"
-"terminal_e2e::ending_signals_e2e" = "waits for the questions the Rust client asks the terminal on its way out; `blood-exits` sends this one the same signals"
 "terminal_e2e::native_e2e" = "`phux native`, a client of its own with no chrome"
 "terminal_e2e::decision" = "approval decisions, behind a feature of their own; not an attach"
 "credentials_e2e" = "`phux credentials`, not an attach"
-"first_five_minutes_e2e" = "tests an installed release, which has no Blood client"
 "lifecycle_e2e::pair_enable_e2e" = "`phux pair`, not an attach"
 "lifecycle_e2e::host_add_e2e" = "attaches to another machine"
 "lifecycle_e2e::relay_route_e2e" = "attaches to another machine"

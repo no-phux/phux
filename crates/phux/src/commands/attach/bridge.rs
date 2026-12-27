@@ -18,7 +18,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
 use super::far::tried;
-use super::reconnect::{ReconnectOutcome, verdict};
+use super::lost::Lost;
 
 /// How long the client's last frames, its leaving above all, may take to
 /// reach the server once it has ended.
@@ -26,11 +26,11 @@ const LAST_FRAMES: Duration = Duration::from_secs(2);
 
 /// Why no connection to the server can be had any more.
 pub(super) enum Ending {
-    /// Nothing ever came from it: the attach failed as it would have for the
-    /// built-in TUI, whose callers know what to say and what to repair.
+    /// Nothing ever came from it. Who began the attach knows what to say and
+    /// what to repair.
     NeverAttached(AttachError),
     /// It turned this client away for good.
-    Over(ReconnectOutcome),
+    Over(Lost),
 }
 
 /// The socket and the connections made through it. Dropping it removes the
@@ -123,7 +123,7 @@ impl Bridge {
             return Some(Ending::NeverAttached(error));
         }
         tracing::info!(%error, "lost the server connection");
-        verdict(&self.dial, error).ending().map(Ending::Over)
+        Lost::of(&self.dial, error).map(Ending::Over)
     }
 
     /// Let what the client sent before it ended arrive.

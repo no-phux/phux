@@ -1,8 +1,8 @@
-// How long a typed letter takes to be drawn, and how often a flood is: the Blood client and the
-// Rust one in turn, on one server, each on a terminal of ours.
+// How long a typed letter takes to be drawn, and how often a flood is: builds of the client in turn, on
+// one server, each on a terminal of ours.
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Server, until } from "./live.ts";
+import { clientCommand } from "./outer.ts";
 
 const WORK = "work";
 /** Letters that no escape sequence and no number has, so that each is found where it is drawn. */
@@ -11,19 +11,10 @@ const FLOOD = "while :; do seq 100000 199999; done";
 const FRAME = "\x1b[?2026h";
 /** The pane that is typed into floods, and no other. */
 const OWN = -1;
-/** A letter is too slow only when it takes both this many times what it takes in the Rust client and this
- * many milliseconds more. Either alone fails on a busy machine: of 360 letters each, taken in turns in
- * one idle pane, the p50 was 0.65 ms in Rust and 0.83 in Blood, but the p50 of a round of 40 went from
- * 0.42 to 0.84 and from 0.71 to 0.95, and those of three rounds of `blood-echo` from 0.62 to 0.65 and
- * from 0.65 to 1.54. */
-const SLOWER = 1.5;
-const LATER_MS = 1;
-/** A flood may take this many times the frames it takes in the Rust client. */
-const OFTENER = 1.25;
 /** Clock ticks a second, as `/proc/PID/stat` counts processor time. */
 const TICKS = 100;
 
-export interface Measure {
+interface Measure {
   /** Milliseconds from a key to its letter, sorted. */
   readonly echo: readonly number[];
   /** Frames, bytes and processor share while nobody types. */
@@ -97,7 +88,7 @@ class Terminal {
   }
 }
 
-export const at = (sorted: readonly number[], share: number): number =>
+const at = (sorted: readonly number[], share: number): number =>
   sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? Number.NaN;
 
 async function measure(
@@ -139,15 +130,15 @@ async function measure(
   }
 }
 
-/** Every scene for both clients, `rounds` times each in turn. */
+/** Every scene for each client, `rounds` times in turn: measured one after another, a busy moment of the
+ * machine would count for one of them alone. */
 export async function echoCheck(
-  clients: Record<string, string>,
+  clients: readonly string[],
   phux: string,
   rounds: number,
   letters: number,
   say: (line: string) => void,
-): Promise<Record<string, Record<string, Measure[]>>> {
-  const all: Record<string, Record<string, Measure[]>> = {};
+): Promise<void> {
   for (const [scene, floods, panes] of [
     ["idle, one pane", 0, 1],
     ["idle, twelve panes", 0, 12],
@@ -156,8 +147,7 @@ export async function echoCheck(
     ["the typed pane floods", OWN, 1],
   ] as const) {
     const server = new Server(phux);
-    const mine: Record<string, Measure[]> = {};
-    all[scene] = mine;
+    const all = clients.map((): Measure[] => []);
     try {
       await server.start();
       server.run(
@@ -179,24 +169,16 @@ export async function echoCheck(
         split = server.panes(WORK)[i > 3 ? i - 3 : 0] ?? first;
       }
       for (let round = 0; round < rounds; round++) {
-        for (const [name, path] of Object.entries(clients)) {
-          const command =
-            name === "rust"
-              ? [resolve(path), "--socket", server.socket, "attach", WORK]
-              : [resolve(path), "attach", server.socket, "--name", WORK];
-          const m = await measure(command, server, letters, floods === OWN);
-          (mine[name] ??= []).push(m);
-          say(
-            `${scene} · ${name} · echo p50 ${at(m.echo, 0.5).toFixed(2)} p90 ${at(m.echo, 0.9).toFixed(2)} p99 ${at(m.echo, 0.99).toFixed(2)} ms` +
-              ` · unattended ${m.frames.toFixed(0)} frames/s ${m.kilobytes.toFixed(0)} KiB/s ${(m.busy * 100).toFixed(0)}% cpu · typing ${m.typing.toFixed(0)} frames/s`,
-          );
+        for (const [i, client] of clients.entries()) {
+          const command = clientCommand(client, server, WORK);
+          all[i]?.push(await measure(command, server, letters, floods === OWN));
         }
       }
+      for (const [i, client] of clients.entries()) say(`${client} · ${scene} · ${summary(all[i] ?? [])}`);
     } finally {
       await server.close();
     }
   }
-  return all;
 }
 
 const median = (values: readonly number[]): number =>
@@ -205,57 +187,15 @@ const median = (values: readonly number[]): number =>
     0.5,
   );
 
-/** What of `blood` is over the limits, by scene. Letters count together over all rounds, so that a
- * moment when the machine was busy weighs little; of frames the middle round counts. */
-export function overLimits(all: Record<string, Record<string, Measure[]>>): string[] {
-  const out: string[] = [];
-  for (const [scene, { rust = [], blood = [] }] of Object.entries(all)) {
-    const compare = (
-      what: string,
-      theirs: number,
-      ours: number,
-      limit: number,
-      least: number,
-    ): void => {
-      if (ours > theirs * limit && ours > least)
-        out.push(`${scene}: ${what} ${ours.toFixed(2)}, Rust ${theirs.toFixed(2)}`);
-    };
-    const letters = (of: Measure[]): number[] => of.flatMap((m) => m.echo);
-    const each = (of: Measure[], what: (m: Measure) => number): number => median(of.map(what));
-    if (letters(rust).length > 0) {
-      const theirs = median(letters(rust));
-      compare("echo p50 ms", theirs, median(letters(blood)), SLOWER, theirs + LATER_MS);
-    }
-    // A clock tick or a notice is no flood.
-    compare(
-      "frames/s unattended",
-      each(rust, (m) => m.frames),
-      each(blood, (m) => m.frames),
-      OFTENER,
-      2,
-    );
-    compare(
-      "frames/s while typing",
-      each(rust, (m) => m.typing),
-      each(blood, (m) => m.typing),
-      OFTENER,
-      2,
-    );
-  }
-  return out;
-}
-
-/** Each scene in one line: all rounds together, Rust before Blood. */
-export function summary(all: Record<string, Record<string, Measure[]>>): string[] {
-  return Object.entries(all).map(([scene, { rust = [], blood = [] }]) => {
-    const [theirs, ours] = [rust, blood].map((of) =>
-      of.flatMap((m) => m.echo).toSorted((a, b) => a - b),
-    );
-    const pair = (what: (m: Measure) => number): string =>
-      [rust, blood].map((of) => median(of.map(what)).toFixed(0)).join(" / ");
-    const echo = (share: number): string =>
-      [theirs ?? [], ours ?? []].map((of) => at(of, share).toFixed(2)).join(" / ");
-    const letters = theirs?.length ? `echo ms p50 ${echo(0.5)} p90 ${echo(0.9)} · ` : "";
-    return `${scene} · ${letters}frames/s ${pair((m) => m.frames)} · while typing ${pair((m) => m.typing)}`;
-  });
+/** All rounds in one line. Letters count together; of the rest the middle round does. */
+function summary(rounds: readonly Measure[]): string {
+  const letters = rounds.flatMap((m) => m.echo).toSorted((a, b) => a - b);
+  const echo = (share: number): string => at(letters, share).toFixed(2);
+  const each = (what: (m: Measure) => number): string => median(rounds.map(what)).toFixed(0);
+  return [
+    ...(letters.length > 0 ? [`echo p50 ${echo(0.5)} p90 ${echo(0.9)} p99 ${echo(0.99)} ms`] : []),
+    `unattended ${each((m) => m.frames)} frames/s ${each((m) => m.kilobytes)} KiB/s`,
+    `${each((m) => m.busy * 100)}% cpu`,
+    `typing ${each((m) => m.typing)} frames/s`,
+  ].join(" · ");
 }

@@ -81,7 +81,7 @@ mod pty;
 )]
 pub use pty::isolated_attach_command;
 #[allow(unused_imports, reason = "not every suite drives a PTY")]
-pub use pty::{PtyAttach, clear_pty_env, pty_transcript};
+pub use pty::{PtyAttach, clear_pty_env, pty_transcript, terminal_client};
 
 pub mod raw_review;
 

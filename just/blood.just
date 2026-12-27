@@ -31,21 +31,21 @@ blood-lint: fmt-check lint
     cargo clippy -p phux --features line2 --all-targets -- -D warnings
     cargo clippy -p phux -p phux-server --all-targets -- -D warnings
 
-# Run phux with the Blood client in place of its terminal UI: `just blood-tui
-# attach`. It is a developer build, so it has a server of its own.
+# Run phux with its terminal client: `just blood-tui attach`. It is a developer
+# build, so it has a server of its own.
 [group('build')]
 [doc('Try the Blood terminal client: just blood-tui attach.')]
 [positional-arguments]
 blood-tui *ARGS: blood-tui-build
-    cargo build --locked -p phux --features phux/blood-tui
+    cargo build --locked -p phux
     PHUX_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux" target/debug/phux "$@"
 
 
 # CI hands on what other jobs built: BPHUX names a client, PHUX_TEST_ARCHIVE a
 # `just test-archive` archive. Then the checks below compile nothing.
 #
-# Drives the Blood client on throwaway servers through every probe, then runs the end-to-end tests of
-# phux that can judge another client. With PROBE it runs those alone.
+# Drives the Blood client on throwaway servers through every probe, then runs phux's end-to-end tests
+# that attach. With PROBE it runs those alone.
 [group('test')]
 [doc('Check the Blood terminal client: just blood-tui-check [PROBE...].')]
 [positional-arguments]
@@ -54,8 +54,8 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     set -euo pipefail
     # Builds target/debug/phux with the tests, so that they share one build.
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
-      cargo nextest run --locked -p phux --features phux/blood-tui \
-        --test terminal_e2e --test automation_e2e --test lifecycle_e2e --no-run
+      cargo nextest run --locked -p phux --test terminal_e2e --test automation_e2e \
+        --test lifecycle_e2e --test first_five_minutes_e2e --no-run
     fi
     bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"
 
@@ -68,7 +68,7 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       # As the channel ships it.
-      cargo build --locked -p phux --features phux/blood-tui,phux/line2 \
+      cargo build --locked -p phux --features phux/line2 \
         --bin phux --bin phux2-server --bin phux2-attach
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux

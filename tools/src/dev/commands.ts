@@ -2,6 +2,7 @@ import { UsageError, type Command } from "../lib/command.ts";
 import { bloodClient } from "./blood-client.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
+import { readSuites } from "../blood/suites.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
 import { claim, DEFAULT_LEASE_SECONDS, release, verify } from "./lease.ts";
 import { healMbxTarget } from "./mbx-target.ts";
@@ -168,7 +169,7 @@ export const commands: Record<string, Command> = {
   "e2e-select": {
     summary: "Print the e2e lane's selection for PHUX_UNIT_TARGETS as bash assignments (eval).",
     run() {
-      console.log(e2eAssignments(selectE2e(process.env["PHUX_UNIT_TARGETS"] ?? "")));
+      console.log(e2eAssignments(selectE2e(process.env["PHUX_UNIT_TARGETS"] ?? "", readSuites().judges)));
       return 0;
     },
   },

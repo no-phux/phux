@@ -1,18 +1,17 @@
-//! The QUIC probe of a bootstrapped listener, whose connection the attach
-//! then starts from.
+//! The QUIC probe of a bootstrapped listener.
 
 use phux_client::attach::connection::Connection;
 
 use super::Report;
 
 /// Connect to the bootstrapped listener within the probe deadline, which
-/// only a filtered path waits out, negotiating as the attach does.
+/// only a filtered path waits out, as far as the server's welcome.
 pub(super) fn probe(
     rt: &tokio::runtime::Runtime,
     target: &str,
     report: &Report,
     identity: Option<phux_dial::TlsClientIdentity>,
-) -> Result<(super::attach::native::DialPlan, Box<Connection>), String> {
+) -> Result<super::attach::native::DialPlan, String> {
     let plan = super::attach::native::plan_quic_dial(
         rt,
         target,
@@ -29,13 +28,13 @@ pub(super) fn probe(
     .map_err(|refusal| refusal.to_string())?;
     let deadline = super::super::enroll::probe_deadline();
     let connected = rt.block_on(async {
-        tokio::time::timeout(deadline, phux_tui::attach::connect_for_attach(&plan.dial)).await
+        tokio::time::timeout(deadline, Connection::connect_dial(&plan.dial)).await
     });
     // Noted like every probe, for [`super::super::enroll::udp_unanswered`].
     match connected {
-        Ok(Ok(connection)) => {
+        Ok(Ok(_)) => {
             super::super::enroll::record_udp_probe(target, true);
-            Ok((plan, Box::new(connection)))
+            Ok(plan)
         }
         Ok(Err(err)) => Err(err.to_string()),
         Err(_) => {

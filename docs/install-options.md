@@ -247,10 +247,9 @@ phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
 
-On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
-To go back to the Rust one, set `blood-ui = false` under `[labs]` in
-`config.toml`, or `PHUX_UI=rust` for one command. phux also uses the Rust one,
-and says why, when the Blood one cannot start. On a Mac this channel needs
+On **Blood**, `phux` and `phux attach` draw with a terminal UI written in
+Blood. A phux built from source has no terminal UI unless it is built with one:
+`just blood-tui attach`. On a Mac this channel needs
 macOS 14.4 or newer; on an older one, the installer and `phux update` stop
 before they replace anything.
 
