@@ -330,7 +330,7 @@ fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
         "chat invite --help-me",
         "share ls notes",
         "agent doc open @1",
-        "agent app run chrome",
+        "agent display xterm",
         "host ticket box --share-only",
     ] {
         let args: Vec<&str> = line.split(' ').chain(["--json"]).collect();
