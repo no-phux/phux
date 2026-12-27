@@ -493,10 +493,20 @@ pub(super) async fn list(host: &Host, ask: ApprovalsAsked) -> ApprovalsAnswer {
     }
 }
 
-/// The owner decides one.
-pub(super) fn decide(host: &Host, by: u32, ask: &ApproveAsked) -> Result<(), CallFailed> {
+/// The owner decides one. Whoever makes what they agree to may have ended since
+/// it was asked for.
+pub(super) async fn decide(host: &Host, by: u32, ask: &ApproveAsked) -> Result<(), CallFailed> {
     let id =
         ApprovalId::parse(&ask.id).ok_or_else(|| Refused::new("that is no id of an approval"))?;
+    let makers = host.with(|server, _| {
+        let mut held = server.approvals.held.iter();
+        server.makers_of(&held.find(|held| held.id == id)?.message)
+    });
+    if let Some(makers) = makers.filter(|_| ask.approve)
+        && let Err(why) = host.all_come(&makers).await
+    {
+        tracing::warn!(why, "what was approved can't be done");
+    }
     host.with(|server, now| server.decide(by, id, ask.approve, now))
 }
 

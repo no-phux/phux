@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use futures_util::future::join;
+use futures_util::future::join3;
 use phux_config::socket::LINE_ONE_SOCKET;
 use phux_config::{instance, loader};
 use phux_core::Stamp;
@@ -228,8 +228,13 @@ pub(super) async fn begin(host: Host, over: Over, left: Left, is_wanted: bool) {
         ended = again::with_a_server(&host);
         ended.extend(host.with(|server, _| server.came_along()));
     }
-    again::stopped(&host, over, &ended).await;
-    join(follow(&host), left.late(&host, is_wanted)).await;
+    // A creator may come much later than the others.
+    join3(
+        again::stopped(&host, over, &ended),
+        follow(&host),
+        left.late(&host, is_wanted),
+    )
+    .await;
 }
 
 /// Say it once a program in the old server has ended.

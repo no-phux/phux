@@ -28,6 +28,9 @@ use crate::edge2::No;
 /// It finds the server in `PHUX_SOCKET`.
 pub type Programs = BTreeMap<CreatorName, Vec<OsString>>;
 
+/// Why something is refused whose creator is not there.
+pub(super) const CREATOR_AWAY: &str = "creator_away";
+
 /// How long one may take to be there.
 const COMES_WITHIN: Duration = Duration::from_secs(10);
 
@@ -76,6 +79,25 @@ impl Host {
             Err(format!("{creator} was started and ended at once"))
         }
     }
+
+    /// Have all of them there, or say why the first one is not.
+    pub(super) async fn all_come(&self, creators: &[CreatorName]) -> Result<(), String> {
+        for creator in creators {
+            self.come(creator).await?;
+        }
+        Ok(())
+    }
+
+    /// The same for one that may be the program of somebody else. That is there
+    /// when they start it, however late.
+    pub(super) async fn come_or_wait(&self, creator: &CreatorName) -> Result<(), String> {
+        if self.with(|server, _| server.makers.programs.contains_key(creator)) {
+            return self.come(creator).await;
+        }
+        self.becomes(|server| server.registry.is_ready(creator))
+            .await;
+        Ok(())
+    }
 }
 
 impl Server {
@@ -115,17 +137,14 @@ impl Server {
         }
     }
 
-    /// Who is to be started for `message`, if `no` only says that they are
-    /// away.
-    pub(super) fn makers_of(&self, no: &No, message: &FromClient) -> Option<Vec<CreatorName>> {
+    /// Who has to be there for `message`, if each of them is or can be started
+    /// here.
+    pub(super) fn makers_of(&self, message: &FromClient) -> Option<Vec<CreatorName>> {
         let FromClient::Apply(ask) = message else {
             return None;
         };
-        if no.refusal.reason != "creator_away" {
-            return None;
-        }
         let op = serde_json::to_value(&*ask.op).ok()?;
-        let away: Vec<_> = match serde_json::from_value(op).ok()? {
+        let makers: Vec<_> = match serde_json::from_value(op).ok()? {
             Op::RunAgain { block, .. } => {
                 vec![self.known.block(block)?.made_by.creator.clone()]
             }
@@ -134,10 +153,10 @@ impl Server {
                 new.map(|block| block.made_by.creator.clone()).collect()
             }
         };
-        let is_ours = |creator: &CreatorName| {
+        let can_be = |creator: &CreatorName| {
             self.registry.is_ready(creator) || self.makers.programs.contains_key(creator)
         };
-        away.iter().all(is_ours).then_some(away)
+        makers.iter().all(can_be).then_some(makers)
     }
 
     /// Have `creators` there, then do what this client asks. It hears why not.
@@ -160,21 +179,16 @@ impl Server {
             one.calls += 1;
         }
         tokio::task::spawn_local(async move {
-            let mut there = Ok(());
-            for creator in &creators {
-                if there.is_ok() {
-                    there = host.come(creator).await;
-                }
-            }
+            let there = host.all_come(&creators).await;
             host.with(|server, now| {
                 let Some(one) = server.clients.get_mut(&client) else {
                     return;
                 };
                 one.calls -= 1;
-                let away = |why| No::new(ErrorCode::Unavailable, "creator_away", why);
+                let away = |why| No::new(ErrorCode::Unavailable, CREATOR_AWAY, why);
                 let answer = there
                     .map_err(away)
-                    .and_then(|()| server.judge(client, asks, now));
+                    .and_then(|()| server.do_or_hold(client, asks, now));
                 if let Err(no) = answer {
                     server.refuse(client, &head, no);
                 }
@@ -196,3 +210,6 @@ async fn ends(host: Host, creator: CreatorName, pid: u32) {
     tracing::info!(%creator, pid, "what the server started ended");
     host.with(|server, _| server.makers.started.remove(&creator));
 }
+
+#[cfg(test)]
+mod tests;

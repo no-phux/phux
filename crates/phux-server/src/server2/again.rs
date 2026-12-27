@@ -354,7 +354,7 @@ pub(super) async fn late(host: &Host, block: BlockKey, run: RunId) {
 /// once.
 async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<Ended>, ended: &[Ended]) {
     if blocks.iter().any(|block| ended.contains(block))
-        && let Err(why) = host.come(&creator).await
+        && let Err(why) = host.come_or_wait(&creator).await
     {
         tracing::info!(%creator, why, "its blocks stay as they ended");
         return;
