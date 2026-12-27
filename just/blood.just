@@ -32,9 +32,11 @@ web-check: worktree-claim && (worktree-verify "web-check")
       export PHUX_WEB_PAGE="{{justfile_directory()}}/target/blood/web"
       bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
     fi
-    CHROME="${CHROME:-$(command -v chromium)}"
-    export CHROME
-    bun tools/main.ts web-app try target/debug/phux
+    try=(bun tools/main.ts web-app try target/debug/phux)
+    if [[ -n "${CHROME:-}" ]]; then exec "${try[@]}"; fi
+    # The one page that it opens is ours, and Ubuntu lets no browser make a sandbox.
+    if [[ -n "${CI:-}" ]]; then export CHROME_ARGS=--no-sandbox; fi
+    nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" "$@"' web-check "${try[@]}"
 
 # phux's programs from a `just test-archive` archive, which has them for its tests.
 [private]

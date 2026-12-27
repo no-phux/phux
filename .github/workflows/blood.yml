@@ -160,7 +160,6 @@ jobs:
           kept-sum: ${{ fromJSON(needs.plan.outputs.sums || '{}')[format('engine-{0}', matrix.target)] }}
           compiler: "false"
       - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
-      # The page of `phux web`, which a release carries like the client.
       - run: '[ -f "$GHOSTTY_DIR/web/phux.wasm.gz" ] || bun tools/main.ts web-app build "$GHOSTTY_DIR/web"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -271,11 +270,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [blood-tui-check, blood-two-check]
-        shell: [default]
-        include:
-          - check: web-check
-            shell: browser
+        check: [blood-tui-check, blood-two-check, web-check]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -292,11 +287,7 @@ jobs:
       - env:
           CHECK: ${{ matrix.check }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-          SHELL_NAME: ${{ matrix.shell }}
-        run: |
-          # Ubuntu lets no browser make a sandbox.
-          [ "$SHELL_NAME" != browser ] || sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-          BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_WEB_PAGE="$GHOSTTY_DIR/web" nix develop ".#$SHELL_NAME" -c just "$CHECK"
+        run: BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_WEB_PAGE="$GHOSTTY_DIR/web" nix develop -c just "$CHECK"
 
   # The desktop app: its own tests, which need no phux, and its scripts against a server.
   app-tests:
