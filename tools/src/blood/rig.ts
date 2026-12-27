@@ -84,7 +84,8 @@ export class Server {
     chmodSync(folder, 0o700);
     // Nothing of the caller's environment, which may belong to a live phux.
     const env = {
-      PATH: "/usr/local/bin:/usr/bin:/bin",
+      // Whoever runs this may put its own phux there, for the panes too.
+      PATH: `${join(folder, "bin")}:/usr/local/bin:/usr/bin:/bin`,
       HOME: join(folder, "home"),
       XDG_CONFIG_HOME: join(folder, "config"),
       XDG_STATE_HOME: join(folder, "state"),
