@@ -1,0 +1,38 @@
+/// A small local prompt: clicks move the sample without sending input to a pane.
+namespace desk.settings
+
+priv fn cursor_preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let read = read_now(s)
+    let style = ui.Style { bg: .Some(f.look.ground), radius: desk.base.ROUND, border_w: 1.0, border: .Some(f.look.edge), clip_children: true }
+    v.stack("cursor-preview", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, style: v.style(style) }) { mut v =>
+        v.describe(0, "Move the preview cursor")
+        v.row("prompt", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+            v.text("path", "~/phux $", v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_MONO), color: .Some(f.look.good) }))
+            v.rect("space", ui.Box { w: .Fill })
+            v.text("hint", "Click to move", v.style(desk.base.words(desk.base.SMALL, f.look.quiet)))
+        }
+        let room = if wide(f) { desk.base.dialog_wide(f, 780.0) - SIDE - 2.0 * desk.base.ASKS } else { desk.base.dialog_wide(f, WIDE) - 2.0 * desk.base.AROUND }
+        v.stack("sample", ui.Box.fill()) { mut v => paint_sample(read, f.look.accent, std.num.min(s.preview_x, room - 16.0), mut v) }
+    }
+    v.on_input { move e => match e.kind {
+        .Down { button: .Left, .. } => .Send(.Preview { x: std.num.max(8.0, std.num.min(e.x, e.rect.w - 16.0)) }),
+        _ => .Pass,
+    } }
+}
+
+priv fn paint_sample(read: Read, ink: ui.Color, target: f32, mut v: ui.View<Msg>) {
+    let level = read.manner.cursor_motion ?? read.manner.smoothing
+    let x = if level is .Off { target } else { v.spring("cursor", target, level.token(motion.Spring { duration: 0.05, bounce: 0.0 })) }
+    let rect = match read.cursor {
+        .Bar => ui.Rect.new(x, 16.0, 2.0, 20.0),
+        .Underline => ui.Rect.new(x, 34.0, 10.0, 2.0),
+        _ => ui.Rect.new(x, 16.0, 10.0, 20.0),
+    }
+    if read.manner.laser && !(level is .Off) {
+        let tail = v.spring("trail", target, level.token(desk.base.MOVES))
+        let y = rect.y + rect.h * 0.5
+        ui.terminal.cursor_laser(mut v, (tail + rect.w * 0.5, y), (x + rect.w * 0.5, y), ink)
+    }
+    let radius: f32 = if read.manner.rounded { std.num.min(3.0, std.num.min(rect.w, rect.h) * 0.5) } else { 0.0 }
+    let _ = v.paint_rect(ui.PaintRect { at: rect, fill: ink, radius })
+}

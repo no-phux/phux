@@ -29,6 +29,12 @@ pub fn Smoothing.preference(s: Smoothing, system: ui.MotionPref) -> ui.MotionPre
     if s is .Off { .Instant } else { system }
 }
 
+/// A cursor override may still need frames when interface transitions snap.
+pub fn Manner.window_motion(m: Manner, system: ui.MotionPref) -> ui.MotionPref {
+    if m.cursor_motion is .Some(level) && !(level is .Off) { return system }
+    m.smoothing.preference(system)
+}
+
 priv fn Smoothing.scaled(s: Smoothing, spring: motion.Spring) -> motion.Spring {
     let factor: f32 = match s { .Low => 0.65, .High => 1.5, .Medium | .Off => 1.0 }
     motion.Spring { duration: spring.duration * factor, bounce: spring.bounce }

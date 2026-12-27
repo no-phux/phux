@@ -20,6 +20,10 @@ keys() {
     n=$((n + 1))
   done
   while read -r key want; do gives "$key" "$(printf '%b' "$want" | od -An -tx1 | tr -d ' \n')"; done <<'KEYS'
+repeat-a aaaa
+repeat-j jjjj
+repeat-shift-e EEEE
+repeat-left \x1b[D\x1b[D\x1b[D\x1b[D
 ctrl-space \x00
 ctrl-[ \x1b
 ctrl-] \x1d

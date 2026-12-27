@@ -3,6 +3,23 @@ namespace desk.app
 
 priv const FRAME_NS: u64 = 16_666_667
 
+test "a click moves the sample cursor without typing in the terminal" {
+    let d = desk_with("settings")?
+    d.scene.prefer(.Instant)
+    d.put(.Tick { now_ns: 1_000_000_000 })
+    let rows = desk.settings.sheet(d.app.mac)
+    let first = rows.find_index({ name => name == "cursor" }) ?? 0
+    d.app.told(0, .Settings(.Section { first }))
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    d.shows()
+    d.app.effects.clear()
+    d.put(.Down { x: 620.0, y: 220.0 })
+    d.put(.Up { x: 620.0, y: 220.0 })
+    assert d.app.windows[0].areas.settings.preview_x > 250.0
+    assert d.app.effects.is_empty()
+}
+
 test "the highlight follows the live smoothing level and system limits still win" {
     let last: f32 = 37.0
     for level in [desk.base.Smoothing.Off, desk.base.Smoothing.Low, desk.base.Smoothing.Medium, desk.base.Smoothing.High] {

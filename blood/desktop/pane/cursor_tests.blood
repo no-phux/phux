@@ -9,7 +9,7 @@ priv struct CursorTest {
 }
 
 priv fn cursor_picture(p: Panes, mut v: ui.View<Msg>) {
-    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p.manner.smoothing, mut v) }
+    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, p.manner, mut v) }
 }
 
 priv fn CursorTest.frame(mut c: CursorTest, ns: u64) {
@@ -126,12 +126,86 @@ test "stronger smoothing takes longer and switching it off lands the moving curs
     }
 }
 
+priv fn CursorTest.radius(c: CursorTest, width: f32, height: f32) -> f32 {
+    for q in c.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] == width && r[3] == height { return std.simd.f16x4.to_array(q.radii)[0].to_f32() }
+    }
+    -1.0
+}
+
+test "rounding reaches the resting and moving cursor and respects thin shapes" {
+    let c = cursor_test(.Full)
+    assert c.radius(10.0, 20.0) == 0.0
+    let still = c.letters()
+    c.panes.behave(desk.base.Manner { rounded: true })
+    c.write("")
+    assert c.radius(10.0, 20.0) == 3.0 && c.letters() == still
+    c.write("\x1b[C")
+    c.frame(8_333_333)
+    assert c.block().0 > 0.0 && c.radius(10.0, 20.0) == 3.0
+    assert c.shell.core.fb.tris.is_empty()
+    c.write("\x1b[6 q")
+    assert c.radius(2.0, 20.0) == 1.0
+    c.write("\x1b[4 q")
+    assert c.radius(10.0, 2.0) == 1.0
+}
+
+test "laser follows the moving block, clears on jumps and stops at rest" {
+    let c = cursor_test(.Full)
+    c.panes.behave(desk.base.Manner { laser: true, cursor_motion: .Some(.High) })
+    c.write("")
+    c.write("\x1b[6C")
+    let still = c.letters()
+    c.frame(16_666_667)
+    assert c.letters() == still && c.shell.core.fb.tris.len() == 1
+    let tri = c.shell.core.fb.tris[0]
+    let tail = std.simd.f32x2.to_array(tri.a)
+    let head = std.simd.f32x2.to_array(tri.b)
+    assert tail[0] < head[0] && head[0] == c.block().0 + 5.0
+    c.write("\x1b[19G")
+    assert c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+    c.write("\x1b[4D")
+    c.frame(16_666_667)
+    assert c.shell.core.fb.tris.len() == 1
+    c.frame(500_000_000)
+    assert c.block() == (140.0, 0.0) && c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+}
+
+priv fn composing_picture(p: Panes, mut v: ui.View<Msg>) {
+    let t = tile_of()
+    tile(State { composing: "a" }, facts(t), t, 0.0, p, desk.pages.State {}, mut v)
+}
+
+test "IME composition cancels both springs at the logical cursor" {
+    let c = cursor_test(.Full)
+    c.panes.behave(desk.base.Manner { laser: true })
+    c.write("")
+    c.write("\x1b[4C")
+    c.frame(16_666_667)
+    assert c.shell.core.fb.tris.len() == 1 && c.block().0 < 40.0
+    assert c.panes.cursor_at(tile_of()).x == 40.0
+    c.scene.invalidate()
+    let _ = c.scene.step_with(c.panes, mut c.shell, ui.OutlineText {}, composing_picture)
+    assert c.block() == (40.0, 0.0) && c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+}
+
+test "cursor motion can stop independently while keeping rounded corners" {
+    let c = cursor_test(.Full)
+    c.panes.behave(desk.base.Manner { rounded: true, laser: true, cursor_motion: .Some(.Off) })
+    c.write("")
+    c.write("\x1b[C")
+    assert c.block() == (10.0, 0.0) && c.radius(10.0, 20.0) > 0.0
+    assert c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+}
+
 test "reduced motion and scripts paint the new cell immediately" {
     for pref in [ui.MotionPref.Reduced, ui.MotionPref.Instant] {
         let c = cursor_test(pref)
-        c.panes.behave(desk.base.Manner { smoothing: .High })
+        c.panes.behave(desk.base.Manner { smoothing: .High, laser: true })
         c.write("")
         c.write("\x1b[C")
         assert c.block() == (10.0, 0.0) && !c.scene.wants_frame()
+        assert c.shell.core.fb.tris.is_empty()
     }
 }
