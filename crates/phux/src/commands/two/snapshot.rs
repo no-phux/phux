@@ -1,18 +1,19 @@
 //! `phux snapshot` on a 2.0 server: the screen of a block that has one, what any other block shows, or a whole
-//! session as a client draws it.
+//! session in one picture.
+
+use std::process::ExitCode;
 
 use phux_client::blocks::LinkError;
-use phux_client::snapshot::ScreenState;
+use phux_client::snapshot::{RenderedFrame, ScreenState};
 use phux_client::tree::Document;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{GET_SCREEN, SCREEN_JSON, ScreenAsked};
-use phux_record::Replayer;
 
-use super::view::{Seen, undrawn};
+use super::view::Seen;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::SnapshotArgs;
 use crate::commands::read_kind::print_snapshot;
-use crate::commands::snapshot::{ReadOpts, asked, screen_flags, show, show_rendered};
+use crate::commands::snapshot::{ReadOpts, asked, screen_flags, show};
 
 pub(super) async fn run(mut two: Two, args: SnapshotArgs) -> Done {
     if args.rendered {
@@ -43,12 +44,13 @@ pub(super) async fn run(mut two: Two, args: SnapshotArgs) -> Done {
     Ok(show(screen, &read, two.json))
 }
 
-/// The session as a client draws it, in cells.
+/// The session in one picture, in cells.
 async fn rendered(two: Two, args: &SnapshotArgs) -> Done {
     let json = two.json;
-    let (cols, rows) = (args.cols.max(1), args.rows.max(1));
-    let mut film = two.film(args.session.as_deref(), (cols, rows)).await?;
-    let Some(frame) = film.next().await.map_err(|why| undrawn(&why))? else {
+    let mut film = two
+        .film(args.session.as_deref(), (args.cols, args.rows))
+        .await?;
+    if film.next().await?.is_none() {
         let message = "the session has nothing to show";
         return Err(Refusal::new(
             codes::NO_SUCH_TARGET,
@@ -56,15 +58,38 @@ async fn rendered(two: Two, args: &SnapshotArgs) -> Done {
             "",
             EXIT_FAILURE,
         ));
-    };
-    let drawn = Replayer::new(cols, rows).and_then(|mut screen| {
-        screen.feed(&frame);
-        screen.sample()
-    });
-    let undrawn = |why: String| Refusal::new(codes::CLI_ERROR, why, "", EXIT_FAILURE);
-    let drawn = drawn.map_err(|why| undrawn(why.to_string()))?;
-    let drawn = drawn.ok_or_else(|| undrawn("nothing was drawn".to_owned()))?;
-    Ok(show_rendered(&drawn.frame, json))
+    }
+    let frame = film.frame();
+    if json {
+        return Ok(crate::output::json(frame));
+    }
+    // Like the plain read: the box and footer are for a person.
+    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        print_box(frame);
+    } else {
+        for line in rows(frame) {
+            outln!("{}", line.trim_end());
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The right half of a wide letter is empty, so a row is as wide as the frame.
+fn rows(frame: &RenderedFrame) -> impl Iterator<Item = String> + '_ {
+    let cells = move |row| (0..frame.cols).filter_map(move |col| frame.cell(row, col));
+    (0..frame.rows).map(move |row| cells(row).map(|cell| cell.grapheme.as_str()).collect())
+}
+
+fn print_box(frame: &RenderedFrame) {
+    let bar = "─".repeat(usize::from(frame.cols));
+    outln!("┌{bar}┐");
+    for line in rows(frame) {
+        outln!("│{line}│");
+    }
+    outln!("└{bar}┘");
+    let cursor = frame.cursor.as_ref();
+    let cursor = cursor.map_or_else(|| "none".to_owned(), |at| format!("{},{}", at.x, at.y));
+    outln!("{}x{} cursor={cursor}", frame.cols, frame.rows);
 }
 
 fn misused(message: String, remedy: impl Into<String>) -> Refusal {

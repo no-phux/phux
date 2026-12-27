@@ -70,9 +70,9 @@ pub(crate) struct SnapshotArgs {
     #[usage(flatten)]
     pub(crate) since: SinceAgentOpt,
 
-    /// Emit the client's composited multi-pane view (layout, dividers,
-    /// status bar) as dense structured cells. Unlike the default read this
-    /// attaches, without resizing; `--cols` / `--rows` size the composite.
+    /// Read a whole session in one picture, its panes and the lines between
+    /// them, as dense structured cells. `--cols` / `--rows` size the picture;
+    /// no pane is resized. Needs a 2.0 server.
     #[usage(
         long,
         conflicts(
@@ -104,11 +104,11 @@ pub(crate) struct SnapshotArgs {
     #[usage(long, value_name = "FILE", conflicts("--rendered"))]
     pub(crate) out: Option<std::path::PathBuf>,
 
-    /// Composited viewport width for `--rendered` (no TTY to measure).
+    /// Width of the picture for `--rendered`.
     #[usage(long, value_name = "COLS", default = "80", default_value_t = 80)]
     pub(crate) cols: u16,
 
-    /// Composited viewport height for `--rendered`.
+    /// Height of the picture for `--rendered`.
     #[usage(long, value_name = "ROWS", default = "24", default_value_t = 24)]
     pub(crate) rows: u16,
 }

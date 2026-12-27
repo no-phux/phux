@@ -16,8 +16,8 @@
 //! * `render` (default): the export pipeline. Pulls `libghostty-vt`, `png`,
 //!   `gif`, and `phux-protocol` with only `render-pool`.
 //! * without it: only [`cast`], [`timeline`], [`playback`], and [`error`].
-//!   `phux-client` takes this shape so the TUI compiles no image encoders or
-//!   second terminal emulator.
+//!   `phux-client` takes this shape, so it compiles no image encoders and no
+//!   terminal emulator.
 //!
 //! Everything internal is integer milliseconds from session start
 //! ([`cast::CastEvent::time_ms`]), so no stage accumulates float drift.
@@ -33,6 +33,8 @@ pub mod markers;
 pub mod playback;
 pub mod timeline;
 
+#[cfg(feature = "render")]
+mod canvas;
 #[cfg(feature = "render")]
 mod encode;
 #[cfg(feature = "render")]
@@ -83,9 +85,11 @@ pub fn parse_pixel_size(text: &str) -> Option<(u32, u32)> {
 }
 
 #[cfg(feature = "render")]
+pub use canvas::{Canvas, Cells};
+#[cfg(feature = "render")]
 pub use render::{OutputFormat, RenderOptions, RenderStats, render_cast};
 #[cfg(feature = "render")]
-pub use replay::{Replayer, Sampled};
+pub use replay::{Replayer, Sampled, Sampler};
 
 #[cfg(test)]
 mod pixel_tests {
