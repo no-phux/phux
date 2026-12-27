@@ -200,6 +200,30 @@ fn a_share_of_one_file_has_that_file_alone() -> Tested {
     Ok(())
 }
 
+/// The command that the help names ends a share, and the one that doesn't end
+/// it names that command too.
+#[test]
+fn the_help_says_what_ends_a_share() -> Tested {
+    let (server, folder) = with_notes()?;
+    let help = share(&server, &["--help"]).out;
+    assert!(help.contains("`phux kill SHARE`"), "{help}");
+    assert!(!help.contains("phux rm"), "{help}");
+
+    let kept = phux(&server, &["rm", "--yes", "--json", "notes"]);
+    assert_eq!(kept.refusal().1.as_deref(), Some("still_running"));
+    let said: Value = serde_json::from_str(&kept.err)?;
+    let remedy = "`phux kill notes` ends the share; the folder on disk stays as it is";
+    assert_eq!(said["remedy"], remedy);
+
+    phux(&server, &["kill", "--yes", "notes"]).ok();
+    share(&server, &["ls", "notes", "--json"]).refusal();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("plan.md"))?,
+        "one\ntwo\n"
+    );
+    Ok(())
+}
+
 /// Whether phux here dials the other computer, or the server here is linked.
 #[test]
 fn a_share_of_another_computer_is_worked_in_from_here() -> Tested {

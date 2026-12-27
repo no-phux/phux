@@ -22,7 +22,7 @@ called, or `--name NAME`. To copy one file now, use
 
 New shares go to a session `shares`, so nobody gets one with a session they may
 already see. `--here` shows it beside your block instead. `phux kill notes` ends the
-share and every link to it, and the files stay.
+share and every link to it; the folder on disk stays as it is.
 
 ## Commands
 

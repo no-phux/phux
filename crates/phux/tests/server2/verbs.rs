@@ -122,8 +122,9 @@ fn what_runs_is_only_ended_on_purpose() {
     let second = another(&server, "work");
     let asks = phux(&server, &["kill", "--json", &second]).refusal();
     assert_eq!(asks.0, "confirmation_required");
-    let runs = phux(&server, &["rm", "--yes", "--json", &second]).refusal();
-    assert_eq!(runs.1.as_deref(), Some("still_running"));
+    let runs = phux(&server, &["rm", "--yes", "--json", &second]);
+    assert_eq!(runs.refusal().1.as_deref(), Some("still_running"));
+    assert!(runs.err.contains("phux kill "), "{runs:?}");
 
     done(&server, &["lock", &second]);
     let locked = phux(&server, &["kill", "--yes", "--json", &second]);

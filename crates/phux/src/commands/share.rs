@@ -11,9 +11,9 @@ use super::pair::PairHost;
 /// Share a folder or one file, and work with the files in it
 ///
 /// A share is a block like any other: whoever may see it may read the files,
-/// and whoever may type into it may write them. `phux rm SHARE` ends it, and
-/// the files stay. SHARE is its name, its number (`@7`) or `COMPUTER/NAME`.
-/// Paths are those in the share.
+/// and whoever may type into it may write them. `phux kill SHARE` ends it
+/// and every link to it; the folder on disk stays as it is. SHARE is its name,
+/// its number (`@7`) or `COMPUTER/NAME`. Paths are those in the share.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux share create ~/notes",
