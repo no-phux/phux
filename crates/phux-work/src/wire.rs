@@ -3,6 +3,8 @@
 //! the keeper it started, not `phux-coordinator/1`; a request from another
 //! build is answered with [`Fault::Stale`] and the keeper exits.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 use crate::coord::{
@@ -26,9 +28,9 @@ pub(crate) const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "/keeper-7");
 pub(crate) const MAX_LINE: u64 = 1 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Envelope {
+pub(crate) struct Envelope<R = Request> {
     pub(crate) build: String,
-    pub(crate) request: Request,
+    pub(crate) request: R,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -71,6 +73,16 @@ pub(crate) enum Request {
     RenewClaim(RenewClaim),
     ReleaseClaim(ReleaseClaim),
     Claims(ClaimFilter),
+}
+
+impl Request {
+    /// Asked again after `waited`, a wait has only the rest of its time.
+    pub(crate) fn has_waited(&mut self, waited: Duration) {
+        if let Self::WaitMail(wait) | Self::WaitLeasedMail { wait, .. } = self {
+            let waited = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
+            wait.timeout_ms = wait.timeout_ms.saturating_sub(waited);
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

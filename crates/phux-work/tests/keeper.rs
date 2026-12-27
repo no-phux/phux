@@ -355,3 +355,28 @@ fn a_keeper_whose_store_is_gone_takes_no_request() {
     assert!(added.is_err(), "{added:?}");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
 }
+
+/// Its folder went while the caller was still writing: it is told to ask the
+/// next keeper, and not that it is done.
+#[test]
+fn a_request_that_is_carried_out_too_late_is_not_answered_as_done() {
+    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let client = Client::new(endpoint.clone(), None);
+    client.add(add("phux", "before")).expect("add");
+    let mut stream = UnixStream::connect(&endpoint.socket).expect("connect");
+    writeln!(stream, "nonsense").expect("send");
+    let refused: serde_json::Value = serde_json::from_reader(BufReader::new(stream)).expect("json");
+    let build = refused["value"]["keeper"].as_str().expect("its build");
+    let mut slow = UnixStream::connect(&endpoint.socket).expect("connect");
+    thread::sleep(Duration::from_millis(300));
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    writeln!(
+        slow,
+        r#"{{"build":"{build}","request":{{"op":"open_runs"}}}}"#
+    )
+    .expect("send");
+    let mut answer = String::new();
+    BufReader::new(&slow).read_line(&mut answer).expect("read");
+    assert!(answer.contains("stale"), "{answer}");
+    assert_eq!(leaves(keeper), KeeperExit::Gone);
+}

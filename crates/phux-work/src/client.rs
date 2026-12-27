@@ -266,10 +266,10 @@ impl Client {
 
     /// One request, whose reply may take as long as `patience` allows.
     fn call_within(&self, request: Request, patience: Patience<'_>) -> Result<Response, Error> {
-        let line = encode_request(request)?;
         match &self.route {
-            Route::Local(local) => local.call_within(&line, patience),
+            Route::Local(local) => local.call_within(request, patience),
             Route::Remote(remote) => {
+                let line = encode_request(&request)?;
                 let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
                 let response = serde_json::from_str(&reply)
                     .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
@@ -299,7 +299,7 @@ impl Local {
         if !legacy_rejection {
             return classify_reply(response);
         }
-        let probe = encode_request(Request::List(ListFilter {
+        let probe = encode_request(&Request::List(ListFilter {
             repo: None,
             archived: false,
         }))?;
@@ -337,8 +337,8 @@ impl Local {
         Ok(())
     }
 
-    fn call_within(&self, line: &str, patience: Patience<'_>) -> Result<Response, Error> {
-        let started = Instant::now();
+    fn call_within(&self, mut request: Request, patience: Patience<'_>) -> Result<Response, Error> {
+        let mut started = Instant::now();
         let mut pause = PAUSE_START;
         let mut keeper: Option<Child> = None;
         let mut spawns = 0;
@@ -354,10 +354,17 @@ impl Local {
                 // mean a different thing, so ask neither and connect again.
                 Ok((_, None)) if other_build.is_some() => {}
                 Ok((stream, socket)) => {
-                    match self.compatible_exchange(&stream, line, patience) {
+                    let asked = Instant::now();
+                    match self.compatible_exchange(&stream, &encode_request(&request)?, patience) {
                         Ok(response) => return Ok(response),
                         // That keeper exits after saying so; start this build's.
                         Err(Failed::Stale(build)) => {
+                            // A wait may have been parked for long, and has
+                            // only the rest of its time left.
+                            request.has_waited(asked.elapsed());
+                            if other_build.is_none() {
+                                started = Instant::now();
+                            }
                             other_build = Some(build);
                             keeper = None;
                             spawns = 0;
@@ -433,7 +440,7 @@ fn socket_unavailable(err: &std::io::Error) -> bool {
     )
 }
 
-fn encode_request(request: Request) -> Result<String, Error> {
+fn encode_request(request: &Request) -> Result<String, Error> {
     let mut line = serde_json::to_string(&Envelope {
         build: BUILD.to_owned(),
         request,

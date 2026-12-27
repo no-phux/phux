@@ -109,8 +109,13 @@ pub fn run_keeper_with(
         Err(Error::Busy) => return Ok(KeeperExit::AlreadyRunning),
         Err(err) => return Err(err),
     };
+    let own_lock = Own::open(&lock_path(&endpoint.store), lock.file())?;
     if let Some(parent) = nonempty_parent(&endpoint.socket) {
         fs::create_dir_all(parent)?;
+    }
+    // Another keeper may have the path of a lock that was deleted meanwhile.
+    if !own_lock.is_there() {
+        return Ok(KeeperExit::Gone);
     }
     // The lock means no other keeper serves this store, so a socket here is
     // left over from one that died.
@@ -129,27 +134,32 @@ pub fn run_keeper_with(
     let mut store = match Store::open_held(&endpoint.store) {
         Ok(store) => store,
         Err(err) => {
+            let own = [&own_lock, &own_socket];
             if let Event::Connection(stream) =
-                next_event(&listener, &Waiters::default(), idle_exit, &[&own_socket])?
+                next_event(&listener, &Waiters::default(), idle_exit, &own)?
             {
                 refuse(&stream, Fault::from(err));
             }
             return Ok(KeeperExit::StoreFailed);
         }
     };
-    let own_lock = Own::at(&lock_path(&endpoint.store))?;
     let own_store = Own::at(&endpoint.store)?;
     let own = [&own_lock, &own_store, &own_socket];
+    // Without the socket, what is written is still kept.
+    let is_kept = || own_lock.is_there() && own_store.is_there();
+    if !is_kept() {
+        return Ok(KeeperExit::Gone);
+    }
     let pid = PidFile::write(&endpoint.store);
     on_serving();
     let mut waiters = Waiters::default();
     let (exit, mut turned_away) = loop {
         match next_event(&listener, &waiters, idle_exit, &own)? {
-            Event::Connection(stream) => {
-                if serve(&stream, &mut store, &mut waiters) == Served::Stale {
-                    break (KeeperExit::Stale, vec![stream]);
-                }
-            }
+            Event::Connection(stream) => match serve(&stream, &mut store, &mut waiters, &is_kept) {
+                Served::Answered => {}
+                Served::Stale => break (KeeperExit::Stale, vec![stream]),
+                Served::Lost => break (KeeperExit::Gone, vec![stream]),
+            },
             Event::Gone => break (KeeperExit::Gone, Vec::new()),
             Event::HungUp(gone) => waiters.forget(&gone),
             Event::Deadline => waiters.expire(Instant::now(), &mut store),
@@ -166,11 +176,16 @@ pub fn run_keeper_with(
     // anyone is told. Of the requests already queued, this build's are carried
     // out, or two versions in use at once would hardly get anything done. The
     // others get the same answer, unread by the store, so asking again is safe.
-    // A store that is gone carries out nothing.
+    // A store that is gone carries out nothing, and its waits go to the next
+    // keeper. Those of two builds would only send each other's keeper away.
     drop(socket);
-    let lives = (exit != KeeperExit::Gone).then_some(&mut store);
-    turned_away.extend(finish_queued(&listener, lives));
-    drop((listener, waiters, pid, store, lock));
+    let is_gone = exit == KeeperExit::Gone;
+    let lives = (!is_gone).then_some(&mut store);
+    turned_away.extend(finish_queued(&listener, lives, &is_kept));
+    if is_gone {
+        turned_away.extend(waiters.into_streams());
+    }
+    drop((listener, pid, store, lock));
     for stream in &turned_away {
         let _ = reply(stream, &stale());
     }
@@ -181,7 +196,11 @@ pub fn run_keeper_with(
 /// connections to turn away, each with its request read off: unread bytes would
 /// make closing it drop the answer too. One whose request is not there in time
 /// is turned away as well, for nothing was done for it.
-fn finish_queued(listener: &UnixListener, mut store: Option<&mut Store>) -> Vec<UnixStream> {
+fn finish_queued(
+    listener: &UnixListener,
+    mut store: Option<&mut Store>,
+    is_kept: &impl Fn() -> bool,
+) -> Vec<UnixStream> {
     if listener.set_nonblocking(true).is_err() {
         return Vec::new();
     }
@@ -201,7 +220,11 @@ fn finish_queued(listener: &UnixListener, mut store: Option<&mut Store>) -> Vec<
                 Decoded::Stale
                 | Decoded::Request(Request::WaitMail(_) | Request::WaitLeasedMail { .. }) => true,
                 Decoded::Request(request) => {
-                    let _ = reply(stream, &handle(store, request));
+                    let response = handle(store, request);
+                    if !is_kept() {
+                        return true;
+                    }
+                    let _ = reply(stream, &response);
                     false
                 }
                 Decoded::Rejected(response) => {
@@ -225,11 +248,18 @@ enum Served {
     Answered,
     /// From another build: this keeper leaves, and answers as it does.
     Stale,
+    /// What it carried out went with a store that was deleted meanwhile.
+    Lost,
 }
 
 /// Answer one connection, or park it when it waits for mail. A client that
 /// hangs up or times out costs only its own request.
-fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Served {
+fn serve(
+    stream: &UnixStream,
+    store: &mut Store,
+    waiters: &mut Waiters,
+    is_kept: &impl Fn() -> bool,
+) -> Served {
     let Ok(line) = read_request(stream) else {
         return Served::Answered;
     };
@@ -246,13 +276,20 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
         Request::WaitLeasedMail { wait, receipt } => {
             waiters.admit(stream, wait, Some(receipt), store);
         }
-        // Both can leave mail to take: a new message, or a released take.
-        request @ (Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)) => {
-            let _ = reply(stream, &handle(store, request));
-            waiters.wake(store);
-        }
-        other => {
-            let _ = reply(stream, &handle(store, other));
+        request => {
+            // A new message or a released take can leave mail to take.
+            let wakes = matches!(
+                request,
+                Request::SendMail(_) | Request::ReleaseMail(_) | Request::SettleMail(_)
+            );
+            let response = handle(store, request);
+            if !is_kept() {
+                return Served::Lost;
+            }
+            let _ = reply(stream, &response);
+            if wakes {
+                waiters.wake(store);
+            }
         }
     }
     Served::Answered

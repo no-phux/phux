@@ -20,6 +20,14 @@ impl Own {
         })
     }
 
+    /// The one that is open here, which another may have replaced already.
+    pub(super) fn open(path: &Path, file: &fs::File) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_owned(),
+            file: number(&file.metadata()?),
+        })
+    }
+
     /// Whether callers that go to its path still find this file. One that can't
     /// be looked at now counts as there.
     pub(super) fn is_there(&self) -> bool {
@@ -34,8 +42,11 @@ impl Own {
 }
 
 fn file_at(path: &Path) -> io::Result<(u64, u64)> {
-    let meta = fs::symlink_metadata(path)?;
-    Ok((meta.dev(), meta.ino()))
+    Ok(number(&fs::symlink_metadata(path)?))
+}
+
+fn number(meta: &fs::Metadata) -> (u64, u64) {
+    (meta.dev(), meta.ino())
 }
 
 /// The socket, which goes when its keeper leaves, unless another has the path.
@@ -69,5 +80,22 @@ impl Drop for PidFile {
         if fs::read_to_string(&self.path).is_ok_and(|pid| pid == self.pid) {
             let _ = fs::remove_file(&self.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Own;
+
+    #[test]
+    fn an_open_file_whose_path_another_has_is_not_there() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("lock");
+        let first = std::fs::File::create(&path)?;
+        assert!(Own::open(&path, &first)?.is_there());
+        std::fs::remove_file(&path)?;
+        std::fs::write(&path, "")?;
+        assert!(!Own::open(&path, &first)?.is_there());
+        Ok(())
     }
 }

@@ -175,3 +175,25 @@ fn a_wait_whose_caller_exits_hangs_up_and_takes_nothing() {
     assert_eq!(mail.len(), 1, "the dead wait took nothing");
     assert_eq!(keeper.join().unwrap(), KeeperExit::Idle);
 }
+
+/// Its store was deleted: who waits goes on with the next keeper, and no longer
+/// than was asked for.
+#[test]
+fn a_wait_goes_on_with_the_next_keeper() {
+    let root = tempfile::tempdir().unwrap();
+    let endpoint = endpoint(root.path());
+    let first = keeper(&endpoint, Duration::from_secs(600));
+    let gets = waiting(&endpoint, "@730", Duration::from_secs(60));
+    let ends = waiting(&endpoint, "@731", Duration::from_secs(8));
+    thread::sleep(PARK);
+    std::fs::remove_dir_all(endpoint.store.parent().unwrap()).unwrap();
+    assert_eq!(first.join().unwrap(), KeeperExit::Gone);
+    let next = keeper(&endpoint, Duration::from_millis(300));
+    let (mail, elapsed) = ends.join().unwrap();
+    assert!(mail.is_empty());
+    let asked = Duration::from_secs(8);
+    assert!((asked..asked + PARK * 5).contains(&elapsed), "{elapsed:?}");
+    send(&Client::new(endpoint, None), &["@730"], "landed");
+    assert_eq!(gets.join().unwrap().0[0].body, "landed");
+    assert_eq!(next.join().unwrap(), KeeperExit::Idle);
+}
