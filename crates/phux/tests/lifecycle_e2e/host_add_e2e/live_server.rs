@@ -6,8 +6,11 @@
 use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
-use crate::common;
+use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerTransport};
+
+use crate::{common, listeners};
 
 /// What the far machine's owner wrote before any of this.
 const CONFIG: &str = "# mine\n[sidebar]\nwidth = 30\n";
@@ -251,4 +254,40 @@ fn host_add_takes_back_a_setup_whose_listener_does_not_open() {
         "{err}"
     );
     machines.assert_untouched();
+}
+
+#[test]
+#[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
+fn a_server_made_local_lets_nobody_in_after_an_upgrade() {
+    let machines = Machines::start();
+    let out = machines.run("near", &["host", "add", "me@box"]);
+    assert!(out.status.success(), "{}", super::stderr(&out));
+    let reach = || machines.run("near", &["ls", "--remote", "box"]);
+    assert!(reach().status.success(), "it is open before");
+    let quic = || {
+        let report = listeners::listener_report(&machines.root().join("far/run/phux2.sock"));
+        report
+            .into_iter()
+            .find(|slot| slot.transport == RemoteListenerTransport::Quic)
+    };
+    assert!(quic().is_some_and(|slot| slot.bound));
+
+    let config = machines.far_config().expect("config");
+    let local = config.replace("mode = \"paired\"", "mode = \"local\"");
+    assert_ne!(local, config);
+    std::fs::write(machines.far_config_path(), local).expect("config");
+    let out = machines.run("far", &["upgrade"]);
+    assert!(out.status.success(), "{}", super::stderr(&out));
+
+    // The service still names the address, and it is refused.
+    let unit = std::fs::read_to_string(machines.unit()).expect("unit");
+    assert!(unit.contains("PHUX_QUIC_ADDR"), "{unit}");
+    let refused = common::until(Duration::from_secs(20), || {
+        quic().filter(|slot| !slot.bound)
+    });
+    let why = refused.and_then(|slot| slot.disabled_reason);
+    assert_eq!(why, Some(ListenerDisabledReason::PolicyModeRefused));
+    let out = reach();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(common::process_exists(machines.pane), "the pane survives");
 }
