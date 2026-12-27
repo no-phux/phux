@@ -5,6 +5,7 @@ use phux_protocol::v2::words::{Target, WordsError};
 
 use super::{SKILL_REMEDY, all_long_help, root_long_help};
 use crate::Cli;
+use crate::help::topic_names;
 
 /// The token the skill must use to teach the form `target` is.
 ///
@@ -30,7 +31,7 @@ const fn taught_target_token(target: &Target) -> &'static str {
 /// refused is named there: an agent that meets the refusal without a word on it
 /// tries again.
 #[test]
-fn skill_teaches_every_form_of_a_target() {
+fn skill_teaches_every_form_of_a_target() -> Result<(), WordsError> {
     let skill = crate::skill::render(crate::skill::SkillScope::Quick);
     for probe in [
         "self",
@@ -44,7 +45,7 @@ fn skill_teaches_every_form_of_a_target() {
         "work:logs",
         "work",
     ] {
-        let target = probe.parse().expect(probe);
+        let target = probe.parse()?;
         let token = taught_target_token(&target);
         assert!(
             skill.contains(token),
@@ -56,6 +57,7 @@ fn skill_teaches_every_form_of_a_target() {
         skill.contains("`=`"),
         "the compiled agent skill must say that `=` is refused; {SKILL_REMEDY}"
     );
+    Ok(())
 }
 
 /// No help and no skill shows a target that is refused, as `work:1.0` is.
@@ -63,9 +65,7 @@ fn skill_teaches_every_form_of_a_target() {
 fn no_help_shows_a_target_that_is_refused() {
     let mut help = root_long_help();
     all_long_help(Cli::spec().root, &mut help);
-    for topic in ["targets", "json", "remote", "environment", "exit-codes"] {
-        help.push_str(&crate::help_topic(topic).expect(topic));
-    }
+    help.extend(topic_names().into_iter().filter_map(crate::help_topic));
     help.push_str(&crate::skill::render(crate::skill::SkillScope::Full));
     let words = help.split(|c: char| c.is_whitespace() || "`'\"(),;".contains(c));
     let words = words.map(|word| word.trim_end_matches('.'));
