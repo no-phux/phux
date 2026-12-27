@@ -199,8 +199,9 @@ pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_in
 
 /// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
 /// one changes when the program is started again. A server never gives a block the same number twice.
-pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(bphux.two.Key, u64)> {
     let b = c.block_of(id)?
     // One of a linked computer is known by the link to it.
-    .Some((b.bytes().view_of().to_vec(), c.link_of(b)?.records(b)?.row(b)?.block.run.clone()?.id))
+    let r = c.link_of(b)?.records(b)?.row(b)?
+    if r.block.run is .Some(run) { .Some((b, run.id)) } else { .None }
 }

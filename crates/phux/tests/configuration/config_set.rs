@@ -68,6 +68,37 @@ fn a_set_value_changes_its_own_line_and_nothing_else() -> Outcome {
     Ok(())
 }
 
+/// A 1.x server reads the same file, so when it applies is said all the same.
+#[test]
+fn a_value_that_2_0_does_not_heed_is_said_to_do_nothing_there() -> Outcome {
+    let home = Home::with("")?;
+    let nothing = "does nothing with a phux 2.0 server";
+    for (args, unheeded) in [
+        (&["set", "defaults.cwd-inheritance", "home"][..], true),
+        (
+            &["set", "defaults.cwd-inheritance", "inherit-focused"],
+            false,
+        ),
+        (&["set", "defaults.window-size", "smallest"], true),
+        (&["unset", "defaults.window-size"], false),
+        (&["set", "defaults.mouse", "false"], false),
+    ] {
+        let (_, said) = home.run(args)?;
+        let message = said["message"].as_str().unwrap_or_default();
+        assert_eq!(message.contains(nothing), unheeded, "{args:?}: {message}");
+        let applies = [
+            "Run `phux config reload`",
+            "Each client applies",
+            "The server applies",
+        ];
+        assert!(
+            applies.iter().any(|when| message.starts_with(when)),
+            "{args:?}: {message}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn a_value_that_does_not_fit_changes_nothing() -> Outcome {
     let home = Home::with(MINE)?;

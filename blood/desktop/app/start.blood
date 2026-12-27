@@ -75,11 +75,11 @@ pub fn App.look_after_server(mut a: App) -> bool {
     was != a.local
 }
 
+/// It is this computer's, and its server is just being started.
+pub fn App.is_starting(a: App, l: desk.line.Line) -> bool { l.computer.is_empty() && l.server.absent && a.local is .New | .Starting }
+
 /// Nothing that waits for this line has a chance. A server that is just being started is waited for.
-pub fn App.gives_up(a: App, n: u64) -> bool {
-    let coming = a.lines[n].computer.is_empty() && a.lines[n].server.absent && a.local is .New | .Starting
-    !coming && a.lines[n].is_hopeless()
-}
+pub fn App.gives_up(a: App, n: u64) -> bool { !a.is_starting(a.lines[n]) && a.lines[n].is_hopeless() }
 
 /// What is wrong with a connection, and the button that helps.
 pub fn App.trouble(a: App, n: u64) -> (Option<str>, Option<str>) {

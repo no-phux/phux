@@ -1,9 +1,5 @@
-//! The `AgentSession` resource from the client side (ADR-0103).
-//!
-//! [`open`] is `SPAWN_RESOURCE` with a kinded body, [`close`] is
-//! `KILL_RESOURCE`, [`emit`] is `APPEND_RESOURCE_OUTPUT` of JSONL records,
-//! and [`log`] is an observer attach whose bootstrap carries the retained
-//! records, then live `RESOURCE_OUTPUT` under `follow`.
+//! The records of an `AgentSession` (ADR-0103): what `phux agent emit` takes
+//! and `phux agent log` prints.
 
 use serde::{Deserialize, Serialize};
 

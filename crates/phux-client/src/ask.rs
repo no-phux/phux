@@ -1,10 +1,5 @@
-//! The agent-ask round trip: [`report`] a pending question (the ADR-0036
-//! hook ingress), and answer one ([`parse_ask_title`] + [`deliver_answer`])
-//! with a choice the asking agent published (ADR-0035).
-//!
-//! A title ask is read from the pane's live title; a reported one sets no
-//! title, so [`reported`] reads it from the server's own ask state, and
-//! [`withdraw`] closes it once answered (a title ask closes itself).
+//! Questions to a person: what `phux ask` takes, and how a pane's title that asks
+//! is read ([`parse_ask_title`], ADR-0035).
 
 /// `phux_ask`'s arguments. The bounds are the server's, so a call it would
 /// refuse is refused before the dial.
