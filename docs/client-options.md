@@ -31,28 +31,6 @@ pane only closes the view; `reopen-views` shows a hidden document again.
 `phux rec` records a pane to a cast, GIF, or APNG; `phux play` plays one in a
 new pane.
 
-## terminal-browser
-
-[terminal-browser](https://terminal-browser.com/) runs Chromium inside a
-terminal pane. Install it separately, then run it from a new phux pane:
-
-```sh
-terminal-browser open localhost:3000
-terminal-browser open ./plan.html --split right --size 0.4
-terminal-browser ls
-terminal-browser action -- snapshot
-```
-
-The desktop app supports pixel-accurate clicks. In the terminal UI, use a
-terminal with Kitty graphics support. Clicks land on cells. If images fail,
-try `TERMINAL_BROWSER_FRAMES=inline`.
-
-Use a terminal-browser release with the terminal socket API.
-`TERMINAL_BROWSER_TERMINAL_SOCKET` is local to your user and stays off
-SSH. The browser can split panes in the current tab but can't move your
-focus. If a left or upward split fails after creating a pane, check the
-pane named in the error before retrying.
-
 <a id="phux-rune"></a>
 
 ## Two hosts in one app window
