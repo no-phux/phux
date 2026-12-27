@@ -15,8 +15,10 @@ use crate::human::{Table, printable};
 
 /// Where a task stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
+pub(super) enum State {
     Open,
+    /// A person does it, in no block.
+    Taken,
     Starting,
     /// It runs, and says nothing of how it goes.
     Running,
@@ -33,9 +35,10 @@ enum State {
 }
 
 impl State {
-    const fn word(self) -> &'static str {
+    pub(super) const fn word(self) -> &'static str {
         match self {
             Self::Open => "open",
+            Self::Taken => "taken",
             Self::Starting => "starting",
             Self::Running => "running",
             Self::Working => "working",
@@ -56,7 +59,9 @@ impl State {
             Self::AsksYou => AnsiColor::Yellow.on_default().bold(),
             Self::SaysDone => AnsiColor::Yellow.on_default(),
             Self::Stopped | Self::Away => AnsiColor::Red.on_default(),
-            Self::Starting | Self::Running | Self::Working => AnsiColor::Blue.on_default(),
+            Self::Taken | Self::Starting | Self::Running | Self::Working => {
+                AnsiColor::Blue.on_default()
+            }
             Self::Done => AnsiColor::Green.on_default(),
             Self::Open | Self::Idle | Self::Dropped => Style::new().dimmed(),
         }
@@ -77,6 +82,8 @@ struct Doer {
     row: BlockRow,
     /// What it asks.
     question: Option<String>,
+    /// It is in the session of the mission.
+    is_here: bool,
 }
 
 /// A mission with the blocks that do its tasks.
@@ -106,7 +113,8 @@ impl Two {
             }
             for block in blocks {
                 if let Some(doer) = self.doer(block)? {
-                    doers.insert(block, doer);
+                    let is_here = session == mission.at;
+                    doers.insert(block, Doer { is_here, ..doer });
                 }
             }
         }
@@ -114,7 +122,7 @@ impl Two {
     }
 
     /// The session a block is in. Nothing when it has gone.
-    async fn session_of_block(
+    pub(super) async fn session_of_block(
         &mut self,
         block: wire::BlockKey,
     ) -> Result<Option<wire::SessionKey>, Refusal> {
@@ -137,6 +145,7 @@ impl Two {
         Ok(Some(Doer {
             row: row(view, key),
             question: ask.map(|ask| ask.title.clone()),
+            is_here: false,
         }))
     }
 }
@@ -165,6 +174,13 @@ impl Doer {
 }
 
 impl Board {
+    /// One whose tasks nobody does.
+    #[cfg(test)]
+    pub(super) const fn with_nobody(mission: Mission) -> Self {
+        let doers = BTreeMap::new();
+        Self { mission, doers }
+    }
+
     pub(super) const fn mission(&self) -> &Mission {
         &self.mission
     }
@@ -182,22 +198,48 @@ impl Board {
         (doer.state() != State::Stopped).then(|| doer.at())
     }
 
-    fn state(&self, task: &Task) -> State {
+    pub(super) fn state(&self, task: &Task) -> State {
         match (&task.done, task.dropped) {
             (Some(_), _) => State::Done,
             (None, Some(_)) => State::Dropped,
             (None, None) => match self.doer(task) {
                 Some(doer) => doer.state(),
                 None if task.starting.is_some() => State::Starting,
+                None if task.taken.is_some() => State::Taken,
                 None => State::Open,
             },
         }
     }
 
+    /// The block that does it, as `@7`.
+    pub(super) fn at(&self, task: &Task) -> Option<String> {
+        self.doer(task)?.row.at.clone()
+    }
+
+    /// Who does it: the block, or a person. Else who said that it is done.
+    pub(super) fn who(&self, task: &Task) -> String {
+        let person = || task.taken.as_ref().map(|taken| taken.by.name.clone());
+        let finished = || task.done.as_ref().and_then(|done| done.by.clone());
+        let who = self.at(task).or_else(person).or_else(finished);
+        who.unwrap_or_default()
+    }
+
+    /// The same board without what blocks elsewhere ask and say of themselves:
+    /// who may see this session may not see those.
+    pub(super) fn of_this_session(mut self) -> Self {
+        for doer in self.doers.values_mut().filter(|doer| !doer.is_here) {
+            doer.question = None;
+            doer.row.note = None;
+        }
+        self
+    }
+
     /// What a person wants to know of it next, in one line.
-    fn line(&self, task: &Task) -> String {
+    pub(super) fn line(&self, task: &Task) -> String {
         if let Some(done) = &task.done {
-            return done.words();
+            let who = self.who(task);
+            let other = done.by.as_deref().filter(|by| *by != who);
+            return done.said_by(other);
         }
         let said = task.said.last().map(|said| said.text.clone());
         let Some(doer) = self.doer(task) else {
@@ -208,7 +250,7 @@ impl Board {
         match self.state(task) {
             State::AsksYou => doer.question.clone().or(said),
             State::Stopped => Some(format!("`phux relaunch {}` starts it again", doer.at())),
-            State::SaysDone => Some(said.map_or_else(
+            State::SaysDone => Some(said.or_else(|| doer.row.note.clone()).map_or_else(
                 || "nothing is checked yet".to_owned(),
                 |said| format!("{said} (nothing is checked yet)"),
             )),
@@ -217,12 +259,16 @@ impl Board {
         .unwrap_or_default()
     }
 
-    /// How long ago somebody last said something of it.
-    fn age(task: &Task, now: u64) -> String {
+    /// When something last became of it, or was said of it.
+    pub(super) fn last(task: &Task) -> Option<u64> {
         let done = task.done.as_ref().map(|done| done.at);
-        let last = done.or(task.dropped);
-        let last = last.or_else(|| task.said.last().map(|said| said.at));
-        last.map_or_default(|at| format!("{} ago", span(now.saturating_sub(at))))
+        let taken = task.taken.as_ref().map(|taken| taken.at);
+        let said = task.said.last().map(|said| said.at);
+        done.or(task.dropped).or_else(|| said.max(taken))
+    }
+
+    fn age(task: &Task, now: u64) -> String {
+        Self::last(task).map_or_default(|at| format!("{} ago", span(now.saturating_sub(at))))
     }
 
     /// The board in lines. Dropped tasks are left out and counted.
@@ -242,12 +288,11 @@ impl Board {
             if state == State::Dropped {
                 continue;
             }
-            let at = self.doer(task).map_or_default(Doer::at);
             table.row([
                 number.to_string(),
                 printable(&task.title),
                 styled(state.word().replace('_', " "), state.style(), colour),
-                at,
+                printable(&self.who(task)),
                 styled(Self::age(task, now), Style::new().dimmed(), colour),
                 printable(&self.line(task)),
             ]);
@@ -269,7 +314,7 @@ impl Board {
         lines
     }
 
-    fn count(&self, state: State) -> usize {
+    pub(super) fn count(&self, state: State) -> usize {
         let tasks = self.mission.tasks.iter();
         tasks.filter(|(_, task)| self.state(task) == state).count()
     }
@@ -296,6 +341,7 @@ impl Board {
             "line": self.line(task),
             "question": doer.and_then(|doer| doer.question.as_ref()),
             "block": doer.map(|doer| &doer.row),
+            "taken": task.taken,
             "said": task.said,
             "done": task.done,
             "dropped": task.dropped,
@@ -305,10 +351,10 @@ impl Board {
     /// One task as a person reads it, whole.
     pub(super) fn task_lines(&self, number: u32, task: &Task) -> Vec<String> {
         let state = self.state(task).word().replace('_', " ");
-        let at = self.doer(task).map_or_default(Doer::at);
+        let who = printable(&self.who(task));
         let mut lines = vec![
             format!("{number}  {}", printable(&task.title)),
-            format!("{state} {at}").trim_end().to_owned(),
+            format!("{state} {who}").trim_end().to_owned(),
         ];
         let line = self.line(task);
         if !line.is_empty() && task.said.last().is_none_or(|said| said.text != line) {

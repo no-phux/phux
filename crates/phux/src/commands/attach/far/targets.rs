@@ -242,7 +242,12 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             Chat::Invite { chat, json, .. } => (Some(chat), LETS_IN, json.json),
             _ => return None,
         },
-        C::Mission(args) if matches!(args.action, Some(MissionAction::Start { .. })) => {
+        C::Mission(args)
+            if matches!(
+                args.action,
+                Some(MissionAction::Start { .. } | MissionAction::Board { with: Some(_) })
+            ) =>
+        {
             (args.session.as_ref(), STARTS, args.json)
         }
         C::Agent(args) => match &args.action {

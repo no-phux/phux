@@ -429,6 +429,7 @@ impl super::host::Server {
             has_left,
             actor,
             link,
+            is_own,
         } = who;
         self.last_client += 1;
         let id = self.last_client;
@@ -476,6 +477,7 @@ impl super::host::Server {
             proof: (!grant.is_owner() || bearer.is_some())
                 .then_some(WatchedConnection { grant, bearer }),
             link,
+            is_own,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),
@@ -501,10 +503,15 @@ impl super::host::Server {
         }
         record_connection(&client, true);
         self.clients.insert(id, client);
-        self.count.send_replace(self.clients.len());
+        self.count_clients();
         let news = self.live.client(line);
         self.announce(&news);
         id
+    }
+
+    fn count_clients(&self) {
+        let others = self.clients.values().filter(|one| !one.is_own);
+        self.count.send_replace(others.count());
     }
 
     /// A client is gone, and so is all it had open.
@@ -521,7 +528,7 @@ impl super::host::Server {
         one.gone.cancel();
         self.end_leases_of(id);
         self.keys.withdraw(id);
-        self.count.send_replace(self.clients.len());
+        self.count_clients();
         for view in self.views.of_client(id) {
             self.end_view(view, wire::EndWhy::Asked, None);
         }

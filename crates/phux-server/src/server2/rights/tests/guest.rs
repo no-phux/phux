@@ -259,6 +259,7 @@ impl Place {
             has_left: false,
             actor: AuditActor::server(),
             link: None,
+            is_own: false,
         };
         self.lets_in(who, hello)
     }

@@ -88,6 +88,7 @@ phux mission new "Ship the login page"
 phux mission add "fix the redirect" -m "It loses the query. Prove it with just test."
 phux mission start 1 claude-code     # a new tab with an agent that does task 1
 phux mission --watch                 # who does what, who asks you, what is done
+phux mission board                   # the same as a tile with buttons
 ```
 
 The goal and the tasks are [values kept at the session](../crates/phux/src/commands/two/mission/record.rs),
@@ -102,6 +103,7 @@ so it can't be out of date:
 | The block | The task |
 | --- | --- |
 | none yet, or gone | `open` |
+| none, and a person took it | `taken`, with who |
 | asked for, not known yet | `starting` |
 | runs, and says nothing of how it goes | `running` |
 | its agent works | `working` |
@@ -119,10 +121,30 @@ runs it and writes `done` only if it ends with 0, with the command, the time it
 took, the commit, whether the files were those of the commit, and the block it
 was typed in. phux waits for it as long as it takes. Otherwise the
 task stays open and says which check failed. Without a command the board says
-"not checked".
+"not checked", and who said that it is done, if that is not who did it. A task
+that nobody had taken shows who finished it.
 
 An agent is told the number of its task and to read it with `phux mission show`.
 The brief is on no command line, and no shell reads it.
+
+### The board as a tile
+
+`phux mission board` opens a block of the [creator `phux.mission`](../crates/phux/src/commands/two/mission/creator.rs).
+It is a [document that acts](./creator-documents.md), so each client that shows
+documents shows it. It has no settings to say which mission: it shows that of the
+session it is in, also after it was moved to another one.
+
+| Button | What it does |
+| --- | --- |
+| Start | `phux mission start` with the integration of `--with`, in the folder where the board was opened. Without `--with` and with several integrations there is no such button |
+| Take | You do the task yourself, in no block |
+| Done | The task is done, and not checked: a button runs no command. `phux mission done -- CHECK` proves it |
+| Reopen | Takes back Done, or `phux mission drop` |
+
+A button acts as the owner for whoever may press it. So it needs the rights that
+the command needs: `organize`, and `create` too for Start. Who may see the board
+reads the goal and the tasks. What blocks of other sessions ask and say is left
+out of it.
 
 ## Mail and claims
 

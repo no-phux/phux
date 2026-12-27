@@ -8,8 +8,9 @@ use phux_resource::now_unix_ms;
 use uuid::Uuid;
 
 use super::super::{Done, EXIT_FAILURE, Refusal, Two, codes, no_acp, open, refusals};
+use super::found;
 use super::record::{Mission, Starting, Task};
-use super::{found, is_to_do};
+use super::steps::is_to_do;
 use crate::commands::LaunchArgs;
 use crate::commands::launch::{self, Ready};
 
@@ -92,8 +93,7 @@ pub(super) async fn start(
     let block = applied.blocks.first().map(|made| made.block);
     let change = |task: &mut Task| {
         if task.starting == Some(mine) {
-            task.starting = None;
-            task.block = block;
+            task.is_done_by(block);
         }
         Ok(())
     };
