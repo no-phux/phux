@@ -13,8 +13,6 @@ pub enum Edit {
     Alone { entry: Vec<u8>, tab: Vec<u8> },
     /// All panes of a tab get the same room.
     Even { tab: Vec<u8> },
-    /// Another layout of the same entries. Nothing happens when they are not the same.
-    Whole { doc: Doc },
     Hide { entry: Vec<u8> },
     /// New tabs at the end, one for each entry; `tab` and `entry` are new ids.
     Show { tabs: Vec<NewTab> },
@@ -79,7 +77,6 @@ pub fn Doc.edit(mut d: Doc, e: Edit) {
             d.groups.push(DocGroup { id: tab.clone(), name: if name.is_empty() { .None } else { .Some(name.clone()) }, root: .Leaf { slot: DocSlot { entries: [entry.clone()] } } })
         },
         .Join { entry, beside, side } => { for g in mut d.groups { g.root = with_beside(g.take_root(), beside, entry, side) } },
-        .Whole { doc } => { if doc.entries() == d.entries() { d.groups = doc.groups.clone() } },
         .Even { tab } => { for g in mut d.groups { if g.id == tab { g.root = evened(g.take_root()) } } },
         .Alone { entry, tab } => d.set_alone(entry, tab),
         .Beside { entry, beside, side } => d.move_beside(entry, beside, side),

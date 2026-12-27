@@ -1,4 +1,3 @@
-# only 2.0: a phux from before it runs beside it
 # A phux from before 2.0 goes on beside the one this app shows, which the app did not start itself.
 # before o="$(dirname "$PHUX_SOCKET")/phux.sock"; phux --socket "$o" new --json -s old -- sh -c 'echo I was here before; exec sh'; phux --socket "$o" ls > "$HOME/old"; phux ls
 focus

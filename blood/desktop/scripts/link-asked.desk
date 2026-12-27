@@ -1,4 +1,3 @@
-# only 2.0: there a link is a question, which waits while nobody looks at its pane
 # The list and a notice show no address, so nothing is opened from them: they lead to the pane, and the card is there.
 focus
 size 1100 700

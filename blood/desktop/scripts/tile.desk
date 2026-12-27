@@ -1,5 +1,4 @@
 # needs creator run
-# only 2.0: a program of any language offers a picture and a document there
 # Both are panes like any other: in the list until they have a place, in a split, zoomed, closed and brought back.
 focus
 size 1100 700

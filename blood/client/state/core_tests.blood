@@ -85,21 +85,13 @@ test "a new tab goes right after the one in view when the config says so" {
 /// The panes of the tab in view, left to right and top to bottom.
 priv fn order(c: Core) -> Vec<u32> { [s.pane().id for s in c.client.tabs[c.client.active].root.slots()] }
 
-test "a pane goes to any side of another, and its old layout can be put back" {
+test "a pane goes to any side of another, and hides" {
     let c = a_core()
-    let before = c.layout_now()
-    let was = order(c)
     c.act(.MovePane { pane: at(4), beside: at(1), side: .Left })
     assert order(c)[0] == 4
     c.act(.MovePane { pane: at(4), beside: at(1), side: .Up })
     assert c.client.tabs[0].root is .Split { first, .. } && first is .Split { dir: .Vertical, .. }
-    c.act(.PutBack { doc: before.clone(), pane: at(4) })
-    assert c.client.tabs.len() == 2 && c.client.tabs[1].focus == at(4)
-    c.select(0)
-    assert order(c) == was
     c.act(.HidePane { pane: at(4) })
-    // One of its panes is gone, so it means nothing any more.
-    c.act(.PutBack { doc: before, pane: at(1) })
     assert c.client.tabs.len() == 1
 }
 

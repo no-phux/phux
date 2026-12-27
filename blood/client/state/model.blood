@@ -301,8 +301,6 @@ pub enum Action {
     TakePane { pane: PaneId, key: Vec<u8>, beside: Option<PaneId>, side: Direction },
     /// Gives every pane of the tab in view the same room.
     EvenOut,
-    /// The layout as it was, if it has the same panes still.
-    PutBack { doc: Doc, pane: PaneId },
     /// Closes panes at once. With `undo` the server keeps them for a while, for `Reopen`.
     ClosePanes { panes: Vec<PaneId>, undo: bool },
     Reopen { panes: Vec<PaneId> },

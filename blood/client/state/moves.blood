@@ -105,13 +105,6 @@ priv fn Node.next_to(n: Node, pane: PaneId) -> Option<(PaneId, Direction)> {
     if first.next_to(pane) is .Some(x) { .Some(x) } else { second.next_to(pane) }
 }
 
-/// The layout as it is on screen, for `PutBack`.
-pub fn Core.layout_now(c: Core) -> Doc {
-    let doc = c.doc.clone()
-    for e in c.edits { doc.edit(e) }
-    doc
-}
-
 pub fn Core.act_on_place(mut c: Core, a: Action) {
     match a {
         .ClosePanes { panes, undo } => {
@@ -142,7 +135,6 @@ pub fn Core.act_on_place(mut c: Core, a: Action) {
             c.edit(.Alone { entry, tab: c.fresh_id() })
         },
         .EvenOut => { if c.client.tab() is .Some(t) { c.edit(.Even { tab: t.id.clone() }) } },
-        .PutBack { doc, pane } => { c.want = .Some(pane.clone()); c.edit(.Whole { doc: doc.clone() }) },
         .NamePane { pane, name } => {
             let .Some(m) = c.member_of(pane) else { return }
             let key = m.key.clone()
@@ -235,7 +227,7 @@ pub fn Core.forget_moved(mut c: Core) {
     for e in c.edits {
         let gone = match e {
             .Join { entry, .. } | .Open { entry, .. } => c.is_elsewhere(entry.key),
-            .Ratio | .Move | .Rename | .Beside | .Alone | .Even | .Whole | .Hide | .Show => false,
+            .Ratio | .Move | .Rename | .Beside | .Alone | .Even | .Hide | .Show => false,
         }
         if !gone { kept.push(e.clone()) }
     }
