@@ -115,6 +115,7 @@ pub(crate) struct AddOpts {
 
 /// `phux host <action>` — CRUD over both machine registries through one
 /// namespace.
+#[expect(clippy::large_enum_variant, reason = "read once from the command line")]
 #[derive(Debug, Subcommands)]
 pub(crate) enum HostAction {
     /// Add a machine so `phux attach NAME` reaches it

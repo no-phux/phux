@@ -28,7 +28,6 @@ include!("tools/dispatch.rs");
 include!("tools/input.rs");
 include!("tools/lifecycle.rs");
 include!("tools/parsing.rs");
-include!("tools/tests.rs");
 
 /// Longest `timeout_secs` any bounded tool accepts. A tool call that never
 /// returns wedges its host, so no bounded tool has an unbounded mode.
@@ -54,3 +53,5 @@ pub(crate) fn bounded_timeout_secs(args: &Value, default: Option<u64>) -> Result
         },
     )
 }
+
+include!("tools/tests.rs");
