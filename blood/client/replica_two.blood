@@ -27,7 +27,7 @@ pub fn Replica.view_frame(mut r: Replica, kind: u8, body: [u8]) -> bool {
         if !r.short { r.asked_older = false }
         // What is behind a full-screen program is not told.
         if r.screen.modes.screen is .Alternate { if !r.shown { r.left_out = true } }
-        else if !kept { r.left_out = r.short }
+        else if !kept || !r.short { r.left_out = r.short }
         r.published()
     } else if kind == two.OUTPUT {
         if !(r.phase is .Live) { r.stale_frames += 1; return true }

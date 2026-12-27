@@ -64,6 +64,17 @@ test "older lines are asked for once, at the top, and what is read stays" {
     assert c.client.panes[i].replica.left_out && ups(mut c) == 1 && ups(mut c) == 0
 }
 
+test "a server that has fewer lines than are here is asked once" {
+    let c = cut_short()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.act(.Scroll { pane: PaneId.local(1), rows: 5000 })
+    assert ups(mut c) == 1
+    drawn(mut c, 2, 7, counted(3000 - 1010 - 22, 3000), false)?
+    c.act(.ScrollToTop)
+    assert c.client.panes[i].replica.screen.scrollback_len() == 1021
+    assert ups(mut c) == 0
+}
+
 test "a selection stays on its text when older lines come" {
     let c = cut_short()?
     c.act(.SetCopy { copy: Copy { pane: PaneId.local(1), cursor: Pos { row: 12, col: 3 }, anchor: .Some(Pos { row: 10, col: 0 }), search: "line 5" } })
