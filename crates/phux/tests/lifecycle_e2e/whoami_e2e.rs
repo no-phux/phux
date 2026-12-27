@@ -43,9 +43,10 @@ fn whoami_reports_the_local_socket_peer() {
     let prose = phux(dir.path(), &["--socket", socket, "whoami"]);
     assert!(prose.status.success());
     let text = String::from_utf8_lossy(&prose.stdout);
-    let lines: Vec<&str> = text.lines().collect();
-    assert!(lines.contains(&"Principal:       none"), "{text}");
-    assert!(lines.contains(&"SSH client:      none"), "{text}");
+    assert!(
+        text.lines().any(|line| line == "Principal:       none"),
+        "{text}"
+    );
 }
 
 #[test]

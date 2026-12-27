@@ -14,10 +14,8 @@
     reason = "shared fail-fast integration-test harness"
 )]
 
-use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const SERVER_IDLE_LIMIT_SECS: &str = "600";
@@ -36,25 +34,6 @@ pub fn wait_until_accepting(socket: &Path) -> bool {
         std::thread::sleep(POLL);
     }
     false
-}
-
-/// The wire id of the session named `name`. Session ids are interned on
-/// first read, so none is fixed: when the server's start-up `phux restore`
-/// lists the organization before anything else, its inbox session takes 1.
-pub async fn session_id(
-    conn: &mut phux_client::attach::connection::Connection,
-    name: &str,
-) -> phux_protocol::ids::SessionId {
-    phux_client::state::get_state_on(conn)
-        .await
-        .expect("get state")
-        .into_parts()
-        .0
-        .sessions
-        .iter()
-        .find(|session| session.name == name)
-        .unwrap_or_else(|| panic!("session {name:?} missing from snapshot"))
-        .id
 }
 
 mod ambient;
@@ -82,8 +61,6 @@ mod pty;
 pub use pty::isolated_attach_command;
 #[allow(unused_imports, reason = "not every suite drives a PTY")]
 pub use pty::{PtyAttach, clear_pty_env, pty_transcript, terminal_client};
-
-pub mod raw_review;
 
 /// Owns a directly spawned server until it has actually been reaped.
 pub struct ServerProcess {
@@ -338,110 +315,4 @@ pub fn strip_terminal_controls(bytes: &[u8]) -> String {
         }
     }
     String::from_utf8_lossy(&printable).into_owned()
-}
-
-/// A live `phux watch --json` child whose NDJSON stdout is captured
-/// off-thread: a watch must already be running when the edge happens, and an
-/// edge superseded milliseconds later is visible only here.
-pub struct WatchChild {
-    child: Child,
-    lines: Arc<Mutex<Vec<serde_json::Value>>>,
-    label: String,
-    poll: Duration,
-    deadline: Duration,
-}
-
-impl WatchChild {
-    pub fn start(
-        phux: &Path,
-        socket: &Path,
-        target: &str,
-        extra: &[&str],
-        poll: Duration,
-        deadline: Duration,
-    ) -> Self {
-        let mut child = ambient::phux_cmd(phux)
-            .arg("--socket")
-            .arg(socket)
-            .args(["watch", target, "--json"])
-            .args(extra)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn phux watch");
-        let stdout = child.stdout.take().expect("piped watch stdout");
-        let lines = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&lines);
-        std::thread::spawn(move || {
-            for line in std::io::BufReader::new(stdout)
-                .lines()
-                .map_while(Result::ok)
-            {
-                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
-                    sink.lock().expect("watch line sink").push(value);
-                }
-            }
-        });
-        Self {
-            child,
-            lines,
-            label: format!("phux watch {target} {extra:?}"),
-            poll,
-            deadline,
-        }
-    }
-
-    pub fn seen(&self) -> Vec<serde_json::Value> {
-        self.lines.lock().expect("watch line sink").clone()
-    }
-
-    /// Block until some captured line satisfies `want`, and return the whole
-    /// transcript up to and including it. Panics with what it did see.
-    pub fn await_line(
-        &self,
-        what: &str,
-        want: impl Fn(&serde_json::Value) -> bool,
-    ) -> Vec<serde_json::Value> {
-        let end = Instant::now() + self.deadline;
-        loop {
-            let seen = self.seen();
-            if seen.iter().any(&want) {
-                return seen;
-            }
-            assert!(
-                Instant::now() < end,
-                "`{}` never printed {what} within {:?}; saw: {seen:?}",
-                self.label,
-                self.deadline
-            );
-            std::thread::sleep(self.poll);
-        }
-    }
-
-    /// Block until an `agent_state` line reports `state`, and return the
-    /// transcript. The identity of the surface matters: this is the ONLY way
-    /// to observe a state the arbiter publishes and then supersedes on its
-    /// next tick.
-    pub fn await_agent_state(&self, state: &str) -> Vec<serde_json::Value> {
-        self.await_line(&format!("agent_state {state}"), |line| {
-            line["event"] == "agent_state" && line["state"] == state
-        })
-    }
-}
-
-impl Drop for WatchChild {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// The index of the first captured line satisfying `want`, for asserting the
-/// ORDER two observations arrived in rather than merely that both did.
-pub fn first_index(
-    lines: &[serde_json::Value],
-    want: impl Fn(&serde_json::Value) -> bool,
-) -> Option<usize> {
-    lines.iter().position(want)
 }

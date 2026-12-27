@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use crate::common::{self, Out, ServerGuard};
+use crate::common::{self, Out};
+use crate::line::Computer;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -50,26 +51,35 @@ fn is_empty(dir: &Path) -> bool {
 }
 
 #[test]
-#[ignore = "spins a real server; run by `just e2e`"]
-fn an_uninstalled_2_0_checks_beside_a_running_1x_server_and_changes_nothing() {
-    let server = ServerGuard::builder("preview").isolated_home().start();
-    server.success(&["new", "--empty", "--json", "-s", "second"]);
-    let download = tempfile::tempdir().expect("tempdir");
+fn an_uninstalled_2_0_checks_beside_a_running_1x_server_and_changes_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let old = Computer::new()?;
+    old.starts_1x()?;
+    let begins = |name: &str| {
+        let mut new = old.in_1x(&["new", "--empty", "--json", "-s", name]);
+        Out::of(&mut new).ok()
+    };
+    for name in ["first", "second"] {
+        begins(name);
+    }
+    let download = tempfile::tempdir()?;
     let phux = unpacked(download.path());
     let temp = download.path().join("tmp");
-    fs::create_dir(&temp).expect("mkdir");
+    fs::create_dir(&temp)?;
     let look = |args: &[&str]| {
-        let mut cmd = common::phux_cmd(&phux);
-        cmd.envs(server.isolated_home().env())
+        let mut cmd = Command::new(&phux);
+        let environment = old.command(&[]);
+        let set = environment.get_envs();
+        cmd.env_clear()
+            .envs(set.filter_map(|(name, value)| Some((name, value?))))
             .env("TMPDIR", &temp)
-            .arg("preview-upgrade")
-            .arg("--socket")
-            .arg(&server.socket)
+            .args(["preview-upgrade", "--socket"])
+            .arg(old.old())
             .args(args);
         Out::of(&mut cmd)
     };
 
-    let home = server.isolated_home().root();
+    let home = old.home.path();
     // The server writes its log and what it says of its plugins when it likes.
     let its_own = |path: &Path| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -112,14 +122,14 @@ fn an_uninstalled_2_0_checks_beside_a_running_1x_server_and_changes_nothing() {
     );
     assert_eq!(json["report"]["before"], json["report"]["after"]);
 
-    // It is the server it was, and can still write.
-    server.success(&["new", "--empty", "--json", "-s", "third"]);
-    assert_eq!(server.json(&["status", "--json"])["pid"], server.pid());
+    // It can still write.
+    begins("third");
     let json = look(&["--json"]).json();
     assert!(
         json["report"]["before"]["sessions"].as_u64() >= Some(3),
         "{json}"
     );
+    Ok(())
 }
 
 /// A state directory whose store takes for ever to copy: its second file is a
@@ -186,7 +196,6 @@ impl Stuck {
 }
 
 #[test]
-#[ignore = "runs the real binary against signals; run by `just e2e`"]
 fn a_preview_that_is_ended_leaves_no_copy() {
     let stuck = Stuck::new();
     for (signal, code) in [
@@ -222,7 +231,6 @@ fn a_preview_that_is_ended_leaves_no_copy() {
 }
 
 #[test]
-#[ignore = "runs the real binary; run by `just e2e`"]
 fn what_can_be_said_without_a_server_is_said_without_asking_one() {
     let stuck = Stuck::new();
     fs::remove_file(stuck.pipe()).expect("unstick");

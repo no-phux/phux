@@ -320,7 +320,8 @@ fn foreign_version_coordinator_is_reused_without_reexecution() {
 fn socket_environment_selects_the_coordinator_without_a_flag() {
     let mut fixture = Fixture::new();
     let profile_socket = fixture.socket.clone();
-    fixture.socket = fixture.dir.path().join("environment.sock");
+    fixture.socket = fixture.dir.path().join("environment/phux2.sock");
+    std::fs::create_dir(fixture.dir.path().join("environment")).expect("socket directory");
     fixture.server =
         common::AutoSpawnedServer::new(crate::runner::phux_bin(), fixture.socket.clone());
     let output = bounded_output(
@@ -372,7 +373,7 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("the server didn't start: "), "{stderr}");
-    assert!(stderr.contains("failed to bind"), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
     assert!(stderr.contains("server.log"), "{stderr}");
     // Well under the 2s deadline the old poll always ran out.
     assert!(
@@ -381,10 +382,10 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     );
     assert!(!socket.exists());
     // The banner prints only once the socket is bound, so a failed bind
-    // never logs "listening" ahead of "failed to bind".
+    // never logs "listening".
     let log = std::fs::read_to_string(fixture.dir.path().join("phux-ensure/server.log"))
         .expect("server log");
-    assert!(log.contains("failed to bind"), "{log}");
+    assert!(log.contains("Permission denied"), "{log}");
     assert!(!log.contains("listening"), "{log}");
 }
 
@@ -415,7 +416,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
         auto_start.contains("the server didn't start: "),
         "{document}"
     );
-    assert!(auto_start.contains("failed to bind"), "{document}");
+    assert!(auto_start.contains("Permission denied"), "{document}");
     assert!(
         document["remedy"]
             .as_str()

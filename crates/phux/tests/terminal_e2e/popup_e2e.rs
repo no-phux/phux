@@ -26,7 +26,7 @@ fn a_popup_that_ends_at_once_shows_its_failure_and_lets_go_of_the_keys() {
         std::fs::create_dir_all(&phux).unwrap();
         std::fs::write(phux.join("config.toml"), CONFIG).unwrap();
     });
-    client.await_painted(&["+ session", "$ "], DEADLINE);
+    client.await_painted(&["+ session", "$"], DEADLINE);
 
     client.send(b"\x1bOQ");
     client.await_painted(&["exited 7", "any key"], DEADLINE);

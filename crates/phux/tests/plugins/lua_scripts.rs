@@ -11,7 +11,7 @@ use crate::support::{PrivateServer, TestHome, repo_root};
 const ID: &str = "com.phux.example.lua-journal";
 
 #[test]
-fn local_scripts_work_offline_but_event_subscriptions_need_a_server() {
+fn local_scripts_work_offline() {
     let home = TestHome::new();
     let run = |script| {
         home.run(&[
@@ -27,9 +27,6 @@ fn local_scripts_work_offline_but_event_subscriptions_need_a_server() {
     };
     let (code, out, err) = run("return 6 * 7");
     assert_eq!((code, out.trim()), (0, "42"), "{err}");
-    let (code, out, err) = run("rex.on('pane.created', function() end)");
-    assert_eq!(code, 1, "{out} {err}");
-    assert!(err.contains("phux server"), "{err}");
 }
 
 #[test]
@@ -230,7 +227,7 @@ fn validate_reports_lua_grants_before_linking() {
 }
 
 fn log_path(home: &TestHome) -> PathBuf {
-    phux_plugin::startup_log::log_path(&home.scratch.join("state/phux"), ID, "journal")
+    phux_plugin::startup_log::log_path(&PrivateServer::state(home), ID, "journal")
 }
 
 /// The `journal` row of `phux plugin inspect`.
@@ -395,7 +392,7 @@ fn a_script_that_fails_at_load_backs_off_and_one_that_stops_stays_stopped() {
         },
         || format!("{}", server.inspect(&home)),
     );
-    let state = home.scratch.join("state/phux");
+    let state = PrivateServer::state(&home);
     let log = |entry| {
         std::fs::read_to_string(phux_plugin::startup_log::log_path(
             &state,

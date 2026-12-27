@@ -9,7 +9,7 @@ mod targets;
 
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
-pub(crate) use targets::{agent_refusal, parse_target};
+pub(crate) use targets::agent_refusal;
 
 /// The verb-scoped `--remote` this command carries, if any.
 pub(crate) fn verb_remote(command: &Command) -> Option<&str> {

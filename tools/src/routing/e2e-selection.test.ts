@@ -12,10 +12,10 @@ function select(specs: string): string[] {
 }
 
 test("a narrow archive builds exactly the e2e binaries the runner selects", () => {
-  expect(select("phux:recording_e2e,phux:git_e2e")).toEqual([
-    "binary_id(phux::recording_e2e) + binary_id(phux::git_e2e)",
+  expect(select("phux:download_e2e,phux:git_e2e")).toEqual([
+    "binary_id(phux::download_e2e) + binary_id(phux::git_e2e)",
     "--test",
-    "recording_e2e",
+    "download_e2e",
     "--test",
     "git_e2e",
     "--no-tests=warn",
@@ -24,8 +24,8 @@ test("a narrow archive builds exactly the e2e binaries the runner selects", () =
 
 test("unknown targets preserve the full lane even when mixed with a known harness", () => {
   expect(select("phux:service")).toEqual(select(""));
-  expect(select("phux:recording_e2e,phux:service")).toEqual(select(""));
-  expect(select("phux:service,phux:recording_e2e")).toEqual(select(""));
+  expect(select("phux:download_e2e,phux:service")).toEqual(select(""));
+  expect(select("phux:service,phux:download_e2e")).toEqual(select(""));
   expect(select("")).not.toContain("--no-tests=warn");
 });
 

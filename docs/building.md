@@ -257,7 +257,7 @@ block closes (for agents, show `needs_you` and `asked`); it never attaches or
 resizes. `phux watch --all --json` has those of every block and session on one
 connection. After a lost connection read `phux agent list` again.
 [`examples/agents/06-client.sh`](../examples/agents/06-client.sh)
-runs the loop against a throwaway server.
+finds and answers a question on a throwaway server.
 
 ## Who is typing
 

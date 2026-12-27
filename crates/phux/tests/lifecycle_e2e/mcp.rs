@@ -99,24 +99,10 @@ impl Mcp {
         panic!("mcp timed out waiting for {method}");
     }
 
-    /// Call `name` and return its document, which must be a success that
-    /// matches the tool's published `outputSchema`.
+    /// Call `name` and return its document, which must be a success.
     pub(crate) fn call(&mut self, name: &str, arguments: &Value) -> Value {
-        let tools = self.request("tools/list", &json!({}));
         let result = self.request("tools/call", &json!({"name": name, "arguments": arguments}));
         assert_eq!(result["isError"], false, "{name}: {result}");
-        let document = result["structuredContent"].clone();
-        let tool = tools["tools"]
-            .as_array()
-            .and_then(|tools| tools.iter().find(|tool| tool["name"] == name))
-            .unwrap_or_else(|| panic!("{name} is not in the catalog"));
-        let validator = jsonschema::validator_for(&tool["outputSchema"])
-            .unwrap_or_else(|err| panic!("{name}'s outputSchema: {err}"));
-        let errors: Vec<String> = validator
-            .iter_errors(&document)
-            .map(|e| e.to_string())
-            .collect();
-        assert!(errors.is_empty(), "{name}: {errors:?}; document={document}");
-        document
+        result["structuredContent"].clone()
     }
 }

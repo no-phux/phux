@@ -157,9 +157,9 @@ threads-required = 'num-cpus'
 # observed two left `kill_server_e2e` — same helper, same budget — to fail on
 # the very next full run as the pool composition shifted. The property is
 # "drives the CLI auto-spawn path against a shipped 2s budget", so the filter
-# is the set that has that property. (`first_five_minutes_e2e` and
-# `idle_exit_e2e` are `#[ignore]`d into the e2e lane. They also need sole
-# access to the test pool when `just check` runs that lane concurrently.)
+# is the set that has that property. (`idle_exit_e2e` is
+# `#[ignore]`d into the e2e lane. It also needs sole access to the test pool
+# when `just check` runs that lane concurrently.)
 #
 # `threads-required` and not `pty-serial`, for the reason already established
 # twice above: a `max-threads = 1` group only serialises members against EACH
@@ -169,9 +169,8 @@ threads-required = 'num-cpus'
 # unbounded in the load.
 [[profile.default.overrides]]
 filter = """package(phux) & (
-    (binary(=service) & test(/^(stale_socket_recovery|service_reconcile|kill_server_e2e|service_install_guard)::/))
+    (binary(=service) & test(/^(service_reconcile|service_install_guard)::/))
   + (binary(=lifecycle_e2e) & test(/^idle_exit_e2e::/))
-  + binary(=first_five_minutes_e2e)
 )"""
 threads-required = 'num-cpus'
 

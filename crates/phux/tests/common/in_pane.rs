@@ -74,11 +74,6 @@ impl InPane {
         ["/bin/sh".to_owned(), serve.display().to_string()]
     }
 
-    /// The shell line that serves [`Self::run`] from a pane's own script.
-    pub fn source(&self) -> String {
-        format!(". '{}'", self.dir().join("serve").display())
-    }
-
     /// `record NAME CMD...`, for a command that outlives [`Self::run`]:
     /// [`Self::recorded`] waits for it.
     pub fn record(&self) -> PathBuf {

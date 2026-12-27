@@ -32,7 +32,7 @@ fn a_server_that_never_answers_times_out_with_exit_four() {
             "{args:?} took {elapsed:?}"
         );
         assert!(
-            stderr.contains(sock.as_str()) && stderr.contains("timed out after 1s"),
+            stderr.contains(sock.as_str()) && stderr.contains("did not answer within 1 s"),
             "{args:?}: the message names the socket and the deadline: {stderr}"
         );
         if args.contains(&"--json") {

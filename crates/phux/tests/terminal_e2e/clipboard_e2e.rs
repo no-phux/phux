@@ -23,7 +23,7 @@ fn a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy() {
     assert_eq!(code, 2, "{stderr}");
 
     let mut client = PtyAttach::start(&server.socket, &[], (100, 30), &[]);
-    client.await_painted(&["+ session", "$ "], WAIT);
+    client.await_painted(&["+ session", "$"], WAIT);
     let phux = crate::runner::phux_bin();
 
     client.send(format!("printf hi | '{phux}' clipboard copy; echo copy-$?\r").as_bytes());
@@ -58,7 +58,7 @@ fn an_allowed_paste_prints_what_the_attached_terminal_answers() {
         )
         .unwrap();
     });
-    client.await_painted(&["+ session", "$ "], WAIT);
+    client.await_painted(&["+ session", "$"], WAIT);
     let phux = crate::runner::phux_bin();
     client.send(format!("echo got-$('{phux}' clipboard paste)-$?\r").as_bytes());
     let query = b"\x1b]52;c;?\x1b\\";

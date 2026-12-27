@@ -140,7 +140,7 @@ fn resize_refuses_an_unknown_target_without_touching_any_pane() {
         "a target miss must leave stdout clean for the script: {stdout}"
     );
     assert!(
-        stderr.contains("no such target"),
+        stderr.contains("nothing here is called that"),
         "the diagnostic must name the miss: {stderr}"
     );
     assert_eq!(pane_size(&server), (110, 35));

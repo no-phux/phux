@@ -194,9 +194,9 @@ test("the unit plan narrows to the integration test a diff touches", () => {
   expect(plan(["crates/phux-terminal/tests/perf_bursty_output.rs"])[1]).toBe(
     "phux-terminal:perf_bursty_output:stress",
   );
-  expect(plan(["crates/phux/tests/recording_e2e/rec_e2e.rs"])).toEqual([
+  expect(plan(["crates/phux/tests/download_e2e.rs"])).toEqual([
     "narrow",
-    "phux:recording_e2e",
+    "phux:download_e2e",
     true,
   ]);
   for (const shared of [

@@ -252,22 +252,6 @@ fn a_non_utf8_share_key_refuses_to_start() {
 }
 
 #[test]
-fn a_share_key_cannot_read_the_owner_change_feed() {
-    let (status, stdout, stderr) = mcp_rpc_at(
-        // Shares are of a 1.x server.
-        &[("PHUX_SOCKET", "/nowhere/phux2.sock")],
-        "sandbox-share-key",
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_changes","arguments":{"name":"notes"}}}"#,
-    );
-    assert!(status.success(), "{stderr}");
-    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(response["result"]["isError"], true);
-    let error = &response["result"]["structuredContent"]["error"];
-    assert_eq!(error["code"], "not_yet_available");
-    assert_eq!(error["waiting_on"], "S07");
-}
-
-#[test]
 fn a_share_key_rejects_a_caller_supplied_socket() {
     let (status, stdout, stderr) = mcp_rpc(
         "sandbox-share-key",
@@ -288,12 +272,7 @@ fn a_share_key_rejects_a_caller_supplied_socket() {
 
 /// One JSON-RPC line, with stdin held open until the reply is read.
 fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
-    mcp_rpc_at(&[], share_key, line)
-}
-
-fn mcp_rpc_at(env: &[(&str, &str)], share_key: &str, line: &str) -> (ExitStatus, String, String) {
     let mut child = mcp()
-        .envs(env.iter().copied())
         .env("PHUX_SHARE_KEY", share_key)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

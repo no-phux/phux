@@ -47,7 +47,6 @@ for (const test of [
   "terminal_e2e",
   "automation_e2e",
   "lifecycle_e2e",
-  "first_five_minutes_e2e",
   "server2",
 ]) {
   BUILD.push("--test", test);

@@ -76,7 +76,6 @@ const AGENT_FACING: &[&str] = &[
     "ls",
     "mcp",
     "new",
-    "organize",
     "play",
     "rec mark",
     "relaunch",

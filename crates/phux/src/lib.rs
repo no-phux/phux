@@ -42,7 +42,6 @@ mod parse_error;
 mod parse_hints;
 mod refdocs;
 mod refusals;
-mod replies;
 mod skill;
 
 #[cfg(test)]
