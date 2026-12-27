@@ -1,0 +1,62 @@
+/// What a link in a document does. A document of a block may have more than ways to other pages: a word in the colour of
+/// what it means, the way to another block, and what its own block can be asked to do.
+namespace bphux.paper
+
+/// Who wrote it. A file has no block that could do something.
+@derive(Copy, Eq)
+pub enum By { File, Block }
+
+@derive(Eq, Show)
+pub enum Goal {
+    /// The heading of that name, in the same document.
+    Row { name: str },
+    /// A pane or a session: `phux://pane/@31`, read from where the document is.
+    Place { address: str },
+    /// Calls a method of the block that shows the document, and of no other: `phux:do/take?task=3`. `args` is JSON.
+    Do { method: str, args: str },
+    /// Anywhere else, which the person is asked about.
+    Out { url: str },
+}
+
+priv const DO: str = "phux:do/"
+priv const AS: str = "phux:as/"
+
+pub fn goal_of(link: str) -> Goal {
+    if link.starts_with("#") { return .Row { name: link[1..].clone() } }
+    if bphux.state.linked_address(link) is .Some(address) { return .Place { address } }
+    if deed(link) is .Some((method, args)) { return .Do { method, args } }
+    .Out { url: link.clone() }
+}
+
+/// The colour that `phux:as/good` gives a word.
+priv fn meaning(link: str) -> Option<Ink> {
+    if !link.starts_with(AS) { return .None }
+    match link[AS.len..] { "good" => .Some(.Good), "warn" => .Some(.Warn), "bad" => .Some(.Bad), "busy" => .Some(.Busy), "quiet" => .Some(.Quiet), _ => .None }
+}
+
+/// The method and its arguments, all of them texts.
+priv fn deed(link: str) -> Option<(str, str)> {
+    if !link.starts_with(DO) { return .None }
+    let rest = link[DO.len..]
+    let cut = rest.find("?") ?? rest.len()
+    let method = rest[..cut].clone()
+    if method.is_empty() || !std.bytes.of_str(method).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) { return .None }
+    let args: Map<str, str> = Map.new()
+    let asked = if cut < rest.len() { rest[cut + 1..].clone() } else { "" }
+    for pair in std.text.split(asked, "&") {
+        if asked.is_empty() { break }
+        let eq = pair.find("=") ?? { return .None }
+        let name = bphux.state.unescaped(pair[..eq])?
+        if name.is_empty() || args.contains(name) { return .None }
+        args.insert(name, bphux.state.unescaped(pair[eq + 1..])?)
+    }
+    .Some((method, std.json.encode(args)))
+}
+
+/// How a link is shown: the ink of its words, and whether it leads anywhere. What somebody else wrote stands in a quote,
+/// and there no word is coloured, no button made and no block named.
+priv fn shown_as(link: str, by: By, quoted: bool) -> (Option<Ink>, bool) {
+    if link.starts_with(AS) { return (if quoted { .None } else { meaning(link) }, false) }
+    if link.starts_with(DO) { let does = by is .Block && !quoted && deed(link) is .Some(_); return (if does { .Some(.Button) } else { .None }, does) }
+    (.None, !(quoted && goal_of(link) is .Place { .. }))
+}

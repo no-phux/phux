@@ -24,6 +24,7 @@ pub fn Core.drive_two(mut c: Core, id: PaneId, input: PageInput) {
         .Paste { text } => c.put_two(id, .Paste { text: std.bytes.of_str(text), trusted: true }),
         .SelectAll => c.press(id, Key { code: bphux.KEY_A, mods: bphux.MOD_CTRL }),
         .Copy => c.ask_tile(id, "copy", "{}"),
+        .Do { method, args } => c.ask_tile(id, method, args),
         .Visit { url } => c.ask_tile(id, "navigate", "{\"url\":${std.json.encode(url)}}"),
     }
 }
@@ -57,7 +58,7 @@ pub fn Core.drove_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
     let i = c.waiting.find_index({ w => w.request == request && w.why is .Drive { .. } }) ?? { return false }
     let w = c.waiting.remove(i) ?? { return false }
     let .Drive { id, copies } = w.why else { return false }
-    if kind == bphux.ERROR { if c.content_at(id) is .Some(k) { c.contents[k].says = one_line(text_of(body, 3)) }; return true }
+    if kind == bphux.ERROR { c.tile_says(id, one_line(text_of(body, 3))); return true }
     if !copies { return true }
     let got = std.json.decode_bytes<std.json.Value>(bphux.two.block_result(body)?.1) ?? std.json.Value.Null
     c.drove(id, true, .Some(word(got, "text")))

@@ -4,7 +4,7 @@ namespace desk.paper
 /// The first byte at or below that row, or the end.
 pub fn Paper.byte_of(p: Paper, row: u64) -> u64 {
     for i in row..p.rows.len() { let r = p.rows[i]; if r.from < r.to { return p.parts[r.from].from } }
-    p.text.len()
+    p.doc.text.len()
 }
 
 /// The row that has the byte, or the last one.
@@ -14,22 +14,22 @@ pub fn Paper.row_with(p: Paper, at: u64) -> u64 {
 
 /// The byte before which a click so far from the left is, and so far below the top of the row `top`.
 pub fn Paper.byte_at(p: Paper, f: desk.base.Facts, top: u64, x: f32, y: f32) -> u64 {
-    if top >= p.rows.len() { return p.text.len() }
+    if top >= p.rows.len() { return p.doc.text.len() }
     if y < 0.0 && top == 0 { return 0 }
     let at_y = p.rows[top].y + y
-    let row = p.rows.find_index({ r => at_y < r.y + r.high }) ?? { return p.text.len() }
+    let row = p.rows.find_index({ r => at_y < r.y + r.high }) ?? { return p.doc.text.len() }
     let r = p.rows[row]
     if r.from == r.to { return p.byte_of(row) }
     let part = p.parts[r.from]
     for a in p.parts[r.from..r.to] { if a.at <= x { part = a } }
     let (at, left) = (part.from, part.at)
     let run = bphux.screen.Joining.new()
-    for ch in p.text[part.from..part.to].chars() {
+    for ch in p.doc.text[part.from..part.to].chars() {
         let wide = p.wide_as(f, r.kind, part.ink, ch, run.take(ch) ?? 1)
         // A letter counts from its middle on.
         if wide > 0.0 && left + wide / 2.0 > x { return at }
         left += wide
-        at += scalar_len(ch)
+        at += bphux.paper.scalar_len(ch)
     }
     part.to
 }
@@ -37,7 +37,7 @@ pub fn Paper.byte_at(p: Paper, f: desk.base.Facts, top: u64, x: f32, y: f32) -> 
 /// The letters around a byte.
 pub fn Paper.word_at(p: Paper, at: u64) -> Option<Span> {
     let part = p.part_with(at)?
-    let raw = std.bytes.of_str(p.text)
+    let raw = std.bytes.of_str(p.doc.text)
     let b = raw.view_of()
     let (from, to) = (at, at)
     while from > part.from && is_word(b[from - 1]) { from -= 1 }
@@ -74,7 +74,7 @@ pub fn Paper.words_in(p: Paper, s: Span) -> str {
             if had is .None { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
             for _ in column..x.column { out.push("\t") }
             if had is .Some(h) { if h.column == x.column && x.at > h.at + h.wide + 0.5 && !out.ends_with(" ") { out.push(" ") } }
-            out.push(p.text[from..to])
+            out.push(p.doc.text[from..to])
             had = .Some(x)
         }
         if had is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
@@ -86,16 +86,16 @@ pub fn Paper.words_in(p: Paper, s: Span) -> str {
 pub fn Paper.find(p: Paper, text: str, exact: bool) -> Vec<Span> {
     let out: Vec<Span> = []
     if text.is_empty() { return out }
-    for x in p.items {
-        if x.kind is .Cells { .. } { for i in x.from..x.to { p.find_in(p.cells[i].from, p.cells[i].to, text, exact, mut out) } } else { p.find_in(x.from, x.to, text, exact, mut out) }
+    for x in p.doc.items {
+        if x.kind is .Cells { .. } { for i in x.from..x.to { p.find_in(p.doc.cells[i].from, p.doc.cells[i].to, text, exact, mut out) } } else { p.find_in(x.from, x.to, text, exact, mut out) }
     }
     out
 }
 
 priv fn Paper.find_in(p: Paper, from: u64, to: u64, text: str, exact: bool, mut out: Vec<Span>) {
     if from >= to { return }
-    let start = p.runs[from].from
-    let raw = p.text[start..p.runs[to - 1].to]
+    let start = p.doc.runs[from].from
+    let raw = p.doc.text[start..p.doc.runs[to - 1].to]
     let small = raw.lower()
     // A letter may be longer as a small one. Its bytes would then be others.
     let body = if exact || small.len() != raw.len() { raw } else { small[0..] }

@@ -237,15 +237,14 @@ priv fn turn_over(mut s: State, f: desk.base.Facts) {
 /// program shows.
 priv fn follow(mut s: State, f: desk.base.Facts, n: u64, mut out: desk.base.Out) {
     let .Some(d) = s.doc.clone() else { return }
-    let to = if s.page.paper is .Some(p) && n > 0 && n <= p.links.len() { p.links[n - 1].clone() } else { return }
+    let to = if s.page.paper is .Some(p) && n > 0 && n <= p.doc.links.len() { p.doc.links[n - 1].clone() } else { return }
     if to.starts_with("#") {
         let row: Option<u64> = if s.page.paper is .Some(p) { p.row_named(to[1..]) } else { .None }
         if row is .Some(k) { s.page.top = std.num.min(k, last_top(s, f)) } else { s.said = "There is no such heading." }
         return
     }
     if desk.paper.file_of(to, d.path) is .Some(path) { view(mut s, f, d.on, path, 0, mut out); return }
-    let args: Vec<toml.Entry> = [toml.Entry { key: "url", value: .Str(to) }]
-    out.asks.push(.Run { act: bphux.input.Named { name: "ask-link", args }, on: .Some(d.on.clone()) })
+    desk.paper.leave(f, d.on, to, mut out)
 }
 
 /// The first time it goes to the line that was asked for, later it stays where the person reads.
@@ -257,7 +256,7 @@ priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
     match move answer {
         .File(x) => {
             s.page.sheet = Sheet.from_text(x.text)
-            if desk.paper.is_markdown(path) && !x.binary { s.page.paper = .Some(desk.paper.Paper.of(x.text)) }
+            if bphux.paper.is_markdown(path) && !x.binary { s.page.paper = .Some(desk.paper.Paper.of(x.text, .File)) }
             let _ = s.fit(f)
             s.page.holds = if !x.binary { .Text } else if !x.cut && bphux.state.is_picture(path) { .Picture } else { .Other }
             if s.page.holds is .Picture { s.page.picture = std.mem.take(mut x.bytes) }

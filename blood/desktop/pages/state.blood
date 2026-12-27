@@ -203,7 +203,7 @@ pub fn key(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.paper.
         .Key { key: .Home | .End, .. } if (if x.line is .Some((text, _)) { !text.is_empty() } else { false }) => .None,
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            if f.takes(chord) { .None } else { desk.paper.key(f, key, e.mods) }
+            if f.takes(chord) { .None } else { s.page_of(on)?.reader.key(f, key, e.mods) }
         },
         .Text { text } => desk.paper.letter(text),
         _ => .None,
@@ -221,11 +221,12 @@ priv fn apply(on: desk.base.PaneRef, move input: bphux.state.PageInput, mut out:
     out.asks.push(.Drive { on: on.clone(), input })
 }
 
-/// To a file beside the pane that shows it, or anywhere else after a question.
+/// To a file beside the pane that shows it, or to what the block is asked, or out of the document.
 priv fn follow(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk.base.Out) {
     let cwd = if f.tile(on) is .Some(t) { t.cwd.clone() } else { "" }
-    let (name, key, value) = if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { ("view-file", "file", path) } else { ("ask-link", "url", to.clone()) }
-    out.asks.push(.Run { act: bphux.input.Named { name, args: [toml.Entry { key, value: .Str(value) }] }, on: .Some(on.clone()) })
+    if bphux.paper.goal_of(to) is .Do { method, args } { apply(on, .Do { method, args }, mut out) }
+    else if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { out.asks.push(.Run { act: bphux.input.Named { name: "view-file", args: [toml.Entry { key: "file", value: .Str(path) }] }, on: .Some(on.clone()) }) }
+    else { desk.paper.leave(f, on, to, mut out) }
 }
 
 /// The row of words below one that can be used.
