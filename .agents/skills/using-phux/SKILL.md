@@ -62,9 +62,8 @@ sent. Re-observe before acting; do not repeat a command because its response was
 lost.
 
 `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
-tab's name, not its number. Shares are not there yet. A command
-or flag that is missing is refused with `unsupported_server`, exit 2, and does
-nothing.
+tab's name, not its number. A command or flag that is missing is refused with
+`unsupported_server`, exit 2, and does nothing.
 
 ## Safety
 

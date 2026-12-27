@@ -57,11 +57,3 @@ pub fn tag_document(
         terminals,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::two_pane_state;
-    use phux_protocol::wire::frame::FrameKind;
-
-}

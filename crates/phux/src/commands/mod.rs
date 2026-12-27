@@ -9,7 +9,6 @@ mod targets;
 
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
-pub(crate) use targets::agent_refusal;
 
 /// The verb-scoped `--remote` this command carries, if any.
 pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
@@ -26,8 +25,8 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Cp(CpArgs { remote, .. })
-        | Command::Project(ProjectArgs {
+        | Command::Cp(CpArgs { remote, .. }) => remote.remote.as_deref(),
+        Command::Project(ProjectArgs {
             action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
         }) => remote.remote.as_deref(),
         Command::Forward(args) => args.verb_remote(),
@@ -47,7 +46,6 @@ pub(crate) mod attach_cli;
 pub(crate) mod audit;
 pub(crate) mod bootstrap;
 pub(crate) mod channel;
-pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod completers;
 pub(crate) mod completion;
@@ -57,17 +55,10 @@ pub(crate) mod confirm;
 pub(crate) mod coord;
 pub(crate) mod cp;
 pub(crate) mod creator;
-pub(crate) mod credentials;
-pub(crate) mod ctx;
-#[cfg(feature = "decision-inbox")]
-pub(crate) mod decision;
-#[cfg(feature = "decision-inbox")]
-mod decision_live;
 pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;
 pub(crate) mod enroll;
-pub(crate) mod fleet;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
@@ -89,10 +80,8 @@ pub(crate) mod migrate;
 pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
-pub(crate) mod org;
 pub(crate) mod own_program;
 pub(crate) mod pair;
-pub(crate) mod partial;
 pub(crate) mod paste;
 pub(crate) mod pick;
 pub(crate) mod plan_usage;
@@ -100,10 +89,7 @@ pub(crate) mod play;
 pub(crate) mod plugin;
 pub(crate) mod policy;
 pub(crate) mod preview_upgrade;
-pub(crate) mod process;
-pub(crate) mod program_resume;
 pub(crate) mod project;
-pub(crate) mod public_api;
 pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
@@ -121,18 +107,15 @@ pub(crate) mod satellite;
 pub(crate) mod search;
 pub(crate) mod send_keys;
 pub(crate) mod server;
-pub(crate) mod server_target;
 pub(crate) mod service;
-pub(crate) mod share;
-mod share_remote;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
 pub(crate) mod ssh_bootstrap;
 pub(crate) mod status;
 pub(crate) mod stdio_bridge;
+pub(crate) mod store;
 pub(crate) mod supervise;
-pub(crate) mod tag;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
@@ -141,11 +124,9 @@ pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;
 pub(crate) mod wait;
-pub(crate) mod work_store;
 // Stalled peers for the run/wait deadline tests.
 pub(crate) mod version;
 pub(crate) mod watch;
-pub(crate) mod whoami;
 pub(crate) mod workload;
 pub(crate) mod worktree;
 
@@ -216,9 +197,19 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ArchiveAction::Import { plan: true, .. } => Some("archive import --plan"),
             ArchiveAction::Import { .. } | ArchiveAction::Export { .. } => None,
         },
+        Command::Project(ProjectArgs { action }) => match action {
+            ProjectAction::Open { .. }
+            | ProjectAction::List { .. }
+            | ProjectAction::Link { .. }
+            | ProjectAction::Unlink { .. } => None,
+            ProjectAction::Init { .. } => Some("project init"),
+            ProjectAction::Trust { .. } => Some("project trust"),
+            ProjectAction::Untrust { .. } => Some("project untrust"),
+            ProjectAction::Status { .. } => Some("project status"),
+        },
         Command::Service(ServiceArgs { action }) => match action {
             // `install` bakes the socket into the generated unit.
-            ServiceAction::Install { .. } => None,
+            ServiceAction::Install { .. } | ServiceAction::Start { .. } => None,
             // `reconcile` reads the socket out of the unit it is reconciling —
             // the only socket whose liveness is relevant — so a `--socket` on
             // the command line would be silently ignored.
@@ -260,21 +251,9 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             Some(PairAction::Confirm { .. }) => Some("pair confirm"),
             Some(PairAction::Reject { .. }) => Some("pair reject"),
         },
-        Command::Project(ProjectArgs { action }) => match action {
-            ProjectAction::Open { .. }
-            | ProjectAction::List { .. }
-            | ProjectAction::Link { .. }
-            | ProjectAction::Unlink { .. } => None,
-            ProjectAction::Init { .. } => Some("project init"),
-            ProjectAction::Trust { .. } => Some("project trust"),
-            ProjectAction::Untrust { .. } => Some("project untrust"),
-            ProjectAction::Status { .. } => Some("project status"),
-            ProjectAction::Inspect { .. } => Some("project inspect"),
-        },
         Command::Workload(..) => Some("workload"),
-        Command::Fleet(args) => args.socketless_verb(),
-        Command::Share(args) => args.socketless_verb(),
         Command::Completion(..) => Some("completion"),
+        Command::Keeper { .. } => Some("keeper"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),
         Command::Skill(..) => Some("skill"),
@@ -292,7 +271,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             coord::MailAction::HookContext { .. } => Some("mail hook-context"),
             coord::MailAction::Release { .. } => Some("mail release"),
             coord::MailAction::Settle { .. } => Some("mail settle"),
-            coord::MailAction::Keeper { .. } => Some("mail keeper"),
         },
         _ => None,
     }

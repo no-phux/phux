@@ -70,24 +70,21 @@ Drive terminals and agents from your own code.
 - [Pane and session results](./cli-results.md): JSON fields
 - [Workspace results](./workspace-results.md): JSON fields for layout, projects and setup
 - [Host results](./host-results.md): JSON fields for diagnostics, services and access
-- [Agent and share results](./json-results.md): JSON fields
+- [Agent, mission and plugin results](./json-results.md): JSON fields
 - [Settings results](./config-results.md): JSON fields and limits
 
 ## Machines and access
 
-Connect computers, share things, and decide who gets in.
+Connect computers and decide who gets in.
 
 - [Remote access in detail](./remote-reference.md): routes, relays, hubs, devices
 - [Tailscale](https://docs.phux.sh/tailscale): find and add your machines
 - [SSH](./ssh.md): port forwarding, keys, opening links
-- [Shared files](./share.md): a folder agents can both use
-- [Conversations](./chat.md): message someone without sharing a terminal
 - [Security](./security.md): keys, scopes and approvals
 - [Privacy](./privacy.md): every connection phux makes
 - [Managed devices](./enterprise-security.md): roll phux out at work
 - [Machine policy](./machine-policy.md): switch features off for everyone
 - [Network plugins](./network-plugins.md): go through your own proxy
-- [Signed work assignments](./fleet-assignments.md): start approved jobs elsewhere
 
 ## Reference
 
@@ -135,7 +132,6 @@ How phux is made, for people who want to help.
 - [CI](./ci.md): what runs on a change
 - [Releasing](./releasing.md): from main to a release
 - [Recover a desktop release](./runbooks/bad-rune-release.md): when one goes wrong
-- [Decision Inbox](./decision-inbox.md): an experiment, built from source
 
 <a id="get-started"></a>
 <a id="customize"></a>

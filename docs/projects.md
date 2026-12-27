@@ -110,4 +110,4 @@ phux project unlink notes
 ```
 
 A link outranks the repository; `--remote me@mini` links on another machine.
-`phux project inspect` maps a repository's worktrees to their checkouts.
+`phux worktree list` maps a repository's worktrees to their checkouts.

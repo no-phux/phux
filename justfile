@@ -19,7 +19,6 @@ import 'just/build.just'
 import 'just/gates.just'
 import 'just/blood.just'
 import 'just/rune.just'
-import 'just/web.just'
 import 'just/perf.just'
 import 'just/release.just'
 

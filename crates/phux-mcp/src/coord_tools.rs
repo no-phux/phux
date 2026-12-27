@@ -59,14 +59,7 @@ fn boxed_call<'a>(name: &'static str, args: &'a Value) -> ToolFuture<'a> {
 async fn call(name: &str, args: &Value) -> Result<Value, ToolError> {
     let mut who = Who::new(own_pane::resolve_ambient);
     let operation = Operation::parse(name, args, &mut who)?;
-    let client = if matches!(
-        operation,
-        Operation::Send(_) | Operation::Read(_) | Operation::Ack(_)
-    ) {
-        mail_store(args["conversation_record"].as_str())?
-    } else {
-        store()?
-    };
+    let client = store()?;
     let mut document = tokio::task::spawn_blocking(move || operation.run(&client))
         .await
         .map_err(|err| ToolError::new(format!("work store call did not finish: {err}")))??;
@@ -108,34 +101,6 @@ impl Who {
     }
 }
 
-/// A shared MCP host must receive the conversation explicitly, not inherit
-/// whichever TUI's environment happened to start its background process.
-fn mail_record(
-    record: Option<&str>,
-) -> Result<Option<phux_client::conversation::Conversation>, ToolError> {
-    record
-        .map(|path| phux_client::conversation::load_path(Path::new(path)).map_err(ToolError::new))
-        .transpose()
-}
-
-fn mail_store(record: Option<&str>) -> Result<Client, ToolError> {
-    let Some(chat) = mail_record(record)? else {
-        return store();
-    };
-    let phux_client::conversation::ConversationRoute::Hub { entry, .. } = chat.route;
-    let link = phux_client::hub_mail::HubLink::from_entry(&entry).map_err(ToolError::new)?;
-    Ok(Client::remote(std::sync::Arc::new(link)))
-}
-
-/// Who a mail call says it is: `as`, else the conversation's inbox. `None`
-/// leaves it to the adapter's pane.
-fn mail_me(r#as: Option<&str>, record: Option<&str>) -> Result<Option<String>, ToolError> {
-    if let Some(explicit) = r#as {
-        return Ok(Some(explicit.to_owned()));
-    }
-    Ok(mail_record(record)?.map(|chat| chat.local_address))
-}
-
 /// The hub's work store when this host joined one, else this host's,
 /// starting its keeper with the `phux` binary when none answers, exactly as
 /// the CLI does.
@@ -152,7 +117,7 @@ fn store() -> Result<Client, ToolError> {
     let log = endpoint.store.parent().map(|dir| dir.join("keeper.log"));
     let launcher = Launcher {
         program: crate::cli_adapter::phux_program().into(),
-        args: vec!["mission".into(), "keeper".into()],
+        args: vec!["keeper".into()],
         log,
     };
     Ok(Client::new(endpoint, Some(launcher)))
@@ -348,13 +313,7 @@ fn mail_send(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
         .map_or_else(OperationId::generate, OperationId::parse)
         .map_err(|err| failure(&err))?;
     Ok(Operation::Send(SendMail {
-        from: who.sender(
-            mail_me(
-                request.r#as.as_deref(),
-                request.conversation_record.as_deref(),
-            )?
-            .as_deref(),
-        )?,
+        from: who.sender(request.r#as.as_deref())?,
         thread: request.thread,
         to: request.to,
         body: request.message,
@@ -365,13 +324,7 @@ fn mail_send(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
 fn mail_read(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
     let request = typed_args::<MailReadRequest>(args)?;
     Ok(Operation::Read(ReadMail {
-        reader: who.owner(
-            mail_me(
-                request.r#as.as_deref(),
-                request.conversation_record.as_deref(),
-            )?
-            .as_deref(),
-        )?,
+        reader: who.owner(request.r#as.as_deref())?,
         thread: request.thread,
         all: request.all,
         mark_read: !request.peek,
@@ -388,13 +341,7 @@ fn mail_ack(args: &Value, who: &mut Who) -> Result<Operation, ToolError> {
         ))
     })?;
     Ok(Operation::Ack(AckMail {
-        reader: who.owner(
-            mail_me(
-                request.r#as.as_deref(),
-                request.conversation_record.as_deref(),
-            )?
-            .as_deref(),
-        )?,
+        reader: who.owner(request.r#as.as_deref())?,
         id,
     }))
 }

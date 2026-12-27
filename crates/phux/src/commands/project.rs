@@ -17,7 +17,6 @@ use crate::commands::json_err::{self, codes};
 use crate::commands::two::project::{Checkout, link, open};
 use crate::commands::worktree::session_name_for;
 
-pub(crate) mod inspect;
 mod manage;
 use manage::{run_init, run_list, run_status, run_trust, run_untrust};
 pub(crate) mod recipe;
@@ -47,7 +46,6 @@ pub(crate) fn run_project(action: &ProjectAction, socket: Option<PathBuf>) -> Ex
             })
         }
         ProjectAction::Status { target, json } => run_status(target.as_deref(), *json),
-        ProjectAction::Inspect { path, json } => inspect::run_inspect(path, *json),
         ProjectAction::Link { session, name, .. } => link(&there(), session, Some(name)),
         ProjectAction::Unlink { session, .. } => link(&there(), session, None),
     }
@@ -309,7 +307,7 @@ fn approve_for_open(project: &Project, loaded: &Loaded, json: bool) -> Result<()
         eprintln!("    {line}");
     }
     eprintln!();
-    super::confirm::consent(false, true, "trust and run this recipe", || {
+    super::confirm::consent_for(false, false, true, "trust and run this recipe", || {
         let mut line = String::new();
         io::stdin()
             .read_line(&mut line)

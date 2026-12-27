@@ -120,13 +120,6 @@ impl Store {
     }
 }
 
-#[cfg(feature = "decision-inbox")]
-pub(crate) fn bump(revision: u64) -> Result<u64, Error> {
-    revision
-        .checked_add(1)
-        .ok_or_else(|| Error::Corrupt("revision wrapped".to_owned()))
-}
-
 pub(crate) fn lock_path(db: &Path) -> PathBuf {
     let mut name = db.as_os_str().to_os_string();
     name.push(".lock");

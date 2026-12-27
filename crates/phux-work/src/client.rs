@@ -30,29 +30,6 @@ use exchange::{Failed, classify_reply, exchange, prompt};
 mod lifeline;
 use lifeline::Patience;
 
-#[cfg(feature = "decision-inbox")]
-impl Client {
-    /// Invoke a local decision method with its v1 parameter object, as `actor`.
-    ///
-    /// # Errors
-    /// Returns keeper, validation or revision errors without retrying effects.
-    pub fn decision(
-        &self,
-        actor: &str,
-        method: &str,
-        params: serde_json::Value,
-    ) -> Result<serde_json::Value, Error> {
-        reply!(
-            self.call(Request::Decision {
-                actor: actor.to_owned(),
-                method: method.to_owned(),
-                params,
-            })?,
-            Decision
-        )
-    }
-}
-
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
 /// How long a call keeps asking while keepers of another build turn it away. A

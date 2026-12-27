@@ -1,9 +1,8 @@
 //! Frame builders for client-side tests: the frames a server would send,
 //! built from one vocabulary instead of a struct literal per test file.
 //!
-//! Dev-only. Depends on `phux-protocol` alone so it compiles for wasm and
-//! links into every client crate's tests, including the separate `rune`
-//! and `phux-web` workspaces.
+//! Dev-only. Depends on `phux-protocol` alone so it links into
+//! every client crate's tests, including the separate `rune` workspace.
 //!
 //! Values are never defaulted where tests disagree: a [`HelloOk`] names its
 //! server id and capabilities, because the existing suites assert different

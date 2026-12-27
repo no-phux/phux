@@ -10,6 +10,37 @@ Clients and servers with the same protocol major can connect even when their fea
 Different majors fail with `VERSION_INCOMPATIBLE`. Check feature bits before
 using an operation an older peer may lack.
 
+## Not in phux 2.0 yet
+
+These commands of phux 1.x say so and do nothing. New versions are being made.
+
+| Command | Was for |
+| --- | --- |
+| `phux share` | A folder that agents both use, and links to watch a session in a browser |
+| `phux chat` | Messages with somebody else's agent |
+| `phux fleet` | Signed counts and signed work between machines |
+| `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
+
+The web client is not there either. What these kept on disk stays where it is,
+untouched, for the new versions. Until then `phux channel stable` goes back to
+phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
+
+## Missions and projects of phux 1.x
+
+[Missions](./organization.md#missions) and [projects](./projects.md) are made
+anew. `phux mission import` brings the tasks that 1.x kept on this computer, and
+leaves them there too. These did not come along:
+
+| phux 1.x | phux 2.0 |
+| --- | --- |
+| A background keeper that started the next task by itself, with a limit on agents at once | `phux mission start N`, by a person or an agent |
+| A worktree for each task | `phux worktree new BRANCH`, then `mission start N -c FOLDER` |
+| Stored states, revisions and operation ids of a task | What its block does is read from the block |
+| `.phux/mission.toml`, `mission edit` | The words of a task stay as they were added; `drop` it and add another |
+| `project open --prefer-native` | A pane may be [any block](./projects.md#writing-a-recipe) |
+| `project inspect` | `phux worktree list --json` |
+| `focus` in a recipe | Still checked, but the first pane is in front |
+
 ## A newer client, an older server
 
 The older server answers what it does not know and keeps the connection:
@@ -264,7 +295,7 @@ exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
 after 10 seconds when GitHub does not answer; the error's `message` then names
 the installed build and its channel. On `next`
-and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
+and `blood`, packaging writes the commit and up to 512 before it into the finished program; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next` or `blood`.

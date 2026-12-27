@@ -1,7 +1,7 @@
 //! Schemas for the orchestration tools, and those that make more of their verb.
 //!
-//! `phux_launch`, `phux_archive`, and `phux_project_inspect` check more than
-//! the grammar before they run it (their reasons are in `crate::tool_table`);
+//! `phux_launch` and `phux_archive` check more than the grammar before they run
+//! it (their reasons are in `crate::tool_table`);
 //! the others are their verb as it stands.
 
 #![allow(
@@ -37,11 +37,6 @@ pub(crate) const SPECS: &[ToolSpec] = &[
     ToolSpec::cli("phux_archive", archive_schema, |args, adapter| {
         Box::pin(archive(args, adapter))
     }),
-    ToolSpec::cli(
-        "phux_project_inspect",
-        project_inspect_schema,
-        |args, adapter| Box::pin(project_inspect(args, adapter)),
-    ),
 ];
 
 #[allow(
@@ -213,16 +208,6 @@ fn archive_schema() -> Value {
     )
 }
 
-fn project_inspect_schema() -> Value {
-    crate::cli_inputs::schema(
-        "phux_project_inspect",
-        "Map a git repository and its checked-out worktrees. Local only: never contacts a \
-         server, never creates or deletes a worktree.",
-        &["path"],
-        &Value::Null,
-    )
-}
-
 async fn launch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     strict(args, &launch_schema())?;
     // `phux launch` is two verbs behind one tool: enumerate the configured
@@ -265,13 +250,6 @@ async fn archive(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError>
         .await
 }
 
-async fn project_inspect(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
-    strict(args, &project_inspect_schema())?;
-    adapter
-        .run_json(argv("phux_project_inspect", args), DEFAULT_CALL_TIMEOUT)
-        .await
-}
-
 fn reject_present(args: &Value, keys: &[&str]) -> Result<(), ToolError> {
     keys.iter()
         .find(|key| args.get(**key).is_some())
@@ -307,7 +285,6 @@ mod tests {
                 json!({ "action": "import", "archive": "-" }),
             ),
             ("phux_archive", json!({ "action": "import" })),
-            ("phux_project_inspect", json!({ "socket": "/sock" })),
         ] {
             assert!(
                 call_with_adapter(name, &args, &adapter).await.is_err(),
@@ -334,14 +311,6 @@ mod tests {
                 "launch", "--cwd", "/work", "--ratio", "0.25", "--split", "vertical", "--target",
                 "@1", "--json", "--socket", "/sock", "--", "codex", "--model", "x",
             ],
-        )
-        .await;
-        fake::assert_argv(
-            &adapter,
-            &log,
-            "phux_project_inspect",
-            json!({ "path": "/repo" }),
-            &["project", "inspect", "--json", "--", "/repo"],
         )
         .await;
         fake::assert_argv(

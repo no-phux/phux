@@ -20,8 +20,8 @@ const JOBS = {
   client: ["client", "terminal"],
   desktop: ["app-tests", "desktop"],
   windows: ["windows"],
-  browser: ["browser"],
   rune: ["rune"],
+  rest: ["rest"],
   counts: ["counts"],
 } as const;
 type Name = keyof typeof JOBS;
@@ -55,8 +55,13 @@ function has(proof: Proof, name: Name, needed: Lanes): boolean {
   const needs = table(proof.needs);
   // A skipped job has proven nothing.
   if (JOBS[name].some((id) => table(needs[id])["result"] !== "success")) return false;
-  if (!name.startsWith("pool")) return true;
   const ran = table(table(needs["plan"])["outputs"]);
+  if (name === "rest") {
+    const tried = (str(ran["rest"]) ?? "").split(" ");
+    return needed.rest.split(" ").every((part) => tried.includes(part));
+  }
+  if (!name.startsWith("pool")) return true;
+  if (needed.e2e && ran["e2e"] !== "true") return false;
   return (
     ran["unit_mode"] === "workspace" ||
     (ran["unit_mode"] === needed.unit_mode && ran["unit_targets"] === needed.unit_targets)
@@ -66,7 +71,11 @@ function has(proof: Proof, name: Name, needed: Lanes): boolean {
 /** What is left of NEEDED when what the proofs show is taken away. */
 export function without(needed: Lanes, proofs: readonly Proof[]): Lanes {
   const done = NAMES.filter((name) => proofs.some((proof) => has(proof, name, needed)));
-  return { ...needed, ...Object.fromEntries(done.map((name) => [name, false])) };
+  const left: Lanes = {
+    ...needed,
+    ...Object.fromEntries(done.map((name) => [name, name === "rest" ? "" : false])),
+  };
+  return { ...left, e2e: left.e2e && (left.pool || left.pool_x86) };
 }
 
 /** Of the runs on the files of SHA. Without an answer there are none. */

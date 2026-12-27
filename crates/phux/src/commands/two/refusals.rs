@@ -41,6 +41,19 @@ pub(super) fn not_yet(what: &str, instead: &str) -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, instead, EXIT_USAGE)
 }
 
+/// `what` 1.x has, and 2.0 is to have. `instead` does it until then, or is
+/// empty.
+pub(crate) fn only_in_one(what: &str, instead: &str) -> Refusal {
+    let message = format!("{what} is not in phux 2.0 yet");
+    let back = "`phux channel stable` goes back to phux 1.x, which has it";
+    let remedy = if instead.is_empty() {
+        back.to_owned()
+    } else {
+        format!("{instead}; {back}")
+    };
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
 /// Refuse the first flag that was given, of those that are not done on a 2.0
 /// server yet. With each is what to do instead.
 pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
@@ -52,14 +65,21 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 
 /// A whole command that is not done on a 2.0 server yet.
 pub(super) fn no_command(command: &Command) -> Refusal {
+    let gone = match command {
+        Command::Chat(_) => Some(("chat", "`phux mail --help` is for agents on this computer")),
+        Command::Fleet(_) => Some(("fleet", "")),
+        Command::Share(_) => Some(("share", "")),
+        _ => None,
+    };
+    if let Some((name, instead)) = gone {
+        return only_in_one(&format!("`phux {name}`"), instead);
+    }
     let (name, instead) = match command {
-        Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Doctor(_) => (
             "doctor --reboot",
             "after a restart, `phux restore --dry-run` says what waits to be started again",
         ),
-        Command::Fleet(_) => ("fleet", ""),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
             "organize",
@@ -71,7 +91,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "process",
             "`phux spawn --help` says how to run a program in a block",
         ),
-        Command::Share(_) => ("share", ""),
         _ => return not_yet("this command", ""),
     };
     not_yet(&format!("`phux {name}`"), instead)
@@ -93,7 +112,7 @@ pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
         ),
         _ => return not_yet("this command", ""),
     };
-    not_yet(&format!("`phux agent {name}`"), instead)
+    only_in_one(&format!("`phux agent {name}`"), instead)
 }
 
 impl From<LinkError> for Refusal {

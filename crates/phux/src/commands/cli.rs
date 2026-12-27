@@ -5,7 +5,6 @@ mod agents;
 mod attach;
 mod clipboard;
 mod creator;
-mod fleet;
 mod git;
 mod machines;
 mod maintain;
@@ -24,12 +23,12 @@ mod sessions;
 mod settings;
 mod slot;
 mod terminfo;
+mod worktree;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
-pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
@@ -48,6 +47,7 @@ pub(crate) use self::sessions::*;
 pub(crate) use self::settings::*;
 pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
+pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
 
@@ -58,6 +58,17 @@ pub(crate) enum Command {
     AgentStatsWorker {
         #[usage(long)]
         publish: bool,
+    },
+
+    /// Run the background process that alone writes the work store.
+    ///
+    /// `phux mail` and `phux claim` start it on demand.
+    #[usage(hide)]
+    Keeper {
+        /// How long without a request before it exits. Default 10m. A bare
+        /// number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        idle_exit: Option<super::duration::DurationArg>,
     },
 
     #[usage(help_heading = "Scripting", display_order = 147)]
@@ -151,15 +162,12 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 64)]
     Mission(MissionArgs),
 
-    #[cfg(feature = "decision-inbox")]
-    #[usage(help_heading = "Agents", display_order = 64)]
-    Decision(super::decision::Args),
-
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
-    #[usage(help_heading = "Agents", display_order = 73)]
-    Chat(super::chat::ChatArgs),
+    /// Words between people and agents
+    #[usage(hide)]
+    Chat(Refused),
 
     #[usage(help_heading = "Agents", display_order = 66)]
     Claim(ClaimArgs),
@@ -233,8 +241,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 95)]
     Forward(ForwardArgs),
 
-    #[usage(help_heading = "Machines", display_order = 98)]
-    Share(super::share::ShareArgs),
+    /// Files shared with other people and agents
+    #[usage(hide)]
+    Share(Refused),
 
     #[usage(alias = "send")]
     #[usage(help_heading = "Tabs and panes", display_order = 33)]
@@ -384,8 +393,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 100)]
     Workload(WorkloadArgs),
 
-    #[usage(help_heading = "Machines", display_order = 101)]
-    Fleet(FleetArgs),
+    /// Work handed to agents on other computers
+    #[usage(hide)]
+    Fleet(Refused),
 
     #[usage(alias = "machine", help_heading = "Machines", display_order = 90)]
     Host(HostArgs),

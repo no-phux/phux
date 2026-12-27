@@ -4,8 +4,6 @@
 //! it, byte for byte. Every fixture, old or new, must open with nothing
 //! lost, read back as what happened, and answer a retry of each operation it
 //! recorded. `phux_frozen::sqlite` says how to freeze a change.
-//!
-//! The optional `decision-inbox` table is left out: no release enables it.
 
 use std::path::Path;
 

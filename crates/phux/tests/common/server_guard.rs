@@ -96,8 +96,7 @@ impl fmt::Debug for ServerGuard {
     }
 }
 
-/// A verb run against this server may have started a work-store keeper
-/// that watches it (`phux mail`); stop it with the server so it cannot
+/// A verb may have started a work-store keeper (`phux mail`); stop it with the server so it cannot
 /// idle on past the test.
 impl Drop for ServerGuard {
     fn drop(&mut self) {

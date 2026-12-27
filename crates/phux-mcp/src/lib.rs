@@ -40,7 +40,6 @@ mod operations;
 mod org_tools;
 mod plugin_tools;
 mod resource_tools;
-mod share_tools;
 mod stdio;
 pub mod tool_table;
 mod tools;
@@ -143,8 +142,14 @@ fn write_schema() -> std::process::ExitCode {
 
 /// Run `phux mcp` with `args`, which are all that follows the verb.
 pub fn run(args: &[std::ffi::OsString]) -> std::process::ExitCode {
-    if let Err(message) = share_tools::validate_share_key() {
-        diagnostic("error", format_args!("{message}"));
+    // It was to serve the tools of a share, and never those of the owner.
+    if std::env::var_os("PHUX_SHARE_KEY").is_some() {
+        diagnostic(
+            "error",
+            format_args!(
+                "PHUX_SHARE_KEY is set, and `phux share` is not in phux 2.0 yet; refusing to start"
+            ),
+        );
         return std::process::ExitCode::from(2);
     }
     match parse_mode(args) {

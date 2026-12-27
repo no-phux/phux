@@ -6,7 +6,7 @@ nav: JSON results
 
 # JSON results
 
-Read JSON from agents, mail, shares, plugins, Lua, claims, chat and missions.
+Read JSON from agents, mail, claims, missions, plugins and Lua.
 
 For sessions and panes, see [CLI results](./cli-results.md).
 For layout, projects, recordings and setup, see [Workspace results](./workspace-results.md).
@@ -15,20 +15,12 @@ For diagnostics, services, hosts and access, see [Host results](./host-results.m
 Keep stdout and stderr separate. Check the [error format](./scripting.md#json-output-and-errors)
 and these exceptions before decoding stdout:
 
-- `phux share create --json` currently prints a TOML configuration
-  snippet on success, including the share name and directory.
 - When `phux agent wait --json` times out (124), stdout reports
   `satisfied: false` and `edge: null`; stderr reports `timed_out`.
 - When some sessions fail, `phux archive import --json` still prints
   its summary on stdout and exits 1. `failed[]` names each session and
   its reason; stderr repeats them one per line. See
   [Workspace results](./workspace-results.md#resources-and-layout).
-- `phux share changes --json NAME` returns an unversioned object on
-  stdout. For `op: "changes"`, pass `cursor` to `--after` even if
-  `changes[]` is empty. For `op: "cursor_expired"` (exit 1), list the
-  share again and resume from `oldest`. For `op: "error"` (exit 1),
-  read the top-level `code` and optional `detail`, `current_rev` and
-  `current_sha`.
 
 `service install`, `config init`, `theme set` and `project trust` print one
 success document:
@@ -172,11 +164,9 @@ manifest fields plus `manifest`, `manifest_path` and `enabled`.
 | `lua keymap` | Array in lookup order, each entry with `key`, `phux`, `action`, `args`, `source`. |
 | `lua do` | The result value itself. A null result leaves stdout empty. |
 
-## Claims and chat
+## Claims
 
-These `--json` documents carry `schema_version: 1` and a `schema` string.
-
-### Claims (`phux.coord/v1`)
+These `--json` documents carry `schema_version: 1` and `schema: "phux.coord/v1"`.
 
 | Command | Fields |
 | --- | --- |
@@ -187,21 +177,6 @@ These `--json` documents carry `schema_version: 1` and a `schema` string.
 
 Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
 (Unix seconds). Keep the original `fence` for renewal.
-
-### Chat (`phux.chat/v1`)
-
-| Command | Fields |
-| --- | --- |
-| `chat send` | `state: "stored_on_hub"`, `mail`, `operation_id`, `replayed`. |
-| `chat read` | `mail[]`, `consumes_delivery: false`. |
-| `chat ack` | `mail`. |
-| `chat status` | `record`, `conversation_id`, `mailbox_reachable`, `local_address`, `peer_address`, `peer_confirmed_welcome`, `agent_delivery`, `authority`. |
-| `chat invite`, `chat join` | Both include `state`, `conversation`, `record`, `local_address`, `peer_address`. See below for the remaining fields. |
-
-`welcome_stored` (invite) adds `invite`, `expires_at`, `ticket_id`,
-`welcome_id`, `invite_ms`, `authority` and `peer_joined`. Keep the invite
-private. `welcome_received` (join) adds `welcome`, `join_ms`, `confirmation`
-and `agent_delivery`. Hub storage alone cannot confirm agent delivery.
 
 ## Missions
 
@@ -222,35 +197,3 @@ one such document a line, for each change. All other verbs return one `task`.
 | `dropped` | When it was taken off the list, or null. |
 
 Times are milliseconds since 1970.
-
-## Shares
-
-Local store answers have an `op` field and no version envelope. On exit 1,
-check stdout for `error` or `cursor_expired` as described above.
-
-| Command with `--json` | `op` | Fields |
-| --- | --- | --- |
-| `share ls` | `ls` | `prefix`, `entries[]` (`name`, `directory`, `size`, `rev`), `baselined`. |
-| `share grep` | `grep` | `matches[]` (`path`, `line`, `text`), `truncated`. |
-| `share read` | `read` | `rev`, `sha256`, `size`, `offset: 0`, `data` (byte array). |
-| `share write` | `write` | `rev`, `sha256`, `size`, `seq`, `staged`. |
-| `share edit` | `edited` | `path`, `rev`, `sha256`, `size`, `seq`. |
-| `share mv` | `moved` | `from`, `to`, `rev`, `sha256`, `seq`. |
-| `share rm` | `removed` | `path`, `seq`. |
-| `share restore` | `restored` | `path`, `seq`, `rev`. |
-| `share changes` | `changes` | `cursor`, `changes[]` (`seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`, `ts` in Unix milliseconds). |
-
-`share pull` and `share push` have no successful copy receipt here: the
-client refuses a success reply with no file body.
-
-`share confirm` returns `schema_version: 1`, `approval` and `decision`.
-Grant management uses the same version and identifies the result by
-`operation`. Keep grant and ticket output out of logs.
-
-| Command | `operation` | Fields |
-| --- | --- | --- |
-| `share grant` | `share-grant` | `credential_id`, `share`, `expires_at`, `registry_generation`, `certificate_written`, optional `certificate_chain`. |
-| `share grant` | `share-ticket` | `ticket_id`, `secret`, `share`, `credential_seconds`, `ticket_expires_at`. |
-| `share grants` | `share-grants` | `registry_generation`, `grants[]` (`credential_id`, `status`, `share`, `expires_at`, `revoked_at`). |
-| `share revoke` | `share-revoke` | `credential_id`, `revoked_at`, `newly_revoked`, `registry_generation`. |
-| `share revoke` | `share-revoke-ticket` | `ticket_id`, `revoked`. |

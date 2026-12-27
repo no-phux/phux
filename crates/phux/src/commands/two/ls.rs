@@ -269,7 +269,7 @@ fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkErr
         members: line.blocks,
         empty: line.blocks == 0,
         lifetime: session.lifetime,
-        project_link: session.attrs.project_link,
+        project_link: session.attrs.project_link.clone(),
         attached: clients > 0,
         attached_clients: clients,
         needs_you: line.needs_you,

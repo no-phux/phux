@@ -39,12 +39,6 @@ command palette and choose **Split on Another Host…**. Choose your host's
 Each pane shows its host, the new shell uses that host's working-directory
 defaults, and the split is saved in your workspace.
 
-## Browser
-
-[Try the browser demo](https://phux.sh) or [build the web client](../clients/phux-web/README.md).
-The server's WebSocket listener is off by default. A paired server requires
-an enrolled client certificate.
-
 ## Host colours
 
 Every client derives a host's colour from its name. To override it,

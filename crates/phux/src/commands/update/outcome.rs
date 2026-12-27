@@ -407,7 +407,7 @@ pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str
 }
 
 /// Whether the commit `target` comes before `present` on the branch, by what the build `own` knows of it:
-/// its `ancestors`, newest first ([`ANCESTORS`]). The CLI and the desktop app are held to it alike.
+/// its `ancestors`, newest first ([`phux_config::build_name::ancestors`]). The CLI and the desktop app are held to it alike.
 pub(super) fn known_older(own: &str, ancestors: &str, present: &str, target: &str) -> bool {
     let place = |sha| {
         std::iter::once(own)
@@ -416,12 +416,6 @@ pub(super) fn known_older(own: &str, ancestors: &str, present: &str, target: &st
     };
     matches!((place(present), place(target)), (Some(present), Some(target)) if target > present)
 }
-
-/// The commits before this build's, newest first. Packaging puts in the last 512.
-pub(super) const ANCESTORS: &str = match option_env!("PHUX_BUILD_ANCESTORS") {
-    Some(ancestors) => ancestors,
-    None => "",
-};
 
 /// Decide what to install: the manifest's build, or a `--version` pin, set
 /// against what `installed` holds. Pure given the resolved inputs. A pin does
@@ -451,7 +445,7 @@ pub(super) fn plan(
         pinned: pin.is_some(),
         restored_version: None,
         latest,
-        change: classify_change(installed, &target, ANCESTORS),
+        change: classify_change(installed, &target, phux_config::build_name::ancestors()),
         app: None,
         target,
         host_target,

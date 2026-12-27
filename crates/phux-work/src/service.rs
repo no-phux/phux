@@ -207,11 +207,6 @@ fn serve(stream: &UnixStream, store: &mut Store, waiters: &mut Waiters) -> Serve
             let _ = reply(stream, &handle(store, request));
             waiters.wake(store);
         }
-        #[cfg(feature = "decision-inbox")]
-        Request::Decision { ref method, .. } if method == "decision.act" => {
-            let _ = reply(stream, &handle(store, request));
-            waiters.wake(store);
-        }
         other => {
             let _ = reply(stream, &handle(store, other));
         }
@@ -291,14 +286,6 @@ fn refuse(stream: &UnixStream, fault: Fault) {
 
 fn handle(store: &mut Store, request: Request) -> Response {
     let result = match request {
-        #[cfg(feature = "decision-inbox")]
-        Request::Decision {
-            actor,
-            method,
-            params,
-        } => store
-            .decision(&actor, &method, params)
-            .map(Response::Decision),
         Request::SendMail(request) => store.send_mail(&request).map(Response::Sent),
         Request::ReadMail(request) => store.read_mail(&request).map(Response::Mail),
         Request::AckMail(request) => store.ack_mail(&request).map(Response::Acked),

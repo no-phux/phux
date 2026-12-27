@@ -1,6 +1,5 @@
-//! `phux archive`: the file that `export` writes and `import` reads, a JSON
-//! document of sessions, windows, panes, split trees, and resumable agent
-//! sessions. Importing one never starts a process; `phux restore` does.
+//! What `phux archive` reads and writes. An archive is a JSON document of
+//! sessions, windows, panes, split trees and resumable agent sessions.
 
 use std::fs;
 use std::io::{self, Read};
@@ -22,7 +21,19 @@ pub(crate) fn run_archive(action: &ArchiveAction) -> ExitCode {
     crate::output::prose_as_json(*json, "archive import --plan", || print_plan(archive))
 }
 
-include!("archive/export.rs");
+/// Write an archive to the file, else print it.
+pub(crate) fn write_out(rendered: &str, output: Option<&Path>) -> ExitCode {
+    let Some(path) = output else {
+        outln!("{rendered}");
+        return ExitCode::SUCCESS;
+    };
+    // Atomic, so an interrupted save never replaces a good archive with a
+    // torn one.
+    match phux_server::autosave::write_atomic(path, rendered.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => fail(&format!("could not write {}: {err}", path.display())),
+    }
+}
 
 /// Print the archive's session, host, directory, and project organization.
 /// Does not dial a server. The directory is the focused pane's cwd when the

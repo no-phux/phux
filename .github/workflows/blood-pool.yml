@@ -1,0 +1,116 @@
+# phux's own tests on one processor, from the archive that blood.yml built there: the unit pool, the tests in a
+# browser, and `programs`, which start phux as a person does (`just e2e`).
+name: blood-pool
+
+on:
+  workflow_call:
+    inputs:
+      # Else arm64.
+      x86:
+        type: boolean
+        default: false
+      unit_mode:
+        type: string
+        required: true
+      unit_targets:
+        type: string
+        required: true
+      programs:
+        type: boolean
+        required: true
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  NEXTEST_PROFILE: ci
+  PHUX_UNIT_MODE: ${{ inputs.unit_mode }}
+  PHUX_UNIT_TARGETS: ${{ inputs.unit_targets }}
+
+jobs:
+  units:
+    name: units ${{ matrix.shard }}/3
+    if: ${{ !inputs.x86 }}
+    strategy: &thirds
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps: &units
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &nix
+        uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - &archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phux-tests-${{ runner.arch }}
+          path: ${{ runner.temp }}
+      # Ubuntu lets no program make one. Tests that need it pass without.
+      - &sandbox
+        name: a sandbox, as agents use it
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc true
+      - env: &pool
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
+        run: nix develop .#test-archive -c just test
+      - if: matrix.shard == 1
+        env: *pool
+        run: nix develop .#browser -c just page-tests
+
+  units-x86:
+    name: units ${{ matrix.shard }}/3
+    if: inputs.x86
+    strategy: *thirds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps: *units
+
+  programs:
+    name: programs ${{ matrix.shard }}/2
+    if: ${{ inputs.programs && !inputs.x86 }}
+    strategy: &halves
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps: &programs
+      - *checkout
+      - *nix
+      - *archive
+      - *sandbox
+      - env:
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+          PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/2
+        shell: bash
+        run: nix develop .#test-archive -c just e2e 2>&1 | tee "$RUNNER_TEMP/programs.log"
+      # The recipe tries a test three times. One that needed it is no failure, but somebody has to see it.
+      - name: Name what passed only when tried again
+        if: ${{ !cancelled() }}
+        run: |
+          again=$(sed -nE 's/^ *FLAKY ([0-9]+)\/[0-9]+ \[[^]]*\] (\([^)]*\) )?(.*)$/- \3, at try \1/p' "$RUNNER_TEMP/programs.log" | sort -u)
+          [ -n "$again" ] || exit 0
+          printf 'Passed only when tried again:\n\n%s\n' "$again" >> "$GITHUB_STEP_SUMMARY"
+          while read -r line; do echo "::warning title=Wavers::${line#- }"; done <<< "$again"
+
+  programs-x86:
+    name: programs ${{ matrix.shard }}/2
+    if: inputs.programs && inputs.x86
+    strategy: *halves
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps: *programs

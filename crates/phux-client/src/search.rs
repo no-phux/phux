@@ -51,10 +51,6 @@ pub(crate) fn clip(row: &str, at: usize, len: usize) -> String {
 mod tests {
     use super::*;
 
-    fn rows(lines: &[&str]) -> Vec<String> {
-        lines.iter().map(|line| (*line).to_owned()).collect()
-    }
-
     #[test]
     fn a_long_line_is_clipped_around_the_match() {
         let line = format!("{}needle{}", "a".repeat(100), "b".repeat(100));

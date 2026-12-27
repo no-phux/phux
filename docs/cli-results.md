@@ -9,7 +9,7 @@ nav: CLI results
 JSON fields for sessions, panes, runs and inventory.
 
 Arguments are in the [CLI reference](./reference/cli.md). Agents, mail,
-claims, chat, missions, shares, configuration, plugins and Lua are in
+claims, missions, configuration, plugins and Lua are in
 [JSON results](./json-results.md). Layout, projects, recordings and setup
 are in [Workspace results](./workspace-results.md). Read stdout separately
 from [errors on stderr](./scripting.md#json-output-and-errors).

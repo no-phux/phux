@@ -186,8 +186,6 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
         ("phux plugin enable demo", false),
         ("phux plugin disable demo", false),
         ("phux plugin remove demo", false),
-        ("phux share grants", true),
-        ("phux share ls notes", false),
         ("phux logs", true),
         ("phux completion zsh", true),
         ("phux ls", false),
@@ -205,79 +203,6 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
             "{line}: a socketless verb refuses --socket; a consumer keeps it"
         );
     }
-}
-
-#[test]
-fn fleet_requires_all_options_and_routes_socket_access_by_verb() -> Result<(), String> {
-    parse("phux fleet").expect_err("fleet requires a subcommand");
-    let assign =
-        "phux fleet assign --key k --issuer i --target t --profile p --operation op --expires-at";
-    parse(&format!("{assign} tomorrow")).expect_err("expiry must be an unsigned integer");
-    let signed = format!("{assign} 5000000000");
-    for (line, socketless) in [
-        ("phux fleet keygen --key k", Some("fleet keygen")),
-        ("phux fleet report --key k --source n --round r", None),
-        (signed.as_str(), Some("fleet assign")),
-        ("phux fleet apply --policy p --ledger l", None),
-        ("phux fleet recover --policy p --ledger l", None),
-        (
-            "phux fleet combine --policy p --round r --key k --source n",
-            Some("fleet combine"),
-        ),
-        (
-            "phux fleet verify --policy p --round r",
-            Some("fleet verify"),
-        ),
-    ] {
-        let cli = parse(line)?;
-        let command = cli.command.as_ref().ok_or("fleet verb")?;
-        assert_eq!(crate::commands::socketless_verb(command), socketless);
-        parse(&format!("{line} --json")).expect_err("fleet always prints JSON");
-        let words: Vec<_> = line.split_whitespace().collect();
-        for index in (3..words.len()).step_by(2) {
-            let mut incomplete = words.clone();
-            incomplete.drain(index..index + 2);
-            crate::parse_cli(incomplete).expect_err(words[index]);
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn project_link_and_unlink_parse_their_target_and_remote() {
-    use crate::commands::ProjectAction;
-    let cli = parse("phux project link notes phux --json --remote me@mini").expect("link parses");
-    let command = cli.command.as_ref().expect("a verb");
-    let Command::Project(crate::commands::ProjectArgs {
-        action:
-            ProjectAction::Link {
-                session,
-                name,
-                json,
-                remote,
-            },
-    }) = command
-    else {
-        panic!("{command:?}");
-    };
-    assert_eq!(
-        (session.as_str(), name.as_str(), *json),
-        ("notes", "phux", true)
-    );
-    assert_eq!(remote.remote.as_deref(), Some("me@mini"));
-    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
-
-    let cli = crate::parse_cli(["phux", "project", "unlink", "notes", "--socket", "/tmp/x"])
-        .expect("unlink parses");
-    let command = cli.command.as_ref().expect("a verb");
-    assert!(matches!(
-        command,
-        Command::Project(crate::commands::ProjectArgs {
-            action: ProjectAction::Unlink { session, json: false, .. }
-        }) if session == "notes"
-    ));
-    assert!(crate::commands::socketless_verb(command).is_none());
-    crate::parse_cli(["phux", "project", "link", "notes"]).expect_err("link needs a NAME");
 }
 
 #[test]
@@ -386,4 +311,41 @@ fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
     let cli = parse("phux forward -R 8080:localhost:3000 --remote me@mini").expect("-R parses");
     let command = cli.command.as_ref().expect("a verb");
     assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+}
+
+#[test]
+fn project_link_and_unlink_parse_their_target_and_remote() {
+    use crate::commands::ProjectAction;
+    let cli = parse("phux project link notes phux --json --remote me@mini").expect("link parses");
+    let command = cli.command.as_ref().expect("a verb");
+    let Command::Project(crate::commands::ProjectArgs {
+        action:
+            ProjectAction::Link {
+                session,
+                name,
+                json,
+                remote,
+            },
+    }) = command
+    else {
+        panic!("{command:?}");
+    };
+    assert_eq!(
+        (session.as_str(), name.as_str(), *json),
+        ("notes", "phux", true)
+    );
+    assert_eq!(remote.remote.as_deref(), Some("me@mini"));
+    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+
+    let cli = crate::parse_cli(["phux", "project", "unlink", "notes", "--socket", "/tmp/x"])
+        .expect("unlink parses");
+    let command = cli.command.as_ref().expect("a verb");
+    assert!(matches!(
+        command,
+        Command::Project(crate::commands::ProjectArgs {
+            action: ProjectAction::Unlink { session, json: false, .. }
+        }) if session == "notes"
+    ));
+    assert!(crate::commands::socketless_verb(command).is_none());
+    crate::parse_cli(["phux", "project", "link", "notes"]).expect_err("link needs a NAME");
 }

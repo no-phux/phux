@@ -7207,6 +7207,7 @@ Commands:
   logs        Show the supervised server's log
   prune-logs  Delete the accumulated per-pid `client-*.log` files
   reconcile   Bring an installed unit's restart policy up to date, in place
+  start       Start the server the way it is set up here
   status      Report whether a unit is installed and running
   uninstall   Unload the unit and remove what `install` wrote
   help        Print this message or the help of the given subcommand(s)
@@ -7316,6 +7317,25 @@ Usage: phux service reconcile [--print] [--json]
 Flags:
       --print          Print the reconciled unit to stdout without writing
                        anything.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux service start`
+
+```text
+Start the server the way it is set up here
+
+Through its unit, which is left as it is, or by itself where none is installed.
+A server that runs goes on.
+
+Usage: phux service start [--json]
+
+Flags:
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 

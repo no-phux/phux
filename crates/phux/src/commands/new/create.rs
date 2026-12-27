@@ -1,4 +1,4 @@
-//! What a new session is refused with.
+//! Exact session creation and truthful admission/execution-stage diagnostics.
 
 use crate::commands::json_err::{Refusal, codes};
 

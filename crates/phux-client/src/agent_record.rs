@@ -108,6 +108,3 @@ pub async fn get_records(
         .collect();
     Ok((answers, Degradation::from_interleaved(&interleaved)))
 }
-
-#[cfg(test)]
-mod tests {}

@@ -275,10 +275,9 @@ mod tests {
 
     /// `phux VERB` with `box/@1` for each argument that is completed as a target.
     fn lines_with_a_target() -> Vec<Vec<String>> {
-        // What else is completed: a host, a theme, a project.
+        // What else is completed: a host, a theme.
         let other = |path: &str, words: &[&str]| {
             path.starts_with("phux theme")
-                || path.starts_with("phux project")
                 || words.iter().any(|word| word.eq_ignore_ascii_case("host"))
         };
         let mut verbs = Vec::new();

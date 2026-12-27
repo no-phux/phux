@@ -41,7 +41,7 @@ impl CliStore {
             .tempdir_in("/tmp")
             .unwrap();
         let keeper = command(root.path(), "@749")
-            .args(["mail", "keeper", "--idle-exit", "60"])
+            .args(["keeper", "--idle-exit", "60"])
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
@@ -98,15 +98,9 @@ impl Drop for CliStore {
     reason = "validate legacy wire fields without executing legacy mutations"
 )]
 enum LegacyRequest {
-    List {
-        repo: Option<String>,
-        archived: bool,
-    },
+    List(phux_work::ListFilter),
     TakeClaim(phux_work::TakeClaim),
-    ReleaseClaim {
-        holder: String,
-        paths: Vec<String>,
-    },
+    ReleaseClaim { holder: String, paths: Vec<String> },
 }
 
 struct LegacyCli {

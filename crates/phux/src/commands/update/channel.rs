@@ -41,17 +41,9 @@ impl From<ChannelArg> for Channel {
 
 /// The channel this binary was compiled as.
 pub(crate) fn of_build() -> Channel {
-    option_env!("PHUX_BUILD_CHANNEL")
+    phux_config::build_name::channel()
         .and_then(Channel::parse)
         .unwrap_or_default()
-}
-
-/// Git SHA baked into a next or blood build, if any.
-///
-/// `packaging/blood-desktop/proof-phux.sh` writes another over it in a copy, so the compiler may not
-/// take it apart into instructions.
-pub(crate) fn build_sha() -> Option<&'static str> {
-    std::hint::black_box(option_env!("PHUX_BUILD_SHA")).filter(|sha| !sha.is_empty())
 }
 
 /// `--channel` wins; then `<bindir>/.phux-channel`; then the baked-in
