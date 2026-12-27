@@ -186,6 +186,7 @@ pub fn Core.tell_colors(mut c: Core) {
 }
 
 pub fn Core.say(mut c: Core, level: Level, text: str) {
+    c.touched = true
     // The same again keeps the one there is.
     if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
