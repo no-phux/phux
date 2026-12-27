@@ -73,23 +73,24 @@ export class Attach {
   output = "";
   private readonly child: Bun.Subprocess;
   private readonly terminal: Bun.Terminal;
-  private readonly before: string;
+  private readonly before = modes(new Bun.Terminal({}));
 
   constructor(home: Home, args: readonly string[], env: Env, program: string) {
     const decoder = new TextDecoder();
-    this.terminal = new Bun.Terminal({
-      cols: 100,
-      rows: 30,
-      data: (_, data) => {
-        this.output += decoder.decode(data, { stream: true });
-      },
-    });
-    this.before = modes(this.terminal);
+    // Bun gives a program control of a terminal, as a shell does, only when it opens it here.
     this.child = Bun.spawn([program, ...args], {
       env: { ...home.env, ...env },
       cwd: home.folder,
-      terminal: this.terminal,
+      terminal: {
+        cols: 100,
+        rows: 30,
+        data: (_, data) => {
+          this.output += decoder.decode(data, { stream: true });
+        },
+      },
     });
+    if (this.child.terminal === undefined) throw new Failure("Bun opened no terminal");
+    this.terminal = this.child.terminal;
   }
 
   /** Waits for the shell in the session, drawn by the client that phux carries. */
