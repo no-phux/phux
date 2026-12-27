@@ -22,7 +22,7 @@ fn a_check_names_the_exact_channel_and_published_build() -> Tested {
     assert_eq!(result.document()["target_label"], "9.9.9+next.0123456");
     assert_eq!(
         result.document()["current_label"],
-        env!("PHUX_VERSION_LABEL")
+        phux_config::build_name::label()
     );
     Ok(())
 }
