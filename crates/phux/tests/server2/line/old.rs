@@ -92,9 +92,16 @@ fn a_1x_server_is_reached_after_two_updates() -> Tested {
     here.does(&["server", "--ensure"])?;
     let new = here.socket();
     let pane = [
-        ("PHUX_SOCKET", new.to_str().ok_or("no text")?),
+        ("PHUX_SOCKET", old),
+        ("PHUX_TERMINAL_SERVER", new.to_str().ok_or("no text")?),
         ("PHUX_TERMINAL_ID", "1"),
     ];
+    let mut lists = here.at_a_terminal_with(&pane, "ls", &[]);
+    lists.await_painted(&["work"], SOON);
+    assert!(lists.wait_exit(SOON).success(), "{}", lists.painted());
+    let painted = lists.painted();
+    // It would warn of a variable that it does not know.
+    assert!(!painted.contains("PHUX_TERMINAL_SERVER"), "{painted}");
     let mut person = here.at_a_terminal_with(&pane, "attach", &["--socket", old, "work"]);
     person.await_painted(&["work"], SOON);
     person.send(b"echo is-$((40+2))\r");

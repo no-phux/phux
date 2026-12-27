@@ -5,13 +5,7 @@ use std::path::Path;
 use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
 use phux_protocol::wire::info::SessionSnapshot;
 
-/// The environment variable the server injects into every pane: that pane's
-/// local wire id, written as bare digits (`5`) so shell hooks can prefix `@`
-/// themselves.
-///
-/// Every descendant inherits it, so it is only a claim:
-/// [`crate::own_pane`] confirms it.
-pub const TERMINAL_ID_ENV: &str = "PHUX_TERMINAL_ID";
+pub use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 
 /// Parse a `PHUX_TERMINAL_ID` value: bare digits (`5`) or the `@5` spelling
 /// older guardians wrote, never the reserved id `0`.
