@@ -316,8 +316,11 @@ fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
 #[test]
 fn project_link_and_unlink_parse_their_target_and_remote() {
     use crate::commands::ProjectAction;
-    let cli = parse("phux project link notes phux --json --remote me@mini").expect("link parses");
-    let command = cli.command.as_ref().expect("a verb");
+    let line = "phux project link notes phux --json --remote me@mini";
+    let command = parse(line).ok().and_then(|cli| cli.command);
+    let Some(command) = &command else {
+        panic!("{line} does not parse");
+    };
     let Command::Project(crate::commands::ProjectArgs {
         action:
             ProjectAction::Link {
@@ -337,9 +340,11 @@ fn project_link_and_unlink_parse_their_target_and_remote() {
     assert_eq!(remote.remote.as_deref(), Some("me@mini"));
     assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
 
-    let cli = crate::parse_cli(["phux", "project", "unlink", "notes", "--socket", "/tmp/x"])
-        .expect("unlink parses");
-    let command = cli.command.as_ref().expect("a verb");
+    let line = "phux project unlink notes --socket /tmp/x";
+    let command = parse(line).ok().and_then(|cli| cli.command);
+    let Some(command) = &command else {
+        panic!("{line} does not parse");
+    };
     assert!(matches!(
         command,
         Command::Project(crate::commands::ProjectArgs {

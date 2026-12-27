@@ -1,9 +1,11 @@
 use super::*;
 
-fn root() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(dir.path().join("web")).expect("mkdir");
-    dir
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
+fn root() -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir(dir.path().join("web"))?;
+    Ok(dir)
 }
 
 fn compile_text(text: &str, root: &Path) -> Result<Vec<TabPlan>, String> {
@@ -11,27 +13,29 @@ fn compile_text(text: &str, root: &Path) -> Result<Vec<TabPlan>, String> {
 }
 
 #[test]
-fn the_starter_recipe_compiles() {
-    let dir = root();
-    let tabs = compile_text(STARTER, dir.path()).expect("starter compiles");
+fn the_starter_recipe_compiles() -> Tested {
+    let dir = root()?;
+    let tabs = compile_text(STARTER, dir.path())?;
     assert_eq!(tabs.len(), 2);
     assert_eq!(tabs[0].panes.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn no_recipe_is_one_shell_at_the_root() {
-    let dir = root();
-    let canonical = dir.path().canonicalize().expect("canonical");
-    let tabs = compile(None, &canonical).expect("default");
+fn no_recipe_is_one_shell_at_the_root() -> Tested {
+    let dir = root()?;
+    let canonical = dir.path().canonicalize()?;
+    let tabs = compile(None, &canonical)?;
     assert_eq!(tabs.len(), 1);
     let pane = &tabs[0].panes[0];
     assert_eq!(pane.what, What::Program(None));
     assert_eq!(pane.cwd, canonical);
+    Ok(())
 }
 
 #[test]
-fn splits_build_the_tree_and_env_layers() {
-    let dir = root();
+fn splits_build_the_tree_and_env_layers() -> Tested {
+    let dir = root()?;
     let tabs = compile_text(
         r#"
         env = { A = "recipe", B = "recipe" }
@@ -47,8 +51,7 @@ fn splits_build_the_tree_and_env_layers() {
         ]
         "#,
         dir.path(),
-    )
-    .expect("compiles");
+    )?;
     let tab = &tabs[0];
     assert_eq!(tab.name, "main");
     let program = |pane: usize| match &tab.panes[pane].what {
@@ -73,22 +76,24 @@ fn splits_build_the_tree_and_env_layers() {
     );
     let whole = LayoutNode::split(Axis::Row, share(0.6), LayoutNode::Leaf(0), below);
     assert_eq!(tab.layout, whole);
+    Ok(())
 }
 
 /// A terminal is only one kind of block.
 #[test]
-fn a_pane_may_be_any_block() {
-    let dir = root();
+fn a_pane_may_be_any_block() -> Tested {
+    let dir = root()?;
     let text = "[[tabs]]\npanes = [{ block = \"page\", options = { url = \"http://a/\" } }]";
-    let tabs = compile_text(text, dir.path()).expect("compiles");
+    let tabs = compile_text(text, dir.path())?;
     let options = Some(serde_json::json!({ "url": "http://a/" }));
     let flavor = "page".to_owned();
     assert_eq!(tabs[0].panes[0].what, What::Block { flavor, options });
+    Ok(())
 }
 
 #[test]
-fn invalid_recipes_are_refused_before_anything_runs() {
-    let dir = root();
+fn invalid_recipes_are_refused_before_anything_runs() -> Tested {
+    let dir = root()?;
     for text in [
         "bogus = 1",
         "[[tabs]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]",
@@ -114,16 +119,20 @@ fn invalid_recipes_are_refused_before_anything_runs() {
             "{refusal}"
         );
     }
+    Ok(())
 }
 
 /// `[[windows]]`, the older spelling, builds the same session as
 /// `[[tabs]]`; a recipe that uses both is refused.
 #[test]
-fn older_windows_spelling_compiles_the_same_and_both_are_refused() {
-    let dir = root();
-    let plan = |text: &str| format!("{:?}", compile_text(text, dir.path()).expect(text));
+fn older_windows_spelling_compiles_the_same_and_both_are_refused() -> Tested {
+    let dir = root()?;
+    let plan = |text: &str| compile_text(text, dir.path()).map(|tabs| format!("{tabs:?}"));
     let tabs = STARTER.replace("[[windows]]", "[[tabs]]");
-    assert_eq!(plan(&tabs.replace("[[tabs]]", "[[windows]]")), plan(&tabs));
+    assert_eq!(
+        plan(&tabs.replace("[[tabs]]", "[[windows]]"))?,
+        plan(&tabs)?
+    );
     let both = "[[tabs]]\nname = \"a\"\n[[windows]]\nname = \"b\"";
     assert_eq!(
         compile_text(both, dir.path()).expect_err("both"),
@@ -131,4 +140,5 @@ fn older_windows_spelling_compiles_the_same_and_both_are_refused() {
     );
     let refusal = compile_text("[[windows]]\npanes = [{}, {}]", dir.path()).expect_err("split");
     assert!(refusal.starts_with("tab 1 pane 2: "), "{refusal}");
+    Ok(())
 }

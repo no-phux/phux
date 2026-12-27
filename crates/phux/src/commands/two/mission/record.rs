@@ -280,11 +280,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_a_later_phux_wrote_stays() {
+    fn what_a_later_phux_wrote_stays() -> serde_json::Result<()> {
         let written = r#"{"title":"a","due":"friday"}"#;
-        let task: Task = serde_json::from_str(written).unwrap();
-        let again = serde_json::to_value(&task).unwrap();
+        let task: Task = serde_json::from_str(written)?;
+        let again = serde_json::to_value(&task)?;
         assert_eq!(again["due"], "friday");
+        Ok(())
     }
 
     #[test]

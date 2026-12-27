@@ -188,6 +188,8 @@ mod tests {
 
     use super::*;
 
+    type Tested = Result<(), Box<dyn std::error::Error>>;
+
     fn key(identity: &str) -> TrustKey {
         TrustKey {
             identity: PathBuf::from(identity),
@@ -196,43 +198,33 @@ mod tests {
     }
 
     #[test]
-    fn approval_is_exact_bytes_per_repository() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn approval_is_exact_bytes_per_repository() -> Tested {
+        let dir = tempfile::tempdir()?;
         let store = dir.path().join("state");
         let a = digest(b"one");
         let b = digest(b"two");
-        assert!(!is_trusted(&store, &key("/repo"), &a).expect("empty store reads"));
-        trust(&store, &key("/repo"), &a).expect("trust");
-        assert!(is_trusted(&store, &key("/repo"), &a).expect("read"));
-        assert!(
-            !is_trusted(&store, &key("/repo"), &b).expect("read"),
-            "changed bytes"
-        );
-        assert!(
-            !is_trusted(&store, &key("/other"), &a).expect("read"),
-            "other repo"
-        );
-        trust(&store, &key("/repo"), &b).expect("re-trust");
-        assert!(
-            !is_trusted(&store, &key("/repo"), &a).expect("read"),
-            "replaced"
-        );
-        assert!(untrust(&store, &key("/repo")).expect("untrust"));
-        assert!(!untrust(&store, &key("/repo")).expect("idempotent"));
-        assert!(!is_trusted(&store, &key("/repo"), &b).expect("read"));
-        let mode = fs::metadata(store.join(STORE_FILE))
-            .expect("meta")
-            .permissions()
-            .mode();
+        assert!(!is_trusted(&store, &key("/repo"), &a)?);
+        trust(&store, &key("/repo"), &a)?;
+        assert!(is_trusted(&store, &key("/repo"), &a)?);
+        assert!(!is_trusted(&store, &key("/repo"), &b)?, "changed bytes");
+        assert!(!is_trusted(&store, &key("/other"), &a)?, "other repo");
+        trust(&store, &key("/repo"), &b)?;
+        assert!(!is_trusted(&store, &key("/repo"), &a)?, "replaced");
+        assert!(untrust(&store, &key("/repo"))?);
+        assert!(!untrust(&store, &key("/repo"))?);
+        assert!(!is_trusted(&store, &key("/repo"), &b)?);
+        let mode = fs::metadata(store.join(STORE_FILE))?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        Ok(())
     }
 
     #[test]
-    fn a_malformed_store_fails_closed() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        fs::write(dir.path().join(STORE_FILE), "not = [valid").expect("write");
+    fn a_malformed_store_fails_closed() -> Tested {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join(STORE_FILE), "not = [valid")?;
         assert!(is_trusted(dir.path(), &key("/repo"), &digest(b"x")).is_err());
         assert!(trust(dir.path(), &key("/repo"), &digest(b"x")).is_err());
+        Ok(())
     }
 }
 
