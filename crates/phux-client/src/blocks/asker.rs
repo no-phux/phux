@@ -1,7 +1,7 @@
 //! [`Asker`]: who `self` is.
 
 use phux_protocol::v2::words::Phrase;
-use phux_protocol::v2::{Attribution, BlockRef, Evidence, Open, Party};
+use phux_protocol::v2::{Attribution, BlockRef, Evidence, Open, Party, PrincipalId};
 
 /// Who the server knows this caller to be: `HELLO_OK.you`, or
 /// `CALLER_ATTACHED.you` on a connection that speaks for several.
@@ -23,6 +23,8 @@ pub enum Asker {
     NoBlock {
         /// What they are called, if anything.
         name: Option<String>,
+        /// The credential they came with. The owner has none here.
+        credential: Option<String>,
     },
     /// Nobody the server can confirm.
     Unconfirmed,
@@ -78,8 +80,16 @@ impl Asker {
                 block: *block,
                 signs,
             },
-            Open::Known(Party::Principal(_) | Party::Outside { .. }) => Self::NoBlock {
+            Open::Known(Party::Principal(principal)) => Self::NoBlock {
                 name: you.label.clone(),
+                credential: match principal {
+                    Open::Known(PrincipalId::Credential(id)) => Some(id.clone()),
+                    _ => None,
+                },
+            },
+            Open::Known(Party::Outside { .. }) => Self::NoBlock {
+                name: you.label.clone(),
+                credential: None,
             },
             _ => Self::Unconfirmed,
         }
@@ -99,7 +109,7 @@ impl Asker {
         match self {
             Self::Block { .. } => Ok(()),
             Self::Unconfirmed => Err(AskerError::Unconfirmed(said.clone())),
-            Self::NoBlock { name } => Err(AskerError::NoBlock {
+            Self::NoBlock { name, .. } => Err(AskerError::NoBlock {
                 said: said.clone(),
                 name: name.clone(),
             }),

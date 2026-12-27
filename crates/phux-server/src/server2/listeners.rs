@@ -7,6 +7,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -27,7 +28,7 @@ use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
 use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
 use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
-use crate::runtime::{Home, Listening, ServerEnv, ServerError, Waits};
+use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
 use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
@@ -80,16 +81,29 @@ pub(super) struct Outside {
     pub(super) stop: CancellationToken,
 }
 
+impl fmt::Debug for Outside {
+    /// Without the server, which has this.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("Outside");
+        shown.field("listening", &self.listening);
+        shown.finish_non_exhaustive()
+    }
+}
+
 impl Outside {
     pub(super) fn new(entry: &Entry, listening: Listening, stop: &CancellationToken) -> Self {
         let tailnet_owner = listening.tailnet_owner;
         let host = &entry.host;
-        host.with(|server, _| server.tailnet_owner = Some(tailnet_owner));
-        Self {
+        let outside = Self {
             entry: entry.clone(),
             listening,
             stop: stop.clone(),
-        }
+        };
+        host.with(|server, _| {
+            server.tailnet_owner = Some(tailnet_owner);
+            server.outside = Some(outside.clone());
+        });
+        outside
     }
 
     /// Listen until the server stops. An address that can't be had is left out,
@@ -98,6 +112,10 @@ impl Outside {
         if let Err(why) = self.listening.clone().serve(&self).await {
             tracing::error!(%why, "nobody else can connect any more");
         }
+        // It holds the server that holds it.
+        self.stop.cancelled().await;
+        let host = &self.entry.host;
+        host.with(|server, _| server.outside = None);
     }
 }
 
@@ -125,9 +143,9 @@ impl Home for Outside {
             .with_satellites(self.entry.ways.inbound())
     }
 
-    fn waits(&self) -> Waits {
+    fn comes_first(&self) -> IsBehind {
         let at = self.entry.host.with(|server, _| server.at.clone());
-        Waits::Behind(Box::new(move || Old::is_beside(&at)))
+        Box::new(move || Old::is_beside(&at))
     }
 
     fn stops(&self) -> &CancellationToken {

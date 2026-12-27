@@ -43,6 +43,7 @@ mod open;
 mod open_url;
 mod paste;
 mod place;
+pub(crate) mod play;
 mod rec;
 mod refusals;
 mod reopen;
@@ -86,11 +87,16 @@ use tokio::time::error::Elapsed;
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::new::check_name;
+use crate::commands::status::not_running;
 use crate::commands::update::handoff::typed_at;
-use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
+use crate::commands::{
+    AgentArgs, Command, DoctorArgs, KillArgs, LaunchArgs, RecOpts, StatusArgs, socketless_verb,
+    verb_remote,
+};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::checklist_of;
+pub(crate) use doctor::{checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
@@ -115,16 +121,33 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         return Err(Box::new(command));
     }
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    let starts = matches!(command, Command::Attach(_) | Command::New(_));
-    Ok(match there(socket, starts) {
-        Ok((runtime, two)) => {
-            if two.is_err() && matches!(command, Command::Version(_)) {
-                about::client_version();
-            }
-            done(runtime, two, |two| verb(two, command))
-        }
-        Err(code) => code,
-    })
+    if let Command::New(args) = &command
+        && let Some(name) = args.name.as_ref().or(args.session.as_ref())
+        && let Err(why) = check_name(name)
+    {
+        // Before a server is started for it.
+        return Ok(why.emit(args.json));
+    }
+    // Who only looks begins nothing, so a server would have nothing to show.
+    let starts = match &command {
+        Command::Attach(args) => !args.viewer,
+        Command::New(_) => true,
+        _ => false,
+    };
+    let (runtime, two) = match there(socket.clone(), starts) {
+        Ok(there) => there,
+        Err(code) => return Ok(code),
+    };
+    if two.is_err() && matches!(command, Command::Version(_)) {
+        about::client_version();
+    }
+    if let (Command::Status(StatusArgs { json }), Err(why)) = (&command, &two)
+        && json.json
+        && why.err.code == codes::NO_SERVER
+    {
+        return Ok(not_running((*why.err).clone(), &socket));
+    }
+    Ok(done(runtime, two, |two| verb(two, command)))
 }
 
 /// `phux` alone, which shows a session.
@@ -213,6 +236,8 @@ const fn stays(command: &Command) -> bool {
             | Command::AgentStatsWorker { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
+            // None that runs is as good as one that was ended.
+            | Command::Kill(KillArgs { server: true, .. })
             // Read or kept here.
             | Command::Agent(AgentArgs {
                 action: AgentAction::Usage { .. }
@@ -236,7 +261,7 @@ const fn stays(command: &Command) -> bool {
             | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)
-            | Command::Doctor(_)
+            | Command::Doctor(DoctorArgs { reboot: false, .. })
             | Command::Update(_)
             | Command::Upgrade(_)
             | Command::Channel(_)
@@ -319,6 +344,7 @@ fn judged(
             use super::attach::far::{asked, asked_at};
             old::there(asked_at(socket).or_else(asked).as_deref())
         }
+        Ok(Err(why @ LinkError::Newer)) => why.into(),
         Ok(Err(LinkError::Io(why)))
             if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
         {

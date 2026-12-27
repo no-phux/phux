@@ -6,8 +6,6 @@
 //! rather than slid into. Nowhere to go resists like a rubber band. A quick
 //! flick does for a long drag, as a phone's pager and its edge drawers do.
 
-use rune_motion::VelocityTracker;
-
 use super::super::Desk;
 use super::haptics::Feedback;
 
@@ -24,12 +22,8 @@ pub(crate) const SESSION_COMMIT: f32 = 0.5;
 /// another session: the weight that tells it apart from a tab.
 pub(crate) const SESSION_GIVE: f32 = 0.6;
 pub(crate) const PULL_COMMIT: f32 = 0.3;
-/// A lift at least this fast (points a second) along the drag commits it.
-const FLICK: f32 = 450.0;
 /// A flick still travels this far, so a nudge never pages.
 pub(super) const FLICK_MIN: f32 = 32.0;
-/// A finger still for this long before lifting throws nothing.
-const SETTLE: f64 = 0.1;
 /// Stage width when none is laid out yet.
 const FALLBACK_W: f32 = 390.0;
 /// How long a paged-away session waits off the stage for the next one
@@ -69,10 +63,26 @@ pub struct Swipe {
 /// Where a sideways drag goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Beside {
-    /// This session's tab at this index.
-    Tab(usize),
+    /// Another tab of this session.
+    Tab(TabAt),
     /// Past this session's last or first tab, the next session over.
-    Session(String),
+    Session(SessionAt),
+}
+
+/// A tab, as the server names it: 1.x by its place among the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabAt {
+    Index(usize),
+    #[cfg(feature = "line2")]
+    Key(phux_core::block::TabKey),
+}
+
+/// A session, as the server names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionAt {
+    Name(String),
+    #[cfg(feature = "line2")]
+    Key(phux_core::SessionKey),
 }
 
 impl Beside {
@@ -82,86 +92,6 @@ impl Beside {
             Self::Tab(_) => PAGE_COMMIT,
             Self::Session(_) => SESSION_COMMIT,
         }
-    }
-}
-
-/// Travel along one axis and its speed: a least-squares fit over the last
-/// 100 ms of samples, each at its own touch's time ([`Desk::touch_time`]),
-/// as a phone's own scroll views and pagers estimate a lift. The same
-/// flick then commits and coasts alike however frames happened to land.
-#[derive(Debug, Clone)]
-pub(crate) struct Across {
-    dx: f32,
-    /// The fit, and when its newest sample was taken.
-    tracker: VelocityTracker<f32>,
-    sampled: f64,
-    /// Past the commit point, so the detent ticks once per crossing.
-    past: bool,
-}
-
-impl Across {
-    /// A finger landing at `time`: no travel yet, itself a sample.
-    pub(super) fn new(time: f64) -> Self {
-        let mut tracker = VelocityTracker::new();
-        tracker.add(time, 0.0);
-        Self {
-            dx: 0.0,
-            tracker,
-            sampled: time,
-            past: false,
-        }
-    }
-
-    /// Whether a move to `dx` leaves the finger where it was. Rune lifts a
-    /// finger as one last move to where it lifted, then the release, in
-    /// one frame, and lands a drag's moves at once; a move that goes
-    /// nowhere must leave that frame to the release, which hands the page
-    /// to its spring.
-    #[expect(
-        clippy::float_cmp,
-        reason = "the same reported point, not a computed one"
-    )]
-    pub(super) fn still(&self, dx: f32) -> bool {
-        dx == self.dx
-    }
-
-    /// The finger at `dx` at `time`. Moves one frame delivers together may
-    /// share a time: each still counts toward the fit, and distance always
-    /// follows the last.
-    pub(super) fn sample(&mut self, dx: f32, time: f64) {
-        self.tracker.add(time, dx);
-        self.sampled = self.sampled.max(time);
-        self.dx = dx;
-    }
-
-    /// The lift's speed along the drag, points a second, at `time` on the
-    /// samples' clock. A finger that rested has none left to throw with,
-    /// whatever the roll-off of its lift adds: the fit stops at a 40 ms
-    /// gap between samples, and nothing is thrown [`SETTLE`] after the
-    /// last.
-    pub(super) fn velocity(&self, time: f64) -> f32 {
-        if time - self.sampled > SETTLE {
-            0.0
-        } else {
-            self.tracker.velocity()
-        }
-    }
-
-    /// A slow drag past `fraction` of `w`, or a flick along it at least
-    /// `flick_min` points long, lifted at `time`.
-    pub(super) fn commits(
-        &self,
-        dx: f32,
-        w: f32,
-        fraction: f32,
-        flick_min: f32,
-        time: f64,
-    ) -> bool {
-        let v = self.velocity(time);
-        let flicked = v.abs() >= FLICK && v.signum() == dx.signum() && dx.abs() >= flick_min;
-        // A flick back against the drag cancels it, however far it went.
-        let reversed = v.abs() >= FLICK && v.signum() != dx.signum();
-        flicked || (dx.abs() >= w * fraction && !reversed)
     }
 }
 
@@ -175,6 +105,17 @@ pub(super) fn rubber(dx: f32, w: f32) -> f32 {
 /// A finger moving left pages forward.
 fn step_of(dx: f32) -> isize {
     if dx < 0.0 { 1 } else { -1 }
+}
+
+impl super::Phone {
+    /// The way across of the finger on the terminal.
+    fn finger(&mut self) -> Option<&mut Across> {
+        #[cfg(feature = "line2")]
+        if self.two().is_some_and(|on| on.aside.is_none()) {
+            return self.two_mut()?.across();
+        }
+        self.touch.as_mut().map(|touch| &mut touch.across)
+    }
 }
 
 impl Desk {
@@ -219,8 +160,13 @@ impl Desk {
             return None;
         }
         let step = step_of(dx);
-        (self.tab_beside(step).map(Beside::Tab))
-            .or_else(|| self.session_beside(step).map(Beside::Session))
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.beside(step);
+        }
+        let tab = self.tab_beside(step).map(TabAt::Index);
+        let session = || self.session_beside(step).map(SessionAt::Name);
+        (tab.map(Beside::Tab)).or_else(|| session().map(Beside::Session))
     }
 
     /// The tab beside, else the session beside, as a sideways swipe pages
@@ -233,11 +179,38 @@ impl Desk {
         let Some(next) = self.page_target(if forward { -1.0 } else { 1.0 }) else {
             return false;
         };
-        match next {
-            Beside::Tab(at) => self.select_tab(at),
-            Beside::Session(name) => self.show_session(&name),
-        }
+        self.go_beside(&next);
         true
+    }
+
+    fn go_beside(&mut self, next: &Beside) {
+        #[cfg(feature = "line2")]
+        if self.go_beside_on_two(next) {
+            return;
+        }
+        match next {
+            Beside::Tab(TabAt::Index(at)) => self.select_tab(*at),
+            Beside::Session(SessionAt::Name(name)) => self.show_session(name),
+            #[cfg(feature = "line2")]
+            _ => {}
+        }
+    }
+
+    /// What a person calls where a sideways drag goes.
+    pub(crate) fn beside_name(&self, next: &Beside) -> Option<String> {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.beside_name(next);
+        }
+        match next {
+            Beside::Tab(TabAt::Index(at)) => {
+                let tab = self.connection.tabs.list.get(*at)?;
+                Some(self.tab_label(tab))
+            }
+            Beside::Session(SessionAt::Name(name)) => Some(name.clone()),
+            #[cfg(feature = "line2")]
+            _ => None,
+        }
     }
 
     /// What the stage's page is: the session and tab of the terminal it
@@ -246,6 +219,10 @@ impl Desk {
     /// is selected the moment it is asked for, while its terminal is still
     /// on its way, and the page must not take its name before its grid.
     pub fn page_key(&self) -> String {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return format!("two-{}", two.page());
+        }
         let shown = self.shown_resource();
         let session = shown
             .and_then(|id| self.session_of_terminal(id))
@@ -313,8 +290,8 @@ impl Desk {
         swipe.arrival = None;
         swipe.leaving = None;
         phone.follow.page_at(shown, w, share);
-        if let Some(touch) = phone.touch.as_mut()
-            && tick(&mut touch.across.past, past)
+        if let Some(across) = phone.finger()
+            && tick(&mut across.past, past)
         {
             self.phone_feedback(detent, tx);
         }
@@ -333,8 +310,8 @@ impl Desk {
         let mounting = phone.swipe.pull.is_none();
         phone.swipe.pull = Some(pulled);
         phone.follow.pull_at(pulled / w);
-        if let Some(touch) = phone.touch.as_mut()
-            && tick(&mut touch.across.past, past)
+        if let Some(across) = phone.finger()
+            && tick(&mut across.past, past)
         {
             self.phone_feedback(Feedback::Detent, tx);
         }
@@ -372,10 +349,7 @@ impl Desk {
             return;
         };
         let leaving = self.page_key();
-        match next {
-            Beside::Tab(at) => self.select_tab(at),
-            Beside::Session(name) => self.show_session(&name),
-        }
+        self.go_beside(&next);
         // Its size goes out right behind its subscription.
         if let Some(client) = self.connection.client.clone() {
             self.fit_wanted_pane(&client);
@@ -493,7 +467,9 @@ pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
     crossed
 }
 
+mod across;
 mod switch;
+pub(crate) use across::Across;
 #[cfg(test)]
 pub(crate) use switch::{CUE, GIVE_UP};
 pub(crate) use switch::{Covered, PICK_HOLD, Switch};

@@ -34,8 +34,7 @@ pub(crate) use crate::secure_file::CommitOutcome;
 #[cfg(test)]
 mod tests;
 
-/// The bearer secret an on-demand listener admits (`OPEN_LISTENER`,
-/// ADR-0120): in memory only, as a SHA-256 verifier compared in constant
+/// The bearer secret an on-demand listener admits (ADR-0120): in memory only, as a SHA-256 verifier compared in constant
 /// time, and revoked by closing the listener.
 pub(crate) struct ListenerToken {
     verifier: [u8; 32],
@@ -55,6 +54,25 @@ impl ListenerToken {
     /// The principal a listener token authenticates as, which is what
     /// `phux whoami` reports for such a connection.
     pub(crate) const PRINCIPAL: &'static str = "ssh-bootstrap";
+
+    /// Mint a token and its one-time secret.
+    pub(crate) fn mint() -> Result<(Self, [u8; TOKEN_LEN]), AuthError> {
+        let (id, secret) = random_identity_and_secret()?;
+        let mut verifier = [0u8; 32];
+        verifier.copy_from_slice(&Sha256::digest(secret));
+        let token = Self {
+            verifier,
+            id: format!("listener:{id}"),
+            issued_at: Timestamp::now(),
+        };
+        Ok((token, secret))
+    }
+
+    /// The credential id, stable for the listener's life.
+    #[must_use]
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
 
     /// Authenticate a presented secret. Grants what a pairing-store
     /// credential grants, so a bootstrapped attach can drive its panes.

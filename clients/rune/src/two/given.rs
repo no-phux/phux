@@ -32,6 +32,9 @@ pub struct Place {
 pub(crate) enum What {
     Typing,
     Paste,
+    /// From the field for messages, with its number. The field keeps what
+    /// did not arrive.
+    Draft(u64),
     Answer,
     /// A session or a tab.
     Make,
@@ -67,6 +70,7 @@ impl What {
         let done = match self {
             Self::Typing => "typed",
             Self::Paste => "pasted",
+            Self::Draft(_) => "sent",
             Self::Answer => "answered",
             Self::Make => "opened",
             Self::Close(_) => "closed",
@@ -84,6 +88,12 @@ impl What {
             Became::NotTaken(why) | Became::NotSent(why) => self.say("Not", place, why),
             Became::Unknown(why) => self.say("Maybe not", place, why),
         }
+    }
+}
+
+impl Place {
+    pub(crate) const fn block(&self) -> wire::BlockRef {
+        self.block
     }
 }
 
@@ -168,17 +178,30 @@ impl Two {
         operation
     }
 
-    /// What to say of something that was given here. `place`: how to name
-    /// this computer, where another one is on the screen.
+    /// Say what became of something that was given here, once if several
+    /// keys had the same fate. `place`: how to name this computer, where
+    /// another one is on the screen.
     pub(super) fn became(
         &mut self,
         operation: wire::OperationId,
-        how: &Became,
+        how: Became,
         place: &str,
-    ) -> Option<String> {
-        let what = self.owed.remove(&operation)?;
-        self.answers.became(operation, how);
-        what.became(how, place)
+        turn: &mut Turn,
+    ) {
+        let Some(what) = self.owed.remove(&operation) else {
+            return;
+        };
+        self.answers.became(operation, &how);
+        self.approvals.is_over(operation);
+        let draft = match &what {
+            What::Draft(number) => Some(*number),
+            _ => None,
+        };
+        let words = what.became(&how, place);
+        if let Some(words) = words.filter(|words| !turn.refused.contains(words)) {
+            turn.refused.push(words);
+        }
+        turn.drafts.extend(draft.map(|number| (number, how)));
     }
 
     /// Take it off the screen.
@@ -192,15 +215,20 @@ impl Two {
         !self.owed.is_empty() || !self.files.is_empty()
     }
 
+    /// How to name it where another one is on the screen.
+    pub(super) fn on_it(&self) -> String {
+        format!(" on {}", self.name)
+    }
+
     /// What became of the things given here, while another is on the screen.
     pub(crate) fn poll_left(&mut self) -> Turn {
-        let place = format!(" on {}", self.name);
+        let place = self.on_it();
         let mut turn = Turn::default();
         for news in self.computer.news() {
             match news {
                 News::Became { operation, how } => {
                     self.follow(operation, &how, &mut turn);
-                    turn.refused.extend(self.became(operation, &how, &place));
+                    self.became(operation, how, &place, &mut turn);
                 }
                 News::Said(message) => {
                     self.hear_file(&message, &place, &mut turn.refused);
@@ -213,7 +241,7 @@ impl Two {
         if let Some(closed) = &mut turn.closed {
             closed.name.push_str(&place);
         }
-        turn.changed = turn.closed.is_some() || !turn.refused.is_empty();
+        turn.changed = turn.closed.is_some() || !turn.refused.is_empty() || !turn.drafts.is_empty();
         turn
     }
 }

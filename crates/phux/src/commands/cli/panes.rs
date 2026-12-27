@@ -378,3 +378,6 @@ pub(crate) enum TagAction {
         json: JsonOpt,
     },
 }
+
+#[cfg(test)]
+mod tests;

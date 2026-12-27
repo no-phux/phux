@@ -12,8 +12,9 @@ use crate::two::pane::Pane;
 
 impl Desk {
     /// The person asked to paste.
-    pub(in crate::desk) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
-        if !self.pastes_allowed() {
+    pub(crate) fn ask_paste_for_two(&mut self, tx: &mut Tx) {
+        // Into an open draft it goes too ([`Self::paste_into_place`]).
+        if self.active_composer().is_none() && !self.pastes_allowed() {
             return;
         }
         let Some(place) = self.place_of_two() else {
@@ -50,6 +51,10 @@ impl Desk {
     pub(crate) fn paste_into_place(&mut self, place: Place, text: &str) {
         if text.is_empty() {
             return;
+        }
+        let composer = self.phone.as_mut().map(|phone| &mut phone.composer);
+        if let Some(draft) = composer.and_then(|all| all.open_draft_for(place.block())) {
+            return draft.edit.insert(text);
         }
         if !self.pastes_allowed() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");

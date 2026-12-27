@@ -34,6 +34,7 @@ use agents::shim_check;
 use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
+use permissions::check_permissions;
 use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
@@ -137,6 +138,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     checks.extend(check_supervision(&socket_path));
     checks.extend(check_behind(named.as_deref(), &socket_path));
     checks.extend(too_old::checks());
+    checks.extend(check_permissions(&socket_path));
     checks.extend([
         check_agent_shim(),
         check_skill(),

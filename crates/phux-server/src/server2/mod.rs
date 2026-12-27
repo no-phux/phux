@@ -93,6 +93,7 @@ mod makers;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
 mod old;
+mod one_attach;
 mod others;
 mod place;
 mod plugins;
@@ -157,7 +158,7 @@ use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
-pub use came::{Came, is_begun, newer, restore_old};
+pub use came::{Came, is_begun, newer, restore_old, session_names};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use listeners::Listen;
@@ -435,6 +436,9 @@ fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
 
 /// The server with what is on record, before anything happens in it.
 fn host(config: &Config, door: Door) -> Result<Host, Error> {
+    if let Some(again) = &config.again {
+        again.remember_permissions();
+    }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
     let opened = open(&path, place::is_usual(&config.dir), now)?;

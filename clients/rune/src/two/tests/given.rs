@@ -223,17 +223,20 @@ fn a_file_that_is_refused_says_why() {
 fn a_file_for_a_computer_that_stays_away_is_given_up_and_said() {
     let mut phone = Phone::ready();
     let place = phone.rt.state.place_of_two().unwrap();
-    phone.does(|desk| desk.send_file_to_place(place, "png", vec![1]));
+    for name in ["png", "txt"] {
+        let place = place.clone();
+        phone.does(|desk| desk.send_file_to_place(place, name, vec![1]));
+    }
     phone.scene.goes(State::Looking { why: None });
     phone.does(Desk::leave_two);
-    assert_eq!(left(&phone), 1);
     let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(121);
-    phone.does(|desk| {
-        for two in &mut desk.phone.as_mut().unwrap().two.given.left {
-            two.sent_files_at(long_ago);
-        }
-    });
-    let why = "the computer did not come back in time";
-    assert_eq!(phone.heard(), format!("Not sent on studio: {why}"));
-    assert_eq!(left(&phone), 0);
+    for still in [1, 0] {
+        phone.does(|desk| {
+            let given = &mut desk.phone.as_mut().unwrap().two.given;
+            given.left[0].sent_file_at(long_ago);
+        });
+        let why = "the computer did not come back in time";
+        assert_eq!(phone.heard(), format!("Not sent on studio: {why}"));
+        assert_eq!(left(&phone), still, "each has a time of its own");
+    }
 }

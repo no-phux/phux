@@ -53,6 +53,18 @@ SSH. The browser can split panes in the current tab but can't move your
 focus. If a left or upward split fails after creating a pane, check the
 pane named in the error before retrying.
 
+On a 2.0 server that socket isn't there, so `--split` opens no pane. Use phux's
+own [web page](./creator-tiles.md#web-pages) instead, which needs Chrome or
+Chromium on the server's computer:
+
+```sh
+phux spawn --app chrome --browser http://localhost:3000
+```
+
+It takes `http` and `https` addresses, not local files. To go on with
+terminal-browser's splits, start it from a pane of a 1.x server:
+`phux --socket OLD attach`, where OLD is the path of its `phux.sock`.
+
 <a id="phux-rune"></a>
 
 ## Two hosts in one app window

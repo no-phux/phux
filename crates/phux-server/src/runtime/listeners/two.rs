@@ -85,6 +85,11 @@ impl Listening {
         matches!(self.posture, PolicyPosture::Paired)
     }
 
+    /// Whether nobody else is let in, whoever they are.
+    pub(crate) const fn is_local(&self) -> bool {
+        self.posture.is_local()
+    }
+
     /// Listen until the server stops: at the addresses that were asked for,
     /// and at this computer's own in its tailnet, as on 1.x.
     pub(crate) async fn serve(mut self, home: &(impl Home + 'static)) -> Result<(), ServerError> {
@@ -140,10 +145,10 @@ impl Ways {
         if self.connectors.is_empty() && self.iroh.is_none() {
             return;
         }
-        if home.waits().is_behind() {
+        if home.comes_first()() {
             tracing::info!("phux 1.x has the relays and iroh; waiting until it is gone");
         }
-        if !until_alone(|| home.waits(), home.stops()).await {
+        if !until_alone(|| home.comes_first(), home.stops()).await {
             return;
         }
         spawn_connector_supervisors(self.connectors, self.tokens.as_ref(), &home);

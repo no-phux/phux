@@ -3,9 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use phux_protocol::native_agent::{
-    NativeDisposition, NativeOption, NativeQuestion, NativeQuestionItem,
-};
+use phux_protocol::native_agent::{NativeDisposition, NativeOption, NativeQuestionItem};
 use serde_json::{Value, json};
 
 use super::Draft;
@@ -71,7 +69,7 @@ fn form_field(draft: &Draft, id: &str, schema: &Value) -> Result<Option<Value>, 
     let raw = draft.text(id);
     let selected = draft.choices.get(id);
     let array = schema.get("type").and_then(Value::as_str) == Some("array");
-    if raw.is_empty() && selected.is_none() && !required(&draft.question, id) {
+    if raw.is_empty() && selected.is_none() && !required(&draft.question.fields, id) {
         return Ok(None);
     }
     let offered = draft.options.contains_key(id);
@@ -126,9 +124,8 @@ pub(crate) fn form_value(
     }
 }
 
-pub(crate) fn required(question: &NativeQuestion, id: &str) -> bool {
-    question
-        .fields
+pub(crate) fn required(fields: &Value, id: &str) -> bool {
+    fields
         .get("required")
         .and_then(Value::as_array)
         .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(id)))
@@ -145,8 +142,8 @@ pub(crate) fn by_name(properties: &serde_json::Map<String, Value>) -> Vec<(&Stri
 
 /// A form's fields that offer a fixed set (`oneOf` consts, `enum`, or a
 /// boolean), with each option's id the exact JSON of its value.
-pub(crate) fn form_options(question: &NativeQuestion) -> BTreeMap<String, Vec<NativeOption>> {
-    let properties = question.fields.get("properties").and_then(Value::as_object);
+pub(crate) fn form_options(fields: &Value) -> BTreeMap<String, Vec<NativeOption>> {
+    let properties = fields.get("properties").and_then(Value::as_object);
     properties
         .into_iter()
         .flatten()

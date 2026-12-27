@@ -13,7 +13,7 @@ const SENDING: &str = "Sending the file…";
 
 impl Desk {
     /// The paperclip: the system asks which.
-    pub(in crate::desk) fn ask_file_for_two(&mut self) {
+    pub(crate) fn ask_file_for_two(&mut self) {
         let place = self.place_of_two().filter(|_| self.pastes_allowed());
         let Some(place) = place else {
             return self.say(NoticeKind::Error, "Nothing here takes a file.");
@@ -35,13 +35,13 @@ impl Desk {
         picks.push_front((native.attachments, place));
     }
 
-    pub(in crate::desk) fn newest_pick(&self) -> Option<u64> {
+    pub(crate) fn newest_pick(&self) -> Option<u64> {
         let picks = &self.phone.as_ref()?.two.given.picks;
         picks.front().map(|(id, _)| *id)
     }
 
     /// Where the answer to this request goes. Several may follow one.
-    pub(in crate::desk) fn place_picked_for(&self, id: u64) -> Option<Place> {
+    pub(crate) fn place_picked_for(&self, id: u64) -> Option<Place> {
         let mut picks = self.phone.as_ref()?.two.given.picks.iter();
         let found = picks.find(|(other, _)| *other == id);
         found.map(|(_, place)| place.clone())

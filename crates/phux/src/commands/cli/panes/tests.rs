@@ -1,5 +1,3 @@
-use super::*;
-
 #[test]
 fn spawn_app_takes_a_name_an_optional_browser_url_and_headless() {
     let app = |line: &str| {
@@ -29,17 +27,6 @@ fn spawn_app_takes_a_name_an_optional_browser_url_and_headless() {
     );
     assert!(crate::parse_cli(["phux", "spawn", "--browser"]).is_err());
     assert!(crate::parse_cli(["phux", "spawn", "--app", "x", "--satellite", "h"]).is_ok());
-}
-
-#[test]
-fn spawn_split_names_the_divider() {
-    assert_eq!(
-        split_dir(SpawnSplit::Horizontal),
-        Direction::Horizontal.wire()
-    );
-    assert_eq!(split_dir(SpawnSplit::Horizontal), SplitDir::Vertical);
-    assert_eq!(split_dir(SpawnSplit::Vertical), Direction::Vertical.wire());
-    assert_eq!(split_dir(SpawnSplit::Vertical), SplitDir::Horizontal);
 }
 
 #[test]

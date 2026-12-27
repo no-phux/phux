@@ -2,9 +2,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use pair::PairAction;
-use phux_client::attach::AttachError;
-use phux_client::attach::connection::Connection;
-use phux_protocol::wire::frame::{Command as WireCommand, CommandResult};
 
 mod cli;
 mod diagnostics;
@@ -134,7 +131,6 @@ mod share_remote;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
-pub(crate) mod spawn;
 pub(crate) mod ssh_bootstrap;
 pub(crate) mod status;
 pub(crate) mod stdio_bridge;
@@ -343,42 +339,6 @@ pub(crate) fn build_cli_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-}
-
-/// Send one command over `conn` and return the matching `COMMAND_RESULT`,
-/// reporting anything the server interleaved ahead of it.
-///
-/// The CLI is a request/response consumer: it opens a connection, runs a
-/// verb, and exits without attaching or subscribing, so the only frames that
-/// can precede an ack here are the ones a handler emits itself. In practice
-/// that is the hub's federation degradation notice — one uncorrelated `ERROR`
-/// per unreachable satellite, pushed ahead of the merged `GET_STATE` snapshot
-/// by `handle_get_state_federated` precisely so the caller can say the view is
-/// partial. The loop this replaced discarded them, which turned every
-/// federated CLI verb into a confident report of an incomplete fleet.
-///
-/// Unlike the library paths, this one owns stderr, so it prints rather than
-/// logging into a `tracing` subscriber a CLI user has not installed. Any
-/// *other* interleaved frame is dropped: on a connection that never attached
-/// or subscribed there is no consumer for a `RESOURCE_OUTPUT` or an `EVENT`,
-/// and no verb here can act on one.
-pub(crate) async fn command_on(
-    conn: &mut Connection,
-    request_id: u32,
-    command: WireCommand,
-) -> Result<CommandResult, AttachError> {
-    let (result, interleaved) = conn.request(request_id, command).await?.into_parts();
-    warn_interleaved_degradation(&phux_client::state::Degradation::from_interleaved(
-        &interleaved,
-    ));
-    Ok(result)
-}
-
-/// Print `degradation`'s notices exactly as [`command_on`] always has.
-pub(crate) fn warn_interleaved_degradation(degradation: &phux_client::state::Degradation) {
-    for message in degradation.notices() {
-        warn!("partial results — {message}");
-    }
 }
 
 #[cfg(test)]

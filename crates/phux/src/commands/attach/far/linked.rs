@@ -9,7 +9,7 @@ pub(crate) fn linked(computer: &str) -> Option<Target> {
     all_linked()
         .iter()
         .any(|name| name == computer)
-        .then(|| Target::linked(socket, computer.to_owned()))
+        .then(|| Target::uds(socket).behind(computer.to_owned()))
 }
 
 /// The names of all of them.

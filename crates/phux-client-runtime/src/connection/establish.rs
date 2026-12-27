@@ -109,8 +109,9 @@ pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {
             .await
             .map_err(DialFailure::Ssh),
         #[cfg(unix)]
-        Dial::Linked { socket, computer } => {
-            super::linked::pass_on(establish_uds(socket).await?, computer).await
+        Dial::Linked { through, computer } => {
+            let io = Box::pin(establish(through)).await?;
+            super::linked::pass_on(io, computer).await
         }
         Dial::Quic(plan) => establish_quic(plan).await,
         Dial::Ws(plan) => establish_ws(plan).await,

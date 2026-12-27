@@ -8,7 +8,7 @@
 //! so each begins anew in its folder. Anything else waits for a person: it may
 //! still run there, and an agent's conversation would then be open twice.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -27,6 +27,7 @@ use super::again::{self, Ended, Over};
 use super::before::Left;
 use super::copies::restore;
 use super::host::{Host, Server};
+use super::old::names;
 use super::place::{STORE, dir_of, is_usual};
 use crate::autosave::write_atomic;
 use crate::migrate::preview::{Failure, standing};
@@ -43,7 +44,7 @@ const WITHIN: Duration = Duration::from_secs(4);
 const ASKED: Duration = Duration::from_secs(60);
 
 /// The same for words that wait for it, which are said without it then.
-const SAID: Duration = Duration::from_secs(2);
+const SAID: Duration = Duration::from_secs(1);
 
 /// How often it is looked whether a program in the old server has ended.
 const LOOK: Duration = Duration::from_secs(5);
@@ -100,8 +101,15 @@ pub fn is_begun(socket: &Path) -> bool {
     dir_of(socket).is_ok_and(|dir| dir.join(STORE).exists())
 }
 
-/// What was made in phux 1.x after the server on `socket` began, which it
-/// therefore has not. Nothing when that can't be read.
+/// The sessions that the server on `socket` has, by name, as its store says.
+#[must_use]
+pub fn session_names(socket: &Path) -> BTreeSet<String> {
+    let names = dir_of(socket).map(|dir| names(&dir.join(STORE)).unwrap_or_default());
+    names.unwrap_or_default()
+}
+
+/// The tabs of phux 1.x that never came to the server on `socket`: made after
+/// it began, or not taken over then. Nothing when they can't be read.
 #[must_use]
 pub fn newer(socket: &Path) -> Vec<Newer> {
     let Some(dir) = dir_of(socket).ok().filter(|dir| is_usual(dir)) else {

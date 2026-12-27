@@ -31,6 +31,13 @@ pub(super) struct File {
     since: SystemTime,
 }
 
+impl File {
+    fn waited_too_long(&self) -> bool {
+        let waited = self.since.elapsed().unwrap_or_else(|back| back.duration());
+        waited >= WAITS
+    }
+}
+
 impl Two {
     /// Send a file, and its path to the program at `to`.
     pub(crate) fn send_file(&mut self, to: Place, extension: &str, data: Vec<u8>) {
@@ -59,32 +66,39 @@ impl Two {
         }
     }
 
-    /// Give up the files that wait for a computer that takes nothing more, or
-    /// did not come back in time. `say` and `place` as in [`Self::hear_file`].
+    /// Give up the files that wait for a computer that takes nothing more, and
+    /// each that waited too long for one that is away. `say` and `place` as in
+    /// [`Self::hear_file`].
     pub(super) fn give_up_files(&mut self, place: &str, say: &mut Vec<String>) {
-        let Some(first) = self.files.front() else {
+        if self.files.is_empty() {
             return;
-        };
+        }
+        let before = self.files.len();
         let why = match self.computer.state() {
             State::Here(_) => return,
-            State::Refused(why) => why,
-            State::Old => "only an older server is there".to_owned(),
+            State::Refused(why) => {
+                self.files.clear();
+                why
+            }
+            State::Old => {
+                self.files.clear();
+                "only an older server is there".to_owned()
+            }
             State::Looking { .. } => {
-                let waited = first.since.elapsed().unwrap_or_else(|back| back.duration());
-                if waited < WAITS {
-                    return;
-                }
+                self.files.retain(|file| !file.waited_too_long());
                 "the computer did not come back in time".to_owned()
             }
         };
-        self.files.clear();
-        self.piece = None;
-        say.push(format!("Not sent{place}: {why}"));
+        match before - self.files.len() {
+            0 => {}
+            1 => say.push(format!("Not sent{place}: {why}")),
+            many => say.push(format!("{many} files not sent{place}: {why}")),
+        }
     }
 
     #[cfg(test)]
-    pub(crate) fn sent_files_at(&mut self, since: SystemTime) {
-        self.files.iter_mut().for_each(|file| file.since = since);
+    pub(crate) fn sent_file_at(&mut self, since: SystemTime) {
+        self.files[0].since = since;
     }
 
     /// The connection is another one: nobody answers for the piece that was

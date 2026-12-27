@@ -1,5 +1,9 @@
 namespace desk.settings
 
+priv fn has_quick(layers: [bphux.input.Layer], own: str, prefs: str, mac: bool) -> bool {
+    read_of(layers, own).keeps_quick(layers, prefs, mac)
+}
+
 priv const PREFS: str = """
 {"font_size": 15.4, "font_family": "Iosevka, Menlo", "cursor_style": "bar", "copy_on_select": true, "glass": 40, "smooth_scroll": true,
  "theme": "midnight", "notifications": false, "line_height": 1.4, "onboarding_done": true, "window_frame": [1, 2], "density": "compact"}
@@ -101,12 +105,10 @@ test "a theme that phux knows is worn once its file has been read" {
     assert i.bg.r == 16 && i.ansi[5] == vt.Rgb { r: 160, g: 0, b: 160 } && i.ansi[13] == vt.Rgb { r: 179, g: 51, b: 179 }
 }
 
-priv fn keeps(layers: [bphux.input.Layer], own: str, prefs: str) -> bool { read_of(layers, own).keeps_quick(layers, prefs, false) }
-
 test "a quick terminal is there when the person switched it on" {
-    assert keeps(alone("[rune]\nquick-terminal = \"ctrl+backquote\"\n"), "", "")
-    assert keeps([], "", "{\"quick_terminal\": true}") && keeps([], "quick-key = \"alt-q\"", "")
+    assert has_quick(alone("[rune]\nquick-terminal = \"ctrl+backquote\"\n"), "", "", false)
+    assert has_quick([], "", "{\"quick_terminal\": true}", false) && has_quick([], "quick-key = \"alt-q\"", "", false)
     // The file wins over the choice in the app.
-    assert !keeps(alone("[rune]\nquick-terminal = \"none\"\n"), "", "{\"quick_terminal\": true}")
-    assert !keeps(alone("[rune]\nfont-size = 12\n"), "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}")
+    assert !has_quick(alone("[rune]\nquick-terminal = \"none\"\n"), "", "{\"quick_terminal\": true}", false)
+    assert !has_quick(alone("[rune]\nfont-size = 12\n"), "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}", false)
 }

@@ -148,6 +148,8 @@ impl Desk {
     }
 
     pub fn open_phone_sessions(&mut self) {
+        #[cfg(feature = "line2")]
+        self.ask_linked();
         self.open_phone_navigation(Page::Sessions);
     }
 

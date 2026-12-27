@@ -101,33 +101,10 @@ impl Any {
 
     /// Have `box` in the config, where phux runs as in `there`.
     pub fn knows(&self, as_one_of: &str, there: &Command) {
-        let phux = PathBuf::from(built("phux"));
-        let mut env = OsString::new();
-        for (key, value) in there.get_envs() {
-            for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
-                env.push(part);
-            }
-            // Where that computer finds phux.
-            if key == "PATH" {
-                env.push(":");
-                env.push(phux.parent().unwrap());
-            }
-            env.push("'");
-        }
-        // Without a command it is asked to sign in, or whether it has.
-        let ssh = format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
-             [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
-             exec env -i{} /bin/sh -c \"$*\"\n",
-            self.home().join("ssh.log").display(),
-            env.display(),
-        );
-        let path = self.home().join("ssh");
-        std::fs::write(&path, ssh).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        stands_in(self.home(), there);
+        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         let config = self.home().join(".config/phux");
         std::fs::create_dir_all(&config).unwrap();
-        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         std::fs::write(config.join("config.toml"), known).unwrap();
     }
 }
@@ -239,20 +216,64 @@ fn attach_goes_over_ssh_when_told_so() {
 
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(Any::adds, "'box' runs phux 1.x");
+}
+
+#[test]
+fn a_linked_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(
+        Any::links,
+        "phux there has to be updated: run `phux update` there",
+    );
+}
+
+/// Whatever is asked of a 1.x computer says what to do, and does nothing there.
+fn is_refused(know: fn(&Any, &Any), unlisted: &str) {
     let near = Any::start(2);
     let far = Any::start(1);
-    near.adds(&far);
-    for args in [&["ls", "box"][..], &["snapshot", "box/@1"]] {
+    know(&near, &far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    let is_there = || (far.does(&["ls", "--json"]), files_in(far.home()));
+    let before = is_there();
+    let remedy = "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it";
+    let refuses = |said: &str| {
+        assert!(said.contains("'box' runs phux 1.x"), "{said}");
+        assert!(said.contains(remedy), "{said}");
+    };
+    for args in [
+        &["ls", "box"][..],
+        &["ls", "--remote", "box"],
+        &["snapshot", "box/@1"],
+        &["send-keys", "box/@1", "echo typed", "Enter"],
+        &["new", "--json", "--remote", "box", "-s", "more"],
+    ] {
         let said = near.says(args);
-        assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
+        assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
+        refuses(&(said.out + &said.err));
     }
     let listed = near.does(&["ls", "--all"]);
-    assert!(
-        listed.contains("box can't be listed: 'box' runs phux 1.x"),
-        "{listed}"
-    );
-    near.at_a_terminal("attach", &["box"])
-        .await_painted(&["'box' runs phux 1.x"], SOON);
+    let unlisted = format!("box can't be listed: {unlisted}");
+    assert!(listed.contains(&unlisted), "{listed}");
+    for args in [&["box"][..], &["box/work"], &["--remote", "box", "work"]] {
+        let mut person = near.at_a_terminal("attach", args);
+        assert!(!person.wait_exit(SOON).success(), "{}", person.painted());
+        refuses(&person.painted());
+    }
+    assert_eq!(is_there(), before, "nothing starts or changes there");
+}
+
+/// What is in `dir`, at any depth.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_in(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
 }
 
 #[test]
@@ -270,67 +291,4 @@ fn the_version_there_is_not_that_of_here() {
         said.err.contains("no phux server runs on 'box'"),
         "{said:?}"
     );
-}
-
-#[test]
-fn a_server_on_another_computer_is_not_ended_from_here() {
-    for protocol in [1, 2] {
-        let near = Any::start(protocol);
-        let far = Any::start(protocol);
-        near.adds(&far);
-        let said = near.says(&["kill", "--server", "--remote", "box"]);
-        assert_eq!(said.code, Some(2), "{said:?}");
-        assert!(said.err.contains("local-socket only"), "{said:?}");
-        far.does(&["ls"]);
-    }
-}
-
-#[test]
-fn what_is_opened_there_does_not_start_in_the_folder_here() {
-    let near = Any::start(2);
-    let far = Any::start(2);
-    near.adds(&far);
-    let print = ["--", "/bin/sh", "-c", "pwd; exec cat"];
-    near.does(
-        &[
-            &["new", "--remote", "box", "--json", "-s", "work"][..],
-            &print,
-        ]
-        .concat(),
-    );
-    let there = far.home().file_name().unwrap().to_str().unwrap();
-    let shown = until("the folder", || {
-        let shown = far.does(&["snapshot", "@1"]);
-        shown.contains('/').then_some(shown)
-    });
-    assert!(shown.contains(there), "{shown}");
-}
-
-#[test]
-fn the_lua_of_a_client_works_on_an_added_computer() -> Result<(), Box<dyn std::error::Error>> {
-    let near = Any::start(2);
-    let far = Any::start(2);
-    near.adds(&far);
-    let script = r#"rex.action{ name = "make", title = "Make", run = function()
-        assert(rex.call("session.create", { label = "made" }))
-    end }"#;
-    std::fs::write(near.home().join(".config/phux/init.lua"), script)?;
-    let mut lua = command(near.home(), &near.socket())
-        .args(["lua", "serve", "--host", "box"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut to = lua.stdin.take().ok_or("its input")?;
-    to.write_all(b"{\"load\":{}}\n{\"run\":{\"name\":\"make\"}}\n")?;
-    let lines = BufReader::new(lua.stdout.take().ok_or("its output")?).lines();
-    let done = lines
-        .map_while(Result::ok)
-        .find(|line| line.starts_with("{\"done\""))
-        .ok_or("no answer")?;
-    assert!(done.contains("\"why\":null"), "{done}");
-    drop(to);
-    assert!(lua.wait()?.success());
-    assert!(far.does(&["ls"]).contains("made"));
-    assert!(!near.does(&["ls"]).contains("made"));
-    Ok(())
 }

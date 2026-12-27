@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::cli::Said;
 use crate::client::Client;
+use crate::common::PtyAttach;
 use crate::life::{made, session, shell, state};
 use crate::server::{built, in_this_thread, plain, until};
 
@@ -56,6 +57,24 @@ impl Computer {
             code: output.status.code(),
             out: String::from_utf8(output.stdout)?,
             err: String::from_utf8(output.stderr)?,
+        })
+    }
+
+    /// Its person does this at a terminal.
+    pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        self.at_a_terminal_with(&[], verb, args)
+    }
+
+    pub fn at_a_terminal_with(&self, env: &[(&str, &str)], verb: &str, args: &[&str]) -> PtyAttach {
+        PtyAttach::start_client(verb, args, (100, 24), |_, command| {
+            for (name, value) in self.command(&[]).get_envs() {
+                command.env(name, value.unwrap_or_default());
+            }
+            command.env("XDG_CONFIG_HOME", self.home.path().join(".config"));
+            for (name, value) in env {
+                command.env(name, value);
+            }
+            command.cwd(self.home.path());
         })
     }
 
@@ -219,7 +238,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     here.does(&["server", "--ensure"])?;
     let said = here.phux(&["update", "--after"])?.out;
     assert!(said.contains("the 2.0 server that you have"), "{said}");
-    assert!(!said.contains("after 2.0 began"), "it has it all: {said}");
+    assert!(!said.contains("Only in phux 1.x"), "it has it all: {said}");
     let said = here.phux(&["ls"])?;
     assert!(
         said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),

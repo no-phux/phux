@@ -24,7 +24,37 @@ fn approval_subject(subject: &str, phone: bool, t: &Tokens) -> El {
     }
 }
 
-pub(super) fn approval_card(desk: &Desk, approval: &Approval, picked: bool, t: &Tokens) -> El {
+/// What came with the request. Its words are of whoever asks, and are shown so.
+fn came_with(sent: &str, t: &Tokens) -> El {
+    let ink = &t.roles.text;
+    let said = text("Sent with it, in the words of who asks:")
+        .font(t.ty.caption)
+        .color(ink.dim.paint())
+        .wrap();
+    let sent = text(phux_protocol::text::plain_message(sent))
+        .font(t.ty.mono_caption)
+        .color(ink.text.paint())
+        .wrap();
+    col().w_full().gap(t.space.s1).child(said).child(sent)
+}
+
+/// Whether it was decided here and the server has not said so yet.
+#[cfg(feature = "line2")]
+fn is_on_its_way(desk: &Desk, approval: &Approval) -> bool {
+    desk.is_deciding(&approval.id)
+}
+
+#[cfg(not(feature = "line2"))]
+const fn is_on_its_way(_: &Desk, _: &Approval) -> bool {
+    false
+}
+
+pub(in crate::ui) fn approval_card(
+    desk: &Desk,
+    approval: &Approval,
+    picked: bool,
+    t: &Tokens,
+) -> El {
     let phone = desk.phone.is_some();
     let r = &t.roles;
     let requester = format!("Asked by {}", inbox::approval_requester(approval));
@@ -66,9 +96,13 @@ pub(super) fn approval_card(desk: &Desk, approval: &Approval, picked: bool, t: &
             );
         }
     }
-    for subject in &approval.subjects {
+    // The server's own words name what it is about, and its keys say no more.
+    let subjects = (approval.says.is_none()).then_some(&approval.subjects);
+    for subject in subjects.into_iter().flatten() {
         body = body.child(approval_subject(subject, phone, t));
     }
+    body = body.children(approval.sent.as_ref().map(|sent| came_with(sent, t)));
+    let on_its_way = is_on_its_way(desk, approval);
     // Deny is destructive; Approve is the one primary action. A
     // phone has no chords to show, and each is a full touch target.
     let decide = |decision, label: &'static str, chord: &'static str, variant| {
@@ -87,6 +121,7 @@ pub(super) fn approval_card(desk: &Desk, approval: &Approval, picked: bool, t: &
         };
         (button.build(t))
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
+            .disabled(on_its_way)
             .grow(1.0)
     };
     let held = held::line(

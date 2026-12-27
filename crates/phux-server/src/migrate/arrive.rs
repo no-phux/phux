@@ -60,29 +60,26 @@ pub struct Arrived {
 pub struct Newer {
     /// The name of its session in 1.x.
     pub session: String,
-    /// Whether nothing of that session was there when the 2.0 server began, and
-    /// this is its first tab.
-    pub is_first: bool,
     /// The folder that its first terminal is in.
     pub folder: Option<PathBuf>,
 }
 
 impl Arrived {
-    /// Its tabs that hold none of the `known` terminals.
+    /// Its tabs that hold none of the `known` terminals, by the name of their
+    /// session.
     pub(crate) fn newer(&self, known: &BTreeMap<BlockKey, Pane>) -> Vec<Newer> {
         let rows = &self.seed.rows;
         let mut newer = Vec::new();
         for session in &rows.sessions {
             let tabs = session.tabs.iter();
             let tabs = tabs.filter_map(|key| rows.tabs.iter().find(|tab| tab.key == *key));
-            let (old, new): (Vec<_>, Vec<_>) =
-                tabs.partition(|tab| tab.layout.blocks().any(|block| known.contains_key(&block)));
-            newer.extend(new.into_iter().enumerate().map(|(at, tab)| Newer {
+            let new = tabs.filter(|tab| !tab.layout.blocks().any(|key| known.contains_key(&key)));
+            newer.extend(new.map(|tab| Newer {
                 session: session.name.clone(),
-                is_first: at == 0 && old.is_empty(),
                 folder: tab.layout.blocks().next().and_then(|key| self.folder(key)),
             }));
         }
+        newer.sort_by(|a, b| a.session.cmp(&b.session));
         newer
     }
 

@@ -72,8 +72,7 @@ pub(crate) enum QuicAdmission {
     Open,
     /// A bearer token from the pairing store (ADR-0031).
     Store(Arc<crate::auth::ReloadingTokenStore>),
-    /// Only the token this listener was opened with (`OPEN_LISTENER`,
-    /// ADR-0120); pairing-store tokens are refused.
+    /// Only the token this listener was opened with (ADR-0120); pairing-store tokens are refused.
     Listener(Arc<crate::auth::ListenerToken>),
 }
 
@@ -114,6 +113,27 @@ impl QuicListener {
             refusals: Arc::new(super::RefusalWarnings::new()),
             tailnet_owner: false,
         })
+    }
+
+    /// Bind a listener that admits whoever `admission` names, with the same
+    /// workload-CA verification as the configured listener when `workload`
+    /// is given.
+    pub(crate) fn with_admission(
+        addr: SocketAddr,
+        cert_path: &std::path::Path,
+        key_path: &std::path::Path,
+        admission: QuicAdmission,
+        workload: Option<(
+            &crate::workload::ClientRoots,
+            Arc<crate::workload::ReloadingWorkloadRegistry>,
+        )>,
+    ) -> Result<Self, QuicBindError> {
+        let (client_ca, registry) = workload.unzip();
+        let mut listener = Self::from_pem_with_client_ca_and_registry(
+            addr, cert_path, key_path, None, client_ca, registry, None,
+        )?;
+        listener.admission = admission;
+        Ok(listener)
     }
 
     pub(crate) fn local_addr(&self) -> io::Result<SocketAddr> {

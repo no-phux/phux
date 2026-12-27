@@ -18,7 +18,7 @@ use crate::client::{Client, same};
 use crate::goes_on::review;
 use crate::life::state;
 use crate::line::Computer;
-use crate::server::until;
+use crate::server::{built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -235,7 +235,7 @@ fn a_store_that_can_not_be_read_keeps_nobody_from_starting() -> Tested {
 
 /// Who began 2.0 beside a 1.x server and went on in both hears after the update
 /// what only the old one has. What it says to type opens as much in the new
-/// one, and nothing there is lost.
+/// one, also from a pane of the old one, and nothing there is lost.
 #[test]
 fn what_was_made_in_the_old_server_since_is_named() -> Tested {
     let here = Computer::new()?;
@@ -256,19 +256,18 @@ fn what_was_made_in_the_old_server_since_is_named() -> Tested {
     in_old(&["spawn", "--session", "both", "-c", my_work])?;
 
     let said = here.phux(&["update", "--after"])?.out;
-    let opens: Vec<_> = said
-        .lines()
-        .filter_map(|line| line.strip_prefix("  phux "))
-        .collect();
+    let two = format!("  phux --socket {}", here.socket().display());
+    let opens: Vec<_> = said.lines().filter(|line| line.starts_with(&two)).collect();
     let folder = format!("-c '{my_work}'");
     let expected = [
-        format!("spawn --session 'both' {folder}"),
-        format!("new --json -s 'later' {folder}"),
+        format!("{two} spawn --session 'both' {folder}"),
+        format!("{two} new --json -s 'later' {folder}"),
     ];
     assert_eq!(opens, expected, "{said}");
-
-    here.does(&["new", "--json", "-s", "later", "-c", my_work])?;
-    here.does(&["spawn", "--session", "both", "-c", my_work])?;
+    let phux = built("phux").into_string().map_err(|_| "no text")?;
+    for line in opens {
+        in_old(&["run", "later", &line.trim().replacen("phux", &phux, 1)])?;
+    }
     let there = names(&here);
     for name in ["both", "later", "only here"] {
         assert!(there.contains(&name.to_owned()), "{there:?}");

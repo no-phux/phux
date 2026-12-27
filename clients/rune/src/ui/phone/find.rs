@@ -11,12 +11,11 @@ use crate::ui::overlay::find_editor;
 use crate::ui::tokens::{Paint, Voice};
 
 pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
-    let shown = desk.connection.shown.as_ref()?;
-    let find = (desk.connection.find.as_ref()).filter(|f| f.terminal == shown.resource)?;
+    let find = desk.finding()?;
     let s = &p.space;
     let r = &p.roles;
     let query = &desk.connection.find_query;
-    let miss = find.index.is_none() && !query.text.is_empty();
+    let miss = find.is_miss;
     let count = if miss { r.status.failed } else { r.text.dim };
     let field_face = field(desk, miss, p);
     // With no matches, the arrows cannot navigate. Offer a way out in their
@@ -46,7 +45,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                     .gap(s.s2)
                     .items_center()
                     .child(
-                        text(find.status(&query.text))
+                        text(find.status)
                             .key("phone-find-count")
                             .role("status")
                             .font(p.phone.caption.figures())

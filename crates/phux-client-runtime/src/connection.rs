@@ -40,11 +40,11 @@ pub enum Transport {
         /// The `phux` to run on the host.
         remote_phux: String,
     },
-    /// A computer that the 2.0 server on `socket` has linked.
+    /// A computer that a 2.0 server has linked.
     #[cfg(unix)]
     Linked {
-        /// The server's socket.
-        socket: PathBuf,
+        /// Where that server is.
+        through: Box<Target>,
         /// What the server calls the computer.
         computer: String,
     },
@@ -132,14 +132,15 @@ impl Target {
         target
     }
 
-    /// A computer that the 2.0 server on `socket` has linked. That server
+    /// A computer that the 2.0 server at this target has linked. That server
     /// holds the pin and the token.
     #[cfg(unix)]
     #[must_use]
-    pub fn linked(socket: PathBuf, computer: String) -> Self {
-        let mut target = Self::uds(socket.clone());
+    pub fn behind(self, computer: String) -> Self {
+        let mut target = Self::uds("");
         target.name.clone_from(&computer);
-        target.transport = Transport::Linked { socket, computer };
+        let through = Box::new(self);
+        target.transport = Transport::Linked { through, computer };
         target
     }
 
@@ -246,8 +247,8 @@ impl Target {
                 askpass: self.ssh_askpass.clone(),
             }),
             #[cfg(unix)]
-            Transport::Linked { socket, computer } => Ok(Dial::Linked {
-                socket: socket.clone(),
+            Transport::Linked { through, computer } => Ok(Dial::Linked {
+                through: Box::new(Box::pin(through.plan_dial()).await?),
                 computer: computer.clone(),
             }),
             Transport::Ws(url) => {

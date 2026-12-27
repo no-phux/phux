@@ -48,12 +48,8 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
     }
 
     rt.block_on(async {
-        if super::server::two::ask_to_end(&socket_path).await.is_none() {
-            error!(
-                "the server at {} was not asked to end",
-                socket_path.display()
-            );
-            return ExitCode::FAILURE;
+        if let Err(why) = super::server::two::ask_to_end(&socket_path).await {
+            return why.emit(crate::json_output_requested());
         }
         until_gone(&socket_path).await
     })
@@ -62,7 +58,7 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
 /// Wait for the socket to stop answering, not merely for the ack: the caller's
 /// next act is often to start a replacement, and returning while the old server
 /// still holds the socket makes that fail.
-pub(crate) async fn until_gone(socket_path: &std::path::Path) -> ExitCode {
+async fn until_gone(socket_path: &std::path::Path) -> ExitCode {
     let start = std::time::Instant::now();
     while start.elapsed() < SHUTDOWN_DEADLINE {
         if phux_config::socket::probe(socket_path) != phux_config::socket::SocketState::Live {

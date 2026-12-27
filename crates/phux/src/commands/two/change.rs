@@ -165,9 +165,6 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
 
 pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let json = two.json;
-    if args.server {
-        return stop_server(two).await;
-    }
     let Some(target) = args.target else {
         return Err(nothing_to_kill());
     };
@@ -230,23 +227,6 @@ fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
     }
     outln!("killed {target}{}", on_there());
     ExitCode::SUCCESS
-}
-
-/// End the server itself, which keeps what it knows for the next one. The
-/// process is the one at the other end of this connection.
-async fn stop_server(two: Two) -> Done {
-    if crate::commands::server::two::end(&two.link).is_none() {
-        let message = "the server can't be ended from here: its process is not known, or another \
-                       user's";
-        let remedy = "`phux status` says which process it is";
-        return Err(Refusal::new(
-            codes::CLI_ERROR,
-            message,
-            remedy,
-            EXIT_FAILURE,
-        ));
-    }
-    Ok(crate::commands::kill::until_gone(&two.socket).await)
 }
 
 pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {

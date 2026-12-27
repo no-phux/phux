@@ -118,7 +118,6 @@ fn a_removed_webtransport_flag_is_ignored() {
     let report = listeners::listener_report(&socket);
     assert!(
         report
-            .listeners
             .iter()
             .all(|slot| slot.transport != listeners::RemoteListenerTransport::Wt),
         "{report:?}"

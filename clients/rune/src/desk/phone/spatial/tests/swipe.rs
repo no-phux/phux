@@ -4,7 +4,7 @@
 use super::fixture::*;
 use super::*;
 use crate::desk::phone::haptics::Feedback;
-use crate::desk::phone::swipe::{Across, Beside, CUE, Covered, GIVE_UP};
+use crate::desk::phone::swipe::{Across, Beside, CUE, Covered, GIVE_UP, TabAt};
 use rune::Runtime;
 use rune::TouchPhase::{Ended, Moved, Started};
 
@@ -39,7 +39,10 @@ fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
     rt.update(|d, _| d.focus_pane(&id(3)));
     settle_springs(&mut rt);
     let session = rt.state.selected_session_name();
-    assert_eq!(rt.state.page_target(-1.0), Some(Beside::Tab(1)));
+    assert_eq!(
+        rt.state.page_target(-1.0),
+        Some(Beside::Tab(TabAt::Index(1)))
+    );
     let before = rt.state.page_key();
     let stage = geometry(&rt, "phone-spatial-stage").rect;
     let (x, y) = (stage[0] + stage[2] * 0.6, stage[1] + stage[3] * 0.5);

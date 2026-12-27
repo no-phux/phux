@@ -288,3 +288,37 @@ fn a_mission_is_not_begun_by_half() {
     let said = phux(&server, &[&args[..], &start].concat());
     assert_eq!(said.refusal().0, "unsupported_server");
 }
+
+/// It reads a plan that only a 1.x server has.
+#[test]
+fn what_a_restart_would_bring_back_is_not_looked_into_yet() {
+    let server = Server::new();
+    let said = phux(&server, &["doctor", "--reboot", "--json"]);
+    assert_eq!(said.refusal().0, "unsupported_server");
+    assert!(said.err.contains("phux restore --dry-run"), "{said:?}");
+}
+
+/// For a while, also when the command that took it is over.
+#[test]
+fn a_person_takes_the_keyboard_and_gives_it_back() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let taken = phux(&server, &["take", "--json", "--ttl", "5m", &at]).json();
+    assert_eq!(
+        (&taken["held"], &taken["ttl_secs"]),
+        (&true.into(), &300.into())
+    );
+    let mut client = Client::new(&server.socket());
+    let listed = blocks(&server, "work")[0]["id"].as_str().unwrap().parse();
+    let block = listed.unwrap();
+    let session = client.host_view().sessions;
+    let session = session.iter().find(|line| line.session.name == "work");
+    client.watch(crate::client::same(&session.unwrap().session.key));
+    let holds = |client: &Client| {
+        let live = client.mirror.view().unwrap().live_of(block).unwrap();
+        live.typed_by(None) != phux_client_core::blocks::Holder::Nobody
+    };
+    assert!(holds(&client));
+    done(&server, &["give", &at]);
+    client.until("it is free", |client| !holds(client));
+}

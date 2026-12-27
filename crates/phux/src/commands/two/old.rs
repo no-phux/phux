@@ -1,19 +1,24 @@
 //! What `phux` says of a 1.x server: of one that still runs beside a 2.0 one,
 //! and of what the 2.0 one took over from it.
 
+use std::collections::BTreeSet;
 use std::io::IsTerminal as _;
 use std::path::Path;
 
 use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET, default_socket_path, is_line_two};
+use phux_protocol::text::is_unseen;
 use phux_server::migrate::{Along, Newer};
-use phux_server::server2::{Came, Old, is_begun, newer};
+use phux_server::server2::{Came, Old, is_begun, newer, session_names};
 use serde_json::{Value, json};
 
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::sh_quote;
-use crate::commands::update::handoff::typed_at;
+use crate::commands::update::handoff::{typed, typed_at};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+
+/// So many tabs are named after an update.
+const NAMED: usize = 20;
 
 /// For a document. Null when there is none.
 pub(super) fn document(socket: &Path) -> Value {
@@ -103,7 +108,11 @@ pub(super) fn no_line_two(socket: &Path) -> Refusal {
 pub(super) fn there(computer: Option<&str>) -> Refusal {
     let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
     let message = format!("{whose} runs phux 1.x, and this computer 2.0");
-    let remedy = "run `phux update` there";
+    let remedy = if computer.is_some() {
+        "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it"
+    } else {
+        "run `phux update` there"
+    };
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
@@ -140,13 +149,14 @@ pub(crate) fn after_update() -> Option<String> {
     let runs = words(&old, server_pid(&old.socket), None);
     let (opens, lacks) = if is_begun(&socket) {
         let opens = "opens the 2.0 server that you have, with all that is in it";
-        (opens, lacks(&newer(&socket)))
+        let lacks = lacks(&newer(&socket), session_names(&socket), &socket);
+        (opens, lacks)
     } else {
         let opens = "starts a new server with your sessions, their tabs and folders";
         (opens, String::new())
     };
     Some(format!(
-        "\nThis is phux 2.0. `phux` {opens}.\n\
+        "\nThis is phux 2.0. In a new terminal `phux` {opens}.\n\
          Nothing was ended: {runs}.{lacks}\n\
          To go on with them:     phux --socket {at} attach\n\
          To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
@@ -154,32 +164,39 @@ pub(crate) fn after_update() -> Option<String> {
     ))
 }
 
-/// What was made in 1.x since, each with the command that opens as much in 2.0.
-/// They change nothing that is there.
-fn lacks(newer: &[Newer]) -> String {
-    let opens: Vec<_> = newer.iter().filter_map(opens_too).collect();
+/// What only 1.x has, each with the command that opens as much in the 2.0
+/// server on `socket`, which `has` these sessions. It changes nothing there.
+fn lacks(newer: &[Newer], mut has: BTreeSet<String>, socket: &Path) -> String {
+    let opens = |tab| opens_too(tab, &mut has, socket);
+    let opens: Vec<_> = newer.iter().filter_map(opens).collect();
     if opens.is_empty() {
         return String::new();
     }
+    let more = match opens.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!("\n  and {more} more"),
+    };
     format!(
-        "\nMade in phux 1.x after 2.0 began, so not in it. For a new shell in the same folder there:\n  {}",
-        opens.join("\n  ")
+        "\nOnly in phux 1.x. For a new shell in the same folder in 2.0:\n  {}{more}",
+        opens[..opens.len().min(NAMED)].join("\n  ")
     )
 }
 
-/// A program may have said what is in them, so nothing but text gets on the
-/// screen.
-fn opens_too(tab: &Newer) -> Option<String> {
-    let is_text = |text: &&str| !text.contains(char::is_control);
-    let name = Some(tab.session.as_str()).filter(is_text).map(sh_quote)?;
-    let verb = if tab.is_first {
+/// A program may have said what is in them, so nothing that would hide what
+/// the command is gets on the screen. It names the server: in a pane of the old
+/// one it would go there.
+fn opens_too(tab: &Newer, has: &mut BTreeSet<String>, socket: &Path) -> Option<String> {
+    let is_text = |text: &&str| !text.contains(is_unseen);
+    let name = Some(tab.session.as_str()).filter(is_text)?;
+    let verb = if has.insert(name.to_owned()) {
         "new --json -s"
     } else {
         "spawn --session"
     };
     let folder = tab.folder.as_deref().and_then(Path::to_str).filter(is_text);
     let folder = folder.map_or_else(String::new, |dir| format!(" -c {}", sh_quote(dir)));
-    Some(format!("phux {verb} {name}{folder}"))
+    let words = format!("{verb} {}{folder}", sh_quote(name));
+    Some(typed(socket, false, &words))
 }
 
 fn many(count: usize, one: &str) -> String {
@@ -293,27 +310,32 @@ mod tests {
 
     #[test]
     fn what_is_newer_there_has_a_command_that_opens_it_here() {
-        let tab = |session: &str, is_first, folder: Option<&str>| Newer {
+        let tab = |session: &str, folder: Option<&str>| Newer {
             session: session.to_owned(),
-            is_first,
             folder: folder.map(Into::into),
+        };
+        let lacks = |newer: &[Newer]| {
+            let has = BTreeSet::from(["web".to_owned()]);
+            lacks(newer, has, Path::new("/run/phux2.sock"))
         };
         assert_eq!(lacks(&[]), "");
         let said = lacks(&[
-            tab("api", true, Some("/home/me/my api")),
-            tab("api", false, None),
-            tab("web", false, Some("/tmp/\u{1b}[2J")),
-            tab("\u{1b}[2J", true, None),
+            tab("api", Some("/home/me/my api")),
+            tab("api", None),
+            tab("web", Some("/tmp/\u{1b}[2J")),
+            tab("\u{202e}bew", None),
         ]);
         let commands: Vec<_> = said.lines().skip(2).map(str::trim).collect();
         assert_eq!(
             commands,
             [
-                "phux new --json -s 'api' -c '/home/me/my api'",
-                "phux spawn --session 'api'",
-                "phux spawn --session 'web'",
+                "phux --socket /run/phux2.sock new --json -s 'api' -c '/home/me/my api'",
+                "phux --socket /run/phux2.sock spawn --session 'api'",
+                "phux --socket /run/phux2.sock spawn --session 'web'",
             ]
         );
+        let many = lacks(&vec![tab("web", None); NAMED + 2]);
+        assert!(many.ends_with("\n  and 2 more"), "{many}");
     }
 
     #[test]

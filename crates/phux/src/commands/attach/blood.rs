@@ -206,9 +206,10 @@ async fn attached(
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
     // First, so that a failure is said on an untouched terminal.
-    let first = match dial {
-        Dial::Uds(_) => None,
-        _ => Some(Session::dial(dial).await.map_err(AttachError::from)?),
+    let first = if matches!(dial, Dial::Uds(_)) {
+        None
+    } else {
+        Some(Session::dial(dial).await.map_err(AttachError::from)?)
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.

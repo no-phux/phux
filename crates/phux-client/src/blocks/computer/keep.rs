@@ -4,8 +4,8 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client_runtime::Target;
 use phux_client_runtime::connection::{AttemptTrace, phase};
+use phux_client_runtime::{Target, Transport};
 use phux_protocol::Version;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
@@ -80,7 +80,7 @@ impl Keep {
             Found::Not(why) => why,
         };
         phase(end(&why));
-        let state = of(&why);
+        let state = of(&why, &self.target);
         let shut = match &state {
             State::Old => Some("that computer runs phux 1.x"),
             State::Refused(_) => Some("that computer does not let this one in"),
@@ -214,7 +214,10 @@ fn left() -> ControlFlow<()> {
 const fn end(why: &LinkError) -> &'static str {
     match why {
         LinkError::Old => "end_old",
-        LinkError::NotLetIn(_) | LinkError::Refused(_) | LinkError::Dismissed => "end_refused",
+        LinkError::NotLetIn(_)
+        | LinkError::Refused(_)
+        | LinkError::Newer
+        | LinkError::Dismissed => "end_refused",
         LinkError::Nonsense(_) => "end_nonsense",
         LinkError::Io(_) | LinkError::Over(_) | LinkError::Silent(_) | LinkError::NotOne(_) => {
             "end_dropped"
@@ -223,12 +226,17 @@ const fn end(why: &LinkError) -> &'static str {
 }
 
 /// How it is after that.
-fn of(why: &LinkError) -> State {
+fn of(why: &LinkError, target: &Target) -> State {
     match why {
-        LinkError::Old => State::Old,
-        LinkError::NotLetIn(_) | LinkError::Refused(_) | LinkError::Dismissed => {
+        // The view of 1.x goes no such way.
+        LinkError::Old if matches!(target.transport, Transport::Linked { .. }) => {
             State::Refused(why.to_string())
         }
+        LinkError::Old => State::Old,
+        LinkError::NotLetIn(_)
+        | LinkError::Refused(_)
+        | LinkError::Newer
+        | LinkError::Dismissed => State::Refused(why.to_string()),
         why => State::Looking {
             why: Some(why.to_string()),
         },

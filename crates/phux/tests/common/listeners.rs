@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub use phux_protocol::wire::{RemoteListenerTransport, RemoteListenersReport};
+pub use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 
@@ -24,7 +24,6 @@ pub const LOOPBACK_ANY_PORT: &str = "127.0.0.1:0";
 pub fn bound_listener_addr(socket: &Path, transport: RemoteListenerTransport) -> SocketAddr {
     let report = listener_report(socket);
     let slot = report
-        .listeners
         .iter()
         .find(|slot| slot.transport == transport)
         .unwrap_or_else(|| panic!("no {transport} listener in {report:?}"));
@@ -39,23 +38,23 @@ pub fn bound_listener_addr(socket: &Path, transport: RemoteListenerTransport) ->
 }
 
 /// The remote-listener report of the server at `socket`, retrying until the
-/// server answers. Panics when it never answers or reports none.
-pub fn listener_report(socket: &Path) -> RemoteListenersReport {
-    let runtime = crate::common::runtime();
+/// server answers. Panics when it never answers.
+pub fn listener_report(socket: &Path) -> Vec<RemoteListenerSlot> {
     let start = Instant::now();
-    let view = loop {
-        match runtime.block_on(phux_client::state::get_state(socket)) {
-            Ok(view) => break view,
-            Err(err) => assert!(
-                start.elapsed() < DEADLINE,
-                "the server at {} never answered GET_STATE: {err}",
-                socket.display()
-            ),
+    loop {
+        let mut status = crate::common::phux_cmd(crate::runner::phux_bin());
+        status.args(["status", "--json", "--socket"]).arg(socket);
+        let output = status.output().expect("phux status");
+        if output.status.success() {
+            let mut status: serde_json::Value =
+                serde_json::from_slice(&output.stdout).expect("status is JSON");
+            return serde_json::from_value(status["remote_listeners"].take()).expect("listeners");
         }
+        assert!(
+            start.elapsed() < DEADLINE,
+            "the server at {} never answered: {output:?}",
+            socket.display()
+        );
         std::thread::sleep(Duration::from_millis(50));
-    };
-    view.snapshot()
-        .listeners()
-        .cloned()
-        .unwrap_or_else(|| panic!("the server reported no remote listeners"))
+    }
 }
