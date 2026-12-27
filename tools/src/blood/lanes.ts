@@ -154,13 +154,13 @@ export function greens(runs: readonly unknown[]): string[] {
 }
 
 /** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
-function lastGreen(branch: string): { base: string; runs: unknown[] } | undefined {
+function lastGreen(branch: string): { on: string; base: string; runs: unknown[] } | undefined {
   for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
     const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
     const runs = ghLines([...query, ...fields]);
     const base = greens(runs).find(isBelow);
-    if (base !== undefined) return { base, runs };
+    if (base !== undefined) return { on: name, base, runs };
   }
   return undefined;
 }
@@ -180,7 +180,9 @@ function changed(branch: string): string[] | undefined {
     console.error(`since ${last?.base ?? "no green commit"}`);
     if (last === undefined) return undefined;
     const paths = diffPaths(last.base, "HEAD");
-    writeOutputs({ quick: branch === "BLOOD" && isQuick(paths, last.runs, last.base) });
+    writeOutputs({
+      quick: last.on === "BLOOD" && branch === last.on && isQuick(paths, last.runs, last.base),
+    });
     return paths;
   } catch (error) {
     console.error(`everything runs: ${describe(error)}`);

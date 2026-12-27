@@ -20,8 +20,11 @@ self-hosted-runner:
 
 paths:
   # 1.7.12 predates GitHub's queue: max. Only this exact diagnostic;
-  # the job's queue policy is checked in rune-apple-legs.test.ts.
+  # the queue policies are checked in rune-apple-legs.test.ts and blood-surfaces.test.ts.
   .github/workflows/rune-macos.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/blood.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
   .github/workflows/ci.yml:
