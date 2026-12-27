@@ -75,7 +75,7 @@ fn chat(desk: &Desk, p: &Look) -> Option<El> {
             on.two.toggle_chat();
         }
     };
-    Some(crate::features::chat::view::switch(
+    Some(crate::ui::conversation::switch(
         desk,
         two.reads_chat(),
         toggle,

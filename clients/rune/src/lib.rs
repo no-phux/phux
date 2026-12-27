@@ -8,6 +8,7 @@ mod addressable;
 mod alerts;
 mod askpass;
 mod connect;
+mod conversation;
 mod creature;
 mod desk;
 mod diag;

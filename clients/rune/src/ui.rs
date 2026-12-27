@@ -15,6 +15,7 @@ mod archived_relaunch;
 mod badge;
 mod chief;
 mod controls;
+pub(crate) mod conversation;
 pub(crate) use controls::{
     Button, CardSize, CloseAt, Cover, Field, Header, HeaderSize, Level, Note, Pressable, Room,
     Rule, Sheet, Size, button, card, centred_line, close_button, empty_state, error_line,

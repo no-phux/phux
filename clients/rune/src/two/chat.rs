@@ -15,7 +15,7 @@ use phux_protocol::v2::agent::{CREATOR, Detail, Page, READ, READ_ARGS, RECORDED,
 use phux_protocol::v2::server::ToClient;
 
 use super::{Two, block_key, block_ref};
-use crate::features::chat;
+use crate::conversation::{KEEP, keep};
 
 /// The session of the agent that is on the screen, as far as it was read.
 #[derive(Debug, Default)]
@@ -77,9 +77,7 @@ impl Two {
             return;
         };
         let after = self.chat.last;
-        let tail = after
-            .is_none()
-            .then(|| chat::KEEP.try_into().unwrap_or(u64::MAX));
+        let tail = after.is_none().then(|| KEEP.try_into().unwrap_or(u64::MAX));
         let read = serde_json::to_vec(&Read { after, tail }).unwrap_or_default();
         let to = wire::Target::Block(block_ref(welcome.host, of));
         self.chat.has_more = false;
@@ -168,6 +166,6 @@ impl Two {
 impl Chat {
     fn take(&mut self, record: &AgentEventRecord) {
         self.last = self.last.max(Some(record.seq));
-        chat::keep(&mut self.entries, record.transcript_entry());
+        keep(&mut self.entries, record.transcript_entry());
     }
 }
