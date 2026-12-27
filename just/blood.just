@@ -19,6 +19,23 @@ blood-tui-build: worktree-claim
     "$blood" pkg fetch
     "$blood" build bphux.main --release -o "{{justfile_directory()}}/target/blood/bphux"
 
+# The page that `phux web` gives out, in the browser that CHROME names. PHUX_WEB_PAGE names a built one.
+[group('test')]
+[doc('Check phux web in Chromium, on a server of its own.')]
+web-check: worktree-claim && (worktree-verify "web-check")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
+      cargo build --locked -p phux --bin phux
+    fi
+    if [[ -z "${PHUX_WEB_PAGE:-}" ]]; then
+      export PHUX_WEB_PAGE="{{justfile_directory()}}/target/blood/web"
+      bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
+    fi
+    CHROME="${CHROME:-$(command -v chromium)}"
+    export CHROME
+    bun tools/main.ts web-app try target/debug/phux
+
 # phux's programs from a `just test-archive` archive, which has them for its tests.
 [private]
 blood-unpack:
