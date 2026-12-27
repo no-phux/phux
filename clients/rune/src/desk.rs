@@ -23,7 +23,7 @@ pub(crate) mod accessibility;
 #[cfg_attr(not(unix), path = "desk/agent_forward/off.rs")]
 mod agent_forward;
 mod arrivals;
-mod attach;
+pub(crate) mod attach;
 pub(crate) mod bare;
 mod changes;
 pub(crate) use changes::{DIFF_PANE, DIFF_SELECTION};

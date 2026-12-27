@@ -467,7 +467,7 @@ impl Desk {
     }
 
     /// Every toast that `pick` names goes. True when one did.
-    pub(super) fn dismiss_notices(&mut self, pick: impl Fn(&Notice) -> bool) -> bool {
+    pub(in crate::desk) fn dismiss_notices(&mut self, pick: impl Fn(&Notice) -> bool) -> bool {
         let ids = self.toasts.ids(pick);
         for id in &ids {
             self.dismiss_toast(*id);

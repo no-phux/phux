@@ -99,15 +99,14 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let state = &mut rt.state;
     let presence = state.take_presence();
     let attached = state.is_attached();
+    let attaching = state.attaching_now();
     let native = state.native.as_mut();
-    let (connection, paste, attach, attaching, in_app, paste_menu) =
-        native.map_or((false, false, false, None, Vec::new(), None), |native| {
-            let attaching = native.attaching.front().map(|asked| asked.id);
+    let (connection, paste, attach, in_app, paste_menu) =
+        native.map_or((false, false, false, Vec::new(), None), |native| {
             (
                 std::mem::take(&mut native.connection_requested),
                 std::mem::take(&mut native.paste_requested),
                 std::mem::take(&mut native.attach_requested),
-                attaching,
                 std::mem::take(&mut native.in_app_urls),
                 native.paste_menu.take(),
             )

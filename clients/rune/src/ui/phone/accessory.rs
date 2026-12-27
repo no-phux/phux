@@ -395,7 +395,7 @@ fn return_key(p: &Look) -> El {
 /// The paperclip: the phone's photos, camera and files, for the agent in
 /// this pane. What ⇧⌘O is to a desktop's screenshots.
 fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
-    if desk.native.is_none() || native_field || desk.settings_open || desk.shows_two() {
+    if desk.native.is_none() || native_field || desk.settings_open {
         return None;
     }
     Some(
