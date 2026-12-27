@@ -34,7 +34,7 @@ These say so, and `phux channel stable` goes back to phux 1.x, which has them:
 | --- | --- |
 | `credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--acp` of `phux launch` | [An agent without a terminal](./acp.md) |
-| `agent display`, `agent app` without `--browser`, `mirror` of `agent tree` and `surface` | Programs with windows, and whole screens |
+| `agent display`, `agent app` without `--browser`, `mirror` of `agent tree` and `surface` | Graphical programs, and whole screens |
 
 ## Missions and projects
 
