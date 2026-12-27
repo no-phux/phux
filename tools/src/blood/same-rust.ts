@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
@@ -19,15 +19,18 @@ import { api, type Api } from "../lib/github.ts";
 import { capture, captureBytes } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
+import { engineName } from "../dev/blood.ts";
 import { nameBuild } from "../release/build-name.ts";
 import { pick, refusal } from "./built.ts";
 import { put } from "./carried.ts";
 
 /**
  * What cargo does not see. All else counts, so that a new folder makes a build too many and never one too few.
- * The engine is of blood/ and tools/, and counts by the name of its folder, which is made of what it was built from.
+ * The engine is of blood/ and tools/. It counts by its name, which is made of its sources, and by what builds it.
  */
 const APART = /^(?:\.beads|\.github|blood|clients|packaging\/blood-desktop|tools)\//;
+
+const ENGINE_BUILD = "tools/src/dev/blood.ts";
 
 /** TREE is `git ls-tree -r` of a commit. */
 export function keyOf(tree: string, others: readonly string[]): string {
@@ -50,9 +53,8 @@ function toolchain(): string[] {
 }
 
 function artifact(target: string): string {
-  const engine = basename(process.env["GHOSTTY_DIR"] ?? "");
-  if (!engine.startsWith("engine-")) throw new Failure(`GHOSTTY_DIR names no engine: ${engine}`);
-  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, engine, ...toolchain()]);
+  const engine = [engineName(ROOT, undefined), git(["rev-parse", `HEAD:${ENGINE_BUILD}`])];
+  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, ...engine, ...toolchain()]);
   return `phux-${target}-${key}`;
 }
 
