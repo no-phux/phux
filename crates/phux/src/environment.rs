@@ -88,14 +88,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: "PHUX_CHAT_RECORD",
-        lines: &[
-            "Private record of a chat, set by `phux chat run` of phux 1.x",
-            "(absolute path). Chats are not in phux 2.0 yet: `phux mail`",
-            "refuses while it is set, so that nothing is sent elsewhere.",
-        ],
-    },
-    EnvVarSpec {
         name: "PHUX_WS_ADDR",
         lines: &[
             "Also accept WebSocket clients on HOST:PORT. Equivalent to",
@@ -164,8 +156,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_WORKLOAD_KEYS",
         lines: &[
             "Registry of the client keys the server admits. Default:",
-            "workload-keys in the state directory. enrollment-tickets and",
-            "workload-org-roots/ move with it.",
+            "workload-keys in the state directory. enrollment-tickets,",
+            "guests and workload-org-roots/ move with it.",
         ],
     },
     EnvVarSpec {

@@ -110,3 +110,49 @@ test "a document is where the person was when its tab is back" {
     look(mut s, f)
     assert s.pages.is_empty()
 }
+
+priv fn pressed(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 } }
+
+test "one that converses keeps its last line in view, over a line to type on" {
+    let (f, s) = tiled(11)
+    let out = desk.base.Out {}
+    f.shares[0].line = .Some(("", 0))
+    s.pages.clear()
+    look(mut s, f)
+    let high = s.pages[0].room.h
+    assert high < 160.0
+    let text = "# One\n\n${std.text.join(["more\n" for _ in 0..50], "\n")}"
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(text.clone()) }, mut out)
+    let end = s.pages[0].reader.top
+    assert end > 0
+    heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${text}\n\nlast") }, mut out)
+    assert s.pages[0].reader.top > end
+    // Who reads further up stays there, until they type.
+    let _ = touch(mut s, f, at(11), .Input { input: .Scroll { delta_lines: 20, mods: vt.KeyMods {}, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 } }, mut out)
+    let up = s.pages[0].reader.top
+    heard(mut s, f, .Published { on: at(11), version: 3, media: "text/markdown", text: .Some("${text}\n\nlast\n\nof all") }, mut out)
+    assert s.pages[0].reader.top == up
+    f.shares[0].line = .Some(("a line that is far longer than one row of this tile and goes on in the next one and the one after that", 5))
+    look(mut s, f)
+    assert s.pages[0].reader.top > up && s.pages[0].room.h < high
+}
+
+test "what is typed where a tile converses goes on its line" {
+    let (f, s) = tiled(11)
+    assert key(s, f, pressed(.Text { text: "j" })) is .Some(_)
+    f.shares[0].line = .Some(("", 0))
+    assert key(s, f, pressed(.Text { text: "j" })) is .None && key(s, f, pressed(.Text { text: " " })) is .None
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .Some(_) && key(s, f, pressed(.Key { key: .Up, repeat: false })) is .Some(_)
+    f.shares[0].line = .Some(("a", 1))
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .None && key(s, f, pressed(.Key { key: .PageUp, repeat: false })) is .Some(_)
+}
+
+test "the row with the cursor is shown of a line with many" {
+    let f = facts()
+    let x = desk.base.Share { on: at(11), picture: false, line: .Some(("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
+    let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
+    x.line = .Some(("one", 3))
+    let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
+}

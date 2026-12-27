@@ -54,7 +54,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
-    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.looked_two(kind, body)? || c.drove_two(kind, body)? { return } }
+    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.looked_two(kind, body)? || c.drove_two(kind, body)? || c.told_two(.None, kind, body) { return } }
     if (kind == bphux.two.DONE || kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR) && c.talked_two(kind, body) { return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = .Some(other_version(text_of(body, 3))); return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == NOT_REACHED && !c.placed { c.unreached = one_line(text_of(body, 3)); return }
@@ -273,6 +273,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
     let status = r.live.status
     c.client.panes[i].flavor = r.block.flavor.clone()
     c.client.panes[i].made = shown_by(r.block)
+    c.client.panes[i].converses = r.block.converses
     c.client.panes[i].program_title = if status is .Some(s) { s.title.clone() } else { "" }
     c.content_says(i, if status is .Some(s) { s.note } else { "" })
     c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }
@@ -297,6 +298,7 @@ pub fn Core.settle_two(mut c: Core) {
     c.settle_reading()
     c.settle_older()
     c.ask_reach()
+    c.settle_telling()
     c.draw_contents()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)

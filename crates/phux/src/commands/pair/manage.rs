@@ -2,6 +2,8 @@
 
 use std::process::ExitCode;
 
+use phux_server::workload::{WorkloadPaths, tickets};
+
 use super::PairAction;
 
 pub(super) fn run_credential_action(
@@ -30,6 +32,14 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let guests = match super::guest::all() {
+        Ok(guests) => Some(guests),
+        // A newer phux may have written it, and the others are none of its concern.
+        Err(why) => {
+            warn!("pair ls: who is invited to one block can't be read: {why}");
+            None
+        }
+    };
     let now = jiff::Timestamp::now();
     let tailnet_owner = tailnet_owner_mode();
     if json {
@@ -54,13 +64,23 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             "tokens_path": tokens.display().to_string(),
             "tailnet_owner": tailnet_owner,
             "credentials": credentials,
+            "guests": guests.as_deref().map(super::guest::rows),
         }));
     }
     if tailnet_owner {
         outln!("Your own tailnet devices connect without a token ([policy] tailnet-owner = true).");
     }
+    let guests = guests.unwrap_or_default();
+    // The token of a guest is in their own line below.
+    let is_guests = |id: &str| {
+        guests
+            .iter()
+            .any(|guest| guest.bearer.as_deref() == Some(id))
+    };
+    let rows: Vec<_> = rows.into_iter().filter(|row| !is_guests(&row.id)).collect();
     if rows.is_empty() {
         outln!("No credentials in {}.", tokens.display());
+        super::guest::list(&guests);
         return ExitCode::SUCCESS;
     }
     outln!(
@@ -87,6 +107,7 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             seen
         );
     }
+    super::guest::list(&guests);
     ExitCode::SUCCESS
 }
 
@@ -229,6 +250,21 @@ fn run_pair_rotate(
     ExitCode::SUCCESS
 }
 
+/// A link that was not used yet, or a guest, who keeps the id of theirs.
+fn revoke_ticket(tokens: &std::path::Path, id: &str, json: bool) -> ExitCode {
+    let registry = WorkloadPaths::from_env().registry;
+    match tickets::has_ticket(&tickets::tickets_path(&registry), id) {
+        Ok(false) => super::guest::revoke(tokens, id, json),
+        // It says so too when they can't be read.
+        Ok(true) | Err(_) => crate::commands::workload::run_action(
+            crate::commands::workload::WorkloadAction::Revoke {
+                credential_id: id.to_owned(),
+            },
+            json,
+        ),
+    }
+}
+
 fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) -> ExitCode {
     // Bearer ids never carry the digest prefix; an enrolled certificate's
     // always does. Its revocation lives in the workload registry.
@@ -239,6 +275,9 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
             },
             json,
         );
+    }
+    if tickets::is_ticket_id(credential_id) {
+        return revoke_ticket(tokens, credential_id, json);
     }
     let outcome = match phux_server::auth::revoke_credential(tokens, credential_id) {
         Ok(outcome) => outcome,

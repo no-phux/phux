@@ -1,0 +1,489 @@
+//! `phux pair --only BLOCK`: a link for one person and one block.
+//!
+//! Its ticket enrolls a credential that names that block and nothing else.
+//! These tickets are in a file of their own: a phux from before them can't read
+//! a store that has one, and would refuse everybody's.
+//!
+//! A ticket stays in there for as long as its credential does. So it says who
+//! has been invited where, and what has to end with the block.
+
+use std::path::{Path, PathBuf};
+
+use jiff::Timestamp;
+use phux_core::block::{BlockKey, HostKey};
+use serde::{Deserialize, Serialize};
+
+use super::{Enrolls, MintedTicket, TicketRecord, WorkloadError, commit, load};
+use crate::secure_file;
+use crate::workload::{EnrolledFor, RegisteredCredential, WorkloadRegistry, credential_id};
+
+/// File name beside the workload registry.
+const GUESTS_FILE: &str = "guests";
+
+/// Longest name of a guest, in characters.
+const MAX_NAME: usize = 40;
+
+/// What the name of every guest ends with, so none looks like the owner's.
+const MARK: &str = "(guest)";
+
+/// Names that phux itself says of somebody.
+const TAKEN: [&str; 10] = [
+    "owner", "you", "me", "phux", "system", "server", "agent", "admin", "root", "guest",
+];
+
+/// What a guest may do in the block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum May {
+    /// See it.
+    Look,
+    /// Also type into it, and use what it offers to who types.
+    Type,
+}
+
+impl May {
+    /// The one scope that says so.
+    #[must_use]
+    pub fn scope(self, block: BlockKey) -> String {
+        let verbs = match self {
+            Self::Look => "observe",
+            Self::Type => "observe,input",
+        };
+        format!("{verbs}@resource:{block}")
+    }
+
+    /// The word for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Look => "look",
+            Self::Type => "type",
+        }
+    }
+
+    /// Who does that.
+    const fn principal(self) -> EnrolledFor {
+        match self {
+            Self::Look | Self::Type => EnrolledFor::Human,
+        }
+    }
+}
+
+/// Who comes with a guest's ticket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newcomer {
+    /// What others read of who it is.
+    pub subject: String,
+    /// A person, or a program.
+    pub principal: EnrolledFor,
+}
+
+/// Whom to invite, and to what.
+#[derive(Debug, Clone)]
+pub struct Invite {
+    /// The server that has the block. Several of one user share the file.
+    pub host: HostKey,
+    /// The block.
+    pub block: BlockKey,
+    /// What it is called now, for the list of guests.
+    pub called: String,
+    /// What they may do.
+    pub may: May,
+    /// What others read of who it is.
+    pub name: Option<String>,
+}
+
+/// The part of a ticket that only a guest's has.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GuestPart {
+    host: HostKey,
+    block: BlockKey,
+    called: String,
+    may: May,
+    subject: String,
+    /// When what they enroll ends, however late they come (Unix seconds).
+    pub(super) until: i64,
+    /// The token that was made for the same link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bearer: Option<String>,
+    /// What was enrolled with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credential: Option<String>,
+}
+
+impl TicketRecord {
+    /// When there is nothing more to say of it. A guest's ticket says who has
+    /// the credential for as long as there is one.
+    pub(super) const fn is_over_at(&self) -> i64 {
+        match (self.revoked_at, self.used_at) {
+            (Some(at), _) => at,
+            (None, Some(at)) => match &self.guest {
+                Some(guest) => guest.until,
+                None => at,
+            },
+            (None, None) => self.expires_at,
+        }
+    }
+}
+
+impl GuestPart {
+    pub(super) fn newcomer(&self) -> Newcomer {
+        Newcomer {
+            subject: self.subject.clone(),
+            principal: self.may.principal(),
+        }
+    }
+
+    fn of(invite: &Invite, until: i64) -> Result<Self, WorkloadError> {
+        let name = invite.name.as_deref().map(checked).transpose()?;
+        Ok(Self {
+            host: invite.host,
+            block: invite.block,
+            called: invite.called.clone(),
+            may: invite.may,
+            subject: name.map_or_else(|| "a guest".to_owned(), |name| format!("{name} {MARK}")),
+            until,
+            bearer: None,
+            credential: None,
+        })
+    }
+
+    /// Refuse a name that somebody else has in the same block.
+    pub(super) fn is_new_among(
+        &self,
+        tickets: &[TicketRecord],
+        now: i64,
+    ) -> Result<(), WorkloadError> {
+        let same = |ticket: &&TicketRecord| {
+            let guest = ticket.guest.as_ref();
+            ticket.revoked_at.is_none()
+                && ticket.is_over_at() > now
+                && guest.is_some_and(|guest| {
+                    guest.block == self.block
+                        && guest.subject.ends_with(MARK)
+                        && guest.subject.to_lowercase() == self.subject.to_lowercase()
+                })
+        };
+        tickets.iter().find(same).map_or(Ok(()), |ticket| {
+            Err(WorkloadError::Guest(format!(
+                "somebody is invited there as {} already ({}); take another name, or revoke that one",
+                self.subject, ticket.id
+            )))
+        })
+    }
+}
+
+/// A name as others may read it: letters and digits, and a few signs between.
+fn checked(name: &str) -> Result<&str, WorkloadError> {
+    // Letters by name, and nothing to be seen.
+    const EMPTY: [char; 4] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
+    let name = name.trim();
+    let fits = |c: char| {
+        (c.is_alphanumeric() && !EMPTY.contains(&c)) || matches!(c, ' ' | '-' | '_' | '.' | '\'')
+    };
+    let is_name = (1..=MAX_NAME).contains(&name.chars().count())
+        && name.starts_with(char::is_alphanumeric)
+        && name.chars().all(fits);
+    if !is_name {
+        return Err(WorkloadError::Guest(format!(
+            "a guest's name is 1 to {MAX_NAME} letters, digits, spaces and - _ . '"
+        )));
+    }
+    let said = name.to_lowercase();
+    let is_agents = phux_agent_rules::identity::all().iter().any(|agent| {
+        let words = [Some(&agent.kind), Some(&agent.label), agent.family.as_ref()];
+        words
+            .into_iter()
+            .flatten()
+            .any(|word| word.to_lowercase() == said)
+    });
+    let is_user = ["USER", "LOGNAME"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|user| user.to_lowercase() == said));
+    if is_agents || is_user || TAKEN.contains(&said.as_str()) {
+        return Err(WorkloadError::Guest(format!(
+            "a guest can't be called {name}: phux says that of somebody else"
+        )));
+    }
+    Ok(name)
+}
+
+/// Where the guests of the registry at `registry` are.
+#[must_use]
+pub fn guests_path(registry: &Path) -> PathBuf {
+    registry.with_file_name(GUESTS_FILE)
+}
+
+/// Mint a ticket for `whom`. Their credential lasts `credential_seconds`.
+///
+/// # Errors
+///
+/// A name that can't be had, a lifetime that is none, or a store failure.
+pub fn invite(
+    registry: &Path,
+    whom: &Invite,
+    credential_seconds: i64,
+    ticket_seconds: i64,
+) -> Result<MintedTicket, WorkloadError> {
+    let until = Timestamp::now()
+        .as_second()
+        .saturating_add(credential_seconds);
+    let enrolls = Enrolls {
+        scopes: vec![whom.may.scope(whom.block)],
+        guest: Some(GuestPart::of(whom, until)?),
+        ..Enrolls::default()
+    };
+    crate::workload::validate_scopes(&enrolls.scopes)?;
+    super::mint(
+        &guests_path(registry),
+        enrolls,
+        credential_seconds,
+        ticket_seconds.min(credential_seconds),
+    )
+}
+
+/// Change the guest's ticket `id`.
+fn change<T>(
+    registry: &Path,
+    id: &str,
+    change: impl FnOnce(&mut TicketRecord) -> T,
+) -> Result<T, WorkloadError> {
+    let path = guests_path(registry);
+    secure_file::with_lock(&path, |held| {
+        let mut file = load(&path)?;
+        let ticket = file.tickets.iter_mut().find(|ticket| ticket.id == id);
+        let ticket = ticket.ok_or_else(|| WorkloadError::NotFound(id.to_owned()))?;
+        let changed = change(ticket);
+        commit(&path, &file, held)?;
+        Ok(changed)
+    })
+}
+
+/// The link with the ticket `id` has the token `bearer` too.
+///
+/// # Errors
+///
+/// [`WorkloadError::NotFound`], or a store failure.
+pub fn guest_came_with(registry: &Path, id: &str, bearer: &str) -> Result<(), WorkloadError> {
+    change(registry, id, |ticket| {
+        if let Some(guest) = &mut ticket.guest {
+            guest.bearer = Some(bearer.to_owned());
+        }
+    })
+}
+
+/// Enroll `public_key` with the ticket `id` of `guest`.
+pub(super) fn enroll(
+    registry: &Path,
+    id: &str,
+    public_key: &[u8],
+    scopes: Vec<String>,
+    expires_at: i64,
+    guest: &Newcomer,
+) -> Result<RegisteredCredential, WorkloadError> {
+    // Its ticket names it first, so it is found whatever happens in between.
+    comes(registry, id, &credential_id(public_key))?;
+    let registered =
+        WorkloadRegistry::register_guest(registry, public_key, scopes, expires_at, guest);
+    if matches!(registered, Err(WorkloadError::AlreadyRegistered(_))) {
+        // Somebody else enrolled it just then.
+        has(registry, id, None)?;
+    }
+    let registered = registered?;
+    came(registry, id, &registered.id)?;
+    Ok(registered)
+}
+
+/// Note what is about to be enrolled with the ticket `id`.
+///
+/// Not what is enrolled already: that is somebody's own, and would end with the
+/// guest.
+fn comes(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+    let records = WorkloadRegistry::load(registry)?;
+    let mut enrolled = records.credentials().iter();
+    if enrolled.any(|record| record.id == credential) {
+        return Err(WorkloadError::AlreadyRegistered(credential.to_owned()));
+    }
+    has(registry, id, Some(credential))
+}
+
+fn has(registry: &Path, id: &str, credential: Option<&str>) -> Result<(), WorkloadError> {
+    change(registry, id, |ticket| {
+        if let Some(guest) = &mut ticket.guest {
+            guest.credential = credential.map(str::to_owned);
+        }
+    })
+}
+
+/// It is enrolled. If the ticket was revoked meanwhile, so is this.
+fn came(registry: &Path, id: &str, credential: &str) -> Result<(), WorkloadError> {
+    let file = load(&guests_path(registry))?;
+    let mut all = file.tickets.iter();
+    if all.any(|ticket| ticket.id == id && ticket.revoked_at.is_none()) {
+        return Ok(());
+    }
+    WorkloadRegistry::revoke(registry, credential)?;
+    Err(WorkloadError::NotFound("enrollment ticket".to_owned()))
+}
+
+/// How far a guest is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestState {
+    /// The link was not used yet.
+    Invited,
+    /// They can come in.
+    Active,
+    /// The link or the credential is too old.
+    Expired,
+    /// It was taken back.
+    Revoked,
+}
+
+impl GuestState {
+    /// The word for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Invited => "invited",
+            Self::Active => "active",
+            Self::Expired => "expired",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+/// Somebody who was invited to one block.
+#[derive(Debug, Clone)]
+pub struct Guest {
+    /// The ticket's handle, which stays the guest's.
+    pub id: String,
+    /// What others read of who it is.
+    pub name: String,
+    /// The server that has the block.
+    pub host: HostKey,
+    /// The block.
+    pub block: BlockKey,
+    /// What it was called when they were invited.
+    pub called: String,
+    /// What they may do there.
+    pub may: May,
+    /// The token that came with the link.
+    pub bearer: Option<String>,
+    /// What they enrolled, once they did.
+    pub credential: Option<String>,
+    /// How far they are.
+    pub state: GuestState,
+    /// When the link or the credential ends (Unix seconds).
+    pub until: i64,
+    /// Somebody took it back, which is not done while [`Self::state`] is
+    /// [`GuestState::Active`].
+    is_taken_back: bool,
+}
+
+/// Everybody who was invited to one block, the last a day longer than they
+/// could come.
+///
+/// # Errors
+///
+/// A store failure.
+pub fn guests(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
+    let file = load(&guests_path(registry))?;
+    if file.tickets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let records = WorkloadRegistry::load(registry)?;
+    let now = Timestamp::now().as_second();
+    let guests = file.tickets.into_iter().filter_map(|ticket| {
+        let state = state(&ticket, &records, now);
+        let until = ticket.is_over_at();
+        let guest = ticket.guest?;
+        Some(Guest {
+            id: ticket.id,
+            name: guest.subject,
+            host: guest.host,
+            block: guest.block,
+            called: guest.called,
+            may: guest.may,
+            bearer: guest.bearer,
+            credential: guest.credential,
+            state,
+            until,
+            is_taken_back: ticket.revoked_at.is_some(),
+        })
+    });
+    Ok(guests.collect())
+}
+
+/// Whoever has a credential that lets them in is active, also when their ticket
+/// was revoked and the credential could not be.
+fn state(ticket: &TicketRecord, records: &WorkloadRegistry, now: i64) -> GuestState {
+    let credential = ticket.guest.as_ref();
+    let credential = credential.and_then(|guest| guest.credential.as_ref());
+    let record = credential.and_then(|id| {
+        let mut all = records.credentials().iter();
+        all.find(|record| record.id == *id)
+    });
+    let is_revoked = record.is_some_and(|record| record.revoked_at.is_some());
+    let comes_in = credential.is_some_and(|id| records.lookup(id).is_some());
+    if comes_in {
+        GuestState::Active
+    } else if ticket.revoked_at.is_some() || is_revoked {
+        GuestState::Revoked
+    } else if ticket.used_at.is_some() || ticket.expires_at <= now {
+        GuestState::Expired
+    } else {
+        GuestState::Invited
+    }
+}
+
+/// Take back what the guest `id` has: the link, or what they enrolled with it.
+/// `false` when that was done before. After an error it is to be done again.
+///
+/// # Errors
+///
+/// [`WorkloadError::NotFound`], or a store failure.
+pub fn end_guest(registry: &Path, id: &str) -> Result<bool, WorkloadError> {
+    let now = Timestamp::now().as_second();
+    // The ticket first: who is enrolling right now looks there afterwards.
+    let (newly, credential) = change(registry, id, |ticket| {
+        let newly = ticket.revoked_at.is_none();
+        ticket.revoked_at.get_or_insert(now);
+        let guest = ticket.guest.as_ref();
+        (newly, guest.and_then(|guest| guest.credential.clone()))
+    })?;
+    let Some(credential) = credential else {
+        return Ok(newly);
+    };
+    match WorkloadRegistry::revoke(registry, &credential) {
+        Ok(revoked) => Ok(newly || revoked.newly_revoked),
+        // It was not enrolled yet, and is not going to be.
+        Err(WorkloadError::NotFound(_)) => Ok(newly),
+        Err(why) => Err(why),
+    }
+}
+
+/// Take back what everybody has who was invited to a block of `host` that is
+/// gone, and finish with whom that was only begun. Says how many that were.
+///
+/// # Errors
+///
+/// A store failure. Whoever comes after it was not ended.
+pub fn end_guests(
+    registry: &Path,
+    host: HostKey,
+    is_gone: impl Fn(BlockKey) -> bool,
+) -> Result<usize, WorkloadError> {
+    let has_to_go = |guest: &Guest| {
+        let could_come = matches!(guest.state, GuestState::Invited | GuestState::Active);
+        could_come && guest.host == host && (guest.is_taken_back || is_gone(guest.block))
+    };
+    let gone: Vec<_> = guests(registry)?.into_iter().filter(has_to_go).collect();
+    for guest in &gone {
+        end_guest(registry, &guest.id)?;
+    }
+    Ok(gone.len())
+}
+
+#[cfg(test)]
+mod tests;

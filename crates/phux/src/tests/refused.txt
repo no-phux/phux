@@ -13,7 +13,6 @@ phux agent tree mirror
 phux agent tree open
 phux agent tree publish
 phux api
-phux chat
 phux credentials
 phux fleet
 phux host join --share-only

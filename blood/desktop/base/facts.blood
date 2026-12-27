@@ -424,6 +424,10 @@ pub struct Share {
     pub version: u64 = 0,
     /// Its computer is out of reach, and this is the last of it.
     pub away: bool = false,
+    /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
+    /// no answer.
+    pub line: Option<(str, u64)> = .None,
+    pub tells: Vec<str> = [],
 }
 
 /// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.

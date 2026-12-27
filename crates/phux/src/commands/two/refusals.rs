@@ -64,7 +64,6 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 pub(super) fn no_command(command: &Command) -> Refusal {
     let (name, instead) = match command {
         Command::Api(_) => ("api", ONCE),
-        Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Doctor(_) => (
             "doctor --reboot",

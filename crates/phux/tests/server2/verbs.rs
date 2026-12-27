@@ -344,17 +344,6 @@ fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
     }
 }
 
-/// Its mail is for one conversation, and goes nowhere else.
-#[test]
-fn what_runs_in_a_chat_of_1x_sends_no_mail() {
-    let server = Server::new();
-    let words = ["mail", "send", "@1", "-t", "t", "-m", "hello", "--json"];
-    let mut in_a_chat = crate::cli::phux_command(server.home.path(), &server.socket());
-    in_a_chat.args(words).env("PHUX_CHAT_RECORD", "/nowhere");
-    let said = String::from_utf8(in_a_chat.output().unwrap().stderr).unwrap();
-    assert!(said.contains("is not in phux 2.0 yet"), "{said}");
-}
-
 /// It reads a plan that only a 1.x server has.
 #[test]
 fn what_a_restart_would_bring_back_is_not_looked_into_yet() {
