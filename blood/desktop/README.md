@@ -89,8 +89,9 @@ Rules:
 - Feedback and Undo stay inside the bottom-right pane without resizing it (`app/cards.blood`, `desk.base.toast`).
   Connection notices stay beside a name (`Frame.aside`) where they fit. Longer notices and requests have their
   own cards beside Find or below the panes. An area gives the words and their height and draws with `desk.base.card`.
-- `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
-  closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
+- Closing one pane takes effect immediately. `Shut` closes an idle pane. `Hide` keeps a busy job running
+  in `Session.hidden`, where `Visit` brings it back. `app/moves.blood` remembers both actions and moves
+  for `undo`. Ending a session or closing several tabs with running jobs still asks first.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
   the keys of all commands go on working, and any of them gives the keyboard back to the panes.
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and

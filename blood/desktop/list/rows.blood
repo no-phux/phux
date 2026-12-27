@@ -26,7 +26,7 @@ pub struct Row {
     /// A session row can be dragged. A pane row can be named, in place.
     pub drag: bool = false,
     pub names: bool = false,
-    /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
+    /// Closed while busy. Drawn quieter; going to it brings it back.
     pub dim: bool = false,
     /// Nothing runs there.
     pub idle: bool = false,
@@ -132,7 +132,7 @@ priv fn help_for(c: desk.base.Computer) -> Option<Help> {
     match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None }
 }
 
-/// A pane that was closed with "Keep it running". A visit shows it again.
+/// A pane that kept running after close. A visit shows it again.
 priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.base.PaneRow], mut out: Vec<Row>) {
     let named = p.name.clone()
     let name = if named.is_empty() { "Running" } else { named }
