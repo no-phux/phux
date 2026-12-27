@@ -209,6 +209,7 @@ pub struct PaneRow {
     /// What its program calls itself, and how that one before ended: for the plugins.
     pub title: str = "",
     pub exit: str = "",
+    pub kind: bphux.state.Shown = .Terminal,
 }
 
 /// A plugin's rows in the list, one for each pane that has what it is about. It has room for `rows`.

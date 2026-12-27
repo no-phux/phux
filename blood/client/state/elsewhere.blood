@@ -34,6 +34,7 @@ pub struct OtherPane {
     pub ask: Option<Question> = .None,
     /// What it was started as, when it does not run: `shell` or `command`.
     pub ended: Option<str> = .None,
+    pub made: Shown = .Terminal,
 }
 
 pub struct OtherTab { pub name: str, pub panes: Vec<PaneId> }

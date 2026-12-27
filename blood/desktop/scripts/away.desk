@@ -20,14 +20,14 @@ key enter
 wait Some words
 sh touch "$HOME/down"; for p in $(cat "$HOME/ways"); do kill $p 2>/dev/null; done; echo cut
 wait not reached
-wait out of reach
+wait computer is not reached
 wait Some words
 key r
 shot away-file.png
 sh cd "$HOME/repo"; echo new-words >> n.md; rm "$HOME/down"
 run reconnect
 wait new-words
-gone out of reach
+gone computer is not reached
 # The changes.
 linux key ctrl-shift-g
 mac key cmd-shift-g
@@ -35,13 +35,13 @@ key escape
 run changes
 wait trunk: 1 file
 sh touch "$HOME/down"; for p in $(cat "$HOME/ways"); do kill $p 2>/dev/null; done
-wait out of reach
+wait computer is not reached
 wait trunk: 1 file
 gone Reading
 sh echo x > "$HOME/repo/fresh"; rm "$HOME/down"
 run reconnect
 wait trunk: 2 files
-gone out of reach
+gone computer is not reached
 run changes
 key escape
 gone trunk:

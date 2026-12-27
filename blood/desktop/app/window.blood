@@ -198,51 +198,65 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 }
 
 /// Where the pane is that the card asks for. The one with the keyboard when that is out of view.
-priv fn read_now(w: Window) -> Option<ui.Rect> {
-    for x in w.facts.waiting {
-        if !x.is(w.areas.waiting.chosen) { continue }
+priv fn read_now(a: Areas, f: desk.base.Facts) -> Option<ui.Rect> {
+    for x in f.waiting {
+        if !x.is(a.waiting.chosen) { continue }
         let pane = x.place.pane.clone() ?? { continue }
-        if w.facts.tile(desk.base.PaneRef { line: x.place.line, pane }) is .Some(t) { return .Some(t.at) }
+        if f.tile(desk.base.PaneRef { line: x.place.line, pane }) is .Some(t) { return .Some(t.at) }
     }
-    let on = w.facts.focus.clone()?
-    w.facts.tile(on).map({ move t => t.at })
+    let on = f.focus.clone()?
+    f.tile(on).map({ move t => t.at })
 }
 
 /// Where the card of what waits begins, and how wide it is. It stands over the panes, so that it hides no row
 /// and moves none. It keeps off the pane that the person reads before they answer. Where that leaves no room
 /// it covers the end of its lines.
-priv fn card_at(w: Window) -> (f32, f32) {
-    let f: view desk.base.Facts = w.facts
+priv fn card_at(a: Areas, f: desk.base.Facts) -> (f32, f32) {
     let left = if f.list is .Some(at) { at.x + at.w + EDGE } else { EDGE }
     let wide = std.num.min(CARD, std.num.max(f.window.w - left - EDGE, 0.0))
-    if read_now(w) is .Some(at) && left + wide > at.x {
+    if read_now(a, f) is .Some(at) && left + wide > at.x {
         let end = at.x + at.w
         left = if end + EDGE + wide <= f.window.w - EDGE { end + EDGE } else { std.num.max(left, end - EDGE - wide) }
     }
     (left, wide)
 }
 
-priv fn card(w: Window, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = w.facts
-    let (left, wide) = card_at(w)
-    let top = std.num.max(HEAD, w.corner.h)
-    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 }, ..desk.base.comes(f, 6.0) }) }) { mut v =>
-        v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(w.areas, f, o, mut v))
+priv fn card(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, top: f32, mut v: ui.View<Msg>) {
+    let (left, wide) = card_at(a, f)
+    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 }, ..fading(desk.base.comes(f, 6.0), there) }) }) { mut v =>
+        v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(a, f, o, mut v))
     }
+    untouched(there, mut v)
+}
+
+/// A dialog, a menu or the card of what waits: the one that is open, or the picture of the one that was.
+priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui.View<Msg>) {
+    if f.over.is_empty() { return }
+    let o = f.over[f.over.len() - 1].clone()
+    if desk.base.is_beside(o.area) { return }
+    if o.area == "waiting" { card(a, f, o, there, top, mut v); return }
+    v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
+    v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, 6.0), there)))) { mut v =>
+        v.rect("behind", ui.Box.fill())
+        v.describe_label("Close")
+        v.on_click(.Away)
+        if o.in_settings { settings_page(a, f, o, mut v) }
+        else { draw_over(a, f, o, mut v) }
+    }
+    untouched(there, mut v)
 }
 
 /// The rest of the window steps back behind a dialog, but not behind a menu or a name that is typed in its place.
-priv fn veil(f: desk.base.Facts, o: desk.base.Over) -> ui.Style {
+priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
     if o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
     let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
-    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..desk.base.fades(f) }
+    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
 }
 
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
-    let target: f32 = if f.list is .Some(_) { 0.0 } else { 1.0 }
-    let out = if f.smoothing.level is .Off { target } else { v.spring("side", target, f.smoothing.token(desk.base.SIDEBAR)) }
+    let out = gone_by(f, "side", f.list is .Some(_), mut v)
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
     let visible = at.w * (1.0 - out)
@@ -257,6 +271,25 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
     }
 }
 
+/// How far one of the sides is out of the window: 0 when it is there, 1 when it is not.
+priv fn gone_by(f: desk.base.Facts, key: str, there: bool, mut v: ui.View<Msg>) -> f32 {
+    let target: f32 = if there { 0.0 } else { 1.0 }
+    if f.smoothing.level is .Off { target } else { v.spring(key, target, f.smoothing.token(desk.base.SIDEBAR)) }
+}
+
+/// The changes, at the other edge. They move as the list does.
+priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let there = f.dock is .Some(_)
+    let out = gone_by(f, "docked", there, mut v)
+    if out >= 1.0 { return }
+    let at = f.dock ?? w.last_dock ?? { return }
+    let place = ui.Insets { left: at.x + at.w * out, top: at.y, right: 0.0, bottom: 0.0 }
+    v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: place }))) { mut v =>
+        v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
+    }
+    untouched(there, mut v)
+}
+
 priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
         if was.glass { surfaces(was, w.frosted, mut v) }
         bar(w, mut v)
@@ -265,11 +298,7 @@ priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
         if f.show is .Some(at) { back(f, at, mut v) }
         side(w, mut v)
-        if f.dock is .Some(at) {
-            v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
-                v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
-            }
-        }
+        dock(w, f, mut v)
         // Above all panes, since these are about them.
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
         w.draw_return(mut v)
@@ -290,17 +319,9 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
             draw_tui(f, t, mut v)
         } else { desktop(w, panes, f, was, mut v) }
-        if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
-        if w.top() is .Some(o) && o.area != "waiting" && !desk.base.is_beside(o.area) {
-            v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o))))
-            v.stack("over", ui.Box.fill().with_style(v.style(desk.base.comes(f, 6.0)))) { mut v =>
-                v.rect("behind", ui.Box.fill())
-                v.describe_label("Close")
-                v.on_click(.Away)
-                if o.in_settings { settings_page(w.areas, f, o, mut v) }
-                else { draw_over(w.areas, f, o, mut v) }
-            }
-        }
+        let top = std.num.max(HEAD, w.corner.h)
+        let open = f.over.any({ o => !desk.base.is_beside(o.area) })
+        if !open && w.closing is .Some(c) { lies_over(c.areas, c.facts, false, top, mut v) } else { lies_over(w.areas, f, true, top, mut v) }
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
     }

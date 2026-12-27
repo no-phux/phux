@@ -47,6 +47,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock
+    if p.dock is .Some(_) { a.windows[w].last_dock = p.dock }
     if fresh && a.windows[w].facts.beside_has_keys() { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.cell = ui.Size { w: cell.cell_w, h: cell.cell_h }
     a.windows[w].facts.faces = a.panes.faces
@@ -107,7 +108,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     }
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let grid = cells_in(body, m)
@@ -132,6 +133,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
         let tile = desk.base.Tile { pane: desk.base.PaneRef { line: id, pane: t.pane.clone() }, at: grid.text(t.rect), cols: t.rect.w, rows: t.rect.h }
         if a.lines[n].core.client.pane(t.pane) is .Some(p) {
             tile.name = called(p)
+            tile.kind = a.lines[n].core.shown_in(t.pane)
             tile.state = desk.base.if_any(p.agent_state)
             tile.runs = runs_of(a.lines[n].core, p)
             tile.folder = folder_of(a.lines[n].core.client, p)

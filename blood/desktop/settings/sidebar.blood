@@ -40,7 +40,7 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         }
         let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
         let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
-        v.field("field", "Search settings", s.query, ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(field) }) { move text => .Search { text } }
+        v.field("field", desk.base.hinted("Search settings"), s.query, ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(field) }) { move text => .Search { text } }
         v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
         v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
         v.on_key(.Enter, ui.Mods {}, .Take)
@@ -65,7 +65,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "group-app" => ("☷", f.look.quiet),
             "theme" => ("◐", f.look.warn),
             "check-update" => ("↓", f.look.good),
-            _ => ("⌘", f.look.accent),
+            _ => (if f.mac { "⌘" } else { "K" }, f.look.accent),
         }
         let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: f.look.finish.control }
         v.row("tile", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(tile) }) { mut v =>

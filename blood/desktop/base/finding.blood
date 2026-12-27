@@ -22,7 +22,7 @@ pub const FIND_WIDE: f32 = 390.0
 /// `now` is the match in view and how many there are, when that is known. The field is `bar/keys`.
 pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order: Order, room: f32, mut v: ui.View<Finding>) {
     v.row("bar", ui.Box { w: .Fixed { pt: std.num.min(FIND_WIDE, room) }, h: .Fixed { pt: FIND_BAR }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: f.look.finish.control, pad: ui.Insets.xy(2.0, 2.0), ..raised(f) }) }) { mut v =>
-        v.field("keys", "Find", text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: BUTTON }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..field_look(f, true, f.look.text) }) }, |move text: str| -> Finding { .Look { text } })
+        v.field("keys", hinted("Find"), text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: BUTTON }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..field_look(f, true, f.look.text) }) }, |move text: str| -> Finding { .Look { text } })
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Up, ui.Mods {}, .Step { older: true })
         v.on_key(.Down, ui.Mods {}, .Step { older: false })
