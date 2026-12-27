@@ -24,11 +24,12 @@ impl Lane {
         let at = |name: &str| text(&self.scratch.join(name));
         let (key, csr, cert, token) = (at("g.key"), at("g.csr"), at("g.pem"), at("g.token"));
         let phux = text(&self.phux);
+        // The Mac's openssl writes the curve out unless told to name it.
         #[rustfmt::skip]
         let request = strings([
             "/usr/bin/openssl", "req", "-new", "-newkey", "ec", "-pkeyopt",
-            "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", &key, "-out", &csr,
-            "-subj", "/CN=guest",
+            "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve",
+            "-nodes", "-keyout", &key, "-out", &csr, "-subj", "/CN=guest",
         ]);
         self.run(&request, 30, Some(env))?;
         #[rustfmt::skip]
