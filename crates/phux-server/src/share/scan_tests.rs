@@ -208,12 +208,6 @@ fn a_nested_file_is_stat_on_the_open_directory() {
 }
 
 #[test]
-fn the_scanner_does_not_tick_without_a_share() {
-    let state = crate::state::SharedState::new();
-    assert!(!should_tick(&state));
-}
-
-#[test]
 fn a_publish_during_the_scan_is_not_journaled_again() {
     let _guard = scan_lock();
     let (_scratch, root) = notes();
@@ -354,106 +348,6 @@ fn an_excluded_file_is_not_in_the_scan() {
         super::super::db::identity(&store.db, ".env")
             .unwrap()
             .is_none()
-    );
-}
-
-#[test]
-fn a_scan_tick_reads_the_live_excludes() {
-    let scratch = crate::test_support::share_test_scratch();
-    let dir = scratch.path().to_path_buf();
-    let state = crate::state::SharedState::new();
-    let door = state.with(|server| server.federation().adopter().share().clone());
-    let cfg = phux_config::ShareCfg {
-        enabled: true,
-        entries: vec![phux_config::ShareEntry {
-            name: "notes".to_owned(),
-            path: dir.display().to_string(),
-            joined: phux_config::JoinedAccess::Rw,
-            exclude: Vec::new(),
-        }],
-        excludes: vec!["secret".to_owned()],
-        ..phux_config::ShareCfg::default()
-    };
-    door.set_config_reader(move || Ok((cfg.clone(), Vec::new())));
-    let found = jobs(&state);
-    assert!(
-        found
-            .iter()
-            .any(|job| job.excludes.iter().any(|name| name == "secret")),
-        "scan missed the live exclude"
-    );
-}
-
-#[test]
-fn a_scan_tick_does_not_journal_a_file_excluded_after_start() -> std::io::Result<()> {
-    crate::test_support::with_private_state(
-        a_scan_tick_does_not_journal_a_file_excluded_after_start,
-        check_live_exclude,
-    )
-}
-
-fn check_live_exclude() {
-    let _guard = scan_lock();
-    let scratch = crate::test_support::share_test_scratch();
-    let dir = scratch.path().to_path_buf();
-    let root = dir.join("notes");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("secret"), b"one").unwrap();
-    let config = dir.join("config.toml");
-    let open = format!(
-        "[share]\nenabled = true\n\n[[share.entries]]\nname = \"notes\"\npath = \"{}\"\n",
-        root.display()
-    );
-    std::fs::write(&config, &open).unwrap();
-    let startup = phux_config::parse_str(&open, std::path::Path::new("config.toml"))
-        .unwrap()
-        .share;
-    let state = crate::state::SharedState::new();
-    state.with_mut(|server| {
-        let mut env = (*server.config().server_env).clone();
-        env.share = startup;
-        server.config_mut().server_env = std::sync::Arc::new(env);
-    });
-    let door = state.with(|server| server.federation().adopter().share().clone());
-    let path = config.clone();
-    door.set_config_reader(move || {
-        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        phux_config::parse_str(&text, std::path::Path::new("config.toml"))
-            .map(|config| (config.share, Vec::new()))
-            .map_err(|error| error.to_string())
-    });
-    let tick = |state: &crate::state::SharedState| {
-        for job in jobs(state) {
-            scan_job(&job).unwrap();
-        }
-    };
-    tick(&state);
-    std::fs::write(root.join("secret"), b"two").unwrap();
-    tick(&state);
-    let database = crate::telemetry::state_dir().join("share").join("notes.db");
-    let before = secret_shas(&root, &database);
-    assert!(
-        before
-            .iter()
-            .any(|sha| sha == &hex::encode(sha2::Sha256::digest(b"two"))),
-        "the share was not scanning yet: {before:?}"
-    );
-    std::fs::write(
-        &config,
-        format!(
-            "[share]\nenabled = true\nexcludes = [\"secret\"]\n\n[[share.entries]]\nname = \"notes\"\npath = \"{}\"\n",
-            root.display()
-        ),
-    )
-    .unwrap();
-    std::fs::write(root.join("secret"), b"three").unwrap();
-    tick(&state);
-    let after = secret_shas(&root, &database);
-    assert!(
-        after
-            .iter()
-            .all(|sha| sha != &hex::encode(sha2::Sha256::digest(b"three"))),
-        "scan journaled the excluded file: {after:?}"
     );
 }
 

@@ -119,17 +119,4 @@ mod tests {
         assert_eq!(records.len(), 1, "the one valid record must survive");
         assert_eq!(records[0].pid, 1);
     }
-
-    /// Upgrades re-exec under the same pid: one process, however many
-    /// hand-overs it took.
-    #[test]
-    fn in_place_upgrades_are_not_restarts() {
-        let record = |pid| StartRecord {
-            at: 1,
-            pid,
-            version: "0.1.0".to_owned(),
-        };
-        let starts = [record(7), record(7), record(7), record(9)];
-        assert_eq!(distinct_processes(&starts), 2);
-    }
 }

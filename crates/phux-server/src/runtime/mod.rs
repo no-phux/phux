@@ -30,8 +30,8 @@ pub use process_env::ServerEnv;
 pub(crate) const STALE_PROBE_TIMEOUT: Duration = Duration::from_millis(50);
 
 mod config;
-mod listeners;
-mod posture;
+pub(crate) mod listeners;
+pub(crate) mod posture;
 mod services;
 mod startup;
 

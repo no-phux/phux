@@ -113,8 +113,6 @@ nix = { version = "0.31", default-features = false, features = ["process", "sign
 [dev-dependencies]
 # The stores of published 1.x servers.
 phux-frozen = { workspace = true, features = ["sqlite"] }
-# Held workload grants, for the tools' tests.
-phux-server-testkit.workspace = true
 # `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.
 phux-server = { path = "../phux-server", default-features = false, features = ["testing"] }
 # Creators to ask and to be asked, for the 2.0 server's tests.

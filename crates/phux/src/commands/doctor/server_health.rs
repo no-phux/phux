@@ -26,4 +26,3 @@ fn behind_check(one: &crate::commands::update::Served) -> Check {
         format!("`{command}` takes it along; what runs in it goes on"),
     )
 }
-

@@ -1,8 +1,5 @@
 //! Unit tests for the glance and the one-session view.
 
-
-
-
 /// Program-set text cannot smuggle control or bidi characters into the
 /// listing, and the home directory reads `~`.
 #[test]

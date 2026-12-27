@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// A layout the server would not hand over says nothing about the tab: the

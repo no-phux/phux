@@ -64,9 +64,9 @@ pub(crate) mod worktree;
 
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
+pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
 pub(crate) use migrate::migrate;
-pub(crate) use attach::no_session;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
@@ -139,7 +139,9 @@ pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> ExitCode {
 /// Show the session `name` of this computer in this terminal.
 pub(crate) fn show(name: String, socket: Option<PathBuf>) -> ExitCode {
     match there(socket.unwrap_or_else(default_socket_path), true) {
-        Ok((runtime, two)) => done(runtime, two, |two| two.present(AttachTarget::ByName(name), None)),
+        Ok((runtime, two)) => done(runtime, two, |two| {
+            two.present(AttachTarget::ByName(name), None)
+        }),
         Err(code) => code,
     }
 }

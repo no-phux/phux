@@ -47,10 +47,4 @@ pub(crate) fn resolve_resume_owner(provider: &str) -> Result<ResumeOwner, String
 }
 
 #[cfg(test)]
-mod tests {
-    
-    
-
-    
-
-}
+mod tests {}

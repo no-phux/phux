@@ -2,8 +2,8 @@ use std::path::Path;
 
 use phux_client::attach::AttachError;
 
-use crate::commands::diagnostics::{no_server_lines};
-use crate::commands::{sh_quote};
+use crate::commands::diagnostics::no_server_lines;
+use crate::commands::sh_quote;
 
 /// Every word is quoted, and an embedded single quote is escaped rather
 /// than terminating the quoting.

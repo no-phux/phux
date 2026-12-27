@@ -44,5 +44,3 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 
 [dev-dependencies]
 tempfile.workspace = true
-# An in-process server for `PhuxHost`'s integration test.
-phux-server-testkit.workspace = true

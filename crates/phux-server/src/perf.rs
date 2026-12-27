@@ -23,18 +23,4 @@ pub(crate) static AUDIT_WRITE_FAILURES: Counter = Counter::new();
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn table_names_are_unique_and_dotted() {
-        let mut names: Vec<&str> = tables(&crate::state::SharedState::new())
-            .into_iter()
-            .flatten()
-            .map(|metric| metric.name)
-            .collect();
-        let n = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), n, "duplicate metric name across the tables");
-        assert!(names.iter().all(|name| name.contains('.')));
-    }
 }

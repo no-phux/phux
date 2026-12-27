@@ -2,6 +2,7 @@
 
 use phux_frozen::{Fields, fields};
 
+use super::super::native::NativeOperation;
 use super::super::v1::{
     AppendAccepted, AskedPayload, AskedState, Authority, Marks, NativeAppendAccepted,
     NativeAppendIdentity, NativeCapabilities, NativeCommand, NativeCommandResult, NativeOption,

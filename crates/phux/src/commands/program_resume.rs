@@ -2,7 +2,4 @@
 //! metadata; it never contains the per-pane token.
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}

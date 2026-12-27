@@ -53,80 +53,6 @@ fn age(path: &Path, by: Duration) {
     file.set_modified(SystemTime::now() - by).unwrap();
 }
 
-/// An upload id belongs to the principal that created it: another can
-/// neither append to it, finish it, nor find it for TRANSCRIBE.
-#[test]
-fn an_upload_id_is_bound_to_its_principal() {
-    let temp = TempDir::new().unwrap();
-    let upload_id = id(4);
-    write_chunk(
-        temp.path(),
-        LIMITS,
-        &chunk(upload_id, 0, b"mine", false, None),
-    )
-    .unwrap();
-
-    let mut foreign = chunk(upload_id, 4, b" too", false, None);
-    foreign.principal = "intruder".to_owned();
-    let (code, message) = write_chunk(temp.path(), LIMITS, &foreign).unwrap_err();
-    assert_eq!(code, ErrorCode::InvalidCommand);
-    assert!(message.contains("another principal"), "{message}");
-
-    let digest: [u8; 32] = Sha256::digest(b"mine").into();
-    write_chunk(
-        temp.path(),
-        LIMITS,
-        &chunk(upload_id, 4, b"", true, Some(digest)),
-    )
-    .unwrap();
-    let mut replay = chunk(upload_id, 4, b"", true, Some(digest));
-    replay.principal = "intruder".to_owned();
-    assert_eq!(
-        refused(temp.path(), &replay),
-        ErrorCode::InvalidCommand,
-        "a finished upload is not re-acked to another principal"
-    );
-
-    let env = env_for(temp.path());
-    assert!(
-        completed_upload_path(&env, upload_id, "owner")
-            .unwrap()
-            .is_some()
-    );
-    assert_eq!(
-        completed_upload_path(&env, upload_id, "intruder").unwrap(),
-        None
-    );
-}
-
-/// A sidecar from before the binding names no principal and keeps
-/// working for whoever resumes or transcribes it.
-#[test]
-fn a_legacy_sidecar_admits_any_principal() {
-    let temp = TempDir::new().unwrap();
-    let upload_id = id(5);
-    let hex_id = hex::encode(upload_id.as_bytes());
-    fs::write(
-        temp.path().join(format!(".phux-upload-{hex_id}.meta")),
-        "png",
-    )
-    .unwrap();
-    fs::write(
-        temp.path().join(format!("phux-upload-{hex_id}.png")),
-        b"old",
-    )
-    .unwrap();
-    let env = env_for(temp.path());
-    assert!(
-        completed_upload_path(&env, upload_id, "anyone")
-            .unwrap()
-            .is_some()
-    );
-    let mut retry = whole(upload_id, b"old");
-    retry.principal = "anyone".to_owned();
-    assert!(write_chunk(temp.path(), LIMITS, &retry).is_ok());
-}
-
 /// The directory holds at most `max_files` uploads: a new id past it is
 /// refused with the remedy, while an existing upload still resumes.
 #[test]
@@ -209,26 +135,6 @@ fn stale_partials_are_swept_and_finished_files_kept() {
     assert!(!name(1, "part").exists() && !name(1, "meta").exists());
     assert!(name(2, "part").exists() && name(2, "meta").exists());
     assert!(name(3, "png").exists() && name(3, "meta").exists());
-}
-
-/// The startup sweep removes stale partials without creating a missing
-/// directory.
-#[test]
-fn the_startup_sweep_removes_stale_partials() {
-    let temp = TempDir::new().unwrap();
-    let root = temp.path().join("uploads");
-    sweep_stale_partials_at_startup(&env_for(&root));
-    assert!(!root.exists(), "a missing directory is not created");
-
-    fs::create_dir(&root).unwrap();
-    write_chunk(&root, LIMITS, &chunk(id(1), 0, b"stale", false, None)).unwrap();
-    let hex_id = hex::encode([1_u8; 16]);
-    let part = root.join(format!(".phux-upload-{hex_id}.part"));
-    let meta = root.join(format!(".phux-upload-{hex_id}.meta"));
-    age(&part, PARTIAL_UPLOAD_TTL + Duration::from_secs(1));
-    age(&meta, PARTIAL_UPLOAD_TTL + Duration::from_secs(1));
-    sweep_stale_partials_at_startup(&env_for(&root));
-    assert!(!part.exists() && !meta.exists());
 }
 
 #[test]

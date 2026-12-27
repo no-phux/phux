@@ -223,5 +223,4 @@ mod tests {
         let gone = no_server_error(&AttachError::Disconnected, socket, "new");
         assert!(gone.auto_start_error.is_none());
     }
-
 }

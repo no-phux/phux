@@ -175,4 +175,3 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     }
     options.open(path)
 }
-

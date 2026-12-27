@@ -13,6 +13,4 @@ pub(super) fn package(label: &str) -> Option<phux_client_runtime::release::Versi
 }
 
 #[cfg(test)]
-mod tests {
-
-}
+mod tests {}

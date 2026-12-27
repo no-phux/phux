@@ -247,5 +247,4 @@ mod tests {
             "a fleet wait and one resolved target are different ownership scopes"
         );
     }
-
 }

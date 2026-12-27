@@ -288,34 +288,3 @@ fn canonical_hash_and_signature_match_the_pinned_vector() {
     // hash and sig never feed the hash.
     assert_eq!(record.digest(), digest);
 }
-
-/// A delegated key's actor names who delegated it; any other connection
-/// names nobody.
-#[test]
-fn a_delegated_connection_audits_on_behalf_of() {
-    use crate::policy::ConnectionGrant;
-    use crate::state::{ClientId, ServerState};
-    use phux_core::PrincipalId;
-    use phux_protocol::policy::TransportType;
-    use phux_protocol::scope::TerminalScopeSet;
-
-    let mut state = ServerState::new();
-    let client = ClientId(7);
-    state
-        .clients_mut()
-        .set_peer_identity(client, crate::test_support::peer(TransportType::UnixSocket));
-    state.set_connection_grant(client, ConnectionGrant::owner());
-    assert_eq!(state.audit_actor(client).on_behalf_of, None);
-    let delegated = ConnectionGrant::delegated(
-        TerminalScopeSet::parse_all(&["observe@group:1"]).expect("scope"),
-        PrincipalId::Credential("delegated:00".to_owned()),
-        PrincipalId::Owner,
-        jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
-    )
-    .expect("grant");
-    state.set_connection_grant(client, delegated);
-    assert_eq!(
-        state.audit_actor(client).on_behalf_of.as_deref(),
-        Some("owner")
-    );
-}

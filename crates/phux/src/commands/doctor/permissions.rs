@@ -2,8 +2,4 @@
 //! `phux Server` bundle, and the privacy grants it holds (`PRIVACY_STATUS`).
 
 #[cfg(test)]
-mod tests {
-    
-    
-
-}
+mod tests {}

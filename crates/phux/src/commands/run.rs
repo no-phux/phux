@@ -317,12 +317,10 @@ mod tests {
 /// accepts the connection and then never answers.
 #[cfg(test)]
 mod deadline_tests {
-    
 
     use phux_client::run::Submission;
 
     use super::timeout_message;
-    
 
     #[test]
     fn each_way_of_giving_up_says_what_reached_the_pane() {

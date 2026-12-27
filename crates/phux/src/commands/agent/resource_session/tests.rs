@@ -1,7 +1,7 @@
 use phux_client::agent_session::EmitRecord;
 use phux_client::attach::AttachError;
-use phux_protocol::ids::ResourceId;
 use phux_client::resource;
+use phux_protocol::ids::ResourceId;
 
 use super::*;
 

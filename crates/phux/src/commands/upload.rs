@@ -43,10 +43,4 @@ pub(crate) fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    
-    
-    
-    
-
-}
+mod tests {}

@@ -272,7 +272,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn whole_seconds_round_as_their_names_say() {
         let half: DurationArg = "1.5s".parse().unwrap();

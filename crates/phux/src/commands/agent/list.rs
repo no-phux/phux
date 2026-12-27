@@ -2,10 +2,8 @@
 
 #[cfg(test)]
 mod tests {
-    
 
     use phux_client::agent::detect::{PaneEvidence, infer_agent_state};
-
 
     #[test]
     fn list_queries_do_not_search_screen_contents_or_provenance() {

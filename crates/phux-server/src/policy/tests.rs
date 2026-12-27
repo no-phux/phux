@@ -38,10 +38,9 @@ use phux_protocol::wire::frame::{
 use phux_protocol::wire::info::SessionSnapshot;
 
 use super::{
-    Authority, ConnectionGrant, PolicyPosture, PostureError, PostureInputs, Request, ScopedPolicy,
-    enforce,
+    Authority, ConnectionGrant, PolicyPosture, PostureError, PostureInputs, ScopedPolicy, enforce,
 };
-use crate::state::{ClientId, ServerState};
+use crate::state::ClientId;
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadRegistry};
 
 const CLIENT: ClientId = ClientId(7);
@@ -92,16 +91,6 @@ fn without_verb(set: &[String], verb: Verb) -> Vec<String> {
             (!kept.is_empty()).then(|| format!("{}@{selector}", kept.join(",")))
         })
         .collect()
-}
-
-/// Whether the grant `set` spells admits `frame`; an empty set grants
-/// nothing.
-fn admits_set(world: &World, set: &[String], frame: &FrameKind) -> bool {
-    if set.is_empty() {
-        return false;
-    }
-    let scopes: Vec<&str> = set.iter().map(String::as_str).collect();
-    admits(world, &scoped(&scopes), frame)
 }
 
 include!("tests/subject_rows.rs");

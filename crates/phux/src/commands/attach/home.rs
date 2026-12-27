@@ -35,9 +35,4 @@ pub(crate) fn configured_session_name_template() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-
-}
-
+mod tests {}

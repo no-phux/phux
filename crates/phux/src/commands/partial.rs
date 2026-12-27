@@ -31,10 +31,4 @@ pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Ref
 }
 
 #[cfg(test)]
-mod tests {
-    
-    
-    
-    
-
-}
+mod tests {}

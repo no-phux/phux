@@ -12,10 +12,4 @@
 //! reports what that dial authenticated as there.
 
 #[cfg(test)]
-mod tests {
-    
-
-    
-
-
-}
+mod tests {}

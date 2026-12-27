@@ -44,8 +44,6 @@ use framing::{
     encode_frame_too_large, framing_loss_reason, read_length_prefixed, read_tail, ssh_exit_reason,
     ws_idle_error,
 };
-#[cfg(test)]
-use negotiate::{hub_link_capabilities, validate_link_hello_ok};
 pub(crate) use net::{NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter};
 use plan::read_link_token;
 pub(crate) use plan::{DialSpec, plan_link, ssh_argv};

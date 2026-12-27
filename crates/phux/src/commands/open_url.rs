@@ -18,6 +18,4 @@ pub(super) fn by_hand(url: &str, host: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-
-}
+mod tests {}

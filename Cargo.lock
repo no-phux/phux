@@ -3496,7 +3496,6 @@ dependencies = [
  "phux-record",
  "phux-resource",
  "phux-server",
- "phux-server-testkit",
  "phux-terminal",
  "phux-terminal-api",
  "phux-usage",
@@ -3846,7 +3845,6 @@ dependencies = [
  "phux-config",
  "phux-core",
  "phux-protocol",
- "phux-server-testkit",
  "rustix",
  "serde",
  "serde_json",
@@ -3871,7 +3869,6 @@ dependencies = [
  "phux-plugin",
  "phux-protocol",
  "phux-server",
- "phux-server-testkit",
  "phux-work",
  "schemars 1.2.3",
  "serde",
@@ -4043,7 +4040,6 @@ dependencies = [
  "phux-plugin",
  "phux-protocol",
  "phux-resource",
- "phux-server-testkit",
  "phux-terminal",
  "phux-terminal-api",
  "phux-vt",
@@ -4072,24 +4068,6 @@ dependencies = [
  "tracing-subscriber",
  "webpki-roots",
  "x509-parser",
-]
-
-[[package]]
-name = "phux-server-testkit"
-version = "0.192.4"
-dependencies = [
- "bytes",
- "libghostty-vt",
- "phux-dial",
- "phux-protocol",
- "phux-server",
- "phux-terminal",
- "phux-vt",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

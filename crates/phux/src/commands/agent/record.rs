@@ -24,10 +24,4 @@ pub(crate) async fn fetch_agent_index(
 }
 
 #[cfg(test)]
-mod tests {
-    
-    
-
-    
-
-}
+mod tests {}

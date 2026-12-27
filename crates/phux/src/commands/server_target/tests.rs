@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-
 use phux_client::attach::CertTrust;
 
 use super::*;
@@ -193,8 +192,7 @@ fn dial_entry(entry: &RemoteEntry) -> Result<RemoteServer, CliError> {
 /// `phux attach --quic 127.0.0.1:PORT`.
 #[test]
 fn a_loopback_quic_entry_dials_without_a_pin() {
-    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
-    .expect("loopback quic dials");
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None)).expect("loopback quic dials");
     assert!(remote.loopback);
     let Dial::Quic(quic) = &remote.dial else {
         panic!("expected a QUIC dial, got {:?}", remote.dial);
@@ -206,7 +204,7 @@ fn a_loopback_quic_entry_dials_without_a_pin() {
 #[test]
 fn a_pinned_routable_entry_carries_its_pin() {
     let quic = dial_entry(&entry("quic://203.0.113.7:8788", Some("ab")))
-    .expect("a pinned routable quic entry dials");
+        .expect("a pinned routable quic entry dials");
     assert!(!quic.loopback);
     let Dial::Quic(dial) = &quic.dial else {
         panic!("expected a QUIC dial, got {:?}", quic.dial);
@@ -221,8 +219,7 @@ fn a_pinned_routable_entry_carries_its_pin() {
     std::fs::write(&token_file, format!("{}\n", "a".repeat(64))).expect("write token");
     let mut wss_entry = entry("wss://203.0.113.7:8787", Some("cd"));
     wss_entry.token_file = Some(token_file);
-    let wss = dial_entry(&wss_entry)
-        .expect("a pinned, tokened routable wss entry dials");
+    let wss = dial_entry(&wss_entry).expect("a pinned, tokened routable wss entry dials");
     let Dial::Ws(dial) = &wss.dial else {
         panic!("expected a WebSocket dial, got {:?}", wss.dial);
     };
@@ -233,8 +230,7 @@ fn a_pinned_routable_entry_carries_its_pin() {
 fn unauthenticated_routable_entries_are_refused() {
     assert!(dial_entry(&entry("quic://203.0.113.7:8788", None)).is_err());
     assert!(
-        dial_entry(&entry("wss://203.0.113.7:8787", Some("ab")))
-        .is_err(),
+        dial_entry(&entry("wss://203.0.113.7:8787", Some("ab"))).is_err(),
         "a routable wss dial with no token must refuse"
     );
     assert!(dial_entry(&entry("ssh://me@mini", None)).is_err());
@@ -245,8 +241,7 @@ fn unauthenticated_routable_entries_are_refused() {
 /// no enrolled certificate.
 #[test]
 fn a_session_ended_in_the_handshake_reads_as_a_refused_machine() {
-    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
-    .expect("dials");
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None)).expect("dials");
     let eof = std::io::Error::new(
         std::io::ErrorKind::UnexpectedEof,
         "peer closed connection without sending TLS close_notify",
@@ -269,8 +264,7 @@ fn a_session_ended_in_the_handshake_reads_as_a_refused_machine() {
 
 #[test]
 fn a_remote_failure_names_the_host_and_uses_the_transport_codes() {
-    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
-    .expect("dials");
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None)).expect("dials");
     let gone = remote.failure(&AttachError::Disconnected, "ls");
     assert_eq!(gone.code, codes::SERVER_DISCONNECTED);
     assert!(gone.message.contains("mini") && gone.message.contains("quic://127.0.0.1:8788"));

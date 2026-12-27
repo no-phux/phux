@@ -2,7 +2,4 @@
 pub(crate) const RENAME_SCHEMA_VERSION: u8 = 1;
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}

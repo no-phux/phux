@@ -17,12 +17,6 @@ pub(crate) fn shorten(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-/// How many owners are owed a notice now.
-#[cfg(test)]
-pub(super) fn owed_owners(state: &SharedState) -> usize {
-    state.with(|s| s.forward_registry().owed.len())
-}
-
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 mod tests;

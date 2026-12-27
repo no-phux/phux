@@ -37,5 +37,4 @@ mod tests {
         );
         assert_eq!(ports_line(&[]), None);
     }
-
 }

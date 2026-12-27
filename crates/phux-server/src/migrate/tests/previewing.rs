@@ -12,7 +12,7 @@ use super::world::{World, running, terminal};
 use super::*;
 use crate::migrate::preview::take::{take, take_with};
 use crate::migrate::preview::{Failure, Outcome, Places, Preview, Private, Server, UNCHECKED};
-use crate::runtime::SocketLock;
+use crate::runtime::connections::socket::SocketLock;
 
 const SOCKET: &str = "/tmp/preview test/phux.sock";
 

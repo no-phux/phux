@@ -452,7 +452,7 @@ async fn the_socket_is_owner_only_beside_the_servers_and_only_when_on() {
             };
         });
         let root = tokio_util::sync::CancellationToken::new();
-        crate::runtime::test_support::local(async {
+        crate::test_support::block_on_local(async {
             // A previous run's leftover is replaced, not an error.
             std::fs::write(&expected, b"stale").unwrap();
             super::start(&state, &root);

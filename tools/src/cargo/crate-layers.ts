@@ -38,7 +38,6 @@ const LAYERS = [
       "phux-client-runtime",
       "phux-old-server",
       "phux-server",
-      "phux-server-testkit",
       "phux-terminal",
     ],
   },

@@ -109,4 +109,3 @@ fn asked_event_matches_the_page() {
     };
     assert_documented("asked-event", &event_json(&event));
 }
-

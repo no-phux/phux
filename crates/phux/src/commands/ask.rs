@@ -15,7 +15,4 @@ impl crate::commands::AskArgs {
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}

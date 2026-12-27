@@ -92,21 +92,3 @@ pub(crate) struct WatchedConnection {
     /// The pairing-store admission, if a bearer token admitted it.
     pub(crate) bearer: Option<crate::auth::BearerAdmission>,
 }
-
-/// An embedder engine (ADR-0072) for this crate's transport tests: every
-/// connection holds the owner's grant, which no `phux server` mode gives a
-/// remote peer (ADR-0179). Tests of authorization use [`ScopedPolicy`].
-#[cfg(test)]
-#[derive(Debug)]
-pub(crate) struct OwnerForAll;
-
-#[cfg(test)]
-impl PolicyEngine for OwnerForAll {
-    fn authorize_hello<'a>(
-        &'a self,
-        _peer_identity: &'a PeerIdentity,
-        _credential: Option<&'a AuthenticatedCredential>,
-    ) -> GrantFuture<'a> {
-        Box::pin(async { Ok(ConnectionGrant::owner()) })
-    }
-}

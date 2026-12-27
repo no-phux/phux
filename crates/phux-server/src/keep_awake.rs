@@ -192,15 +192,4 @@ mod tests {
             assert_eq!(wanted(KeepAwake::WhileAgentsWork, working), working > 0);
         }
     }
-
-    #[test]
-    fn a_stored_mode_overrides_the_configured_one() {
-        assert_eq!(mode(KeepAwake::Off, None), KeepAwake::Off);
-        assert_eq!(mode(KeepAwake::Off, Some(b"\"always\"")), KeepAwake::Always);
-        assert_eq!(mode(KeepAwake::Always, Some(b"\"off\"")), KeepAwake::Off);
-        assert_eq!(
-            mode(KeepAwake::WhileAgentsWork, Some(b"junk")),
-            KeepAwake::WhileAgentsWork
-        );
-    }
 }

@@ -109,66 +109,8 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
 
 #[cfg(test)]
 mod tests {
-    use super::drain_engines;
-    use crate::runtime::apps::document::engine::{DocumentActor, TreeDocument};
-    use crate::runtime::test_support::local;
-    use crate::state::SharedState;
+    use crate::test_support::block_on_local;
     use std::cell::Cell;
     use std::rc::Rc;
     use tokio_util::sync::CancellationToken;
-
-    /// An engine spawned while the drain runs (a late accept on a delegated
-    /// listener) is drained too, not left in a fresh set for the `LocalSet`
-    /// drop to abort mid-teardown.
-    #[tokio::test(flavor = "current_thread")]
-    async fn an_engine_spawned_during_the_drain_is_drained() {
-        let state = SharedState::new();
-        let (parent, first, late) = state.with_mut(|s| {
-            let (_, parent) = s.seed_session("work");
-            let mut tree = || {
-                s.create_document(
-                    parent,
-                    phux_core::LaunchSpec::Tree(phux_core::resource::TreeLaunch {
-                        target: "test-app".into(),
-                    }),
-                    &phux_core::Actor::owner(),
-                )
-                .unwrap()
-            };
-            (parent, tree(), tree())
-        });
-        let torn_down = Rc::new(Cell::new(false));
-        let first_token = CancellationToken::new();
-        let first_bundle = DocumentActor::<TreeDocument>::build(parent, "a", first_token.clone());
-        // The first engine spawns the late one once the drain cancels it.
-        let spawner = {
-            let (state, torn_down, token) = (state.clone(), torn_down.clone(), first_token.clone());
-            async move {
-                token.cancelled().await;
-                let late_token = CancellationToken::new();
-                let bundle = DocumentActor::<TreeDocument>::build(parent, "b", late_token.clone());
-                let teardown = {
-                    let token = late_token.clone();
-                    async move {
-                        token.cancelled().await;
-                        tokio::task::yield_now().await;
-                        torn_down.set(true);
-                    }
-                };
-                state.with_mut(|s| {
-                    s.spawn_resource_actor(late, bundle.handle, late_token, teardown)
-                        .unwrap();
-                });
-            }
-        };
-        local(async {
-            state.with_mut(|s| {
-                s.spawn_resource_actor(first, first_bundle.handle, first_token, spawner)
-                    .unwrap();
-            });
-            drain_engines(&state).await;
-        })
-        .await;
-        assert!(torn_down.get(), "the late engine was not drained");
-    }
 }

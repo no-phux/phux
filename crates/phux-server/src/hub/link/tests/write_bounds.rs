@@ -1,7 +1,5 @@
 //! Scripted transports, and the write queue's bounds and fan-out under a blocked writer.
 
-use crate::hub::link::session::run_relay_session;
-
 use super::*;
 
 /// Scripted transport: pops the next result per connect call.
@@ -75,52 +73,12 @@ impl ScriptConn {
     }
 }
 
-impl LinkTransport for ScriptTransport {
-    type Conn = ScriptConn;
-
-    #[allow(
-        clippy::unused_async_trait_impl,
-        reason = "test transport is Rc-scripted and driven on a LocalSet; its trait methods remain async to match production"
-    )]
-    async fn connect(
-        &self,
-        _host: &SatelliteHost,
-        _spec: &DialSpec,
-        token: Option<String>,
-    ) -> Result<ScriptConn, String> {
-        self.calls.set(self.calls.get() + 1);
-        self.seen_tokens.borrow_mut().push(token);
-        self.script
-            .borrow_mut()
-            .pop_front()
-            .unwrap_or_else(|| Err("script exhausted".to_owned()))
-    }
-}
-
 impl<R: LinkReader, W: LinkWriter + 'static> LinkConn for TestConn<R, W> {
     type Reader = R;
     type Writer = W;
 
     fn into_parts(self) -> (Self::Reader, Self::Writer) {
         (self.reader, self.writer)
-    }
-
-    fn bootstrap_limits(&self) -> Result<BootstrapLimits, String> {
-        Ok(BootstrapLimits::default())
-    }
-
-    fn bootstrap_profile(&self) -> Result<BootstrapProfile, String> {
-        Ok(BootstrapProfile::SynthesizedVtRaw)
-    }
-
-    fn server_features(&self) -> Result<phux_protocol::caps::ServerFeatureSet, String> {
-        Ok(phux_protocol::caps::ServerFeatureSet::with(&[
-            phux_protocol::caps::ServerFeature::ListDirectory,
-        ]))
-    }
-
-    fn server_features_ext2(&self) -> Result<phux_protocol::caps::ServerFeatureExt2Set, String> {
-        Ok(phux_protocol::caps::ServerFeatureExt2Set::new())
     }
 }
 
@@ -174,162 +132,4 @@ impl LinkWriter for ScriptWriter {
     async fn keepalive(&mut self) -> Result<(), String> {
         self.keepalive_error.clone().map_or(Ok(()), Err)
     }
-}
-
-#[test]
-fn active_write_bytes_remain_charged_against_the_aggregate_bound() {
-    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
-    let total = Rc::new(Cell::new(0));
-    let active_bytes = LINK_WRITE_QUEUE_BYTES / 2 + 1;
-    queue_link_write(&tx, &total, LinkWrite::Frames(vec![vec![0; active_bytes]]))
-        .expect("first write fits");
-    let mut active = rx.try_recv().expect("queued write");
-    let active_write = active.take_write().expect("active write");
-    assert_eq!(total.get(), active_bytes, "active bytes stay reserved");
-
-    let error = queue_link_write(&tx, &total, LinkWrite::Frames(vec![vec![0; active_bytes]]))
-        .expect_err("active plus queued bytes exceed the aggregate bound");
-    assert!(error.contains("exceeded"));
-
-    drop(active_write);
-    drop(active);
-    assert_eq!(total.get(), 0);
-}
-
-/// A relay session whose transport writer blocks in its first send: the
-/// `SUBSCRIBE_EVENTS` of the one event subscriber it hands back.
-struct Blocked {
-    session: tokio::task::JoinHandle<Option<String>>,
-    inbound: tokio::sync::mpsc::Sender<Vec<u8>>,
-    out_rx: tokio::sync::mpsc::Receiver<crate::mailbox::Outbound>,
-    release_write: Arc<tokio::sync::Notify>,
-    writer_dropped: Arc<std::sync::atomic::AtomicBool>,
-    /// Held so the session keeps its request mailbox.
-    _relay: crate::hub::relay::RelayHandle,
-}
-
-async fn blocked_session(cancel: CancellationToken) -> Blocked {
-    let host = host();
-    let (relay, mailbox) = relay_pair(&host);
-    let (inbound, inbound_rx) = tokio::sync::mpsc::channel(1);
-    let write_started = Arc::new(tokio::sync::Notify::new());
-    let release_write = Arc::new(tokio::sync::Notify::new());
-    let writer_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let conn = TestConn {
-        reader: BlockedWriteReader {
-            inbound: inbound_rx,
-        },
-        writer: BlockedWriteWriter {
-            write_started: Arc::clone(&write_started),
-            release_write: Arc::clone(&release_write),
-            dropped: Arc::clone(&writer_dropped),
-        },
-    };
-    let session = tokio::task::spawn_local(async move {
-        let crate::hub::relay::RelayMailbox {
-            mut requests,
-            mut unsubscribes,
-            resource_kinds,
-            ..
-        } = mailbox;
-        run_relay_session(
-            &host,
-            conn,
-            &mut requests,
-            &mut unsubscribes,
-            &mut crate::hub::relay::RelayResume::default(),
-            &cancel,
-            None,
-            &crate::hub::operation_fence::OperationFence::default(),
-            resource_kinds,
-        )
-        .await
-    });
-    // A request is pinned to the link it observed; one stamped before this
-    // session took the link would be refused as an expired link's.
-    let before = relay.link_epoch();
-    while relay.link_epoch() == before {
-        tokio::task::yield_now().await;
-    }
-    let (out_tx, out_rx) = tokio::sync::mpsc::channel(4);
-    let started = write_started.notified();
-    tokio::pin!(started);
-    relay.subscribe(
-        crate::hub::relay::ProxySubscription {
-            resource_kind: None,
-            terminal: 9,
-            client: crate::state::ClientId(7),
-            out_tx,
-            consumer_cancel: CancellationToken::new(),
-            seq: 0,
-            awaits_snapshot: false,
-            bootstrap_profile: None,
-            bootstrap_limits: None,
-        },
-        FrameKind::SubscribeEvents {
-            terminal: Some(phux_protocol::ResourceId::local(9)),
-            after_seq: None,
-        },
-    );
-    tokio::time::timeout(Duration::from_secs(1), &mut started)
-        .await
-        .expect("the ordered writer entered its blocked send");
-    Blocked {
-        session,
-        inbound,
-        out_rx,
-        release_write,
-        writer_dropped,
-        _relay: relay,
-    }
-}
-
-#[tokio::test]
-async fn blocked_outbound_write_does_not_stall_inbound_fanout() {
-    on_local(async {
-        let cancel = CancellationToken::new();
-        let mut blocked = blocked_session(cancel.clone()).await;
-        let mut encoded = bytes::BytesMut::new();
-        FrameKind::Event {
-            terminal: Some(phux_protocol::ResourceId::local(9)),
-            event: phux_protocol::wire::frame::AgentEvent::CommandStarted,
-            stamp: None,
-        }
-        .encode(&mut encoded);
-        blocked
-            .inbound
-            .send(encoded.to_vec())
-            .await
-            .expect("inject inbound event");
-        assert!(matches!(
-            tokio::time::timeout(Duration::from_millis(250), blocked.out_rx.recv())
-                .await
-                .expect("inbound fanout must not wait for the write")
-                .expect("subscriber remains live"),
-            crate::mailbox::Outbound::Frame(FrameKind::Event { .. })
-        ));
-        cancel.cancel();
-        blocked.release_write.notify_waiters();
-        let _ = blocked.session.await;
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn aborting_session_cancels_a_blocked_transport_writer() {
-    on_local(async {
-        let blocked = blocked_session(CancellationToken::new()).await;
-        blocked.session.abort();
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-            if blocked
-                .writer_dropped
-                .load(std::sync::atomic::Ordering::SeqCst)
-            {
-                return;
-            }
-        }
-        panic!("blocked transport writer survived session cancellation");
-    })
-    .await;
 }

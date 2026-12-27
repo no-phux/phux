@@ -65,4 +65,3 @@ pub(super) fn keep_awake_value(record: &serde_json::Value) -> String {
         _ => state.to_owned(),
     }
 }
-

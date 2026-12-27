@@ -55,8 +55,6 @@ pub(super) fn print_receipt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    
-
 
     #[test]
     fn source_and_dest_keep_an_absolute_path_on_its_host() {

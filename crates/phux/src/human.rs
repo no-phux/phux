@@ -273,11 +273,7 @@ mod tests {
         table.row(["a", "3", ""]);
         assert_eq!(
             table.lines(),
-            [
-                "SESSION  PANES  KEY",
-                "work     12     ^ab",
-                "a        3",
-            ]
+            ["SESSION  PANES  KEY", "work     12     ^ab", "a        3",]
         );
     }
 

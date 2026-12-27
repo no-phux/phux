@@ -10,8 +10,6 @@ use phux_core::{
     TerminateMode,
 };
 
-use super::super::Kept;
-
 /// A small generator of numbers, the same for the same seed.
 pub(super) struct Dice(pub(super) u64);
 
@@ -35,17 +33,13 @@ impl Dice {
     }
 }
 
-/// One 1.x server's records, and the model beside them: one that compares
-/// everything, and one as a release has it.
+/// One 1.x server's records.
 pub(super) struct World {
     pub(super) dice: Dice,
     pub(super) org: Org,
-    pub(super) kept: Kept,
-    pub(super) release: Kept,
     pub(super) keys: SequentialKeys,
     pub(super) now: u64,
     pub(super) done: Vec<OperationId>,
-    pub(super) tale: Vec<String>,
 }
 
 impl World {

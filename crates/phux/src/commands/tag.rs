@@ -3,8 +3,4 @@
 //! [`phux_client::tags`].
 
 #[cfg(test)]
-mod tests {
-
-    
-
-}
+mod tests {}

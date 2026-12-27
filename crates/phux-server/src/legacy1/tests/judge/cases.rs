@@ -11,7 +11,7 @@ use phux_core::{
     SessionKey, SessionLifetime, SplitDir, Stamp,
 };
 
-use super::super::super::Kept;
+use super::histories::read;
 use super::{Kind, judge};
 
 const INTAKE: SessionKey = SessionKey::from_bytes([8; 16]);
@@ -266,9 +266,8 @@ const WRONG: [(&[Kind], Spoil); 23] = [
 fn each_wrong_thing_is_named_for_what_it_is() -> Result<(), String> {
     let org = sample()?;
     let load = |rows| Model::load(rows).map_err(|broken| format!("{broken:?}"));
-    let kept = Kept::start(&org);
-    let right = kept.model().map_err(|lost| format!("{lost:?}"))?;
-    assert_eq!(judge(&org, right).to_string(), "no difference");
+    let right = read(&org)?;
+    assert_eq!(judge(&org, &right).to_string(), "no difference");
     for (at, (kinds, spoil)) in WRONG.iter().enumerate() {
         let mut rows = right.clone().into_rows();
         spoil(&mut rows).ok_or_else(|| format!("nothing to spoil for {at}: {kinds:?}"))?;
@@ -299,9 +298,12 @@ fn when_the_front_is_not_drawn_the_next_one_is() -> Result<(), String> {
             [],
         );
         let org = org.map_err(|why| why.to_string())?;
-        let kept = Kept::start(&org);
-        let model = kept.model().map_err(|lost| format!("{lost:?}"))?;
-        assert_eq!(judge(&org, model).to_string(), "no difference", "{strip:?}");
+        let model = read(&org)?;
+        assert_eq!(
+            judge(&org, &model).to_string(),
+            "no difference",
+            "{strip:?}"
+        );
     }
     Ok(())
 }

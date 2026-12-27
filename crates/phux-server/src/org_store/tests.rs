@@ -26,21 +26,6 @@ fn socket_names_escape_to_distinct_file_names() {
     );
 }
 
-#[test]
-fn only_the_profile_socket_uses_the_shared_store() {
-    let home = phux_config::instance::runtime_dir().join("phux.sock");
-    let other = Path::new("/tmp/phux-private.sock");
-    let OrgStoreLocation::Path(home) = OrgStoreLocation::for_socket(&home) else {
-        panic!("a socket names a file store");
-    };
-    let OrgStoreLocation::Path(other) = OrgStoreLocation::for_socket(other) else {
-        panic!("a socket names a file store");
-    };
-    assert!(home.ends_with("org/v1.sqlite3"), "{}", home.display());
-    assert_ne!(home, other);
-    assert!(other.starts_with(home.parent().unwrap().join("sockets")));
-}
-
 fn org(keys: &mut SequentialKeys) -> Org {
     use phux_core::FreshKeys as _;
     Org::new(

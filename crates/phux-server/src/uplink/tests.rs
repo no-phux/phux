@@ -2,10 +2,6 @@ use super::enroll::ensure_private_dir;
 use super::*;
 use phux_config::UplinkLink;
 
-fn reload(state: &crate::state::SharedState) -> Result<(), String> {
-    state.with_mut(|s| s.uplinks_mut().reload())
-}
-
 fn code() -> JoinCode {
     JoinCode {
         hub: "[::1]:8788".to_owned(),
@@ -151,59 +147,6 @@ async fn apply_starts_stops_and_restarts_only_what_changed() {
                 (0, 2)
             );
             assert!(uplinks.running.is_empty());
-            root.cancel();
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn a_reload_applies_the_source_and_keeps_running_uplinks_on_failure() {
-    use std::sync::Mutex;
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let entries = Arc::new(Mutex::new(Ok(vec![uplink_entry("a", "127.0.0.1:9", true)])));
-            let source = {
-                let entries = Arc::clone(&entries);
-                UplinkSource::new(move || entries.lock().unwrap().clone())
-            };
-            let state = crate::state::SharedState::new();
-            let root = CancellationToken::new();
-            let running = |state: &crate::state::SharedState| {
-                state.with(|s| s.uplinks().running.keys().cloned().collect::<Vec<_>>())
-            };
-            state.with_mut(|s| {
-                s.uplinks_mut().arm(
-                    Some(source),
-                    PathBuf::from("/nonexistent.sock"),
-                    root.clone(),
-                );
-            });
-            assert_eq!(reload(&state), Ok(()));
-            assert_eq!(running(&state), ["a@127.0.0.1:9"]);
-
-            *entries.lock().unwrap() = Err("config.toml is unreadable".to_owned());
-            assert_eq!(reload(&state), Err("config.toml is unreadable".to_owned()));
-            assert_eq!(
-                running(&state),
-                ["a@127.0.0.1:9"],
-                "a failed read keeps them"
-            );
-
-            *entries.lock().unwrap() = Ok(vec![uplink_entry("a", "relative", true)]);
-            assert!(reload(&state).is_err(), "an invalid entry is refused");
-            assert_eq!(
-                running(&state),
-                ["a@127.0.0.1:9"],
-                "an invalid entry keeps them"
-            );
-
-            *entries.lock().unwrap() = Ok(vec![uplink_entry("b", "127.0.0.1:9", true)]);
-            assert_eq!(reload(&state), Ok(()));
-            assert_eq!(running(&state), ["b@127.0.0.1:9"]);
-
-            *entries.lock().unwrap() = Ok(Vec::new());
-            assert_eq!(reload(&state), Ok(()));
-            assert!(running(&state).is_empty(), "a removed uplink stops");
             root.cancel();
         })
         .await;

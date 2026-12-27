@@ -130,8 +130,6 @@ tokio = { workspace = true, features = ["test-util"] }
 phux-client-core = { workspace = true, features = ["native-engine"] }
 # Kitty replay for the image-resync tests.
 phux-vt = { workspace = true, features = ["kitty"] }
-# Shared integration-test scaffolding, built once as an rlib.
-phux-server-testkit.workspace = true
 # Checks that the creator registry keeps its side of the contract.
 phux-creator-kit = { path = "../phux-creator-kit" }
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay

@@ -66,7 +66,7 @@ pub(crate) fn escape_socket(socket: &Path) -> String {
 /// Why a store operation failed. A failed commit leaves the store as it
 /// was.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum StoreError {
+pub enum StoreError {
     /// SQLite reported an error.
     #[error("org store: {0}")]
     Sqlite(#[from] rusqlite::Error),
@@ -150,6 +150,25 @@ pub(crate) struct FirstFree {
     pub pane: u32,
     /// The next session's wire id.
     pub session: u32,
+}
+
+#[cfg(test)]
+impl StoredOrg {
+    /// The organization these records describe, as a 1.x server for `instance`
+    /// rebuilt it.
+    pub(crate) fn restore(
+        self,
+        instance: phux_core::InstanceId,
+    ) -> Result<Org, phux_core::InvariantViolation> {
+        Org::restore(
+            self.authority,
+            instance,
+            self.sessions,
+            self.resources,
+            self.arrangements,
+            self.receipts,
+        )
+    }
 }
 
 /// A stored receipt whose row this binary cannot decode, typically one a newer
