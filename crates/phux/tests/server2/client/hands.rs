@@ -1,6 +1,8 @@
 //! What a person or a program does to a block: input, its size, who has the
 //! keyboard, and signals.
 
+use std::io::Write as _;
+
 use bytes::Bytes;
 use phux_client_core::blocks::Ask;
 use phux_core::OperationId;
@@ -19,6 +21,11 @@ use phux_protocol::v2::terminal::{
 use super::{Client, cells, rand_bytes, same};
 
 impl Client {
+    /// Bytes that a client of this version may never send.
+    pub fn raw(&mut self, bytes: &[u8]) {
+        self.stream.write_all(bytes).unwrap();
+    }
+
     /// Hear until a view shows this.
     pub fn shows(&mut self, stream: StreamId, text: &str) {
         self.until(text, |client| client.views[&stream].text().contains(text));
