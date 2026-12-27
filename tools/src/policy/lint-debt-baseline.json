@@ -35,6 +35,12 @@
     "expect": 351,
     "sleep": 27
   },
+  "phux-chat": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-client": {
     "allow": 18,
     "unwrap": 365,

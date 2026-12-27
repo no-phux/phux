@@ -3418,6 +3418,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-chat"
+version = "0.192.4"
+dependencies = [
+ "jiff",
+ "phux-core",
+ "phux-creator-kit",
+ "phux-protocol",
+ "phux-resource",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "phux-client"
 version = "0.192.4"
 dependencies = [
