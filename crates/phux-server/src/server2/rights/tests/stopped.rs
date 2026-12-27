@@ -1,6 +1,6 @@
 //! What a start of the server finds that ended with the one before.
 
-use phux_core::block::{OnEnd, RunId, RunState};
+use phux_core::block::{OnEnd, Opaque, RunId, RunState};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::SessionRead;
 use tokio::time::Instant;
@@ -28,11 +28,15 @@ async fn stop(place: &Place, block: BlockKey) -> Tested {
 }
 
 fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
+    runs_with(place, block, None)
+}
+
+fn runs_with(place: &Place, block: BlockKey, options: Option<Opaque>) -> Tested<Request> {
     let seen = place.host.with(|server, _| {
         let row = server.known.block(block);
         row.map(|row| row.revision)
     });
-    Ok(Request::run_again(block, seen.ok_or("no block")?, None))
+    Ok(Request::run_again(block, seen.ok_or("no block")?, options))
 }
 
 /// What a server does at its start, if `all` ended with the one before.
@@ -180,6 +184,39 @@ async fn a_program_in_a_block_gives_nobody_their_yes() -> Tested {
         assert_eq!(reason(unplaced.apply(&again).await?), "needs_owner");
         let mut owner = place.join(&ConnectionGrant::owner());
         owner.apply(&again).await?.map_err(|no| no.message)?;
+        until(&place, block, RunState::Running).await;
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// Other options make it another block, so bringing them takes what opening
+/// one in its session does. Without them, what is there runs.
+#[tokio::test(start_paused = true)]
+async fn options_of_ones_own_take_the_right_to_open() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = ended(&place, LINE, "theirs").await?;
+        let session = place.ours;
+        let this = format!("create,observe@resource:{block}");
+        for (more, says) in [
+            (
+                format!("observe,input,organize@session:{session}"),
+                "not_allowed",
+            ),
+            (format!("create@session:{}", place.theirs), "not_allowed"),
+            (format!("create@session:{session}"), "done"),
+        ] {
+            let mut guest = place.guest(&[&this, &more])?;
+            let own = Some(Echo::options("mine"));
+            let answer = guest.apply(&runs_with(&place, block, own)?).await?;
+            assert_eq!(reason(answer), says, "{more}");
+        }
+        until(&place, block, RunState::Running).await;
+        stop(&place, block).await?;
+        let mut guest = place.guest(&[&this])?;
+        let answer = guest.apply(&runs_again(&place, block)?).await?;
+        assert_eq!(reason(answer), "done");
         until(&place, block, RunState::Running).await;
         Ok(())
     };
