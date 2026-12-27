@@ -60,9 +60,11 @@ impl Desk {
     }
 }
 
+/// A paste of the person's own. What needs a question had it here, as in 1.x,
+/// so that the server doesn't refuse its lines.
 fn paste(text: &str) -> InputEvent {
     InputEvent::Paste(PasteEvent {
-        trust: PasteTrust::Untrusted,
+        trust: PasteTrust::Trusted,
         data: text.as_bytes().to_vec(),
     })
 }

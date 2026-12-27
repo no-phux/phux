@@ -2,6 +2,9 @@
 
 use phux_client::blocks::{Became, Once, State};
 use phux_core::block::BlockKey;
+use phux_protocol::input::InputEvent;
+use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+use phux_protocol::v2::terminal::events_bytes;
 
 use super::super::scene::choice;
 use super::{BUILD, Phone, type_words, typed};
@@ -24,13 +27,22 @@ impl Phone {
         self.does(|desk| desk.open_block_of_two(work, block));
     }
 
-    fn gave(&self) -> usize {
-        typed(&self.scene.asked()).len()
+    fn gave(&self) -> Vec<Vec<u8>> {
+        typed(&self.scene.asked())
     }
 
     fn heard(&self) -> &str {
         notice(&self.rt.state)
     }
+}
+
+/// A paste of the person's own, which a server takes with its lines.
+fn pasted(text: &str) -> Vec<u8> {
+    let paste = InputEvent::Paste(PasteEvent {
+        trust: PasteTrust::Trusted,
+        data: text.as_bytes().to_vec(),
+    });
+    events_bytes(&[paste]).to_vec()
 }
 
 #[test]
@@ -42,13 +54,13 @@ fn a_confirmed_paste_goes_to_the_program_it_was_asked_for() {
     };
     paste(&mut phone);
     phone.does(crate::desk::Desk::confirm_pending);
-    assert_eq!(phone.gave(), 1);
+    assert_eq!(phone.gave(), [pasted(LINES)]);
 
     paste(&mut phone);
     let board = phone.scene.board;
     phone.goes_to(board);
     phone.does(crate::desk::Desk::confirm_pending);
-    assert_eq!(phone.gave(), 0);
+    assert!(phone.gave().is_empty());
     assert_eq!(phone.heard(), GONE);
 }
 
@@ -60,13 +72,13 @@ fn a_late_clipboard_goes_to_no_other_program() {
     };
     asked(&mut phone);
     phone.does(|desk| desk.paste_from_host("ls"));
-    assert_eq!(phone.gave(), 1);
+    assert_eq!(phone.gave(), [pasted("ls")]);
 
     asked(&mut phone);
     let board = phone.scene.board;
     phone.goes_to(board);
     phone.does(|desk| desk.paste_from_host("ls"));
-    assert_eq!(phone.gave(), 0);
+    assert!(phone.gave().is_empty());
     assert_eq!(phone.heard(), GONE);
 }
 
@@ -86,7 +98,7 @@ fn a_computer_that_refuses_says_so_to_whoever_types() {
     phone.turn();
     assert!(phone.has("phone-two-pair") && phone.has("phone-two-look"));
     type_words(&mut phone, "ls");
-    assert_eq!(phone.gave(), 0);
+    assert!(phone.gave().is_empty());
     assert_eq!(phone.heard(), format!("Not typed: {why}"));
 }
 

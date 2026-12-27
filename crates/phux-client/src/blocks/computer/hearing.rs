@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use phux_client_core::blocks::{At, Change, Heard, HostChange, HostUpdate, Mirror, Update};
+use phux_client_runtime::connection::phase;
 use phux_core::{InstanceId, SessionKey};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
@@ -225,7 +226,9 @@ impl Hearing {
             None => view,
         };
         self.reads.remove(&part.request_id);
+        phase("topology_received");
         let heard = records.host.read(host_read(&whole)?);
+        phase("topology_applied");
         Ok(self.host_again(heard, number))
     }
 

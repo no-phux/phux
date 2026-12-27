@@ -9,6 +9,11 @@ use super::{State, composer_report};
 
 /// Qualification log: the probe observed `input_ready` and is about to type.
 pub fn trace_input_ready(rt: &rune::Runtime<State>) {
+    #[cfg(feature = "line2")]
+    if let Some(two) = rt.state.two() {
+        two.computer.trace_input_ready();
+        return;
+    }
     if let Some(client) = rt.state.connection.client.as_ref() {
         client.trace_input_ready();
     }
