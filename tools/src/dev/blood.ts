@@ -138,7 +138,8 @@ export function place(built: string, dest: string, proof: string): void {
 
 /**
  * The newest run that kept the artifact NAME. Any fork can upload one by this name in a pull request,
- * so only runs of this repository's own branches count, as in .github/actions/blood-engine.
+ * so only runs of this repository's own branches count. That is for a computer of ours: what CI compiles
+ * with is published, and .github/actions/blood-engine says where it may come from.
  */
 export function runWith(name: string, answer: unknown): string | undefined {
   const own = list(table(answer)["artifacts"])
@@ -229,7 +230,7 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
   if (existsSync(join(dest, "blood"))) return dest;
   const stage = mkdtempSync(join(base, ".blood-build."));
   try {
-    if (fetched(dest, stage)) return dest;
+    if (!process.env["CI"] && fetched(dest, stage)) return dest;
     if (!mayBuild()) {
       if (awaited(dest, stage, pin.commit, patience)) return dest;
       throw new Failure(NOT_BUILT);
