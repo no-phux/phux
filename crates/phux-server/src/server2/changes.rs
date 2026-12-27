@@ -70,13 +70,15 @@ impl Server {
         now: Stamp,
         what: Change,
     ) -> Result<Asked, No> {
-        self.settings.now().choose(&mut ask);
+        let gone = || not_found("that client");
+        let one = self.clients.get(&client).ok_or_else(gone)?;
+        let mut settings = self.settings.now();
+        settings.first.always = self.always(one);
+        settings.choose(&mut ask);
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         if self.claimed.contains(&operation) {
             return Err(No::used());
         }
-        let gone = || not_found("that client");
-        let one = self.clients.get(&client).ok_or_else(gone)?;
         let caller = one.caller.clone();
         // One that core can't read is refused below, in better words.
         let op: Option<Op> = serde_json::to_value(&*ask.op)

@@ -25,6 +25,7 @@ mod links;
 mod looking;
 mod moves;
 mod stopped;
+mod unnamed;
 
 /// The verbs of a session but one, as a grant names them.
 fn all_but(lacks: Verb, session: SessionKey) -> String {

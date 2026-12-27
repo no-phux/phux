@@ -7925,6 +7925,13 @@
           "description": "What the host is called.",
           "type": "string"
         },
+        "opens": {
+          "description": "The name of the session for whoever names none, when the config there\nnames one. It may not be there yet: a `SESSION_ENSURE` without a name makes\nit. Absent: the one shown last. Only the answer to `HOST_READ` says it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "owed": {
           "description": "Closes another host has not confirmed.",
           "items": {
