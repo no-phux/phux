@@ -4,7 +4,7 @@ use std::error::Error;
 use std::net::{TcpListener, UdpSocket};
 use std::process::Child;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::devices::dials;
 use crate::line::Computer;
@@ -273,6 +273,11 @@ fn a_key_starts_what_the_owner_left_in_a_block() -> Tested {
     assert!(gone.err.contains("--retain"), "{gone:?}");
     let pair = host.invites(&[&at, "--may", "start", "--as", "nightly"]);
     assert_eq!(pair["only"]["may"], "start", "{pair}");
+    // Whoever hands it out reads what that is.
+    let shown = &pair["only"]["runs"];
+    assert_eq!(shown["argv"], json!(["/bin/sh", "-c", script]), "{pair}");
+    let folder = shown["directory"].as_str().ok_or("no folder")?;
+    assert_eq!(runs().lines().next(), Some(folder), "{pair}");
     let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
     let far = Computer::new()?;
     far.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
@@ -317,6 +322,53 @@ fn a_key_starts_what_the_owner_left_in_a_block() -> Tested {
     let ended = starts(&[])?;
     assert_ne!(ended.code, Some(0), "{ended:?}");
     ran_times(3);
+    Ok(())
+}
+
+/// A page is started by a key like anything else. This one finds no browser.
+#[test]
+fn a_key_starts_a_page() -> Tested {
+    let host = Host::new()?;
+    let config = host.here.home.path().join(".config/phux/config.toml");
+    let policy = std::fs::read_to_string(&config)?;
+    let browser = "[defaults]\nbrowser = [\"/no/such/browser\"]\n";
+    std::fs::write(&config, format!("{browser}\n{policy}"))?;
+    let address = "http://a.invalid/";
+    let opens = [
+        "spawn",
+        "--retain",
+        "--session",
+        "plan",
+        "--app",
+        "chrome",
+        "--browser",
+        address,
+    ];
+    let said = host.here.phux(&opens)?;
+    assert!(said.err.contains("did not start: browser"), "{said:?}");
+    let state = |at: Option<&str>| -> Tested<Value> {
+        let listed = host.here.phux(&["ls", "--json"])?.json();
+        let mut blocks = listed["blocks"].as_array().ok_or("no blocks")?.iter();
+        let page =
+            blocks.find(|one| at.map_or(one["creator"] == "sh.phux.page", |at| one["at"] == at));
+        Ok(page.ok_or("no page")?.clone())
+    };
+    let page = state(None)?;
+    let at = page["at"].as_str().ok_or("no id")?;
+    let pair = host.invites(&[at, "--may", "start"]);
+    assert_eq!(pair["only"]["runs"]["note"], address, "{pair}");
+    let far = Computer::new()?;
+    far.does(&["host", "add", "box", "--code", &host.link(&pair)?])?;
+    let there = format!("box/{at}");
+    for run in 2..4 {
+        let again = until("it is over", || {
+            let said = far.phux(&["relaunch", "--json", &there]).ok()?;
+            (!said.err.contains("still_running")).then_some(said)
+        });
+        assert_eq!(again.json()["run"], run, "{again:?}");
+    }
+    let no = far.phux(&["relaunch", "box/@1"])?;
+    assert_ne!(no.code, Some(0), "{no:?}");
     Ok(())
 }
 

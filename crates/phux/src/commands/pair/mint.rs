@@ -143,7 +143,7 @@ fn run_pair(
     door_kind: Door,
     enable: bool,
     lifetime: Lifetime,
-    guest: Option<phux_server::workload::tickets::Invite>,
+    guest: Option<super::guest::Whom>,
 ) -> ExitCode {
     let tokens = tokens
         .or_else(|| std::env::var_os("PHUX_WS_TOKENS").map(PathBuf::from))

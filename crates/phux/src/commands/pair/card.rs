@@ -103,7 +103,7 @@ pub(super) struct HumanSecret<'a> {
     pub(super) hide_bearer: bool,
     pub(super) after: AfterMint,
     /// Who is invited to one block with it, and to nothing else.
-    pub(super) guest: Option<&'a phux_server::workload::tickets::Invite>,
+    pub(super) guest: Option<&'a super::guest::Whom>,
 }
 
 /// What `phux pair` does once the mint is shown.
@@ -233,6 +233,9 @@ fn print_token_block(token: &str) {
 fn print_facts(secret: &HumanSecret<'_>) {
     if let Some(whom) = secret.guest {
         print_fact("Opens", &super::guest::opens(whom));
+        for (n, line) in super::guest::runs(whom).iter().enumerate() {
+            print_fact(if n == 0 { "Runs" } else { "" }, line);
+        }
     }
     print_fact("Expires", &expiry_text(secret));
     // A guest is one thing in `pair ls`: the ticket, and all that came of it.

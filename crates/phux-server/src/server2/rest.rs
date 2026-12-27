@@ -3,13 +3,14 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use phux_core::block::{BlockKey, CreatorName, RunId};
+use phux_core::block::{BlockKey, CreatorName, Payload, RunId};
 use phux_core::{InstanceId, ProcIdentity, Stamp};
 use phux_resource::creator::{
     Access, Delivery, Flavor, Item, OutputSpec, Refused, RunAt, SnapshotValue, Tag,
 };
 
 use super::starters::Starter;
+use super::terminal;
 use crate::creators::{Around, News, Snapshot};
 use crate::workload::ReloadingWorkloadRegistry;
 
@@ -53,6 +54,12 @@ impl Rest {
     /// The key that starts this block, if somebody has one.
     pub(super) fn starter_of(&self, block: BlockKey) -> Option<Starter> {
         Starter::of(self.records.as_deref()?, block)
+    }
+
+    /// Whether each run of this block begins as the block was made, whatever
+    /// the run before it left.
+    pub(super) fn begins_as_made(&self, block: BlockKey) -> bool {
+        self.starter_of(block).is_some()
     }
 
     /// What an output shows now.
@@ -150,8 +157,14 @@ impl Around for Rest {
         None
     }
 
-    fn begins_as_made(&self, block: BlockKey) -> bool {
-        self.starter_of(block).is_some()
+    fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload {
+        if !self.begins_as_made(block) {
+            return stored;
+        }
+        Payload {
+            options: terminal::as_made(stored.options),
+            saved: None,
+        }
     }
 
     /// Never: this server has seen no process that a program of its own names.

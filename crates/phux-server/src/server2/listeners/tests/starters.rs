@@ -4,10 +4,11 @@
 use phux_core::block::RunState;
 use phux_creator_kit::toy::Echo;
 
+use super::site::SOON;
 use super::*;
 use crate::policy::ConnectionGrant;
-use crate::server2::rights::tests::guest::{LINE, Place, reason, why};
-use crate::server2::rights::tests::stopped::{ended, runs_again, runs_with, stop, until};
+use crate::server2::rights::tests::guest::{LINE, Place, change, reason, why};
+use crate::server2::rights::tests::stopped::{ended, run_of, runs_again, runs_with, stop, until};
 
 /// Only the owner says that a command runs again, or a key that they gave for
 /// that very block.
@@ -82,6 +83,45 @@ async fn only_the_owner_puts_something_else_there() -> Tested {
         WorkloadRegistry::revoke(registry, &id)?;
         let puts = all.apply(&runs_with(place, block, mine())?).await?;
         assert_eq!(reason(puts), "done");
+        Ok(())
+    })
+    .await
+}
+
+/// Whoever loses the key while its creator still says what would run has
+/// started nothing.
+#[tokio::test(start_paused = true)]
+async fn a_key_that_is_taken_back_starts_nothing_that_waits() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let place = &site.place;
+        let block = ended(place, LINE, "ask first").await?;
+        let scope = format!("create,observe@resource:{block}");
+        let run = run_of(place, block);
+        for (name, is_taken_back) in [("loses it", true), ("has it", false)] {
+            let (dial, id) = site.pair(name, &[&scope])?;
+            let mut far = Far::dial(&dial).await?;
+            far.greet().await?;
+            let goes_on = place.holds_back()?;
+            far.send(change(&runs_again(place, block)?, 1)?).await?;
+            let waits = |server: &Server| server.clients.values().any(|one| one.calls == 1);
+            assert!(place.host.until(SOON, waits).await, "{name}");
+            if is_taken_back {
+                WorkloadRegistry::revoke(&site.paths.registry, &id)?;
+                let (heard, reason) = far.last().await?;
+                let is_told =
+                    |one: &ToClient| matches!(one, ToClient::AppliedOk(_) | ToClient::Failed(_));
+                assert!(!heard.iter().any(is_told), "{heard:?}");
+                assert_eq!(reason, Some(DetachReason::AuthorizationRevoked));
+                goes_on();
+                tokio::time::sleep(SOON).await;
+                assert_eq!(run_of(place, block), run, "{name}");
+            } else {
+                goes_on();
+                assert_eq!(far.answer().await?, "done");
+                assert_ne!(run_of(place, block), run, "{name}");
+            }
+        }
         Ok(())
     })
     .await

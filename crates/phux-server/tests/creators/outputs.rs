@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{BlockKey, CreatorName, Delta, Event, Op, Outcome, RunId, Transition};
+use phux_core::block::{
+    BlockKey, CreatorName, Delta, Event, Op, Outcome, Payload, RunId, Transition,
+};
 use phux_core::{OperationId, ProcIdentity, Stamp};
 use phux_resource::creator::{
     Access, Delivery, Flavor, Item, LogRecord, MAX_RECORD_BYTES, MAX_RECORD_GAP,
@@ -162,8 +164,8 @@ impl Around for Rest {
         Some(access)
     }
 
-    fn begins_as_made(&self, _: BlockKey) -> bool {
-        false
+    fn starts_with(&self, _: BlockKey, stored: Payload) -> Payload {
+        stored
     }
 
     fn has_seen(&self, proc: &ProcIdentity) -> bool {

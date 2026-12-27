@@ -27,7 +27,7 @@ use super::calls::MOST_CALLS;
 use super::client::Client;
 use super::host::{Host, Server};
 use super::same;
-use crate::creators::{Around as _, Registry};
+use crate::creators::Registry;
 use crate::edge2::No;
 
 /// How long a creator may take to say what would run.
@@ -136,7 +136,8 @@ pub(super) async fn read(
         let one = server.clients.get(&client);
         let row = one.and_then(|one| server.known_to(one, block));
         let row = row.ok_or_else(|| not_found("that block"))?;
-        if is_over(row) {
+        // Until it ends that may still change, but not while a key starts it.
+        if is_over(row) || server.registry.around().begins_as_made(block) {
             Ok((one.is_some_and(is_the_owner), row.made_by.creator.clone()))
         } else {
             let why = "it is still running";

@@ -67,7 +67,7 @@ fn state_of(place: &Place, block: BlockKey) -> Option<RunState> {
     place.host.with(|server, _| state(server))
 }
 
-fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
+pub(in crate::server2) fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
     let run = |server: &Server| Some(server.known.block(block)?.run.as_ref()?.id);
     place.host.with(|server, _| run(server))
 }

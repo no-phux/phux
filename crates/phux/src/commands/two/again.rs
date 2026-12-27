@@ -139,6 +139,18 @@ fn agree(
     Ok(confirmed_for(args.json, false, &action))
 }
 
+/// The same for a block that may be none that runs a command.
+pub(crate) fn what_it_runs(read: &Reviewed) -> Vec<String> {
+    let mut lines = lines(read);
+    if read.argv.is_empty() {
+        lines.remove(0);
+    }
+    if lines.is_empty() {
+        lines.push("what it was made with, which it does not say".to_owned());
+    }
+    lines
+}
+
 /// What a person reads. Nothing in it can act on their terminal.
 fn lines(read: &Reviewed) -> Vec<String> {
     let shown = |text: &String| phux_core::escape_command(std::slice::from_ref(text));

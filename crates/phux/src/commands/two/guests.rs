@@ -5,8 +5,10 @@ use std::process::ExitCode;
 
 use phux_client::blocks::{LinkError, same};
 use phux_core::block::{Block, BlockKey, BlockRef, OnEnd, Reach};
+use phux_protocol::v2::host::Reviewed;
 
 use super::{EXIT_USAGE, Refusal, Two, codes};
+use crate::exit_codes::EXIT_FAILURE;
 
 /// The block that `target` means on the server at `socket`, and what a person
 /// calls it. It has to be one that others can be let into from here, and with
@@ -20,6 +22,23 @@ pub(crate) fn guests_block(
     let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target, starts)));
     runtime.shutdown_background();
     found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
+}
+
+/// What runs when `block` is started now, on the server at `socket`.
+pub(crate) fn what_starts(block: BlockKey, socket: &Path) -> Result<Reviewed, String> {
+    let silent = |_| "phux's server does not answer".to_owned();
+    let (runtime, two) = super::there(socket.to_owned(), false).map_err(silent)?;
+    let read = two.and_then(|mut two| runtime.block_on(reads(&mut two, block)));
+    runtime.shutdown_background();
+    read.map_err(|refusal| refusal.err.message)
+}
+
+async fn reads(two: &mut Two, block: BlockKey) -> Result<Reviewed, Refusal> {
+    let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
+    let key = two.block_in_view(&format!("^{block}")).await?;
+    let row = two.view()?.block(key).cloned().ok_or_else(gone)?;
+    let read = two.review(&row).await?;
+    read.map_err(|(code, why)| Refusal::new(code, why, "", EXIT_FAILURE))
 }
 
 async fn block(two: &mut Two, target: &str, starts: bool) -> Result<(BlockRef, String), Refusal> {

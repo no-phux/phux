@@ -69,10 +69,11 @@ use refusals::{
     LIST, no_agent_command, no_command, no_execution, no_tree_command, not_yet, without,
 };
 
+pub(crate) use again::what_it_runs;
 pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
-pub(crate) use guests::guests_block;
+pub(crate) use guests::{guests_block, what_starts};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
