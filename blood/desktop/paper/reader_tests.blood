@@ -126,3 +126,30 @@ test "a table may be wider than what is read, and what is read begins where it d
     for r in p.rows { for x in p.parts[r.from..r.to] { if r.kind is .Cells { .. } { far = std.num.max(far, x.at + x.wide) } else { assert x.at + x.wide <= p.edge } } }
     assert far > p.edge && p.rows[0].left == p.rows[p.rows.len() - 1].left
 }
+
+test "a table is copied as it was written, however narrow the tile is" {
+    let p = Paper.of("|  | name | what |\n|---|---|---|\n|  | one | many words that need two lines |\n| 3 |  | end |\n", .File)
+    let _ = p.fit(facts(), 200.0)
+    let all = p.words_in(Span { from: 0, to: p.doc.text.len() })
+    assert all == "\tname\twhat\n\tone\tmany words that need two lines\n3\t\tend"
+    let at = p.doc.text.find("many") ?? 0
+    assert p.words_in(Span { from: at, to: at + 4 }) == "many"
+}
+
+priv fn at_end(r: Reader) -> bool { r.top + r.fits >= r.paper.rows.len() }
+
+test "who is at the end of a conversation stays there, and who reads above it stays too" {
+    let some = "# Plan\n\n${std.text.join(["A line that is long enough to be broken in a narrow tile, number ${i}." for i in 0..12], "\n\n")}\n"
+    let more = "${some}\n## Later\n\nOne more that is long enough to be broken in a narrow tile.\n"
+    let r = Reader { follows: true }
+    r.set(facts(), ROOM, some, true)
+    assert at_end(r)
+    r.set(facts(), ROOM, more, true)
+    assert at_end(r)
+    r.fit(facts(), ui.Size { w: 260.0, h: 100.0 })
+    assert at_end(r)
+    let _ = update(mut r, facts(), ui.Size { w: 260.0, h: 100.0 }, .Scroll { rows: -3 }, mut desk.base.Out {})
+    let (top, line) = (r.top, r.paper.rows[r.top].line)
+    r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", true)
+    assert !at_end(r) && r.top == top && r.paper.rows[r.top].line == line
+}
