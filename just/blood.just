@@ -24,12 +24,10 @@ blood-tui-build: worktree-claim
 blood-unpack:
     tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux target/debug/phux2-server
 
-# Clippy as phux is built: with all there is, with 2.0 alone, and without it. What only one of them
-# compiles, no other sees.
+# Clippy also as phux is built alone, with only the features that it asks for itself.
 [private]
 blood-lint: fmt-check lint
-    cargo clippy -p phux --features line2 --all-targets -- -D warnings
-    cargo clippy -p phux -p phux-server --all-targets -- -D warnings
+    cargo clippy -p phux --all-targets -- -D warnings
 
 # Run phux with its terminal client: `just blood-tui attach`. It is a developer
 # build, so it has a server of its own.
@@ -54,7 +52,7 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     set -euo pipefail
     # Builds target/debug/phux with the tests, so that they share one build.
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
-      cargo nextest run --locked -p phux --features phux/line2 --test terminal_e2e \
+      cargo nextest run --locked -p phux --test terminal_e2e \
         --test automation_e2e --test lifecycle_e2e --test first_five_minutes_e2e \
         --test server2 --no-run
     fi
@@ -69,7 +67,7 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     set -euo pipefail
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       # As the channel ships it.
-      cargo build --locked -p phux --features phux/line2 \
+      cargo build --locked -p phux \
         --bin phux --bin phux2-server
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux

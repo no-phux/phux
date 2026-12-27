@@ -15,6 +15,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -23,6 +24,7 @@ import { connect as tcpConnect } from "node:net";
 import { constants, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect as tlsConnect } from "node:tls";
+import { oldPhux, parseOldPhux, PIN } from "../dev/old-phux.ts";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -248,13 +250,34 @@ async function chrome(
 }
 
 /**
- * Warnings, plus the stale-output resync target. That line is `debug!` only
- * (`fell behind; skipping to a fresh checkpoint`). `phux=info` would also
- * match every `phux_server` info span, so this stays narrow. The target is
- * the stable `LOG_TARGET` in output_pump_resync.rs, not a module path, and
- * browser.test.ts ties the two together. An inherited `RUST_LOG` is left alone.
+ * The source of the released phux 1.x, for its `ws_demo_server`: this tree has no 1.x server any
+ * more, and a released program lets no browser in without a certificate. The tag is in no clone that
+ * CI makes, so it is fetched.
  */
-export const DEMO_SERVER_LOG = "phux_server::output_resync=debug,warn";
+function releasedSource(target: string): string {
+  const { version } = parseOldPhux(readFileSync(join(ROOT, PIN), "utf8"));
+  const tag = `refs/tags/v${version}`;
+  const source = join(target, `phux-${version}`);
+  if (existsSync(source)) return source;
+  const git = (...args: string[]) => ["git", "-C", ROOT, ...args];
+  if (Bun.spawnSync(git("rev-parse", "--quiet", "--verify", `${tag}^{commit}`)).exitCode !== 0) {
+    const from = "https://github.com/no-phux/phux";
+    capture(git("fetch", "--quiet", "--depth=1", from, `${tag}:${tag}`), { timeoutMs: 300_000 });
+  }
+  mkdirSync(target, { recursive: true });
+  const stage = mkdtempSync(join(target, ".phux-"));
+  const archive = join(stage, "source.tar");
+  capture(git("archive", "-o", archive, tag), { timeoutMs: 60_000 });
+  const ready = join(stage, "source");
+  mkdirSync(ready);
+  capture(["tar", "-xf", archive, "-C", ready], { timeoutMs: 60_000 });
+  renameSync(ready, source);
+  rmSync(stage, { recursive: true });
+  return source;
+}
+
+/** Warnings, and when a client fell behind. An inherited `RUST_LOG` is left alone. */
+const DEMO_SERVER_LOG = "phux_server::output_resync=debug,warn";
 
 /** The demo server in its own group, ready on its bound port for `body`. */
 function demoServer(
@@ -280,7 +303,7 @@ async function browserTests(env: Env, paths: Paths): Promise<void> {
     await waitReady(server, port, false);
     // The demo server's owner socket, in the TMPDIR it inherited.
     const socket = join(paths.scratch, `phux-e2e-${server.pid}.sock`);
-    const fixture = new AgentFixture(join(paths.target, "debug/phux"), socket, serverEnv);
+    const fixture = new AgentFixture(oldPhux(), socket, serverEnv);
     try {
       const testEnv = {
         ...serverEnv,
@@ -445,20 +468,16 @@ export async function webBrowser(): Promise<number> {
   const logs = join(scratch, "logs");
   try {
     mkdirSync(logs);
-    // One Cargo schedule for both binaries, at opt-level 0: the dev profile's
-    // opt-level 1 made this throwaway build the job's slowest step.
+    const source = releasedSource(target);
+    // At opt-level 0: the dev profile's opt-level 1 made this throwaway build
+    // the job's slowest step.
     const build = () =>
-      run(
-        "cargo build --locked -p phux-server --example ws_demo_server -p phux --bin phux".split(
-          " ",
-        ),
-        {
-          cwd: ROOT,
-          env: { ...env, CARGO_PROFILE_DEV_OPT_LEVEL: "0" },
-          logPath: join(logs, "build.log"),
-          timeoutMs: 1_200_000,
-        },
-      );
+      run("cargo build --locked -p phux-server --example ws_demo_server".split(" "), {
+        cwd: source,
+        env: { ...env, CARGO_PROFILE_DEV_OPT_LEVEL: "0" },
+        logPath: join(logs, "build.log"),
+        timeoutMs: 1_200_000,
+      });
     // The pinned Zig sometimes aborts while building the vendored terminal
     // library on hosted runners. Cargo keeps what finished, so one more try
     // is cheap; a real build error fails again and is reported.

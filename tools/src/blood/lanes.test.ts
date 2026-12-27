@@ -20,7 +20,7 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
   expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune engine");
   // The desktop app does not compile the server.
-  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client browser engine");
+  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client engine");
 });
 
 test("Blood's window tests run for another Blood and a changed patch, and for nothing else of the app", () => {

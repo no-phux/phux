@@ -109,7 +109,7 @@ test("release qualification needs a full native receipt from the exact main push
 });
 
 test("web receipt reuse covers both browser jobs but keeps main's mandatory lanes", () => {
-  const paths = ["crates/phux-server/src/lib.rs"];
+  const paths = ["crates/phux-server/src/lib.rs", "clients/phux-web/src/lib.rs"];
   const c = new Classifier().classify(paths);
   const options = { pullRequestFast: true, scope: { kind: "diff" as const, paths } };
   const pr = plan(c, "pull_request", options);

@@ -11,7 +11,7 @@ import { place, sha256, step } from "./blood.ts";
 import { sh } from "./shell.ts";
 
 const REPO = "no-phux/phux";
-const PIN = ".config/old-phux.json";
+export const PIN = ".config/old-phux.json";
 
 export interface OldPhux {
   readonly version: string;

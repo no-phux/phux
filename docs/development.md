@@ -177,8 +177,9 @@ cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg
 wasm-pack test --node
 ```
 
-Browser e2e needs Chrome, a matching chromedriver, and a server:
-`PHUX_DEMO_PANE=cat cargo run --locked -p phux-server --example ws_demo_server`.
+Browser e2e needs Chrome and a matching chromedriver. The client speaks 1.x, so
+`bun tools/main.ts web-browser` builds the demo server of the released phux in
+`.config/old-phux.json` and tests against that.
 The engine is built from [blood/engine](../blood/engine/README.md). The `blood`
 workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
 compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
@@ -283,56 +284,11 @@ an installed phux, uses a live server, or kills by port or name.
 
 ## Release soak
 
-```sh
-just soak-long-smoke
-just soak-long 24h --clients 8 --rate 200
-```
-
-The [harness](../crates/phux-server/examples/release_soak/) starts an isolated
-server with temporary state. See [nightly runs](../.github/workflows/soak.yml)
-for cross-version coverage.
-
-```text
-numbered output → test server ┬─ Unix socket, QUIC, WSS, relay → check byte order
-                              ├─ stalled reader → resync and walk history
-                              └─ optional app and browser → check visible progress
-```
-
-Clients drop connections, detach cleanly and interrupt attachment at different
-stages. Each reconnect reads the history again. The run stops at the first gap,
-duplicate, stalled client, invalid history, memory breach or unexpected exit.
-It also fails if any required route or recovery path went untested.
-
-| Add to `just soak-long 24h` | What it tests |
-| --- | --- |
-| `--with-rune BIN` | Headless desktop app. On Linux, point `VK_DRIVER_FILES` at lavapipe's ICD for software Vulkan. |
-| `--with-rune-phone` | Adds the phone layout to the desktop run. |
-| `--with-browser` | Headless Chrome via `wasm-pack test`. Set `CHROME` and `CHROMEDRIVER` or use `nix develop .#browser`. |
-| `--loopback-posture` | Local plaintext WebSocket without a bearer. QUIC keeps pinned TLS; the relay still requires a bearer. |
-
-Inspect `~/phux-release-soak/<stamp>/`. Start with `failure.json` or
-`success.json`, then compare `config.json`, `checkpoint.json` and
-`metrics.jsonl` with the server and client logs. Failed runs retain the
-server's temporary directory. Rendering clients report the newest visible
-`SQ` token so you can distinguish a frozen display from a stalled stream.
-
-`just soak-two 60` is the hour for a 2.0 server: 60 terminals, clients that come
+`just soak-two 60` runs a server for an hour: 60 terminals, clients that come
 and go, and eight upgrades. It fails when memory, open files, threads, files on
 disk or the time of a key rise.
 
-**Across hosts:** use an isolated test network. The server listens on all
-interfaces and prints a secret token and certificate pin. Keep `DIR` short
-enough for a Unix socket path under 100 bytes.
-
-```sh
-# Server
-release_soak serve --dir DIR --quic 0.0.0.0:7444
-# Client: substitute the test host, token and pin
-release_soak --connect quic://HOST:7444 --token HEX --pin PIN
-```
-
-This tests QUIC only. Check `DIR/server-rss.jsonl` on the server and stop
-the server when the run finishes.
+[Nightly](../.github/workflows/soak.yml) runs it on the newest stable release.
 
 ## Performance
 
@@ -344,19 +300,8 @@ other platforms' counts are not comparable. To accept a new baseline, run
 it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
 
-Typing is measured on two paths, never averaged: the server writes plain text
-to the pane where it reads it, and queues every other key through three
-threads (Enter, Ctrl keys, and all keys once a program turns on the Kitty
-keyboard protocol).
-
-| What | How |
-| --- | --- |
-| Instructions per key and per output chunk | `key_inline`, `key_queued` and `output_forward` in `just perf-icount` |
-| The same on a 2.0 server, a picture for 20 viewers, lists of 200 blocks and a change among them, for the owner and for a guest with eight narrow grants | `key2`, `output2`, `picture2`, `sessions2`, `session2` and `commit2` in `just perf-icount` |
-| Time between hops of a real server | `python3 benchmarks/echo_hops.py gate BEFORE AFTER`, two release builds on a quiet machine |
-
-`gate` runs `BEFORE` against itself to learn the noise first. Add
-`--slow-after` with the same build twice to see it fail.
+They cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
+change among them, each for the owner and for a guest with eight narrow grants.
 
 Build observability: `just timings -p phux` (one package's Cargo timeline;
 compare like with like), `just dep-stats` (the whole lock graph;

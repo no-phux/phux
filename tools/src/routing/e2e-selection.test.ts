@@ -12,12 +12,12 @@ function select(specs: string): string[] {
 }
 
 test("a narrow archive builds exactly the e2e binaries the runner selects", () => {
-  expect(select("phux:recording_e2e,phux-server:perf:measure")).toEqual([
-    "binary_id(phux::recording_e2e) + binary_id(phux-server::perf)",
+  expect(select("phux:recording_e2e,phux:git_e2e")).toEqual([
+    "binary_id(phux::recording_e2e) + binary_id(phux::git_e2e)",
     "--test",
     "recording_e2e",
     "--test",
-    "perf",
+    "git_e2e",
     "--no-tests=warn",
   ]);
 });
@@ -31,7 +31,7 @@ test("unknown targets preserve the full lane even when mixed with a known harnes
 
 test("shared fixtures fail closed to the complete unit and e2e suites", () => {
   const classifier = new Classifier();
-  const paths = ["crates/phux-server/tests/fixtures/upgrade-blob/0001.json"];
+  const paths = ["crates/phux/tests/common/mod.rs"];
   const selected = plan(classifier.classify(paths), "pull_request", {
     pullRequestFast: true,
     scope: { kind: "diff", paths },

@@ -75,17 +75,17 @@ test.each<[string[], Surface[]]>([
   [[".agents/lib/phux-agent.sh"], ["integrations"]],
   [["integrations/muse/SKILL.md"], ["integrations"]],
   [["integrations/claude/skills/phux/SKILL.md"], ["integrations"]],
-  [["crates/phux-server/src/lib.rs"], ["phux", "web"]],
-  [["crates/phux-config-core/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-config/src/lib.rs"], ["phux", "web", "rune"]],
-  [["crates/phux-plugin/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-server/src/lib.rs"], ["phux"]],
+  [["crates/phux-config-core/src/lib.rs"], ["phux", "rune"]],
+  [["crates/phux-config/src/lib.rs"], ["phux", "rune"]],
+  [["crates/phux-plugin/src/lib.rs"], ["phux", "rune"]],
   [["crates/phux-mcp/tests/golden/catalog.json"], ["phux", "integrations"]],
-  [["crates/phux-client/src/lib.rs"], ["phux", "web"]],
+  [["crates/phux-client/src/lib.rs"], ["phux"]],
   [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
   [["crates/phux-protocol/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-protocol/tests/wire.rs"], ["phux"]],
-  [["crates/phux-mcp/src/lib.rs"], ["phux", "web"]],
-  [["crates/phux/build.rs"], ["phux", "web", "native"]],
+  [["crates/phux-mcp/src/lib.rs"], ["phux"]],
+  [["crates/phux/build.rs"], ["phux", "native"]],
   [["Cargo.toml"], ["phux", "web", "native", "rune"]],
   [["Cargo.lock"], ["phux", "web", "native"]],
   [["mise.toml"], ALL],
@@ -150,14 +150,14 @@ test.each<[string[], Surface[]]>([
   [["brand.lock.json", "clients/rune/packaging/AppIcon.png"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
-    ["phux", "web", "rune"],
+    ["phux", "rune"],
   ],
   [["clients/rune/README.md"], []],
   [["just/rune.just"], ["rune"]],
   [[".github/workflows/rune-build.yml"], ["rune"]],
   [[".github/workflows/rune-macos.yml"], ["rune"]],
   [[".github/workflows/rune-client.yml"], []],
-  [["crates/phux-client-runtime/src/lib.rs"], ["phux", "web", "rune"]],
+  [["crates/phux-client-runtime/src/lib.rs"], ["phux", "rune"]],
   [["docs/development.md", "tools/src/dev/doctor.ts"], ["native"]],
   [["docs/development.md", "clients/phux-web/src/lib.rs"], ["web"]],
 ])("%p routes to %p", (paths, wanted) => {
@@ -185,28 +185,23 @@ test("the unit plan narrows to the integration test a diff touches", () => {
     const { unitMode, unitTargets, e2eNeeded } = classifier.classify(paths);
     return [unitMode, unitTargets, e2eNeeded];
   };
-  expect(plan(["crates/phux-server/tests/hub_relay_federation.rs"])).toEqual([
+  expect(plan(["crates/phux-server/tests/edge2/play.rs"])).toEqual([
     "narrow",
-    "phux-server:hub_relay_federation",
+    "phux-server:edge2",
     false,
   ]);
   // A gated target names its required features.
-  expect(plan(["crates/phux-server/tests/stress/stress_churn.rs"])[1]).toBe(
-    "phux-server:stress:stress",
+  expect(plan(["crates/phux-terminal/tests/perf_bursty_output.rs"])[1]).toBe(
+    "phux-terminal:perf_bursty_output:stress",
   );
   expect(plan(["crates/phux/tests/recording_e2e/rec_e2e.rs"])).toEqual([
     "narrow",
     "phux:recording_e2e",
     true,
   ]);
-  expect(plan(["crates/phux-server/tests/perf/main.rs"])).toEqual([
-    "narrow",
-    "phux-server:perf:measure",
-    true,
-  ]);
   for (const shared of [
     "crates/phux/tests/common/mod.rs",
-    "crates/phux-server/tests/fixtures/upgrade-blob/0001.json",
+    "crates/phux-server/tests/fixtures/frozen/org-store/0001.sql",
   ]) {
     expect(plan([shared])).toEqual(["workspace", "", true]);
   }

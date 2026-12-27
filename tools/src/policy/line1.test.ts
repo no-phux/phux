@@ -1,16 +1,13 @@
-// Only one file may say that a caller speaks 1.x.
+// Nobody may say that a caller speaks 1.x.
 //
 // `Given::line1` lets a request do what 2.0 does not allow: replace a whole
 // session's layout, use reserved names, lock a tab whose last block is
-// stopping. It is for the adapter that repeats what 1.x already accepted
-// (crates/phux-server/src/legacy1). Anywhere else it would open those doors to
-// a 2.0 client. When the adapter goes, so does this file.
+// stopping. The adapter that used it is gone; it would open those doors to a
+// 2.0 client. When the field goes, so does this file.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Glob } from "bun";
 import { repoPath, ROOT } from "../lib/repo.ts";
-
-const ADAPTER = "crates/phux-server/src/legacy1/given.rs";
 
 const SETS = /\bline1\s*(?::(?!:)|=(?!=))/;
 const HARMLESS = /\bline1\s*(?::\s*(?:false|bool)\b|=\s*false\b)/;
@@ -24,10 +21,10 @@ function settings(source: string): string[] {
   return code.filter((line) => (SETS.test(line) && !HARMLESS.test(line)) || SHORT.test(line));
 }
 
-test("only the 1.x adapter says a caller speaks 1.x", () => {
+test("nobody says a caller speaks 1.x", () => {
   const paths = [...new Glob("crates/*/src/**/*.rs").scanSync(ROOT)];
   const found = paths.filter((path) => settings(readFileSync(repoPath(path), "utf8")).length > 0);
-  expect(found, "`line1` may be set only in the adapter").toEqual([ADAPTER]);
+  expect(found, "`line1` opens what 2.0 does not allow").toEqual([]);
 }, 60_000);
 
 test("the 2.0 edge says in one place that nobody there speaks 1.x", () => {

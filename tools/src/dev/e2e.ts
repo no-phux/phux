@@ -16,7 +16,6 @@ export const E2E_BINARIES = [
   "phux::cp_e2e",
   "phux::git_e2e",
   "phux::credentials_e2e",
-  "phux-server::perf",
 ] as const;
 
 export interface E2eSelection {

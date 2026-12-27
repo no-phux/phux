@@ -42,7 +42,7 @@ export function outcomes(text: string): Map<string, boolean> {
   return found;
 }
 
-const BUILD = ["-p", "phux", "--features", "phux/line2"];
+const BUILD = ["-p", "phux"];
 for (const test of [
   "terminal_e2e",
   "automation_e2e",

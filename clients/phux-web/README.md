@@ -144,7 +144,7 @@ source acquisition and regeneration.
 ```sh
 wasm-pack test --node                 # engine driver, session/codec, input, search, link routing
 node --test clients/phux-web/scripts/test-vt-wasm.mjs
-# headless Chrome suites against a fresh ws_demo_server, as CI runs them:
+# headless Chrome suites against the demo server of a released 1.x, as CI runs them:
 nix develop .#browser -c bun tools/main.ts web-browser
 ```
 

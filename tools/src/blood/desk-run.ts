@@ -157,7 +157,7 @@ async function drive(
   const text = await Bun.file(path).text();
   const { protocol } = await server.json("status", "--json");
   if (table(protocol)["major"] !== Number(options.line[0])) {
-    return `${phux} started no ${options.line} server; --features line2 gives it 2.0`;
+    return `${phux} started no ${options.line} server`;
   }
   // A script that says `# no server` begins as the app does for a person who never ran phux.
   const alone = /^# no server$/m.test(text);

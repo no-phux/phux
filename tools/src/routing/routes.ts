@@ -145,7 +145,7 @@ const ROUTES: Record<string, Surface[]> = {
   // use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, "rune"],
   // The released phux 1.x that the old client's tests start.
-  ".config/old-phux.json": ["phux"],
+  ".config/old-phux.json": ["phux", "web"],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],
@@ -174,19 +174,11 @@ const ROUTES: Record<string, Surface[]> = {
 
 /**
  * What each separately built lane compiles from the Cargo graph. The web lane
- * is the browser workspaces plus the browser harness build: phux-server's
- * `ws_demo_server` example (dev dependencies) and the `phux` binary. Optional
- * dependencies are followed only when their features are enabled.
+ * is the browser workspace alone: the server its tests talk to is a released
+ * one (`.config/old-phux.json`). Optional dependencies are followed only when their features are enabled.
  */
 export const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
-  [
-    "web",
-    [
-      { dir: "clients/phux-web", dev: true },
-      { dir: "crates/phux-server", dev: true },
-      { dir: "crates/phux", dev: false },
-    ],
-  ],
+  ["web", [{ dir: "clients/phux-web", dev: true }]],
   ["rune", [{ dir: "clients/rune", dev: true }]],
 ];
 

@@ -6,7 +6,6 @@ import { join } from "node:path";
 import {
   boundPort,
   checkBrowserPair,
-  DEMO_SERVER_LOG,
   isolatedEnvironment,
   poll,
   REQUIRED_TESTS,
@@ -19,7 +18,6 @@ import {
   websocketReady,
 } from "./browser.ts";
 import { AgentFixture } from "./fixture.ts";
-import { repoPath } from "../lib/repo.ts";
 
 let scratch: string;
 beforeEach(() => {
@@ -27,17 +25,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
-});
-
-test("the demo server log filter names the target the server logs to", () => {
-  const target = DEMO_SERVER_LOG.split("=", 1)[0] ?? "";
-  const attach = "crates/phux-server/src/runtime/apps/terminal/attach";
-  const resync = readFileSync(repoPath(`${attach}/output_pump_resync.rs`), "utf8");
-  // The gap path logs under the resync module's target.
-  const gap = readFileSync(repoPath(`${attach}/output_pump_gap.rs`), "utf8");
-  expect(resync).toContain(`const LOG_TARGET: &str = "${target}";`);
-  expect(gap).toContain("use super::output_pump_resync::LOG_TARGET;");
-  expect(gap).toMatch(/target: LOG_TARGET,[^;]*fell behind; skipping to a fresh checkpoint/);
 });
 
 test("browser preflight rejects incompatible majors, not patch versions", () => {

@@ -157,7 +157,7 @@ export class Classifier {
     return {
       unitMode: "narrow",
       unitTargets: [...new Set(targets)].sort().join(","),
-      e2eNeeded: productive.some(isE2ePath) || targets.includes("phux-server:perf:measure"),
+      e2eNeeded: productive.some(isE2ePath),
     };
   }
 

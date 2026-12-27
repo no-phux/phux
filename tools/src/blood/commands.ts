@@ -72,7 +72,7 @@ export const commands: Record<string, Command> = {
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
     usage: "CLIENT PHUX [--two]",
-    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server. --two: against a 2.0 server, which a PHUX with `--features line2` has; without the checks that change what 1.x sends or link computers its way.",
+    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server. --two: against a 2.0 server; without the checks that change what 1.x sends or link computers its way.",
     async run(args) {
       const two = args.includes("--two");
       const [client, phux, ...rest] = args.filter((word) => word !== "--two");
@@ -98,7 +98,6 @@ export const commands: Record<string, Command> = {
   "blood-client-two": {
     summary: "Drive the Blood client against a throwaway server of protocol 2.0",
     usage: "CLIENT PHUX PHUX2-SERVER",
-    help: "PHUX2-SERVER is built with `--features line2`.",
     async run(args) {
       const [client, phux, server, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
