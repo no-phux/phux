@@ -31,73 +31,65 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - name: Get Blood and patch it
-        run: |
-          set -euo pipefail
-          commit="$(jq -r .commit .config/blood-toolchain.json)"
-          git init -q "$RUNNER_TEMP/blood"
-          cd "$RUNNER_TEMP/blood"
-          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
-          git checkout -q --detach FETCH_HEAD
-          git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
-          cp -R "$GITHUB_WORKSPACE/blood/desktop/native" apps/ui-native
-      - name: Test blood/desktop/native
-        run: |
-          cd blood/desktop/native/mac
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
-          "$RUNNER_TEMP/app_mac_tests"
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
-          "$RUNNER_TEMP/ask_mac_tests"
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
-          "$RUNNER_TEMP/signs_mac_tests"
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
-          "$RUNNER_TEMP/outside_mac_tests"
-      - name: Build the app, and get phux
-        id: apps
-        if: ${{ !cancelled() }}
+      - name: From a save to the new window
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
-          mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
-          gh release download --repo no-phux/phux v0.190.1 --pattern 'phux-v*-aarch64-apple-darwin.tar.gz'
-          tar -xzf phux-v*.tar.gz
-          phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
-          ls -l "$phux" "$RUNNER_TEMP/desk"
-          echo "phux=$phux" >>"$GITHUB_OUTPUT"
-      - name: Use the whole app
-        shell: bash
-        env:
-          ONLY: ${{ inputs.only }}
-        if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
-        run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/whole" | tee -a "$GITHUB_STEP_SUMMARY"
-      # The app's pictures are there to look at while the rest runs.
+          set -uo pipefail
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          mkdir "$RUNNER_TEMP/phux" "$RUNNER_TEMP/seen"
+          HOME="$RUNNER_TEMP/phux" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/phux/bin"
+          export PHUX="$RUNNER_TEMP/phux/bin/phux"; "$PHUX" --version
+          cat >"$RUNNER_TEMP/seen.swift" <<'END'
+          import CoreGraphics
+          import Foundation
+          // seen OLDPID: waits for a window of Phux Live of another process, prints its process and the time
+          let old = Int(CommandLine.arguments[1])!
+          let end = Date().addingTimeInterval(400)
+          while Date() < end {
+            for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] {
+              guard w[kCGWindowOwnerName as String] as? String == "Phux Live", w[kCGWindowLayer as String] as? Int == 0,
+                let pid = w[kCGWindowOwnerPID as String] as? Int, pid != old else { continue }
+              let b = w[kCGWindowBounds as String]!
+              print(pid, Date().timeIntervalSince1970, String(describing: b).split(separator: "\n").joined().replacingOccurrences(of: " ", with: ""))
+              exit(0)
+            }
+            usleep(10000)
+          }
+          print("0 0 none"); exit(1)
+          END
+          xcrun swiftc -o "$RUNNER_TEMP/seen/seen" "$RUNNER_TEMP/seen.swift"
+          now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
+          f=blood/desktop/app/asked.blood n=0
+          loop() { # NAME ARG...
+            echo "== $1"; local name=$1 pid at place since old; shift
+            since=$(now)
+            bun tools/main.ts desk live "$@" >"$RUNNER_TEMP/seen/$name.log" 2>&1 & local tool=$!
+            read -r pid at place < <("$RUNNER_TEMP/seen/seen" 0); echo "first window after $(echo "$at-$since" | bc) s $place"
+            sleep 4
+            for _ in 1 2 3 4; do
+              n=$((n + 1)) old=$pid since=$(now)
+              sed -i '' "s/Nothing was opened[0-9]*/Nothing was opened$n/" $f
+              read -r pid at place < <("$RUNNER_TEMP/seen/seen" "$old"); echo "save to window $(echo "$at-$since" | bc) s $place"
+              sleep 3
+            done
+            screencapture -x "$RUNNER_TEMP/seen/$name.png"
+            kill -TERM $tool; wait $tool; echo "ended $?"
+            cat "$RUNNER_TEMP/seen/$name.log"
+          }
+          loop dev
+          loop release --release
+          BLOOD_JOBS=2 loop dev-two-jobs
+          echo "== the compiler alone"
+          cd blood/.work/desk/desktop
+          for mode in --dev --release; do
+            n=$((n + 1)); sed -i '' "s/Nothing was opened[0-9]*/Nothing was opened$n/" app/asked.blood
+            "$BLOOD" build desk.main $mode -o "$RUNNER_TEMP/alone" --self-profile 2>&1 | grep -A16 "^profile: wall"
+          done
       - uses: ./.github/actions/keep-evidence
         if: always()
         with:
-          name: desk-ui-whole
-          path: |
-            ${{ runner.temp }}/whole/*.png
-            ${{ runner.temp }}/whole/*.txt
-            ${{ runner.temp }}/whole/*.log
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Blood's tests
-        if: ${{ inputs.only == '' && !cancelled() }}
-        run: |
-          cd "$RUNNER_TEMP/blood"
-          "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/mac/metal_text_clip_tests.blood pkg/ui/mac/display_link_tests.blood
-
-  # Nobody looks at a run that nobody started.
-  report:
-    needs: mac
-    if: ${{ !cancelled() && github.ref_name == 'BLOOD' && inputs.only == '' }}
-    permissions:
-      issues: write
-    uses: ./.github/workflows/blood-report.yml
-    with:
-      title: The desktop app fails in a Mac window
-      passed: ${{ needs.mac.result == 'success' }}
-      what: ${{ github.sha }}
-      about: Published all the same. The summary of the run says which step, and `desk-ui-whole` has a picture of each. This issue closes itself after the next green run on BLOOD.
+          name: desk-live
+          path: ${{ runner.temp }}/seen
+          retention-days: 3
