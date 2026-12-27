@@ -345,9 +345,7 @@ Adding an item or field keeps `schema_version`; renaming or removing bumps it.
 
 `--json` follows [JSON output and errors](./scripting.md#json-output-and-errors);
 `phux watch` lines carry no `schema_version` but follow the same rule. The
-wire follows [Compatibility](./compatibility.md). Each `contract:` block on
-this page is checked by
-[`client_contract.rs`](../crates/phux/src/commands/agent/client_contract.rs).
+wire follows [Compatibility](./compatibility.md).
 
 ## Not shipped
 

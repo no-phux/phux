@@ -10,8 +10,8 @@ Every phux client talks to a server in binary messages, and so can yours.
 This is protocol 2, of phux 2.0. Each message, with its fields and what they
 mean, is in [`wire-schema-2.json`](./spec/wire-schema-2.json) and, as Rust, in
 [`phux_protocol::v2`](../crates/phux-protocol/src/v2). The
-[1.x protocol](#the-1x-protocol) is further down: the iPhone app and the
-[web client](../clients/phux-web) still speak it to a 1.x server.
+[1.x protocol](#the-1x-protocol) is further down: the iPhone app
+still speaks it to a 1.x server.
 
 If you can run `phux`, you may not need any of this:
 [its JSON](./building.md) has the same.
@@ -142,8 +142,7 @@ one against the rules.
 
 ## The 1.x protocol
 
-For the iPhone app and [`phux-web`](../clients/phux-web), which use it with a 1.x
-server. A 2.0 server does not speak it. Frames and fields are in
+For the iPhone app, which uses it with a 1.x server. A 2.0 server does not speak it. Frames and fields are in
 [`wire-schema.json`](./spec/wire-schema.json), and permissions in the
 [kinds reference](./reference/kinds.md). [Compatibility](./compatibility.md) says what
 an older or a newer side does.

@@ -10,6 +10,23 @@ Clients and servers with the same protocol major can connect even when their fea
 Different majors fail with `VERSION_INCOMPATIBLE`. Check feature bits before
 using an operation an older peer may lack.
 
+## Not in phux 2.0 yet
+
+These commands of phux 1.x say so and do nothing. New versions are being made.
+
+| Command | Was for |
+| --- | --- |
+| `phux share` | A folder that agents both use, and links to watch a session in a browser |
+| `phux chat` | Messages with somebody else's agent |
+| `phux project` | Opening a checkout with its layout. For its worktrees there is `phux worktree list --json` |
+| `phux mission` | A list of tasks, each started with its own agent |
+| `phux fleet` | Signed counts and signed work between machines |
+| `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
+
+The web client is not there either. What these kept on disk stays where it is,
+untouched, for the new versions. Until then `phux channel stable` goes back to
+phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
+
 ## A newer client, an older server
 
 The older server answers what it does not know and keeps the connection:

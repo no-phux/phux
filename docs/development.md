@@ -158,31 +158,10 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
-| browser client | `just web-check` |
 | desktop and mobile app (Rune) | `just rune-check` |
 | everything | `just check` |
 
 Run `just doctor <scope>` for the area first.
-
-## Browser client
-
-Client work uses the committed `clients/phux-web/vendor/ghostty-vt.wasm`
-and needs no engine compiler. It needs the Rust wasm target
-(`bun tools/main.ts setup-rust web`), Node, `wasm-pack`, `binaryen`, and
-`wasm-bindgen-cli` at the exact version the client manifests pin;
-`just doctor web` checks all of them.
-
-```sh
-cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg
-wasm-pack test --node
-```
-
-Browser e2e needs Chrome and a matching chromedriver. The client speaks 1.x, so
-`bun tools/main.ts web-browser` builds the demo server of the released phux in
-`.config/old-phux.json` and tests against that.
-The engine is built from [blood/engine](../blood/engine/README.md). The `blood`
-workflow rebuilds and commits it. To build it yourself, set `BLOOD` to the
-compiler and run `bash clients/phux-web/scripts/build-vt-wasm.sh`.
 
 ## Rune desktop
 

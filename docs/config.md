@@ -48,8 +48,8 @@ phux migrate --source zellij --print
 Without `--print`, [`phux migrate`](./reference/cli.md#phux-migrate) opens
 that prompt in your coding agent to edit, check and reload the file and
 report skipped bindings. Review the diff, then run `phux config keys`.
-Recreate Zellij layouts in a [project recipe](./projects.md). Ghostty, Herdr
-and [Rex](./lua.md) are also sources.
+Zellij layouts are not taken along. Ghostty, Herdr and [Rex](./lua.md) are
+also sources.
 
 To import a running tmux without an agent, preview or save with `--output`
 (refuses to overwrite files):
