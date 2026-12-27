@@ -91,6 +91,11 @@ impl Far {
         ends: Ends,
         no_server: NoServer,
     ) -> Result<Self, Refusal> {
+        if linked(computer).is_none()
+            && let Some(entry) = remote::find(computer)
+        {
+            entry.warn_if_renewal_due();
+        }
         let (ready, opened) = mpsc::sync_channel(1);
         let (done, over) = oneshot::channel();
         let name = computer.to_owned();
