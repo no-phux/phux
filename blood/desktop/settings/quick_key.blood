@@ -25,10 +25,6 @@ priv fn switch_quick(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 }
 
 /// Whether the session of a quick terminal is to be kept apart: this app opens one, or the old app does.
-pub fn has_quick(layers: [bphux.input.Layer], own: str, prefs: str, mac: bool) -> bool {
-    read_of(layers, own).keeps_quick(layers, prefs, mac)
-}
-
 pub fn Read.keeps_quick(read: Read, layers: [bphux.input.Layer], prefs: str, mac: bool) -> bool {
     if quick_key(read, mac) is .Some(_) { return true }
     let fault = ""
