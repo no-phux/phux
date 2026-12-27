@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 
 use super::bridge::{Bridge, Ending};
 use super::far::{self, WAY_ENV};
-use phux_client::attach::connection::Connection;
+use phux_client::attach::connection;
 use phux_client::attach::{AttachError, Dial};
+use phux_client_runtime::dial::DIAL_TIMEOUT;
 use phux_client_runtime::session::Session;
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
@@ -192,12 +193,9 @@ async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachErro
     Ok(())
 }
 
-/// Whether to greet with 2.0 there. A 1.x server refuses that greeting, and over
-/// QUIC the connection ends before its words arrive, so there it is asked.
+/// Whether to greet with 2.0 there.
 async fn speaks_two(dial: &Dial) -> bool {
-    let loses_words = matches!(dial, Dial::Quic(_) | Dial::Iroh(_));
-    is_line_two(&default_socket_path())
-        && !(loses_words && Connection::connect_dial(dial).await.is_ok())
+    is_line_two(&default_socket_path()) && !connection::is_old(dial, "phux", DIAL_TIMEOUT).await
 }
 
 async fn attached(
@@ -216,12 +214,11 @@ async fn attached(
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
     // First, so that a failure is said on an untouched terminal.
-    let first = match dial {
-        Dial::Uds(_) => None,
-        _ => {
-            let (first, is_two) = tokio::join!(Session::dial(dial), speaks_two(dial));
-            Some((first.map_err(AttachError::from)?, is_two))
-        }
+    let first = if matches!(dial, Dial::Uds(_)) {
+        None
+    } else {
+        let (first, is_two) = tokio::join!(Session::dial(dial), speaks_two(dial));
+        Some((first.map_err(AttachError::from)?, is_two))
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.
