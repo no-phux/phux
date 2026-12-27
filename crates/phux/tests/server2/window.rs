@@ -193,16 +193,19 @@ fn a_program_with_windows_is_a_tile_like_any_other() {
     call(client, form, "scroll", &json!({"dx": 40, "dy": 200})).unwrap();
     client.until("it scrolls further", |client| title(client, form) != was);
     call(client, form, "key", &json!({"key": "Control+a"})).unwrap();
-    // It does not say what is marked with a key.
-    call(client, form, "key", &json!({"key": "Control+c"})).unwrap();
-    until("what is copied", || {
-        let copied = reads(client, form, "copy").ok()?;
-        let copied: serde_json::Value = serde_json::from_slice(&copied).ok()?;
-        (copied["text"] == "hé").then_some(())
-    });
     call(client, form, "paste", &json!({"text": "Grüße"})).unwrap();
     client.until("it is pasted", |client| {
         title(client, form).is_some_and(|title| title.starts_with("Grüße at"))
+    });
+    // After the paste: a browser that is slow to copy would replace what is
+    // to be pasted.
+    for keys in ["Control+a", "Control+c", "End"] {
+        call(client, form, "key", &json!({"key": keys})).unwrap();
+    }
+    until("what is copied", || {
+        let copied = reads(client, form, "copy").ok()?;
+        let copied: serde_json::Value = serde_json::from_slice(&copied).ok()?;
+        (copied["text"] == "Grüße").then_some(())
     });
     assert!(read(client, form, "look").starts_with(b"\x89PNG"));
 

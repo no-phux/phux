@@ -66,6 +66,8 @@ pub(crate) struct View {
     pictures: mpsc::UnboundedReceiver<Drawn>,
     /// Who waits for a picture of now.
     looks: Vec<u64>,
+    /// They were given none yet, and it is to be tried again.
+    looks_again: bool,
 }
 
 pub(crate) async fn until(due: Option<Instant>) {
@@ -101,6 +103,7 @@ impl View {
             draws,
             pictures,
             looks: Vec::new(),
+            looks_again: false,
         })
     }
 
@@ -165,11 +168,6 @@ impl View {
         self.outlet.is_watched() && !self.outlet.is_busy() && !self.is_drawing
     }
 
-    /// Whether whoever asked has to be given a picture by trying again.
-    const fn tries_again(&self) -> bool {
-        self.dark.is_some() && !self.looks.is_empty()
-    }
-
     /// When the next picture may be taken.
     fn next_at(&self) -> Instant {
         let is_long = self.dark.is_some_and(|since| since.elapsed() >= GIVES_UP);
@@ -178,14 +176,14 @@ impl View {
 
     fn due(&self) -> Option<Instant> {
         let at = self.next_at();
-        ((self.wants() || self.tries_again()) && at > Instant::now()).then_some(at)
+        ((self.wants() || self.looks_again) && at > Instant::now()).then_some(at)
     }
 
     /// Have the next picture of the film taken: at once when somebody new
     /// looks, and else as soon as something changes.
     fn films(&mut self) -> Result<()> {
         let is_due = self.next_at() <= Instant::now();
-        if is_due && self.tries_again() {
+        if is_due && std::mem::take(&mut self.looks_again) {
             self.screen.shoot(Why::Look, false)?;
         }
         if !self.outlet.is_watched() {
@@ -203,11 +201,13 @@ impl View {
         let Some(shot) = shot else {
             // It had another size by then, or shows nothing.
             self.is_new |= why == Why::Film;
+            self.looks_again |= why == Why::Look;
             self.shot = Instant::now();
             let since = *self.dark.get_or_insert(self.shot);
             if since.elapsed() >= GIVES_UP {
                 let asked = std::mem::take(&mut self.looks);
                 self.answers(asked, &Err(Error::other("it shows nothing now")));
+                self.looks_again = false;
             }
             return;
         };

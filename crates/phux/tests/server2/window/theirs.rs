@@ -109,7 +109,7 @@ fn nothing_stays_held_on_the_screen_of_whoever_sits_there() {
     let page = desk.server.home.path().join("held.html");
     let says_all = "<title>-</title><body style='height:100vh;margin:0'><script>\
         for (const [on, c] of [['keydown', 'd'], ['keyup', 'u'], ['mousedown', 'D'], ['mouseup', 'U']])\
-        addEventListener(on, () => document.title += c)</script>";
+        addEventListener(on, () => document.title = (document.title + c).slice(-4))</script>";
     std::fs::write(&page, says_all).unwrap();
     let mut argv = shows(&desk.server, "");
     argv.pop();
@@ -135,7 +135,6 @@ fn nothing_stays_held_on_the_screen_of_whoever_sits_there() {
         read(&mut desk.client, form, "look");
         title(&desk.client, form)?.ends_with('U').then_some(())
     });
-    let was = title(&desk.client, form).unwrap();
     let pressed = KeyEvent {
         action: KeyAction::Press,
         key: PhysicalKey::A,
@@ -146,11 +145,12 @@ fn nothing_stays_held_on_the_screen_of_whoever_sits_there() {
         unshifted_codepoint: None,
     };
     client.event_in(view, &InputEvent::Key(pressed));
-    says(&mut desk.client, form, &format!("{was}du"));
+    // Clicks that it heard late came before this.
+    says(&mut desk.client, form, "DUdu");
     pointer(client, view, MouseAction::Press, MouseButton::Left);
-    says(&mut desk.client, form, &format!("{was}duD"));
+    says(&mut desk.client, form, "UduD");
     client.send(ViewClose { stream: view });
-    says(&mut desk.client, form, &format!("{was}duDU"));
+    says(&mut desk.client, form, "duDU");
 }
 
 /// Not by Wayland or X11, nor by the bus, on which portals and the clipboard's

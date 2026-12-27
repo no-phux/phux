@@ -244,6 +244,7 @@ fn measure(picture: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+#[track_caller]
 pub fn call(
     client: &mut Client,
     block: BlockKey,
@@ -305,6 +306,7 @@ fn note(client: &Client, block: BlockKey) -> Option<String> {
     view.live_of(block)?.status.as_ref()?.note.clone()
 }
 
+#[track_caller]
 pub fn says(client: &mut Client, block: BlockKey, what: &str) {
     client.until(what, |client| title(client, block).as_deref() == Some(what));
 }
