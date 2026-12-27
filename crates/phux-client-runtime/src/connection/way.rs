@@ -8,11 +8,12 @@ use bytes::Bytes;
 use thiserror::Error;
 
 use super::driver::diagnose;
-use super::establish::{establish, sign_in};
+use super::establish::{establish, plan, sign_in};
 use super::io::waits::Waits;
 use super::io::{Io, LinkError, SEND_BUDGET};
+use super::trace::phase;
 use super::{ConnectionEnd, Target, Transport};
-use crate::dial::{PlanError, dial_message, timed_out};
+use crate::dial::{Dial, dial_message, timed_out};
 use crate::reconnect::is_fatal_refusal;
 
 /// Where a 2.0 server listens while a 1.x server beside it has the port that
@@ -50,6 +51,19 @@ impl WayError {
     }
 }
 
+/// What carries it, for the record.
+const fn over(dial: &Dial) -> &'static str {
+    match dial {
+        Dial::Uds(_) => "over_socket",
+        Dial::Ssh { .. } => "over_ssh",
+        Dial::Linked { .. } => "over_link",
+        Dial::Quic(_) => "over_quic",
+        Dial::Ws(_) => "over_ws",
+        #[cfg(feature = "iroh")]
+        Dial::Iroh(_) => "over_iroh",
+    }
+}
+
 /// One connection, before anything was said on it. It sends and brings whole
 /// frames, and a call that is dropped loses none.
 #[derive(Debug)]
@@ -72,17 +86,22 @@ impl Way {
         let name = &target.name;
         // Boxed: an iroh dial is long.
         let made = Box::pin(async {
-            let dial = target.plan_dial().await.map_err(|why| match why {
-                PlanError::Refused(why) => ConnectionEnd::Refused(why),
-                PlanError::Unresolved(why) => ConnectionEnd::Dropped(Some(why)),
-            })?;
+            phase("dial_started");
+            let dial = plan(target).await?;
+            phase(over(&dial));
             sign_in(&dial).await.map_err(|why| why.end(name))?;
             establish(&dial).await.map_err(|why| why.end(name))
         });
         let made = tokio::time::timeout(within, made).await;
-        let late = || ConnectionEnd::Dropped(Some(timed_out(name, within)));
+        let late = || {
+            phase("dial_deadline");
+            ConnectionEnd::Dropped(Some(timed_out(name, within)))
+        };
         match made.unwrap_or_else(|_| Err(late())) {
-            Ok(io) => Ok(Self::over(io, name.clone(), SEND_BUDGET)),
+            Ok(io) => {
+                phase("dial_connected");
+                Ok(Self::over(io, name.clone(), SEND_BUDGET))
+            }
             Err(end) => Err(match diagnose(target, end).await {
                 ConnectionEnd::Refused(why) => WayError::Refused(why),
                 ConnectionEnd::Dropped(Some(why)) => WayError::broke(why),

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use phux_client_runtime::connection::phase;
 use phux_core::SessionKey;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
@@ -17,6 +18,13 @@ use crate::blocks::link::LinkError;
 
 /// What was asked for last may still go out after nobody looks any more.
 const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// More than a person types. How long it takes to go up says nothing about
+/// whether the server is there.
+const LONG: usize = 4096;
+
+/// What the slowest network that is still waited for takes in a second.
+const SLOW: u64 = 8192;
 
 /// Why it is over.
 pub(super) enum Ended {
@@ -39,6 +47,10 @@ pub(super) struct Serve<'a> {
     asked: Option<Instant>,
     /// How much of a long message was here then.
     partial: usize,
+    /// How many bytes of long messages were sent.
+    long: u64,
+    /// How many of them have arrived there.
+    arrived: u64,
 }
 
 impl<'a> Serve<'a> {
@@ -58,6 +70,8 @@ impl<'a> Serve<'a> {
             heard: Instant::now(),
             asked: None,
             partial: 0,
+            long: 0,
+            arrived: 0,
         })
     }
 
@@ -111,7 +125,7 @@ impl<'a> Serve<'a> {
     async fn step(&mut self) -> Result<(), LinkError> {
         let until = self.asked.map_or_else(
             || self.heard + self.tries.quiet,
-            |asked| asked + self.tries.answers,
+            |asked| asked + self.answers_within(),
         );
         tokio::select! {
             said = timeout_at(until, self.line.next()) => match said {
@@ -122,11 +136,17 @@ impl<'a> Serve<'a> {
         }
     }
 
+    /// The answer comes after everything that goes up before the question.
+    fn answers_within(&self) -> Duration {
+        self.tries.answers + Duration::from_secs((self.long - self.arrived) / SLOW)
+    }
+
     /// Nothing was heard in time.
     fn is_quiet(&mut self) -> Result<(), LinkError> {
         let partial = self.line.way.partial();
         if self.asked.is_some() && partial == self.partial {
-            return Err(LinkError::Silent(self.tries.answers));
+            phase("probe_deadline");
+            return Err(LinkError::Silent(self.answers_within()));
         }
         self.partial = partial;
         self.is_it_there()
@@ -134,7 +154,7 @@ impl<'a> Serve<'a> {
 
     fn is_it_there(&mut self) -> Result<(), LinkError> {
         self.asked = Some(Instant::now());
-        self.line.queue(ask::Ping { nonce: 0 })
+        self.line.queue(ask::Ping { nonce: self.long })
     }
 
     fn do_asked(&mut self) -> Result<(), LinkError> {
@@ -144,7 +164,11 @@ impl<'a> Serve<'a> {
         }
         self.queue(asked.say)?;
         if asked.moved {
+            phase("path_changed");
             self.line.way.moves();
+        }
+        if asked.look {
+            phase("nudge_requested");
         }
         if asked.look || asked.moved {
             self.is_it_there()?;
@@ -174,14 +198,21 @@ impl<'a> Serve<'a> {
 
     fn queue(&mut self, messages: Vec<FromClient>) -> Result<(), LinkError> {
         for message in messages {
+            let before = self.line.way.waiting();
             self.line.queue(message)?;
+            let len = self.line.way.waiting() - before;
+            if len > LONG {
+                self.long += len as u64;
+                self.line.queue(ask::Ping { nonce: self.long })?;
+            }
         }
         Ok(())
     }
 
     fn hear(&mut self, message: ToClient) -> Result<(), LinkError> {
         self.heard = Instant::now();
-        if matches!(message, ToClient::Pong(_)) {
+        if let ToClient::Pong(pong) = message {
+            self.arrived = self.arrived.max(pong.nonce.min(self.long));
             self.asked = None;
             return Ok(());
         }
@@ -190,8 +221,11 @@ impl<'a> Serve<'a> {
         if let Some(asked) = &mut self.asked {
             *asked = self.heard;
         }
-        if let Some((operation, how)) = self.owed.hear(&message, self.line.hello.server) {
-            self.inner.happened(News::Became { operation, how }, |_| {});
+        let over = self.owed.hear(&message, self.line.hello.server);
+        if !over.is_empty() {
+            for (operation, how) in over {
+                self.inner.happened(News::Became { operation, how }, |_| {});
+            }
             return self.do_owed();
         }
         let mut shared = self.inner.lock();

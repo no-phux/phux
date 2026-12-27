@@ -5,9 +5,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phux_client_runtime::Target;
-use phux_client_runtime::connection::{Way, WayError};
+use phux_client_runtime::connection::{Way, WayError, phase};
 use phux_client_runtime::session::{Session, control_caps};
+use phux_client_runtime::{Target, Transport};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
@@ -57,9 +57,14 @@ impl Line {
     ) -> Result<Self, LinkError> {
         let way = Way::dial(target, within).await?;
         let greeted = tokio::time::timeout(within, Self::greet(way, name)).await;
-        match greeted.map_err(|_| LinkError::Silent(within))? {
+        let late = |_| {
+            phase("hello_deadline");
+            LinkError::Silent(within)
+        };
+        match greeted.map_err(late)? {
             // It let this one in, and then it hung up on its first word.
             Err(LinkError::Io(_) | LinkError::Over(None)) if is_old(target, name, within).await => {
+                phase("answered_old");
                 Err(LinkError::Old)
             }
             greeted => greeted,
@@ -68,10 +73,19 @@ impl Line {
 
     async fn greet(mut way: Way, name: &str) -> Result<Self, LinkError> {
         queue(&mut way, ask::Hello::new(name))?;
-        match next(&mut way).await? {
-            ToClient::HelloOk(hello) => Ok(Self { way, hello }),
+        way.flush().await?;
+        phase("hello_sent");
+        let said = next(&mut way).await?;
+        phase("hello_received");
+        match said {
+            ToClient::HelloOk(hello) => {
+                phase("answered_two");
+                phase("hello_accepted");
+                Ok(Self { way, hello })
+            }
             // Only a 1.x server says so to this one.
             ToClient::Failed(no) if no.code == ErrorCode::VersionIncompatible => {
+                phase("answered_old");
                 Err(LinkError::Old)
             }
             ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
@@ -92,13 +106,18 @@ impl Line {
 }
 
 /// Whether a 1.x server answers there. Over QUIC one hangs up before its
-/// refusal of a 2.0 client is out, so it is asked in its own words.
+/// refusal of a 2.0 client is out, so it is asked in its own words. Nowhere
+/// else: another way may ask the person to sign in once more.
 async fn is_old(target: &Target, name: &str, within: Duration) -> bool {
-    let Ok(dial) = target.plan().await else {
+    if !matches!(target.transport, Transport::Quic(_) | Transport::Iroh(_)) {
         return false;
-    };
-    let asks = Box::pin(Session::connect(&dial, name.to_owned(), control_caps()));
-    matches!(tokio::time::timeout(within, asks).await, Ok(Ok(_)))
+    }
+    let asks = Box::pin(async {
+        let dial = target.plan().await.ok()?;
+        let session = Session::connect(&dial, name.to_owned(), control_caps());
+        session.await.ok()
+    });
+    matches!(tokio::time::timeout(within, asks).await, Ok(Some(_)))
 }
 
 async fn local(socket: &Path) -> Result<Way, LinkError> {
