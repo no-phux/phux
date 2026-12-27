@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{CreatorName, Facts, FlavorName, Opaque, PluginId};
+use phux_core::block::{BlockKey, CreatorName, Facts, FlavorName, Opaque, PluginId};
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::wire::frame::ControlClass;
 use serde::{Deserialize, Serialize};
@@ -232,6 +232,11 @@ pub struct MethodSpec {
     /// activity.
     #[serde(default)]
     pub drives: bool,
+    /// Which argument names another block, and what a caller needs there. Its
+    /// creator is told which block that is in [`super::Call::names`], and
+    /// takes it from nowhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<BlockArg>,
     /// JSON Schema text for the arguments.
     #[serde(default)]
     pub args_schema: Option<String>,
@@ -254,6 +259,31 @@ impl MethodSpec {
             Effect::Read => self.need.verbs,
             Effect::Write | Effect::Dangerous => self.need.verbs.union(Verbs::of(&[Verb::Input])),
         }
+    }
+}
+
+/// An argument that names a block of this server by its key. The arguments of
+/// such a method are a JSON object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockArg {
+    /// The name of the argument.
+    pub arg: Tag,
+    /// What a caller needs on that block.
+    pub need: Need,
+}
+
+impl BlockArg {
+    /// The block that these arguments name.
+    ///
+    /// # Errors
+    ///
+    /// They name none.
+    pub fn read(&self, args: &Opaque) -> Result<BlockKey, Refused> {
+        let args: serde_json::Value = serde_json::from_slice(&args.bytes)
+            .map_err(|why| Refused::new(format!("the arguments are not JSON: {why}")))?;
+        let key = args.get(self.arg.as_str()).and_then(|key| key.as_str());
+        let key = key.and_then(|key| key.parse().ok());
+        key.ok_or_else(|| Refused::new(format!("{} has to be the key of a block", self.arg)))
     }
 }
 

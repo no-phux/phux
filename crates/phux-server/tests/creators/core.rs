@@ -459,6 +459,7 @@ impl Core for Server {
         let method = Method {
             name: used.method,
             args: used.args,
+            names: None,
             from: used.from,
             operation,
         };

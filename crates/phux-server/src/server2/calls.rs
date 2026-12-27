@@ -15,7 +15,7 @@ use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::forward::{FORWARDS, READ};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
+use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, NamedBlock, Need, Refused};
 use tokio::sync::oneshot::error::RecvError;
 
 use super::asks::{not_allowed, not_found};
@@ -153,12 +153,14 @@ impl Server {
         let longest = Duration::from_millis(spec.timeout_ms.into()) + SLACK;
         let within = ask.within_ms.map(|ms| Duration::from_millis(ms.into()));
         let within = within.map_or(longest, |within| within.min(longest));
+        let args = Opaque {
+            format: ask.args.format.as_str().into(),
+            bytes: ask.args.bytes,
+        };
         let method = Method {
             name: spec.name.clone(),
-            args: Opaque {
-                format: ask.args.format.as_str().into(),
-                bytes: ask.args.bytes,
-            },
+            names: self.named_by(one, spec, &args)?,
+            args,
             from: one.caller.attribution(),
             operation: ask
                 .operation
@@ -272,6 +274,29 @@ impl Server {
             return Err(no);
         }
         Ok(())
+    }
+
+    /// The block that the arguments name, if this client may do there what the
+    /// method declares.
+    fn named_by(
+        &self,
+        one: &Client,
+        spec: &MethodSpec,
+        args: &Opaque,
+    ) -> Result<Option<NamedBlock>, No> {
+        let Some(names) = &spec.names else {
+            return Ok(None);
+        };
+        let key = names.read(args).map_err(|why| failed(why.into()))?;
+        let block = self.known.block(key);
+        let block = block.filter(|block| one.viewer().sees_row(block));
+        let block = block.ok_or_else(|| not_found("that block"))?;
+        let what = format!("use {} with that block", spec.name);
+        one.rights.check(&names.need, On::Block(block), &what)?;
+        Ok(Some(NamedBlock {
+            block: key,
+            alias: block.alias,
+        }))
     }
 
     fn may_still(&self, one: &Client, whose: &Whose, spec: &MethodSpec) -> Result<(), No> {
@@ -446,6 +471,7 @@ mod tests {
             effect,
             need: Need::of(&[Verb::Input]),
             drives: false,
+            names: None,
             args_schema: None,
             result_schema: None,
             repeat: Repeat::Once,

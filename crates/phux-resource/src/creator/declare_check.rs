@@ -169,6 +169,9 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
 
 fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
     out.need(&method.need, &join(at, "need"));
+    if let Some(names) = &method.names {
+        out.need(&names.need, &join(at, "names.need"));
+    }
     // It may need more than looking takes, such as a file does that whoever
     // may type could read there.
     let reads = method.effect == Effect::Read;

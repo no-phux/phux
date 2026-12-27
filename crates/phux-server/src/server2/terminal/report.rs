@@ -24,6 +24,7 @@ pub(super) fn method() -> MethodSpec {
         effect: Effect::Write,
         need: Need::of(&[Verb::Bind]),
         drives: false,
+        names: None,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Safe,

@@ -380,6 +380,7 @@ mod tests {
                 evidence: Open::Known(Evidence::Issued),
                 label: None,
             },
+            names: None,
             operation: Some(OperationId::from_bytes([operation; 16])),
             within_ms: 1000,
         };
