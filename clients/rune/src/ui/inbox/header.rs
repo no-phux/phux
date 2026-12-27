@@ -4,7 +4,7 @@
 use rune::{El, row, text};
 
 use crate::desk::{Desk, NoticeKind};
-use crate::ui::phone::{navigation::page_header, sheet::below_grabber};
+use crate::ui::phone::{close_button, navigation::page_header, sheet::below_grabber};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Level, Pressable, heading};
 
@@ -102,7 +102,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .child(rune::el().grow(1.0))
             .children(clear_all);
     }
-    let close = crate::ui::phone::close_button(desk, "inbox-close", "Close Inbox", t)
+    let close = close_button(desk, "inbox-close", "Close Inbox", t)
         .role("button")
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| {
             // The same dismissal as Escape, including clearing the draft.

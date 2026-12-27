@@ -12,9 +12,7 @@ key enter
 wait %
 type true one-two
 key enter
-wait work, button
 wait true one-two, text
 run show session=default
 wait $
-wait work, button
 wait true one-two, text

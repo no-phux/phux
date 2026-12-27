@@ -6,8 +6,6 @@
 //! out of views (`TextStyle::new`, `El::box_shadow`, `Spring::new`, colour
 //! literals) are legal here and nowhere else. Views read `Tokens`.
 
-#[cfg(test)]
-use crate::num;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -444,7 +442,7 @@ impl Tokens {
         }
         let mix = |t: u8, u: u8| {
             let v = (f32::from(t) * ta + f32::from(u) * ua * (1.0 - ta)) / a;
-            num::sat_u8(v.round())
+            crate::num::sat_u8(v.round())
         };
         let (tr, ur) = (top.rgb(), under.rgb());
         Rgb8 {
@@ -452,7 +450,7 @@ impl Tokens {
             g: mix(tr.g, ur.g),
             b: mix(tr.b, ur.b),
         }
-        .with_alpha_byte(num::sat_u8((a * 255.0).round()))
+        .with_alpha_byte(crate::num::sat_u8((a * 255.0).round()))
         .paint()
     }
 
