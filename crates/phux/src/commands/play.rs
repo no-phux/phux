@@ -22,7 +22,9 @@ use phux_record::cast::{CastEvent, CastHeader, EventCode, read_cast};
 use phux_record::playback::{Speed, due_at, pass_duration};
 use phux_record::timeline::clamp_idle;
 
-use crate::commands::{SpawnSplit, cli_runtime, resize::parse_geometry, two};
+#[cfg(feature = "line2")]
+use crate::commands::two;
+use crate::commands::{SpawnSplit, cli_runtime, resize::parse_geometry};
 
 /// Written between loop passes: DECSTR, leave the alternate screen, erase
 /// screen and scrollback, home. Not `RIS`, which would also reset the grid size
@@ -153,8 +155,13 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
     };
 
     let plays = writer_argv(&exe, &file, &socket_path, args);
-    let place = (args.split, args.ratio);
-    if let Some(pane) = two::play::opens(&socket_path, plays.clone(), args.target, place) {
+    #[cfg(feature = "line2")]
+    if let Some(pane) = two::play::opens(
+        &socket_path,
+        plays.clone(),
+        args.target,
+        (args.split, args.ratio),
+    ) {
         return pane.map_or_else(
             |code| code,
             |pane| report(&ResourceId::local(pane), &file, &loaded, args),
@@ -417,6 +424,7 @@ fn sized(
     pane: Option<&ResourceId>,
     (cols, rows): (NonZeroU16, NonZeroU16),
 ) -> Option<(u32, u32)> {
+    #[cfg(feature = "line2")]
     if let Some(size) = two::play::sizes(socket, (cols.get(), rows.get())) {
         return size.ok();
     }
