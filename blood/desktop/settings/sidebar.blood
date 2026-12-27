@@ -65,7 +65,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "group-app" => ("☷", f.look.quiet),
             "theme" => ("◐", f.look.warn),
             "check-update" => ("↓", f.look.good),
-            _ => (if f.mac { "⌘" } else { "⇧" }, f.look.accent),
+            _ => (if f.mac { "⌘" } else { "K" }, f.look.accent),
         }
         let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: f.look.finish.control }
         v.row("tile", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(tile) }) { mut v =>

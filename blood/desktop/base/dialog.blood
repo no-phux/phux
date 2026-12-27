@@ -85,7 +85,7 @@ pub fn sign(f: Facts, key: ui.KeyIn) -> str { if key is .Escape { "Esc" } else {
 pub const TYPED: str = "place/keys/box/field"
 
 /// What an empty field says can be typed there. The caret stands at its start, and would touch the first letter.
-pub fn hinted(text: str) -> str { "\u{2009}$text" }
+pub fn hinted(text: str) -> str { " $text" }
 
 /// What is typed to look for something, with a line below it. `empty` says what can be typed, and
 /// `pressed` gets every key before the field does.
