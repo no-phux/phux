@@ -57,10 +57,7 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
-    /// Of its last picture.
-    pub(super) size: Option<Size>,
-    /// Its last picture left something out.
-    pub(super) lacks: bool,
+    pub(super) had: Had,
     /// For a client that says when it has shown one.
     pub(super) pace: Option<Pace>,
     /// When it was last sent a picture, by [`Views::turns`].
@@ -71,6 +68,22 @@ pub(super) struct View {
     pub(super) up: Option<Body>,
     /// It is over once it has its picture.
     pub(super) ending: Option<EndWhy>,
+}
+
+/// What a view's last picture was.
+#[derive(Debug, Default)]
+pub(super) struct Had {
+    size: Option<Size>,
+    /// It left something out.
+    lacks: bool,
+}
+
+impl Had {
+    /// Whether another one shows no more than this, were there no newer output.
+    fn is_like(&self, cut: &Cut) -> bool {
+        let fills = self.lacks && !cut.leaves_out;
+        self.size == cut.size && !fills
+    }
 }
 
 /// How far a view is.
@@ -207,9 +220,7 @@ impl Server {
     fn has_all(&self, id: ViewId, cut: &Cut) -> bool {
         let view = self.views.all.get(&id);
         view.is_some_and(|view| {
-            view.size == cut.size
-                && (cut.leaves_out || !view.lacks)
-                && matches!(view.state, State::Follows(last) if last >= cut.after)
+            view.had.is_like(cut) && matches!(view.state, State::Follows(last) if last >= cut.after)
         })
     }
 
@@ -290,8 +301,10 @@ impl Server {
         };
         view.cuts += 1;
         view.state = State::Follows(cut.after);
-        view.size = cut.size;
-        view.lacks = cut.leaves_out;
+        view.had = Had {
+            size: cut.size,
+            lacks: cut.leaves_out,
+        };
         if own {
             view.up = None;
         }

@@ -12,7 +12,7 @@ use phux_resource::creator::{
 };
 use tokio::task::LocalSet;
 
-use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
+use super::{BEHIND_BYTES, COMES_WITHIN, Had, Held, Pace, State, View, ViewId};
 use crate::server2::client::{Out, Written};
 use crate::server2::fixture::{a_client, a_host};
 use crate::server2::host::Host;
@@ -106,8 +106,7 @@ impl Waiting {
             }),
             pace: None,
             turn: 0,
-            size: None,
-            lacks: false,
+            had: Had::default(),
             missed: false,
             up: None,
             ending: None,
@@ -209,8 +208,7 @@ fn like(of: &View, state: State) -> View {
         state,
         pace: None,
         turn: 0,
-        size: None,
-        lacks: false,
+        had: Had::default(),
         missed: false,
         up: None,
         ending: None,
