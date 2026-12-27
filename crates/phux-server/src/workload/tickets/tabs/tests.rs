@@ -192,12 +192,12 @@ fn without_the_list_a_tab_has_nothing() -> Tested {
     );
 
     let list = place.registry.with_file_name("guests");
-    let whole = std::fs::read(&list)?;
+    let away = place.registry.with_file_name("away");
+    std::fs::rename(&list, &away)?;
+    assert_eq!(place.scope(&tab), None, "it is gone");
     std::fs::write(&list, "{")?;
     assert_eq!(place.scope(&tab), None, "it can't be read");
-    std::fs::remove_file(&list)?;
-    assert_eq!(place.scope(&tab), None, "it is gone");
-    std::fs::write(&list, whole)?;
+    std::fs::rename(&away, &list)?;
     assert!(place.scope(&tab).is_some());
     Ok(())
 }

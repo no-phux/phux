@@ -264,10 +264,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    let tokens = listening.as_ref();
-    let tokens = tokens.map_or_else(crate::auth::default_token_store_path, |listening| {
-        listening.env.tokens_path()
-    });
+    let tokens = listeners::tokens_path(listening.as_ref());
     let links = Links::start(&entry.ways, config.uplinks, address.path());
     host.with(|server, _| {
         server.reads_who_is_paired(policy.workload_registry(), tokens, &config.dir);

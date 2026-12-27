@@ -553,12 +553,13 @@ pub fn end_guests(
         .into_iter()
         .filter(has_to_go)
         .collect();
-    let ended = gone
-        .iter()
-        .map(|guest| end_guest(registry, tokens, &guest.id));
-    ended.fold(Ok(gone.len()), |all, one| {
-        all.and_then(|count| one.map(|_| count))
-    })
+    let mut ended = Ok(gone.len());
+    for guest in &gone {
+        if let Err(why) = end_guest(registry, tokens, &guest.id) {
+            ended = ended.and(Err(why));
+        }
+    }
+    ended
 }
 
 #[cfg(test)]

@@ -67,7 +67,7 @@ impl Server {
             move || match end_former((&registry, &tokens), &file, host) {
                 Ok(0) => {}
                 Ok(ended) => {
-                    tracing::info!(ended, "guests of the store before this one were ended")
+                    tracing::info!(ended, "guests of the store before this one were ended");
                 }
                 Err(why) => tracing::error!(%why, "guests of the store before were not ended"),
             },
