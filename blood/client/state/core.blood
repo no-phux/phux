@@ -143,8 +143,8 @@ pub struct Core {
     priv agreed: Vec<Agreed> = [],
     /// Whether a page opened by this client reaches the person.
     pub opens: bool = false,
-    /// The server does not speak this version.
-    pub other_version: bool = false,
+    /// Set when the server refused this version.
+    pub other_version: Option<OtherVersion> = .None,
     /// Why the server here, which passes this line on, does not get to the other computer.
     pub unreached: str = "",
     priv ahead: Option<Ahead> = .None,

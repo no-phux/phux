@@ -65,6 +65,14 @@ region = "osc-progress"
 match = { contains = "4;3;" }
 
 [[rules]]
+id = "idle-progress"
+state = "idle"
+priority = 75
+region = "osc-progress"
+visible-idle = true
+match = { contains = "4;0;" }
+
+[[rules]]
 id = "blocked"
 state = "blocked"
 priority = 80
@@ -198,9 +206,9 @@ impl Harness {
     }
 
     /// As [`Self::tick`], with what the program says beside its screen.
-    fn tick_aside(&mut self, title: &str, progress: &str) -> DetectOutcome {
+    fn tick_aside(&mut self, screen: &str, title: &str, progress: &str) -> DetectOutcome {
         self.now += self.detector.interval();
-        let lines = ["Pick one".to_owned()];
+        let lines = [screen.to_owned()];
         self.detector
             .tick(self.now, None, title, progress, Some(&lines))
     }
