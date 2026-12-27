@@ -20,9 +20,17 @@ pub(crate) fn page() -> Page {
     );
     for creator in crate::capabilities::kinds::built_in() {
         for flavor in creator.flavors {
+            let window = creator.name.as_str() == phux_window::CREATOR;
             let methods = flavor
                 .methods
                 .iter()
+                .filter(|method| {
+                    !window
+                        || !matches!(
+                            method.name.as_str(),
+                            phux_window::ENV | phux_window::ENDS_WITH
+                        )
+                })
                 .map(|method| format!("`{}`", method.name))
                 .collect::<Vec<_>>();
             let _ = writeln!(
@@ -35,7 +43,9 @@ pub(crate) fn page() -> Page {
         }
     }
     body.push_str(
-        "\n## 1.x wire permissions\n\n\
+        "\nOn Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private screens. \
+         On macOS, `app` uses the person's screen and requires the `window` class. \
+         On both systems, `screen` requires the `display` class.\n\n## 1.x wire permissions\n\n\
          The following tables come from `phux_protocol::kinds`. The same rows drive the 1.x workload-auth classifier, so the verbs listed for a method \
          are the verbs dispatch requires. A method is invoked through its \
          typed frame or command. The catalog describes methods and is never \

@@ -20,7 +20,12 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 | `phux.share` | `folder` | `share.list`, `share.read`, `share.grep`, `share.changes`, `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
 | `phux.terminal` | `shell` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |
 | `phux.terminal` | `command` | `signal`, `end`, `ask`, `answer`, `unask`, `notify`, `conversation`, `clipboard`, `ports`, `report`, `GET_SCREEN`, `text` |
-| `sh.phux.page` | `page` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `copy`, `tree`, `look` |
+| `sh.phux.page` | `page` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `write`, `copy`, `tree`, `look` |
+| `sh.phux.page` | `document` | `write` |
+| `sh.phux.window` | `app` | `look`, `copy`, `tree`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
+| `sh.phux.window` | `screen` | `look`, `copy`, `click`, `drag`, `type`, `paste`, `key`, `scroll` |
+
+On Linux, `sh.phux.window` also offers `env` and `ends_with` on `app` for private screens. On macOS, `app` uses the person's screen and requires the `window` class. On both systems, `screen` requires the `display` class.
 
 ## 1.x wire permissions
 

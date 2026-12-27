@@ -91,7 +91,11 @@ mod tests {
             };
             assert_eq!(confirms, has_yes, "{tool} and --yes");
             for args in [json!({}), json!({ "confirm": false })] {
-                assert_eq!(require_confirmation(tool, &args).is_err(), confirms, "{tool}");
+                assert_eq!(
+                    require_confirmation(tool, &args).is_err(),
+                    confirms,
+                    "{tool}"
+                );
             }
             assert!(require_confirmation(tool, &json!({ "confirm": true })).is_ok());
             if confirms {

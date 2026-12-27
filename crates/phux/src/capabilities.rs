@@ -188,7 +188,8 @@ mod tests {
                 "phux.mission",
                 "phux.share",
                 "phux.terminal",
-                "sh.phux.page"
+                "sh.phux.page",
+                "sh.phux.window",
             ]
         );
         for (line, declared) in lines.iter().zip(kinds::built_in()) {
