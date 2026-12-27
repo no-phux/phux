@@ -143,6 +143,11 @@ impl Company {
         took
     }
 
+    /// Only the phone does something until then: it listens.
+    pub fn rests(&mut self, end: Instant) {
+        self.phone.listens(end);
+    }
+
     /// How long until the phone hears that what it typed went in.
     pub fn on_the_phone(&mut self) -> Tested<Duration> {
         let block = self.phone.opens(self.session)?;

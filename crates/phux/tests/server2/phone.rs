@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::blocks::{self, Became, News, Once, State, Tries, same};
 use phux_client_core::blocks::Ask;
@@ -355,6 +355,14 @@ impl Phone {
                 })
             })
         })
+    }
+
+    /// It takes what comes until then.
+    pub fn listens(&mut self, end: Instant) {
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            self.wakes.recv_timeout(left).ok();
+            self.news.extend(self.computer.news());
+        }
     }
 
     pub fn is_back(&mut self) {
