@@ -2,9 +2,7 @@
 //!
 //! `state` and `attention` are OPEN enums: unrecognized values decode to
 //! [`AgentMetaState::Unknown`] / [`AgentAttention::Normal`] rather than
-//! failing the parse. The `phux.pane-occupant/v1` record and the one
-//! available-shell precondition (`phux agent start`, `phux run`) built on it
-//! live here too; see [`pane_shell_availability`].
+//! failing the parse. The `phux.pane-occupant/v1` record is here too.
 
 use std::time::Duration;
 
@@ -48,7 +46,7 @@ pub struct PaneOccupantRecord {
 // the process truth; OSC-133 marks are a conservative cross-check (a mark on
 // the cursor row corroborates, marks elsewhere prove the screen is busy).
 
-/// How long [`read_pane_occupant`] waits for the record: the detector's
+/// How long to wait for the record: the detector's
 /// first 500 ms tick, without an unbounded preflight on older servers.
 pub const PANE_OCCUPANT_WAIT: Duration = Duration::from_millis(650);
 

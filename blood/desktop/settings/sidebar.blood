@@ -46,8 +46,7 @@ priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.on_key(.Enter, ui.Mods {}, .Take)
         v.on_input { move e => desk.base.left(f, e) }
         if !s.query.is_empty() {
-            desk.base.small_button(f, "clear", "×", .Bare, mut v, .Search { text: "" })
-            v.describe_label("Clear search")
+            desk.base.cross_button(f, "clear", "Clear search", desk.base.ASKS, desk.base.ASKS, mut v, .Search { text: "" })
         }
     }
     v.rect("space", ui.Box { h: .Fixed { pt: 10.0 } })

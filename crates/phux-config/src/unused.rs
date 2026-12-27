@@ -1,6 +1,9 @@
 //! The keys of `config.toml` that do nothing with a phux 2.0 server and its
-//! terminal UI, and what does the same there. They still load, since a 1.x
-//! server and the older apps read the same file.
+//! terminal UI, and what does the same there.
+//!
+//! They still load, since a 1.x server and the older apps read the same file.
+//! A key that only an app reads is not in the list: that app still does what
+//! the key says.
 //!
 //! This is the only list of them. `phux config check`, `phux config set`, the
 //! start of a server and the config reference take it from here.
@@ -37,6 +40,8 @@ const fn does(key: &'static str, does: &'static str, instead: &'static str) -> U
 
 const KEPT: &str = "`phux spawn --retain` keeps a pane after its program ended";
 const COLOR: &str = "the terminal UI draws no colour for it";
+const HOST_COLOR: &str =
+    "the terminal UI draws no colour for it; `phux host ls --json` still names it";
 const HOSTS: &str = "the sidebar asks no command for other computers";
 const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves one";
 
@@ -77,9 +82,9 @@ pub const UNUSED: &[Unused] = &[
     row("sidebar.view", "the sidebar has one view"),
     row("sidebar.views", "the sidebar has one view"),
     row("sessions", COLOR),
-    row("host.color", COLOR),
-    row("remote[].color", COLOR),
-    row("satellites[].color", COLOR),
+    row("host.color", HOST_COLOR),
+    row("remote[].color", HOST_COLOR),
+    row("satellites[].color", HOST_COLOR),
     row(
         "projects",
         "`phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder",
@@ -106,6 +111,11 @@ impl Unused {
         format!("does nothing with a phux 2.0 server: {}", self.instead)
     }
 
+    /// Whether 2.0 does what this value asks for all the same.
+    fn does(&self, value: &toml::Value) -> bool {
+        self.does.is_some_and(|does| is(value, does))
+    }
+
     /// Who set it, if someone did and it makes a difference.
     fn set_by<'a>(
         &self,
@@ -121,7 +131,7 @@ impl Unused {
             let mut entries = value.as_array()?.iter();
             entries.find(|entry| entry.get(key).is_some())?;
         }
-        if self.does.is_some_and(|does| is(value, does)) {
+        if self.does(value) {
             return None;
         }
         let mut origins = provenance.keys.iter().filter(|(key, _)| {
@@ -148,13 +158,14 @@ fn is(value: &toml::Value, word: &str) -> bool {
     )
 }
 
-/// The one for a key that `phux config set` takes.
-#[must_use]
-pub fn of(key: &str) -> Option<&'static Unused> {
-    UNUSED.iter().find(|unused| {
+/// The one for a key that `phux config set` takes, unless 2.0 does what this
+/// value asks for all the same.
+pub(crate) fn of(key: &str, value: &toml::Value) -> Option<&'static Unused> {
+    let mut held = UNUSED.iter().filter(|unused| {
         let rest = key.strip_prefix(unused.key);
         rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-    })
+    });
+    held.find(|unused| !unused.does(value))
 }
 
 /// Those that are set in these files, and by which.
@@ -275,12 +286,10 @@ mod tests {
 
     #[test]
     fn a_setting_is_found_by_itself_and_by_its_table() {
-        assert_eq!(of("voice.timeout-secs").map(|one| one.key), Some("voice"));
+        let of = |key| super::of(key, &toml::Value::Integer(3)).map(|one| one.key);
+        assert_eq!(of("voice.timeout-secs"), Some("voice"));
         assert_eq!(of("defaults.term"), None);
         assert_eq!(of("defaults.shell"), None);
-        assert_eq!(
-            of("sidebar.hosts-provider").map(|one| one.key),
-            Some("sidebar.hosts-provider")
-        );
+        assert_eq!(of("sidebar.hosts-provider"), Some("sidebar.hosts-provider"));
     }
 }

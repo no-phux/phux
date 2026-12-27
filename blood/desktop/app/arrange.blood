@@ -136,7 +136,8 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.runs = runs_of(a.lines[n].core, p)
             tile.folder = folder_of(a.lines[n].core.client, p)
             let cursor = p.replica.screen.cursor()
-            tile.left = beyond(cursor.col, t.rect.w, p.replica.screen.cols())
+            // Nothing is typed in one that ended, and its lines are read from their start.
+            tile.left = if p.ended is .Some(_) { 0 } else { beyond(cursor.col, t.rect.w, p.replica.screen.cols()) }
             tile.top = beyond(cursor.row, t.rect.h, p.replica.screen.rows())
             let modes = p.replica.screen.modes()
             tile.mouse = !(modes.mouse_tracking is .None)

@@ -1,9 +1,4 @@
-//! Wire primitives for `phux take` / `phux give` / `phux signal` — the
-//! supervisory verbs (ADR-0033, "take the wheel + kill").
-//!
-//! `take` / `give` still issue a single control command after the caller
-//! resolves a selector. [`deliver`] is the resolve-and-send path both
-//! `phux signal` and MCP `phux_signal` call, so those surfaces cannot drift.
+//! The signals that `phux signal` and MCP `phux_signal` send (ADR-0033).
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{Command, TerminalSignal};

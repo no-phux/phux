@@ -171,7 +171,7 @@ async fn surface(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError>
 }
 
 /// `phux agent tree follow --until` prints the tree that matched. That none
-/// did in time is a result here.
+/// did in time, or before it closed, is a result here.
 async fn tree_wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> {
     let mut args = args.clone();
     if args.get("timeout_secs").is_none() {
@@ -184,8 +184,12 @@ async fn tree_wait(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolErro
         return Ok(document);
     }
     let why = said(status, &output.stderr);
-    if why.document()["error"]["code"] == codes::TIMED_OUT {
+    let error = &why.document()["error"];
+    if error["code"] == codes::TIMED_OUT {
         return Ok(json!(TreeWaitDocument::unmatched("timed_out")));
+    }
+    if error["cause_code"] == "closed" {
+        return Ok(json!(TreeWaitDocument::unmatched("closed")));
     }
     Err(why)
 }

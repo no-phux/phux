@@ -1,17 +1,8 @@
-//! Headless terminal capture: the observer half of session recording
-//! (ADR-0060).
+//! A recorded session (ADR-0060): what was seen of a terminal, as asciicast
+//! events.
 //!
-//! Subscribes to one Terminal with `ATTACH_RESOURCE`
-//! (`docs/protocol.md#commands-events-resources`), a non-resizing
-//! observer subscription, and projects the pushed
-//! frames into asciicast events. It must never send [`FrameKind::Attach`] or
-//! [`FrameKind::ViewportResize`]: from a TTY-less recorder those would shrink
-//! the live session to 80x24.
-//!
-//! The recorder negotiates [`ColorSupport::TrueColor`] so the server does not
-//! downsample and the captured bytes are the PTY's verbatim. Timing
-//! resolution is the server's output pacing, and a mid-session recording
-//! opens on the viewport, not the scrollback.
+//! Timing resolution is the server's output pacing, and a recording that begins
+//! in the middle of a session opens on the viewport, not the scrollback.
 
 use phux_record::cast::CastEvent;
 

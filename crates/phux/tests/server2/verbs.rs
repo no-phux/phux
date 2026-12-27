@@ -391,8 +391,8 @@ fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
         assert!(said.err.contains(&sentence), "{line}: {said:?}");
         assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
     }
-    for line in ["agent app run xterm", "agent tree follow @1"] {
-        let args: Vec<&str> = line.split(' ').chain(["--json"]).collect();
+    for line in ["agent app run xterm", "agent tree follow @1 --json"] {
+        let args: Vec<&str> = line.split(' ').collect();
         let said = phux(&server, &args);
         assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
     }

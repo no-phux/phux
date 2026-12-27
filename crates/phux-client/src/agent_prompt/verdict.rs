@@ -25,8 +25,7 @@ impl Delivery {
 }
 
 /// A refusal in which nothing was written and which resubmitting the
-/// identical batch cannot fix (exit 2). `RESOURCE_EXHAUSTED` is
-/// [`ApplyVerdict::Busy`] instead: it can succeed unchanged.
+/// identical batch cannot fix (exit 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// The prompt text is empty; there is nothing to submit.

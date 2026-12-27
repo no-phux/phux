@@ -24,7 +24,9 @@ priv fn names(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg
     }
     for t in x.tiles {
         let over = over_body(t.pane, mut v)
-        placed(t.pane, "name", t.head, desk.base.reveal_pane(f), mut v) { mut v => head(f, x, t, over, mut v) }
+        // A new split appears with its header. The strip of the window stays from one tab to the next, or its buttons blink.
+        let look = if x.tiles.len() > 1 { desk.base.reveal_pane(f) } else { ui.Style {} }
+        placed(t.pane, "name", t.head, look, mut v) { mut v => head(f, x, t, over, mut v) }
     }
 }
 
@@ -51,8 +53,12 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
         // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
         // goes no tool takes its place, where the second press of a double click would hit it.
-        let width = end - if show || has_button(f, t) { fits * TOOL } else { 0.0 }
+        let kept = if show || has_button(f, t) { fits * TOOL } else { 0.0 }
+        // As far from the first tool as the tools are from each other, or from what is beside the pane.
+        let apart = std.num.min(if kept > 0.0 { (TOOL - 16.0) / 2.0 } else { desk.base.PAD }, end - kept)
+        let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
+        if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
         if show && fits > 0.0 { tools(f, t, fits, here, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
@@ -87,8 +93,6 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
         if t.secret { v.text("secret", "keyboard hidden from other apps", v.style(small(f.look.good))) }
         if t.state is .Some(state) { v.text("state", state, v.style(small(f.look.quiet))) }
         if left > x.place().len().to_f32() * desk.base.LETTER + 30.0 { v.text("session", x.place(), v.style(small(f.look.quiet))) }
-        // The next name begins right beside it.
-        if t.head.x + t.head.w < x.body.x + x.body.w - desk.base.LETTER { v.col("end", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } }) { _ => } }
     }
 }
 

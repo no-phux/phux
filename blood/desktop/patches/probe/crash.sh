@@ -43,7 +43,7 @@ survives() {
   act chord return
   local pane found=1
   for _ in $(seq 25); do
-    for pane in $("$phux" ls --json | jq -r '.terminals[]'); do "$phux" snapshot "$pane" 2>/dev/null | grep -E "^back-$signal" >/dev/null && found=0; done
+    for pane in $("$phux" ls --json | jq -r '.blocks[].at'); do "$phux" snapshot "$pane" 2>/dev/null | grep -E "^back-$signal" >/dev/null && found=0; done
     [ "$found" = 0 ] && break; sleep 0.2
   done
   result "$found" "after $signal keys arrive"
