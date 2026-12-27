@@ -1,44 +1,9 @@
 //! `phux search PATTERN`: find text across every pane this caller may read
 //! ([`phux_client::search`]).
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::attach::AttachError;
-use phux_client::attach::connection::Connection;
 use phux_client::search::Hit;
-use phux_config::socket::default_socket_path;
-
-use crate::commands::json_err::{self, Refusal, codes};
-use crate::commands::{SearchArgs, cli_runtime};
-
-/// Run `phux search` as parsed: exit 0 with hits, 1 with none, as `grep`.
-pub(crate) fn run(args: &SearchArgs, socket: Option<PathBuf>) -> ExitCode {
-    let socket = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    let json = args.json.json;
-    let found = rt.block_on(async {
-        let mut conn = Connection::connect(&socket).await?;
-        phux_client::search::search(&mut conn, &args.pattern, args.limit).await
-    });
-    let hits = match found {
-        Ok(hits) => hits,
-        Err(err @ AttachError::Refused(_)) => {
-            return Refusal::new(
-                codes::PERMISSION_DENIED,
-                format!("search: {err}"),
-                "a key needs inventory to list panes and observe to read them",
-                2,
-            )
-            .emit(json);
-        }
-        Err(err) => return json_err::report_no_server(json, &err, &socket, "search"),
-    };
-    print(json, &hits)
-}
 
 /// Print the hits, and exit as `grep` does.
 pub(crate) fn print(json: bool, hits: &[Hit]) -> ExitCode {

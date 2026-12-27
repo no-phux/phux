@@ -11,7 +11,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachError, Dial};
@@ -80,32 +79,6 @@ impl ServerSpec {
         Ok((rt, target))
     }
 
-    /// Resolve a transfer target within the command's deadline. Resolution can
-    /// block in DNS but does not pair a host or start the transfer.
-    pub(super) fn prepare_transfer(
-        self,
-        verb: &'static str,
-        json: bool,
-        deadline: Instant,
-        timed_out: &str,
-        fail: impl Fn(&str) -> ExitCode,
-    ) -> Result<(tokio::runtime::Runtime, ServerTarget, Duration), ExitCode> {
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name(format!("{verb}-resolve"))
-            .spawn(move || {
-                let _ = sender.send(self.prepare(verb, json));
-            })
-            .map_err(|err| fail(&format!("could not start target resolution: {err}")))?;
-        let (rt, server) = receiver
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| fail(timed_out))??;
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or_else(|| fail(&format!("{verb} deadline elapsed before target resolution")))?;
-        Ok((rt, server, remaining))
-    }
-
     /// Resolve the spec: the local socket unless `--remote` names a host.
     pub(crate) fn resolve(
         self,
@@ -115,15 +88,6 @@ impl ServerSpec {
     ) -> Result<ServerTarget, ExitCode> {
         self.resolve_inner(rt, verb, bootstrap_for(verb, json), true)
             .map_err(|error| error.emit(json && error.err.code != codes::USAGE_ERROR))
-    }
-
-    /// Resolve a registered target without printing diagnostics or enrolling it.
-    pub(super) fn resolve_quiet(
-        self,
-        rt: &tokio::runtime::Runtime,
-        verb: &str,
-    ) -> Result<ServerTarget, Refusal> {
-        self.resolve_inner(rt, verb, Bootstrap::Never, false)
     }
 
     fn resolve_inner(

@@ -98,38 +98,6 @@ impl Refusal {
         )
     }
 
-    /// The refusal for losing a server this verb already reached while it was
-    /// `doing` something: it was running, so "no server running" would be
-    /// wrong. `None` for a timeout or a refusal, which keep their own words.
-    pub(crate) fn server_stopped(err: &AttachError, doing: &str) -> Option<Self> {
-        use std::io::ErrorKind;
-        let lost = err.is_no_server()
-            || matches!(err, AttachError::Disconnected)
-            || matches!(err, AttachError::Io(io) if matches!(
-                io.kind(),
-                ErrorKind::UnexpectedEof
-                    | ErrorKind::BrokenPipe
-                    | ErrorKind::ConnectionReset
-                    | ErrorKind::ConnectionAborted
-            ));
-        lost.then(|| {
-            if let Some(computer) = crate::commands::attach::far::asked() {
-                return Self::new(
-                    codes::SERVER_DISCONNECTED,
-                    format!("the way to the computer '{computer}' was lost while {doing}"),
-                    format!("`phux host ls` shows whether '{computer}' is there"),
-                    crate::exit_codes::EXIT_FAILURE,
-                );
-            }
-            Self::new(
-                codes::SERVER_DISCONNECTED,
-                format!("the phux server stopped while {doing}"),
-                "start it again with `phux server --ensure`; `phux ls` then shows what is left",
-                crate::exit_codes::EXIT_FAILURE,
-            )
-        })
-    }
-
     /// Report on the verb's own channels and return the exit code.
     pub(crate) fn emit(&self, json: bool) -> ExitCode {
         match (&self.human, json) {

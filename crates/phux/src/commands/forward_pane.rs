@@ -2,8 +2,7 @@
 //! `phux.ports/v1` record, `docs/building.md#which-ports-a-pane-listens-on`),
 //! or `@N:PORT` for one of them.
 
-use phux_client::attach::connection::Connection;
-use phux_client::ports::{ListeningPort, read_ports_on};
+use phux_client::ports::ListeningPort;
 use phux_protocol::ids::ResourceId;
 
 /// A pane and, optionally, the one port of it to forward.
@@ -36,25 +35,6 @@ impl PaneForward {
 
     pub(in crate::commands) fn label(&self) -> String {
         crate::commands::attach::far::address(&ResourceId::local(self.pane))
-    }
-
-    /// The ports to forward, read from the server on `conn`.
-    pub(super) async fn ports(&self, conn: &mut Connection) -> Result<Vec<u16>, String> {
-        let terminal = ResourceId::local(self.pane);
-        let mut notices = Vec::new();
-        let listening = read_ports_on(conn, &terminal, 1, &mut notices)
-            .await
-            .map_err(|err| format!("cannot read {}'s ports: {err}", self.label()))?;
-        let Some(listening) = listening else {
-            let why = notices
-                .first()
-                .map_or("the server has no ports for it yet", String::as_str);
-            return Err(format!(
-                "cannot tell which ports {} listens on: {why}",
-                self.label()
-            ));
-        };
-        self.pick(&listening)
     }
 
     /// What to forward from what the pane listens on: the one port asked

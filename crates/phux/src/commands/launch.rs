@@ -1,19 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::agent::document::V1;
 use phux_client::launch::{LaunchListDocument, LaunchableDocument, LaunchedDocument};
 use phux_config::integration::LaunchWorkingDirectory;
 use phux_config::loader as config_loader;
-use phux_config::socket::default_socket_path;
 use phux_plugin::{LaunchError, LaunchMode, ResolvedLaunch};
-use phux_protocol::ids::GroupId;
-use phux_protocol::wire::frame::{FrameKind, SpawnResult};
 
 use crate::commands::agent::{PreparedAgentSession, prepare_for_launch};
-use crate::commands::spawn::{
-    dispatch_spawn, dispatch_spawn_placed, owner_pane, report_spawn_failure,
-};
 use crate::commands::{SpawnSplit, json_err};
 use crate::output::quoted;
 
@@ -188,57 +182,6 @@ fn refused(json: bool, message: &str, remedy: &str) -> ExitCode {
     .emit(json)
 }
 
-fn spawn_ready(ready: &TerminalReady, socket: Option<PathBuf>) -> ExitCode {
-    let restore = match ready.restore() {
-        Ok(restore) => restore,
-        Err(err) => {
-            error!("could not encode agent session provenance: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let request_id = 1u32;
-    // With no target it joins the pane it was started from.
-    let owner = if ready.target.is_some() {
-        None
-    } else {
-        crate::environment::own_terminal_id_on(&socket_path)
-            .and_then(|own| owner_pane(&socket_path, own))
-    };
-    let argv = ready.argv().to_vec();
-    let env = ready.prepared.as_ref().map(|_| ready.env());
-    let frame = spawn_resource_frame(
-        request_id,
-        argv.clone(),
-        ready.cwd().display().to_string(),
-        env,
-        restore,
-        owner,
-    );
-    let record = ready.prepared.as_ref().map(|session| &session.record);
-    let result = match ready.target.as_deref() {
-        Some(target) => dispatch_spawn_placed(
-            &socket_path,
-            frame,
-            request_id,
-            "launch",
-            target,
-            ready.split,
-            ready.ratio,
-            record,
-            ready.json,
-        ),
-        None => dispatch_spawn(&socket_path, &frame, "launch", record, ready.json),
-    };
-    match result {
-        Ok(SpawnResult::Ok(terminal_id)) => {
-            print_launched(&ready.resolved, &argv, &terminal_id, ready.json)
-        }
-        Ok(other) => report_spawn_failure(ready.json, &other),
-        Err(code) => code,
-    }
-}
-
 fn run_list(config_path: &std::path::Path, mode: LaunchMode, json: bool) -> ExitCode {
     let integrations = match phux_plugin::list_launchable(config_path, mode) {
         Ok(integrations) => integrations,
@@ -306,20 +249,6 @@ fn print_resolved(resolved: &ResolvedLaunch, argv: &[String], json: bool) -> Exi
     ExitCode::SUCCESS
 }
 
-fn print_launched(
-    resolved: &ResolvedLaunch,
-    argv: &[String],
-    terminal_id: &phux_protocol::ids::ResourceId,
-    json: bool,
-) -> ExitCode {
-    let selector = phux_client::selector::format_terminal_id(terminal_id);
-    let id = match terminal_id {
-        phux_protocol::ids::ResourceId::Local { id }
-        | phux_protocol::ids::ResourceId::Satellite { id, .. } => *id,
-    };
-    report_launched(resolved, argv, &selector, id, json)
-}
-
 /// The same answer 1.x prints, for a pane this host just made.
 pub(crate) fn report_launched(
     resolved: &ResolvedLaunch,
@@ -349,32 +278,6 @@ const fn working_directory_slug(dir: LaunchWorkingDirectory) -> &'static str {
     match dir {
         LaunchWorkingDirectory::Workspace => "workspace",
         LaunchWorkingDirectory::PluginRoot => "plugin-root",
-    }
-}
-
-/// One `SPAWN_RESOURCE` for the default group. The file keeps a single
-/// `FrameKind::` so the raw-connection gate's cap stays at one.
-pub(crate) const fn spawn_resource_frame(
-    request_id: u32,
-    command: Vec<String>,
-    cwd: String,
-    env: Option<Vec<(String, String)>>,
-    agent_session: Option<Vec<u8>>,
-    owner_terminal: Option<phux_protocol::ids::ResourceId>,
-) -> FrameKind {
-    FrameKind::SpawnResource {
-        request_id,
-        // v0.1 servers expose the single default group.
-        group: GroupId::new(1),
-        command: Some(command),
-        cwd: Some(cwd),
-        env,
-        term: None,
-        satellite: None,
-        owner_terminal,
-        agent_session,
-        initial_size: None,
-        resource: None,
     }
 }
 

@@ -2,11 +2,7 @@
 
 use std::path::Path;
 
-use phux_client::attach::connection::Connection;
-use phux_client::org;
-use phux_client::selector::{self, AgentResolveError, Selector};
-use phux_client::state;
-use phux_protocol::wire::frame::OrgFilter;
+use phux_client::selector::{self, Selector};
 
 use crate::commands::json_err::{Refusal, codes};
 use crate::exit_codes::EXIT_FAILURE;

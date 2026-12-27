@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use phux_config::socket::default_socket_path;
 
 use crate::commands::two;
-use crate::commands::{cli_runtime, ensure_socket_path_fits, new, server, server_target};
+use crate::commands::{cli_runtime, new, server_target};
 
 use super::binding::own_directory;
 use super::{binding_json, collect, fail_json, git_bytes, repo_root, session_name_for};

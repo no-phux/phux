@@ -11,8 +11,7 @@ mod identity;
 pub(crate) mod reserved;
 
 pub(crate) use identity::{
-    caller, caller_address, default_target_on, own_pane_on, own_terminal_id, own_terminal_id_on,
-    surely_own_pane_on,
+    caller, caller_address, own_pane_on, own_terminal_id, own_terminal_id_on,
 };
 
 /// One documented environment variable: its name and its meaning, pre-broken

@@ -9,154 +9,15 @@
 //! otherwise the provider mints it, and the fork resumes after a restart
 //! only if the agent reports that id itself.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::agent_session_record::{AgentSessionRecord, fetch_record_index};
-use phux_client::attach::AttachError;
-use phux_client::attach::connection::Connection;
-use phux_client::layout::SplitDir;
-use phux_client::selector::{Selector, format_terminal_id};
-use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
+use phux_client::agent_session_record::AgentSessionRecord;
+use phux_client::selector::format_terminal_id;
 use phux_config::integration::SessionResumeError;
-use phux_config::socket::default_socket_path;
-use phux_plugin::{LaunchMode, ResolvedLaunch};
+use phux_plugin::ResolvedLaunch;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::SpawnResult;
 
-use crate::commands::archive::bridge;
-use crate::commands::json_err::{self, codes};
-use crate::exit_codes::EXIT_USAGE;
 use crate::output::quoted;
-
-const VERB: &str = "agent fork";
-
-/// Fork the agent in `target` into a split beside it, or a new tab of its
-/// session under `tab` or when the pane is not in the shown layout.
-pub(super) fn run(target: &str, tab: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    let socket_path = socket.clone().unwrap_or_else(default_socket_path);
-    let request = Request {
-        socket: socket_path,
-        target: target.to_owned(),
-        tab,
-        json,
-    };
-    super::record::with_target_pane(Some(target), socket, VERB, None, json, move |conn, pane| {
-        Box::pin(fork_pane(conn, pane, request))
-    })
-}
-
-struct Request {
-    socket: PathBuf,
-    target: String,
-    tab: bool,
-    json: bool,
-}
-
-async fn fork_pane(
-    conn: &mut Connection,
-    pane: ResourceId,
-    Request {
-        socket,
-        target,
-        tab,
-        json,
-    }: Request,
-) -> Result<ExitCode, AttachError> {
-    let ResourceId::Local { id: parent } = pane else {
-        let why = "only a pane on this machine can be forked".to_owned();
-        return Ok(refuse(why, json));
-    };
-    let snapshot = phux_client::state::get_state_on(conn)
-        .await?
-        .into_snapshot_ignoring_degradation();
-    let recorded = match fetch_record_index(&socket, &snapshot).await {
-        Ok(recorded) => recorded,
-        Err(err) => {
-            error!("could not read agent sessions: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-    // A shell-started agent carries a live `AgentSession`, not a record.
-    let (records, _) = bridge::bridge_live_agent_sessions(
-        &snapshot,
-        recorded,
-        &HashMap::new(),
-        bridge::resolve_resume_owner,
-    );
-    let cwd = phux_client::resource::find(&snapshot, &pane)
-        .and_then(|info| info.cwd.as_deref())
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let config_path = phux_config::loader::config_path();
-    let planned = plan(&pane, records.get(&pane), |integration| {
-        phux_plugin::resolve_launch(&config_path, integration, &[], &cwd, LaunchMode::Terminal)
-            .map_err(|err| err.to_string())
-    });
-    let (resolved, argv, record) = match planned {
-        Ok(planned) => planned,
-        Err(why) => return Ok(refuse(why, json)),
-    };
-    let agent_session = match record.as_ref().map(AgentSessionRecord::encode).transpose() {
-        Ok(record) => record,
-        Err(err) => {
-            error!("could not encode agent session provenance: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-    let frame = crate::commands::launch::spawn_resource_frame(
-        1,
-        argv.clone(),
-        resolved.cwd.display().to_string(),
-        None,
-        agent_session,
-        None,
-    );
-    let split = if tab {
-        None
-    } else {
-        let placed =
-            match PlacedSpawn::from_spawn_frame(frame.clone(), SplitDir::Vertical, 0.5, None) {
-                Ok(spawn) => spawn
-                    .run(&socket, &Selector::ResourceId(parent), 1)
-                    .await
-                    .map(|(result, _)| result),
-                Err(err) => Err(err),
-            };
-        (!opens_a_tab_instead(&placed)).then_some(placed)
-    };
-    let placement = match (&split, tab) {
-        (Some(_), _) => Placement::Split,
-        (None, true) => Placement::Tab,
-        (None, false) => Placement::TabFallback,
-    };
-    let placed = match split {
-        Some(placed) => placed,
-        None => match phux_client::spawn::session_name_for_terminal(&snapshot, &pane) {
-            Some(session) => PlacedSpawn::run_in_session(frame, &socket, &session, 1).await,
-            None => Err(PlacedSpawnError::Invalid("the pane's session is gone")),
-        },
-    };
-    Ok(match placed {
-        Ok(SpawnResult::Ok(child)) => {
-            record_parent(&socket, &child, parent).await;
-            print_forked(&pane, &child, placement, &resolved, &argv, json)
-        }
-        Ok(other) => crate::commands::spawn::report_spawn_failure(json, &other),
-        Err(err) => {
-            crate::commands::spawn::report_placement_error(&err, &socket, VERB, &target, json)
-        }
-    })
-}
-
-/// Whether a refused split should open the fork in a new tab instead: only
-/// when the pane is not in the shown layout. That refusal comes before any
-/// creation is sent, so nothing has started yet.
-const fn opens_a_tab_instead(split: &Result<SpawnResult, PlacedSpawnError>) -> bool {
-    matches!(split, Err(PlacedSpawnError::NotPlaced))
-}
 
 /// Where the fork went.
 #[derive(Clone, Copy)]
@@ -207,26 +68,6 @@ pub(crate) fn plan(
         Some(fork) => (resolved, fork.argv, Some(fork.record)),
         None => (resolved, argv, None),
     })
-}
-
-fn refuse(message: String, json: bool) -> ExitCode {
-    json_err::Refusal::new(
-        codes::FORK_UNSUPPORTED,
-        message,
-        "fork works on agents started with `phux launch` or the agent shims whose \
-         integration declares `fork_args`; nothing was started",
-        EXIT_USAGE,
-    )
-    .emit(json)
-}
-
-/// Name `parent` as the fork's `phux.parent/v1`. The pane exists either way,
-/// so a failure only warns.
-async fn record_parent(socket_path: &Path, child: &ResourceId, parent: u32) {
-    let recorded = phux_client::spawn::record_parent(socket_path, child, parent).await;
-    if !recorded.unwrap_or(false) {
-        warn!("could not record @{parent} as the parent of the fork");
-    }
 }
 
 pub(crate) fn print_forked(

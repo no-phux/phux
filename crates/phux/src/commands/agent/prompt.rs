@@ -14,128 +14,18 @@
 //! `OK` means the bytes are in the tty input queue, not that they were
 //! consumed; `--wait` reports an observed detector transition.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
 use phux_client::agent::document::{AgentPromptDocument, PromptAgent, V1};
-use phux_client::agent_meta::AgentRecord;
-use phux_client::agent_prompt::{
-    PromptError, PromptOutcome, PromptQuiet, PromptWait, Refusal, prompt_agent,
-};
+use phux_client::agent_prompt::{PromptError, PromptOutcome, Refusal};
 use phux_client::attach::AttachError;
-use phux_client::read::Verb;
-use phux_config::socket::default_socket_path;
-use phux_protocol::ids::InputOperationId;
 
+use crate::commands::json_err;
 use crate::commands::json_err::codes;
-use crate::commands::{json_err, parse_selector, resolve_target_for_input};
-
-/// Poll-floor cadence for the `--wait` half's `GET_METADATA` re-read — the
-/// same gap `phux wait` and `phux agent wait` use.
-const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 mod error_projection;
+pub(crate) use error_projection::FailureVerb;
 pub(crate) use error_projection::failure_details;
-pub(crate) use error_projection::{FailureVerb, refusal_code, report_failure};
-
-/// Mint the operation id for this invocation from the OS CSPRNG;
-/// every retry inside [`phux_client::agent_prompt`] reuses it.
-fn mint_operation_id() -> Option<InputOperationId> {
-    InputOperationId::new(uuid::Uuid::new_v4().into_bytes())
-}
-
-/// `phux agent prompt TARGET TEXT [--expect-agent NAME] [--expect-kind KIND]
-/// [--wait] [--until STATE]... [--timeout DURATION] [--json]`.
-pub(super) fn run_agent_prompt(
-    target: &str,
-    text: &str,
-    flags: &super::action_flags::PromptFlags,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let (wait, until, timeout, json) = (flags.wait, &flags.until, flags.timeout, flags.json);
-    // `--until`/`--timeout` without `--wait` would be misread as a completion
-    // gate; `--when-quiet` gives `--timeout` a meaning of its own.
-    if !wait && (!until.is_empty() || (timeout.is_some() && flags.when_quiet.is_none())) {
-        return no_gate().emit(json);
-    }
-    let targets = match super::wait::resolve_until(until) {
-        Ok(targets) => targets,
-        Err(err) => return json_err::emit(json, &err, crate::exit_codes::EXIT_USAGE),
-    };
-
-    let Some(operation_id) = mint_operation_id() else {
-        return json_err::Refusal::new(
-            json_err::codes::INTERNAL_ERROR,
-            "could not generate an input operation id",
-            "report this: a v4 UUID is all-zero with probability 2^-128",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(json);
-    };
-
-    let selector = match parse_selector(Some(target), json) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let wait_spec = wait.then(|| PromptWait {
-        targets,
-        timeout: timeout.map(crate::commands::duration::DurationArg::get),
-        poll_interval: POLL_INTERVAL,
-    });
-    let quiet = flags.when_quiet.map(|quiet| PromptQuiet {
-        quiet: quiet.get(),
-        timeout: timeout.map_or(
-            phux_client::send_keys::DEFAULT_QUIET_TIMEOUT,
-            crate::commands::duration::DurationArg::get,
-        ),
-    });
-    let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());
-    let text = text.to_owned();
-
-    super::block_on(async move {
-        let pane = match resolve_target_for_input(&socket_path, &selector, Verb::AgentPrompt).await
-        {
-            Ok(id) => id,
-            Err(refusal) => return refusal.emit(json),
-        };
-        let label = crate::commands::attach::far::address(&pane);
-        // ADR-0076 point 4: the same identity comparison `agent send-keys` does.
-        let verify = |record: &AgentRecord| {
-            super::send_keys::identity_mismatch(
-                record,
-                expect_agent.as_deref(),
-                expect_kind.as_deref(),
-            )
-        };
-        let started = Instant::now();
-        let outcome = prompt_agent(
-            &socket_path,
-            &pane,
-            &text,
-            operation_id,
-            &verify,
-            wait_spec.as_ref(),
-            quiet.as_ref(),
-        )
-        .await;
-        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
-        match outcome {
-            Ok(outcome) => report(&label, &outcome, elapsed_ms, json),
-            Err(err) => {
-                let operation = phux_client_core::input_replay::operation_id_hex(&operation_id);
-                let verb = FailureVerb {
-                    name: "agent prompt",
-                    busy_code: codes::INPUT_BUSY,
-                    recovery_operation: Some(&operation),
-                };
-                report_failure(&verb, json, &label, &socket_path, &err)
-            }
-        }
-    })
-}
 
 /// `--until` or `--timeout` without `--wait`.
 pub(crate) fn no_gate() -> json_err::Refusal {

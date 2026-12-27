@@ -4,12 +4,11 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use phux_client::read::Verb;
 use phux_client::selector::{AgentResolveError, Miss, Resolved, Selector};
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{partial, read_kind};
+use crate::commands::partial;
 
 /// Shared next-step hint for an invalid selector.
 const SELECTOR_FORMS_REMEDY: &str = "selector forms: NAME, NAME:TAB, NAME:TAB.PANE, @ID, host/@ID, ^KEY, #TAG, %NAME, `.`; run `phux help targets`";
@@ -23,21 +22,6 @@ pub(crate) const SESSION_NAME_REMEDY: &str = "pick a non-empty name of at most 2
 /// returns the failure exit code for the caller to bubble.
 pub(crate) fn parse_selector(session: Option<&str>, json: bool) -> Result<Selector, ExitCode> {
     parse_target(session).map_err(|refusal| refusal.emit(json))
-}
-
-/// `selector` for a verb about the caller itself: `.`, or no target, is the
-/// pane this process runs in, and only outside every pane the focused one,
-/// which is wherever a person looks.
-///
-/// # Errors
-///
-/// The refusal of [`crate::environment::default_target_on`].
-pub(crate) fn own_or_focused(selector: Selector, socket: &Path) -> Result<Selector, Refusal> {
-    if selector != Selector::Current {
-        return Ok(selector);
-    }
-    let own = crate::environment::default_target_on(socket)?;
-    Ok(own.map_or(selector, Selector::ResourceId))
 }
 
 /// [`parse_selector`] as a refusal: `invalid_selector`, exit 1.
@@ -87,75 +71,6 @@ pub(crate) async fn resolve_target(
     resolve_target_with(socket_path, selector, verb, false)
         .await
         .map(|resolved| resolved.id)
-}
-
-/// [`resolve_target`], reporting the resolved resource's kind too, for the
-/// verbs that dispatch on it ([`phux_client::read`]); `for_input` as
-/// [`resolve_target_for_input`].
-pub(crate) async fn resolve_resource(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: &str,
-    for_input: bool,
-) -> Result<Resolved, Refusal> {
-    resolve_target_with(socket_path, selector, verb, for_input).await
-}
-
-/// [`resolve_terminal_target`] for the verbs that deliver input into the
-/// pane (`send-keys`, `paste`, `run`, `take`, `give`, and the acknowledged
-/// agent writes, `agent start` among them): identical, except that a
-/// `%name` whose record has the withdrawn shape is refused (ADR-0075 point
-/// 5) rather than resolved.
-pub(crate) async fn resolve_target_for_input(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: Verb,
-) -> Result<ResourceId, Refusal> {
-    resolve_terminal_with(socket_path, selector, verb, true).await
-}
-
-/// [`resolve_target`] for a verb that reaches a Terminal only (`resize`,
-/// `ask`, `rec`): a resource of another kind is refused before anything is
-/// sent, `wrong_resource_kind` and exit 2, as `send-keys` refuses it. The
-/// kind is read from the snapshot the resolution already fetched.
-pub(crate) async fn resolve_terminal_target(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: Verb,
-) -> Result<ResourceId, Refusal> {
-    resolve_terminal_with(socket_path, selector, verb, false).await
-}
-
-async fn resolve_terminal_with(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: Verb,
-    for_input: bool,
-) -> Result<ResourceId, Refusal> {
-    let resolved = resolve_target_with(socket_path, selector, verb.name(), for_input).await?;
-    phux_client::read::require_terminal(verb, &resolved)
-        .map_err(|err| read_kind::wrong_kind_refusal(&err))?;
-    Ok(resolved.id)
-}
-
-/// Every pane `selector` names, for the verbs that write the same input to
-/// each (`send-keys`, `paste`): all of a `#tag`'s matches, else the one pane
-/// [`resolve_target_for_input`] picks. A non-Terminal match refuses the
-/// whole set before anything is sent.
-pub(crate) async fn resolve_targets_for_input(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: Verb,
-) -> Result<Vec<ResourceId>, Refusal> {
-    resolve_all(socket_path, selector, verb.name(), true, true)
-        .await?
-        .into_iter()
-        .map(|resolved| {
-            phux_client::read::require_terminal(verb, &resolved)
-                .map_err(|err| read_kind::wrong_kind_refusal(&err))?;
-            Ok(resolved.id)
-        })
-        .collect()
 }
 
 async fn resolve_target_with(
@@ -252,16 +167,6 @@ async fn miss(socket_path: &Path, selector: &Selector, missed: &Miss) -> Refusal
         }
     }
     partial::target_miss_keeping_status(Some(&target), missed)
-}
-
-/// Report a `%name` refusal on the shared error contract and return its
-/// exit status.
-pub(crate) fn report_agent_resolve_error(
-    json: bool,
-    err: &AgentResolveError,
-    keep_status: bool,
-) -> ExitCode {
-    agent_refusal(err, keep_status).emit(json)
 }
 
 /// The refusal behind [`report_agent_resolve_error`].

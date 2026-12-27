@@ -5,11 +5,6 @@
 //! (`docs/resource-kinds.md#publish-your-own-kind`).
 
 use std::path::PathBuf;
-use std::process::ExitCode;
-
-use phux_client::tree::{self, Kind};
-
-use super::{SCHEMA_VERSION, Sink, run_follow, run_on_target, run_publish, run_snapshot};
 
 /// `phux agent doc open|publish|snapshot|follow`.
 #[derive(Debug, usage::Subcommands)]
@@ -117,86 +112,4 @@ pub(crate) enum DocAction {
         #[usage(long)]
         json: bool,
     },
-}
-
-pub(crate) fn run_doc(action: &DocAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
-        DocAction::Open {
-            target,
-            content_type,
-            name,
-            json,
-        } => run_open(target, content_type, name.as_deref(), *json, socket),
-        DocAction::Publish { target, file, json } => {
-            run_publish(Kind::Document, target, file.as_deref(), *json, socket)
-        }
-        DocAction::Snapshot { target, out, json } => {
-            run_snapshot(Kind::Document, target, out.as_deref(), *json, socket)
-        }
-        DocAction::Serve {
-            content_type,
-            name,
-            pane,
-        } => phux_producer::doc::serve(content_type, name.as_deref(), pane.as_deref(), socket),
-        DocAction::Folder {
-            path,
-            name,
-            pane,
-            interval,
-        } => phux_producer::doc::folder(
-            path,
-            name.as_deref(),
-            pane.as_deref(),
-            interval.map(crate::commands::duration::DurationArg::secs_ceil),
-            socket,
-        ),
-        DocAction::Notifications { name, pane, keep } => {
-            phux_producer::doc::notifications(name.as_deref(), pane.as_deref(), *keep, socket)
-        }
-        DocAction::Follow {
-            target,
-            out,
-            timeout,
-            json,
-        } => run_follow(
-            Kind::Document,
-            target,
-            Sink {
-                until: None,
-                out: out.as_deref(),
-            },
-            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
-            *json,
-            socket,
-        ),
-    }
-}
-
-fn run_open(
-    target: &str,
-    content_type: &str,
-    name: Option<&str>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let verb = "agent doc open";
-    run_on_target(target, verb, json, socket, async |conn, parent| {
-        let opened = tree::open_document(conn, parent, content_type, name).await?;
-        let resource = crate::commands::attach::far::address(&opened.resource);
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": SCHEMA_VERSION,
-                    "resource": resource,
-                    "parent": crate::commands::attach::far::address(&opened.parent),
-                    "content_type": content_type,
-                    "name": name,
-                })
-            );
-        } else {
-            outln!("{resource}");
-        }
-        Ok(ExitCode::SUCCESS)
-    })
 }

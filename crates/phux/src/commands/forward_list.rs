@@ -1,48 +1,7 @@
 //! `phux forward ls` and `phux forward close ID`: the server's forward
 //! listener registry, from any client (`docs/ssh.md#forwarding-a-port`).
 
-use std::path::PathBuf;
-use std::process::ExitCode;
-
-use phux_client::attach::connection::Connection;
-use phux_protocol::caps::ServerFeatureExt2;
-use phux_protocol::forward::{ForwardDirection, ForwardListener, ForwardOp};
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
-
-use crate::commands::ctx::{self, Ctx};
-use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{ForwardAction, RemoteOpt};
-use crate::exit_codes::EXIT_FAILURE;
-
-/// Run `ls` or `close` against their own `--remote`, else `parent`'s (the
-/// one before the verb).
-pub(crate) fn run(action: ForwardAction, parent: RemoteOpt, socket: Option<PathBuf>) -> ExitCode {
-    let pick = |own: RemoteOpt| RemoteOpt {
-        remote: own.remote.or(parent.remote),
-    };
-    match action {
-        ForwardAction::Ls { json, remote } => {
-            ctx::run(pick(remote).with_socket(socket), "forward", json, ls)
-        }
-        ForwardAction::Close { id, json, remote } => {
-            let spec = pick(remote).with_socket(socket);
-            ctx::run(spec, "forward", json, |ctx| close(ctx, id, json))
-        }
-    }
-}
-
-fn ls(ctx: &Ctx) -> Result<ExitCode, Refusal> {
-    let listeners = match ask(ctx, ForwardOp::List)? {
-        Some(CommandValue::ForwardListeners(listeners)) => listeners,
-        Some(other) => return Err(unexpected(&crate::replies::value_kind(&other))),
-        None => return Err(unexpected("a bare OK")),
-    };
-    if ctx.json {
-        return Ok(crate::output::json(&listed_json(&listeners)));
-    }
-    print_table(&listeners);
-    Ok(ExitCode::SUCCESS)
-}
+use phux_protocol::forward::{ForwardDirection, ForwardListener};
 
 pub(super) fn listed_json(listeners: &[ForwardListener]) -> serde_json::Value {
     let listeners: Vec<_> = listeners.iter().map(listener_json).collect();
@@ -55,70 +14,6 @@ pub(super) fn listed_json(listeners: &[ForwardListener]) -> serde_json::Value {
 
 pub(super) fn closed_json(id: u64) -> serde_json::Value {
     serde_json::json!({ "schema_version": 1, "closed": id })
-}
-
-fn close(ctx: &Ctx, id: u64, json: bool) -> Result<ExitCode, Refusal> {
-    ask(ctx, ForwardOp::Stop { listener: id })?;
-    if json {
-        return Ok(crate::output::json(&closed_json(id)));
-    }
-    outln!("Closed forward listener {id}");
-    Ok(ExitCode::SUCCESS)
-}
-
-/// Send `op` and return the value it answered with, `None` for a bare `OK`.
-fn ask(ctx: &Ctx, op: ForwardOp) -> Result<Option<CommandValue>, Refusal> {
-    ctx.rt.block_on(async {
-        let unreachable = |err| ctx.unreachable(&err, "forward");
-        let mut conn = ctx.target.connect().await.map_err(unreachable)?;
-        supported(&conn)?;
-        let reply = conn
-            .request(1, Command::Forward { op })
-            .await
-            .map_err(unreachable)?;
-        match reply.into_parts().0 {
-            CommandResult::OkWith(value) => Ok(Some(value)),
-            CommandResult::Ok => Ok(None),
-            CommandResult::Error { code, message } => Err(refused(code, message)),
-            other => Err(unexpected(&crate::replies::kind(&other))),
-        }
-    })
-}
-
-/// An older server, or one with `[forward] tcp = false`, keeps no registry.
-fn supported(conn: &Connection) -> Result<(), Refusal> {
-    if conn
-        .server_features_ext2()
-        .contains(ServerFeatureExt2::ForwardRegistry)
-    {
-        return Ok(());
-    }
-    Err(Refusal::new(
-        codes::SERVER_TOO_OLD,
-        "this server keeps no forward registry",
-        "upgrade phux on that host, or set `[forward] tcp = true` in its config",
-        EXIT_FAILURE,
-    ))
-}
-
-fn refused(code: ErrorCode, message: String) -> Refusal {
-    let kind = if code == ErrorCode::NotFound {
-        codes::NO_SUCH_TARGET
-    } else {
-        codes::TRANSPORT
-    };
-    Refusal::new(kind, message, "", EXIT_FAILURE)
-}
-
-/// The server answered with `kind` (a [`crate::replies`] phrase), not
-/// what the verb asked for.
-fn unexpected(kind: &str) -> Refusal {
-    Refusal::new(
-        codes::TRANSPORT,
-        format!("the server sent an unexpected answer: {kind}"),
-        "",
-        EXIT_FAILURE,
-    )
 }
 
 /// `-L` or `-R`, as the user typed the forward.

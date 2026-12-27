@@ -2,10 +2,7 @@
 //! pane this runs in, until it quits (`docs/resource-kinds.md#applications`).
 //! The helper itself is [`phux_producer::application`].
 
-use std::path::PathBuf;
-use std::process::ExitCode;
-
-use super::surface::{FrameFormat, FrameOpts};
+use super::surface::FrameOpts;
 
 /// `phux agent app run`: an application as resources.
 #[derive(Debug, usage::Subcommands)]
@@ -55,43 +52,6 @@ pub(crate) enum AppAction {
     },
 }
 
-pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
-    let AppAction::Run {
-        name,
-        browser,
-        headless,
-        interval,
-        frames,
-        dry_run,
-        pane,
-        parent_pid,
-        args,
-    } = action;
-    // Pages are the high-frame-rate case and default to JPEG; window
-    // mirrors stay PNG for clients that predate JPEG decoding.
-    let default = if browser.is_some() {
-        FrameFormat::Jpeg
-    } else {
-        FrameFormat::Png
-    };
-    let frames = match frames.resolve(false, default) {
-        Ok(frames) => frames,
-        Err(code) => return code,
-    };
-    phux_producer::application::run(phux_producer::application::Launch {
-        name,
-        browser: browser.as_deref(),
-        headless: *headless,
-        interval: interval.map(crate::commands::duration::DurationArg::millis),
-        frames,
-        dry_run: *dry_run,
-        pane: pane.as_deref(),
-        parent_pid: *parent_pid,
-        args,
-        socket,
-    })
-}
-
 /// `phux agent display run`: a command with a private display.
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum DisplayAction {
@@ -112,36 +72,4 @@ pub(crate) enum DisplayAction {
         #[usage(trailing_var_arg)]
         command: Vec<String>,
     },
-}
-
-pub(crate) fn run_display(action: &DisplayAction, socket: Option<PathBuf>) -> ExitCode {
-    let DisplayAction::Run {
-        interval,
-        frames,
-        command,
-    } = action;
-    let frames = match frames.resolve(false, FrameFormat::Png) {
-        Ok(frames) => frames,
-        Err(code) => return code,
-    };
-    #[cfg(target_os = "linux")]
-    {
-        phux_producer::display::run(phux_producer::display::DisplayRun {
-            command,
-            interval: interval.map(crate::commands::duration::DurationArg::millis),
-            frames,
-            socket,
-        })
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (interval, frames, command, socket);
-        crate::commands::json_err::Refusal::new(
-            crate::commands::json_err::codes::USAGE_ERROR,
-            "a private display needs Linux (a headless sway)",
-            "run this on a Linux host, or use `phux spawn --app NAME --browser --headless` for a browser",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(false)
-    }
 }

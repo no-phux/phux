@@ -1,20 +1,11 @@
 //! Idempotent worktree opening is a host ensure, never an exists/create race.
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
-use phux_client::org::{self, OrgError};
-use phux_protocol::wire::frame::{Committed, ExecState, LaunchSpec, SessionLifetime};
-
-use crate::commands::server_target::ServerTarget;
 use crate::commands::two;
-use crate::commands::worktree::binding::{
-    bindings, live_sessions, made_in, may_be_from, own_directory,
-};
-use crate::commands::worktree::{Refusal, binding_json, report, resolve_target, session_name_for};
-use crate::commands::{attach, cli_runtime, ensure_socket_path_fits, new};
+use crate::commands::worktree::binding::{bindings, live_sessions, made_in, may_be_from};
+use crate::commands::worktree::{Refusal, report, resolve_target, session_name_for};
+use crate::commands::{attach, ensure_socket_path_fits};
 
 pub(in crate::commands::worktree) fn run_open(
     target: &str,

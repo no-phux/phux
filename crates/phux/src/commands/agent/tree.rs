@@ -9,19 +9,9 @@
 //!   soon as a document contains `TEXT`, which is `phux wait` for an app.
 //! - `click` activates one node (`click`).
 
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
-use phux_client::tree::{self, Document, FollowEnd, Kind, TreeError, image_size};
-use phux_config::socket::default_socket_path;
-use phux_producer::{SCHEMA_VERSION, dial, tree as mirror};
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::ControlClass;
-
-use super::run_command;
 use crate::commands::{json_err, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -33,14 +23,12 @@ mod print;
 mod surface;
 mod surface_standing;
 
-pub(crate) use app_run::{AppAction, DisplayAction, run_app, run_display};
-pub(crate) use doc::{DocAction, run_doc};
+pub(crate) use app_run::{AppAction, DisplayAction};
+pub(crate) use doc::DocAction;
+pub(crate) use page::PageAction;
 pub(crate) use page::parse_key;
-pub(crate) use page::{PageAction, run_page};
-pub(crate) use phux_producer::report;
 pub(crate) use print::print_document;
 pub(crate) use surface::SurfaceAction;
-pub(crate) use surface::run_surface;
 
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum TreeAction {
@@ -125,57 +113,6 @@ pub(crate) enum TreeAction {
     },
 }
 
-pub(super) fn run_tree(action: &TreeAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
-        TreeAction::Open { target, app, json } => {
-            run_open(Kind::Tree, target, app, None, *json, socket)
-        }
-        TreeAction::Publish { target, file, json } => {
-            run_publish(Kind::Tree, target, file.as_deref(), *json, socket)
-        }
-        TreeAction::Snapshot { target, json } => {
-            run_snapshot(Kind::Tree, target, None, *json, socket)
-        }
-        TreeAction::Mirror {
-            app,
-            pid,
-            pane,
-            interval,
-            depth,
-            parent_pid,
-            json,
-        } => {
-            phux_producer::exit_with(*parent_pid);
-            mirror::run_mirror(mirror::MirrorArgs {
-                app,
-                pid: *pid,
-                pane: pane.as_deref(),
-                interval_ms: interval.map_or(500, crate::commands::duration::DurationArg::millis),
-                depth: depth.unwrap_or(24),
-                json: *json,
-                socket,
-            })
-        }
-        TreeAction::Click { args } => click::run_click(args, socket),
-        TreeAction::Follow {
-            target,
-            until,
-            timeout,
-            json,
-        } => run_follow(
-            Kind::Tree,
-            target,
-            Sink {
-                until: until.as_deref(),
-                out: None,
-            },
-            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
-            *json,
-            socket,
-        ),
-    }
-}
-
 /// The CLI the producers report through ([`phux_producer::Cli`]): this
 /// binary's error contract, stdout, runtime, pane and target resolution.
 /// Installed once before any verb runs.
@@ -238,195 +175,4 @@ pub(super) async fn resolve(
     resolve_target(socket_path, &selector, verb)
         .await
         .map_err(|refusal| refusal.emit(json))
-}
-
-/// Resolve `target` and connect, or report why not.
-fn run_on_target(
-    target: &str,
-    verb: &str,
-    json: bool,
-    socket: Option<PathBuf>,
-    action: impl AsyncFnOnce(&mut Connection, &ResourceId) -> Result<ExitCode, TreeError>,
-) -> ExitCode {
-    run_command(async {
-        let socket = socket.unwrap_or_else(default_socket_path);
-        let resource = resolve(&socket, target, verb, json).await?;
-        let mut conn = dial(&socket, json).await?;
-        action(&mut conn, &resource)
-            .await
-            .map_err(|err| report(json, &err))
-    })
-}
-
-/// Where a followed document goes, and what ends the follow.
-#[derive(Clone, Copy)]
-pub(super) struct Sink<'a> {
-    /// Stop as soon as a document contains this text (trees).
-    pub(super) until: Option<&'a str>,
-    /// Write each document to this file instead of stdout (surfaces).
-    pub(super) out: Option<&'a std::path::Path>,
-}
-
-fn run_open(
-    kind: Kind,
-    target: &str,
-    app: &str,
-    control: Option<ControlClass>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    if app.trim().is_empty() {
-        return json_err::Refusal::new(
-            json_err::codes::RECORD_INVALID,
-            format!("what the {} mirrors must be named", kind.label()),
-            "e.g. `--app Safari` for a tree, `--window Safari` for a surface",
-            EXIT_USAGE,
-        )
-        .emit(json);
-    }
-    let verb = "agent tree open";
-    run_on_target(target, verb, json, socket, async |conn, parent| {
-        let opened = tree::open_kind(conn, kind, parent, app, control).await?;
-        let resource = crate::commands::attach::far::address(&opened.resource);
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": SCHEMA_VERSION,
-                    "resource": resource,
-                    "parent": crate::commands::attach::far::address(&opened.parent),
-                    "app": app,
-                    "control": control.map(ControlClass::name),
-                })
-            );
-        } else {
-            outln!("{resource}");
-        }
-        Ok(ExitCode::SUCCESS)
-    })
-}
-
-pub(super) fn run_publish(
-    kind: Kind,
-    target: &str,
-    file: Option<&std::path::Path>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let mut bytes = Vec::new();
-    let read = match file {
-        Some(path) => std::fs::read(path).map(|content| bytes = content),
-        None => std::io::stdin().read_to_end(&mut bytes).map(|_| ()),
-    };
-    if let Err(err) = read {
-        return json_err::Refusal::new(
-            json_err::codes::USAGE_ERROR,
-            format!("could not read the document: {err}"),
-            "pass `--file PATH` or pipe the document to stdin",
-            EXIT_USAGE,
-        )
-        .emit(json);
-    }
-    let shape = match kind {
-        Kind::Tree => serde_json::from_slice::<serde_json::Value>(&bytes)
-            .map(|_| ())
-            .map_err(|err| format!("the document is not JSON: {err}")),
-        Kind::Surface => image_size(&bytes).map(|_| ()),
-        // The server checks a typed document against its content type.
-        Kind::Document => Ok(()),
-    };
-    if let Err(message) = shape {
-        return json_err::Refusal::new(
-            json_err::codes::RECORD_INVALID,
-            message,
-            "publish one JSON document to a tree, one PNG or JPEG image to a surface",
-            EXIT_USAGE,
-        )
-        .emit(json);
-    }
-    let verb = "agent tree publish";
-    run_on_target(target, verb, json, socket, async move |conn, resource| {
-        let published = tree::publish(conn, resource, bytes).await?;
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": SCHEMA_VERSION,
-                    "seq": published.seq,
-                    "ts_ms": published.ts_ms,
-                })
-            );
-        }
-        Ok(ExitCode::SUCCESS)
-    })
-}
-
-pub(super) fn run_snapshot(
-    kind: Kind,
-    target: &str,
-    out: Option<&Path>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let verb = "agent tree snapshot";
-    run_on_target(target, verb, json, socket, async |conn, resource| {
-        let document = tree::snapshot(conn, resource).await?;
-        Ok(print_document(kind, json, out, &document))
-    })
-}
-
-pub(super) fn run_follow(
-    kind: Kind,
-    target: &str,
-    sink: Sink<'_>,
-    timeout: Option<u64>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let Sink { until, out } = sink;
-    let verb = "agent tree follow";
-    run_on_target(target, verb, json, socket, async |conn, resource| {
-        let follow = tree::follow(conn, resource, |document: Document| {
-            let hit =
-                until.is_some_and(|text| String::from_utf8_lossy(&document.bytes).contains(text));
-            if until.is_none() || hit {
-                // A follow keeps going past one undeliverable document, as before.
-                let _ = print_document(kind, json, out, &document);
-            }
-            !hit
-        });
-        let end = if let Some(secs) = timeout {
-            match tokio::time::timeout(Duration::from_secs(secs), follow).await {
-                Ok(outcome) => outcome?,
-                Err(_) => {
-                    return Ok(json_err::Refusal::new(
-                        json_err::codes::WORKLOAD,
-                        format!("no document matched within {secs}s"),
-                        "raise `--timeout` or loosen `--until`",
-                        EXIT_FAILURE,
-                    )
-                    .emit(json));
-                }
-            }
-        } else {
-            follow.await?
-        };
-        if end == FollowEnd::Stopped || until.is_none() {
-            return Ok(ExitCode::SUCCESS);
-        }
-        Ok(json_err::Refusal::new(
-            json_err::codes::WORKLOAD,
-            format!(
-                "the tree {} before a document matched",
-                if end == FollowEnd::Closed {
-                    "closed"
-                } else {
-                    "disconnected"
-                }
-            ),
-            "the producer closed or the connection dropped",
-            EXIT_FAILURE,
-        )
-        .emit(json))
-    })
 }

@@ -200,14 +200,3 @@ impl ServerState {
         }
     }
 }
-
-/// Run a resume's record rebuild against an empty in-memory server. Touches
-/// no store and no process, so a candidate binary can answer it while the
-/// running image can still refuse the upgrade.
-pub(crate) fn dry_run_records(blob: &StateBlob) -> Result<(), RebuildError> {
-    validate_upgrade_blob(blob)?;
-    let mut fresh = ServerState::new();
-    fresh.restore_counters(blob);
-    let empty = ServerState::new();
-    fresh.rebuild_records(empty.org(), false, blob).map(drop)
-}

@@ -35,22 +35,6 @@ impl Row {
     pub(crate) fn line(text: impl Into<String>) -> Self {
         Self::Line(text.into())
     }
-
-    /// The row nested `by` levels (two spaces each) under the row above:
-    /// the first cell of a cell row, or the whole free line.
-    #[must_use]
-    pub(crate) fn indented(self, by: usize) -> Self {
-        let pad = GUTTER.repeat(by);
-        match self {
-            Self::Cells(mut cells) => {
-                if let Some(first) = cells.first_mut() {
-                    first.insert_str(0, &pad);
-                }
-                Self::Cells(cells)
-            }
-            Self::Line(text) => Self::Line(format!("{pad}{text}")),
-        }
-    }
 }
 
 /// A table: an optional header row, then rows, columns two spaces apart.
@@ -75,16 +59,6 @@ impl Table {
     /// A table with no header row.
     pub(crate) fn headless() -> Self {
         Self::default()
-    }
-
-    /// Right-align column `col` (numbers).
-    #[must_use]
-    pub(crate) fn right(mut self, col: usize) -> Self {
-        if self.align.len() <= col {
-            self.align.resize(col + 1, Align::Left);
-        }
-        self.align[col] = Align::Right;
-        self
     }
 
     /// Append one row of cells.

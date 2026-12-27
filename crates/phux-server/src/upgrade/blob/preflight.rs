@@ -5,7 +5,6 @@ use std::io::Read as _;
 
 use phux_terminal_api::TerminalEngineFactory;
 
-use super::StateBlob;
 use crate::upgrade::{TWO, TWO_WITH_COPIES};
 
 /// Printed by a binary that ran [`preflight`]. Without it the candidate
@@ -46,12 +45,6 @@ pub fn preflight(mut file: File, engine: &dyn TerminalEngineFactory) -> Result<(
     Err(format!(
         "{NO_LINE_ONE}. Nothing was changed: the server and everything in it go on"
     ))
-}
-
-/// The same for what a 1.x server wrote.
-pub(super) fn one(bytes: &[u8]) -> Result<(), String> {
-    let blob = StateBlob::from_bytes(bytes).map_err(|error| error.to_string())?;
-    crate::state::upgrade_blob::dry_run_records(&blob).map_err(|error| error.to_string())
 }
 
 fn two(file: File, engine: &dyn TerminalEngineFactory) -> Result<(), String> {

@@ -12,17 +12,11 @@
 //!   its own sentence and [`EXIT_PARTIAL_VIEW`], never "no such target". A hit
 //!   still warns, since a set-valued selector may have matched a subset.
 
-use std::process::ExitCode;
-
 use phux_client::selector::Miss;
 use phux_client::state::Degradation;
 
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal};
-
-/// Exit status 3: no answer, because the fleet view was incomplete. Retrying
-/// once the satellite is back is right for 3 and wrong for 1.
-pub(crate) use crate::exit_codes::EXIT_PARTIAL_VIEW;
 
 /// Warn once per unreachable satellite that `verb` acted on a partial view;
 /// a no-op for a complete view.
@@ -30,13 +24,6 @@ pub(crate) fn warn_partial_view(verb: &str, degradation: &Degradation) {
     for notice in degradation.notices() {
         warn!("{} saw only part of the fleet — {notice}", verb);
     }
-}
-
-/// Report a selector that matched nothing: `no_such_target`/1 for a whole
-/// fleet, `partial_view`/[`EXIT_PARTIAL_VIEW`] for a partial one. `target` is
-/// `None` for the focused-pane default.
-pub(crate) fn report_target_miss(json: bool, target: Option<&str>, miss: &Miss) -> ExitCode {
-    target_miss(target, miss, EXIT_PARTIAL_VIEW).emit(json)
 }
 
 /// [`target_miss`] for the verbs whose exit space is taken (`run` mirrors the

@@ -1,20 +1,3 @@
-/// `phux archive export`: write the running server's sessions as an archive.
-pub(crate) fn run_export(socket: Option<PathBuf>, output: Option<&PathBuf>) -> ExitCode {
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    let rendered = match rt.block_on(capture_archive(&socket_path)) {
-        Ok(rendered) => rendered,
-        Err(CaptureError::NoServer(err)) => {
-            return report_no_server(&err, &socket_path, "archive export");
-        }
-        Err(CaptureError::Failed(err)) => return fail(&err),
-    };
-    write_out(&rendered, output.map(PathBuf::as_path))
-}
-
 /// Write an archive to the file, else print it.
 pub(crate) fn write_out(rendered: &str, output: Option<&Path>) -> ExitCode {
     let Some(path) = output else {
@@ -103,10 +86,7 @@ async fn capture_archive(socket_path: &Path) -> Result<String, CaptureError> {
     for session in &mut archive.sessions {
         session.project_link = links.remove(&session.name);
     }
-    for warning in bridge_warnings
-        .iter()
-        .chain(&reconcile_warnings)
-    {
+    for warning in bridge_warnings.iter().chain(&reconcile_warnings) {
         warn!("{warning}");
     }
     serde_json::to_string_pretty(&archive)

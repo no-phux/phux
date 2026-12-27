@@ -3,16 +3,8 @@
 //! files.
 
 use std::path::PathBuf;
-use std::process::ExitCode;
 
-use phux_client::tree::Kind;
-use phux_producer::surface::{self as surface_mirror, Frames};
 use usage::ValueEnum;
-
-use crate::commands::json_err;
-use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
-
-use super::{Sink, run_follow, run_open, run_publish, run_snapshot};
 
 /// `phux agent surface open|publish|snapshot|follow`: the same verbs over a
 /// `PixelSurface`, whose documents are PNG or JPEG images and go to files.
@@ -128,99 +120,6 @@ pub(crate) enum SurfaceAction {
     },
 }
 
-pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
-        SurfaceAction::Open {
-            target,
-            window,
-            control,
-            json,
-        } => {
-            let control = control.map(Control::class);
-            run_open(Kind::Surface, target, window, control, *json, socket)
-        }
-        SurfaceAction::Publish { target, file, json } => {
-            run_publish(Kind::Surface, target, file.as_deref(), *json, socket)
-        }
-        SurfaceAction::Snapshot { target, out, json } => {
-            run_snapshot(Kind::Surface, target, out.as_deref(), *json, socket)
-        }
-        SurfaceAction::Mirror {
-            window,
-            window_id,
-            pane,
-            interval,
-            parent_pid,
-            frames,
-            dry_run_input,
-            json,
-        } => {
-            phux_producer::exit_with(*parent_pid);
-            match frames.resolve(*json, FrameFormat::Png) {
-                Ok(frames) => surface_mirror::run_mirror(surface_mirror::MirrorArgs {
-                    window,
-                    window_id: *window_id,
-                    pane: pane.as_deref(),
-                    interval_ms: interval
-                        .map_or(1000, crate::commands::duration::DurationArg::millis),
-                    frames,
-                    dry_run_input: *dry_run_input,
-                    json: *json,
-                    socket,
-                }),
-                Err(code) => code,
-            }
-        }
-        SurfaceAction::Standing { parent_pid } => {
-            phux_producer::exit_with(*parent_pid);
-            super::surface_standing::run_standing(socket)
-        }
-        SurfaceAction::Targets { json } => run_targets(*json),
-        SurfaceAction::Follow {
-            target,
-            out,
-            timeout,
-            json,
-        } => run_follow(
-            Kind::Surface,
-            target,
-            Sink {
-                until: None,
-                out: out.as_deref(),
-            },
-            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
-            *json,
-            socket,
-        ),
-    }
-}
-
-/// `phux agent surface targets`: what `mirror` can name on this host.
-fn run_targets(json: bool) -> ExitCode {
-    match phux_producer::surface::targets() {
-        Ok(targets) if json => {
-            outln!(
-                "{}",
-                serde_json::json!({ "schema_version": 1, "targets": targets })
-            );
-            ExitCode::SUCCESS
-        }
-        Ok(targets) => {
-            for t in targets {
-                outln!("{}\t{}\t{}", t.kind, t.target, t.label);
-            }
-            ExitCode::SUCCESS
-        }
-        Err(message) => json_err::Refusal::new(
-            json_err::codes::WORKLOAD,
-            message,
-            "capture targets are listed on macOS and on Linux under Hyprland",
-            EXIT_FAILURE,
-        )
-        .emit(json),
-    }
-}
-
 /// How a mirror encodes its frames: `--format`, `--quality`, `--max-width`.
 #[derive(Debug, usage::Args)]
 pub(crate) struct FrameOpts {
@@ -250,54 +149,12 @@ pub(crate) enum Control {
     Display,
 }
 
-impl Control {
-    const fn class(self) -> phux_protocol::wire::frame::ControlClass {
-        use phux_protocol::wire::frame::ControlClass;
-        match self {
-            Self::Page => ControlClass::Page,
-            Self::Window => ControlClass::Window,
-            Self::Display => ControlClass::Display,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum FrameFormat {
     /// Lossless PNG.
     Png,
     /// JPEG at `--quality`.
     Jpeg,
-}
-
-impl FrameOpts {
-    /// Check the options into [`Frames`]; `default` is the format when
-    /// `--format` is not given.
-    pub(super) fn resolve(&self, json: bool, default: FrameFormat) -> Result<Frames, ExitCode> {
-        let usage = |message: &str| {
-            json_err::Refusal::new(
-                json_err::codes::USAGE_ERROR,
-                message,
-                "e.g. `--format jpeg --quality 70 --max-width 1280`",
-                EXIT_USAGE,
-            )
-            .emit(json)
-        };
-        let quality = self.quality.unwrap_or(70);
-        if !(1..=100).contains(&quality) {
-            return Err(usage("`--quality` is 1 to 100"));
-        }
-        if self.max_width == Some(0) {
-            return Err(usage("`--max-width` is at least 1"));
-        }
-        let jpeg = self.format.unwrap_or(default) == FrameFormat::Jpeg;
-        if self.quality.is_some() && !jpeg {
-            return Err(usage("`--quality` needs `--format jpeg`"));
-        }
-        Ok(Frames {
-            jpeg: jpeg.then_some(quality),
-            max_width: self.max_width,
-        })
-    }
 }
 
 #[cfg(test)]

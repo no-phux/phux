@@ -11,16 +11,15 @@
 
 pub(crate) mod spec;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use phux_record::cast::{CastEvent, CastHeader, CastVersion};
 use phux_record::render::{OutputFormat, RenderOptions};
 use phux_record::timeline::clamp_idle;
 use usage::Subcommands;
 
-use crate::commands::{RecFormat, json_err, snapshot::undrawn};
+use crate::commands::{RecFormat, json_err};
 
 pub(crate) use spec::RecordSpec;
 
@@ -222,10 +221,7 @@ pub(crate) fn run(mut args: crate::commands::RecArgs) -> ExitCode {
 }
 
 /// A recording to `out`, as parsed.
-pub(crate) fn asked<'a>(
-    args: &'a crate::commands::RecArgs,
-    out: &'a Path,
-) -> RecArgs<'a> {
+pub(crate) fn asked<'a>(args: &'a crate::commands::RecArgs, out: &'a Path) -> RecArgs<'a> {
     RecArgs {
         target: args.target.as_deref(),
         out,

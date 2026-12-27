@@ -2,13 +2,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::attach::AttachError;
-use phux_client::deadline::Deadline;
-use phux_client::read::{Resolved, Route, Verb};
-use phux_client::wait::{Condition, MatchRegex, MatchScope};
-use phux_config::socket::default_socket_path;
+use phux_client::wait::{Condition, MatchRegex};
 
-use crate::commands::{block_on, json_err, parse_selector, read_kind, resolve_resource};
+use crate::commands::json_err;
 
 /// Row count a bare `--tail` requests; pinned to the attribute literal and
 /// the `phux-core` constant by [`tests::bare_tail_matches_the_documented_constant`].
@@ -58,98 +54,6 @@ pub(crate) const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no
      so no line can be identified as your typed input; matching every line. \
      Enable shell integration, or match on text that appears only in output.";
 
-/// `phux wait [TARGET]` — poll until a pane meets a condition:
-/// `--until TEXT`, `--regex PATTERN`, or `--idle MS` (the default). Exits 0 when
-/// met, 124 on `--timeout`. Reads via side-effect-free `GET_SCREEN`, matching
-/// against soft-wrap-joined lines so a needle across the right edge is found.
-pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
-    use phux_client::wait::{DEFAULT_POLL_INTERVAL, WaitOutcome, WaitResult};
-
-    let selector = match parse_selector(args.session, args.json) {
-        Ok(sel) => sel,
-        Err(code) => return code,
-    };
-    let json = args.json;
-    let scope = MatchScope {
-        tail: args.tail,
-        output_only: args.output_only,
-    };
-    let terminal_flags = [
-        ("--tail", args.tail.is_some()),
-        ("--output-only", args.output_only),
-        ("--idle", args.idle.is_some()),
-    ];
-    let condition = condition_for(&mut args);
-    let subject = args.session.unwrap_or("the pane").to_owned();
-    let timeout = args.timeout.map(Duration::from_secs);
-    let socket_path = args.socket.unwrap_or_else(default_socket_path);
-    block_on(async move {
-        let deadline = Deadline::new(timeout);
-        let preparation = async {
-            let (resolved, route) =
-                resolve_routed(&socket_path, &selector, &terminal_flags, json).await?;
-            if route == Route::Terminal {
-                probe_output_marks(&socket_path, &resolved.id, &scope).await;
-            }
-            Ok((resolved, route))
-        };
-        // Resolution and the probe share the first read's floor, so
-        // `--timeout 0` still gets one real check of the condition.
-        let first_read = deadline.floored(phux_client::wait::FIRST_READ_FLOOR);
-        let terminal_id = match first_read.run(preparation).await {
-            Some(Ok((resolved, Route::Document(kind)))) => {
-                return read_kind::wait_document(
-                    &socket_path,
-                    &resolved,
-                    kind,
-                    &condition,
-                    deadline,
-                    json,
-                )
-                .await;
-            }
-            Some(Ok((resolved, Route::Terminal))) => resolved.id,
-            Some(Err(code)) => return code,
-            None => {
-                return report_result(
-                    &WaitResult {
-                        outcome: WaitOutcome::TimedOut,
-                        screen: phux_core::screen::ScreenState::default(),
-                        polls: 0,
-                    },
-                    &missed(&subject, &condition),
-                    json,
-                );
-            }
-        };
-        let result = match phux_client::wait::poll_until_scoped_with_deadline(
-            &socket_path,
-            terminal_id,
-            &condition,
-            deadline,
-            DEFAULT_POLL_INTERVAL,
-            &scope,
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(err) => {
-                // The target resolved, so the server was up: it stopped under us.
-                let doing = format!("waiting on {selector}");
-                if let Some(stopped) = json_err::Refusal::server_stopped(&err, &doing) {
-                    return stopped.emit(json);
-                }
-                if matches!(err, AttachError::Io(_)) {
-                    return json_err::report_no_server(json, &err, &socket_path, "wait");
-                }
-                error!("wait failed: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
-        report_result(&result, &missed(&subject, &condition), json)
-    })
-}
-
 /// What a wait that timed out never saw, in the caller's own terms.
 pub(crate) fn missed(subject: &str, condition: &Condition) -> String {
     match condition {
@@ -164,45 +68,6 @@ pub(crate) fn missed(subject: &str, condition: &Condition) -> String {
             "{subject} was never idle for {}",
             crate::commands::duration::human(u64::try_from(dwell.as_millis()).unwrap_or(u64::MAX))
         ),
-    }
-}
-
-/// Resolve the target and how `wait` reaches it ([`phux_client::read`]),
-/// refusing a kind with no text and a Terminal flag given for a document.
-async fn resolve_routed(
-    socket_path: &std::path::Path,
-    selector: &phux_client::selector::Selector,
-    terminal_flags: &[(&'static str, bool)],
-    json: bool,
-) -> Result<(Resolved, Route), ExitCode> {
-    let resolved = resolve_resource(socket_path, selector, "wait", false)
-        .await
-        .map_err(|refusal| refusal.emit(json))?;
-    let route = phux_client::read::route(Verb::Wait, &resolved)
-        .map_err(|err| read_kind::wrong_kind(json, &err))?;
-    phux_client::read::terminal_only(&resolved, route, terminal_flags)
-        .map_err(|err| read_kind::terminal_only(json, &err))?;
-    Ok((resolved, route))
-}
-
-// Probe only for --output-only. The caller bounds this with the same deadline
-// as resolution and polling. A failed probe leaves diagnostics to the poll.
-async fn probe_output_marks(
-    socket: &std::path::Path,
-    terminal_id: &phux_protocol::ResourceId,
-    scope: &MatchScope,
-) {
-    if scope.output_only
-        && let Ok(screen) = phux_client::snapshot::get_screen_scrollback(
-            socket,
-            terminal_id.clone(),
-            scope.history_request(),
-            true,
-        )
-        .await
-        && !phux_client::wait::has_semantic_marks(&screen)
-    {
-        info!("{NO_MARKS_NOTE}");
     }
 }
 
@@ -230,31 +95,6 @@ pub(crate) fn report_result(
         )
         .emit(json),
     }
-}
-
-/// Run `phux wait` as parsed.
-pub(crate) fn run(args: crate::commands::WaitArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::WaitArgs {
-        session,
-        until,
-        regex,
-        tail,
-        output_only,
-        idle,
-        timeout,
-        json,
-    } = args;
-    run_wait(WaitArgs {
-        session: session.as_deref(),
-        until,
-        regex,
-        idle: idle.map(crate::commands::duration::DurationArg::millis),
-        tail,
-        output_only,
-        timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
-        json: json.json,
-        socket,
-    })
 }
 
 #[cfg(test)]

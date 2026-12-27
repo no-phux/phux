@@ -252,17 +252,6 @@ pub(super) enum Seed<'a> {
     None,
 }
 
-/// Attach already resolved the seed alongside its target and prediction policy.
-pub(crate) fn ensure_server(
-    socket_path: &Path,
-    session: &str,
-    seed_command: Option<&str>,
-    quiet: bool,
-) -> std::io::Result<EnsureDisposition> {
-    let seed = Seed::Named(session, seed_command);
-    ensure_server_with(socket_path, seed, quiet, false)
-}
-
 /// [`ensure_server`] without a seed session (`phux new --empty`, ADR-0105).
 pub(crate) fn ensure_server_unseeded(
     socket_path: &Path,

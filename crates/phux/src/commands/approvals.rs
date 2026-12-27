@@ -22,34 +22,6 @@ use crate::commands::json_err::{self, CliError, Refusal, codes};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::exit_codes::EXIT_USAGE;
 
-/// `phux approvals [--json]`: list the actions awaiting a decision.
-pub(crate) fn run(args: crate::commands::ApprovalsArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::ApprovalsArgs { json } = args;
-    let json = json.json;
-    ctx::run(ServerSpec::local(socket), "approvals", json, |ctx| {
-        ctx.rt.block_on(async {
-            let mut conn = ctx.connect("approvals").await?;
-            let approvals = phux_client::approvals::list(&mut conn)
-                .await
-                .map_err(|err| approval_refusal(ctx, "approvals", err))?;
-            print_approvals(json, &approvals);
-            Ok(ExitCode::SUCCESS)
-        })
-    })
-}
-
-/// `phux approve ID [--yes]`: release one held action.
-pub(crate) fn run_approve(id: &str, yes: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    run_decision(id, Decision::Approve, yes, json, socket)
-}
-
-/// `phux deny ID`: refuse one held action. Denying releases nothing, so it
-/// never asks.
-pub(crate) fn deny(args: crate::commands::DenyArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::DenyArgs { id, json } = args;
-    run_decision(&id, Decision::Deny, true, json.json, socket)
-}
-
 /// `phux share confirm ID`: release one held share removal. It is the same
 /// approval decision as `phux approve`, and it does not ask again.
 pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
@@ -340,12 +312,6 @@ fn credential_lines(approval: &Approval) -> Vec<String> {
             .to_owned(),
     );
     lines
-}
-
-/// Run `phux approve` as parsed.
-pub(crate) fn approve(args: crate::commands::ApproveArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::ApproveArgs { id, yes, json } = args;
-    run_approve(&id, yes, json.json, socket)
 }
 
 #[cfg(test)]

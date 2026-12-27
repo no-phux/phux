@@ -32,7 +32,6 @@ use adoption::{
     Subject, SupervisionState, adoption_marker_path, clear_adoption_pending, mark_adoption_pending,
     probe_unit, supervision_state, unit_is_running, unit_socket, unit_supervises,
 };
-pub(crate) use installed::unit_starts_hub;
 use installed::{keep_installed_tls, unit_socket_override};
 pub(crate) use linger::probe_linger;
 pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};

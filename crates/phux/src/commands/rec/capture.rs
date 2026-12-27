@@ -1,16 +1,9 @@
 //! Live pane capture, including progress and bootstrap validation.
 
 use std::io::{self, Write as _};
-use std::path::PathBuf;
-use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::attach::AttachError;
-use phux_client::read::Verb;
-use phux_config::socket::default_socket_path;
 use phux_record::cast::{CastEvent, CastHeader};
-
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_terminal_target};
 
 /// How often the headless capture repaints its stderr progress line.
 const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
@@ -48,49 +41,6 @@ impl Counter {
             eprintln!();
         }
     }
-}
-
-/// Capture a live pane into an in-memory timeline, reporting each failure
-/// with its own remedy.
-pub(super) fn capture(
-    target: Option<&str>,
-    socket: Option<PathBuf>,
-    max_duration: Option<Duration>,
-    json: bool,
-    idle_limit: Option<f64>,
-) -> Result<(CastHeader, Vec<CastEvent>), ExitCode> {
-    let selector = parse_selector(target, json)?;
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = cli_runtime()?;
-
-    rt.block_on(async move {
-        let terminal_id = resolve_terminal_target(&socket_path, &selector, Verb::Rec)
-            .await
-            .map_err(|refusal| refusal.emit(json))?;
-
-        let mut counter = Counter::new(json);
-        let progress = |elapsed: Duration, events: usize| {
-            counter.show(elapsed, format_args!("{events} events"));
-        };
-        let recorded =
-            phux_client::record::record_terminal(&socket_path, terminal_id, max_duration, progress)
-                .await;
-        counter.done();
-
-        match recorded {
-            Ok(recording) => into_timeline(recording, idle_limit).map_err(|message| {
-                error!("rec failed: {message}");
-                ExitCode::FAILURE
-            }),
-            Err(err @ (AttachError::Io(_) | AttachError::Disconnected)) => {
-                Err(json_err::report_no_server(json, &err, &socket_path, "rec"))
-            }
-            Err(err) => {
-                error!("rec failed: {err}");
-                Err(ExitCode::FAILURE)
-            }
-        }
-    })
 }
 
 /// Project a capture onto a cast header and timeline. Zero dimensions mean

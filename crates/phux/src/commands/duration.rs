@@ -58,11 +58,6 @@ impl<U, const MIN_MS: u64, const MAX_MS: u64> DurationArg<U, MIN_MS, MAX_MS> {
         self.value
     }
 
-    /// Whole seconds, rounded down.
-    pub(crate) const fn secs(self) -> u64 {
-        self.value.as_secs()
-    }
-
     /// Whole seconds, rounded up so a sub-second value never becomes zero.
     pub(crate) const fn secs_ceil(self) -> u64 {
         let whole = self.value.as_secs();

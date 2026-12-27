@@ -1,14 +1,11 @@
 //! `phux agent page mirror|navigate|click|type|key|scroll|paste|copy`: a
 //! browser page as a tree and a surface, and input for it.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::tree::replies::DocumentSentDocument;
-use phux_client::tree::{self, DocumentInput, DocumentKey};
+use phux_client::tree::DocumentKey;
 
-use super::surface::{FrameFormat, FrameOpts};
-use super::{SCHEMA_VERSION, run_on_target};
+use super::surface::FrameOpts;
 use crate::commands::json_err;
 use crate::exit_codes::EXIT_USAGE;
 
@@ -150,91 +147,6 @@ pub(crate) enum PageAction {
     },
 }
 
-pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
-        PageAction::Mirror {
-            page,
-            port,
-            pane,
-            interval,
-            parent_pid,
-            frames,
-            json,
-        } => {
-            phux_producer::exit_with(*parent_pid);
-            match frames.resolve(*json, FrameFormat::Jpeg) {
-                Ok(frames) => phux_producer::page::run_mirror(phux_producer::page::MirrorArgs {
-                    page,
-                    port: port.unwrap_or(9222),
-                    pane: pane.as_deref(),
-                    interval_ms: interval
-                        .map_or(1000, crate::commands::duration::DurationArg::millis),
-                    frames,
-                    json: *json,
-                    socket,
-                }),
-                Err(code) => code,
-            }
-        }
-        PageAction::Navigate { target, url, json } => run_send(
-            target,
-            DocumentInput::Navigate { url: url.clone() },
-            *json,
-            socket,
-        ),
-        PageAction::Click { target, x, y, json } => {
-            run_send(target, DocumentInput::Click { x: *x, y: *y }, *json, socket)
-        }
-        PageAction::Drag {
-            target,
-            x1,
-            y1,
-            x2,
-            y2,
-            json,
-        } => run_send(
-            target,
-            DocumentInput::Drag {
-                from: (*x1, *y1),
-                to: (*x2, *y2),
-            },
-            *json,
-            socket,
-        ),
-        PageAction::Type { target, text, json } => run_send(
-            target,
-            DocumentInput::Type { text: text.clone() },
-            *json,
-            socket,
-        ),
-        PageAction::Key { target, key, json } => match parse_key(key, *json) {
-            Ok(key) => run_send(target, DocumentInput::Key { key }, *json, socket),
-            Err(code) => code,
-        },
-        PageAction::Scroll {
-            target,
-            dx,
-            dy,
-            json,
-        } => run_send(
-            target,
-            DocumentInput::Scroll { dx: *dx, dy: *dy },
-            *json,
-            socket,
-        ),
-        PageAction::Paste { target, text, json } => run_send(
-            target,
-            DocumentInput::Paste {
-                text: text.clone(),
-                chord: true,
-            },
-            *json,
-            socket,
-        ),
-        PageAction::Copy { target, json } => run_copy(target, *json, socket),
-    }
-}
-
 /// The key `name` names, or a usage error listing the keys.
 pub(crate) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
     DocumentKey::parse(name).ok_or_else(|| {
@@ -246,35 +158,5 @@ pub(crate) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode>
             EXIT_USAGE,
         )
         .emit(json)
-    })
-}
-
-/// Send `input` to the producer of the page `target` names.
-fn run_send(target: &str, input: DocumentInput, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    let verb = "agent page input";
-    run_on_target(target, verb, json, socket, async move |conn, resource| {
-        tree::send_input(conn, resource, input).await?;
-        if json {
-            outln!("{}", serde_json::json!(DocumentSentDocument::new(resource)));
-        }
-        Ok(ExitCode::SUCCESS)
-    })
-}
-
-/// Print the host clipboard's text from the producer of the page `target`
-/// names.
-fn run_copy(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    let verb = "agent page copy";
-    run_on_target(target, verb, json, socket, async |conn, resource| {
-        let text = tree::copy_clipboard(conn, resource).await?;
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({ "schema_version": SCHEMA_VERSION, "text": text })
-            );
-        } else {
-            outln!("{text}");
-        }
-        Ok(ExitCode::SUCCESS)
     })
 }
