@@ -11,7 +11,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let page = page(s, o.what)
     let (title, n) = page.clone() ?? ("Settings", 0)
     let split = page is .None && wide(f)
-    desk.base.dialog(f, title, .High, if split { 780.0 } else { WIDE }, if split { 0.0 } else { desk.base.AROUND }, 0.0, mut v, |mut v: ui.View<Msg>| {
+    // Its halves have grounds of their own, which leave its edge free.
+    desk.base.dialog(f, title, .High, if split { 780.0 } else { WIDE }, if split { 1.0 } else { desk.base.AROUND }, 0.0, mut v, |mut v: ui.View<Msg>| {
         if !split { desk.base.list_title(f, title, mut v) }
         // Beside the side bar it stands with the title of the rows.
         if !split && !fault_of(s).is_empty() { fault(s, f, ui.Insets.xy(desk.base.PAD, 4.0), mut v) }
