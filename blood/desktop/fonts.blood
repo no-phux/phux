@@ -6,6 +6,8 @@ priv const PLAIN: u8 = 16
 priv const BOLD: u8 = 17
 priv const SLANTED: u8 = 18
 priv const BOTH: u8 = 19
+/// The app's own face, slanted.
+priv const LEANS: u8 = 20
 
 /// The fonts that a window was asked to have.
 priv struct Worn { win: u32, fonts: Vec<str> }
@@ -21,7 +23,11 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
         let got = ""
         let _ = r.with_window(win) { mut w => got = wear_first(mut w, a.fonts) }
         if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
-        a.panes.dress(if got.is_empty() { desk.base.Faces {} } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH } })
+        let leans = false
+        let _ = r.with_window(win) { mut w => leans = lean(mut w) }
+        let own = if leans { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
+        a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
+        a.letters.forget()
         changed = true
     }
     changed
@@ -44,6 +50,34 @@ priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
     let _ = w.font(BOTH, name, ui.FACE_BOLD + ui.FONT_SLANTED)
     true
 }
+
+/// `ui` has no slanted face of the app's own, nor its name. So of the usual names the one is taken that has the same letters.
+priv fn lean(mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let sample = "The quick brown fox, 0123"
+    let own = w.measure_text(sample, 100.0, ui.FACE_REGULAR, "")
+    for name in [".AppleSystemUIFont", "Nimbus Sans", "DejaVu Sans", "Noto Sans", "Liberation Sans", "Cantarell", "Adwaita Sans", "Ubuntu", "Inter"] {
+        if own > 0.0 && (w.measure_text(sample, 100.0, ui.FACE_REGULAR, name) - own).abs() < 0.01 && w.font(LEANS, name, ui.FACE_REGULAR + ui.FONT_SLANTED) { return true }
+    }
+    false
+}
+
+/// Measures what the documents need. True when there was something.
+priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) -> bool needs { ui.WindowHost } {
+    let all = a.unknown_letters()
+    if all.is_empty() { return false }
+    let leans = a.panes.faces.leans
+    let _ = r.with_window(win) { mut w =>
+        for ch in all {
+            let text = ""
+            std.text.push_scalar(mut text, ch)
+            a.letters.learn(ch, [one(w, text, ui.FACE_REGULAR), one(w, text, ui.FACE_BOLD), one(w, text, leans)])
+        }
+    }
+    true
+}
+
+/// At the size of 1 point. A larger one is asked, which no grid of pixels rounds.
+priv fn one(w: ui.Window, text: str, face: u8) -> f32 needs { ui.WindowHost } { w.measure_text(text, 100.0, face, "") / 100.0 }
 
 /// Where the quick terminal comes: on the screen with the pointer.
 priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: u32) needs { ui.WindowHost } {

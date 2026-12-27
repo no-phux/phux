@@ -51,6 +51,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     if fresh && a.windows[w].facts.beside_has_keys() { a.opened = .Some(a.windows[w].id) }
     a.windows[w].facts.cell = ui.Size { w: cell.cell_w, h: cell.cell_h }
     a.windows[w].facts.faces = a.panes.faces
+    if a.windows[w].facts.letters.turn != a.letters.turn { a.windows[w].facts.letters = a.letters.clone() }
     a.windows[w].facts.show = p.show
     changed
 }

@@ -14,6 +14,7 @@ pub struct App {
     pub shade: Shade = Shade {},
     /// The families for the text in the panes, or none for the system's own.
     pub fonts: Vec<str> = [],
+    pub letters: desk.base.Letters = desk.base.Letters {},
     pub manner: desk.base.Manner = desk.base.Manner {},
     /// When a bell was heard last.
     priv rang_ns: u64 = 0,

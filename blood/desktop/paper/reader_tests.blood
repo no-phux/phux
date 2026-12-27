@@ -31,7 +31,7 @@ priv fn drag(col: u64, row: u64) -> Reading { .Drag { x: 8.0 + col.to_f32() * 10
 test "what is marked is copied with the breaks of the document and not those of the window" {
     let r = reader("# Plan\n\nSome **bold words** and enough of them that the line is broken here.\n\n- first\n- second\n", true)
     assert r.paper.rows.len() > 6
-    let _ = does(mut r, press(5, 2, 1))
+    let _ = does(mut r, .Press { x: 67.0, y: 45.0, clicks: 1 })
     let _ = does(mut r, .Scroll { rows: 3 })
     let _ = does(mut r, drag(20, 20))
     let _ = does(mut r, .Lift)
