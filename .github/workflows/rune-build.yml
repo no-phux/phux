@@ -111,13 +111,13 @@ jobs:
             --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
             --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
             --jobs 8
-      # Some are compiled on a Mac alone, and an iPad's keyboard goes by the same rules.
+      # Some are compiled on a Mac alone, and an iPad's keyboard goes by the same rules. Linux has chords of its own.
       - name: Test the keys of a Mac and an iPad
         run: |
           cd clients/rune
           tests="$(cargo test --locked --lib keys:: -- --list)"
           grep -Fx 'keys::tests::option_types_layout_text_on_macos: test' <<<"$tests"
-          cargo test --locked --lib keys::
+          cargo test --locked --lib keys:: -- --skip keys::linux_tests::
       - name: Stage the qualification bundle
         run: |
           # `cargo xtask ios build` produced this checkout's driver above.
