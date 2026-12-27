@@ -106,7 +106,8 @@ pub enum FromCreator {
         /// Why.
         why: Withdrawn,
     },
-    /// It ties a block to others anew.
+    /// It ties a block to others anew, within what
+    /// [`CreatorPort::rebind`](crate::creator::CreatorPort::rebind) allows.
     BlockRebind {
         /// The run.
         #[serde(flatten)]

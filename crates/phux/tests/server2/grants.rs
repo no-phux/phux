@@ -22,7 +22,7 @@ fn two_sessions(here: &Computer) -> Tested<String> {
 }
 
 /// Dial the server from its own home, as the device does.
-fn joins(paired: &Paired) -> Tested {
+pub fn joins(paired: &Paired) -> Tested {
     let config = paired.here.home.path().join(".config/phux/config.toml");
     let endpoint = format!("quic://{}", paired.quic);
     Ok(dials(&config, "near", &endpoint, &paired.trust)?)

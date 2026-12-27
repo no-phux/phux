@@ -194,8 +194,9 @@ pub(super) async fn serve(entry: Entry, identity: ConnectionIdentity, stream: Un
     };
     if first == b'{' {
         let host = entry.host;
+        let pid = listeners::pid_of(&identity).unwrap_or(0);
         if host.with(|server, _| server.take_door()) {
-            door::serve(host.clone(), reader, to, deadline).await;
+            door::serve(host.clone(), reader, to, deadline, pid).await;
             host.with(|server, _| server.leave_door());
         } else {
             door::full(to).await;

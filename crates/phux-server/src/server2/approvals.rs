@@ -353,11 +353,16 @@ impl Server {
             let key = self.seen_block(one, block)?.key;
             reach.block(&self.known, key);
         }
-        Ok(Would {
-            says: self.with_things(&says, &reach),
-            reach,
-            sent,
-        })
+        let mut says = self.with_things(&says, &reach);
+        if let FromClient::BlockCall(ask) = message
+            && let Some(one) = self.clients.get(&client)
+            && let Some(named) = self.named_in(one, ask)?
+        {
+            // What came with it says something else, if whoever asks likes.
+            says = format!("{says} with {}", self.block_called(named));
+            reach.block(&self.known, named);
+        }
+        Ok(Would { says, reach, sent })
     }
 
     /// The owner decided. It is refused when nothing waits under that id any
