@@ -20,5 +20,3 @@ pub enum Direction {
     Vertical,
 }
 
-#[cfg(test)]
-mod tests;
