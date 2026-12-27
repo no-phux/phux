@@ -59,7 +59,7 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
         let width = end - kept - apart
         caption(f, x, t, here, width, end < t.head.w, mut v)
         if apart > 0.0 { v.spacer("apart", .Fixed { pt: apart }, .Fixed { pt: 1.0 }) }
-        if show && fits > 0.0 { tools(f, t, fits, here, mut v) }
+        if show && fits > 0.0 { tools(f, t, fits, mut v) }
     }
     // Keep the controls visible across blank space between the name and the buttons.
     v.describe_label("Pane header")

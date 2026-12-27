@@ -138,7 +138,7 @@ priv fn peek_pane(f: desk.base.Facts, p: desk.base.PaneRow, panes: desk.pane.Pan
     let wide = r.w - 2.0
     let high = r.h - 2.0
     if wide <= 0.0 || high <= 0.0 { return }
-    let edge = if f.focus == .Some(p.pane.clone()) { f.look.good } else { f.look.line }
+    let edge = if f.focus == .Some(p.pane.clone()) { f.look.accent } else { f.look.line }
     let paper = ui.Style { bg: .Some(f.look.ground), border: .Some(edge), border_w: 1.0, radius: f.look.finish.control, clip_children: true }
     v.stack_at("pane", i, ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
         v.row("screen", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, align: .Center, style: v.style(paper) }) { mut v =>

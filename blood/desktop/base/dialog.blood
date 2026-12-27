@@ -29,7 +29,7 @@ pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0)
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
         bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
-        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.22 },
+        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.34 },
     }
 }
 
