@@ -102,6 +102,58 @@ priv fn typed(mut s: State, f: desk.base.Facts, at: u64, text: str) {
     let _ = say(mut s, f, .Filled { at, change: ui.FieldChange { operation: .Type, selection, text: text.clone() } })
 }
 
+test "New Session waits for a name and keeps the current folder" {
+    let s = State {}
+    let f = at_home()
+    let opened = run(mut s, mut f, "new-session")
+    assert opened.asks[0] is .Open { over } && over.keys == "place/keys/box/session/text"
+    assert !s.form.expanded && proposals(s, f).is_empty()
+    assert form_warning(s, f, wrong(s, f)).is_empty()
+    assert s.form.at == SESSION && s.form.text(SESSION).is_empty()
+    typed(mut s, f, SESSION, "   ")
+    assert say(mut s, f, .Enter).asks.is_empty()
+    typed(mut s, f, SESSION, "other")
+    let out = say(mut s, f, .Enter)
+    assert out.asks[1] is .Make { session, cwd, .. } && session == "other" && cwd == "/home/me/src"
+}
+
+test "New Session rejects a trimmed duplicate only on its own computer" {
+    let s = State {}
+    let f = at_home()
+    f.computers.push(desk.base.Computer { name: "lab", up: true })
+    let _ = run(mut s, mut f, "new-session")
+    typed(mut s, f, SESSION, " work ")
+    assert form_warning(s, f, wrong(s, f)) == "Session already exists."
+    assert say(mut s, f, .Enter).asks.is_empty()
+    f.computers[0].sessions = []
+    assert say(mut s, f, .Open).asks.is_empty()
+    let _ = say(mut s, f, .Options)
+    typed(mut s, f, COMPUTER, "lab")
+    assert say(mut s, f, .Open).asks[1] is .Make { computer, session, .. } && computer == "lab" && session == "work"
+}
+
+test "New Session tabs through Options in display order and keeps edits when collapsed" {
+    let s = State {}
+    let f = at_home()
+    let _ = run(mut s, mut f, "new-session")
+    typed(mut s, f, SESSION, "music")
+    for at in [FOLDER, RUN, COMPUTER, SESSION] {
+        let _ = say(mut s, f, .Step { way: .On })
+        assert s.form.expanded && s.form.at == at
+    }
+    let _ = say(mut s, f, .Options)
+    assert !s.form.expanded && s.form.at == SESSION
+    let _ = say(mut s, f, .Step { way: .Back })
+    assert s.form.expanded && s.form.at == COMPUTER
+    let _ = say(mut s, f, .Options)
+    let _ = say(mut s, f, .Options)
+    assert s.form.at == FOLDER
+    typed(mut s, f, FOLDER, "~/Sound/")
+    let _ = say(mut s, f, .Options)
+    assert !s.form.expanded && location(s.form) == "Sound"
+    assert say(mut s, f, .Enter).asks[1] is .Make { session, cwd, .. } && session == "music" && cwd == "/home/me/Sound"
+}
+
 test "Return alone opens the shell here" {
     let s = State {}
     let f = at_home()

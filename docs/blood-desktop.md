@@ -81,6 +81,10 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 All others are under **Keys** (Ctrl+Shift+/ or Cmd+/). There you can change each of
 them. The app writes them to `desktop.toml`, beside `config.toml`.
 
+In **Find**, choose **Just TUI** to fade into the terminal interface for the current local
+session. Run **Just TUI** again or detach with **Ctrl+A**, then **D**, to return to the
+desktop layout. The app supports one **Just TUI** attachment at a time.
+
 ## Settings
 
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
@@ -90,10 +94,14 @@ Up and Down move through all four sections. Type the first letter of a setting t
 
 | Section | What you can change |
 | --- | --- |
-| Appearance | Theme, interface motion, and shortcuts |
+| Appearance | Theme, pane material, corner style, motion, and shortcuts |
 | `Terminal` | Typography, cursor, input, scrollback, and bell |
 | Notifications | System alerts and agent completion |
 | General | Updates and release channel, startup, quick terminal, and sleep |
+
+Choose **Color schemes** to preview a palette. **Back to Settings** or Escape returns to the
+previous section. To open a selector on its own, use **Find** and search for **Color Schemes**,
+**Choose Font**, **Cursor Style**, or **Keys**.
 
 On Mac, `Terminal › Input › Hold a letter` defaults to **Repeat**. Choose **Accent menu**
 if you prefer holding a letter to pick an accented character. Quit with **Cmd+Q**

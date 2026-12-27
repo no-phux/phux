@@ -129,6 +129,7 @@ fn opts() -> UpdateOpts {
         no_restart: true,
         close_agent_sessions: false,
         after: false,
+        notice: false,
         json: false,
     }
 }

@@ -283,6 +283,10 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .w_full()
             .gap(grid::block_gap(p))
             .child(connections(desk, p))
+            // Protocol 2 has Inbox in place of the Pane actions button.
+            .children(desk.shows_two().then(|| {
+                card([actions::action_row(desk, crate::keys::Shortcut::Settings, p)], p)
+            }))
             .children(other_version(desk, p))
     });
     let list = col().w_full().gap(grid::block_gap(p));

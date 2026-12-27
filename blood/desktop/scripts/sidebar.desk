@@ -1,0 +1,49 @@
+# Filter takes the keyboard and returns it to the pane. Find shrinks as results narrow.
+focus
+size 1000 640
+wait $
+click Filter
+type zzznomatches
+wait No matches
+shot filtered.png
+key escape
+wait This computer
+type echo back-$((2+2))
+key enter
+wait back-4
+click Find
+wait Split Right
+shot commands.png
+type split right
+wait Split Right
+shot narrowed.png
+key enter
+wait 5 of 5
+move 96 209
+wait 2 panes
+shot preview.png
+move 420 400
+gone 2 panes
+run new-pane
+wait 6 of 6
+hold 96 243 800 450
+move 800 451
+shot held.png
+drop 800 451
+type echo moved$((1+1))
+key enter
+wait moved2
+click New session
+wait Options
+gone Give the session a name
+shot prompt.png
+type sample
+wait Create Session
+wait sample
+click Options
+wait Computer
+shot new-session.png
+click Less
+gone Computer
+wait sample
+key escape

@@ -26,8 +26,13 @@ export interface Sources {
   forcedColors: any;
   density: any;
   catalog: any;
+  finishes: Finishes;
   schema: any;
 }
+
+export const FINISH_SIZES = ["control", "panel", "pill", "icon", "depth"] as const;
+type Finish = Record<(typeof FINISH_SIZES)[number], number>;
+export type Finishes = Record<string, Finish>;
 
 export interface CatalogTheme {
   id: string;
@@ -41,6 +46,8 @@ export interface CatalogTheme {
   ansi: string[];
   ships: string[];
   icon: boolean;
+  good?: string;
+  quiet?: string;
 }
 
 async function json(path: string): Promise<any> {
@@ -60,6 +67,7 @@ export async function loadSources(root: string): Promise<Sources> {
     forcedColors: await json(resolve(src, "variants/forced_colors.json")),
     density: await json(resolve(src, "variants/density.json")),
     catalog: await json(resolve(src, "themes.json")),
+    finishes: await json(resolve(src, "finishes.json")),
     schema: await json(resolve(src, "phux.tokens.schema.json")),
   };
 }
@@ -114,6 +122,30 @@ export function validateHouseColor(mode: Mode, c: any): void {
       throw Error(`house.color.${mode}.wash.${k} must be translucent`);
 }
 
+export function validateFinishes(finishes: Finishes): Finishes {
+  if (!finishes || typeof finishes !== "object" || Array.isArray(finishes))
+    throw Error("finishes.json: expected an object");
+  for (const [id, finish] of Object.entries(finishes)) {
+    if (id === "classic" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id))
+      throw Error(`finishes.json: bad or reserved id ${id}`);
+    validateFinish(`finishes.json ${id}`, finish);
+  }
+  return finishes;
+}
+
+function validateFinish(path: string, finish: Finish): void {
+  if (!finish || typeof finish !== "object") throw Error(`${path}: expected an object`);
+  const allowed = new Set<string>(FINISH_SIZES);
+  for (const key of Object.keys(finish))
+    if (!allowed.has(key)) throw Error(`${path}: unknown field ${key}`);
+  for (const key of FINISH_SIZES) {
+    const value = finish[key];
+    if (!Number.isFinite(value) || value < 0)
+      throw Error(`${path}.${key}: expected a non-negative number`);
+  }
+  if (finish.depth > 1) throw Error(`${path}.depth: maximum is 1`);
+}
+
 export function validateCatalog(catalog: any): CatalogTheme[] {
   if (catalog.schema !== 1 || !Array.isArray(catalog.themes))
     throw Error("themes.json: unsupported catalog");
@@ -135,6 +167,11 @@ export function validateCatalog(catalog: any): CatalogTheme[] {
       "ships",
       "icon",
     ];
+    for (const key of ["good", "quiet"] as const) {
+      if (!(key in t)) continue;
+      opaque(`themes.json ${t.id}.${key}`, t[key]);
+      keys.push(key);
+    }
     if (Object.keys(t).sort().join() !== [...keys].sort().join())
       throw Error(`themes.json ${t.id}: keys must be exactly ${keys.join(", ")}`);
     for (const k of ["bg", "fg", "cursor"] as const) opaque(`themes.json ${t.id}.${k}`, t[k]);

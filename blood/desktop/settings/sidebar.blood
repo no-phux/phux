@@ -2,10 +2,17 @@ namespace desk.settings
 
 priv const SIDE: f32 = 196.0
 
-priv fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
+pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
 
-priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radius: desk.base.ROUNDER }
+pub fn content_style(f: desk.base.Facts) -> ui.Style {
+    let r = f.look.finish.panel
+    let left = if wide(f) { 0.0 } else { r }
+    ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radii: .Some(ui.CornerRadii.new(left, r, r, left)) }
+}
+
+pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
+    let r = f.look.finish.panel
+    let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radii: .Some(ui.CornerRadii.new(r, 0.0, 0.0, r)) }
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
         desk.base.list_title(f, "Settings", mut v)
         search(s, f, mut v)
@@ -15,16 +22,16 @@ priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>)
             destination(f, group, section_title(group), group == parent_group(current), .Section { first }, mut v)
         }
         v.rect("divide", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
-        destination(f, "theme", "Color schemes", false, .Browse { name: "theme" }, mut v)
-        destination(f, "keys", label("keys"), false, .Browse { name: "keys" }, mut v)
-        destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, false, .Browse { name: "check-update" }, mut v)
+        destination(f, "theme", "Color schemes", current == "themes", .Browse { name: "theme" }, mut v)
+        destination(f, "keys", label("keys"), current == "keys", .Browse { name: "keys" }, mut v)
+        destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { label("check-update") }, current == "update", .Browse { name: "check-update" }, mut v)
     }
     v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
     v.describe(0, "Settings navigation")
 }
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.under), radius: desk.base.ROUNDER, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
+    let style = ui.Style { bg: .Some(f.look.under), radius: f.look.finish.panel, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
     v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 7.0, style: v.style(style) }) { mut v =>
         v.canvas_static("glass", ui.Size { w: 14.0, h: 14.0 }) { mut p =>
             let ink = ui.canvas.StrokeStyle { width: 1.5, ink: f.look.quiet }
@@ -59,7 +66,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "check-update" => ("↓", f.look.good),
             _ => ("⌘", f.look.accent),
         }
-        let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: desk.base.ROUND }
+        let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: f.look.finish.control }
         v.row("tile", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(tile) }) { mut v =>
             v.decorative()
             v.text("mark", mark, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.SMALL, color) }))

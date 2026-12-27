@@ -22,6 +22,7 @@ import {
   terminalTheme,
   validateCatalog,
   validateDensity,
+  validateFinishes,
   validateHouseColor,
   type CatalogTheme,
   type Sources,
@@ -36,6 +37,7 @@ export interface Resolved {
   house: Record<Mode, Roles>;
   reader: Record<Mode, Roles>;
   contrastMore: Record<Mode, Roles>;
+  finishes: Sources["finishes"];
   catalog: {
     schema: number;
     source: string;
@@ -255,6 +257,7 @@ export function resolveTokens(S: Sources): Resolved {
     contrastMore,
     verify: results,
     terminalDiff,
+    finishes: validateFinishes(S.finishes),
     catalog: {
       schema: 1,
       source: S.catalog.source,

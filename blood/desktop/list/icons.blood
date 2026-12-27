@@ -1,0 +1,69 @@
+namespace desk.list
+
+priv const TARGET: f32 = 28.0
+
+@derive(Copy)
+priv enum Icon { Command, Plus, Stack, Globe, Filter, Pop }
+
+/// The button owns the name, keyboard focus and hover. The drawing has no hit area.
+priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    v.stack(key, ui.Box.fixed(wide, TARGET)) { mut v =>
+        let ground = if active { f.look.picked } else { ui.Color.clear() }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
+        v.button_box("press", name, .Fill, .Fill, v.style(style), move msg)
+        let pad = ui.Insets.xy((wide - 18.0) / 2.0, (TARGET - 18.0) / 2.0)
+        let color = if active || v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad }) }) { mut v =>
+            v.canvas_static("icon", ui.Size { w: 18.0, h: 18.0 }) { mut p => symbol(icon, color, mut p) }
+        }
+    }
+}
+
+priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
+    p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), pen)
+}
+
+priv fn plus(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, at: f32, arm: f32) {
+    stroke(mut p, pen, at - arm, at, at + arm, at)
+    stroke(mut p, pen, at, at - arm, at, at + arm)
+}
+
+priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
+    let pen = ui.canvas.StrokeStyle { width: 1.35, ink: color }
+    match icon {
+        .Command => loops(mut p, pen),
+        .Pop => desk.base.pop_icon(mut p, pen),
+        .Filter => {
+            p.arc(ui.canvas.Pt.new(9.0, 9.0), 7.0, 0.0, 6.284, pen)
+            for i in 0..3u64 {
+                let y = 6.5 + i.to_f32() * 2.5
+                let x = 5.0 + i.to_f32() * 1.4
+                stroke(mut p, pen, x, y, 18.0 - x, y)
+            }
+        },
+        .Plus => plus(mut p, pen, 9.0, 6.0),
+        .Stack => desk.base.session_icon(mut p, pen),
+        .Globe => globe(mut p, pen),
+    }
+}
+
+/// Each loop joins two straight strokes at their tangents.
+priv fn loops(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    for at in [7.0f32, 11.0] {
+        stroke(mut p, pen, 5.0, at, 13.0, at)
+        stroke(mut p, pen, at, 5.0, at, 13.0)
+    }
+    p.arc(ui.canvas.Pt.new(5.0, 5.0), 2.0, 1.571, 6.284, pen)
+    p.arc(ui.canvas.Pt.new(13.0, 5.0), 2.0, 3.142, 7.854, pen)
+    p.arc(ui.canvas.Pt.new(13.0, 13.0), 2.0, 4.712, 9.425, pen)
+    p.arc(ui.canvas.Pt.new(5.0, 13.0), 2.0, 0.0, 4.712, pen)
+}
+
+/// Leave the lower right open for the plus.
+priv fn globe(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    p.arc(ui.canvas.Pt.new(8.0, 8.0), 6.75, 1.32, 6.54, pen)
+    p.arc(ui.canvas.Pt.new(13.0, 8.0), 8.4, 2.21, 4.07, pen)
+    p.arc(ui.canvas.Pt.new(3.0, 8.0), 8.4, -0.93, 0.24, pen)
+    stroke(mut p, pen, 1.25, 8.0, 14.75, 8.0)
+    plus(mut p, pen, 14.0, 3.0)
+}

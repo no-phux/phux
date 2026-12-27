@@ -11,6 +11,8 @@ pub struct Cells {
     pub cell: ui.terminal.CellMetrics,
     pub x: f32 = 0.0,
     pub y: f32 = 0.0,
+    pub across: f32 = ROOM,
+    pub down: f32 = ROOM,
     /// The columns and the rows that have a line, each once.
     pub upright: Vec<u64> = [],
     pub lying: Vec<u64> = [],
@@ -23,12 +25,12 @@ pub fn cells_in(body: ui.Rect, cell: ui.terminal.CellMetrics) -> Cells { Cells {
 pub fn Cells.give_room(mut g: Cells, t: bphux.state.Tab, body: ui.Rect) {
     g.find_lines(t)
     if g.upright.is_empty() && g.lying.is_empty() { return }
-    g.cols = fitting(body.w, g.upright.len(), g.cell.cell_w)
-    g.rows = fitting(body.h, g.lying.len(), g.cell.cell_h)
+    g.cols = fitting(body.w, g.upright.len(), g.cell.cell_w, g.across)
+    g.rows = fitting(body.h, g.lying.len(), g.cell.cell_h, g.down)
     g.find_lines(t)
 }
 
-priv fn fitting(all: f32, lines: u64, one: f32) -> u64 { std.num.max((all - lines.to_f32() * ROOM) / one, 1.0).to_u64() }
+priv fn fitting(all: f32, lines: u64, one: f32, extra: f32 = ROOM) -> u64 { std.num.max((all - lines.to_f32() * extra) / one, 1.0).to_u64() }
 
 priv fn Cells.find_lines(mut g: Cells, t: bphux.state.Tab) {
     g.upright = []
@@ -40,9 +42,9 @@ priv fn Cells.find_lines(mut g: Cells, t: bphux.state.Tab) {
 }
 
 /// Where the column begins, from the first one on.
-pub fn Cells.x_of(g: Cells, col: u64) -> f32 { col.to_f32() * g.cell.cell_w + [c for c in g.upright if c < col].len().to_f32() * ROOM }
+pub fn Cells.x_of(g: Cells, col: u64) -> f32 { col.to_f32() * g.cell.cell_w + [c for c in g.upright if c < col].len().to_f32() * g.across }
 
-priv fn Cells.y_of(g: Cells, row: u64) -> f32 { row.to_f32() * g.cell.cell_h + [r for r in g.lying if r < row].len().to_f32() * ROOM }
+priv fn Cells.y_of(g: Cells, row: u64) -> f32 { row.to_f32() * g.cell.cell_h + [r for r in g.lying if r < row].len().to_f32() * g.down }
 
 /// The cells with the room of the lines among them.
 pub fn Cells.whole(g: Cells, r: bphux.state.Rect) -> ui.Rect {

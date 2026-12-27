@@ -171,7 +171,10 @@ priv fn place_of(layers: [bphux.input.Layer], key: str) -> str {
 priv fn line_of(text: str, key: str) -> u64 {
     let n: u64 = 1
     for line in text.split("\n") {
-        if line.contains(key) { return n }
+        if (try line.find("=")) is .Ok(at) {
+            let name = line[..at].trim()
+            if name == key || name == "\"${key}\"" || name == "'${key}'" || name.ends_with(".${key}") { return n }
+        }
         n += 1
     }
     1

@@ -12,6 +12,7 @@ use rune::{El, HasPopup, PopupMenu, Tx};
 use rune_kit::{Menu, MenuItem};
 
 use super::{Category, Desk, Spec, Tokens, always, desktop_only, never};
+use crate::desk::PhoneStyle;
 use crate::grid;
 use crate::ui::kit_overlay;
 use crate::ui::tokens::Paint;
@@ -102,6 +103,22 @@ fn titled(options: &[(&str, &str)]) -> Options {
         .map(|(id, title)| ((*id).to_owned(), (*title).to_owned()))
         .collect()
 }
+
+pub(super) const PHONE_STYLE: Spec = Spec {
+    category: Category::Appearance,
+    title: "Style",
+    detail: |_| "Classic uses raised controls. Angular uses flat surfaces and square corners.",
+    aliases: "interface shape relief depth classic angular",
+    shown: |d| d.phone.is_some(),
+    managed: never,
+    row: super::Row::Choice(Choice {
+        key: "settings-style",
+        value: |d| d.settings.phone_style.title().to_owned(),
+        options: |_| titled(&PhoneStyle::ALL.map(|s| (s.id(), s.title()))),
+        current: |d| d.settings.phone_style.id().to_owned(),
+        pick: Desk::choose_phone_style,
+    }),
+};
 
 const AUTO: &str = "auto";
 const LIGHT: &str = "light";

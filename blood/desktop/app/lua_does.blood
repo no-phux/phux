@@ -26,7 +26,6 @@ pub fn App.do_for_lua(mut a: App, computer: str, v: bphux.lua.Wish) -> str {
         "tab" | "show-tab" | "resize" | "zoom" | "focus-pane" | "show-session" | "close-float" | "float" => "",
         "new-tab" => "new-pane",
         "rename-tab" => "rename-pane",
-        "new-session" => "new-pane-in",
         other => other.clone(),
     }
     if !name.is_empty() {

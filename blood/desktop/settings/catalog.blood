@@ -4,7 +4,7 @@ namespace desk.settings
 
 /// The name in a file, the title, whether it is dark, and its colours: the ground, the text, the cursor,
 /// the accent, and the sixteen of a terminal.
-priv const CATALOG: [(str, str, bool, str); 23] = [
+priv const CATALOG: [(str, str, bool, str); 24] = [
     ("phux", "phux", true, "0B131B ECE9E2 5ACFD0 5ACFD0 272E39 FF9A97 85D088 EFB656 8EBDFD DBA2ED 5ACFD0 B9BEC6 737B86 FFC5C2 ADE8AD FCCE85 BCD8FF F0C3FE 91E8E8 F5F3EF"),
     ("phux-light", "phux Light", false, "EFF4F7 141C27 005356 005356 2C333E A0232D 206727 7B5400 1C58A3 7D3392 006768 767B82 575E68 CC484C 458F4A A37100 3D7CCE A455BB 048E8F 9A9FA5"),
     ("nord", "Nord", true, "2E3440 D8DEE9 D8DEE9 88C0D0 2E3440 BF616A A3BE8C EBCB8B 81A1C1 B48EAD 88C0D0 D8DEE9 4C566A BF616A A3BE8C EBCB8B 81A1C1 B48EAD 8FBCBB D8DEE9"),
@@ -28,7 +28,29 @@ priv const CATALOG: [(str, str, bool, str); 23] = [
     ("flexoki-light", "Flexoki Light", false, "FFFCF0 100F0F 100F0F 205EA6 FFFCF0 D14D41 879A39 D0A215 205EA6 CE5D97 3AA99F 100F0F B7B5AC D14D41 879A39 D0A215 4385BE CE5D97 3AA99F 100F0F"),
     ("windows-98", "Windows 98", false, "C0C0C0 000000 000080 000080 C0C0C0 800000 008000 808000 000080 800080 008080 000000 808080 800000 008000 808000 000080 800080 008080 000000"),
     ("opencode-light", "OpenCode Light", false, "FFFFFF 1A1A1A 1A1A1A 3B7DD8 FFFFFF D1383D 3D9A57 D68C27 318795 7B5BB6 D68C27 1A1A1A 8A8A8A DA6064 64AE79 DEA352 5A9FAA 957CC5 DEA352 1A1A1A"),
+    ("cyber-terminal", "Cyber Terminal", true, "020C09 B8FFE1 26FF82 26FF82 102820 FF647C 26EF84 FFD45C 68A8FF D18AFF 37E3E8 B8E8D6 689887 FF93A4 78FFAB FFF296 9DCEFF F4B4FF 86FFF5 E8FFF5"),
 ]
 
 /// Names that a theme had before.
 priv const FORMER: [(str, str); 7] = [("catppuccin", "catppuccin-mocha"), ("catppuccin-frappe", "catppuccin-mocha"), ("catppuccin-macchiato", "catppuccin-mocha"), ("everforest", "everforest-dark"), ("midnight", "phux"), ("rose-pine-moon", "rose-pine"), ("tokyo-night-storm", "tokyo-night")]
+
+/// Explicit chrome colours (accent, good, quiet) for palettes that override the default inks.
+priv fn palette_overrides(id: str) -> (Option<u32>, Option<u32>, Option<u32>) {
+    match id {
+        "cyber-terminal" => (.Some(0x26FF82), .Some(0x78FFAB), .Some(0x83BCAB)),
+        _ => (.None, .None, .None),
+    }
+}
+
+priv fn finish_of(id: str) -> desk.base.Finish {
+    match id {
+        "angular" => desk.base.Finish {
+            control: 0.0,
+            panel: 0.0,
+            pill: 0.0,
+            icon: 0.0,
+            depth: 0.0,
+        },
+        _ => desk.base.Finish {},
+    }
+}

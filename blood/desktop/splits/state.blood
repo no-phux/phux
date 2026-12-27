@@ -5,6 +5,8 @@ namespace desk.splits
 pub struct State {
     /// The pane that is dragged by its header, and where it would land.
     pub carried: Option<desk.base.PaneRef> = .None,
+    pub pointer_x: f32 = 0.0,
+    pub pointer_y: f32 = 0.0,
     pub landing: Option<Landing> = .None,
 }
 
@@ -102,6 +104,8 @@ pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.D
     if drag.kind is .End { if landing is .Some(l) { out.asks.push(.Move { on: on.clone(), beside: l.beside.clone(), side: l.side }) } }
     let over = drag.kind is .End | .Cancel
     s.carried = if far && !over { .Some(on.clone()) } else { .None }
+    s.pointer_x = drag.x
+    s.pointer_y = drag.y
     s.landing = if over { .None } else { move landing }
 }
 
@@ -115,7 +119,11 @@ pub fn land(f: desk.base.Facts, on: desk.base.PaneRef, x: f32, y: f32) -> Option
         if t.pane == on { return .None }
         let (across, down) = ((x - t.at.x) / t.at.w - 0.5, (y - top) / (end - top) - 0.5)
         let side: bphux.state.Direction = if across.abs() > down.abs() { if across < 0.0 { .Left } else { .Right } } else if down < 0.0 { .Up } else { .Down }
-        let place = if one_computer(f, on, i) { t.at } else { outer(f, i, side) }
+        let local = one_computer(f, on, i)
+        // A drop across computers moves a visible frame. An inactive tab
+        // has no frame of its own; never offer the selected tab in its place.
+        if !local && f.tile(on) is .None { return .None }
+        let place = if local { t.at } else { outer(f, i, side) }
         return .Some(Landing { beside: t.pane.clone(), side, at: half(place, side) })
     } }
     .None

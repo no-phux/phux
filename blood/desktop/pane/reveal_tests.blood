@@ -1,0 +1,72 @@
+namespace desk.pane
+
+priv fn show_tiles(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    draw(State {}, f, Panes.new(), desk.pages.State {}, mut v)
+}
+
+/// Read the pane-sized wash, including its inherited entrance opacity.
+priv fn wash(shell: ui.Window, x: f32) -> f32 {
+    for q in shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r == [x, 30.0, 400.0, 450.0] { return std.simd.f16x4.to_array(q.fill)[3].to_f32() }
+    }
+    0.0
+}
+
+priv fn split_frames(first: bool, timing: desk.base.Timing, pref: ui.MotionPref) -> u64 {
+    let scene = ui.Scene.open<Msg>(512, 800.0, 480.0)
+    let shell = ui.Window.headless(.Dark)
+    scene.prefer(pref)
+    let f = facts(tile_of())
+    f.smoothing = timing
+    f.frames[0].notice = .Some("away")
+    let now: u64 = 1_000_000_000
+    scene.input_with(mut f, .Tick { now_ns: now }, show_tiles) { mut _, move _, move cmds => cmds }
+    let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
+    let left = tile_of()
+    left.at = ui.Rect.new(0.0, 30.0, 400.0, 450.0)
+    left.head = ui.Rect.new(0.0, 0.0, 400.0, 30.0)
+    let right = left.clone()
+    right.at.x = 400.0
+    right.head.x = 400.0
+    if first { left.pane.pane.id = 2 } else { right.pane.pane.id = 2 }
+    f.frames[0].tiles = [left, right]
+    scene.invalidate()
+    let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
+    let x = if first { 0.0 } else { 400.0 }
+    let full = wash(shell, 400.0 - x)
+    assert full > 0.0
+    if pref is .Instant || timing.level is .Off { assert wash(shell, x) == full }
+    scene.input_with(mut f, .Down { x: x + 20.0, y: 60.0 }, show_tiles) { mut state, move msg, move cmds =>
+        if msg is .Mouse { on, .. } { state.focus = .Some(on.clone()) }
+        cmds
+    }
+    assert f.focus is .Some(p) && p.pane.id == 2
+    let frames: u64 = 0
+    while scene.wants_frame_now() && frames < 30 {
+        now += 16_666_667
+        scene.input_with(mut f, .Tick { now_ns: now }, show_tiles) { mut _, move _, move cmds => cmds }
+        let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
+        assert wash(shell, 400.0 - x) == full
+        if frames == 0 && pref is .Full && !(timing.level is .Off) { assert wash(shell, x) > 0.0 && wash(shell, x) < full }
+        frames += 1
+    }
+    assert wash(shell, x) == full && !scene.wants_frame_now()
+    f.frames[0].tiles[0].name = "renamed"
+    scene.invalidate()
+    let _ = scene.step_with(f, mut shell, ui.OutlineText {}, show_tiles)
+    assert !scene.wants_frame_now()
+    frames
+}
+
+test "only the new pane fades, takes input immediately and settles sooner with Snappy" {
+    for first in [true, false] {
+        let smooth = split_frames(first, desk.base.Timing {}, .Full)
+        let fast = split_frames(first, desk.base.Timing { style: .Snappy }, .Full)
+        assert fast > 1 && fast < smooth && smooth >= 10 && smooth < 22
+    }
+    assert split_frames(true, desk.base.Timing { level: .Off }, .Full) <= 1
+    assert split_frames(true, desk.base.Timing {}, .Instant) <= 1
+    // Blood retains opacity transitions under Reduced. Geometry stays fixed.
+    assert split_frames(false, desk.base.Timing {}, .Reduced) < 22
+}

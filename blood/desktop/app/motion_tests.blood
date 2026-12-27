@@ -104,6 +104,39 @@ priv fn Desk.runs(mut d: Desk, mut now: u64) -> u64 {
     n
 }
 
+test "the sidebar changes pace, reverses and keeps its measured layout until it leaves" {
+    let d = desk_with("find")?
+    let now: u64 = 0
+    d.press(.Escape, ui.Mods {})
+    let _ = d.app.windows[0].set_corner(78.0, 32.0)
+    let _ = d.app.settle()
+    let _ = d.runs(mut now)
+    let measured = d.app.windows[0].facts.list
+    assert measured is .Some(_)
+    let last: u64 = 16
+    for style in [desk.base.Motion.Smooth, desk.base.Motion.Snappy] {
+        d.app.manner.motion = style
+        d.app.command("toggle-list")
+        let _ = d.app.settle()
+        assert d.app.windows[0].last_list == measured && d.app.windows[0].facts.corner.w == 78.0
+        let frames = d.runs(mut now)
+        assert frames > 3 && frames < last
+        last = frames
+        d.app.command("toggle-list")
+        let _ = d.app.settle()
+        let _ = d.runs(mut now)
+    }
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    for _ in 0..3u64 { now += FRAME_NS; d.put(.Tick { now_ns: now }) }
+    assert d.scene.wants_frame_now()
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    assert d.runs(mut now) < 15
+    assert d.app.windows[0].facts.list == measured && !d.scene.wants_frame_now()
+}
+
 test "a motion takes no more pictures than it may, and none comes after it" {
     let d = desk_with("find")?
     let now: u64 = 0

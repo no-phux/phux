@@ -23,20 +23,11 @@ pub fn Window.cards_now(w: Window) -> Vec<desk.base.Card> {
     let out: Vec<desk.base.Card> = []
     if f.sign is .Some(q) { out.push(desk.base.Card { of: .Sign, high: desk.places.sign_high(f, q, wide) }) }
     for x in f.frames { for t in x.tiles { if t.wants is .Some(_) { out.push(desk.base.Card { of: .Wants { on: t.pane.clone() }, high: desk.pane.wants_high(f, t, wide) }) } } }
-    w.messages(true, wide, mut out)
-    if f.sign is .None && f.plugin_card is .Some(c) { out.push(desk.base.Card { of: .Plugin, high: desk.plugins.card_high(f, c, wide) }) }
-    w.messages(false, wide, mut out)
-    if desk.make.says_undo(w.areas.make, f) is .Some(undo) { out.push(desk.base.Card { of: .Undo, high: desk.make.undo_high(f, undo, wide) }) }
-    out
-}
-
-/// What is wrong with the connections of the frames, or else their plain notes. Between the two stands what failed or
-/// asks: a note that nobody has read yet does not keep it out of sight.
-priv fn Window.messages(w: Window, wrong: bool, wide: f32, mut out: Vec<desk.base.Card>) {
-    let f: view desk.base.Facts = w.facts
     for i in 0..f.frames.len() {
-        if f.frames[i].has_card() && (f.frames[i].notice is .Some(_)) == wrong { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) }
+        if f.frames[i].has_card() { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) }
     }
+    if f.sign is .None && f.plugin_card is .Some(c) { out.push(desk.base.Card { of: .Plugin, high: desk.plugins.card_high(f, c, wide) }) }
+    out
 }
 
 /// The cards that have room in that height, and how much they take. The first one always has.
@@ -73,4 +64,66 @@ pub fn Window.place_cards(mut w: Window, list: Option<ui.Rect>) {
     }
     w.facts.list_gives = if beside { used } else { 0.0 }
     w.facts.spots = move spots
+}
+
+/// Only one note at a time. Others stay on their lines until dismissed.
+priv fn next_note(f: desk.base.Facts) -> Option<u64> {
+    if f.at < f.frames.len() && f.frames[f.at].note is .Some(_) { return .Some(f.at) }
+    f.frames.find_index({ x => x.note is .Some(_) })
+}
+
+/// Use the visible layout even while waiting for a split to settle. A pane
+/// spanning several rows can be last on screen without being last in the tree.
+priv fn toast_room(w: Window) -> ui.Rect {
+    let f: view desk.base.Facts = w.facts
+    let width = w.room().w
+    let area = ui.Rect.new(0.0, 0.0, width, f.window.h)
+    let nearest: f32 = -1.0
+    for frame in w.drawn().frames {
+        for t in frame.tiles {
+            let r = t.surface ?? t.at
+            let top = std.num.max(t.at.y, r.y)
+            let right = std.num.min(r.right(), width)
+            let bottom = std.num.min(r.bottom(), f.window.h)
+            if right + bottom <= nearest || right <= r.x || bottom <= top { continue }
+            nearest = right + bottom
+            area = ui.Rect.new(r.x, top, right - r.x, bottom - top)
+        }
+    }
+    let inner = area.inset(desk.base.PAD)
+    let wide = std.num.min(inner.w, desk.base.TOAST_W)
+    let left = inner.right() - wide
+    let end = inner.bottom()
+    for s in f.spots {
+        if s.at.right() > left && s.at.x < inner.right() && s.at.bottom() > inner.y {
+            end = std.num.min(end, s.at.y - desk.base.CARD_GAP)
+        }
+    }
+    ui.Rect.new(left, inner.y, wide, end - inner.y)
+}
+
+priv fn toasts(w: Window, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let note = next_note(f)
+    let undo = desk.make.says_undo(w.areas.make, f) is .Some(_)
+    if note is .None && !undo { return }
+    let room = toast_room(w)
+    if room.h < desk.base.TOAST_H || room.w < 116.0 { return }
+    let pad = ui.Insets { left: room.x, top: room.y, right: f.window.w - room.right(), bottom: f.window.h - room.bottom() }
+    let high = std.num.min(room.h - if undo { desk.base.TOAST_H + desk.base.CARD_GAP } else { 0.0 }, 3.0 * desk.base.TOAST_H)
+    v.col("toasts", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, gap: desk.base.CARD_GAP, style: v.style(ui.Style { pad }) }) { mut v =>
+        if note is .Some(i) && high >= desk.base.TOAST_H { note_toast(f, f.frames[i], ui.Size { w: room.w, h: high }, mut v) }
+        if undo { v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, room.w, mut v)) }
+    }
+}
+
+priv fn note_toast(f: desk.base.Facts, x: desk.base.Frame, room: ui.Size, mut v: ui.View<Msg>) {
+    let text = x.note.clone() ?? { return }
+    if f.frames.len() > 1 { text = "${x.place()}: ${text}" }
+    let actions: f32 = if x.offer is .Some(_) { 100.0 } else { 38.0 }
+    if room.w < actions + 60.0 && room.h < desk.base.TOAST_H + 26.0 { return }
+    desk.base.toast(f, "note", text, actions, room, mut v) { mut v =>
+        if x.offer is .Some(name) { desk.base.toast_action(f, "offer", "Show", mut v, .Run { name: name.clone() }) }
+        desk.base.toast_action(f, "away", "OK", mut v, .Dismiss { line: x.line })
+    }
 }

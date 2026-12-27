@@ -151,6 +151,39 @@ test "rounding reaches the resting and moving cursor and respects thin shapes" {
     assert c.radius(10.0, 2.0) == 1.0
 }
 
+priv fn CursorTest.beam(c: CursorTest) -> f32 {
+    assert c.shell.core.fb.tris.len() == 1
+    let tri = c.shell.core.fb.tris[0]
+    let tail = std.simd.f32x2.to_array(tri.a)
+    let head = std.simd.f32x2.to_array(tri.b)
+    head[0] - tail[0]
+}
+
+test "one typed letter leaves a visible beam outside the block at every strength" {
+    let last: f32 = 0.0
+    for strength in [0.5f32, 1.0, 1.5] {
+        let c = cursor_test(.Full)
+        c.panes.behave(desk.base.Manner { laser: true, laser_strength: strength })
+        c.write("abcd")
+        c.write("e")
+        let still = c.letters()
+        c.frame(16_666_667)
+        let span = c.beam()
+        assert span > 10.0 && span > last && c.letters() == still
+        last = span
+        c.frame(33_333_333)
+        assert c.beam() > 5.0
+        c.write("f")
+        c.frame(16_666_667)
+        assert c.beam() > span
+        c.frame(500_000_000)
+        assert c.block() == (60.0, 0.0) && c.shell.core.fb.tris.is_empty() && !c.scene.wants_frame()
+        c.write("\x08")
+        c.frame(16_666_667)
+        assert c.beam() < -10.0
+    }
+}
+
 test "laser follows the moving block, clears on jumps and stops at rest" {
     let c = cursor_test(.Full)
     c.panes.behave(desk.base.Manner { laser: true, cursor_motion: .Some(.High) })

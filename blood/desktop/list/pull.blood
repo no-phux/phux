@@ -35,8 +35,9 @@ priv fn top_of(tall: [f32], start: u64, row: u64) -> f32 {
     y
 }
 
-/// The row of the dragged session.
+/// Keep the pointer's row mounted even after a session drag becomes a pane drag.
 priv fn pulled_row(s: State, all: [Row]) -> Option<u64> {
+    if s.carrying is .Some(id) { return all.find_index({ r => r.same() == id }) }
     let .Some(p) = s.pull else { return .None }
     all.find_index({ r => r.drag && r.computer == p.computer && r.key == .Some(p.key.clone()) })
 }

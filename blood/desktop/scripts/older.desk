@@ -8,8 +8,8 @@ repeat 4
 sh until [ -e "$HOME/line-{n}" ]; do sleep 0.1; done; echo lines-{n}-there
 wait lines-{n}-there
 end
-wait 5 of 5
-click 5 of 5
+wait 6 of 6
+click 6 of 6
 wait line 200000 of
 wait exited 0
 # A copy made at once waits for them.
@@ -23,8 +23,8 @@ repeat 4
 sh until [ -e "$HOME/row-{n}" ]; do sleep 0.1; done; echo rows-{n}-there
 wait rows-{n}-there
 end
-wait 6 of 6
-click 6 of 6
+wait 7 of 7
+click 7 of 7
 wait row 200000 of
 run find-in-pane
 wait Older match

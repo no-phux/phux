@@ -50,3 +50,24 @@ test "a phux without the settings commands is said to be too old, and no page op
     settings_done(ask, bad, mut core)
     assert core.client.overlay is .Some(.Settings { page }) && page.broken == "line 3"
 }
+
+test "a newer phux is said in one line, and a phux that says nothing is not heard" {
+    let core = bphux.state.Core.new(80, 24, [])
+    assert !newer_said(Done { tag: NEWER, status: .Some(0), out: "\n" }, mut core)
+    // One from before, which does not know the question.
+    assert !newer_said(Done { tag: NEWER, status: .Some(2), out: "usage: phux update" }, mut core)
+    assert core.client.notices.is_empty()
+    assert newer_said(Done { tag: NEWER, status: .Some(0), out: "phux 1.2.3 is out: phux update\n" }, mut core)
+    assert core.client.notices[0].text == "phux 1.2.3 is out: phux update"
+}
+
+test "a connection that breaks leaves no time that is past" {
+    let at: Option<u64> = .None
+    assert !newer_due(mut at, false, 5) && at is .None
+    assert !newer_due(mut at, true, 5) && at == .Some(5 + NEWER_FIRST_NS)
+    let late = 6 + NEWER_FIRST_NS
+    assert !newer_due(mut at, false, late) && at is .None
+    assert !newer_due(mut at, true, late)
+    assert newer_due(mut at, true, late + NEWER_FIRST_NS)
+    assert !newer_due(mut at, true, late + NEWER_FIRST_NS) && at == .Some(late + NEWER_FIRST_NS + NEWER_AGAIN_NS)
+}

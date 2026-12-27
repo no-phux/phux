@@ -94,7 +94,7 @@ pub(in crate::ui) fn round_target(key: &str, name: &str, p: &Tokens) -> El {
     touchable(
         el().key(key)
             .size(p.space.touch_min, p.space.touch_min)
-            .radius(p.radius.full)
+            .radius(p.phone_icon_radius)
             .center(),
         p,
     )
