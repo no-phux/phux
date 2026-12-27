@@ -35,13 +35,12 @@ pub(super) fn phone_document_card(content: El, t: &Tokens) -> El {
     ))
 }
 
-/// Keep the pane keyed by its resource as the tree changes. On the
-/// desktop a pane the tree moves (a split beside it, a neighbour closed,
-/// zoom) mounts under a new path, so it flies from where it was drawn to
-/// its new place on the stage's spring, its content kept at
-/// its own size and cropped to the moving card rather than stretched. One
-/// that is new grows in, and one that closes shrinks and fades as its
-/// neighbours take its room.
+/// Keep the pane keyed by its resource as the tree changes. A pane the tree
+/// moves (a split beside it, a neighbour closed) mounts under a new path, so it
+/// flies from where it was drawn to its new place on the stage's spring, its
+/// content kept at its own size and cropped to the moving card rather than
+/// stretched. One that is new grows in, and one that closes shrinks and fades
+/// as its neighbours take its room.
 pub(super) fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     let key = crate::ui::element_keys::pane_card(id);
     let card = super::name::named(desk, id, card, t);

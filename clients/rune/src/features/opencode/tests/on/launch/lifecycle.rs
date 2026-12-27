@@ -146,7 +146,7 @@ fn searching_during_launch_keeps_the_filter_and_keyboard() {
     answer_launch(&mut rt, request);
     graph(&replica, "/work/opencode", &[arrived_agent()]);
     settle(&mut rt);
-    let query = &rt.state.phone.as_ref().expect("phone").query;
+    let query = &rt.state.phone.query;
     assert!(rt.state.phone_sessions_open() && query.focused);
     assert_eq!(query.text, "g");
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));

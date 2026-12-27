@@ -40,7 +40,7 @@ interface Place {
   readonly from: string;
 }
 
-/** The client goes with the desktop: an export that only the desktop calls is used. */
+/** The client goes with the desktop and the browser: an export that only one of them calls is used. */
 const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // Its `blood-lint.json` allows `large_copy_struct`: `std.ffi.MutPtr` reads only what copies, and the
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
@@ -53,7 +53,7 @@ const ALONE = ["blood/dev", "blood/engine", "blood/model"].map((from): Place => 
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|dev|engine|model)\/.*\.blood$/.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|dev|engine|model|web)\/.*\.blood$/.test(file)) return false;
   // These two are not in the workspace.
   if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");

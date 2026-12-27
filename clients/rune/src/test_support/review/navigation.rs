@@ -233,7 +233,7 @@ fn sheets(put: &mut impl FnMut(String, Geometry)) {
             for theme in THEMES {
                 for large in [false, true] {
                     let stem = format!(
-                        "terminal-find-{state}-{theme}-large-{large}-phone-true-native-{native}-{w}x{h}-2x-{}",
+                        "terminal-find-{state}-{theme}-large-{large}-native-{native}-{w}x{h}-2x-{}",
                         w * 2
                     );
                     put(stem, g(w, h, 2));
@@ -285,7 +285,7 @@ fn reconnect(put: &mut impl FnMut(String, Geometry)) {
                     for phase in ["top", "bottom", "focused"] {
                         put(
                             format!(
-                                "reconnect-{state}-{theme}-large-{large}-phone-true-native-{native}-{s}x-{phase}-{}",
+                                "reconnect-{state}-{theme}-large-{large}-native-{native}-{s}x-{phase}-{}",
                                 w * s
                             ),
                             g(w, h, s),

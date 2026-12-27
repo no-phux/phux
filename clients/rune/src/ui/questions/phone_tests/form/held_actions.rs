@@ -1,5 +1,5 @@
-//! Real-input regressions for `action()`'s held phone and desktop branches.
-//! Each control/reason/kind starts fresh; Cancel never inherits Submit's error.
+//! Real-input regressions for `action()`'s held branches. Each
+//! control/reason/kind starts fresh; Cancel never inherits Submit's error.
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -22,7 +22,7 @@ const ACTIONS: [(&str, &str); 7] = [
 
 fn write_field(rt: &mut Runtime<Desk>, id: &str) {
     let part = Widget::Field(id);
-    let key = show(rt, part, true);
+    let key = show(rt, part);
     assert!(rt.accessibility_action(&key, rune::a11y::Action::Focus, None));
     settle_animations(rt);
     rt.ime(rune::Ime::Commit(NOTE.into()));
@@ -124,7 +124,7 @@ fn disabled_control(rt: &Runtime<Desk>, key: &str, context: &str) {
 
 fn held_touch(view: View, kind: &str, action: &str, reason: Held, keyboard: bool) {
     let (client, mut rt) = ready(view, kind);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
+    rt.update(|d, _| d.phone.keyboard = keyboard);
     hold(&mut rt, reason);
     let widget = if matches!(kind, "select" | "permission") && action != "cancel" {
         Widget::Option(action)
@@ -132,7 +132,7 @@ fn held_touch(view: View, kind: &str, action: &str, reason: Held, keyboard: bool
         Widget::Action(action)
     };
     let context = format!("{} {kind} {action} {reason:?}", view.name);
-    let key = show(&mut rt, widget, true);
+    let key = show(&mut rt, widget);
     let before = crate::ui::element(&rt, &key);
     let draft = draft_state(&rt);
     let pending = rt.state.inbox.questions.pending.clone();
@@ -150,11 +150,7 @@ fn held_touch(view: View, kind: &str, action: &str, reason: Held, keyboard: bool
         "{context}: draft/provider unchanged"
     );
     assert!(rt.state.inbox.open, "{context}: request remains open");
-    assert_eq!(
-        rt.state.phone.as_ref().unwrap().keyboard,
-        keyboard,
-        "{context}"
-    );
+    assert_eq!(rt.state.phone.keyboard, keyboard, "{context}");
     assert!(
         !before.focusable && !before.focused,
         "{context}: initial disabled focus state"
@@ -192,11 +188,11 @@ fn phone_held_acp_cancel_ignores_finished_touches_independently() {
     }
 }
 
-fn desktop() -> (Arc<Client>, Runtime<Desk>) {
+/// A wide window without the system's keyboard, driven by a pointer.
+fn pointed() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = ready(PHONES[0], "input");
     rt.set_viewport((1100.0, 720.0), 1.0);
     rt.update(|d, tx| {
-        d.phone = None;
         d.native = None;
         tx.instant();
     });
@@ -205,16 +201,16 @@ fn desktop() -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-fn held_desktop_action(action: &str, reason: Held) {
-    let (client, mut rt) = desktop();
+fn held_pointed_action(action: &str, reason: Held) {
+    let (client, mut rt) = pointed();
     hold(&mut rt, reason);
-    let key = show(&mut rt, Widget::Action(action), false);
+    let key = show(&mut rt, Widget::Action(action));
     let _ = client.take_outbound();
     let draft = draft_state(&rt);
     let pending = rt.state.inbox.questions.pending.clone();
     let status = rt.state.inbox.questions.status.clone();
     let error = rt.state.inbox.questions.error.clone();
-    let context = format!("desktop {action} {reason:?}");
+    let context = format!("pointed {action} {reason:?}");
     let unchanged = |rt: &Runtime<Desk>, stage: &str| {
         assert!(
             client.take_outbound().is_empty(),
@@ -234,7 +230,7 @@ fn held_desktop_action(action: &str, reason: Held) {
         disabled_control(rt, &key, &context);
     };
     unchanged(&rt, "initial");
-    let (x, y) = rt.find(&key).expect("the actual desktop button");
+    let (x, y) = rt.find(&key).expect("the actual button");
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     settle_animations(&mut rt);
@@ -261,16 +257,16 @@ fn held_desktop_action(action: &str, reason: Held) {
 }
 
 #[test]
-fn desktop_held_acp_submit_is_inert() {
+fn pointed_held_acp_submit_is_inert() {
     for reason in REASONS {
-        held_desktop_action("submit", reason);
+        held_pointed_action("submit", reason);
     }
 }
 
 #[test]
-fn desktop_held_acp_cancel_is_inert_independently() {
+fn pointed_held_acp_cancel_is_inert_independently() {
     for reason in REASONS {
-        held_desktop_action("cancel", reason);
+        held_pointed_action("cancel", reason);
     }
 }
 
@@ -323,13 +319,13 @@ fn publish(client: &Client, rt: &Runtime<Desk>) {
 }
 
 #[test]
-fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
+fn pointed_available_acp_submit_and_cancel_send_one_native_answer() {
     use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
     use phux_protocol::native_agent::{NativeIntent, NativeRequest};
     use phux_protocol::wire::frame::{Command, FrameKind};
 
     for action in ["submit", "cancel"] {
-        let (_, mut rt) = desktop();
+        let (_, mut rt) = pointed();
         let replica = crate::test_support::terminal::Replica::with_capabilities(
             120,
             40,
@@ -345,7 +341,7 @@ fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
         });
         settle_animations(&mut rt);
         publish(&client, &rt);
-        let key = show(&mut rt, Widget::Action(action), false);
+        let key = show(&mut rt, Widget::Action(action));
         let _ = client.take_outbound();
         let (x, y) = rt.find(&key).unwrap();
         rt.pointer_move(x, y);

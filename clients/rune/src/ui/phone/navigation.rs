@@ -39,7 +39,7 @@ use resource::resource_row;
 use states::empty_state;
 
 pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
-    let phone = desk.phone.as_ref()?;
+    let phone = &desk.phone;
     // A finger pulling the drawer in from the left edge shows Sessions
     // before it is open: inert, following the finger, not yet a modal.
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
@@ -66,9 +66,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         .items_center()
         .pt(top)
         .on_layout(|d: &mut Desk, rect| {
-            if let Some(phone) = &mut d.phone {
-                phone.page_size = [rect[2], rect[3]];
-            }
+            d.phone.page_size = [rect[2], rect[3]];
         })
         .child(header)
         .child(body.max_w(column_max()))
@@ -154,7 +152,7 @@ const fn column_max() -> f32 {
 
 /// A row nested in a padded panel: the panel's radius less its inset.
 fn nested(p: &Look) -> f32 {
-    p.nested(p.radius.xl, p.space.s1)
+    (p.radius.xl - p.space.s1).max(0.0)
 }
 
 /// A floating panel of rows, such as the long-press menu: rows inset by
@@ -442,12 +440,8 @@ fn search(phone: &Phone, p: &Look) -> El {
 }
 
 /// The session search's text, which exists while the phone page does.
-#[expect(
-    clippy::expect_used,
-    reason = "the search is drawn only on the phone page"
-)]
 const fn phone_query(d: &mut Desk) -> &mut rune::TextEdit {
-    &mut d.phone.as_mut().expect("phone").query
+    &mut d.phone.query
 }
 
 /// An inset hairline between touch rows, from the text column to the

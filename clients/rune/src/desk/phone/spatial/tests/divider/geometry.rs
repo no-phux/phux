@@ -8,7 +8,7 @@ fn effective(rt: &mut rune::Runtime<Desk>, client: &Client) -> ArrangementDoc {
 
 #[test]
 fn desks_sharing_the_same_runtime_still_have_independent_geometry() {
-    let (client, mut a) = fixture(true);
+    let (client, mut a) = fixture();
     let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(client.clone());
@@ -31,7 +31,7 @@ fn desks_sharing_the_same_runtime_still_have_independent_geometry() {
 
 #[test]
 fn a_route_replacement_clears_ratios_even_when_all_numeric_ids_match() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     rt.state.left_server();
     rt.update(|d, _| {
@@ -43,7 +43,7 @@ fn a_route_replacement_clears_ratios_even_when_all_numeric_ids_match() {
 
 #[test]
 fn an_unattached_window_moves_no_divider_on_cached_handles() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.state.connection.status = phux_client_runtime::control::Status::Closed;
     rt.update(|d, _| d.set_divider(&[], 0.6));
     assert!((ratio(&rt) - 0.25).abs() < 1e-6);
@@ -66,7 +66,7 @@ fn out_of_sight(client: &Client, rt: &mut rune::Runtime<Desk>, meanwhile: impl F
 
 #[test]
 fn an_unavailable_session_sets_geometry_aside_and_takes_it_up_unchanged() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     out_of_sight(&client, &mut rt, || {});
     assert!((ratio(&rt) - 0.4).abs() < 1e-6);
@@ -75,7 +75,7 @@ fn an_unavailable_session_sets_geometry_aside_and_takes_it_up_unchanged() {
 
 #[test]
 fn a_tree_replaced_while_its_session_was_unavailable_retires_its_geometry() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let original = stored(&client);
     let mut replaced = original.clone();
@@ -97,7 +97,7 @@ fn a_tree_replaced_while_its_session_was_unavailable_retires_its_geometry() {
 
 #[test]
 fn topology_in_another_group_does_not_discard_the_resized_group() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let mut doc = stored(&client);
     doc.groups[1].state.tree = Some(split(
@@ -114,7 +114,7 @@ fn topology_in_another_group_does_not_discard_the_resized_group() {
 
 #[test]
 fn slot_choice_keeps_ratios_but_slot_membership_invalidates_them() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let mut doc = stored(&client);
     doc.groups[1].state.tree = None;
     doc.add_tab(&id(5), &id(1)).unwrap();
@@ -139,7 +139,7 @@ fn slot_choice_keeps_ratios_but_slot_membership_invalidates_them() {
 
 #[test]
 fn the_private_interface_accepts_banked_endpoints_without_changing_native_defaults() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let doc = effective(&mut rt, &client);
     let group = &doc.groups[0];
     let candidate =
@@ -163,7 +163,7 @@ fn the_private_interface_accepts_banked_endpoints_without_changing_native_defaul
 
 #[test]
 fn changed_leaves_and_missing_captured_groups_are_refused_atomically() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     let group = stored(&client).groups[0].id;
     assert!(
@@ -187,7 +187,7 @@ fn changed_leaves_and_missing_captured_groups_are_refused_atomically() {
 
 #[test]
 fn canonical_native_tab_submission_after_resize_contains_only_shared_ratios() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.set_divider(&[], 0.4));
     no_write(&client, &rt);
     rt.state.write_tab(&client, &id(6)).expect("tab admitted");

@@ -187,7 +187,6 @@ impl Desk {
             .tabs
             .recent
             .retain(|id| !closed_slots.contains(id));
-        self.forget_zoom(&closed_slots);
         self.retire_closed_views(client, &closed_slots);
         if let Some(topology) = self.connection.topology.as_mut() {
             topology.sessions.retain(|s| s.key != Some(key));
@@ -198,7 +197,6 @@ impl Desk {
             // rest are, rather than in whichever comes next.
             self.park_phone_on_sessions();
         }
-        self.drop_closed_slots(&closed_slots);
         self.offer_undo(&format!("Closed session {}", quoted(&name)));
     }
 
@@ -228,12 +226,10 @@ impl Desk {
             .tabs
             .recent
             .retain(|id| !closed_slots.contains(id));
-        self.forget_zoom(&closed_slots);
         self.retire_closed_views(client, &closed_slots);
         if shown {
             self.close_shown(client, &closed_slots);
         }
-        self.drop_closed_slots(&closed_slots);
     }
 
     /// What the toast says about `held`.
@@ -322,7 +318,6 @@ impl Desk {
             .and_then(|t| t.pane(id))
             .map(|pane| pane.session_name.clone());
         if let Some(session) = session {
-            self.forget_zoom(std::slice::from_ref(id));
             self.show(id, &session);
         }
         true

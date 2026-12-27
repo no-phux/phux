@@ -24,6 +24,7 @@ mod settings;
 mod show;
 mod slot;
 mod terminfo;
+mod web;
 mod worktree;
 
 pub(crate) use self::agents::*;
@@ -49,6 +50,7 @@ pub(crate) use self::settings::*;
 pub(crate) use self::show::*;
 pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
+pub(crate) use self::web::*;
 pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
@@ -244,6 +246,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Machines", display_order = 95)]
     Forward(ForwardArgs),
+
+    #[usage(help_heading = "Machines", display_order = 96)]
+    Web(WebArgs),
 
     /// Files shared with other people and agents
     #[usage(hide)]

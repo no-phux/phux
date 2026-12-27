@@ -1,8 +1,7 @@
-//! The chrome's gallery: the window's main surfaces with a populated
-//! sidebar, painted through Rune's real renderer, on the desktop and the
-//! phone, over the design fixture: six themes, the accessibility modes,
-//! three locales and a page of forced states, in the `gallery` family
-//! (`test_support::snap`).
+//! The chrome's gallery: the window's main surfaces with a populated server,
+//! painted through Rune's real renderer, over the design fixture: six themes,
+//! the accessibility modes, three locales and a page of forced states, in the
+//! `gallery` family (`test_support::snap`).
 
 use rune::{Env, Runtime};
 
@@ -29,17 +28,7 @@ fn window(
     theme: Option<&'static Theme>,
     locale: Locale,
 ) -> Runtime<Desk> {
-    window_on(size, dark, theme, locale, false)
-}
-
-fn window_on(
-    size: (f32, f32),
-    dark: bool,
-    theme: Option<&'static Theme>,
-    locale: Locale,
-    phone: bool,
-) -> Runtime<Desk> {
-    window_with(size, dark, theme, locale, phone, false)
+    window_with(size, dark, theme, locale, false)
 }
 
 /// The window, its terminal split beside a second when `split`: the
@@ -49,11 +38,10 @@ fn window_with(
     dark: bool,
     theme: Option<&'static Theme>,
     locale: Locale,
-    phone: bool,
     split: bool,
 ) -> Runtime<Desk> {
     let scene = crate::test_support::scene::Scene::new(|s| locale.say(s), split);
-    let mut desk = scene.desk.with_phone(phone);
+    let mut desk = scene.desk;
     desk.settings.theme = theme;
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
@@ -85,9 +73,9 @@ fn phone_terminal_chrome_visual_review_frames() {
         (false, "phone-terminal-tabs"),
         (true, "phone-terminal-typing"),
     ] {
-        let mut rt = window_on(PHONE, true, None, Locale::En, true);
+        let mut rt = window(PHONE, true, None, Locale::En);
         rt.update(move |d, _| {
-            d.phone.as_mut().expect("a phone").keyboard = typing;
+            d.phone.keyboard = typing;
             d.connection.tabs.list = (0..3u8)
                 .map(|i| crate::desk::Tab {
                     stacked: Vec::new(),
@@ -121,26 +109,6 @@ fn phone_terminal_chrome_visual_review_frames() {
     }
 }
 
-/// Two terminals side by side, the first with the keyboard, with the
-/// sidebar open and folded: how focus reads among panes without a colour
-/// of its own, and the split keeping its cards when the sidebar is away.
-#[test]
-fn gallery_split_visual_review_frames() {
-    let gpu = crate::test_support::gpu();
-    for dark in [true, false] {
-        for folded in [false, true] {
-            let mut rt = window_with(GALLERY, dark, None, Locale::En, false, true);
-            settle(&mut rt);
-            if folded {
-                settle(&mut rt);
-            }
-            let tone = if dark { "dark" } else { "light" };
-            let side = if folded { "-folded" } else { "" };
-            paint(gpu, &mut rt, GALLERY, &format!("split-{tone}{side}"));
-        }
-    }
-}
-
 /// Under reduced motion a modal opens and closes in place: no scale on
 /// its first frame, gone on the frame it closes.
 #[test]
@@ -163,9 +131,9 @@ fn reduced_motion_opens_and_closes_without_movement() {
     );
 }
 
-/// The glass budget over the gallery's surfaces with glass at its fullest:
-/// at most four blurs on the desktop, the modal's among them, none inside
-/// a one-layer ancestor; none at all under reduce transparency.
+/// The glass budget over the gallery's surfaces: none over these pages (only
+/// the Sessions drawer blurs), whatever the look, and none under reduce
+/// transparency.
 #[test]
 fn glass_stays_within_its_budget() {
     let pages: [Page; 4] = [
@@ -174,7 +142,7 @@ fn glass_stays_within_its_budget() {
         ("inbox", Desk::toggle_inbox),
         ("find", Desk::open_find),
     ];
-    let mut drawn = 0;
+
     for look in [Look::HouseDark, Look::HouseLight] {
         for (page, open) in pages {
             let mut rt = window(GALLERY, look.dark(), look.theme(), Locale::En);
@@ -183,13 +151,13 @@ fn glass_stays_within_its_budget() {
             });
             settle(&mut rt);
             let n = crate::ui::glass_panels(&rt);
-            assert!(n <= 4, "{page}-{}: {n} blurs", look.tag());
+            assert_eq!(n, 0, "{page}-{}: {n} blurs", look.tag());
             // And as the renderer sees it: every backdrop blur drawn.
             let drawn_blurs = (rt.instances.iter())
                 .filter(|i| i.kind() == Some(rune::render::Kind::BackdropBlur))
                 .count();
-            assert!(drawn_blurs <= 4, "{page}: {drawn_blurs} blurs drawn");
-            drawn += n;
+            assert_eq!(drawn_blurs, 0, "{page}: {drawn_blurs} blurs drawn");
+
             rt.update(|d, _| {
                 d.set_reduce_transparency(true);
             });
@@ -201,7 +169,6 @@ fn glass_stays_within_its_budget() {
             );
         }
     }
-    assert_eq!(drawn, 0, "a phone draws no glass");
 }
 
 /// The phone window in the house look's two modes.
@@ -209,10 +176,10 @@ fn glass_stays_within_its_budget() {
 fn gallery_phone_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for look in [Look::HouseDark, Look::HouseLight] {
-        let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
+        let mut rt = window(PHONE, look.dark(), look.theme(), Locale::En);
         paint(gpu, &mut rt, PHONE, &format!("phone-{}", look.tag()));
         // iOS Bold Text: the chrome a stop heavier, the terminal's font as set.
-        let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
+        let mut rt = window(PHONE, look.dark(), look.theme(), Locale::En);
         rt.update(|d, _| {
             d.set_bold_text(true);
         });

@@ -108,7 +108,7 @@ pub(super) const PHONE_STYLE: Spec = Spec {
     title: "Style",
     detail: |_| "Classic uses raised controls. Angular uses flat surfaces and square corners.",
     aliases: "interface shape relief depth classic angular",
-    shown: |d| d.phone.is_some(),
+    shown: always,
     managed: never,
     row: super::Row::Choice(Choice {
         key: "settings-style",

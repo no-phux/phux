@@ -54,7 +54,7 @@ in its frame (`ui::view`), what rides Rune's own default springs included.
 
 What a key summons or switches to shows whole: the palette and every other
 menu (`motion::family::menu`) and another tab (`Desk::land_tab_change`) land
-in the frame their key does. A split, a close and zoom keep a short move on
+in the frame their key does. A split and a close keep a short move on
 the press springs (`motion::stage`), about a tenth of a second.
 
 Each family of floating surface enters and leaves one way

@@ -95,6 +95,10 @@ sha2 = "0.11"
 # `phux status` renders the server's up-since wall-clock timestamp.
 jiff.workspace = true
 tokio.workspace = true
+# `phux web`: the secret, and the connection of a page.
+getrandom = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing.workspace = true
 # Provider-native session ids.
 uuid.workspace = true
@@ -116,9 +120,6 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 # Command-level wire mocks, and the 2.0 server tests, encode frames with `BytesMut`.
 bytes.workspace = true
-# A test of a link that breaks serves a WebSocket handshake.
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The PTY e2e suites run the real `phux attach` in a pseudoterminal and read
 # what it paints through a libghostty oracle.
 portable-pty.workspace = true

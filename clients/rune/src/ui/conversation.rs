@@ -32,10 +32,7 @@ pub(crate) fn switch(on: bool, toggle: impl Fn(&mut Desk) + 'static, t: &Tokens)
 /// The transcript, newest at the bottom, and a way to reply under it.
 pub(crate) fn log(desk: &Desk, key: &str, entries: &[TranscriptEntry], t: &Tokens) -> El {
     let s = &t.space;
-    let is_open = |first: &str| {
-        let phone = desk.phone.as_ref();
-        phone.is_some_and(|phone| phone.steps_shown.contains(first))
-    };
+    let is_open = |first: &str| desk.phone.steps_shown.contains(first);
     let reply = (desk.composer_owner().is_some() && desk.active_composer().is_none()).then(|| {
         Button::new("chat-reply", "Reply", ButtonVariant::Outline, Size::LARGE)
             .icon(&icons::PENCIL)
@@ -132,9 +129,7 @@ fn worked(steps: &[&TranscriptEntry], shown: bool, t: &Tokens) -> El {
 
 /// Open the run of tool calls that starts with `first`, or fold it again.
 fn toggle_steps(desk: &mut Desk, first: &str) {
-    let Some(phone) = desk.phone.as_mut() else {
-        return;
-    };
+    let phone = &mut desk.phone;
     if !phone.steps_shown.remove(first) {
         phone.steps_shown.insert(first.to_owned());
     }

@@ -83,10 +83,8 @@ impl Desk {
 
     /// Something stands on the stage in place of the terminal: what the
     /// terminal there takes no input while.
-    pub fn switch_covers(&self) -> bool {
-        self.phone
-            .as_ref()
-            .is_some_and(|phone| phone.swipe.switch.covered.is_some())
+    pub const fn switch_covers(&self) -> bool {
+        self.phone.swipe.switch.covered.is_some()
     }
 
     /// Whether `terminal`'s pane takes the phone's touches: the one on
@@ -100,11 +98,7 @@ impl Desk {
     /// selected one. A session is selected the moment it is asked for,
     /// before anything of it is on screen.
     pub fn phone_current_session(&self) -> Option<String> {
-        if let Some(covered) = self
-            .phone
-            .as_ref()
-            .and_then(|p| p.swipe.switch.covered.as_ref())
-        {
+        if let Some(covered) = self.phone.swipe.switch.covered.as_ref() {
             return Some(covered.name.clone());
         }
         self.shown_resource()
@@ -148,9 +142,7 @@ impl Desk {
     /// when the stage changed.
     pub(super) fn settle_switch(&mut self, unsettled: bool, tx: &mut rune::Tx) -> bool {
         let clock = self.clock;
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         let Some(covered) = phone.swipe.switch.covered.as_mut() else {
             return false;
         };

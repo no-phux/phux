@@ -1,4 +1,4 @@
-//! Theme rows at the actual integrated phone and desktop text sizes.
+//! Theme rows at the actual integrated text sizes.
 use super::size_controls::{FORMS, LOOKS, look, scene};
 use super::*;
 
@@ -15,9 +15,9 @@ fn reveal(rt: &mut Runtime<Desk>) {
 #[test]
 fn settings_theme_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, scale, tag) in FORMS {
+    for (size, scale, tag) in FORMS {
         for (dark, large) in LOOKS {
-            let mut rt = scene(Category::Appearance, phone, size, scale, large, dark);
+            let mut rt = scene(Category::Appearance, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("theme-{tag}-{}", look(dark, large));
             let mut camera = Camera::new(gpu, pixels, name);
@@ -62,7 +62,7 @@ fn large_phone_theme_names_wrap_below_the_title_without_a_narrow_value_column() 
             crate::theme::find("phux-light"),
             crate::theme::find("catppuccin-mocha"),
         ] {
-            let mut rt = scene(Category::Appearance, true, size, 2, true, false);
+            let mut rt = scene(Category::Appearance, size, 2, true, false);
             rt.update(|d, tx| {
                 d.settings.theme = theme;
                 tx.instant();
@@ -128,7 +128,7 @@ fn phone_picker_previews_and_keeps_cyber_terminal_without_changing_style() {
     use crate::test_support::drive::{settle_animations, tap};
     use crate::ui::tokens::phone::Scale;
 
-    let mut rt = scene(Category::Appearance, true, (393, 852), 2, false, true);
+    let mut rt = scene(Category::Appearance, (393, 852), 2, false, true);
     let cyber = crate::theme::find("cyber-terminal").unwrap();
     assert!(rt.accessibility_action("settings-theme", Action::Click, None));
     rt.frame(1.0);
@@ -153,7 +153,7 @@ fn phone_theme_help_matches_tap_to_keep_and_cancel_to_restore() {
     use crate::test_support::drive::{settle_animations, tap};
 
     for size in [(393, 852), (320, 568)] {
-        let mut rt = scene(Category::Appearance, true, size, 1, false, true);
+        let mut rt = scene(Category::Appearance, size, 1, false, true);
         let original = rt.state.settings.theme;
         theme_query(&mut rt);
         settle_animations(&mut rt);

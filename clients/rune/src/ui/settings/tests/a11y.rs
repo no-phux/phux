@@ -11,7 +11,7 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
     ] {
         let config: phux_config_core::ClientConfig = toml::from_str(source).unwrap();
         let echo = config.predictive_echo();
-        let mut rt = runtime((393.0, 852.0), true);
+        let mut rt = runtime((393.0, 852.0));
         rt.update(|d, tx| {
             d.native = Some(crate::mobile::Platform::test());
             d.adopt_labs(config.developer.mode, config.labs, echo);
@@ -51,7 +51,7 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
 
 #[test]
 fn bypane_companion_lab_is_opt_in_and_has_an_accessible_switch() {
-    let mut rt = runtime((393.0, 852.0), true);
+    let mut rt = runtime((393.0, 852.0));
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         d.settings_category(Category::Labs);
@@ -87,58 +87,56 @@ fn bypane_companion_lab_is_opt_in_and_has_an_accessible_switch() {
 
 #[test]
 fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
-    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
-        let mut rt = runtime(size, phone);
-        rt.update(|d, tx| {
-            d.settings_ui.category = Some(Category::Terminal);
-            tx.instant();
-            tx.scroll_into_view("set-confirm-close");
-        });
-        rt.frame(1.0);
-        rt.frame(1.0);
-        let tree = rt.accessibility_json();
-        let node = keyed(&tree, "set-confirm-close").unwrap();
-        assert_eq!(node["role"], "switch");
-        assert_eq!(node["name"], "Confirm before closing");
-        assert_eq!(
-            tree.to_string()
-                .matches("\"name\":\"Confirm before closing\"")
-                .count(),
-            1
-        );
-        let detail = "Ask before closing a pane or tab that's still running something. \
+    let mut rt = runtime((393.0, 852.0));
+    rt.update(|d, tx| {
+        d.settings_ui.category = Some(Category::Terminal);
+        tx.instant();
+        tx.scroll_into_view("set-confirm-close");
+    });
+    rt.frame(1.0);
+    rt.frame(1.0);
+    let tree = rt.accessibility_json();
+    let node = keyed(&tree, "set-confirm-close").unwrap();
+    assert_eq!(node["role"], "switch");
+    assert_eq!(node["name"], "Confirm before closing");
+    assert_eq!(
+        tree.to_string()
+            .matches("\"name\":\"Confirm before closing\"")
+            .count(),
+        1
+    );
+    let detail = "Ask before closing a pane or tab that's still running something. \
                       Until you choose, only a pane an agent runs in asks.";
-        assert_eq!(node["description"], detail);
-        assert_eq!(tree.to_string().matches(detail).count(), 1);
-        assert!(
-            node["actions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == "click")
-        );
-        let before = rt.state.settings.confirm_close;
-        assert!(rt.accessibility_action("set-confirm-close", Action::Click, None));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.confirm_close, !before);
-        let tree = rt.accessibility_json();
-        let node = keyed(&tree, "set-confirm-close").unwrap();
-        let state = if before { "unchecked" } else { "checked" };
-        assert!(
-            node["states"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value == state)
-        );
-    }
+    assert_eq!(node["description"], detail);
+    assert_eq!(tree.to_string().matches(detail).count(), 1);
+    assert!(
+        node["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == "click")
+    );
+    let before = rt.state.settings.confirm_close;
+    assert!(rt.accessibility_action("set-confirm-close", Action::Click, None));
+    rt.frame(1.0);
+    assert_eq!(rt.state.settings.confirm_close, !before);
+    let tree = rt.accessibility_json();
+    let node = keyed(&tree, "set-confirm-close").unwrap();
+    let state = if before { "unchecked" } else { "checked" };
+    assert!(
+        node["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == state)
+    );
 }
 
 /// A blink set in milliseconds reads as the cursor blinks it: held to its
 /// range, not as written.
 #[test]
 fn cursor_blink_says_the_phase_the_cursor_keeps() {
-    let mut rt = runtime((900.0, 720.0), false);
+    let mut rt = runtime((900.0, 720.0));
     rt.update(|d, tx| {
         d.settings_category(Category::Terminal);
         d.settings.terminal.cursor_blink = phux_config_core::rune::CursorBlink::Millis(5000);
@@ -152,7 +150,7 @@ fn cursor_blink_says_the_phase_the_cursor_keeps() {
 
 #[test]
 fn theme_is_one_named_button_with_its_current_value_and_help_on_both_forms() {
-    let mut rt = runtime((640.0, 720.0), true);
+    let mut rt = runtime((640.0, 720.0));
     rt.update(|d, tx| {
         d.settings_category(Category::Appearance);
         d.settings.theme = crate::theme::find("phux-light");

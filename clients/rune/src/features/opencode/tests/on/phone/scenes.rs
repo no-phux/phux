@@ -58,7 +58,7 @@ fn phone_opencode_visual_review_frames() {
 /// False when the baseline has no row; do not invent a timeline there.
 fn default_journey() -> bool {
     let (replica, mut rt) = phone_window(true);
-    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle(&mut rt);
     assert!(rt.find("phone-keyboard").is_some());
     assert!(rt.find("phone-back").is_some());

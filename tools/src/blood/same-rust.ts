@@ -1,5 +1,5 @@
 // The phux of an earlier commit on BLOOD that was made of the same Rust and the same engine. It becomes this
-// commit's when the terminal client and the build's name in it are replaced, and nothing is compiled.
+// commit's when the terminal client, the page of `phux web` and the build's name in it are replaced, and nothing is compiled.
 // The compiled tests are found in the same way, and all of them run again.
 import {
   chmodSync,
@@ -178,8 +178,14 @@ function fetchBlood(): void {
   git(["fetch", "-q", "--no-tags", "--depth=513", "origin", blood]);
 }
 
-/** Make PHUX of an earlier one with CLIENT in it. Whatever is missing or in doubt, and it is compiled. */
-export function take(target: string, phux: string, client: string): number {
+/** What of blood/ is in PHUX and changes without the Rust: each is replaced, or this fails. */
+export function renew(phux: string, client: string, page: string): void {
+  put("client", phux, client, SIGNATURE);
+  put("page", phux, page);
+}
+
+/** Make PHUX of an earlier one with CLIENT and PAGE in it. Whatever is missing or in doubt, and it is compiled. */
+export function take(target: string, phux: string, client: string, page: string): number {
   if (existsSync(phux)) throw new Failure(`${phux} is there already`);
   const next = `${phux}.same`;
   let run = "";
@@ -190,7 +196,7 @@ export function take(target: string, phux: string, client: string): number {
       fetched(found.zip, found.digest, "phux", next);
       // An artifact does not keep it.
       chmodSync(next, 0o755);
-      put(next, client, SIGNATURE);
+      renew(next, client, page);
       nameBuild(next, "blood", "HEAD");
       renameSync(next, phux);
       run = found.run;

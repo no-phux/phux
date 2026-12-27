@@ -191,7 +191,6 @@ fn said(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
             Some(&icons::PROMPT),
             "OpenCode session",
             Some(words.to_owned()),
-            &t.ty,
             t,
         ))
         .children(open_terminal(desk, id, t))

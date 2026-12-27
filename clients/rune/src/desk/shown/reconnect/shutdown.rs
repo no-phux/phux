@@ -41,7 +41,7 @@ fn a_server_restart_never_lands_the_phone_on_sessions() -> Result<(), String> {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);

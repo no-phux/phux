@@ -227,7 +227,7 @@ impl Desk {
             control.resize_terminal_with_cell(&terminal, size.0.into(), size.1.into(), Some(cell))
         });
         let ahead = outcome == phux_client_runtime::control::TerminalResizeOutcome::NotReady
-            && self.phone_fit_ahead(client, &terminal, (size, cell));
+            && super::phone::refit::send_size_ahead(client, &terminal, size, cell);
         if ahead || outcome == phux_client_runtime::control::TerminalResizeOutcome::Queued {
             self.fit_sent(client, &terminal);
             self.connection.fitted.insert(terminal, (size, cell));

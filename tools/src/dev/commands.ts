@@ -6,7 +6,7 @@ import { readSuites } from "../blood/suites.ts";
 import { e2eAssignments, selectE2e } from "./e2e.ts";
 import { claim, DEFAULT_LEASE_SECONDS, release, verify } from "./lease.ts";
 import { healMbxTarget } from "./mbx-target.ts";
-import { oldPhux, PIN, readPin, TYPING_PIN } from "./old-phux.ts";
+import { oldPhux } from "./old-phux.ts";
 import { prune } from "./prune.ts";
 import { installZig, isRustScope, nativeSmoke, RUST_SCOPES, setupRust } from "./setup.ts";
 import { testReport } from "./test-report.ts";
@@ -60,13 +60,8 @@ export const commands: Record<string, Command> = {
   "old-phux": {
     summary:
       "Download the released phux 1.x that the old client's tests start; prints only its path.",
-    usage: "[--typing]",
-    help: `--typing takes the build that a typed letter is timed against (${TYPING_PIN}).`,
-    run(args) {
-      const typing = args[0] === "--typing";
-      const [more] = typing ? args.slice(1) : args;
-      if (more !== undefined) throw new UsageError(`unexpected ${more}`);
-      console.log(oldPhux(readPin(typing ? TYPING_PIN : PIN)));
+    run() {
+      console.log(oldPhux());
       return 0;
     },
   },

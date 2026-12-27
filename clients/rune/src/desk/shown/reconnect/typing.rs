@@ -30,7 +30,7 @@ fn phone(hello: FrameKind) -> (Arc<Client>, rune::Runtime<Desk>) {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(true);
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);

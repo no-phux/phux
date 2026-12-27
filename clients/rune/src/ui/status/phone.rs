@@ -1,5 +1,5 @@
-//! The phone's side of the window's words: what the phone app says where a
-//! desktop would name a command, the way back to pairing, and where a banner
+//! The phone's side of the window's words: what the app says where another
+//! window would name a command, the way back to pairing, and where a banner
 //! goes under a phone's top bar.
 
 use phux_design::State;

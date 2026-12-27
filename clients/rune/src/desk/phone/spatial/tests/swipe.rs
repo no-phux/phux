@@ -15,7 +15,7 @@ fn at(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32, clock: f6
 
 #[test]
 fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.focus_pane(&id(3)));
     settle_springs(&mut rt);
     let session = rt.state.selected_session_name();
@@ -35,7 +35,7 @@ fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
 
 #[test]
 fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.focus_pane(&id(3)));
     settle_springs(&mut rt);
     let session = rt.state.selected_session_name();
@@ -48,7 +48,7 @@ fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
     let (x, y) = (stage[0] + stage[2] * 0.6, stage[1] + stage[3] * 0.5);
     at(&mut rt, Started, x, y, 1.0);
     at(&mut rt, Moved, x - 60.0, y, 1.016);
-    let swipe = &rt.state.phone.as_ref().unwrap().swipe;
+    let swipe = &rt.state.phone.swipe;
     assert_eq!(swipe.page, -60.0, "a tab follows the finger exactly");
     assert!(rt.find("phone-page-peek").is_some(), "names the tab");
     at(&mut rt, Moved, x - 150.0, y, 1.032);
@@ -67,7 +67,7 @@ fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
 
 #[test]
 fn a_rapid_second_drag_takes_over_from_the_last_pages_arrival() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.update(|d, _| d.focus_pane(&id(3)));
     settle_springs(&mut rt);
     let stage = geometry(&rt, "phone-spatial-stage").rect;
@@ -79,16 +79,16 @@ fn a_rapid_second_drag_takes_over_from_the_last_pages_arrival() {
     rt.touch(9, Ended, x - 150.0, y, 1.032);
     rt.frame(1.0 / 60.0);
     assert_eq!(focus(&rt), id(5), "the first tab landed");
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert_eq!(phone.swipe.arrival, Some(-1.0));
     assert!(phone.follow.arriving(), "its arrival waits for a poll");
     // Deliver the next drag before the poll that settles that arrival.
     rt.update(|d, tx| {
         assert!(d.page_move(-60.0, tx));
-        assert!(!d.phone.as_ref().unwrap().follow.arriving());
+        assert!(!d.phone.follow.arriving());
     });
     poll_at(&mut rt, 1.066);
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert!(phone.swipe.paging);
     assert_eq!(
         phone.follow.page.get()[0],
@@ -100,14 +100,14 @@ fn a_rapid_second_drag_takes_over_from_the_last_pages_arrival() {
 
 #[test]
 fn a_page_gesture_under_a_switch_cover_keeps_its_stand_in_and_timeout() {
-    let (_client, mut rt) = fixture(true);
+    let (_client, mut rt) = fixture();
     rt.update(|d, _| d.focus_pane(&id(3)));
     settle_springs(&mut rt);
     rt.update(|d, tx| {
         let key = d.page_key();
         let clock = d.clock;
         d.connection.wanted = Some((ResourceId::local(99), std::time::Instant::now()));
-        let phone = d.phone.as_mut().unwrap();
+        let phone = &mut d.phone;
         phone.swipe.arrival = Some(-1.0);
         phone.swipe.leaving = Some((key, clock));
         phone.swipe.switch.covered = Some(Covered {
@@ -117,7 +117,7 @@ fn a_page_gesture_under_a_switch_cover_keeps_its_stand_in_and_timeout() {
         });
         assert!(!d.page_move(-60.0, tx));
     });
-    let swipe = &rt.state.phone.as_ref().unwrap().swipe;
+    let swipe = &rt.state.phone.swipe;
     assert_eq!(swipe.arrival, Some(-1.0));
     assert!(swipe.leaving.is_some());
     assert!(
@@ -134,7 +134,7 @@ fn a_page_gesture_under_a_switch_cover_keeps_its_stand_in_and_timeout() {
         across.sample(-150.0, 1.016);
         d.page_release(&across, 1.032);
     });
-    let swipe = &rt.state.phone.as_ref().unwrap().swipe;
+    let swipe = &rt.state.phone.swipe;
     assert_eq!(swipe.arrival, Some(-1.0));
     assert!(swipe.leaving.is_some());
     assert!(
@@ -152,13 +152,13 @@ fn a_page_gesture_under_a_switch_cover_keeps_its_stand_in_and_timeout() {
 
 #[test]
 fn raising_the_opening_cue_keeps_the_give_up_deadline_armed() {
-    let (_client, mut rt) = fixture(true);
+    let (_client, mut rt) = fixture();
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
         let now = tx.clock();
         d.clock = now;
         d.connection.wanted = Some((ResourceId::local(99), std::time::Instant::now()));
-        let phone = d.phone.as_mut().unwrap();
+        let phone = &mut d.phone;
         phone.swipe.leaving = None;
         phone.swipe.switch.covered = Some(Covered {
             name: "work".into(),
@@ -167,7 +167,7 @@ fn raising_the_opening_cue_keeps_the_give_up_deadline_armed() {
         });
         d.land_swipe(tx);
     });
-    let phone = rt.state.phone.as_ref().unwrap();
+    let phone = &rt.state.phone;
     assert!(
         phone
             .swipe

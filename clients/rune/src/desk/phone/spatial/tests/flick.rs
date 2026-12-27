@@ -15,7 +15,7 @@ fn host(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, (x, y): (f32, f32), sec
 /// thrown in 50 ms, or dragged slowly and held still before lifting. The
 /// canvas's left edge a few frames after the commit.
 fn canvas_after(thrown: bool) -> f32 {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let (x, y) = swipe_origin(&rt, false);
     let stamp = 40.0;
     host(&mut rt, Started, (x, y), stamp);
@@ -33,7 +33,7 @@ fn canvas_after(thrown: bool) -> f32 {
     }
     host(&mut rt, Ended, (x - 120.0, y), lift + 0.004);
     assert_eq!(focus(&rt), id(3), "the swipe committed");
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    assert_eq!(rt.state.phone.travel, [0.0; 2]);
     for _ in 0..3 {
         rt.frame(1.0 / 120.0);
     }

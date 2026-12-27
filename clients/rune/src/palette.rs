@@ -157,17 +157,10 @@ pub(crate) fn theme_items() -> Vec<Item> {
         kind: "theme",
         target: Target::Theme(None),
     });
-    for theme in crate::theme::all() {
+    for theme in crate::theme::themes() {
         out.push(Item {
             title: format!("Theme: {}", theme.name),
-            detail: match (theme.id, theme.dark) {
-                ("ghostty" | "ghostty-light", _) => "from your Ghostty config",
-                ("omarchy", _) => "follows your Omarchy theme",
-                (id, _) if id.starts_with("file:") => "from your themes folder",
-                (_, true) => "dark",
-                (_, false) => "light",
-            }
-            .to_owned(),
+            detail: if theme.dark { "dark" } else { "light" }.to_owned(),
             kind: "theme",
             target: Target::Theme(Some(theme.id)),
         });

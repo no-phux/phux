@@ -154,7 +154,6 @@ fn click(id: &str, info: &[(&str, &str)]) -> Click {
 }
 
 #[test]
-#[cfg(not(target_os = "linux"))]
 fn a_held_action_offers_approve_and_deny_and_a_question_a_reply() {
     let approval = alert(&held()).expect("an alert");
     let expected = rune_notify::Notification::new(&approval.id, &approval.title)

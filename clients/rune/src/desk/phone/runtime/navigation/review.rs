@@ -49,13 +49,13 @@ fn hardware_search_and_escape_release_focus_without_typing_behind_navigation() {
     let _ = client.take_outbound();
     rt.key(crate::keys::plain(Key::Text("review".into())));
     settle_ticks(&mut rt);
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
+    assert_eq!(rt.state.phone.query.text, "review");
     assert!(rt.find("phone-session-pane-@2").is_some());
     assert!(rt.find("phone-session-pane-@1").is_none());
     rt.key(crate::keys::plain(Key::Escape));
     settle_ticks(&mut rt);
     assert!(rt.state.phone_page().is_none());
-    assert!(!rt.state.phone.as_ref().unwrap().query.focused);
+    assert!(!rt.state.phone.query.focused);
     assert!(!rt.has_focus());
     no_terminal_input(&client);
 }
@@ -103,7 +103,7 @@ fn connections_keyboard_activation_requests_native_setup_without_terminal_input(
         assert!(rt.state.native.as_ref().unwrap().connection_requested);
         // UIKit's sheet comes up over Sessions, which waits under it.
         assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-        assert!(!rt.state.phone.as_ref().unwrap().query.focused);
+        assert!(!rt.state.phone.query.focused);
         no_terminal_input(&client);
     }
 }
@@ -142,7 +142,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
     }
     rt.update(crate::desk::Desk::blur_phone_search);
     settle_ticks(&mut rt);
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "build");
+    assert_eq!(rt.state.phone.query.text, "build");
     assert!(rt.find("phone-session-connections").is_some());
     no_terminal_input(&client);
 }

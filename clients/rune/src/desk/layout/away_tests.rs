@@ -162,10 +162,8 @@ fn go(rt: &mut Runtime<Desk>, terminal: u32, session: &str) {
 
 /// The arrangement the phone draws its map of panes from.
 fn tree(rt: &Runtime<Desk>) -> &LayoutNode {
-    let phone = rt.state.phone.as_ref();
-    phone
-        .and_then(|phone| phone.tree.as_ref())
-        .unwrap_or_else(|| panic!("no arrangement"))
+    let tree = rt.state.phone.tree.as_ref();
+    tree.unwrap_or_else(|| panic!("no arrangement"))
 }
 
 /// The panes of the two halves; every arrangement here is one split.
