@@ -55,7 +55,6 @@ const CLIENTS = [
   "scripts/install-windows.ps1",
   "crates/phux-client-runtime/src/release.rs",
   "crates/phux/src/commands/update",
-  "clients/rune/src/updates.rs",
 ];
 
 test("served installers start with a POSIX shebang", () => {

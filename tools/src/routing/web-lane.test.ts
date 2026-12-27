@@ -107,12 +107,7 @@ test("both web halves fail the aggregate on failure or cancellation", () => {
             plan: {
               result: "success",
               outputs: {
-                ...Object.fromEntries(
-                  [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [
-                    key,
-                    "false",
-                  ]),
-                ),
+                ...Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"])),
                 web: "true",
               },
             },

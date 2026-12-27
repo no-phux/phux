@@ -124,7 +124,7 @@ else
   rust="$place/phux-rune"
   mkdir -p "$rust" "$place/applications"
   echo rust >"$rust/phux-rune"
-  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/clients/rune/packaging/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
+  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/packaging/blood-desktop/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
   xdg-mime default sh.phux.rune.desktop x-scheme-handler/phux
 fi
 installed="$place/$app"

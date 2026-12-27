@@ -67,7 +67,7 @@ pack() {
   printf 'ofl\n' > "$dir/Inter-OFL.txt"
   printf 'ofl\n' > "$dir/JetBrainsMono-OFL.txt"
   printf 'ofl\n' > "$dir/PaperMono-OFL.txt"
-  cp "$ROOT/clients/rune/packaging/sh.phux.rune.desktop" "$dir/"
+  cp "$ROOT/packaging/blood-desktop/sh.phux.rune.desktop" "$dir/"
   printf 'png' > "$dir/sh.phux.rune.png"
 }
 serve() {

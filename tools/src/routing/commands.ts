@@ -160,8 +160,8 @@ export const commands: Record<string, Command> = {
       const eventPath = process.env["GITHUB_EVENT_PATH"];
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
       const detection = detect(event, eventPath);
-      // Pull requests gate on their path-scoped Linux lanes only. Apple,
-      // Linux packaging and the mandatory lanes qualify on the main push
+      // Pull requests gate on their path-scoped Linux lanes only. Apple
+      // and the mandatory lanes qualify on the main push
       // (docs/ci.md#native-apple-qualification). A release bot's PR keeps
       // full qualification.
       const release = event === "pull_request" && releaseHead(eventPath, repository);
@@ -173,7 +173,6 @@ export const commands: Record<string, Command> = {
         scope,
         perfBaseline: perfBaselineLabel(event, eventPath),
         pullRequestFast: !release,
-        runeQualify: event !== "pull_request",
       });
       const tree = git(["rev-parse", "HEAD^{tree}"]).trim();
       const receipt: Receipt = { schema: 2, tree, workflow: WORKFLOW, coverage: p.coverage };
@@ -195,7 +194,7 @@ export const commands: Record<string, Command> = {
     },
   },
   "rune-macos-plan": {
-    summary: "Plan rune-macos.yml: macOS and iOS legs, and the receipt of what ran.",
+    summary: "Plan rune-macos.yml: the iOS legs, and the receipt of what ran.",
     run() {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
@@ -234,11 +233,10 @@ export const commands: Record<string, Command> = {
       const validated = treeValidated || contentValidated;
       const run = validated ? reusedMacos(planned) : planned;
       console.error(
-        `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.macos ? "macos" : "skip"}${run.ios ? " ios" : ""}`,
+        `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.ios ? "ios" : "skip"}`,
       );
       writeOutputs({
         release_push: releasePush(event, detection),
-        macos: run.macos,
         ios: run.ios,
         coverage: planned.coverage,
         receipt: JSON.stringify(receipt),
@@ -279,7 +277,7 @@ export const commands: Record<string, Command> = {
       const local = lanes.filter((lane) => !CI_ONLY.has(lane));
       const skipped = [
         ...lanes.filter((lane) => CI_ONLY.has(lane)),
-        ...(p.lanes.has("rune") ? ["rune macOS and iOS simulator (rune-macos.yml)"] : []),
+        ...(p.lanes.has("rune") ? ["rune iOS simulator (rune-macos.yml)"] : []),
       ];
       console.log(`changes since ${base.slice(0, 12)} need: ${lanes.join(", ")}`);
       if (skipped.length > 0) console.log(`CI only, not run here: ${skipped.join(", ")}`);
