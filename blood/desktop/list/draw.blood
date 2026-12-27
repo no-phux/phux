@@ -96,14 +96,6 @@ priv fn more(f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// Naming is `rename-pane`, drawn on the row. This area opens nothing of its own.
-pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let _ = s
-    let _ = f
-    let _ = o
-    let _ = v
-}
-
 /// The toggle and three targets, including room for a waiting badge before it appears.
 pub fn toolbar_width() -> f32 { desk.base.PICTURE + 3.0 * 24.0 + PAD }
 
