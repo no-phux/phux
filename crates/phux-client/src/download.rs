@@ -59,7 +59,7 @@ pub struct DownloadRequest {
     pub force: bool,
 }
 
-/// [`download_on`] of what `piece` answers for each offset: at most [`CHUNK`]
+/// Write what `piece` answers for each offset into the file: at most [`CHUNK`]
 /// bytes, or why there are none.
 ///
 /// # Errors

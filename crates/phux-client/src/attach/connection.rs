@@ -34,10 +34,8 @@ pub use super::reply_deadline::{install_deadline, installed as installed_deadlin
 /// bootstrap transcript before its ack, a federation hub pushes one
 /// uncorrelated `ERROR` per unreachable satellite before a `GET_STATE`
 /// reply, and any subscription on the connection can fan events in first.
-/// Those frames are never re-sent, so use [`Connection::request`] (and its
-/// typed siblings), which return them with the answer. Raw
-/// [`Connection::send`] + [`Connection::recv`] is only for a full-duplex loop
-/// that routes every frame kind.
+/// Those frames are never re-sent, so each request returns them
+/// with its answer.
 #[derive(Debug)]
 pub struct Connection {
     session: Session,

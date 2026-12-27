@@ -175,14 +175,17 @@ async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() -> Tested {
         fake::logged(&log).join(" "),
         "agent tree follow --timeout 60 --until Save --json -- @1"
     );
-    for (code, is_late) in [("timed_out", true), ("workload", false)] {
-        let why = format!("{{\"error\":{{\"code\":\"{code}\",\"message\":\"x\"}}}}");
-        let (_dir, phux, _) = fake::scripted("", &why, 1);
-        let over = said("phux_tree_wait", until.clone(), &phux).await;
-        assert_eq!(
-            over.is_ok_and(|over| over["outcome"] == "timed_out"),
-            is_late
-        );
+    for (code, cause, outcome) in [
+        ("timed_out", "", Some("timed_out")),
+        ("no_such_target", "closed", Some("closed")),
+        ("no_such_target", "", None),
+        ("workload", "", None),
+    ] {
+        let error = json!({ "code": code, "cause_code": cause, "message": "x" });
+        let (_dir, phux, _) = fake::scripted("", &json!({ "error": error }).to_string(), 1);
+        let over = said("phux_tree_wait", until.clone(), &phux).await.ok();
+        let over = over.map(|over| over["outcome"].clone());
+        assert_eq!(over, outcome.map(Value::from), "{code} {cause}");
     }
     Ok(())
 }

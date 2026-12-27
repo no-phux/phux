@@ -1,12 +1,4 @@
-//! `phux kill` — wire primitives and the shared verb orchestration.
-//!
-//! Covers `SHUTDOWN`, `KILL_RESOURCE` (one Terminal), and killing a whole
-//! session with one `SESSION_KILL` ([`kill_session`]): the server ends every
-//! member and deletes the session.
-//!
-//! [`selected`] is the selector resolution and whole-session / per-pane
-//! choice both `phux kill` and MCP `phux_kill` call, so those surfaces
-//! cannot drift.
+//! What `phux kill` and MCP `phux_kill` say they ended.
 
 /// The `phux kill --json` document, which MCP `phux_kill` also returns with
 /// its own `killed`.

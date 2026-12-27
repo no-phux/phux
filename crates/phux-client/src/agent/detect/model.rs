@@ -64,7 +64,7 @@ impl AgentStateReport {
         })
     }
 
-    /// Record what `%name` makes of this pane ([`crate::selector::agent_address`]).
+    /// Record what `%name` makes of this pane.
     pub fn set_address(&mut self, address: Option<Result<String, &'static str>>) {
         (self.address, self.address_refusal) = match address {
             None => (None, None),
@@ -132,15 +132,15 @@ pub struct AgentIdentity {
 /// The agent family a report names, as `agent.kind` spells it.
 ///
 /// A detection manifest's `[identity] family` names a first-class agent
-/// (`codex`, `open_code`); the rest are fixed: a `[[plugins]]` declaration,
-/// a record whose kind has no family, and no agent at all.
+/// (`codex`, `open_code`); the rest are fixed: a record whose kind
+/// has no family, and no agent at all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct AgentKind(std::borrow::Cow<'static, str>);
 
 impl AgentKind {
     /// ADR-0040: identity declared via a `phux.agent/v1` record whose kind
-    /// slug has no manifest family and is not a configured plugin.
+    /// slug has no manifest family.
     pub const DECLARED: Self = Self(std::borrow::Cow::Borrowed("declared"));
     /// No evidence names an agent.
     pub const UNKNOWN: Self = Self(std::borrow::Cow::Borrowed("unknown"));

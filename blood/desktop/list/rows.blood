@@ -104,7 +104,7 @@ priv fn computer_name(name: str) -> str { if name.is_empty() { "This computer" }
 /// How a computer stands, in a word. Trying and Login never say offline.
 priv fn stand_word(c: desk.base.Computer) -> str {
     match c.stands {
-        .Trying => "trying",
+        .Trying => "connecting",
         .Here => "",
         .Lost => "not reached",
         .Login => "sign in",

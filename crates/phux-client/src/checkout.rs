@@ -1,10 +1,5 @@
-//! Headless checkout reads: one `CHECKOUT` round trip on the checkout a
-//! Terminal is in (`docs/protocol-files.md#checkout-methods`).
-//!
-//! Never attaches. The server resolves the checkout from the Terminal's live
-//! working directory and answers one typed [`CheckoutAnswer`]; a typed
-//! refusal (`not_a_repository`, `git_unavailable`, ...) is an answer, not an
-//! error.
+//! What `phux_git` asks of the checkout that a pane is in, and the documents it
+//! answers with.
 
 use schemars::JsonSchema;
 use serde::Deserialize;

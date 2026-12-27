@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 use super::files::upload_ack;
 use crate::blocks::link::LinkError;
 
-/// See the [module](self). The piece that has no answer can be sent again,
+/// A file on its way to the server. The piece that has no answer can be sent again,
 /// also on another connection: the server knows one that it has already.
 #[derive(Debug)]
 pub struct Upload {
