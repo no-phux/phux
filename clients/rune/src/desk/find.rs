@@ -26,6 +26,14 @@ pub struct Find {
     truncated: bool,
 }
 
+/// What the bar on a phone says of a search.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Finding {
+    pub(crate) status: String,
+    /// The query is nowhere.
+    pub(crate) is_miss: bool,
+}
+
 impl Find {
     /// "3 of 12", "no matches", or nothing before a query.
     pub fn status(&self, query: &str) -> String {
@@ -43,8 +51,57 @@ impl Find {
 }
 
 impl Desk {
+    /// The search in what is on the screen.
+    pub(crate) fn finding(&self) -> Option<Finding> {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            let (status, is_miss) = self.find_on_two()?.status();
+            return Some(Finding { status, is_miss });
+        }
+        let shown = self.connection.shown.as_ref()?;
+        let find = self.connection.find.as_ref();
+        let find = find.filter(|find| find.terminal == shown.resource)?;
+        let query = &self.connection.find_query.text;
+        Some(Finding {
+            status: find.status(query),
+            is_miss: find.index.is_none() && !query.is_empty(),
+        })
+    }
+
+    #[cfg_attr(
+        not(feature = "line2"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "with 2.0 it asks what a block shows"
+        )
+    )]
+    pub(crate) fn is_finding(&self) -> bool {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.find_on_two().is_some();
+        }
+        self.connection.find.is_some()
+    }
+
+    /// Focus the field. It keeps its query, selected so that typing
+    /// replaces it.
+    fn focus_find(&mut self) {
+        let query = &mut self.connection.find_query;
+        query.focused = true;
+        query.set_selection(0, query.text.len());
+    }
+
     /// Open find on the focused pane, or focus its field again.
     pub fn open_find(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            self.open_find_on_two();
+            if self.is_finding() {
+                self.focus_find();
+                self.search_on_two();
+            }
+            return;
+        }
         let Some((terminal, view)) = self
             .connection
             .shown
@@ -53,11 +110,7 @@ impl Desk {
         else {
             return;
         };
-        // Reopening keeps the query, selected so typing replaces it.
-        self.connection.find_query.focused = true;
-        self.connection
-            .find_query
-            .set_selection(0, self.connection.find_query.text.len());
+        self.focus_find();
         if self
             .connection
             .find
@@ -95,6 +148,10 @@ impl Desk {
 
     /// Search again for the field's text, landing on the newest match.
     pub fn run_search(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.search_on_two();
+        }
         let Some(client) = self.connection.client.clone() else {
             return;
         };
@@ -124,6 +181,10 @@ impl Desk {
 
     /// Older (`-1`) or newer (`1`) match, wrapping. With none, searches again.
     pub fn step_find(&mut self, delta: isize) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return self.step_find_on_two(delta);
+        }
         let Some(find) = &mut self.connection.find else {
             return self.open_find();
         };
@@ -151,7 +212,7 @@ impl Desk {
 
     /// Recover an empty result in place, ready to type a replacement query.
     pub fn clear_find_search(&mut self, tx: &mut Tx) {
-        if self.connection.find.is_none()
+        if !self.is_finding()
             || self
                 .modal()
                 .is_some_and(|owner| owner != super::input::Modal::FindField)
@@ -200,6 +261,11 @@ impl Desk {
 
     /// Close find, leaving the history where the last match put it.
     pub fn close_find(&mut self) {
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            self.connection.find_query.focused = false;
+            return self.close_find_on_two();
+        }
         let Some(find) = self.connection.find.take() else {
             return;
         };
@@ -236,9 +302,7 @@ impl Desk {
 
     /// Release focus on the find bar's controls once find has closed.
     pub(in crate::desk) fn blur_closed_find(&self, tx: &mut Tx) {
-        if self.connection.find.is_none()
-            && tx.focused().is_some_and(|key| key.starts_with("find-"))
-        {
+        if !self.is_finding() && tx.focused().is_some_and(|key| key.starts_with("find-")) {
             tx.blur();
         }
     }

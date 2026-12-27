@@ -134,6 +134,35 @@ fn a_server_that_does_not_mind_the_run_gets_no_key_after_a_break() -> Tested {
     Ok(())
 }
 
+#[test]
+fn a_decision_is_sent_once_and_a_break_leaves_it_open() -> Tested {
+    let hello = minds_the_run();
+    let decided = || {
+        let mut owed = Owed::default();
+        let id = "a".repeat(32);
+        owed.add(KEY, Once::Decide { id, approve: true });
+        owed
+    };
+    let mut done = decided();
+    assert!(done.again(&hello).is_empty(), "it was not sent yet");
+    let due = done.due(hello.server, &|| 7)?;
+    assert!(matches!(&due[..], [FromClient::BlockCall(call)] if call.method == APPROVE));
+    let null = wire::Opaque::new(phux_protocol::v2::host::JSON, b"null".to_vec());
+    let answer = phux_protocol::v2::server::BlockResult {
+        request_id: 7,
+        operation: None,
+        result: null,
+    };
+    let over = done.hear(&answer.into(), hello.server);
+    assert!(matches!(&over[..], [(KEY, Became::Done(None))]), "{over:?}");
+
+    let mut sent = decided();
+    sent.due(hello.server, &|| 7)?;
+    let over = sent.again(&hello);
+    assert!(matches!(&over[..], [(KEY, Became::Unknown(_))]), "{over:?}");
+    Ok(())
+}
+
 /// The server may have forgotten by then that it did it.
 #[test]
 fn what_was_asked_for_long_ago_is_not_done_a_second_time() -> Tested {

@@ -142,7 +142,13 @@ fn pressed_send(rt: &mut Runtime<Desk>, client: &Client) -> (Bridge, ResourceId)
     let mut bridge = Bridge::default();
     press_host_button(rt, "phone-compose");
     write(&mut bridge, rt, SECRET);
-    let terminal = rt.state.active_composer().unwrap().terminal().clone();
+    let terminal = rt
+        .state
+        .active_composer()
+        .unwrap()
+        .terminal()
+        .unwrap()
+        .clone();
     let _ = client.take_outbound();
     assert!(client.input_ready(&terminal));
     assert!(crate::mobile::press(rt, "phone-compose-send"));
@@ -203,7 +209,7 @@ fn a_fenced_retry_preserves_the_unknown_receipt_and_draft() {
     );
     let settled = expected(id, "unknown", true, false, Some(code.as_wire()), true);
     assert_eq!(observation(&rt), settled);
-    assert!(client.delivery_fenced(rt.state.active_composer().unwrap().terminal()));
+    assert!(client.delivery_fenced(rt.state.active_composer().unwrap().terminal().unwrap()));
     press_host_button(&mut rt, "phone-compose-send");
     no_submission(&client);
     assert_eq!(observation(&rt), settled);

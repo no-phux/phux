@@ -101,33 +101,10 @@ impl Any {
 
     /// Have `box` in the config, where phux runs as in `there`.
     pub fn knows(&self, as_one_of: &str, there: &Command) {
-        let phux = PathBuf::from(built("phux"));
-        let mut env = OsString::new();
-        for (key, value) in there.get_envs() {
-            for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
-                env.push(part);
-            }
-            // Where that computer finds phux.
-            if key == "PATH" {
-                env.push(":");
-                env.push(phux.parent().unwrap());
-            }
-            env.push("'");
-        }
-        // Without a command it is asked to sign in, or whether it has.
-        let ssh = format!(
-            "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
-             [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
-             exec env -i{} /bin/sh -c \"$*\"\n",
-            self.home().join("ssh.log").display(),
-            env.display(),
-        );
-        let path = self.home().join("ssh");
-        std::fs::write(&path, ssh).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        stands_in(self.home(), there);
+        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         let config = self.home().join(".config/phux");
         std::fs::create_dir_all(&config).unwrap();
-        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         std::fs::write(config.join("config.toml"), known).unwrap();
     }
 }
@@ -316,4 +293,32 @@ fn the_lua_of_a_client_works_on_an_added_computer() -> Result<(), Box<dyn std::e
     assert!(far.does(&["ls"]).contains("made"));
     assert!(!near.does(&["ls"]).contains("made"));
     Ok(())
+}
+
+/// Put the stand-in for ssh into `home`: phux runs as in `there`.
+pub fn stands_in(home: &Path, there: &Command) {
+    let phux = PathBuf::from(built("phux"));
+    let mut env = OsString::new();
+    for (key, value) in there.get_envs() {
+        for part in [" ".as_ref(), key, "='".as_ref(), value.unwrap_or_default()] {
+            env.push(part);
+        }
+        // Where that computer finds phux.
+        if key == "PATH" {
+            env.push(":");
+            env.push(phux.parent().unwrap());
+        }
+        env.push("'");
+    }
+    // Without a command it is asked to sign in, or whether it has.
+    let ssh = format!(
+        "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\n\
+         [ $# -gt 2 ] || exit 0\nshift 2\necho \"$*\" >> '{}'\n\
+         exec env -i{} /bin/sh -c \"$*\"\n",
+        home.join("ssh.log").display(),
+        env.display(),
+    );
+    let path = home.join("ssh");
+    std::fs::write(&path, ssh).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
 }

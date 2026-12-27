@@ -17,7 +17,7 @@ use super::{
 use crate::activity::{Ask, Mark};
 use crate::desk::{Desk, NoticeKind};
 use crate::inbox::{self, Item, Waiting};
-use approval::approval_card;
+pub(super) use approval::approval_card;
 
 mod approval;
 mod header;

@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use phux_client_core::keys::key_events_for_text;
-use phux_client_core::shown::{Letter, Picture};
+use phux_client_core::shown::Letter;
 use phux_client_runtime::Target;
 use phux_client_runtime::control::Status;
 use phux_protocol::input::InputEvent;
@@ -20,18 +20,24 @@ use rune::{Drag, Mods, Phase, Tx};
 
 use super::super::{Desk, NoticeKind};
 use super::Phone;
-use super::swipe::{Across, EDGE};
+use super::swipe::Across;
 use super::touch::{HOLD, SLOP};
 use crate::keys::{self, Typed};
 use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
+mod approvals;
+mod beside;
 mod changes;
 mod choosing;
+mod composer;
 mod files;
+mod find;
+mod linked;
 mod paste;
 mod scroll;
 mod slot;
+mod swipe;
 mod version;
 
 pub(crate) use slot::Slot;
@@ -80,6 +86,8 @@ enum Mode {
     Choose(Letter),
     /// It moves a picture that is wider than the phone.
     Slide,
+    /// It carries the page to the tab beside.
+    Page,
     /// It pulls the list of sessions in.
     Pull,
     /// Nothing more.
@@ -124,6 +132,17 @@ impl OnPhone {
             touch: None,
             coast: None,
             theme: None,
+        }
+    }
+
+    /// See that the next turn comes for what goes by the clock.
+    fn wakes(&mut self, tx: &mut Tx) {
+        if let Some(left) = self.two.listen_again() {
+            tx.wake_after(left);
+        }
+        if self.two.sends_files() {
+            // They end by it when the computer stays away.
+            tx.wake_after(Duration::from_secs(1));
         }
     }
 
@@ -175,7 +194,8 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left = self.poll_left(tx);
+        let left =
+            self.poll_left(tx) | self.poll_behind(tx) | self.tick_held(tx) | self.tick_inbox(tx);
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;
@@ -190,12 +210,10 @@ impl Desk {
         }
         on.two.set_seen(self.focused && shows);
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
-        if on.two.sends_files() {
-            // They end by the clock when it stays away.
-            tx.wake_after(Duration::from_secs(1));
-        }
+        on.wakes(tx);
         self.put_two(on);
-        let coasted = self.coast_two(tx) | self.hold_two(tx);
+        self.keep_find_on_two(tx);
+        let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);
         self.took_turn(turn) | coasted | left
     }
 
@@ -214,6 +232,7 @@ impl Desk {
     /// Say what a turn brought, and have its picture ready to paint.
     pub(crate) fn took_turn(&mut self, mut turn: Turn) -> bool {
         self.took_changes(&mut turn);
+        self.settle_drafts(std::mem::take(&mut turn.drafts));
         for refused in turn.refused {
             self.input_refusals += 1;
             self.say(NoticeKind::Error, refused);
@@ -322,7 +341,7 @@ impl Desk {
     }
 
     fn drag_two(&mut self, at: [f32; 2], drag: &Drag, time: f64, tx: &mut Tx) {
-        let is_wide = self.two_is_wide();
+        let across = self.sideways(drag.dx, drag.window_point()[0] - drag.dx);
         let Some(touch) = self
             .phone
             .as_mut()
@@ -335,15 +354,10 @@ impl Desk {
         touch.across.sample(drag.dx, time);
         touch.down.sample(drag.dy, time);
         if touch.mode == Mode::Pending && drag.dx.hypot(drag.dy) > SLOP {
-            let from_edge = drag.window_point()[0] - drag.dx <= EDGE;
             touch.mode = if drag.dy.abs() >= drag.dx.abs() {
                 Mode::Scroll
-            } else if from_edge && drag.dx > 0.0 {
-                Mode::Pull
-            } else if is_wide {
-                Mode::Slide
             } else {
-                Mode::Nothing
+                across
             };
         }
         let mode = touch.mode;
@@ -356,19 +370,17 @@ impl Desk {
             Mode::Choose(from) => self.choose_on(from, at),
             Mode::Scroll => self.scroll_touched_two(at, by[1]),
             Mode::Slide => self.slide_two(by[0]),
+            Mode::Page => {
+                if !self.page_move(drag.dx, tx) {
+                    tx.live_only();
+                }
+            }
             Mode::Pull => {
                 if !self.pull_move(drag.dx, tx) {
                     tx.live_only();
                 }
             }
         }
-    }
-
-    fn two_is_wide(&self) -> bool {
-        let cell = self.two_cell();
-        let on = self.phone.as_ref().and_then(Phone::two);
-        let lie = on.and_then(|on| on.two.pane.as_ref()?.lie(cell, on.room));
-        lie.is_some_and(|lie| lie.is_wide())
     }
 
     fn slide_two(&mut self, dx: f32) {
@@ -427,7 +439,11 @@ impl Desk {
                 self.throw_two(at, touch.past, speed);
                 tx.wake_after(Duration::ZERO);
             }
-            Mode::Pull => {
+            Mode::Page if !cancelled => {
+                tx.animated();
+                self.page_release(&touch.across, time);
+            }
+            Mode::Pull | Mode::Page => {
                 tx.animated();
                 if cancelled {
                     self.settle_swipe();
@@ -443,8 +459,11 @@ impl Desk {
     /// keyboard up everywhere else.
     fn tap_two(&mut self, at: [f32; 2]) {
         let pane = self.two().and_then(|two| two.pane.as_ref());
-        let takes = pane.and_then(|pane| pane.seen());
-        if takes.is_some_and(Picture::takes_pointer) {
+        // A card has nothing to type into.
+        let Some(seen) = pane.and_then(|pane| pane.seen()) else {
+            return;
+        };
+        if seen.takes_pointer() {
             let click = [MouseAction::Press, MouseAction::Release]
                 .map(|action| self.pointer_on_two(at, action, MouseButton::Left));
             let click: Vec<_> = click.into_iter().flatten().collect();

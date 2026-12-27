@@ -19,6 +19,8 @@ const LOOKS: Duration = Duration::from_secs(1);
 #[derive(Debug, Default)]
 pub(crate) struct Slot {
     on: Option<Box<OnPhone>>,
+    /// The paired computer, while one that it has linked is on the screen.
+    pub(super) behind: Option<Box<OnPhone>>,
     pub(crate) given: Given,
 }
 
@@ -45,16 +47,21 @@ impl Desk {
 
     /// Ask it to say what waits at `to` once this app is closed.
     pub(in crate::desk) fn two_goes_away(&mut self, device: &str, to: serde_json::Value) -> bool {
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
-        on.is_some_and(|on| on.two.goes_away(device, to))
+        let Some(slot) = self.phone.as_mut().map(|phone| &mut phone.two) else {
+            return false;
+        };
+        let paired = slot.behind.as_mut().or(slot.on.as_mut());
+        paired.is_some_and(|on| on.two.goes_away(device, to))
     }
 
     /// Go to another computer. This one is kept while it owes something, or a
     /// close on it can be taken back ([`Self::poll_left`]).
     pub(crate) fn leave_two(&mut self) {
+        self.send_decision_for_two();
         let left = self.take_two().map(|on| on.two.leave());
         if let Some(phone) = &mut self.phone {
-            phone.two.given.left.extend(left);
+            let behind = phone.two.behind.take().map(|on| on.two.leave());
+            phone.two.given.left.extend(left.into_iter().chain(behind));
         }
     }
 
@@ -72,6 +79,7 @@ impl Desk {
             all.changed |= turn.changed;
             all.refused.extend(turn.refused);
             all.closed = turn.closed.or(all.closed);
+            all.drafts.extend(turn.drafts);
         }
         let changed = self.took_turn(all);
         let Some(phone) = &mut self.phone else {
@@ -94,7 +102,8 @@ impl Desk {
         let Some((undo, _)) = slot.given.undo.take() else {
             return;
         };
-        let on = slot.on.iter_mut().map(|on| &mut on.two);
+        let on = slot.on.iter_mut().chain(&mut slot.behind);
+        let on = on.map(|on| &mut on.two);
         let mut all = on.chain(&mut slot.given.left);
         if !all.any(|two| two.take_back(undo)) {
             let words = "Not undone: that computer is not connected";

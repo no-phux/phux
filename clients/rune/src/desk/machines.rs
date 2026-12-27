@@ -378,6 +378,8 @@ impl Desk {
 
     fn go(&mut self, machine: Option<String>, session: Option<String>) {
         if machine == self.machines.current {
+            #[cfg(feature = "line2")]
+            self.back_to_paired();
             self.close_machines();
             return;
         }

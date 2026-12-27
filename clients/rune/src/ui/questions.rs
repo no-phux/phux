@@ -281,7 +281,7 @@ fn form_field(
     t: &Tokens,
 ) -> El {
     let title = schema.get("title").and_then(Value::as_str).unwrap_or(id);
-    let star = if response::required(&draft.question, id) {
+    let star = if response::required(&draft.question.fields, id) {
         " *"
     } else {
         ""
