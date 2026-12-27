@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
+use phux_client_runtime::Target;
 use phux_core::SessionKey;
 use phux_protocol::Version;
 use phux_protocol::v2 as wire;
@@ -40,6 +41,9 @@ pub enum LinkError {
     /// A server of 1.x is there, which this client does not speak with.
     #[error("phux there is of 1.x: run `phux update` there")]
     Old,
+    /// A server of a later version is there, which wants a newer client.
+    #[error("this phux is older than the server: run `phux update` here")]
+    Newer,
     /// Someone made this client leave. It is not to come back by itself.
     #[error("another client asked this one to leave")]
     Dismissed,
@@ -104,6 +108,19 @@ impl Link {
     /// As for [`Self::connect`].
     pub async fn through(socket: &Path, computer: &str, name: &str) -> Result<Self, LinkError> {
         Ok(Self::new(Line::through(socket, computer, name).await?))
+    }
+
+    /// Whether a server lets this one in on `target`, whatever its version.
+    /// It waits as long as the caller does.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]: why none does.
+    pub async fn answers(target: &Target, name: &str) -> Result<(), LinkError> {
+        match Line::dial(target, name, Duration::MAX).await {
+            Ok(_) | Err(LinkError::Old | LinkError::Newer) => Ok(()),
+            Err(why) => Err(why),
+        }
     }
 
     /// From now on a request fails with [`LinkError::Silent`] when the server

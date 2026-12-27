@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client::blocks::{Link, terminal};
+use phux_client::blocks::terminal;
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
@@ -202,13 +202,9 @@ fn first(args: &ServerArgs, shell: &str) -> Result<Option<(Op, Vec<Opaque>)>, Ex
 /// Ask the server on `socket` to end, as the system would. `None` when nobody
 /// knows which process it is.
 pub(crate) async fn ask_to_end(socket: &Path) -> Option<()> {
-    end(&crate::commands::two::connect(socket).await.ok()?)
-}
-
-/// The same of the server at the other end of `link`.
-pub(crate) fn end(link: &Link) -> Option<()> {
     use nix::sys::signal::{Signal, kill};
 
+    let link = crate::commands::two::connect(socket).await.ok()?;
     let pid = nix::unistd::Pid::from_raw(link.server_pid()?);
     kill(pid, Signal::SIGTERM).ok()
 }
