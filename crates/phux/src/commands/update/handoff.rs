@@ -161,7 +161,9 @@ pub(crate) fn command(socket: &Path, is_usual: bool) -> String {
     typed(socket, is_usual, "upgrade")
 }
 
-fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
+/// `phux` with `words` for the server at `socket`, which is named unless
+/// `is_usual`.
+pub(crate) fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
     if is_usual {
         return format!("phux {words}");
     }
