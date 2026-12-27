@@ -42,6 +42,8 @@ const WINDOWS = [
   ".github/workflows/desk-ui-linux.yml",
   "blood/desktop/patches/{*.patch,bindings.sh}",
 ];
+/** What a push may hold and still have its app out before the whole list is over. */
+const APP_ONLY = ["blood/desktop/**", "docs/**", "**/*.md"];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
@@ -105,6 +107,21 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   };
 }
 
+/**
+ * Whether the app may be out as soon as it has passed itself, with the phux that is out: nothing but the app
+ * has changed since BASE, the last green commit, and no push after that came to a red end.
+ */
+export function isQuick(paths: readonly string[], runs: readonly unknown[], base: string): boolean {
+  const later = runs.map(table).filter((run) => run["event"] === "push");
+  const end = later.findIndex((run) => run["headSha"] === base);
+  const isRed = later
+    .slice(0, end === -1 ? undefined : end)
+    .some((run) => run["conclusion"] !== "" && run["conclusion"] !== "success");
+  const isApp = (path: string): boolean =>
+    matchesAny(path, APP_ONLY) && !matchesAny(path, [...ENGINE, ...WINDOWS]);
+  return !isRed && paths.every(isApp);
+}
+
 /** Of what a change needs, or of everything, no more than the jobs in ONLY. */
 export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
@@ -136,13 +153,14 @@ export function greens(runs: readonly unknown[]): string[] {
   });
 }
 
-/** The newest commit below HEAD that the workflow passed, looked for on this branch first. */
-function lastGreen(branch: string): string | undefined {
+/** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
+function lastGreen(branch: string): { base: string; runs: unknown[] } | undefined {
   for (const name of new Set([branch, "blooddesk/main", "BLOOD"])) {
     const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
     const fields = ["--json", "conclusion,event,headSha,displayTitle", "--jq", ".[]"];
-    const found = greens(ghLines([...query, ...fields])).find(isBelow);
-    if (found !== undefined) return found;
+    const runs = ghLines([...query, ...fields]);
+    const base = greens(runs).find(isBelow);
+    if (base !== undefined) return { base, runs };
   }
   return undefined;
 }
@@ -158,9 +176,12 @@ function isBelow(sha: string): boolean {
 
 function changed(branch: string): string[] | undefined {
   try {
-    const base = lastGreen(branch);
-    console.error(`since ${base ?? "no green commit"}`);
-    return base === undefined ? undefined : diffPaths(base, "HEAD");
+    const last = lastGreen(branch);
+    console.error(`since ${last?.base ?? "no green commit"}`);
+    if (last === undefined) return undefined;
+    const paths = diffPaths(last.base, "HEAD");
+    writeOutputs({ quick: branch === "BLOOD" && isQuick(paths, last.runs, last.base) });
+    return paths;
   } catch (error) {
     console.error(`everything runs: ${describe(error)}`);
     return undefined;
