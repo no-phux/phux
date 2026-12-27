@@ -1,6 +1,9 @@
 //! A 1.x server that still runs. This phux speaks only 2.0, so whoever names
 //! that server is answered by the program the server runs itself, for as long
 //! as it runs. Only the system says which one that is, never the server.
+//!
+//! On a Mac an update may have removed or replaced that program. Then another
+//! one that phux keeps answers, if it reaches the server.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(target_os = "linux")]
@@ -15,10 +18,12 @@ use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::process::{CommandExt as _, parent_id};
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, ExitCode, Stdio};
+#[cfg(any(test, not(target_os = "linux")))]
+use std::time::Duration;
 
 use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path};
 
 use super::attach::far::is_way;
 use super::diagnostics::server_pid;
@@ -31,6 +36,26 @@ use crate::exit_codes::EXIT_FAILURE;
 /// started by it (`of-PID`). Not named `PHUX_`: 1.x warns of such names when it
 /// does not know them.
 const HANDED_BY: &str = "_PHUX_HANDED_BY";
+
+/// For a person whose 1.x server no program here reaches.
+pub(crate) const FAR_WAY: &str = "`phux channel stable` brings back a phux that reaches it, and \
+                                  ends nothing; `phux channel blood` comes back here";
+
+/// Whether a command that names the 1.x server on `socket` gets there.
+pub(crate) fn reaches(socket: &Path) -> bool {
+    server_pid(socket).is_some_and(|pid| kept_by(socket, pid).is_ok())
+}
+
+/// What an update has to leave for the 1.x server beside `socket`, whose own
+/// program is gone: the one that answers in its place. A server at a place of
+/// its own has to do without.
+pub(crate) fn stand_in(socket: &Path) -> Option<PathBuf> {
+    let socket = socket.with_file_name(LINE_ONE_SOCKET);
+    match Kept::of(server_pid(&socket)?) {
+        Err(No::Program(_)) => Kept::another(&socket).map(|kept| kept.path()),
+        _ => None,
+    }
+}
 
 /// Answer `command` with the program of the 1.x server on `socket`. `None`
 /// when none of this user listens there, or when no server is asked.
@@ -228,9 +253,13 @@ fn refusal(socket: &Path, pid: i32, why: &No) -> Refusal {
                       back a phux that speaks it, and ends nothing";
     let message = match why {
         No::Program(None) => format!("something that is not phux 2.0 answers {at}"),
-        No::Program(Some(version)) => format!(
-            "a phux 1.x server ({version}) runs {at}, and that version is gone from this computer"
-        ),
+        No::Program(Some(version)) => {
+            remedy = FAR_WAY;
+            format!(
+                "a phux 1.x server runs {at} and goes on, with all that is in it, but its version \
+                 ({version}) is gone from this computer"
+            )
+        }
         No::OldAtAll => {
             format!("something that is not phux 2.0 answers {at}, and its program is not phux 1.x")
         }
@@ -256,7 +285,10 @@ fn kept_by(socket: &Path, pid: i32) -> Result<Kept, No> {
     if std::env::var(HANDED_BY).is_ok_and(|by| by == is || by == of) {
         return Err(No::OldAtAll);
     }
-    let kept = Kept::of(pid)?;
+    let kept = match Kept::of(pid) {
+        Err(No::Program(version)) => Kept::another(socket).ok_or(No::Program(version))?,
+        kept => kept?,
+    };
     // Its number may have become another's before the program was open.
     if server_pid(socket) != Some(pid) {
         return Err(No::ServerAnyMore);
@@ -286,6 +318,11 @@ impl Kept {
         (is_phux(&named) && is_trusted(&about))
             .then_some(kept)
             .ok_or(No::Program(None))
+    }
+
+    /// Never asked for: the server's own is always there.
+    const fn another(_socket: &Path) -> Option<Self> {
+        None
     }
 
     fn path(&self) -> PathBuf {
@@ -319,6 +356,13 @@ impl Kept {
         is_kept.then_some(Self { path }).ok_or(No::Program(version))
     }
 
+    /// One that answers for the server on `socket` when its own is gone.
+    fn another(socket: &Path) -> Option<Self> {
+        let root = phux_config::server_bundle::root()?;
+        let path = newest_of(&root, |program| lists(program, socket))?;
+        Some(Self { path })
+    }
+
     fn path(&self) -> PathBuf {
         self.path.clone()
     }
@@ -328,6 +372,64 @@ impl Kept {
     const fn asks_here(&self) -> bool {
         false
     }
+}
+
+/// Where the program is in a version that phux keeps.
+#[cfg(any(test, not(target_os = "linux")))]
+const PROGRAM: &str = "phux Server.app/Contents/MacOS/phux";
+
+/// The newest program that phux keeps under `root` and that `is_right`.
+#[cfg(any(test, not(target_os = "linux")))]
+fn newest_of(root: &Path, is_right: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    // The system names a program without the links on the way to it.
+    let versions = root.join("Versions").canonicalize().ok()?;
+    let versions = std::fs::read_dir(versions).ok()?.flatten();
+    let mut programs: Vec<_> = versions
+        .filter(|version| version.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|version| version.path().join(PROGRAM))
+        .filter_map(|program| {
+            let about = std::fs::symlink_metadata(&program).ok()?;
+            let made = about.modified().ok()?;
+            is_trusted(&about).then_some((made, program))
+        })
+        .collect();
+    programs.sort();
+    let mut programs = programs.into_iter().rev().map(|(_, program)| program);
+    programs.find(|program| is_right(program))
+}
+
+/// A server that hangs must not hold up an update.
+#[cfg(any(test, not(target_os = "linux")))]
+const LISTS_WITHIN: Duration = Duration::from_secs(5);
+
+/// Whether `program` starts and reaches the server on `socket`. A phux 2.0
+/// says no, by [`HANDED_BY`].
+#[cfg(any(test, not(target_os = "linux")))]
+fn lists(program: &Path, socket: &Path) -> bool {
+    let started = Process::new(program)
+        .arg("ls")
+        .env("PHUX_SOCKET", socket)
+        .env(HANDED_BY, format!("of-{}", std::process::id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut lists) = started else {
+        return false;
+    };
+    let (ends, ended) = std::sync::mpsc::channel();
+    let said = lists.stdout.take();
+    // It has said all when it ends.
+    std::thread::spawn(move || {
+        let all = said.map(|mut said| io::copy(&mut said, &mut io::sink()));
+        ends.send(all.is_some_and(|all| all.is_ok()))
+    });
+    let in_time = ended.recv_timeout(LISTS_WITHIN) == Ok(true);
+    if !in_time {
+        // It fails only for one that has ended.
+        let _ = lists.kill();
+    }
+    lists.wait().is_ok_and(|ended| in_time && ended.success())
 }
 
 /// Whoever names the socket of something else must not start that.
