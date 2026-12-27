@@ -389,7 +389,7 @@ refused by name with `unsupported_server`, exit 2.
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
 | `share`, `chat`, `fleet`, `project`, `mission` | [Not there yet](./compatibility.md#not-in-phux-20-yet) |
-| `organize`, `credentials`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
+| `credentials`, `notify-mode`, `native`, `pane`, `perf`, `process`, `agent doc` | Not there yet |
 | [terminal-browser](./clients.md#terminal-browser) splits | `spawn --app chrome --browser URL` |
 
 [Hooks](./hooks.md), startup sidecars, actions and

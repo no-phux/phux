@@ -71,6 +71,7 @@ mod moving;
 mod newer;
 mod no_server;
 mod open_url;
+mod organize;
 mod outlasts;
 mod own_pane;
 mod page;

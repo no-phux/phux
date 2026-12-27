@@ -305,3 +305,32 @@ pub(crate) struct RestoreArgs {
     #[usage(long)]
     pub(crate) json: bool,
 }
+
+/// Put each pane in the session of its repository
+///
+/// Sorts by the repository that the folder of a pane is in, whatever runs in
+/// it, and makes a session for one that has none yet. Every program keeps
+/// running. A pane with no folder, outside a repository, or on another
+/// computer stays where it is. Nothing is sent off this computer. `--undo`
+/// takes the last run back, for a day.
+#[derive(Debug, Args)]
+#[usage(
+    example = "phux organize --dry-run",
+    example = "phux organize work",
+    example = "phux organize --undo"
+)]
+pub(crate) struct OrganizeArgs {
+    /// Move only the panes of this session.
+    pub(crate) session: Option<String>,
+
+    /// Print what would move, and why, and change nothing.
+    #[usage(short = 'n', long)]
+    pub(crate) dry_run: bool,
+
+    /// Take the last run back.
+    #[usage(long, conflicts("--dry-run"))]
+    pub(crate) undo: bool,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
+}

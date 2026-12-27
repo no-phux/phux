@@ -76,10 +76,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "notify-mode",
             "`phux config set notifications.mode off` is for all blocks at once",
         ),
-        Command::Organize(_) => (
-            "organize",
-            "`phux mv --help` says how to move one block to another session",
-        ),
         Command::Pane(_) => (
             "pane",
             "`phux://pane/@N` is the link, with the number that `phux ls NAME` shows; `phux rename --help` says how to name it",

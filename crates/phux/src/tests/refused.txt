@@ -20,7 +20,6 @@ phux host join --share-only
 phux host ticket --share-only
 phux mission
 phux notify-mode
-phux organize
 phux pane
 phux perf
 phux process
