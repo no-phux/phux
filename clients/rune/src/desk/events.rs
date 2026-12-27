@@ -41,9 +41,6 @@ impl Desk {
             self.connection.split_picker = None;
             changed |= self.retire_pending() | self.forget_endings();
             self.connection.resources.clipboard_reads.retire_terminals();
-            if let Some(panel) = self.quick.as_mut() {
-                panel.forget_move();
-            }
             self.retire_documents(client);
             self.first_contact();
             self.connection.epoch = observation.connection_epoch;
@@ -103,8 +100,8 @@ impl Desk {
         let Some((scope, own_client)) = scope else {
             return Observed::default();
         };
-        let mut changed = self.connection.view_size.own_client != own_client;
-        self.connection.view_size.own_client = own_client;
+        let mut changed = self.connection.own_client != own_client;
+        self.connection.own_client = own_client;
         if observation.topology.is_some()
             && observation.status == phux_client_runtime::control::Status::Attached
         {
@@ -163,7 +160,7 @@ impl Desk {
             return false;
         }
         let alerts = &mut self.inbox.alerts;
-        alerts.bell.ring(terminal_id, self.clock, &alerts.policy);
+        alerts.bell.ring(terminal_id, self.clock);
         tx.wake_after(std::time::Duration::from_secs_f64(
             crate::alerts::bell::FLASH_SECS,
         ));
@@ -217,10 +214,7 @@ impl Desk {
                 terminal_id,
                 exit_status,
                 ..
-            } => {
-                self.popup_ended(client, &terminal_id)
-                    | self.resource_closed(client, &terminal_id, exit_status)
-            }
+            } => self.resource_closed(client, &terminal_id, exit_status),
             Event::TerminalsClosed {
                 error: Some(error), ..
             } => {
@@ -231,16 +225,9 @@ impl Desk {
                 true
             }
             Event::OrganizationOperation { operation, outcome } => {
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                let extension = self.plugin_layout_outcome(client, operation, &outcome);
-                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-                let extension = false;
-                extension
-                    | self.session_creation_outcome(client, operation, &outcome)
+                self.session_creation_outcome(client, operation, &outcome)
                     | self.ending_outcome(operation, &outcome)
                     | self.restore_outcome(operation, &outcome)
-                    | self.quick_move_outcome(client, operation, &outcome)
-                    | self.sidebar_move_outcome(client, operation, &outcome)
                     | self.layout_outcome(client, operation, outcome)
             }
             event @ Event::Frame(_) => phux_client_runtime::control::forward::agent_request(event)
@@ -272,11 +259,6 @@ impl Desk {
                     self.inbox.muted.insert(terminal_id, mode) != Some(mode)
                 }
             }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Event::CommandResult {
-                request_id,
-                ref result,
-            } if self.plugin_command_result(client, request_id, result) => true,
             Event::CommandResult {
                 request_id,
                 ref result,
@@ -302,8 +284,7 @@ impl Desk {
                 ..
             } => {
                 self.connection.resources.lifetimes.exited(&terminal_id);
-                self.popup_ended(client, &terminal_id)
-                    | self.producer_ended(&terminal_id, exit_status)
+                self.producer_ended(&terminal_id, exit_status)
             }
             Event::ConnectionLost { .. } => {
                 self.retire_documents(client);
@@ -358,10 +339,6 @@ impl Desk {
                 code,
                 message,
             } => {
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                if self.plugin_paste_delivered(delivery_id, outcome) {
-                    return true;
-                }
                 self.composer_delivered(delivery_id, outcome, code, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
@@ -372,9 +349,6 @@ impl Desk {
             }
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
-                if self.connection.view_size.locked {
-                    self.claim_size_lock(true);
-                }
                 // ATTACHED lists hub-local panes only. Fetch the host
                 // inventory so saved satellite leaves can open again.
                 client.with_control(|control| {

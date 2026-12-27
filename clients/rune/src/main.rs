@@ -1,3 +1,3 @@
 fn main() {
-    phux_rune::run_desktop();
+    phux_rune::run_window();
 }

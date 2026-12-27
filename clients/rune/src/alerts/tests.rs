@@ -231,53 +231,6 @@ fn a_queued_click_is_read_through_what_its_alert_offered() {
             ..
         }]
     ));
-    let _ = crate::dock::record::take();
-}
-
-#[test]
-fn each_status_raises_what_its_channels_say() {
-    let _ = crate::dock::record::take();
-    let config = phux_config_core::loader::parse_client(
-        "[rune.activity.done]\nnotify = false\nbadge = false\nsound = \"Glass\"\n",
-        std::path::Path::new("c.toml"),
-    )
-    .expect("parses");
-    let mut alerts = Alerts {
-        policy: Policy::new(&config.rune.activity, config.notifications),
-        ..Alerts::default()
-    };
-    let blocked = waiting(Mark::Blocked, None);
-    let on = |_: &ResourceId| PaneNotify::On;
-    alerts.sync(&[blocked.clone(), held()], |_| false, on, true);
-    let asked = crate::dock::record::take();
-    assert_eq!(
-        asked.bounced,
-        vec![true, true],
-        "blocked bounces until seen"
-    );
-    assert_eq!(alerts.badge, 2);
-    // Seeing it stops its bounce.
-    alerts.sync(&[blocked, held()], |_| true, on, true);
-    let mut stopped = crate::dock::record::take().stopped;
-    stopped.sort_unstable();
-    assert_eq!(stopped, vec![1, 2]);
-    // Done: no notification, no count, but its own sound.
-    let mut done = waiting(Mark::Done, None);
-    if let Item::Terminal(w) = &mut done {
-        w.terminal = ResourceId::local(2);
-    }
-    alerts.sync(&[done], |_| false, on, true);
-    let asked = crate::dock::record::take();
-    assert!(asked.bounced.is_empty());
-    assert_eq!(asked.played, vec![Sound::Named("Glass".into())]);
-    assert_eq!(alerts.badge, 0);
-    // Notifications off: nothing raised at all.
-    let mut quiet = Alerts::default();
-    quiet.sync(&[waiting(Mark::Failed, None)], |_| false, on, false);
-    assert_eq!(
-        crate::dock::record::take(),
-        crate::dock::record::Asked::default()
-    );
 }
 
 /// An agent is named as the one asking; a plain shell's tab name is where

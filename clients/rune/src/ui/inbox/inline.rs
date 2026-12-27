@@ -4,13 +4,13 @@
 use phux_protocol::ids::ResourceId;
 use rune::{El, text};
 
-use super::{chips, header, held_reply, mark_icon, words_font};
+use super::{chips, header, held_reply, words_font};
 use crate::activity::{Ask, Mark};
 use crate::desk::Desk;
 use crate::inbox;
 use crate::ui::overlay::notice_card;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Button, CloseAt, MOD, Size, close_button};
+use crate::ui::{Button, CloseAt, Size, close_button};
 use rune_kit::ButtonVariant;
 
 /// The question the focused pane's agent is asking, while neither find nor
@@ -47,35 +47,23 @@ pub(crate) fn ask_editing(desk: &Desk, id: &ResourceId) -> bool {
 pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
     let t = p;
     let (id, ask) = shown(desk)?;
-    let phone = desk.phone.is_some();
     let busy = desk.answering(&id);
     let who = desk
         .activities
         .agent_name(&id)
         .unwrap_or("Question")
         .to_owned();
-    let hint = ask_hint(busy, &ask, phone);
-    let close = dismiss(&id, &ask, phone, t);
-    let mut card = if phone {
-        // The phone's header wraps its name and hint rather than cut them.
-        notice_card::Card::new(
-            format!("ask-{id}"),
-            header(Mark::Blocked, who, hint, busy, phone, t),
-            close,
-        )
-    } else {
-        let spinner =
-            busy.then(|| crate::ui::delay::indicator(t.icon.size.sm, t.roles.text.dim.paint(), t));
-        let hint = notice_card::detail(hint, t).truncate().shrink().min_w(0.0);
-        let mut card =
-            notice_card::Card::new(format!("ask-{id}"), notice_card::title(who, t), close);
-        card.lead.push(mark_icon(Mark::Blocked, t));
-        card.trail.extend(spinner.into_iter().chain([hint]));
-        card
-    };
+    let hint = ask_hint(busy, &ask);
+    let close = dismiss(&id, &ask, t);
+    // The phone's header wraps its name and hint rather than cut them.
+    let mut card = notice_card::Card::new(
+        format!("ask-{id}"),
+        header(Mark::Blocked, who, &hint, busy, t),
+        close,
+    );
     card.body.push(
         text(ask.text.clone())
-            .font(words_font(t, phone))
+            .font(words_font(t))
             .color(t.roles.text.text.paint())
             .wrap(),
     );
@@ -86,15 +74,12 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
         .as_ref()
         .and_then(|top| top.pane(&id));
     let session = session.map_or("", |pane| pane.session_name.as_str());
-    card.body.extend(open_surface(&ask, session, phone, t));
+    card.body.extend(open_surface(&ask, session, t));
     card.body.extend(held_reply(desk, &id, t));
-    let card = notice_card::card(card, phone, false, t)
+    let card = notice_card::card(card, false, t)
         .role("group")
         .label("Agent question")
         .busy(busy);
-    if !phone {
-        return Some((id, card));
-    }
     let card = card
         .shrink()
         .min_h(0.0)
@@ -109,9 +94,9 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
 
 /// The question card's close, keyed `ask-dismiss-{id}`: it puts the
 /// question away, as the inbox's clear does, until the agent asks again.
-/// A whole touch target on a phone.
-fn dismiss(id: &ResourceId, ask: &Ask, phone: bool, t: &Tokens) -> El {
-    let place = if phone { CloseAt::Touch } else { CloseAt::Card };
+/// A whole touch target.
+fn dismiss(id: &ResourceId, ask: &Ask, t: &Tokens) -> El {
+    let place = CloseAt::Touch;
     let key = inbox::Key::Terminal(id.clone(), Some(ask.id.clone()));
     let close = close_button(
         format!("ask-dismiss-{id}"),
@@ -124,7 +109,7 @@ fn dismiss(id: &ResourceId, ask: &Ask, phone: bool, t: &Tokens) -> El {
     );
     // A phone's keyboard stays with the terminal while a chip's answer is
     // on its way: the ✕ must not catch the focus the busy chips let go.
-    if phone { close.focusable(false) } else { close }
+    close.focusable(false)
 }
 
 /// What answers it: an ACP ask's controls, or a typed ask's suggestions.
@@ -132,18 +117,16 @@ fn answers(desk: &Desk, id: &ResourceId, ask: &Ask, t: &Tokens) -> Option<El> {
     if !ask.typed() {
         return Some(crate::ui::questions::panel(desk, id, ask, t));
     }
-    let phone = desk.phone.is_some();
-    (!ask.suggestions.is_empty() && ask.answerable())
-        .then(|| chips(id, ask, false, desk.answering(id), phone, t))
+    (!ask.suggestions.is_empty() && ask.answerable()).then(|| chips(id, ask, desk.answering(id), t))
 }
 
 /// "Open screen", keyed `ask-surface-{id}`: shows the screen the agent asks
 /// the person to use (`phux ask --surface`), as picking a pane does. `None`
 /// for a plain question.
-pub(super) fn open_surface(ask: &Ask, session: &str, phone: bool, t: &Tokens) -> Option<El> {
+pub(super) fn open_surface(ask: &Ask, session: &str, t: &Tokens) -> Option<El> {
     let surface = ask.surface.clone()?;
     let session = session.to_owned();
-    let size = Size::LARGE.touch(phone);
+    let size = Size::LARGE.touch(true);
     let button = Button::new(
         format!("ask-surface-{surface}"),
         "Open screen",
@@ -156,12 +139,12 @@ pub(super) fn open_surface(ask: &Ask, session: &str, phone: bool, t: &Tokens) ->
     }))
 }
 
-fn ask_hint(busy: bool, ask: &Ask, phone: bool) -> String {
-    match (busy, ask.typed(), phone) {
-        (true, _, _) => "sending…".to_owned(),
-        _ if ask.typed() && !ask.answerable() => "Answer in this pane".to_owned(),
-        (false, true, true) => "Reply in Inbox".to_owned(),
-        (false, true, false) => format!("{MOD}I to reply"),
-        (false, false, _) => "Answer below".to_owned(),
-    }
+fn ask_hint(busy: bool, ask: &Ask) -> String {
+    let words = match (busy, ask.typed()) {
+        (true, _) => "sending…",
+        (false, true) if !ask.answerable() => "Answer in this pane",
+        (false, true) => "Reply in Inbox",
+        (false, false) => "Answer below",
+    };
+    words.to_owned()
 }

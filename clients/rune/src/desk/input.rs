@@ -12,11 +12,9 @@ use super::{Desk, NoticeKind};
 use crate::keys::{self, Shortcut, Typed};
 
 mod echo;
-pub(super) mod focus;
 mod list_nav;
 mod modal;
 pub(super) mod paste;
-mod regions;
 pub(super) mod selection;
 mod sequence;
 mod shortcuts;
@@ -48,10 +46,6 @@ impl Desk {
     /// Every key nothing else took. True consumes it.
     /// Recheck queued clipboard work against today's foreground owner.
     pub fn key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-        // Opening takes the release, so the window builds the composer now.
-        if self.chief_tap(event, tx) {
-            return true;
-        }
         if let rune::Key::Modifier { modifier, pressed } = event.key {
             self.option_key(modifier, pressed);
             self.modifiers_changed(event.mods.cmd);
@@ -74,16 +68,6 @@ impl Desk {
         }
         if let Some(taken) = self.sequence_key(event, tx) {
             return taken;
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let Some((plugin, id)) = chord
-            .and_then(|chord| self.features.keys.plugin(chord))
-            .cloned()
-        {
-            if !crate::features::bound(self, &plugin, &id) {
-                self.invoke_plugin_key(&plugin, &id);
-            }
-            return true;
         }
         if let Some(taken) = self.held_control_key(event, action, tx) {
             return taken;
@@ -120,8 +104,6 @@ impl Desk {
             Modal::ContextMenu => self.close_menu(),
             Modal::Rename => self.cancel_rename(),
             Modal::News => self.close_news(),
-            Modal::Grant => self.close_grant_sheet(),
-            Modal::Chief => self.close_chief(),
             Modal::Machines => self.close_machines(),
             Modal::RawRelaunch => self.cancel_raw_relaunch(),
             _ => return false,
@@ -141,11 +123,7 @@ impl Desk {
                 self.phone_navigation_key(event, tx);
             }
             Modal::FeatureSheet => crate::features::sheet_key(self, event, action, tx),
-            Modal::Popup if action.is_none() => {
-                self.type_key(event, tx);
-            }
             Modal::Inbox => return self.inbox_key(event, tx),
-            Modal::Onboarding => return self.onboarding_key(event),
             Modal::FeatureField => return crate::features::key(self, event, tx),
             _ => return false,
         }
@@ -318,7 +296,6 @@ impl Desk {
         local: bool,
     ) {
         phux_perf::echo_hop::record("send");
-        crate::perf::launch::key_sent();
         // A remote server would stall every key for nothing.
         if let Some(before) = frame.filter(|_| local) {
             echo::await_echo(client, view, before);
@@ -418,12 +395,17 @@ impl Desk {
         self.generation += 1;
     }
 
+    /// The terminal typing, paste and copy belong to: the focused one.
+    pub fn keyboard(&self) -> Option<(&ResourceId, Option<ViewId>)> {
+        let shown = self.connection.shown.as_ref()?;
+        Some((&shown.resource, shown.view))
+    }
+
     /// The view showing `terminal`, focused or not.
     pub fn view_of(&self, terminal: &ResourceId) -> Option<ViewId> {
         match &self.connection.shown {
             Some(shown) if &shown.resource == terminal => shown.view,
-            _ => (self.connection.others.get(terminal).copied().flatten())
-                .or_else(|| self.connection.popup.view_of(terminal)),
+            _ => self.connection.others.get(terminal).copied().flatten(),
         }
     }
 }

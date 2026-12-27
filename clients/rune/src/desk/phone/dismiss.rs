@@ -110,7 +110,8 @@ impl Dismiss {
     }
 
     /// Whether a finger is swiping the page away now.
-    pub fn swiping(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn swiping(&self) -> bool {
         self.finger
             .as_ref()
             .is_some_and(|f| f.claim == Claim::Swiping)

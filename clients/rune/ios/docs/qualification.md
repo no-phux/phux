@@ -86,4 +86,4 @@ Calling the UIKit input override is not physical keyboard, autocorrect, dictatio
 CJK IME automation, and a simulator screenshot plus a device link are not real-device
 GPU, battery, accessibility or TestFlight proof. The Rune CI lane requires native
 simulator qualification over paired QUIC and WSS (enrolling over QUIC either way),
-plus the existing desktop and desktop-hosted phone checks.
+plus the headless phone checks.

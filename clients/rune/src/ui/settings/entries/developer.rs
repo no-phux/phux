@@ -40,18 +40,17 @@ pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
 }
 
 pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
-    let title = if desk.updater.copied {
-        "Copied"
-    } else {
-        "Copy diagnostics"
-    };
-    ListRow::new("copy-diagnostics", title, Rhythm::form(t.touch()))
-        .label("Copy diagnostics")
-        .detail((spec.detail)(desk), t)
-        .description((spec.detail)(desk))
-        .on_press_tx(|d: &mut Desk, tx| {
-            d.copy_diagnostics(tx);
-            tx.announce("Copied diagnostics", LiveRegion::Polite);
-        })
-        .build(t)
+    ListRow::new(
+        "copy-diagnostics",
+        "Copy diagnostics",
+        Rhythm::form(t.touch()),
+    )
+    .label("Copy diagnostics")
+    .detail((spec.detail)(desk), t)
+    .description((spec.detail)(desk))
+    .on_press_tx(|d: &mut Desk, tx| {
+        d.copy_diagnostics(tx);
+        tx.announce("Copied diagnostics", LiveRegion::Polite);
+    })
+    .build(t)
 }

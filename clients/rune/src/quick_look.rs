@@ -3,9 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "macos")]
-pub(crate) mod panel;
-
 /// The existing file `token` names, relative to `cwd`. Quotes and brackets
 /// around it go, and so do a trailing `:line:col` and sentence punctuation,
 /// as compilers and prose print paths.

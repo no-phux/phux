@@ -1,13 +1,6 @@
 //! The history rail's thumb: where it sits, the part of a row a trackpad
-//! or a wheel's travel has drawn included, and the pointer that grabs it.
-//!
-//! Grabbed, the thumb follows the pointer and the view glides to the part
-//! of a row under it, as a trackpad's fingers move it, so history moves
-//! evenly with the pointer instead of a row's jump at a time; a wheel's
-//! travel under way stops. A press on the track beside the thumb pages
-//! toward the pointer, as a Mac's scroller does.
+//! or a wheel's travel has drawn included.
 
-use phux_client_runtime::engine::Scroll;
 use phux_client_runtime::publication::Scrollbar;
 use phux_protocol::ids::ResourceId;
 
@@ -20,10 +13,6 @@ pub(crate) struct Thumb {
     pub(crate) len: f32,
     /// Its top.
     pub(crate) top: f32,
-    /// Rows its top's travel spans, top of history to the live tail.
-    rows: f32,
-    /// Points its top travels.
-    span: f32,
 }
 
 impl Thumb {
@@ -35,26 +24,9 @@ impl Thumb {
         let rows = bar.total.saturating_sub(bar.len).max(1) as f32;
         let span = track - len;
         let top = ((bar.offset as f32 + glide) / rows * span).clamp(0.0, span);
-        Self {
-            len,
-            top,
-            rows,
-            span,
-        }
-    }
-
-    /// Where in history, in rows from its top, a thumb whose top is at
-    /// `top` shows: the first row and the part of the next drawn.
-    fn rows_at(self, top: f32) -> f32 {
-        if self.span <= 0.0 {
-            return 0.0;
-        }
-        top.clamp(0.0, self.span) / self.span * self.rows
+        Self { len, top }
     }
 }
-
-/// What a press on the rail took hold of, kept in the drag's scratch.
-const PAGED: f32 = f32::NAN;
 
 impl Desk {
     /// `terminal`'s history thumb on its pane's track, while it is scrolled
@@ -66,69 +38,6 @@ impl Desk {
         let bar = frame.scrollbar;
         (!bar.at_tail() && bar.total > 0)
             .then(|| Thumb::of(bar, self.glide(terminal), track, least))
-    }
-
-    /// The pointer came onto `terminal`'s rail, or left it.
-    pub(crate) fn hover_rail(&mut self, terminal: &ResourceId, inside: bool) {
-        if inside {
-            self.connection.pointer.rail = Some(terminal.clone());
-        } else if self.connection.pointer.rail.as_ref() == Some(terminal) {
-            self.connection.pointer.rail = None;
-        }
-    }
-
-    /// Whether `terminal`'s rail is under the pointer or in its hand.
-    pub(crate) fn rail_hovered(&self, terminal: &ResourceId) -> bool {
-        self.connection.pointer.rail.as_ref() == Some(terminal)
-    }
-
-    /// A press, drag or release on `terminal`'s rail at `drag.y` along its
-    /// track: the thumb's grab, or a page toward a press beside it.
-    pub(crate) fn rail_drag(&mut self, terminal: &ResourceId, drag: &mut rune::Drag, least: f32) {
-        let Some(thumb) = self.rail_thumb(terminal, least) else {
-            return;
-        };
-        if drag.phase == rune::Phase::Down {
-            self.stop_ease();
-            let on_thumb = (thumb.top..=thumb.top + thumb.len).contains(&drag.y);
-            if on_thumb {
-                drag.data = drag.y - thumb.top;
-            } else {
-                drag.data = PAGED;
-                self.rail_page(terminal, drag.y < thumb.top);
-            }
-            return;
-        }
-        if drag.data.is_nan() || drag.cancelled() {
-            return;
-        }
-        let rows = thumb.rows_at(drag.y - drag.data);
-        self.scrub_to(terminal, rows);
-    }
-
-    /// A page of `terminal`'s history, older when `up`.
-    fn rail_page(&mut self, terminal: &ResourceId, up: bool) {
-        let (Some(client), Some(view)) = (self.connection.client.clone(), self.view_of(terminal))
-        else {
-            return;
-        };
-        let rows = client
-            .acquire_view(view)
-            .map_or(1, |frame| i64::from(frame.rows.saturating_sub(1).max(1)));
-        let rows = if up { -rows } else { rows };
-        let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(rows)));
-        self.generation += 1;
-    }
-
-    /// Glide `terminal`'s view to `rows` from the top of its history.
-    fn scrub_to(&mut self, terminal: &ResourceId, rows: f32) {
-        let Some(at) = self.history_offset(terminal) else {
-            return;
-        };
-        let older = at as f32 + self.glide(terminal) - rows;
-        if older.abs() > 1e-3 {
-            self.glide_rows(terminal, older);
-        }
     }
 }
 
@@ -151,15 +60,5 @@ mod tests {
         let row = Thumb::of(bar(101), 0.0, 400.0, 24.0);
         assert!(((half.top - whole.top) - (row.top - whole.top) / 2.0).abs() < 1e-4);
         assert!(row.top > whole.top, "toward the tail moves it down");
-    }
-
-    #[test]
-    fn the_thumb_maps_back_to_the_row_it_shows() {
-        let thumb = Thumb::of(bar(0), 0.0, 400.0, 24.0);
-        assert_eq!(thumb.rows_at(0.0), 0.0);
-        assert_eq!(thumb.rows_at(-50.0), 0.0, "past the top is the top");
-        assert_eq!(thumb.rows_at(thumb.span), 200.0);
-        assert_eq!(thumb.rows_at(thumb.span / 2.0), 100.0);
-        assert_eq!(thumb.rows_at(thumb.span / 400.0), 0.5, "a part of a row");
     }
 }

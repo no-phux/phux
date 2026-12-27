@@ -133,7 +133,7 @@ fn canvas(
         } else {
             *rect
         };
-        let pane = panes::pane(desk, id, false, ink);
+        let pane = panes::pane(desk, id, ink);
         let pane = if focused { pane } else { pane.inert() };
         zoom = zoom.child(
             el().key(format!("phone-spatial-pane-{id}"))

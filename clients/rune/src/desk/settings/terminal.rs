@@ -1,6 +1,6 @@
 //! How the terminal's cells look: the contrast text keeps, the padding's
 //! colour, the extended palette, the cursor's shape and blink, the line
-//! height and weight, and Display P3. Each is a saved choice with
+//! height and weight. Each is a saved choice with
 //! `[rune]`'s key laid over it, like every other setting.
 
 use phux_client_runtime::publication::CursorStyle;
@@ -35,10 +35,6 @@ pub(crate) const FONT_WEIGHTS: [(u16, &str); 5] = [
 
 /// The terminal's look, as stored.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent switches in Settings, not states of one machine"
-)]
 pub struct Terminal {
     /// Text's least contrast on its background; 1 is off.
     pub min_contrast: f32,
@@ -55,8 +51,6 @@ pub struct Terminal {
     pub line_height: f32,
     pub cell_width: f32,
     pub font_weight: u16,
-    /// Read colours as Display P3, from the next launch.
-    pub display_p3: bool,
 }
 
 impl Terminal {
@@ -77,7 +71,6 @@ impl Terminal {
                 .unwrap_or(grid::DEFAULT_LINE_HEIGHT),
             cell_width: 0.0,
             font_weight: prefs.get("font_weight").unwrap_or(400),
-            display_p3: prefs.get("display_p3").unwrap_or(false),
         }
         .held()
     }
@@ -98,7 +91,6 @@ impl Terminal {
             line_height: file.line_height.unwrap_or(self.line_height),
             cell_width: file.cell_width.unwrap_or(self.cell_width),
             font_weight: file.font_weight.unwrap_or(self.font_weight),
-            display_p3: file.display_p3.unwrap_or(self.display_p3),
         }
         .held()
     }
@@ -174,7 +166,6 @@ impl Terminal {
         table.cell_width = changed(self.cell_width.abs() > 1e-4).map(|()| self.cell_width);
         table.font_weight =
             changed(self.font_weight != default.font_weight).map(|()| self.font_weight);
-        table.display_p3 = changed(self.display_p3).map(|()| true);
     }
 }
 
@@ -192,20 +183,8 @@ impl Default for Terminal {
             line_height: grid::DEFAULT_LINE_HEIGHT,
             cell_width: 0.0,
             font_weight: 400,
-            display_p3: false,
         }
     }
-}
-
-/// Whether this launch reads colours as Display P3: macOS only, where the
-/// window can open wide-colour; `[rune] display-p3`, else the saved choice.
-pub(crate) fn display_p3_at_launch(file: Option<&RuneCfg>) -> bool {
-    cfg!(target_os = "macos")
-        && file.and_then(|file| file.display_p3).unwrap_or_else(|| {
-            Prefs::open(crate::desk::PREFS_ID)
-                .get("display_p3")
-                .unwrap_or(false)
-        })
 }
 
 /// A saved or configured minimum contrast, 1 (off) to 21.
@@ -389,20 +368,6 @@ impl Desk {
         self.settings.terminal.font_weight = FONT_WEIGHTS[next].0;
         let _ = (self.prefs).set("font_weight", &self.settings.terminal.font_weight);
         self.refit();
-    }
-
-    /// Display P3 is read at launch, with the window's colour space.
-    pub fn toggle_display_p3(&mut self) {
-        if self.file_managed(self.file.display_p3.is_some()) {
-            return;
-        }
-        let terminal = &mut self.settings.terminal;
-        terminal.display_p3 = !terminal.display_p3;
-        let _ = self.prefs.set("display_p3", &terminal.display_p3);
-        self.say(
-            crate::desk::NoticeKind::Info,
-            "Display P3 applies the next time Phux opens.",
-        );
     }
 
     /// The cells changed size: every pane refits and repaints.

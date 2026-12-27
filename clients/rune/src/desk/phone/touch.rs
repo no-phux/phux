@@ -114,7 +114,7 @@ impl Desk {
     ) {
         self.focus_pane(terminal);
         // Records a link under the finger; a phone opens it on a tap.
-        self.press_link(terminal, Phase::Down, at[0], at[1], false, tx);
+        self.press_link(terminal, Phase::Down, at[0], at[1], tx);
         let clock = self.clock;
         let Some(phone) = self.phone.as_mut() else {
             return;
@@ -296,7 +296,7 @@ impl Desk {
     /// mouse, else a plain click that clears the selection and brings the
     /// keyboard back.
     fn tap(&mut self, terminal: &ResourceId, at: [f32; 2], tx: &mut Tx) {
-        if self.press_link(terminal, Phase::Up, at[0], at[1], false, tx) {
+        if self.press_link(terminal, Phase::Up, at[0], at[1], tx) {
             return;
         }
         let tracked = self.tracks_mouse(terminal);

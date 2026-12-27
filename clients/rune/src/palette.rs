@@ -7,7 +7,7 @@ use phux_client_runtime::session_order;
 use phux_protocol::ids::{ResourceId, SessionKey};
 
 use crate::addressable::Addressable;
-use crate::keys::{COMMANDS, ESSENTIALS, Shortcut};
+use crate::keys::Shortcut;
 
 pub(crate) mod phone;
 pub(crate) mod sections;
@@ -38,39 +38,18 @@ pub enum Target {
     },
     Session(String),
     Action(Shortcut),
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    Extension(phux_plugin::ConfiguredAction, u64),
-    MoveToTab,
     /// A theme by id; `None` is System.
     Theme(Option<&'static str>),
     /// A session to create, by the name typed.
     NewSession(String),
     /// A git worktree to create, by the branch typed.
     NewWorktree(String),
-    /// A command line to run in a popup.
-    Popup(String),
     /// A command line to run in a new tab, which stays on its shell after.
     RunInTab(String),
     /// An absolute path on the pane's host, to insert at its prompt.
     Path(String),
-    /// Switch the server's keep-awake mode.
-    KeepAwake(phux_config::KeepAwake),
-    /// Claim (`true`) or release the view size lock.
-    SizeLock(bool),
-    /// Organize the sidebar by the `[sidebar.views]` view of this name.
-    SidebarView(String),
-    PinSession(phux_protocol::ids::AuthorityId, SessionKey, bool),
-    /// Stop the forward listening here at this address.
-    StopForward(std::net::SocketAddr),
-    /// Stop every forward.
-    StopForwards,
-    /// Forward this port from the pane's machine, for a page that calls it.
-    ForwardPort(ResourceId, u16),
     /// A feature's own row, by the id its `Feature::palette` gave it.
     Feature(String),
-    /// A Settings row, by its title: a switch flips, anything else opens
-    /// Settings at it.
-    Setting(&'static str),
 }
 
 /// What the palette lists.
@@ -80,16 +59,10 @@ pub enum Mode {
     /// Terminals, sessions, actions and themes.
     #[default]
     All,
-    /// Every chord the app answers to.
-    Shortcuts,
-    /// The keys worth learning first, then a row to the full list.
-    Essentials,
     /// One destination per tab in the displayed session, in strip order.
     Tabs,
     /// Recent sessions, with conversations and creation actions while searching.
     Sessions,
-    /// Only sidebar views, including custom views from config.toml.
-    SidebarViews,
     /// Themes, previewed as the highlight moves.
     Themes,
     /// Paths on the focused pane's host, in the server's order.
@@ -98,8 +71,6 @@ pub enum Mode {
     Screens,
     /// A split host picker pinned to the window's current pane selection.
     SplitHosts,
-    /// A command line, typed, to run in a popup.
-    Popup,
 }
 
 impl Mode {
@@ -115,7 +86,6 @@ impl Mode {
 }
 
 /// The most rows a general search renders; the highlight stays within them.
-/// The shortcut list, every bound command, must fit.
 pub(crate) const ROWS: usize = 72;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,29 +113,6 @@ impl Hit {
             matched: Vec::new(),
         }
     }
-}
-
-/// Everything the palette lists, in its empty-query order: what `shown`
-/// can put on screen (terminals, then documents), then sessions (in the
-/// stored `order`), then actions, then themes. Each of `shown` is placed
-/// by `place` (`tab 3`), so rows of one name read apart, else by its id.
-pub(crate) fn items(
-    topology: Option<&Topology>,
-    shown: &[Addressable],
-    order: &[SessionKey],
-    place: impl Fn(&Addressable) -> Option<String>,
-) -> Vec<Item> {
-    let mut out: Vec<_> = destinations(shown.iter(), |r| {
-        let at = place(r).unwrap_or_else(|| r.id.to_string());
-        format!("{} · {at}", r.session)
-    })
-    .collect();
-    out.extend(session_items(topology, order));
-    for command in COMMANDS.iter().filter(|command| command.listed) {
-        out.push(action_item(command, command.hint()));
-    }
-    out.extend(theme_items());
-    out
 }
 
 /// Both palettes open the same work. Phones omit tab positions and raw ids.
@@ -229,7 +176,7 @@ pub(crate) fn session_items(topology: Option<&Topology>, order: &[SessionKey]) -
     let listed = topology
         .sessions
         .iter()
-        .filter(|s| !crate::desk::quick::hidden(&s.name));
+        .filter(|s| !crate::desk::home::hidden(&s.name));
     let mut sessions: Vec<_> = listed.collect();
     session_order::list(&mut sessions, order, |s| s.key, |s| s.touched);
     let item = |index: usize, project: Option<(&str, bool)>| {
@@ -339,13 +286,6 @@ pub(crate) fn path_item(path: &str, directory: bool, origin: &str) -> Item {
     }
 }
 
-/// Every chord the app answers to, generated from the command table.
-#[cfg(test)]
-pub(crate) fn shortcut_items() -> Vec<Item> {
-    let bound = COMMANDS.iter().filter(|c| !c.chords().is_empty());
-    bound.map(|c| action_item(c, c.hints())).collect()
-}
-
 /// Whether `item`'s detail is its command's built-in chords: one chord or
 /// all of them, as the command table spells them.
 pub(crate) fn built_in_keys(item: &Item) -> bool {
@@ -354,32 +294,6 @@ pub(crate) fn built_in_keys(item: &Item) -> bool {
     };
     crate::keys::command(action)
         .is_some_and(|c| item.detail == c.hint() || item.detail == c.hints())
-}
-
-pub(crate) fn action_item(command: &crate::keys::Command, detail: String) -> Item {
-    Item {
-        title: command.label(),
-        detail,
-        kind: "action",
-        target: Target::Action(command.action),
-    }
-}
-
-/// The essentials in teaching order, ending with the row that opens every
-/// chord. Picking any row runs it, so reading the list is also trying it.
-pub(crate) fn essential_items() -> Vec<Item> {
-    let mut out: Vec<_> = ESSENTIALS
-        .iter()
-        .filter_map(|action| crate::keys::command(*action))
-        .map(|c| action_item(c, c.hints()))
-        .collect();
-    out.push(Item {
-        title: "All Keyboard Shortcuts".to_owned(),
-        detail: "every chord".to_owned(),
-        kind: "action",
-        target: Target::Action(Shortcut::KeyboardShortcuts),
-    });
-    out
 }
 
 /// A terminal's name, else what runs in it and where (`claude · phux`):
@@ -395,7 +309,7 @@ pub(crate) fn pane_label(pane: &PaneDescriptor) -> String {
 }
 
 mod rank;
-pub(crate) use rank::{TabGroup, rank, rank_grouped};
+pub(crate) use rank::rank;
 
 #[cfg(test)]
 mod tests;

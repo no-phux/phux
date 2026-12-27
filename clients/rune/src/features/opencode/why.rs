@@ -174,15 +174,6 @@ pub(super) enum Unattached {
     TooMany,
     /// It would take the prompt's files past what one prompt carries.
     TooMuch(String),
-    /// Not an image, a PDF or text.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    Kind(String),
-    /// A folder, not a file.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    Folder(String),
-    /// It couldn't be read.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-    Unreadable(String),
     /// Already attached.
     Again(String),
     /// The model picked reads no such file: what it is (`images`, `PDFs`)
@@ -213,23 +204,6 @@ impl Unattached {
             }
             Self::TooMuch(name) => format!(
                 "{} would take this prompt past {TOGETHER_MB} MB of files. Send these first.",
-                short(name)
-            ),
-            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-            Self::Kind(name) => format!(
-                "{} isn't an image, a PDF or a text file, so it can't go with a prompt.",
-                short(name)
-            ),
-            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-            Self::Folder(name) => {
-                format!(
-                    "{} is a folder. Attach the files in it instead.",
-                    short(name)
-                )
-            }
-            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
-            Self::Unreadable(name) => format!(
-                "phux couldn't read {}. Check that it still exists and that you can open it.",
                 short(name)
             ),
             Self::Again(name) => format!("{} is already attached.", short(name)),

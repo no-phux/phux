@@ -21,7 +21,6 @@ use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use super::{Desk, NoticeKind};
-use crate::palette::{Item, Target};
 
 /// This connection's forwards; replaced with it, which stops them all.
 #[derive(Debug, Default)]
@@ -141,39 +140,6 @@ impl Desk {
         }
     }
 
-    /// The palette's rows for the running forwards: each one stops it, and
-    /// one more stops them all.
-    pub(super) fn forward_items(&self) -> Vec<Item> {
-        let Some(running) = &self.connection.forwards.running else {
-            return Vec::new();
-        };
-        let forwards = running.list();
-        let machine = self.machines.label();
-        let mut items: Vec<Item> = forwards
-            .iter()
-            .map(|forward| Item {
-                title: format!(
-                    "Forwarding localhost:{} → {machine}:{}{}",
-                    forward.local.port(),
-                    forward.remote.port,
-                    self.served_mark(forward.remote.port),
-                ),
-                detail: "stop".to_owned(),
-                kind: "forward",
-                target: Target::StopForward(forward.local),
-            })
-            .collect();
-        if forwards.len() > 1 {
-            items.push(Item {
-                title: "Stop all forwards".to_owned(),
-                detail: format!("{} ports from {machine}", forwards.len()),
-                kind: "forward",
-                target: Target::StopForwards,
-            });
-        }
-        items
-    }
-
     /// Hand the forwards one of the connection's events: a reconnect
     /// announces them to the server again, and a forward another client
     /// stopped (`phux forward close`) closes here and is said. True when a
@@ -196,31 +162,5 @@ impl Desk {
             self.say(NoticeKind::Info, words);
         }
         !stopped.is_empty()
-    }
-
-    /// Stop the forward on `local`, or every one.
-    pub(super) fn stop_forward(&mut self, local: Option<SocketAddr>) {
-        let Some(running) = &self.connection.forwards.running else {
-            return;
-        };
-        let stopped_ports: Vec<u16> = local.map_or_else(
-            || running.list().into_iter().map(|f| f.local.port()).collect(),
-            |local| vec![local.port()],
-        );
-        let words = match local {
-            Some(local) if running.close(local) => {
-                format!("Stopped forwarding localhost:{}", local.port())
-            }
-            Some(local) => format!("localhost:{} was not being forwarded", local.port()),
-            None => {
-                running.close_all();
-                "Stopped every forward".to_owned()
-            }
-        };
-        for port in stopped_ports {
-            self.features.opencode.invalidate_forward(port);
-        }
-        self.retire_ports();
-        self.say(NoticeKind::Info, words);
     }
 }

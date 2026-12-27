@@ -166,7 +166,7 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
         ..ControlOptions::default()
     }));
     let mut desk = crate::test_support::window().with_phone(phone);
-    desk.link.heard = true; // no first-run tour over the terminal
+    desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let env = rune::Env::new(true, 2.0);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, env);

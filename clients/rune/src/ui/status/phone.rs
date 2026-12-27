@@ -3,26 +3,13 @@
 //! goes under a phone's top bar.
 
 use phux_design::State;
-use phux_design::tokens::SPACE;
 use rune::{El, ScrollSpec, col, el, text};
 
-use super::super::phone::{banner_stage_top, top_bar_height};
 use super::super::tokens::layout::STATUS;
 use super::super::{Paint, pressable};
 use super::{Act, Tokens, Voice, more, server_behind};
 use crate::desk::Desk;
 use crate::desk::link::Standing;
-
-/// A desktop banner's top: under the title bar, and under a held
-/// confirmation's bar when there is one.
-fn desktop_top(held: bool) -> f32 {
-    let top = SPACE.titlebar_h + SPACE.s1 + SPACE.s0_5;
-    if held {
-        top + SPACE.s12 + SPACE.s1
-    } else {
-        top
-    }
-}
 
 /// The phone app's title and detail for `standing`, where they differ from
 /// a desktop's: its computer by name, nothing to run in a shell.
@@ -254,7 +241,7 @@ pub(super) fn banner(title: String, detail: String, acts: &[Act], t: &Tokens) ->
         .min_h(0.0)
         .items_center()
         // The notifications' own card, drawn opaque as a phone's are.
-        .child(crate::ui::overlay::notice_card::dress(card, true, false, t))
+        .child(crate::ui::overlay::notice_card::dress(card, false, t))
 }
 
 /// A symbol over a heading and its detail, centred on one measure.
@@ -289,21 +276,4 @@ fn message(key: &str, symbol: El, title: &str, detail: &str, t: &Tokens) -> El {
         .child(el().h(s.s4))
         .child(heading)
         .children(detail.map(|d| el().w_full().pt(s.s2).child(d)))
-}
-
-/// Where the banner floats: under a desktop's title bar or a phone's top
-/// bar, and below a held confirmation, which keeps the top of the stage.
-pub(super) fn banner_top(desk: &Desk) -> f32 {
-    let held = desk.pending.is_some();
-    if desk.phone.is_none() {
-        return desktop_top(held);
-    }
-    // UIKit keeps the native surface inside the safe area; a desktop's
-    // preview of the phone starts under its own title bar.
-    let inset = if desk.native.is_some() {
-        0.0
-    } else {
-        SPACE.titlebar_h
-    };
-    inset + top_bar_height() + banner_stage_top(desk)
 }

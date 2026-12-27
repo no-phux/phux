@@ -82,11 +82,6 @@ pub(super) fn top_bar_slot() -> f32 {
     s.touch_min + s.s1
 }
 
-/// The top bar's capsule and the gap under it: where a banner starts.
-pub(super) fn top_bar_height() -> f32 {
-    top_bar_slot() + phux_design::tokens::SPACE.s2
-}
-
 /// Where the stage notices start under its top bar, below a held
 /// confirmation's bar when there is one.
 pub(super) fn banner_stage_top(desk: &Desk) -> f32 {
@@ -198,7 +193,8 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let behind = dock().live_opacity(&shown);
     let idle = owned.is_none().then(idle_focus).flatten();
     let root = col().key("phone").w_full().h_full();
-    let root = super::glassed(root, fill, desk.glass(), &p)
+    let root = root
+        .fill(fill)
         .child(content)
         .children(tab_dock(desk, controls).map(ride))
         .children(frames)

@@ -149,7 +149,7 @@ impl Chat {
 
 /// `terminal`'s entries while the phone reads it as a conversation.
 fn shown<'a>(desk: &'a Desk, terminal: &ResourceId) -> Option<&'a [TranscriptEntry]> {
-    let on = desk.phone.is_some() && desk.features.chat.on.contains(terminal);
+    let on = desk.features.chat.on.contains(terminal);
     on.then(|| log(desk, terminal)).flatten()
 }
 

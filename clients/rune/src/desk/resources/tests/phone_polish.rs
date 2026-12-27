@@ -18,7 +18,7 @@ fn native(doc: &ArrangementDoc, panes: usize, shown: u32) -> (Arc<Client>, Runti
     let records: Vec<_> = (1..=panes)
         .map(|n| record(u8::try_from(n).unwrap_or(1), ResourceKind::Terminal))
         .collect();
-    let (client, mut rt) = fixture_on(&records, doc, true);
+    let (client, mut rt) = fixture(&records, doc);
     rt.update(|d, _| d.focus_pane(&id(1)));
     step(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));

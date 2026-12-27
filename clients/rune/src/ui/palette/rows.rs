@@ -6,9 +6,8 @@
 //! check where you already are, in a slot every row of the list keeps.
 
 use phux_protocol::ids::{ResourceId, ResourceKind};
-use rune::{El, Span, el, rich, row, text};
+use rune::{El, Span, el, rich};
 
-use super::super::overlay::EXTENTS;
 use super::super::state_marks::{face, tells};
 use super::super::tile::tile;
 use super::super::tokens::{Paint, Tokens};
@@ -39,7 +38,6 @@ pub(super) struct Rows<'a> {
     pub bare_themes: bool,
     /// The most width the trailing words may take, so a long detail never
     /// squeezes the title to nothing; chords keep their own measure.
-    pub detail_max: f32,
     pub shown: std::rc::Rc<[Addressable]>,
     pub current_terminal: Option<ResourceId>,
     pub current_session: Option<String>,
@@ -67,7 +65,7 @@ impl Rows<'_> {
         let row = ListRow::new(
             element_keys::palette_row(index),
             title,
-            Rhythm::grouped(g.phone),
+            Rhythm::TouchGrouped,
         )
         .title_key(element_keys::palette_title(index))
         .matched(spans)
@@ -88,24 +86,19 @@ impl Rows<'_> {
         } else {
             row
         };
-        if g.phone {
-            let trailing = match (agents, self.check_slot(item, index)) {
-                (Some(agents), check) => Some(
-                    rune::row()
-                        .items_center()
-                        .gap(self.t.space.icon_gap)
-                        .child(agents)
-                        .children(check),
-                ),
-                (None, check) => check,
-            };
-            row.line(self.subtitle(detail, status))
-                .trailing(trailing)
-                .build(self.t)
-        } else {
-            row.trailing(self.trailing(item, index, detail, status, agents, picked))
-                .with_radius(g.row_radius(self.t), self.t)
-        }
+        let trailing = match (agents, self.check_slot(item, index)) {
+            (Some(agents), check) => Some(
+                rune::row()
+                    .items_center()
+                    .gap(self.t.space.icon_gap)
+                    .child(agents)
+                    .children(check),
+            ),
+            (None, check) => check,
+        };
+        row.line(self.subtitle(detail, status))
+            .trailing(trailing)
+            .build(self.t)
     }
 
     /// A phone row's second line: its detail, then its state in its tone,
@@ -172,74 +165,11 @@ impl Rows<'_> {
         )
     }
 
-    /// Where the row is (keys for a command), what it is up to, then the
-    /// check's slot. The detail and state read as one quiet phrase, set a
-    /// touch tighter than the host dot, agent tiles and check beside them.
-    fn trailing(
-        &self,
-        item: &Item,
-        index: usize,
-        detail: &str,
-        status: Status,
-        agents: Option<El>,
-        picked: bool,
-    ) -> El {
-        let s = &self.t.space;
-        let ink = self.t.roles.text.dim.paint();
-        let host = match &item.target {
-            Target::Screen(host, _) => Some(host.as_deref().unwrap_or(crate::machines::LOCAL)),
-            _ => None,
-        };
-        row()
-            .items_center()
-            .min_w(0.0)
-            .shrink()
-            .gap(s.icon_gap)
-            .children(
-                host.map(|host| {
-                    crate::host_color::dot(host, s.s2, self.t.roles.layer.overlay.paint())
-                }),
-            )
-            .children(self.trailing_meta(item, detail, status, ink, picked))
-            .children(agents)
-            .children(self.check_slot(item, index))
-    }
-
-    /// The row's trailing detail, its separator and its state word, or
-    /// nothing when the row has neither.
-    fn trailing_meta(
-        &self,
-        item: &Item,
-        detail: &str,
-        status: Status,
-        ink: rune::Color,
-        picked: bool,
-    ) -> Option<El> {
-        if detail.is_empty() && status.is_none() {
-            return None;
-        }
-        Some(
-            row()
-                .items_center()
-                .min_w(0.0)
-                .shrink()
-                .gap(self.t.space.s1)
-                .children((!detail.is_empty()).then(|| self.detail(item, detail, ink, picked)))
-                .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
-                .children(status.map(|(word, ink)| {
-                    text(word)
-                        .font(self.grid.ty.caption.medium())
-                        .color(ink)
-                        .a11y_hidden()
-                })),
-        )
-    }
-
     /// The detail as a row draws it: a session that asks for you says so
     /// where its pane count was, and a phone, with no keys to press, keeps
     /// no chords.
     fn shown_detail<'i>(&self, item: &'i Item, session_attention: bool) -> &'i str {
-        if self.grid.phone && details_keys(item, &self.desk.features.keys) {
+        if details_keys(item, &self.desk.features.keys) {
             ""
         } else if session_attention {
             session::without_count(&item.detail)
@@ -266,26 +196,6 @@ impl Rows<'_> {
             );
         }
         self.checks.then_some(slot.a11y_hidden())
-    }
-
-    fn words(&self, words: &str, ink: rune::Color) -> El {
-        text(words.to_owned())
-            .font(self.grid.ty.caption)
-            .color(ink)
-            .a11y_hidden()
-    }
-
-    /// A command's chord (`⇧⌘P`) in the shortcut voice; other detail (a
-    /// session, a pane id, what the row does) in the appropriate text voice.
-    /// The picked row's chord lifts to the text ink, as a hovered row's does.
-    fn detail(&self, item: &Item, detail: &str, ink: rune::Color, picked: bool) -> El {
-        if details_keys(item, &self.desk.features.keys) {
-            return chord(detail.to_owned(), picked, self.t)
-                .truncate()
-                .shrink()
-                .min_w(0.0);
-        }
-        detail_text(detail, ink, &self.grid.ty, self.detail_max)
     }
 
     /// The status mark carries its tone. Only attention also tints the word.
@@ -388,22 +298,6 @@ impl Rows<'_> {
     }
 }
 
-/// A command's chord in the shortcut voice: quiet caption medium at rest,
-/// lifting to the row's text ink under the pointer and on the keyed pick,
-/// as the title and mark do.
-fn chord(detail: String, picked: bool, t: &Tokens) -> El {
-    let ink = if picked {
-        t.roles.text.text
-    } else {
-        t.roles.text.dim
-    };
-    text(detail)
-        .font(t.ty.caption.medium())
-        .color(ink.paint())
-        .group_color(t.roles.text.text.paint())
-        .a11y_hidden()
-}
-
 /// Whether `ink` reads as a grey, whose hue cannot set a match apart.
 fn grey(ink: phux_design::Rgba8) -> bool {
     /// The widest channel spread (of 255) still read as grey.
@@ -431,49 +325,4 @@ pub(super) fn details_keys(item: &Item, keys: &crate::keys::Keymap) -> bool {
         && (crate::palette::built_in_keys(item)
             || *detail == keys.hint(action)
             || *detail == keys.hints(action))
-}
-
-/// The most width a row's trailing words may take: a share of the panel's
-/// real width (its measure, or what a narrow window leaves of it), so a long
-/// host or cwd detail never squeezes the title to nothing.
-pub(super) fn detail_max(desk: &Desk, width: f32, t: &Tokens) -> f32 {
-    if desk.phone.is_some() {
-        return 0.0;
-    }
-    let [window_w, _] = desk.pointer.window;
-    let panel = if window_w > 0.0 {
-        width.min((window_w - 2.0 * t.space.s3).max(0.0))
-    } else {
-        width
-    };
-    panel * EXTENTS.palette_detail_share
-}
-
-/// A row's detail in its voices: the session's name in the ui face,
-/// a pane id (`@N`) after it as a machine noun, mono with tabular figures.
-fn detail_text(
-    detail: &str,
-    ink: rune::Color,
-    ty: &crate::ui::tokens::Type,
-    detail_max: f32,
-) -> El {
-    let words = |w: String, font| text(w).font(font).color(ink).truncate();
-    let id = detail.rsplit_once(" · ").filter(|(_, id)| {
-        id.strip_prefix('@')
-            .is_some_and(|n| n.parse::<u32>().is_ok())
-    });
-    match id {
-        Some((name, id)) => row()
-            .items_center()
-            .min_w(0.0)
-            .child(words(format!("{name} · "), ty.caption).shrink().min_w(0.0))
-            .child(words(id.to_owned(), ty.readout))
-            .max_w(detail_max)
-            .a11y_hidden(),
-        None => words(detail.to_owned(), ty.caption)
-            .shrink()
-            .min_w(0.0)
-            .max_w(detail_max)
-            .a11y_hidden(),
-    }
 }

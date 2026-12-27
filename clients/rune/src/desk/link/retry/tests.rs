@@ -52,35 +52,6 @@ fn controlled_clock_retries_a_failed_client_at_the_exact_deadline() {
 }
 
 #[test]
-fn a_phone_in_front_cuts_the_backoff_short_early_in_an_outage() {
-    use crate::test_support::terminal::Replica;
-    use phux_client_runtime::control::Status;
-
-    let hurried = |phone: bool, focused: bool, down: Duration| {
-        let replica = Replica::new(80, 24, 1);
-        let mut desk = replica.window().with_phone(phone);
-        desk.focused = focused;
-        desk.connection.status = Status::Connecting;
-        desk.link.down_for(down);
-        desk.tend_link(&mut Tx::default());
-        desk.link.hurried.is_some()
-    };
-    assert!(hurried(true, true, Duration::from_secs(2)));
-    assert!(
-        !hurried(true, false, Duration::from_secs(2)),
-        "in the background"
-    );
-    assert!(
-        !hurried(false, true, Duration::from_secs(2)),
-        "a desktop window"
-    );
-    assert!(
-        !hurried(true, true, HURRY_FOR),
-        "a long outage keeps the ladder"
-    );
-}
-
-#[test]
 fn a_phone_animation_keeps_one_anchored_hurry_wake() {
     use crate::test_support::terminal::Replica;
     use phux_client_runtime::control::Status;
@@ -96,7 +67,7 @@ fn a_phone_animation_keeps_one_anchored_hurry_wake() {
     }
 
     let replica = Replica::new(80, 24, 1);
-    let mut desk = replica.window().with_phone(true);
+    let mut desk = replica.window();
     desk.focused = true;
     desk.connection.status = Status::Connecting;
     let epoch = Instant::now()
@@ -171,76 +142,6 @@ fn a_phone_animation_keeps_one_anchored_hurry_wake() {
         rt.state.polls - before,
         rt.state.nudges
     );
-}
-
-/// The banner rises in and fades out on the window's clock, a
-/// background reconnect's or not, while the terminal under it never
-/// moves: it only dims while it can't update, and comes back.
-#[test]
-fn reconnect_feedback_fades_in_and_out_without_moving_the_terminal() {
-    use crate::test_support::{drive, live, terminal::Replica};
-    use phux_client_runtime::control::Status;
-
-    for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
-        for reduced in [false, true] {
-            let replica = Replica::new(80, 24, 1);
-            let mut desk = replica.window().with_phone(phone);
-            replica.show(&mut desk);
-            let mut rt = live::live(desk, size, rune::Env::new(true, 1.0));
-            rt.set_system_reduced_motion(reduced);
-            drive::settle_layout(&mut rt);
-            let key = crate::ui::element_keys::pane_card(&replica.terminal);
-            let pane = drive::rect(&rt, &key);
-            let steady = |rt: &rune::Runtime<Desk>| {
-                let (rect, opacity) = rt.presented(&key).expect("the terminal");
-                assert_eq!(rect, pane, "phone={phone}, reduced={reduced}");
-                let least = crate::ui::tokens::OFFLINE_OPACITY - 1e-3;
-                assert!(opacity >= least, "dimmed, never gone: {opacity}");
-            };
-            rt.update(|d, tx| {
-                d.connection.status = Status::Connecting;
-                d.tend_link(tx);
-            });
-            rt.frame(drive::TICK);
-            assert!(rt.find("reconnect-banner").is_none(), "a blip says nothing");
-
-            rt.update(|d, tx| {
-                d.link.down_for(BANNER_AFTER);
-                assert!(d.tend_link(tx));
-            });
-            rt.frame(drive::TICK);
-            let first = rt.presented("reconnect-feedback").expect("the warning").1;
-            assert_eq!(first < 1.0, !reduced, "it fades in: {first}");
-            steady(&rt);
-            for _ in 0..30 {
-                rt.frame(drive::TICK);
-                steady(&rt);
-            }
-            let shown = rt.presented("reconnect-feedback").expect("shown").1;
-            assert!((shown - 1.0).abs() < 1e-3, "{shown}");
-
-            rt.update(|d, tx| {
-                d.connection.status = Status::Attached;
-                assert!(d.tend_link(tx));
-            });
-            rt.frame(drive::TICK);
-            rt.frame(drive::TICK);
-            let going = rt.presented("reconnect-feedback").map_or(0.0, |(_, o)| o);
-            assert!(going < 1.0, "it fades out where it is: {going}");
-            steady(&rt);
-            for _ in 0..30 {
-                rt.frame(drive::TICK);
-                steady(&rt);
-            }
-            rt.update(|d, tx| {
-                d.tend_link(tx);
-            });
-            rt.frame(drive::TICK);
-            assert!(rt.presented("reconnect-feedback").is_none(), "then gone");
-            let (_, back) = rt.presented(&key).expect("the terminal");
-            assert!((back - 1.0).abs() < 1e-3, "back at full: {back}");
-        }
-    }
 }
 
 // ----- HELLO_OK recovery ---------------------------------------------
@@ -502,4 +403,91 @@ fn a_fresh_outage_boundary_restores_one_hello_recovery() {
     spend_then_reset(Desk::left_server);
     spend_then_reset(Desk::reconnect);
     spend_then_reset(|desk| desk.resume_link(Some(Duration::from_secs(5))));
+}
+
+#[test]
+fn a_phone_in_front_cuts_the_backoff_short_early_in_an_outage() {
+    use crate::test_support::terminal::Replica;
+    use phux_client_runtime::control::Status;
+
+    let hurried = |focused: bool, down: Duration| {
+        let replica = Replica::new(80, 24, 1);
+        let mut desk = replica.window();
+        desk.focused = focused;
+        desk.connection.status = Status::Connecting;
+        desk.link.down_for(down);
+        desk.tend_link(&mut Tx::default());
+        desk.link.hurried.is_some()
+    };
+    assert!(hurried(true, Duration::from_secs(2)));
+    assert!(!hurried(false, Duration::from_secs(2)), "in the background");
+    assert!(!hurried(true, HURRY_FOR), "a long outage keeps the ladder");
+}
+
+/// The banner rises in and fades out on the window's clock, a
+/// background reconnect's or not, while the terminal under it never
+/// moves: it only dims while it can't update, and comes back.
+#[test]
+fn reconnect_feedback_fades_in_and_out_without_moving_the_terminal() {
+    use crate::test_support::{drive, live, terminal::Replica};
+    use phux_client_runtime::control::Status;
+
+    for reduced in [false, true] {
+        let replica = Replica::new(80, 24, 1);
+        let mut desk = replica.window();
+        replica.show(&mut desk);
+        let mut rt = live::live(desk, (393.0, 852.0), rune::Env::new(true, 1.0));
+        rt.set_system_reduced_motion(reduced);
+        drive::settle_layout(&mut rt);
+        let key = crate::ui::element_keys::pane_card(&replica.terminal);
+        let pane = drive::rect(&rt, &key);
+        let steady = |rt: &rune::Runtime<Desk>| {
+            let (rect, opacity) = rt.presented(&key).expect("the terminal");
+            assert_eq!(rect, pane, "reduced={reduced}");
+            let least = crate::ui::tokens::OFFLINE_OPACITY - 1e-3;
+            assert!(opacity >= least, "dimmed, never gone: {opacity}");
+        };
+        rt.update(|d, tx| {
+            d.connection.status = Status::Connecting;
+            d.tend_link(tx);
+        });
+        rt.frame(drive::TICK);
+        assert!(rt.find("reconnect-banner").is_none(), "a blip says nothing");
+
+        rt.update(|d, tx| {
+            d.link.down_for(BANNER_AFTER);
+            assert!(d.tend_link(tx));
+        });
+        rt.frame(drive::TICK);
+        let first = rt.presented("reconnect-feedback").expect("the warning").1;
+        assert_eq!(first < 1.0, !reduced, "it fades in: {first}");
+        steady(&rt);
+        for _ in 0..30 {
+            rt.frame(drive::TICK);
+            steady(&rt);
+        }
+        let shown = rt.presented("reconnect-feedback").expect("shown").1;
+        assert!((shown - 1.0).abs() < 1e-3, "{shown}");
+
+        rt.update(|d, tx| {
+            d.connection.status = Status::Attached;
+            assert!(d.tend_link(tx));
+        });
+        rt.frame(drive::TICK);
+        rt.frame(drive::TICK);
+        let going = rt.presented("reconnect-feedback").map_or(0.0, |(_, o)| o);
+        assert!(going < 1.0, "it fades out where it is: {going}");
+        steady(&rt);
+        for _ in 0..30 {
+            rt.frame(drive::TICK);
+            steady(&rt);
+        }
+        rt.update(|d, tx| {
+            d.tend_link(tx);
+        });
+        rt.frame(drive::TICK);
+        assert!(rt.presented("reconnect-feedback").is_none(), "then gone");
+        let (_, back) = rt.presented(&key).expect("the terminal");
+        assert!((back - 1.0).abs() < 1e-3, "back at full: {back}");
+    }
 }

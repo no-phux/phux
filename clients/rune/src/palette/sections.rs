@@ -21,7 +21,6 @@ pub(crate) const SESSIONS: &str = "Sessions";
 pub(crate) const CREATE: &str = "Create";
 pub(crate) const COMMANDS: &str = "Commands";
 pub(crate) const THEMES: &str = "Themes";
-pub(crate) const SETTINGS: &str = "Settings";
 pub(crate) const FILES: &str = "Files";
 
 /// An item kind the palette puts first, ahead of its own section.
@@ -56,7 +55,6 @@ pub(crate) fn section(item: &Item) -> &'static str {
         (_, "create")
         | (Target::NewSession(_) | Target::NewWorktree(_) | Target::RunInTab(_), _) => CREATE,
         (Target::Theme(_), _) => THEMES,
-        (Target::Setting(_), _) => SETTINGS,
         (Target::Session(_), "recent-session") => "Recent sessions",
         (Target::Session(_), _) => SESSIONS,
         (Target::Path(_), _) => FILES,

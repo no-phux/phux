@@ -12,21 +12,8 @@ use crate::ui::{Level, Pressable, heading};
 /// On a phone it stays within the header's own touch row and capped bar
 /// type, so it neither grows the header nor takes the initial focus from
 /// the reply or question field that opened the sheet.
-fn clear_all_button(phone: bool, t: &Tokens) -> El {
+fn clear_all_button(t: &Tokens) -> El {
     const HELP: &str = "Clear every item but the held actions, which need a decision";
-    if !phone {
-        return crate::ui::Button::new(
-            "inbox-clear-all",
-            "Clear all",
-            rune_kit::ButtonVariant::Ghost,
-            crate::ui::Size::SMALL,
-        )
-        .build(t)
-        .help(HELP)
-        .on_press(|d: &mut Desk| {
-            d.dismiss_all();
-        });
-    }
     let s = &t.space;
     row()
         .key("inbox-clear-all")
@@ -68,14 +55,13 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .font(t.ty.readout)
             .color(r.text.dim.paint())
     });
-    let phone = desk.phone.is_some();
     // Confirmations stay on the title's own line, so they never grow the
     // header or displace the question above a keyboard; errors wrap in
     // the footer.
     let receipt = desk
         .notice
         .as_ref()
-        .filter(|notice| phone && notice.kind == NoticeKind::Info)
+        .filter(|notice| notice.kind == NoticeKind::Info)
         .map(|notice| {
             text(notice.text.clone())
                 .key("inbox-receipt-status")
@@ -89,19 +75,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     let has_receipt = receipt.is_some();
     // A phone's receipt takes the header line while it shows; Clear all
     // returns once it is gone.
-    let clear_all = (desk.can_dismiss_any() && !has_receipt).then(|| clear_all_button(phone, t));
-    if !phone {
-        return row()
-            .w_full()
-            .h(s.s12)
-            .px(s.s4)
-            .items_center()
-            .gap(s.s2)
-            .child(heading)
-            .children(count)
-            .child(rune::el().grow(1.0))
-            .children(clear_all);
-    }
+    let clear_all = (desk.can_dismiss_any() && !has_receipt).then(|| clear_all_button(t));
     let close = crate::ui::phone::close_button(desk, "inbox-close", "Close Inbox", t)
         .role("button")
         .on_press(|d: &mut Desk, tx: &mut rune::Tx| {

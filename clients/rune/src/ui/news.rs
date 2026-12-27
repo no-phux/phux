@@ -5,8 +5,8 @@ use crate::ui::tokens::Voice;
 use phux_design::Tone;
 use rune::{El, col, el, text};
 
+use super::Sheet;
 use super::tokens::{Paint, SheetWidth, Tokens};
-use super::{Sheet, icon_press, icons};
 use crate::desk::Desk;
 use crate::desk::news::NOTES;
 use crate::desk::phone::dismiss::Bottom;
@@ -18,12 +18,6 @@ pub(super) const fn bell_name(desk: &Desk) -> &'static str {
     } else {
         "What's new"
     }
-}
-
-/// The bell's own dot while a note is unread, `size` across at `at`: the
-/// bell's tone, and no word, since the bell's name says it.
-pub(super) fn unread_dot(desk: &Desk, p: &Tokens, at: (f32, f32), size: f32) -> Option<El> {
-    desk.news.unread.then(|| dot(at, size, unread_tone(p)))
 }
 
 /// The unread dot's colour: the bell's tone.
@@ -40,28 +34,6 @@ pub(super) fn dot(at: (f32, f32), size: f32, tone: rune::Color) -> El {
         .radius(size / 2.0)
         .fill(tone)
         .a11y_hidden()
-}
-
-/// The title bar's bell.
-pub(super) fn bell(desk: &Desk, p: &Tokens) -> El {
-    let t = p;
-    let s = &t.space;
-    // Over the button's top-right corner, cut out of the bar by a ring of
-    // its ground.
-    let size = s.s2;
-    let at = (s.pointer_min - size - s.hairline, s.s0_5 + s.hairline);
-    icon_press(
-        &icons::BELL,
-        bell_name(desk),
-        "news-button",
-        p,
-        Desk::toggle_news,
-    )
-    .expanded(desk.news.open)
-    .help("What's new")
-    .children(
-        unread_dot(desk, p, at, size).map(|dot| dot.border(s.s0_5, t.roles.layer.sidebar.paint())),
-    )
 }
 
 /// What's new as a sheet: a phone's rests on the bottom edge and closes
@@ -101,41 +73,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_bell_opens_whats_new_and_close_shuts_it() {
-        use rune::a11y::Action;
-
-        for (phone, size, bell) in [
-            (false, (1100.0, 720.0), "news-button"),
-            // A phone keeps What's new in ⋯'s Pane actions.
-            (true, (393.0, 852.0), "phone-action-news"),
-        ] {
-            let mut desk = crate::test_support::settings_window().with_phone(phone);
-            desk.settings_open = false;
-            desk.news.unread = true;
-            let mut rt = crate::test_support::runtime(
-                desk,
-                crate::ui::view,
-                size,
-                rune::Env::new(false, 1.0),
-            );
-            rt.frame(0.0);
-            if phone {
-                assert!(rt.accessibility_action("phone-more", Action::Click, None));
-                for frame in 1..=60 {
-                    rt.frame(f64::from(frame) / 60.0);
-                }
-            }
-            assert!(rt.accessibility_action(bell, Action::Click, None), "{bell}");
-            rt.frame(0.0);
-            assert!(rt.state.news.open && !rt.state.news.unread, "{bell}");
-            assert!(rt.find("news").is_some(), "{bell}");
-            assert!(rt.accessibility_action("news-close", Action::Click, None));
-            rt.frame(0.0);
-            assert!(!rt.state.news.open, "{bell}");
-        }
-    }
-
-    #[test]
     fn the_phone_bars_esc_closes_whats_new() {
         use crate::desk::phone::Soft;
 
@@ -150,6 +87,34 @@ mod tests {
         );
         rt.frame(0.0);
         rt.update(|d, tx| d.soft(&Soft::Key(rune::Key::Escape), tx));
+        assert!(!rt.state.news.open);
+    }
+
+    /// A phone keeps What's new in ⋯'s Pane actions.
+    #[test]
+    fn pane_actions_open_whats_new_and_close_shuts_it() {
+        use rune::a11y::Action;
+
+        let mut desk = crate::test_support::settings_window();
+        desk.settings_open = false;
+        desk.news.unread = true;
+        let mut rt = crate::test_support::runtime(
+            desk,
+            crate::ui::view,
+            (393.0, 852.0),
+            rune::Env::new(false, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.accessibility_action("phone-more", Action::Click, None));
+        for frame in 1..=60 {
+            rt.frame(f64::from(frame) / 60.0);
+        }
+        assert!(rt.accessibility_action("phone-action-news", Action::Click, None));
+        rt.frame(0.0);
+        assert!(rt.state.news.open && !rt.state.news.unread);
+        assert!(rt.find("news").is_some());
+        assert!(rt.accessibility_action("news-close", Action::Click, None));
+        rt.frame(0.0);
         assert!(!rt.state.news.open);
     }
 }

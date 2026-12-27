@@ -9,10 +9,6 @@ impl Desk {
         action: Option<Shortcut>,
         tx: &mut Tx,
     ) -> Option<bool> {
-        if event.key == rune::Key::Escape && std::mem::take(&mut self.sidebar_peek) {
-            tx.blur();
-            return Some(true);
-        }
         if self.active_composer().is_some() && action.is_none() {
             if event.key == rune::Key::Escape {
                 self.close_composer(tx);
@@ -48,27 +44,9 @@ impl Desk {
             self.shortcut(action, tx);
             return true;
         }
-        if self.document_key(event) || self.pane_menu_key(event) || self.exited_key(event) {
+        if self.document_key(event) || self.exited_key(event) {
             return true;
         }
         self.type_key(event, tx)
-    }
-
-    /// Rune handles Menu and Shift+F10 on focused controls. A terminal has
-    /// no focused control, so anchor its menu under the text cursor.
-    fn pane_menu_key(&mut self, event: &rune::KeyEvent) -> bool {
-        let requested = match event.key {
-            rune::Key::ContextMenu => event.mods == rune::Mods::NONE,
-            rune::Key::Function(10) => event.mods == rune::Mods::SHIFT,
-            _ => false,
-        };
-        if !requested || self.phone.is_some() || self.switching_session() {
-            return false;
-        }
-        let Some([x, y]) = self.cursor_point() else {
-            return false;
-        };
-        self.open_pane_menu(rune::PointerPress { x, y });
-        true
     }
 }

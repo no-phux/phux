@@ -430,10 +430,6 @@ fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
         after > back,
         "a finger moving up from the edge shows newer rows: {back} -> {after}"
     );
-    assert!(
-        rt.state.connection.pointer.rail.is_none(),
-        "a touch does not widen the rail"
-    );
     no_input(&client);
 }
 

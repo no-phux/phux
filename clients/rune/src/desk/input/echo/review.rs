@@ -11,8 +11,6 @@ fn predictive_echo_visual_review_frames() {
         ("native", (393, 852), true, true),
         ("native-small", (320, 568), true, true),
         ("native-keyboard", (393, 516), true, true),
-        ("desktop-remote", (1100, 720), false, true),
-        ("desktop-local", (1100, 720), false, false),
     ] {
         for light in [false, true] {
             for (setting, value) in [("default", None), ("on", Some(true)), ("off", Some(false))] {
@@ -38,7 +36,7 @@ fn frames(
     } else {
         "\r\nServer echo disabled\r\nPassword: "
     });
-    let mut desk = test_support::window().with_phone(native);
+    let mut desk = test_support::window();
     replica.show(&mut desk);
     desk.native = native.then(crate::mobile::Platform::test);
     desk.machines.current = remote.then(|| "test computer".to_owned());

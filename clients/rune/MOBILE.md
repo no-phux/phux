@@ -37,9 +37,9 @@ Pick a host and folder in the sheet, set them in the shortcut, or say them:
 “On powerhouse in tennis, add a login screen.” The app only recognizes names
 from your hosts and folders. Choose an existing session to dictate there instead.
 
-## Preview the phone layout on desktop
+## Preview the phone on a computer
 
-Start a [development server](./README.md#develop) on a temporary socket.
+Start a [development server](./DEVELOP.md) on a temporary socket.
 Substitute that socket below. Keep the preview off your installed server.
 
 ```sh
