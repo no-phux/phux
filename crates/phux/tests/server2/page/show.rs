@@ -196,3 +196,32 @@ fn at_of(here: &Here, block: BlockKey) -> String {
     let view = here.client.mirror.view().unwrap();
     format!("@{}", view.block(block).unwrap().alias.0)
 }
+
+/// It is drawn, and what it holds beside that does nothing.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn an_svg_is_a_picture_and_no_program() {
+    let here = Here::new();
+    let site = &here.site;
+    let looks = |name: &str, what: &str| {
+        let file = here.server.home.path().join(format!("{name}.svg"));
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'>{what}\
+             <image href='{site}one' width='9' height='9'/><script>fetch('{site}two')</script></svg>"
+        );
+        fs::write(&file, svg).unwrap();
+        let at = tile(&show(&here.server, &[file.to_str().unwrap()]));
+        let shot = file.with_extension("png");
+        let out = shot.to_str().unwrap();
+        let args = ["agent", "surface", "snapshot", &at, "--out", out];
+        until("its picture", || {
+            (phux(&here.server, &args).code == Some(0)).then_some(())
+        });
+        let status = phux(&here.server, &["ls", "--json"]).out;
+        assert!(!status.contains("it asked for"), "{status}");
+        fs::read(shot).unwrap()
+    };
+    let nothing = looks("nothing", "");
+    let red = "<rect width='200' height='200' fill='red'/>";
+    assert_ne!(looks("red", red), nothing);
+}
