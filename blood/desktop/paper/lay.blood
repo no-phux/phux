@@ -37,8 +37,10 @@ pub fn column(f: desk.base.Facts, wide: f32) -> (f32, f32) {
     (edge, edge + std.num.max(std.num.min(wide - 2.0 * edge, most), LEAST * prose(f)))
 }
 
-/// Where to break plain words that are set like a document. There is always one line.
-pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
+/// How far plain words go that are set like a document.
+pub fn wide_of(f: desk.base.Facts, text: str) -> f32 { wide_in(plain_glyphs(f, text)) }
+
+priv fn plain_glyphs(f: desk.base.Facts, text: str) -> Vec<Glyph> {
     let all: Vec<Glyph> = []
     let at: u64 = 0
     let run = bphux.screen.Joining.new()
@@ -49,7 +51,14 @@ pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
         all.push(Glyph { at, len, wide, run: 0, blank: ch == ' ' })
         at += len
     }
+    all
+}
+
+/// Where to break plain words that are set like a document. There is always one line.
+pub fn lines_of(f: desk.base.Facts, text: str, room: f32) -> Vec<(u64, u64)> {
+    let all = plain_glyphs(f, text)
     let spans = broken(all, room, .AtBlanks)
+    let at = text.len()
     all.push(Glyph { at, len: 0, wide: 0.0, run: 0, blank: false })
     [(all[s.0].at, all[s.1].at) for s in spans]
 }

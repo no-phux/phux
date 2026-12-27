@@ -149,7 +149,7 @@ pub(super) fn read(
                     ""
                 }
             );
-            for line in message.body.lines() {
+            for line in phux_chat::plain(&message.body).lines() {
                 outln!("    {line}");
             }
         }

@@ -427,6 +427,8 @@ pub struct Share {
     /// What is typed on the line at its end and the byte of the cursor, when it has one, and what was told and has
     /// no answer.
     pub line: Option<(str, u64)> = .None,
+    /// Letters that an input method still puts together, at the cursor of that line.
+    pub composing: str = "",
     pub tells: Vec<str> = [],
 }
 

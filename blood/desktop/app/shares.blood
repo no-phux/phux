@@ -31,7 +31,8 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
             let line: Option<(str, u64)> = if a.lines[n].core.has_line(m.id) { .Some((m.line.text.clone(), m.line.at)) } else { .None }
-            out.push(desk.base.Share { on, line, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
+            let composing = if line is .Some(_) && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
+            out.push(desk.base.Share { on, line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), version: m.version })
         }
     }
     out
@@ -39,7 +40,7 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
 
 /// Whether something else stands on a line that is typed on, or above it. No server answers a key there.
 priv fn types_anew(was: [desk.base.Share], now: [desk.base.Share]) -> bool {
-    now.any({ x => (x.line is .Some(_) || !x.tells.is_empty()) && !was.any({ y => y.on == x.on && y.line == x.line && y.tells == x.tells }) })
+    now.any({ x => (x.line is .Some(_) || !x.tells.is_empty()) && !was.any({ y => y.on == x.on && y.line == x.line && y.composing == x.composing && y.tells == x.tells }) })
 }
 
 /// Tells the windows what there is to show. True when a document came, or somebody typed under one.
@@ -70,7 +71,7 @@ pub fn App.unknown_letters(a: App) -> Vec<u32> {
         if w.areas.changes.page.paper is .Some(p) { for (ch, _) in p.unknown.entries() { let _ = out.insert(ch, true) } }
         // What is typed or waits at a tile is set like a document.
         for x in w.facts.shares {
-            if x.line is .Some(l) { needs_letters(l.0, mut out) }
+            if x.line is .Some(l) { needs_letters(l.0, mut out); needs_letters(x.composing, mut out) }
             for t in x.tells { needs_letters(t, mut out) }
         }
     }

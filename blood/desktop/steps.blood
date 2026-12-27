@@ -53,6 +53,9 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
             a.opened = .Some(win)
             r.invalidate_all()
         },
+        .Compose { text } => {
+            let _ = r.send(mut a, win, .In { win, msg: .Pane(.Composing { text: text.clone() }) }, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
+        },
         .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Open { item } => a.ask(desk.edge.asked(item)),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },

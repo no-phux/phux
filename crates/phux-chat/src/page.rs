@@ -43,7 +43,7 @@ pub(crate) fn page(log: &Log, at: &str, zone: &TimeZone) -> String {
 }
 
 fn heading(date: Date) -> String {
-    format!("*{}*\n\n", date.strftime("%A, %-d %B %Y"))
+    format!("### {}\n\n", date.strftime("%A, %-d %B %Y"))
 }
 
 fn block(line: &Line, zone: &TimeZone) -> String {

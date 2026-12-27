@@ -51,7 +51,7 @@ pub(super) async fn run(mut two: Two, action: ChatAction) -> Done {
         }
         ChatAction::Add { chat, agent, json } => {
             two.json |= json.json;
-            let member = two.member(&agent).await?;
+            let member = two.reader(&agent).await?;
             change(two, &chat, ADD, &member, "is in it now").await
         }
         ChatAction::Remove { chat, agent, json } => {
@@ -246,6 +246,22 @@ impl Two {
             codes::WRONG_RESOURCE_KIND,
             message,
             remedy,
+            EXIT_USAGE,
+        ))
+    }
+
+    /// The same of a block where an agent can read mail. What converses is told
+    /// things itself, and where nobody can type no program reads any.
+    async fn reader(&mut self, target: &str) -> Result<Member, Refusal> {
+        let found = self.block(target).await?;
+        let facts = self.facts(&found).await?;
+        if facts.controllable && !facts.converses {
+            return self.member(target).await;
+        }
+        Err(Refusal::new(
+            codes::WRONG_RESOURCE_KIND,
+            format!("nobody reads mail in {}", address(&found)),
+            "name the pane that an agent runs in",
             EXIT_USAGE,
         ))
     }
