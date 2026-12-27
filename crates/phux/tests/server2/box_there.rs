@@ -227,6 +227,14 @@ fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
         .await_painted(&["no session or computer called `nobox`"], SOON);
 }
 
+/// The server here is 2.0 and could show a session itself.
+#[test]
+fn attach_goes_over_ssh_when_told_so() {
+    let near = Any::start(2);
+    near.at_a_terminal("attach", &["--ssh", "box"])
+        .await_painted(&["box over ssh"], SOON);
+}
+
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
     let near = Any::start(2);
