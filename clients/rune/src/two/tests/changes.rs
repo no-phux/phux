@@ -37,7 +37,7 @@ impl Phone {
         self.turn();
     }
 
-    fn shown(&self) -> (Option<SessionKey>, Option<BlockKey>) {
+    pub(super) fn shown(&self) -> (Option<SessionKey>, Option<BlockKey>) {
         let two = self.rt.state.two().unwrap();
         (two.session(), two.pane.as_ref().map(|pane| pane.block))
     }

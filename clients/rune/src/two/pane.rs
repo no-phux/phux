@@ -80,6 +80,17 @@ impl Lie {
         self.over[0] > 0.0
     }
 
+    /// Whether a finger that goes by `dx` brings more of it in.
+    pub(crate) fn has_more(&self, dx: f32) -> bool {
+        // Not for a rounding error.
+        const SOME: f32 = 0.5;
+        if dx < 0.0 {
+            self.over[0] - self.at[0] > SOME
+        } else {
+            self.at[0] > SOME
+        }
+    }
+
     /// A point of the room, in the points of the whole picture.
     pub(crate) fn inside(&self, at: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| ((at[i] + self.at[i]) / self.scale).max(0.0))

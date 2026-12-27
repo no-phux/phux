@@ -177,6 +177,17 @@ fn step_of(dx: f32) -> isize {
     if dx < 0.0 { 1 } else { -1 }
 }
 
+impl super::Phone {
+    /// The way across of the finger on the terminal.
+    fn finger(&mut self) -> Option<&mut Across> {
+        #[cfg(feature = "line2")]
+        if self.two().is_some_and(|on| on.aside.is_none()) {
+            return self.two_mut()?.across();
+        }
+        self.touch.as_mut().map(|touch| &mut touch.across)
+    }
+}
+
 impl Desk {
     pub(super) fn stage_w(&self) -> f32 {
         self.phone
@@ -219,6 +230,10 @@ impl Desk {
             return None;
         }
         let step = step_of(dx);
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.beside(step);
+        }
         (self.tab_beside(step).map(Beside::Tab))
             .or_else(|| self.session_beside(step).map(Beside::Session))
     }
@@ -233,11 +248,34 @@ impl Desk {
         let Some(next) = self.page_target(if forward { -1.0 } else { 1.0 }) else {
             return false;
         };
-        match next {
-            Beside::Tab(at) => self.select_tab(at),
-            Beside::Session(name) => self.show_session(&name),
-        }
+        self.go_beside(&next);
         true
+    }
+
+    fn go_beside(&mut self, next: &Beside) {
+        #[cfg(feature = "line2")]
+        if self.go_beside_on_two(next) {
+            return;
+        }
+        match next {
+            Beside::Tab(at) => self.select_tab(*at),
+            Beside::Session(name) => self.show_session(name),
+        }
+    }
+
+    /// What a person calls where a sideways drag goes.
+    pub(crate) fn beside_name(&self, next: &Beside) -> Option<String> {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.beside_name(next);
+        }
+        match next {
+            Beside::Tab(at) => {
+                let tab = self.connection.tabs.list.get(*at)?;
+                Some(self.tab_label(tab))
+            }
+            Beside::Session(name) => Some(name.clone()),
+        }
     }
 
     /// What the stage's page is: the session and tab of the terminal it
@@ -246,6 +284,10 @@ impl Desk {
     /// is selected the moment it is asked for, while its terminal is still
     /// on its way, and the page must not take its name before its grid.
     pub fn page_key(&self) -> String {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return format!("two-{}", two.page());
+        }
         let shown = self.shown_resource();
         let session = shown
             .and_then(|id| self.session_of_terminal(id))
@@ -313,8 +355,8 @@ impl Desk {
         swipe.arrival = None;
         swipe.leaving = None;
         phone.follow.page_at(shown, w, share);
-        if let Some(touch) = phone.touch.as_mut()
-            && tick(&mut touch.across.past, past)
+        if let Some(across) = phone.finger()
+            && tick(&mut across.past, past)
         {
             self.phone_feedback(detent, tx);
         }
@@ -333,8 +375,8 @@ impl Desk {
         let mounting = phone.swipe.pull.is_none();
         phone.swipe.pull = Some(pulled);
         phone.follow.pull_at(pulled / w);
-        if let Some(touch) = phone.touch.as_mut()
-            && tick(&mut touch.across.past, past)
+        if let Some(across) = phone.finger()
+            && tick(&mut across.past, past)
         {
             self.phone_feedback(Feedback::Detent, tx);
         }
@@ -372,10 +414,7 @@ impl Desk {
             return;
         };
         let leaving = self.page_key();
-        match next {
-            Beside::Tab(at) => self.select_tab(at),
-            Beside::Session(name) => self.show_session(&name),
-        }
+        self.go_beside(&next);
         // Its size goes out right behind its subscription.
         if let Some(client) = self.connection.client.clone() {
             self.fit_wanted_pane(&client);

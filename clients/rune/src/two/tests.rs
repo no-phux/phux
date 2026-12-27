@@ -20,6 +20,7 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
 mod approvals;
 mod changes;
 mod given;
+mod swipe;
 mod version;
 
 struct Phone {

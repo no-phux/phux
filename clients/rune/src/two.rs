@@ -39,6 +39,8 @@ pub(crate) struct Two {
     /// What this phone calls it.
     pub(crate) name: String,
     session: Option<SessionKey>,
+    /// Rises when the screen goes to another tab or session.
+    page: u64,
     own: Own,
     /// A block to go to once its session is here.
     wish: Option<BlockKey>,
@@ -88,6 +90,7 @@ impl Two {
             computer,
             name,
             session: None,
+            page: 0,
             own: Own::new(None),
             wish: None,
             going: None,
@@ -243,6 +246,7 @@ impl Two {
             return;
         }
         self.session = Some(session);
+        self.page += 1;
         let us = match self.computer.state() {
             State::Here(welcome) => Some(welcome.client),
             _ => None,
@@ -263,6 +267,9 @@ impl Two {
     /// Go to a tab of the session on screen, as it was left.
     pub(crate) fn show_tab(&mut self, tab: TabKey) -> Turn {
         self.going = None;
+        if self.tab() != Some(tab) {
+            self.page += 1;
+        }
         let own = &mut self.own;
         if let Some(session) = self.session {
             self.computer.records(|records| {
@@ -271,6 +278,17 @@ impl Two {
             });
         }
         self.settled()
+    }
+
+    /// The tab on the screen.
+    pub(crate) fn tab(&self) -> Option<TabKey> {
+        self.look(|view, own| view.tab_of(own.focused(view)?))
+            .flatten()
+    }
+
+    /// Which page the screen is on, to tell one from the next.
+    pub(crate) const fn page(&self) -> u64 {
+        self.page
     }
 
     /// Follow what the person chose.

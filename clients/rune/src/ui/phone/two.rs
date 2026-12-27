@@ -56,8 +56,16 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
     Some(grid::background(frame))
 }
 
-/// What stands between the bars.
+/// The page between the bars, which a finger carries to the tab beside.
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
+    let page = col().w_full().h_full().child(standing(desk, p)?);
+    let key = desk.page_key();
+    let phone = desk.phone.as_ref()?;
+    Some(crate::ui::spatial::paged(desk, phone, &key, page, p))
+}
+
+/// What stands on it.
+fn standing(desk: &Desk, p: &Look) -> Option<El> {
     let on = desk.on_two()?;
     let pad = crate::ui::PHONE_PAD;
     let room = el()
@@ -79,7 +87,7 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
     }
     Some(match (&on.two.pane, on.two.session()) {
         (Some(pane), _) => shown(desk, on, pane, room, p),
-        (None, Some(_)) => room.child(waits(empty(&on.two), None, p)),
+        (None, Some(_)) => sideways(room.child(waits(empty(&on.two), None, p))),
         (None, None) => room.child(no_session(&on.two, p)),
     })
 }
@@ -150,10 +158,17 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
             .min_h(0.0)
             .child(room)
             .child(facts(&card, pane, false, p)),
-        Some(card) => room.center().child(facts(&card, pane, true, p)),
+        Some(card) => sideways(room.center().child(facts(&card, pane, true, p))),
         None if has_picture => room.children(fit_button(desk, on, pane, p)),
-        None => room.child(waits("Opening…".to_owned(), None, p)),
+        None => sideways(room.child(waits("Opening…".to_owned(), None, p))),
     }
+}
+
+/// A page without a picture, which a finger carries to the one beside as it
+/// does a picture.
+fn sideways(page: El) -> El {
+    page.touch_drag_axis(true)
+        .on_drag(|d: &mut Desk, drag, tx| d.touch_two([drag.x, drag.y], drag, tx))
 }
 
 /// The picture, where the person moved it to. A finger on it is
