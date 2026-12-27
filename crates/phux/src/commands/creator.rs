@@ -403,6 +403,11 @@ async fn run_program(
             answer = &mut outbound, if outbound_up => {
                 outbound_up = false;
                 if outbound_lost(&answer) {
+                    // A server that refuses says why, and reads no more.
+                    if inbound_up {
+                        drain(&mut inbound).await;
+                        inbound_up = false;
+                    }
                     break ProgramEnd::ServerGone;
                 }
                 child_closed_out = true;
@@ -412,7 +417,7 @@ async fn run_program(
     // The exit wins the select while the last bytes are still in the pipe.
     // A grandchild may hold that pipe, so this does not wait forever.
     if matches!(end, ProgramEnd::Exited(_)) && outbound_up {
-        drain_outbound(&mut outbound).await;
+        drain(&mut outbound).await;
         outbound_up = false;
     }
     // A pump the select already joined must not be polled again.
@@ -450,13 +455,13 @@ const fn outbound_lost<Side>(answer: &Result<(io::Result<u64>, Side), JoinError>
     matches!(answer, Ok((Err(_), _)) | Err(_))
 }
 
-async fn drain_outbound(outbound: &mut Pump<ChildStdout>) {
-    if tokio::time::timeout(DRAIN_WITHIN, &mut *outbound)
+async fn drain<Side>(pump: &mut Pump<Side>) {
+    if tokio::time::timeout(DRAIN_WITHIN, &mut *pump)
         .await
         .is_err()
     {
-        outbound.abort();
-        drop(outbound.await);
+        pump.abort();
+        drop(pump.await);
     }
 }
 

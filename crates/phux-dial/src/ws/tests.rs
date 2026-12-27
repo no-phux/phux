@@ -176,18 +176,17 @@ fn silence_pings_then_declares_the_peer_dead() {
     assert_eq!(keepalive.poll(start + TEST_DEAD), WsLiveness::Dead);
 }
 
-/// A ping late in the window must not schedule a nap past the death
-/// deadline, or a dead peer would outlive its own timeout.
+/// A process without a turn for longer than the window has not asked yet, and
+/// a ping that it sends late gets as long for its answer as any other.
 #[test]
-fn the_nap_never_overshoots_the_death_deadline() {
+fn a_peer_is_asked_and_may_answer_before_it_is_dead() {
     let start = Instant::now();
     let mut keepalive = WsKeepalive::with_timings(start, TEST_PING, TEST_DEAD);
-    let late = start + Duration::from_millis(250);
+    let late = start + TEST_DEAD * 2;
+    assert_eq!(keepalive.poll(late), WsLiveness::Ping);
     keepalive.note_ping(late);
-    assert_eq!(
-        keepalive.poll(late),
-        WsLiveness::Idle(Duration::from_millis(50))
-    );
+    assert_eq!(keepalive.poll(late), WsLiveness::Idle(TEST_PING));
+    assert_eq!(keepalive.poll(late + TEST_PING), WsLiveness::Dead);
 }
 
 /// Any inbound message rearms the whole policy: the death deadline moves
@@ -206,20 +205,18 @@ fn inbound_traffic_rearms_after_a_ping() {
         keepalive.poll(pong + TEST_DEAD - Duration::from_millis(1)),
         WsLiveness::Ping
     );
+    keepalive.note_ping(pong + TEST_DEAD - TEST_PING);
     assert_eq!(keepalive.poll(pong + TEST_DEAD), WsLiveness::Dead);
 }
 
-/// Accept one WebSocket connection. A `responsive` peer keeps reading
-/// (so tungstenite answers pings); otherwise it holds the socket open
-/// and never polls it: the far end of a half-open TCP connection.
-async fn spawn_ws_server(responsive: bool) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let port = listener.local_addr().expect("addr").port();
+/// A connection in memory, for a test whose clock stands still while anybody
+/// has work. A `responsive` peer keeps reading (so tungstenite answers
+/// pings); otherwise it holds the stream open and never polls it: the far end
+/// of a half-open TCP connection.
+async fn connect_halves(responsive: bool) -> (WsReader, WsWriter) {
+    let (here, there) = tokio::io::duplex(4096);
     tokio::spawn(async move {
-        let (tcp, _) = listener.accept().await.expect("accept");
-        let mut ws = tokio_tungstenite::accept_async(tcp)
+        let mut ws = tokio_tungstenite::accept_async(there)
             .await
             .expect("ws upgrade");
         if responsive {
@@ -228,13 +225,15 @@ async fn spawn_ws_server(responsive: bool) -> String {
             std::future::pending::<()>().await;
         }
     });
-    format!("ws://127.0.0.1:{port}")
-}
-
-async fn connect_halves(url: &str, opened: Instant) -> (WsReader, WsWriter) {
-    let ws = dial(&plain_dial(url.to_owned())).await.expect("dial");
+    let ws = upgrade(
+        &plain_dial("ws://peer.test".to_owned()),
+        Box::new(here),
+        &|_| {},
+    )
+    .await
+    .expect("upgrade");
     let (tx, rx) = ws.split();
-    let keepalive = WsKeepalive::with_timings(opened, TEST_PING, TEST_DEAD);
+    let keepalive = WsKeepalive::with_timings(Instant::now(), TEST_PING, TEST_DEAD);
     (WsReader { rx, keepalive }, WsWriter { tx })
 }
 
@@ -255,15 +254,10 @@ async fn recv_message_alive(
 /// A stalled peer is reported as `Stalled` within the liveness window
 /// instead of hanging, which is what puts a network-switched laptop on
 /// the reconnect path.
-///
-/// The lower bound is measured from `opened`, the policy's own origin,
-/// not from after the handshake: timing from after the dial subtracted
-/// the handshake and made the bound load-dependent.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn keepalive_reports_a_stalled_peer_instead_of_hanging() {
-    let url = spawn_ws_server(false).await;
+    let (mut reader, mut writer) = connect_halves(false).await;
     let opened = Instant::now();
-    let (mut reader, mut writer) = connect_halves(&url, opened).await;
 
     let err = tokio::time::timeout(TEST_DEAD * 10, recv_message_alive(&mut reader, &mut writer))
         .await
@@ -284,10 +278,9 @@ async fn keepalive_reports_a_stalled_peer_instead_of_hanging() {
 
 /// No false positives: a quiet peer that answers pings stays up across
 /// many liveness windows.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_quiet_but_healthy_peer_is_never_declared_dead() {
-    let url = spawn_ws_server(true).await;
-    let (mut reader, mut writer) = connect_halves(&url, Instant::now()).await;
+    let (mut reader, mut writer) = connect_halves(true).await;
 
     let outcome =
         tokio::time::timeout(TEST_DEAD * 8, recv_message_alive(&mut reader, &mut writer)).await;
@@ -297,11 +290,22 @@ async fn a_quiet_but_healthy_peer_is_never_declared_dead() {
     );
 }
 
+/// The answer came while this process had no turn.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_lies_in_the_socket_counts() {
+    let (mut reader, mut writer) = connect_halves(true).await;
+    reader.keepalive.note_ping(Instant::now());
+    writer.send_ping().await.expect("ping");
+    tokio::time::advance(TEST_DEAD * 2).await;
+
+    let activity = recv_activity_alive(&mut reader, &mut writer).await;
+    assert_eq!(activity.expect("alive"), WsActivity::Control);
+}
+
 /// A caller-owned probe sees the pong through the activity-aware API.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn activity_receive_surfaces_a_probe_pong() {
-    let url = spawn_ws_server(true).await;
-    let (mut reader, mut writer) = connect_halves(&url, Instant::now()).await;
+    let (mut reader, mut writer) = connect_halves(true).await;
 
     writer.send_ping().await.expect("probe ping");
     let activity = tokio::time::timeout(TEST_DEAD, recv_activity_alive(&mut reader, &mut writer))
