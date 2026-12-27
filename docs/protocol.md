@@ -50,6 +50,12 @@ Both protocols have these frames. In 2.0:
    it for, and `features`: names of what it can do beyond 2.0.0. Do not send what
    an absent one stands for. An older server would pass over the field and do
    more than you asked.
+4. `may` and `held` are what this connection may do in one place at least, in the
+   words of `Verb`: `observe`, `input`, `create` and so on. `may` is free,
+   `held` is what the owner has to say yes to each time. Offer a keyboard or a
+   button by them. They grant nothing: each request is checked for its block, and
+   `VIEW_OPENED.input` says whether that one takes typing. An older server leaves
+   both away.
 
 Only `HELLO`, `PING`, and `TO`, which asks for a linked computer, may come before
 that. A server ends the connection with `DETACHED`.

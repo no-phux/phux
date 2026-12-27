@@ -48,6 +48,8 @@ async fn greets(client: &mut UnixStream, process: u8) {
         features: None,
         program: "0".to_owned(),
         within: None,
+        may: None,
+        held: None,
     };
     says(client, hello).await;
 }

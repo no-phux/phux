@@ -6,6 +6,7 @@ namespace bphux.state
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     let link = move l
     c.client.watches = c.role == bphux.VIEWER
+    if c.client.watches { c.client.arranges = false }
     link.watches = c.client.watches
     link.opens = c.may_open()
     bphux.two.hello(mut c.out, "bphux/0.1.0", link.person())
@@ -59,6 +60,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     if (kind == bphux.two.DONE || kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR) && c.talked_two(kind, body) { return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = .Some(other_version(text_of(body, 3))); return }
     if kind == bphux.ERROR && bphux.uint(body, 2) == NOT_REACHED && !c.placed { c.unreached = one_line(text_of(body, 3)); return }
+    if kind == bphux.HELLO_OK { c.learn_rights(body)? }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)
@@ -342,7 +344,7 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) {
     match a {
         .SendKey { key } => {
-            if c.role == bphux.VIEWER {
+            if c.only_looks() {
                 for p in c.typed_into() { if !c.use_content(p, a) && key.press is .Down { c.only_watches() } }
                 return
             }

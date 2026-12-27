@@ -6,8 +6,10 @@ export type Aim = {
   /** What lets this page in. It is kept in memory and nowhere else. */
   secret: string;
   session: string;
-  /** Only looks. The server holds to that by itself; the page then offers no keyboard. */
+  /** Only looks, and says so. The server holds to that by itself. */
   watches: boolean;
+  /** Came by a link. The server says what that gives, and until then there is no keyboard. */
+  shared: boolean;
 };
 
 const HERE = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -28,11 +30,11 @@ export function aimOf(address: string): Aim | string {
   if (asked === null) {
     if (!HERE.has(page.hostname)) return "This link does not say which computer to connect to.";
     const watches = page.searchParams.has("view");
-    return { url: `ws://${page.host}/ws`, secret, session, watches };
+    return { url: `ws://${page.host}/ws`, secret, session, watches, shared: false };
   }
   const url = serverOf(asked);
   if (url === undefined) return "This link names an address that phux does not connect to.";
-  return { url, secret, session, watches: true };
+  return { url, secret, session, watches: page.searchParams.has("view"), shared: true };
 }
 
 /** Encrypted, unless it is this computer. */

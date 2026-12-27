@@ -145,6 +145,8 @@ pub struct Core {
     pub opens: bool = false,
     /// Set when the server refused this version.
     pub other_version: Option<OtherVersion> = .None,
+    /// What the server said of what this connection may do.
+    pub greeting: Told = .Nothing,
     /// Why the server here, which passes this line on, does not get to the other computer.
     pub unreached: str = "",
     priv ahead: Option<Ahead> = .None,

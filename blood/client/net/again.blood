@@ -32,6 +32,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move two: 
     let core = move new
     core.client.sidebar = old.client.sidebar
     core.client.sidebar_from = old.client.sidebar_from
+    core.client.arranges = old.client.arranges
     core.client.linked = std.mem.take(mut old.client.linked)
     core.role = role
     core.locked = old.locked

@@ -5,7 +5,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use jiff::Timestamp;
-use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 use phux_server::workload::WorkloadPaths;
 use phux_server::workload::tickets::{self, MintedTicket, TAB_SECONDS};
 use serde_json::json;
@@ -13,7 +12,7 @@ use serde_json::json;
 use super::guest::{self, Whom};
 use super::paired_mode::refuse;
 use super::{Advertised, Expiry, PairHost, advertised_wss_url, format_rfc3339};
-use crate::commands::two::says_how_it_opens;
+use crate::commands::two::{link_to, says_how_it_opens};
 
 /// What the command was given.
 pub(super) struct Asked<'a> {
@@ -62,11 +61,7 @@ impl Asked<'_> {
     }
 
     fn shows(&self, at: &Advertised, made: &MintedTicket, ends: i64) -> ExitCode {
-        // After `#`, which a browser sends to nobody.
-        let link = format!(
-            "{CONNECT_URI_PREFIX}?url={}#ticket={}",
-            at.url, made.secret_hex
-        );
+        let link = link_to(&at.url, "ticket", &made.secret_hex);
         if self.json {
             return crate::output::json(&json!({
                 "schema_version": 1,

@@ -104,7 +104,6 @@ export function typing(
     });
     row.append(button);
   }
-  row.hidden = !matchMedia("(pointer: coarse)").matches;
   reset();
 }
 

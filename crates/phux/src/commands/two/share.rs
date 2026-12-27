@@ -24,7 +24,7 @@ use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, aim, codes};
 use crate::commands::attach::far;
 use crate::commands::share::{BaseFlag, ShareAction, ShareArgs};
-pub(crate) use link::says_how_it_opens;
+pub(crate) use link::{link_to, says_how_it_opens};
 use parts::Part;
 
 /// One share, and a file in it.

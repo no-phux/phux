@@ -120,7 +120,7 @@ fn invited(host: &Host, args: &[&str]) -> Tested<(String, String)> {
     let made = host.asks_for_a_link(args);
     let link = made["link"].as_str().ok_or("no link")?;
     let (open, ticket) = link.split_once("#ticket=").ok_or("no ticket")?;
-    assert_eq!(open, "https://phux.sh/connect?url=wss://box.test:7443");
+    assert_eq!(open, "https://link.phux.computer/?url=wss://box.test:7443");
     let id = made["guest_id"].as_str().ok_or("no id")?;
     Ok((ticket.to_owned(), id.to_owned()))
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { aimOf } from "./address.ts";
 import { rowsIn } from "./draw.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
+import { whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 
 const SECRET = "0123456789abcdef".repeat(4);
@@ -9,12 +10,13 @@ const link = (url: string) =>
   aimOf(`https://phux.sh/connect?url=${encodeURIComponent(url)}#token=${SECRET}`);
 
 describe("the address", () => {
-  test("a share link looks, and its secret is in no address that is dialed", () => {
+  test("a link says that it is one, and its secret is in no address that is dialed", () => {
     expect(link("wss://box.example:8787")).toEqual({
       url: "wss://box.example:8787/",
       secret: SECRET,
       session: "",
-      watches: true,
+      watches: false,
+      shared: true,
     });
   });
   test("an invitation is not tried, and says where it can be used", () => {
@@ -37,6 +39,7 @@ describe("the address", () => {
     expect(aimOf(`http://127.0.0.1:9/#token=${SECRET}`)).toMatchObject({
       url: "ws://127.0.0.1:9/ws",
       watches: false,
+      shared: false,
     });
     expect(aimOf(`https://phux.sh/connect#token=${SECRET}`)).toBeString();
   });
@@ -118,4 +121,16 @@ test("pictures stand where the cursor was put, and a question for the clipboard 
     { is: "copy", text: "hi" },
     { is: "motion", on: true },
   ]);
+});
+
+test("who the browser keeps from their own network is told what to allow", () => {
+  for (const local of ["denied", "prompt"] as const) {
+    expect(whyNot(local)).toContain("devices on your network");
+    expect(whyNot(local)).toContain("allow it");
+  }
+  // One that never asks, or has the yes.
+  for (const local of [undefined, "granted"] as const)
+    expect(whyNot(local)).not.toContain("your network");
+  for (const local of ["denied", "prompt", "granted", undefined] as const)
+    expect(whyNot(local)).toMatch(/the link may be over, the computer may be off/i);
 });

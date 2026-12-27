@@ -176,7 +176,7 @@ pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
     let i = c.content_at(id) ?? { return }
     if input is .Do { .. } { if c.contents[i].gone { c.tile_says(id, "Its program has ended, so nothing was done."); return } }
     else if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
-    if c.role == bphux.VIEWER { c.only_watches(); return }
+    if c.only_looks() { c.only_watches(); return }
     c.contents[i].says = ""
     c.drive_two(id, input)
 }
