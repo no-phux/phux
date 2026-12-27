@@ -10,9 +10,9 @@ use subtle::ConstantTimeEq;
 
 use super::validate::share_scopes;
 use super::{
-    CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError,
-    credential_id, decode_lower_hex, subject_public_key_info, validate_org_name,
-    validate_satellite_name, validate_scopes, validate_subject,
+    CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id,
+    decode_lower_hex, subject_public_key_info, validate_org_name, validate_satellite_name,
+    validate_scopes, validate_subject,
 };
 use crate::secure_file::{self, FileRole};
 

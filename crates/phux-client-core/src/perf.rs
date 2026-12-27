@@ -1,17 +1,13 @@
 //! Kernel-side performance telemetry, shared by every frontend.
 //!
-//! The native and web clients all drive the same [`crate::session::SessionKernel`], so the
+//! The clients all drive the same [`crate::session::SessionKernel`], so the
 //! kernel is where a frontend-neutral view of "how fast is this client"
 //! lives: frames applied and their bytes, the time libghostty took to apply
 //! each one, and the echo round trip from a key or paste leaving through
 //! [`crate::session::KernelSend::Input`] to the first output frame for that
 //! terminal coming back. Everything is a `static` from [`phux_perf`], always
 //! on, one relaxed atomic add per sample.
-//!
-//! On `wasm32` there is no monotonic clock, so the two latency histograms
-//! stay empty and only the counters move; the report still serialises.
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::cell::Cell;
 
 use phux_perf::{Counter, Histogram, Metric, PerfReport, Unit};
@@ -60,10 +56,8 @@ pub fn report(uptime: core::time::Duration) -> PerfReport {
 /// [`Self::observe`] returns before the map in that case.
 #[derive(Debug, Default)]
 pub(crate) struct EchoProbe {
-    #[cfg(not(target_arch = "wasm32"))]
     armed: core::cell::RefCell<std::collections::HashMap<ResourceId, std::time::Instant>>,
     /// Terminals with an open echo sample.
-    #[cfg(not(target_arch = "wasm32"))]
     open: Cell<usize>,
 }
 
@@ -73,64 +67,44 @@ impl EchoProbe {
     /// so a burst of typing measures from its first key.
     pub(crate) fn arm(&self, terminal_id: &ResourceId) {
         INPUT_SENT.incr();
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            use std::collections::hash_map::Entry;
-            if let Entry::Vacant(slot) = self.armed.borrow_mut().entry(terminal_id.clone()) {
-                slot.insert(std::time::Instant::now());
-                self.open.set(self.open.get() + 1);
-            }
+        use std::collections::hash_map::Entry;
+        if let Entry::Vacant(slot) = self.armed.borrow_mut().entry(terminal_id.clone()) {
+            slot.insert(std::time::Instant::now());
+            self.open.set(self.open.get() + 1);
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = terminal_id;
     }
 
     /// Output arrived for `terminal_id`: close any open sample.
     pub(crate) fn observe(&self, terminal_id: &ResourceId) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if self.open.get() == 0 {
-                return;
-            }
-            let Some(at) = self.armed.borrow_mut().remove(terminal_id) else {
-                return;
-            };
-            self.open.set(self.open.get() - 1);
-            let elapsed = at.elapsed();
-            if elapsed < ECHO_SAMPLE_CEILING {
-                ECHO_RTT.record_duration(elapsed);
-            }
+        if self.open.get() == 0 {
+            return;
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = terminal_id;
+        let Some(at) = self.armed.borrow_mut().remove(terminal_id) else {
+            return;
+        };
+        self.open.set(self.open.get() - 1);
+        let elapsed = at.elapsed();
+        if elapsed < ECHO_SAMPLE_CEILING {
+            ECHO_RTT.record_duration(elapsed);
+        }
     }
 
     /// The terminal is gone; forget any open sample.
     pub(crate) fn forget(&self, terminal_id: &ResourceId) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if self.open.get() == 0 {
-                return;
-            }
-            if self.armed.borrow_mut().remove(terminal_id).is_some() {
-                self.open.set(self.open.get() - 1);
-            }
+        if self.open.get() == 0 {
+            return;
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = terminal_id;
+        if self.armed.borrow_mut().remove(terminal_id).is_some() {
+            self.open.set(self.open.get() - 1);
+        }
     }
 }
 
 /// A drop guard timing one engine apply into `KERNEL_APPLY`.
-#[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn apply_timer() -> phux_perf::Timer {
     KERNEL_APPLY.timer()
 }
-
-/// No monotonic clock on wasm: the apply is counted, not timed.
-#[cfg(target_arch = "wasm32")]
-pub const fn apply_timer() {}
 
 #[cfg(test)]
 mod tests {
@@ -146,7 +120,6 @@ mod tests {
         assert!(TABLE.iter().all(|m| m.name.starts_with("kernel.")));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn echo_probe_samples_once_per_arm_and_forgets_on_close() {
         let id = ResourceId::Local { id: 7 };
