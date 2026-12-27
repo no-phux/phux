@@ -5,7 +5,6 @@ use phux_client_runtime::approvals::Decision;
 use phux_protocol::ids::ResourceId;
 use rune_notify::Click;
 
-#[cfg(not(target_os = "linux"))]
 use super::Alert;
 use super::Target;
 
@@ -44,7 +43,6 @@ pub enum Picked {
 }
 
 /// The notification `alert` posts as, with its buttons or text box.
-#[cfg(not(target_os = "linux"))]
 pub(super) fn notification(alert: &Alert) -> rune_notify::Notification {
     let note = rune_notify::Notification::new(&alert.id, &alert.title).body(&alert.body);
     match alert.actions {

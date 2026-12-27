@@ -54,7 +54,9 @@ impl Desk {
         self.open_palette(Mode::Themes);
         let current = self.settings.theme;
         self.theme_before = Some(current);
-        let at = crate::theme::all().position(|t| Some(t) == current);
+        let at = crate::theme::themes()
+            .iter()
+            .position(|t| Some(t) == current);
         self.palette_picked = at.map_or(0, |i| i + 1);
     }
 

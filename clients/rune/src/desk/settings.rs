@@ -126,11 +126,8 @@ pub struct Settings {
 impl Settings {
     pub fn load(prefs: &Prefs) -> Self {
         Self {
-            // Never chosen: Omarchy's theme where there is one. An empty id
-            // is System, picked on purpose.
-            theme: prefs
-                .get::<String>("theme")
-                .map_or_else(theme::omarchy, |id| theme::find(&id)),
+            // None chosen, or an empty id, is System.
+            theme: prefs.get::<String>("theme").and_then(|id| theme::find(&id)),
             font_size: font_size(prefs.get("font_size")),
             font_family: prefs.get("font_family").unwrap_or_default(),
             pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
@@ -288,38 +285,6 @@ impl Desk {
         }
     }
 
-    /// Omarchy's theme and the end of a closed page's exit. True when any changed what is on screen.
-    pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
-        self.follow_omarchy() | self.follow_theme_file() | self.settle_settings(tx)
-    }
-
-    fn follow_omarchy(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id == "omarchy") else {
-            return false;
-        };
-        let Some(fresh) = theme::omarchy().filter(|fresh| !std::ptr::eq(*fresh, shown)) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
-    }
-
-    /// A theme file was saved: a window showing that theme repaints with
-    /// what the file says now. A file that stops reading keeps its last
-    /// colours, so a half-typed save never drops the theme.
-    fn follow_theme_file(&mut self) -> bool {
-        let Some(shown) = self.settings.theme.filter(|t| t.id.starts_with("file:")) else {
-            return false;
-        };
-        let Some(fresh) = theme::find(shown.id).filter(|fresh| *fresh != shown) else {
-            return false;
-        };
-        self.settings.theme = Some(fresh);
-        self.apply_theme();
-        true
-    }
-
     /// Auto (`None`) follows the system with no theme; Light or Dark keeps
     /// the current theme when it is already that, else takes the first one
     /// that is, in the picker's order.
@@ -330,7 +295,7 @@ impl Desk {
         if self.settings.theme.is_some_and(|t| t.dark == dark) {
             return;
         }
-        if let Some(theme) = crate::theme::all().find(|t| t.dark == dark) {
+        if let Some(theme) = crate::theme::themes().iter().find(|t| t.dark == dark) {
             self.choose_theme(Some(theme));
         }
     }

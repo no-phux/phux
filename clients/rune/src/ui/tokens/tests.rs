@@ -62,8 +62,7 @@ fn type_roles_follow_the_text_scale() {
 
 #[test]
 fn a_theme_changing_under_one_id_changes_the_version() {
-    // Omarchy swaps its palette under the id "omarchy": memos keyed on the
-    // id went stale; keyed on the version they repaint.
+    // Memos key on the version, never on a theme's id.
     let base = *crate::theme::find("nord").unwrap();
     let swapped = crate::theme::Theme {
         background: 0x10_1010,
@@ -245,7 +244,7 @@ fn kit_components_paint_only_token_colours() {
     }
 }
 
-/// Omarchy's Vantablack: every colour a grey, so `failed` is too.
+/// Vantablack: every colour a grey, so `failed` is too.
 const VANTABLACK: crate::theme::Theme = crate::theme::Theme {
     id: "vantablack",
     name: "Vantablack",
@@ -259,9 +258,6 @@ const VANTABLACK: crate::theme::Theme = crate::theme::Theme {
     cursor: 0xff_ffff,
     accent: 0x8d_8d8d,
     selection: Some(0x1a_1a1a),
-    bold: None,
-    selection_fg: None,
-    cursor_text: None,
 };
 
 /// A grey `failed` cannot say danger, only look disabled, so a button that

@@ -74,7 +74,7 @@ fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
         crate::theme::on_fill(sheets.roles.layer.raised.paint()),
         Color::WHITE
     );
-    let light = crate::theme::all().find(|theme| !theme.dark);
+    let light = crate::theme::themes().iter().find(|theme| !theme.dark);
     desk.settings.theme = light;
     let sheets = page_look(&desk);
     assert_eq!(

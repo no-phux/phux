@@ -21,7 +21,10 @@ mod titles;
 #[test]
 fn session_browser_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    let light = crate::theme::all().find(|theme| !theme.dark).unwrap();
+    let light = crate::theme::themes()
+        .iter()
+        .find(|theme| !theme.dark)
+        .unwrap();
     for size in [(393, 852), (320, 568), (768, 1024)] {
         for (appearance, theme) in [("dark", None), ("light", Some(light))] {
             let (_, mut rt) = detailed_at(size, 1.0);

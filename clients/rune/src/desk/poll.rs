@@ -54,7 +54,7 @@ impl Desk {
             | self.pump_links()
             | self.pump_forwards()
             | self.pump_raw_relaunch()
-            | self.pump_settings(tx)
+            | self.settle_settings(tx)
             | self.follow_host_theme()
             | self.follow_reader(tx)
             | self.phone_return(tx)

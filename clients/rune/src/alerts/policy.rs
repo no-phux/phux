@@ -1,10 +1,10 @@
 //! What each program status does while you look elsewhere
-//! (`[rune.activity.<status>]`): a notification, the Dock's count, a bounce
-//! of its icon, a sound. Unset keys fall back to `[notifications]`, so a
-//! terminal UI's choices carry over, then to the defaults.
+//! (`[rune.activity.<status>]`): a notification and the count of what needs
+//! you. Unset keys fall back to `[notifications]`, so a terminal UI's
+//! choices carry over, then to the defaults.
 
 use phux_config_core::ClientNotifications;
-use phux_config_core::rune::{ActivityCfg, ActivityChannels, ActivitySound};
+use phux_config_core::rune::{ActivityCfg, ActivityChannels};
 
 use crate::activity::Mark;
 
@@ -30,23 +30,11 @@ impl Status {
     }
 }
 
-/// A sound to play.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Sound {
-    Off,
-    /// The system's alert sound.
-    Alert,
-    /// A system sound's name, or a sound file's path.
-    Named(String),
-}
-
 /// What one status does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Channels {
     pub notify: bool,
     pub badge: bool,
-    pub bounce: bool,
-    pub sound: Sound,
 }
 
 /// Every status's channels.
@@ -71,46 +59,24 @@ fn over(base: Channels, channels: Option<&ActivityChannels>) -> Channels {
     let Some(set) = channels else {
         return base;
     };
-    let sound = match &set.sound {
-        None => base.sound,
-        Some(ActivitySound::On(false)) => Sound::Off,
-        Some(ActivitySound::On(true)) => Sound::Alert,
-        Some(ActivitySound::Named(name)) if name.trim().is_empty() => Sound::Off,
-        Some(ActivitySound::Named(name)) => Sound::Named(name.trim().to_owned()),
-    };
     Channels {
         notify: set.notify.unwrap_or(base.notify),
         badge: set.badge.unwrap_or(base.badge),
-        bounce: set.bounce.unwrap_or(base.bounce),
-        sound,
     }
 }
 
 impl Policy {
-    /// `[rune.activity]` over `[notifications]` over the defaults: blocked
-    /// and failed notify, count and bounce; done notifies and counts; a
-    /// bell counts. Sounds are off unless `[notifications] sound` is on.
+    /// `[rune.activity]` over `[notifications]` over the defaults: blocked,
+    /// failed and done notify and count, a bell counts.
     pub(crate) fn new(activity: &ActivityCfg, tui: ClientNotifications) -> Self {
-        let sound = if tui.sound == Some(true) {
-            Sound::Alert
-        } else {
-            Sound::Off
-        };
-        let loud = |notify: bool, bounce: bool| Channels {
+        let counted = |notify| Channels {
             notify,
             badge: true,
-            bounce,
-            sound: sound.clone(),
         };
-        let blocked = loud(tui.blocked.unwrap_or(true), true);
-        let failed = loud(true, true);
-        let done = loud(tui.done.unwrap_or(true), false);
-        let bell = Channels {
-            notify: false,
-            badge: true,
-            bounce: false,
-            sound: Sound::Off,
-        };
+        let blocked = counted(tui.blocked.unwrap_or(true));
+        let failed = counted(true);
+        let done = counted(tui.done.unwrap_or(true));
+        let bell = counted(false);
         Self {
             focus_from_file: tui.suppress_focused.is_some(),
             blocked: over(blocked, activity.blocked.as_ref()),
@@ -141,32 +107,25 @@ mod tests {
     }
 
     #[test]
-    fn defaults_notify_what_needs_you_and_stay_silent() {
+    fn defaults_notify_what_needs_you() {
         let policy = Policy::default();
         let blocked = policy.of(Status::Blocked);
-        assert!(blocked.notify && blocked.badge && blocked.bounce);
-        assert_eq!(blocked.sound, Sound::Off);
+        assert!(blocked.notify && blocked.badge);
         let done = policy.of(Status::Done);
-        assert!(done.notify && done.badge && !done.bounce);
+        assert!(done.notify && done.badge);
         let bell = policy.of(Status::Bell);
-        assert!(!bell.notify && bell.badge && !bell.bounce);
+        assert!(!bell.notify && bell.badge);
     }
 
     #[test]
     fn the_terminal_uis_choices_carry_over_until_rune_sets_its_own() {
-        let (rune, tui) = activity("[notifications]\ndone = false\nsound = true\n");
+        let (rune, tui) = activity("[notifications]\ndone = false\n");
         let policy = Policy::new(&rune, tui);
         assert!(!policy.of(Status::Done).notify);
-        assert_eq!(policy.of(Status::Blocked).sound, Sound::Alert);
-        let (rune, tui) = activity(
-            "[notifications]\ndone = false\n[rune.activity.done]\nnotify = true\n\
-             [rune.activity.blocked]\nsound = \"Glass\"\nbounce = false\n",
-        );
+        let (rune, tui) =
+            activity("[notifications]\ndone = false\n[rune.activity.done]\nnotify = true\n");
         let policy = Policy::new(&rune, tui);
         assert!(policy.of(Status::Done).notify, "[rune.activity] wins");
-        let blocked = policy.of(Status::Blocked);
-        assert_eq!(blocked.sound, Sound::Named("Glass".into()));
-        assert!(!blocked.bounce && blocked.notify);
     }
 
     #[test]

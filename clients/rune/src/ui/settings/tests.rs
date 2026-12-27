@@ -238,7 +238,7 @@ fn touching_clear_keeps_the_search_keyboard_and_draft_blur_preserves_text() {
 #[test]
 fn settings_ink_keeps_text_and_control_contrast_on_its_surfaces() {
     let lut = phux_design::Params::house().srgb_lut;
-    for theme in std::iter::once(None).chain(crate::theme::all().map(Some)) {
+    for theme in std::iter::once(None).chain(crate::theme::themes().iter().map(Some)) {
         for dark in [true, false] {
             let t = crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs {
                 theme: theme.copied(),

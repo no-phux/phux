@@ -123,7 +123,7 @@ fn icon_at(scale: f32) -> tok::Icon {
 pub(crate) struct Inputs {
     pub(crate) phone_style: PhoneStyle,
     pub(crate) square_corners: bool,
-    /// The chosen theme, by value: Omarchy swaps palettes under one id.
+    /// The chosen theme.
     pub(crate) theme: Option<Theme>,
     /// The system appearance, which picks the house mode with no theme.
     pub(crate) dark: bool,
