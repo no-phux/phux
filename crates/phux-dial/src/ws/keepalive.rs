@@ -10,7 +10,7 @@ const WS_PING_INTERVAL: Duration = Duration::from_secs(10);
 
 /// How long a WebSocket may go without *any* inbound message before the peer
 /// is declared gone: three pings, so losing one is tolerated. A ping that went
-/// out late still gets [`WS_PING_INTERVAL`] for its answer.
+/// out late still gets one interval for its answer.
 pub const WS_LIVENESS_TIMEOUT: Duration = WS_PING_INTERVAL.saturating_mul(3);
 
 /// What the keepalive wants done next.
