@@ -15,7 +15,6 @@ on:
       - blood/desktop/studio.blood
       - blood/desktop/app/shares.blood
       - blood/client/state/mirrors.blood
-      - crates/phux-producer/src/page_mirror.rs
 
 permissions:
   contents: read

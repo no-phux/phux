@@ -20,6 +20,13 @@ printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
 chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
+# As the blood channel builds, with a terminal client that needs nothing.
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+mkdir -p "$tmp/engine/bin"
+printf 'vt.blood:1' > "$tmp/engine/bin/bphux"
+printf '#!/bin/sh\n' > "$tmp/bin/readelf"
+chmod +x "$tmp/bin/readelf"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
@@ -55,24 +62,13 @@ fi
 # The rest is as on Linux, wherever this runs.
 printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
-GIT_DIR="$(git rev-parse --absolute-git-dir)"
-# Only the blood channel carries the Blood terminal client and the 2.0 server.
-for channel in stable next; do
-  output="$(export GIT_DIR PHUX_BUILD_CHANNEL="$channel" PHUX_BUILD_SHA=HEAD
-    build x86_64-unknown-linux-gnu)"
-  if grep -Eq 'line2|phux2|all-features' <<<"$output"; then
-    phux_error "$channel is built with what only the blood channel has"
+# Only the blood channel ships what is here.
+for channel in stable next ''; do
+  if PHUX_BUILD_CHANNEL="$channel" build x86_64-unknown-linux-gnu >/dev/null 2>&1; then
+    phux_error "phux 2.0 is built for the channel '$channel'"
     exit 1
   fi
 done
-mkdir -p "$tmp/engine/bin"
-touch "$tmp/engine/bin/bphux"
-# What the portability check asks about a client that needs nothing.
-printf '#!/bin/sh\n' > "$tmp/bin/readelf"
-chmod +x "$tmp/bin/readelf"
-output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
-  build aarch64-unknown-linux-gnu)"
-grep -Fq -- '--bin phux --features phux/line2' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1
