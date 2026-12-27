@@ -119,29 +119,23 @@ pub(crate) async fn attach(
     if let Some(why) = recording.and_then(record::Recording::finish) {
         warn!("the recording is not complete: {why}");
     }
+    if !matches!(end, Ok(()) | Err(NotOver::Refused(_))) {
+        // Nothing is dropped any more from here on.
+        super::finalize_recording(rec);
+        far::leave();
+    }
     match end {
         Ok(()) => Ok(()),
         Err(NotOver::Refused(error)) => Err(error),
-        // This process becomes another, which knows nothing of the recording.
-        Err(NotOver::Elsewhere(to)) => {
-            super::finalize_recording(rec);
-            go_to(&to)
-        }
+        Err(NotOver::Elsewhere(to)) => go_to(&to),
         Err(NotOver::Client { reason, early }) => {
             if early {
                 client.forget();
             }
-            super::finalize_recording(rec);
             fail(&client, &reason)
         }
-        Err(NotOver::Crashed { reason, .. }) => {
-            super::finalize_recording(rec);
-            fail(&client, &reason)
-        }
-        Err(NotOver::Asked(code)) => {
-            super::finalize_recording(rec);
-            std::process::exit(code)
-        }
+        Err(NotOver::Crashed { reason, .. }) => fail(&client, &reason),
+        Err(NotOver::Asked(code)) => std::process::exit(code),
     }
 }
 

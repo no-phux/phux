@@ -3,7 +3,10 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::Semaphore;
+
 use crate::commands::ForwardArgs;
+use crate::commands::attach::bridge::LAST_FRAMES;
 
 /// Which signals end the process where the way is carried.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,6 +52,15 @@ impl Ends {
 pub(super) struct Carried;
 
 static CARRIED: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+/// Closed once the process leaves, and never given anything.
+static LEAVES: Semaphore = Semaphore::const_new(0);
+
+/// Take every way away, for a process that ends or becomes another where
+/// nothing is dropped any more. What was sent arrives first.
+pub(crate) fn leave() {
+    LEAVES.close();
+    Carried::wait(LAST_FRAMES + Carried::LONGEST);
+}
 
 impl Carried {
     /// How long the others are waited for.
@@ -59,12 +71,21 @@ impl Carried {
         Self
     }
 
+    /// Until the process leaves.
+    pub(super) async fn left() {
+        drop(LEAVES.acquire().await);
+    }
+
     pub(super) fn end_all(self) {
         drop(self);
+        Self::wait(Self::LONGEST);
+    }
+
+    fn wait(longest: Duration) {
         let left = CARRIED.0.lock().unwrap_or_else(PoisonError::into_inner);
         let _left = CARRIED
             .1
-            .wait_timeout_while(left, Self::LONGEST, |left| *left > 0);
+            .wait_timeout_while(left, longest, |left| *left > 0);
     }
 }
 
