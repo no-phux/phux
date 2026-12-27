@@ -196,9 +196,9 @@ pub(crate) struct NotifyModeArgs {
     long_about = "Mark a pane seen on every client\n\n\
             Clears the pane's unseen mark. \
             The server marks a pane when it prints, rings its bell, or its \
-            agent finishes while no client shows it; `phux ls --json` lists \
-            the mark as `unseen`. A session, tab or tag target clears every \
-            pane it holds now.",
+            agent finishes while no client shows it; `unseen` in `phux ls \
+            --json` counts those that finished or rang. A session, tab or \
+            tag target clears every pane it holds now.",
     example = "phux seen @4",
     example = "phux seen work"
 )]

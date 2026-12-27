@@ -338,16 +338,8 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
         "unset — off. `true` has the app follow a flooding pane as screens, then \
          restore its history once output stops",
     ),
-    (
-        "labs.resync-logs",
-        "unset — off. `true` logs routine terminal backpressure recovery after \
-         `phux config reload`; failed recoveries still warn",
-    ),
-    (
-        "labs.block-model",
-        "unset — off. `true` repeats every change to sessions, tabs and panes in the form \
-         phux 2.0 will use and logs any difference, after `phux config reload`",
-    ),
+    ("labs.resync-logs", "does nothing since phux 2.0"),
+    ("labs.block-model", "does nothing since phux 2.0"),
     (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \

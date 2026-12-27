@@ -13,7 +13,6 @@
 //! the server runs.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use phux_config::instance::server_log_path;
 use phux_plugin::startup_log::generation_path;
@@ -41,18 +40,6 @@ const ENV_LOG_PATH: &str = "PHUX_LOG";
 
 /// Log format: `text` (default) or `json`.
 const ENV_LOG_FORMAT: &str = "PHUX_LOG_FORMAT";
-
-// Like the tracing subscriber, this switch belongs to the server process.
-// Existing pumps see reloads without watching or reading the config file.
-static RESYNC_LOGS: AtomicBool = AtomicBool::new(false);
-
-/// Apply the server's routine backpressure logging choice at start and reload.
-pub fn configure_resync_logs(config: &phux_config::Config) {
-    let enabled = config.labs.enabled(phux_config::labs::RESYNC_LOGS);
-    if RESYNC_LOGS.swap(enabled, Ordering::Relaxed) != enabled {
-        tracing::info!(enabled, "terminal resync logging changed");
-    }
-}
 
 /// Output encoding for a fmt layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

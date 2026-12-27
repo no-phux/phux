@@ -1,6 +1,6 @@
 //! What 1.x records mean, in plain words.
 //!
-//! Sources: docs/organization.md ("Records, handles, and arrangements",
+//! Sources: docs/organization.md of 1.x ("Records, handles, and arrangements",
 //! "Slot tabs"), and the plan's sections "Rules of `take`", "How `take`
 //! reads an activation" and "How each record converts".
 
