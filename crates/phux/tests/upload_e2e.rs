@@ -448,3 +448,9 @@ fn fake_ssh_to(dir: &std::path::Path, socket: &std::path::Path) -> std::path::Pa
     );
     fake_ssh
 }
+
+#[test]
+#[ignore = "red on purpose: this branch is never merged"]
+fn red_on_purpose() {
+    panic!("red on purpose");
+}

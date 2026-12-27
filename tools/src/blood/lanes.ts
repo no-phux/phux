@@ -150,7 +150,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
   const some = {
     pool: chosen.pool && wants("pool"),
-    pool_x86: chosen.pool_x86 && (wants("pool") || wants("pool_x86")),
+    pool_x86: chosen.pool_x86 && wants("pool_x86"),
     client: chosen.client && wants("client"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
