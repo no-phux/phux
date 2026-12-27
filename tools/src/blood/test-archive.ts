@@ -9,7 +9,8 @@ const LIST = "target/nextest/binaries-metadata.json";
 
 /** The programs in FILE. nextest puts its list first, so the rest is not read. */
 export function programsIn(file: string): string[] {
-  const read = `zstd -dc --long=27 "$1" 2> /dev/null | tar -xO --occurrence=1 -f - "$2"`;
+  const first = process.platform === "darwin" ? "-q" : "--occurrence=1";
+  const read = `zstd -dc --long=27 "$1" 2> /dev/null | tar -xO ${first} -f - "$2"`;
   const said: unknown = JSON.parse(capture(["sh", "-c", read, "sh", file, LIST]));
   return Object.keys(table(table(said)["rust-binaries"]));
 }
