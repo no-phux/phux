@@ -18,9 +18,9 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen([".github/workflows/blood-browser.yml"])).toBe("browser engine");
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
-  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune engine");
+  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune e2e engine");
   // The desktop app does not compile the server.
-  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client browser engine");
+  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client browser e2e engine");
 });
 
 test("Blood's window tests run for another Blood and a changed patch, and for nothing else of the app", () => {
@@ -30,12 +30,12 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
 });
 
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client desktop windows browser rune engine";
+  const all = "pool pool_x86 client desktop windows browser rune e2e engine";
   // The counts do not hold back a push.
   expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
   expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune engine");
+  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune e2e engine");
   // Another processor passes structs differently.
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
@@ -44,6 +44,9 @@ test("a change of one test runs that test", () => {
   const one = lanes(["crates/phux/tests/far_links.rs"], false);
   expect(one).toMatchObject({ pool: true, pool_x86: false, client: false, unit_mode: "narrow" });
   expect(one.unit_targets).toContain("phux:far_links");
+  // It starts none of phux's programs.
+  expect(one.e2e).toBe(false);
+  expect(lanes(["crates/phux/tests/upload_e2e.rs"], false).e2e).toBe(true);
   // The client is judged by this one.
   expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
 });
@@ -54,10 +57,28 @@ test("the client's jobs get their programs without the whole workspace", () => {
   expect(one.unit_targets).toContain("phux:terminal_e2e");
 });
 
+test("what only main tried is tried for the files that it reads", () => {
+  const rest = (...paths: string[]): string => lanes(paths, false).rest;
+  expect(lanes(undefined, false).rest).toBe("ffi integrations native");
+  expect(rest("blood/client/src/app.blood", "docs/install.md")).toBe("");
+  expect(rest("integrations/pi/package.json")).toContain("integrations");
+  expect(rest("plugins/nvim/tests/attached.py")).toContain("native");
+  expect(rest("rust-toolchain.toml")).toContain("native");
+  expect(rest("crates/phux-client-ffi/src/lib.rs")).toBe("ffi");
+  expect(rest("crates/phux-mcp/src/lib.rs")).toBe("");
+  // Whoever changes the list tries all of it.
+  expect(rest(".github/workflows/blood-rest.yml")).toBe("ffi integrations native");
+  const jobs = readFileSync(repoPath(".github/workflows/blood-rest.yml"), "utf8");
+  for (const part of lanes(undefined, false).rest.split(" ")) {
+    expect(jobs).toContain(`if: contains(inputs.parts, '${part}')`);
+  }
+});
+
 test("a person can ask for one job, and such a run is no proof of the others", () => {
   const one = only(lanes(undefined, false), ["desktop"]);
   expect(one).toMatchObject({ desktop: true, client: false, pool: false, pool_x86: false });
   expect(one).toMatchObject({ rune: false, counts: false, engine: true, unit_mode: "narrow" });
+  expect(one).toMatchObject({ rest: "", e2e: false });
   const workflow = readFileSync(repoPath(".github/workflows/blood.yml"), "utf8");
   expect(workflow).toContain(
     `run-name: \${{ inputs.only && format('${PARTIAL}{0}', inputs.only) || '' }}`,

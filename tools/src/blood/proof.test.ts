@@ -33,9 +33,12 @@ test("only a green run of this workflow on a branch of our own counts", () => {
 });
 
 const green = { result: "success" };
-const proof = (jobs: object, unit_mode = "workspace", unit_targets = ""): Proof => ({
+const proof = (jobs: object, unit_mode = "workspace", unit_targets = "", more = {}): Proof => ({
   run: "7",
-  needs: { plan: { ...green, outputs: { unit_mode, unit_targets } }, ...jobs },
+  needs: {
+    plan: { ...green, outputs: { unit_mode, unit_targets, e2e: "true", ...more } },
+    ...jobs,
+  },
   engines: {},
 });
 const left = (...proofs: Proof[]): string =>
@@ -44,17 +47,17 @@ const left = (...proofs: Proof[]): string =>
     .join(" ");
 
 test("a job that was skipped, or tried less, is run again", () => {
-  const rest = "pool pool_x86 client desktop windows browser rune counts engine";
+  const rest = "pool pool_x86 client desktop windows browser rune counts e2e engine";
   expect(left()).toBe(rest);
   expect(left(proof({ tests: { result: "skipped" }, client: green }))).toBe(rest);
   expect(left(proof({ tests: green }, "narrow", "phux:far_links"))).toBe(rest);
   expect(left(proof({ tests: green, client: green, terminal: green }))).toBe(
-    "pool_x86 desktop windows browser rune counts engine",
+    "pool_x86 desktop windows browser rune counts e2e engine",
   );
   // Two runs together.
   expect(
     left(proof({ tests: green }), proof({ "tests-x86": green, rune: green, counts: green })),
-  ).toBe("client desktop windows browser engine");
+  ).toBe("client desktop windows browser e2e engine");
 });
 
 test("the same few tests count for the same few", () => {
@@ -62,6 +65,19 @@ test("the same few tests count for the same few", () => {
   const same = proof({ tests: green }, needed.unit_mode, needed.unit_targets);
   expect(without(needed, [same]).pool).toBe(false);
   expect(without(needed, [proof({ tests: green }, "narrow", "phux:other")]).pool).toBe(true);
+});
+
+test("tests without phux's programs, or a part of the rest, do not stand for all of it", () => {
+  const all = lanes(undefined, false);
+  const pool = (e2e: string): boolean =>
+    without(all, [proof({ tests: green }, "workspace", "", { e2e })]).pool;
+  expect([pool("true"), pool("false"), pool("")]).toEqual([false, true, true]);
+  const rest = (tried: string, needed = all.rest): string =>
+    without({ ...all, rest: needed }, [proof({ rest: green }, "workspace", "", { rest: tried })])
+      .rest;
+  expect(rest("ffi integrations native")).toBe("");
+  expect(rest("native")).toBe(all.rest);
+  expect(rest("ffi native", "native")).toBe("");
 });
 
 test("an engine with another byte or another name has another sum", () => {

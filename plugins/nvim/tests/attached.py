@@ -70,7 +70,9 @@ class Proof:
     def __init__(self, work):
         self.work = Path(work)
         self.clients = []
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("PHUX_", "TMUX"))}
+        # A phux built from source holds no terminal client, so whoever runs this may name one.
+        self.env = {k: v for k, v in os.environ.items()
+                    if k == "PHUX_BLOOD_TUI" or not k.startswith(("PHUX_", "TMUX"))}
         self.sock = str(self.work / "s")
         self.nvim = str(self.work / "n")
         self.env.update(PHUX_SOCKET=self.sock, XDG_RUNTIME_DIR=work,
