@@ -10,6 +10,7 @@ use rune::{El, col, row, text};
 use super::{Desk, Look, card as surface, control, grid, icons, note};
 use crate::activity::Mark;
 use crate::addressable::Identity;
+use crate::desk::phone::Phone;
 use crate::desk::phone::two::Aside;
 use crate::two::Two;
 use crate::two::inbox::Waiting;
@@ -323,7 +324,7 @@ fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) 
 
 /// Where both servers run, the way to the other one.
 pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
-    let on = desk.two.as_ref()?;
+    let on = desk.phone.as_ref().and_then(Phone::two)?;
     let (label, detail) = match (on.aside, on.two.computer.state()) {
         (Some(Aside::Chosen), _) => ("Back to phux 2", "The newer server on this computer"),
         (None, Link::Here(welcome)) if welcome.old_too => (
@@ -374,10 +375,14 @@ impl Desk {
     /// Go to a session of the computer on screen, with the page still open:
     /// what is in it comes under its name.
     fn open_session_of_two(&mut self, session: SessionKey) {
-        if let Some(on) = &mut self.two {
+        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             on.two.show_session(session);
         }
-        let turn = self.two.as_mut().map(|on| on.two.settled());
+        let turn = self
+            .phone
+            .as_mut()
+            .and_then(Phone::two_mut)
+            .map(|on| on.two.settled());
         self.took_turn(turn.unwrap_or_default());
     }
 
@@ -387,10 +392,8 @@ impl Desk {
         session: SessionKey,
         block: phux_core::block::BlockKey,
     ) {
-        let turn = self
-            .two
-            .as_mut()
-            .map(|on| on.two.show_block(session, block));
+        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let turn = on.map(|on| on.two.show_block(session, block));
         self.took_turn(turn.unwrap_or_default());
     }
 }

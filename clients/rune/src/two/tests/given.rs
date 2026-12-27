@@ -36,6 +36,12 @@ impl Phone {
     }
 }
 
+/// How many computers were left that still owe something.
+fn left(phone: &Phone) -> usize {
+    let phone = phone.rt.state.phone.as_ref();
+    phone.map_or(0, |phone| phone.two.given.left.len())
+}
+
 /// A paste of the person's own, which a server takes with its lines.
 fn pasted(text: &str) -> Vec<u8> {
     let paste = InputEvent::Paste(PasteEvent {
@@ -68,7 +74,7 @@ fn a_confirmed_paste_goes_to_the_program_it_was_asked_for() {
 fn a_late_clipboard_goes_to_no_other_program() {
     let mut phone = Phone::ready();
     let asked = |phone: &mut Phone| {
-        phone.does(|desk| desk.given.paste = desk.place_of_two());
+        phone.does(|desk| desk.wait_for_paste(desk.place_of_two()));
     };
     asked(&mut phone);
     phone.does(|desk| desk.paste_from_host("ls"));
@@ -139,7 +145,7 @@ fn what_a_computer_owes_is_said_after_it_was_left() {
     type_words(&mut phone, "ls");
     let (once, _) = phone.scene.asked();
     phone.does(crate::desk::Desk::leave_two);
-    assert_eq!(phone.rt.state.given.left.len(), 1);
+    assert_eq!(left(&phone), 1);
     let why = "the connection broke".to_owned();
     phone.scene.became(once[0].0, Became::Unknown(why));
     phone.turn();
@@ -147,5 +153,5 @@ fn what_a_computer_owes_is_said_after_it_was_left() {
         phone.heard(),
         "Maybe not typed on studio: the connection broke"
     );
-    assert!(phone.rt.state.given.left.is_empty());
+    assert_eq!(left(&phone), 0);
 }

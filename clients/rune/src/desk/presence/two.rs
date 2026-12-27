@@ -15,15 +15,21 @@ impl Desk {
     fn write_live_to_two(&mut self) {
         let host = self.machines.current.clone();
         let host = host.unwrap_or_else(|| "phux".to_owned());
-        let Some(live) = self.native.as_mut().and_then(|n| n.live.as_mut()) else {
+        let Some(came) = self.two().map(Two::came) else {
             return;
         };
-        let Some(two) = self.two.as_mut().map(|on| &mut on.two) else {
+        let Some(live) = self.native.as_ref().and_then(|n| n.live.as_ref()) else {
             return;
         };
-        let connection = (0, two.came());
-        if live.written != Some(connection) && two.goes_away(&live.device, live.to(&host)) {
-            live.written = Some(connection);
+        let connection = Some((0, came));
+        if live.written == connection {
+            return;
+        }
+        let (device, to) = (live.device.clone(), live.to(&host));
+        if self.two_goes_away(&device, to)
+            && let Some(live) = self.native.as_mut().and_then(|n| n.live.as_mut())
+        {
+            live.written = connection;
         }
     }
 

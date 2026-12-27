@@ -15,6 +15,7 @@ use rune_kit::ButtonVariant;
 use super::{Look, icons};
 use crate::activity::Mark;
 use crate::desk::Desk;
+use crate::desk::phone::Phone;
 use crate::desk::phone::two::OnPhone;
 use crate::grid;
 use crate::two::Two;
@@ -68,7 +69,7 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
         .grow(1.0)
         .min_h(0.0)
         .on_layout(move |d: &mut Desk, [_, _, w, h]| {
-            if let Some(on) = &mut d.two {
+            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
                 on.room = [w - 2.0 * pad, h - 2.0 * pad];
             }
             d.phone_stage_laid_out([w, h]);
@@ -243,7 +244,7 @@ fn fit_button(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
     let press = button("phone-two-fit", label, ButtonVariant::Outline, p)
         .fill(p.roles.layer.raised.paint())
         .on_press(move |d: &mut Desk| {
-            if let Some(on) = &mut d.two {
+            if let Some(on) = d.phone.as_mut().and_then(Phone::two_mut) {
                 on.two.claim_size(take);
             }
         });
@@ -325,7 +326,10 @@ impl Desk {
                 _ => None,
             })
         });
-        match (request.flatten(), &mut self.two) {
+        match (
+            request.flatten(),
+            self.phone.as_mut().and_then(Phone::two_mut),
+        ) {
             (Some(request), Some(on)) => on.two.change(request),
             _ if action == Action::Answer => self.toggle_inbox(),
             _ => {}

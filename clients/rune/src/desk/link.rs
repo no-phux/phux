@@ -25,8 +25,6 @@ pub(in crate::desk) use replacement::Replacement;
 mod resume;
 mod stage;
 mod standing;
-#[cfg(feature = "line2")]
-mod two;
 
 pub(crate) use held::Held;
 pub(crate) use stage::{PaneFades, Stage, WaitStep, waits};
@@ -340,7 +338,7 @@ impl Desk {
         self.connect_old(target);
     }
 
-    fn connect_old(&mut self, mut target: Target) {
+    pub(in crate::desk) fn connect_old(&mut self, mut target: Target) {
         // The machine the person chose may ask for a password or 2FA code;
         // background watchers never get a dialog and ride its login.
         target.ssh_askpass = crate::askpass::program();
