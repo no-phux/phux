@@ -62,6 +62,18 @@ test "when the last session of another computer ends it is connected to once mor
     assert dials(a).is_empty() && box.stands == .Empty && box.why is .None
 }
 
+test "a computer that refused before it showed anything is not dialled again by itself" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\"}]}")
+    let _ = a.settle()
+    connect(mut a)
+    a.lines[1].core.placed = false
+    a.lines[1].core.client.connection = .Ended { why: "not allowed" }
+    a.lines[1].server.left = true
+    let _ = a.settle()
+    assert dials(a).is_empty()
+}
+
 test "a pane that is asked for begins a session on a computer that has none" {
     let a = app_with("")
     registry(mut a, "{\"hosts\":[{\"name\":\"box\"}]}")
