@@ -20,9 +20,6 @@ Clients feed the same VT bytes to their own libghostty terminal to reproduce
 the screen; input returns as key/mouse/focus/paste events, encoded for the PTY
 by the server. Selection and text extraction belong to libghostty.
 
-The browser runs the [Blood engine](../blood/engine/README.md), which implements
-libghostty-vt's C interface.
-
 Both engines follow one libghostty revision. `bun tools/main.ts ghostty-pin`
 checks that the Cargo lock's libghostty-rs rev resolves to the commit in
 `nix/package.nix`, verifies the prebuilt
@@ -49,13 +46,11 @@ does not promise stable snapshot bytes.
 
 - **Record framing and CRC32C preflight** in
   [`snapshot_framing.rs`](../crates/phux-protocol/src/snapshot_framing.rs),
-  shared by native and browser replicas; every record is checked before a
+  shared by every replica; every record is checked before a
   history unit reaches the engine, so a corrupt suffix cannot partially apply.
 - **PAGE lookahead.** For a PAGE without placements, phux supplies a local
   empty placement record so the stock decoder's extra header read does not
   poison at EOF. Nothing extra goes on the wire.
-- **Browser images.** Freestanding wasm disables Kitty graphics; the browser
-  adapter discards placements/pixels and reports zero-row progress.
 - **Local Clear** cancels pending parser input with CAN, writes CUP/ED, then
   replays saved continuation; over-limit pending input returns a retry error
   without touching the display.
@@ -72,7 +67,7 @@ for the command lines and arguments.
 ## What it does not do
 
 - Not the multiplexer: sessions, tabs, and processes belong to the server.
-- Not the wire: `phux-protocol` is pure Rust and compiles to wasm; libghostty
+- Not the wire: `phux-protocol` is pure Rust; libghostty
   glue lives in `phux-vt`.
 - A client replica never answers terminal queries; the server's terminal is
   the only answerer and the replica drops replies ([engine

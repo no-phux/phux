@@ -20,7 +20,6 @@ const JOBS = {
   client: ["client", "terminal"],
   desktop: ["app-tests", "desktop"],
   windows: ["windows"],
-  browser: ["browser"],
   rune: ["rune"],
   rest: ["rest"],
   counts: ["counts"],

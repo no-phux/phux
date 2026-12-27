@@ -201,7 +201,7 @@ jobs:
       # The design tokens' CSS, for sites that pin a release instead of a commit.
       - name: Stage the design-token CSS
         run: |
-          cp clients/phux-web/assets/phux-tokens.css dist/
+          cp crates/phux-design/tokens/css/phux-tokens.css dist/
           (cd dist && shasum -a 256 phux-tokens.css > phux-tokens.css.sha256)
       - name: Sign the checksums
         env:
