@@ -49,6 +49,14 @@ test "a question out of sight is a notice, and one that leaves is withdrawn" {
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "q1" })
 }
 
+test "a question of a pane that only counts is found and not told, and an approval is told" {
+    let w = desk.base.Waiting { silent: true, ..wait(desk.base.LineId { n: 1, gen: 0 }, 1, "ship", "Ship it?") }
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, [w.clone()], [], mut out)
+    assert !out.asks.any({ a => a is .Notice { .. } }) && s.order.len() == 1
+}
+
 test "an approval is told when its list arrives, and it counts" {
     let f = facts()
     let s = State {}

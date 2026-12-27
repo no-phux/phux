@@ -148,9 +148,8 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 74)]
     Notify(NotifyArgs),
 
-    /// Silence one pane
-    #[usage(hide)]
-    NotifyMode(Refused),
+    #[usage(help_heading = "Agents", display_order = 75)]
+    NotifyMode(NotifyModeArgs),
 
     #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),

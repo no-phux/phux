@@ -51,7 +51,7 @@ pub(super) async fn run(mut two: Two, args: crate::commands::TagArgs) -> Done {
 
 /// Every block the words name: a tag's matches, a session's blocks, a tab's,
 /// or the one block.
-async fn set(two: &mut Two, target: &str) -> Result<Vec<wire::Match>, Refusal> {
+pub(super) async fn set(two: &mut Two, target: &str) -> Result<Vec<wire::Match>, Refusal> {
     if matches!(read(target)?.target, Target::Tag(_)) {
         return two.tagged(target).await;
     }

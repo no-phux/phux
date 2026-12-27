@@ -106,8 +106,19 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
         "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: p.address(c.away) }) } else { .None },
         "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${p.address(c.away)}" }) } else { .None },
+        "notify-mode" => notify_mode(c, focus, a),
         _ => on_text(c, focus, last, a),
     }
+}
+
+/// Without a mode it goes from one to the other. Nothing where it is so already, so that no menu offers it.
+priv fn notify_mode(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: Named) -> Option<bphux.state.Action> {
+    let .Some(p) = c.pane(focus?) else { return .None }
+    let to: bphux.two.Notices = if a.str_arg("mode") is .Some(word) {
+        bphux.two.notices_of(word) ?? { return .Some(unsupported("notify-mode with mode=${word}")) }
+    } else if p.notices is .On { .Off } else { .On }
+    if to == p.notices { return .None }
+    .Some(.TellOf { pane: p.id.clone(), notices: to })
 }
 
 /// The actions on what a pane shows, and those that type into it.

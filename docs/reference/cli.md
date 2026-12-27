@@ -67,6 +67,7 @@ Agents:
   give          Give back input control taken with `take`
   pick          Offer a list in the attached client and print the choice
   notify        Post a note for a pane, shown as a toast
+  notify-mode   Mute or unmute a pane's notifications
   seen          Mark a pane seen on every client
   approve       Approve a held action
   deny          Deny a held action
@@ -4290,6 +4291,39 @@ Examples:
     $ phux notify --level error "build failed" "3 errors in src/lib.rs"
 
     $ phux notify --id deploy "deploy 90%"
+```
+
+## `phux notify-mode`
+
+```text
+Mute or unmute a pane's notifications
+
+`unread-only` keeps the pane's marks and counts but raises no toast, sound or
+system notification, and tells no phone that is away. `off` also leaves it out
+of counts. `on` restores notifications. It is for every client and stays over
+restarts; `phux ls` shows it. A session, tab or tag target sets every pane it
+holds now. An approval that waits for you is always told; a question that the
+program asks in its pane is muted with it.
+
+Usage: phux notify-mode [--json] <TARGET> <MODE>
+
+Arguments:
+  <TARGET>  The pane, or the session, tab or tag whose panes to set.
+  <MODE>    The mode.
+            [possible values: on, unread-only, off]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux notify-mode @4 off
+
+    $ phux notify-mode '#watchers' on
 ```
 
 ## `phux omarchy`

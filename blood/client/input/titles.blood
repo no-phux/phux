@@ -6,7 +6,7 @@ namespace bphux.input
 /// argument (`direction=left`, or empty), and the title.
 priv struct Title { group: u64, action: str, args: str, text: str }
 
-pub const TITLES: [(u64, str, str, str); 74] = [
+pub const TITLES: [(u64, str, str, str); 77] = [
     (0, "split-pane", "direction=vertical", "Split right"), (0, "split-pane", "direction=horizontal", "Split below"),
     (0, "move-pane", "", "Move pane…"), (0, "kill-pane", "", "Kill pane…"), (0, "close-view", "", "Hide pane (keeps running)"),
     (0, "focus-direction", "direction=left", "Focus pane on the left"), (0, "focus-direction", "direction=right", "Focus pane on the right"),
@@ -19,7 +19,9 @@ pub const TITLES: [(u64, str, str, str); 74] = [
     (0, "display-panes", "", "Show pane numbers"), (0, "toggle-zoom", "", "Zoom pane"), (0, "context-menu", "", "Pane menu"),
     (0, "copy-mode", "", "Copy mode"), (0, "find-path", "", "Insert path…"), (0, "insert-path", "", "Insert selected path"),
     (0, "popup", "", "Popup…"), (0, "url-picker", "", "Copy a link…"), (0, "copy-pane-id", "", "Copy pane ID"),
-    (0, "copy-pane-link", "", "Copy pane link"), (0, "fork-agent", "", "Fork agent conversation"), (0, "sync-panes", "", "Type in every pane"),
+    (0, "copy-pane-link", "", "Copy pane link"),
+    (0, "notify-mode", "mode=off", "Mute pane"), (0, "notify-mode", "mode=unread-only", "Mute pane, keep its count"),
+    (0, "notify-mode", "mode=on", "Unmute pane"), (0, "fork-agent", "", "Fork agent conversation"), (0, "sync-panes", "", "Type in every pane"),
     (0, "take-input", "", "Take the wheel"), (0, "give-input", "", "Give back the wheel"),
     (0, "signal-terminal", "signal=freeze", "Freeze pane"), (0, "signal-terminal", "signal=resume", "Resume pane"),
     (0, "set-pane", "mouse=toggle", "Toggle mouse capture"),

@@ -35,6 +35,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Resize(args) => (Some(&mut args.target), args.json.json),
         C::Kill(args) => (args.target.as_mut(), args.json),
         C::Rename(args) => (Some(&mut args.target), args.json.json),
+        C::NotifyMode(args) => (Some(&mut args.target), args.json.json),
         C::Lock(args) => (Some(&mut args.target), args.json.json),
         C::Unlock(args) => (Some(&mut args.target), args.json.json),
         C::Rm(args) => (Some(&mut args.target), args.json),

@@ -146,6 +146,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"block_rename": {"block": block, "name": "a"}}),
         json!({"block_rename": {"block": block, "name": "a", "apart": {"had": "b"}}}),
         json!({"block_tag": {"block": block, "add": ["build"], "remove": ["old"]}}),
+        json!({"block_notices": {"block": block, "notices": "unread_only"}}),
         json!({"set_reach": {"block": block, "reach": "granted"}}),
         json!({"set_acts_for": {"block": block, "acts_for": "unknown"}}),
         json!({"set_acts_for": {"block": block, "acts_for": {"one": {

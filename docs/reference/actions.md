@@ -93,6 +93,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `url-picker` | Pane |  | List the links in the focused pane and copy the one you choose |
 | `copy-pane-id` | Pane |  | Copy the focused pane's id (`@N`, or `HOST/@N` on a linked machine) |
 | `copy-pane-link` | Pane |  | Copy the focused pane's `phux://pane/...` link |
+| `notify-mode` | Pane | `mode?` = `on` \| `unread-only` \| `off` | Leave out the news of the focused pane on every client; bare mutes it or unmutes it |
 | `copy-text` | — | `text` | Copy the given text to the clipboard |
 | `answer-pick` | — | `resource` (the pane), `id` (the pick's ask id), `text?` (omitted cancels) | Answer a `phux pick` in a pane: type the choice and Enter, or Escape |
 | `popup` | Pane | `command?` (bare opens an interactive prompt); `cwd?` | Run a command in a floating pane that closes when it succeeds |

@@ -14,7 +14,7 @@ pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
             if v.popup_of(r.block.key) is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
             let p = c.other_pane(l, v, r)
             c.peers.push(peer_of(p, r))
-            c.mark_two(p.id, r.live.unseen)
+            c.mark_two(p.id, unseen_two(r))
             c.elsewhere.panes.push(move p)
         }
     }
@@ -67,6 +67,7 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         ask: c.question_two(l, r.block.key, r.live.asks),
         ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
         made: shown_by(r.block),
+        notices: r.block.notices,
     }
 }
 
@@ -79,5 +80,6 @@ priv fn peer_of(p: OtherPane, r: bphux.two.Row) -> Peer {
         state,
         question: match p.ask { .Some(q) => q.text.clone(), .None => "" },
         seen: seen_two(r),
+        notices: r.block.notices,
     }
 }

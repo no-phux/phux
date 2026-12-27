@@ -38,6 +38,7 @@ mod look;
 pub(crate) mod ls;
 mod migrate;
 mod named;
+mod notices;
 mod old;
 mod open;
 mod open_url;
@@ -481,6 +482,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Clipboard(args) => clipboard::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
+        Command::NotifyMode(args) => notices::run(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,

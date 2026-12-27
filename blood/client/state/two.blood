@@ -395,7 +395,9 @@ priv fn Core.take_keyboard_two(mut c: Core, taken: bool) {
 
 /// A pane keeps the mark of its bell until someone looks.
 pub fn Core.rang(mut c: Core, i: u64) {
-    c.bells += 1
+    let n = c.client.panes[i].notices
+    if n.tells() { c.bells += 1 }
+    if !n.counts() { return }
     let seen = match c.client.focus() { .Some(f) => c.client.focused && f == c.client.panes[i].id, .None => false }
     if !seen && !c.client.panes[i].bell { c.client.panes[i].bell = true; c.touched = true }
 }
