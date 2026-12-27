@@ -17,6 +17,8 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
   "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches BLOOD, workflow_dispatch",
+  // After the one above, when it has given its Mac back.
+  "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches BLOOD, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
   "blood.yml desk → desk-build.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   // Its two halves, when both builds have given their Macs back.
@@ -33,6 +35,9 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // Skipped but for the blood channel, in both callers.
+  "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
@@ -121,8 +126,8 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
 test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
-  // The build, for each of the caller's two shards.
-  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27"]);
+  // The build and the upgrade after it, for each of the caller's two shards.
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 
