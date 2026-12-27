@@ -14,11 +14,13 @@ pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
     if s.said is .None || undo.starts_with("Moved") { .None } else { .Some(undo) }
 }
 
-pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+pub fn draw(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
-    let label = if f.window.w < desk.base.TOAST_W { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
-    desk.base.toast(f, "closed", undo, desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.AROUND, desk.base.TOAST_H, mut v) { mut v =>
-        desk.base.small_button(f, "undo", label, .Calm, mut v, .Undo)
+    let label = if wide < 240.0 { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
+    let text = if wide < 160.0 { if undo.starts_with("Closed ") { "Closed" } else { "Hidden" } } else { undo }
+    let room = ui.Size { w: wide, h: desk.base.TOAST_H }
+    desk.base.toast(f, "closed", text, desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.PAD, room, mut v) { mut v =>
+        desk.base.toast_action(f, "undo", label, mut v, .Undo)
     }
 }
 

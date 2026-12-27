@@ -98,6 +98,10 @@ test "feedback and Undo stack from the bottom right, clear of cards and each oth
     for width in [1000.0f32, 320.0f32] {
         a.windows[0].facts.window.w = width
         a.windows[0].facts.window.h = 300.0
+        let right = ui.Rect.new(width - 202.0, 8.0, 194.0, 284.0)
+        a.windows[0].facts.frames[0].tiles[0].at = ui.Rect.new(8.0, 42.0, width - 218.0, 230.0)
+        a.windows[0].facts.frames[0].tiles[1].at = ui.Rect.new(right.x + 11.0, 42.0, 172.0, 230.0)
+        a.windows[0].facts.frames[0].tiles[1].surface = .Some(right)
         a.windows[0].facts.undo = .Some("Closed shell")
         a.windows[0].areas.make.said = .Some(1)
         let card = ui.Rect.new(8.0, 220.0, 300.0, 72.0)
@@ -110,8 +114,11 @@ test "feedback and Undo stack from the bottom right, clear of cards and each oth
         let top = scene.rect_of(note) ?? { assert false; return }
         let low = scene.rect_of(undo) ?? { assert false; return }
         assert top.x >= 0.0 && top.y >= 0.0 && top.y + top.h < low.y
-        assert top.x + top.w == width - desk.base.PAD && low.x + low.w == width - desk.base.PAD
-        assert low.y + low.h == if width < 400.0 { card.y - desk.base.CARD_GAP } else { 300.0 - desk.base.PAD }
+        assert top.x >= right.x + desk.base.PAD && low.x >= right.x + desk.base.PAD
+        assert top.right() == right.right() - desk.base.PAD && low.right() == top.right()
+        assert low.bottom() == if width < 400.0 { card.y - desk.base.CARD_GAP } else { right.bottom() - desk.base.PAD }
+        let action = scene.rect_of(undo.child("undo")) ?? { assert false; return }
+        assert low.h == desk.base.TOAST_H && action.y - low.y == low.right() - action.right()
         assert scene.rect_of(note.child("offer")) is .Some(_) && scene.rect_of(note.child("away")) is .Some(_)
         assert scene.rect_of(undo.child("undo")) is .Some(_)
     }

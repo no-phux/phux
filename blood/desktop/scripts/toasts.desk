@@ -1,0 +1,31 @@
+# A closed pane leaves Undo inside the remaining right-hand pane.
+# before mkdir -p "$XDG_CONFIG_HOME/phux"; printf 'pane-material = "glass"\n' > "$XDG_CONFIG_HOME/phux/desktop.toml"
+focus
+size 880 580
+wait $
+run split-right
+type echo right-$((2+3))
+key enter
+wait right-5
+run split-down
+type echo lower-$((1+1))
+key enter
+wait lower-2
+run close-pane
+wait Closed
+shot rounded.png
+size 540 420
+wait Undo
+shot narrow.png
+run undo
+wait lower-2
+size 880 580
+run settings
+wait Corner style
+click Corner style
+wait Angular
+key escape
+wait lower-2
+run close-pane
+wait Closed
+shot angular.png
