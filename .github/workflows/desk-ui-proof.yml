@@ -61,9 +61,14 @@ jobs:
           set -euo pipefail
           bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
           mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
-          gh release download --repo no-phux/phux v0.190.1 --pattern 'phux-v*-aarch64-apple-darwin.tar.gz'
-          tar -xzf phux-v*.tar.gz
-          phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
+          # The desktop speaks 2.0. Test it with the CLI on the Blood channel.
+          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
+          archive="$(named name)"
+          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          echo "$(named sha256)  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" "${archive%.tar.gz}/phux"
+          phux="$PWD/${archive%.tar.gz}/phux"
           ls -l "$phux" "$RUNNER_TEMP/desk"
           echo "phux=$phux" >>"$GITHUB_OUTPUT"
       - name: Use the whole app

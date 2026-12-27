@@ -200,6 +200,7 @@ for mode in dark light; do
   act chord return
   sleep 1
   shot split
+  second="$(newest "$first")"
   mouse "$first"
   act press 0.9 0.9
   act chord cmd-k
@@ -222,7 +223,7 @@ for mode in dark light; do
   sleep 1
   shot settings
   act click Theme
-  reads "the themes open" "Gruvbox Dark"
+  reads "the themes open" "Dracula"
   shot themes
   act chord escape
   sleep 1
@@ -248,7 +249,7 @@ for mode in dark light; do
   system_is "$mode"
   looks "$mode" "and back"
   # From inside the pane: a question from outside, of a shell at its prompt, is none.
-  act type "clear; '$phux' ask --id q-$mode --suggest Yes --suggest No . 'Ship it to the $mode side?' && read answer && echo heard-\$answer"
+  act type "clear; answer=\$('$phux' ask --wait --id q-$mode --suggest Yes --suggest No . 'Ship it to the $mode side?') && echo heard-\$answer"
   act chord return
   reads "a question is counted" "Waiting 1"
   shot question
@@ -257,14 +258,14 @@ for mode in dark light; do
   sleep 1
   shot waiting
   act click Yes
-  prints "the answer arrives" "heard-Yes" work:0.1
+  prints "the answer arrives" "heard-Yes" "$second"
   act tree >"$out/tree-$mode.txt"
   act menus >"$out/menus-$mode.txt"
   act picture "$out/$mode-01-start.png"
   act chord cmd-v
   sleep 2
   # Its name goes over two rows.
-  finds "phux-upload-" bash -c '"$1" snapshot work:0.1 | tr -d "\n"' - "$phux"
+  finds "phux-upload-" bash -c '"$1" snapshot "$2" | tr -d "\n"' - "$phux" "$second"
   result $? "a picture is pasted as a file"
   shot picture
   act chord ctrl-c 2>/dev/null
@@ -276,14 +277,14 @@ for mode in dark light; do
   shot password
   act type secret
   act chord return
-  finds "got-6" "$phux" snapshot work:0.1
+  finds "got-6" "$phux" snapshot "$second"
   result $? "the password arrives"
   finds "secure false" act secure
   result $? "and the keyboard is free again"
   act drag 0.32 0.31 "$home/a folder"
-  prints "a dropped folder is its path, quoted" "a folder'" work:0.0
+  prints "a dropped folder is its path, quoted" "a folder'" "$first"
   act drag 0.32 0.31 "dropped-$mode"
-  prints "dropped text is typed" "dropped-$mode" work:0.0
+  prints "dropped text is typed" "dropped-$mode" "$first"
   open -a "$app" "$home/a folder"
   sleep 2
   shot folder
@@ -308,7 +309,7 @@ for mode in dark light; do
   begin
   sleep 1
   shot opened-again
-  prints "the panes went on" "dropped-$mode" work:0.0
+  prints "the panes went on" "dropped-$mode" "$first"
   if [ "$mode" = dark ]; then asked_to_quit "asked to quit"; else no_window_quits; fi
   leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"
