@@ -1,6 +1,6 @@
 //! Binary-level tests for `phux new --empty` with no server running.
-//! The server it starts carries no seed session, so the only
-//! session is the empty one that was asked for, including when that session
+//! The server it starts carries no seed session, so beside
+//! the intake there is only the empty one that was asked for, including when that session
 //! is named `default`, the name an ordinary auto-spawn would have seeded.
 
 use crate::common;
@@ -36,7 +36,7 @@ fn parked_server(name: &str) -> (tempfile::TempDir, PathBuf, common::AutoSpawned
 }
 
 /// `phux new --empty --json -s NAME` against no server: the server it starts
-/// holds exactly one session, the empty `NAME`.
+/// holds the intake and the empty `NAME`.
 fn new_empty_starts_only(name: &str) {
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("phux2.sock");
@@ -52,7 +52,7 @@ fn new_empty_starts_only(name: &str) {
     let doc: serde_json::Value = serde_json::from_str(&out.stdout).expect("new json");
     assert_eq!(doc["session"], name);
     assert!(doc["terminal_id"].is_null());
-    assert_eq!(session_names(&socket), [name]);
+    assert_eq!(session_names(&socket), [name, "intake"]);
 
     drop(server);
     drop(dir);

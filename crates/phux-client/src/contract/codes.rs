@@ -53,8 +53,6 @@ pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn_outcome_unknown";
 pub const SELECTOR_NOT_SINGLE: &str = "selector_not_single";
 /// A spatial edit selector resolved to a satellite pane (local-only).
 pub const SATELLITE_TARGET: &str = "satellite_target";
-/// The server rejected a layout mutation for another reason.
-pub(crate) const LAYOUT_REJECTED: &str = "layout_rejected";
 /// The server predates cross-session moves (no `MOVE_RESOURCE` support).
 pub const SERVER_TOO_OLD: &str = "server_too_old";
 /// A local config-registry operation failed: a `[[plugins]]` /
@@ -282,7 +280,7 @@ pub const TIMED_OUT: &str = "timed_out";
 mod spatial;
 pub use spatial::*;
 
-// What `phux mission` refuses with.
+// What the store of mail and claims refuses with.
 mod mission;
 pub use mission::*;
 

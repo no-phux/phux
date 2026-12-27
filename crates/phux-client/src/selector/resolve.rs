@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use phux_protocol::ids::{ResourceId, ResourceKind, SessionId};
+use phux_protocol::ids::{ResourceId, SessionId};
 use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::layout::ArrangementDoc;
@@ -13,7 +13,7 @@ use super::{parse, resolve_agent};
 /// Resolve a parsed [`Selector`] to the [`ResourceId`]s it names; empty on
 /// a miss.
 #[must_use]
-pub fn resolve(selector: &Selector, snapshot: &SessionSnapshot) -> Vec<ResourceId> {
+pub(crate) fn resolve(selector: &Selector, snapshot: &SessionSnapshot) -> Vec<ResourceId> {
     resolve_with_tags(selector, snapshot, &TagIndex::new())
 }
 
@@ -155,29 +155,6 @@ fn resolve_key(
     }
 }
 
-/// The live session a whole-session selector (`.` or `name`) targets, so
-/// `phux kill` can tear it down in one round trip; `None` for every
-/// narrower form.
-#[must_use]
-pub(crate) fn whole_session_name(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
-    let session_id = match selector {
-        Selector::Current => snapshot.focused_session,
-        Selector::Session(name) => session_id_by_name(snapshot, name)?,
-        Selector::Group(..)
-        | Selector::Pane(..)
-        | Selector::ResourceId(_)
-        | Selector::SatelliteResourceId { .. }
-        | Selector::Tag(_)
-        | Selector::Agent(_)
-        | Selector::Key(_) => return None,
-    };
-    snapshot
-        .sessions
-        .iter()
-        .find(|s| s.id == session_id)
-        .map(|s| s.name.clone())
-}
-
 /// Render a wire id as the canonical direct selector (`@N` or `host/@N`),
 /// which round-trips through [`parse`].
 #[must_use]
@@ -186,77 +163,6 @@ pub fn format_terminal_id(id: &ResourceId) -> String {
         ResourceId::Local { id } => format!("@{id}"),
         ResourceId::Satellite { host, id } => format!("{}/@{id}", host.as_str()),
     }
-}
-
-/// One resolved resource and the kind the snapshot lists it as, so a verb
-/// can dispatch on the kind ([`crate::read`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved {
-    /// The resource.
-    pub id: ResourceId,
-    /// Its kind.
-    pub kind: ResourceKind,
-    /// The resource it is bound to, when the snapshot names one: an agent
-    /// session's or a document's pane.
-    pub parent: Option<ResourceId>,
-}
-
-impl Resolved {
-    /// `id` with the kind and parent `snapshot` lists for it. A resource the
-    /// snapshot does not list is taken as a Terminal, the kind every verb
-    /// assumed before kinds were dispatched, so the server's own answer
-    /// stands.
-    #[must_use]
-    pub(crate) fn in_snapshot(snapshot: &SessionSnapshot, id: ResourceId) -> Self {
-        let info = crate::resource::find(snapshot, &id);
-        Self {
-            kind: info.map_or(ResourceKind::Terminal, |info| info.kind),
-            parent: info.and_then(|info| info.parent.clone()),
-            id,
-        }
-    }
-}
-
-/// Choose one pane from a selector's `candidates`: the `focused` one if
-/// present, else the first; `None` on a miss.
-#[must_use]
-pub(crate) fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Option<ResourceId> {
-    candidates
-        .iter()
-        .find(|id| *id == focused)
-        .or_else(|| candidates.first())
-        .cloned()
-}
-
-/// The refusal for a `#tag` matching more than one pane, for a verb that
-/// acts on one pane: `#tests matches 2 panes (@2 in build, @27 in b2); name
-/// one`. `None` for any other selector or a single match.
-///
-/// Every single-pane resolver asks this before [`pick_target_pane`], which
-/// would otherwise act on the first match while the help says a tag
-/// addresses every pane that has it.
-#[must_use]
-pub(crate) fn ambiguous_tag(
-    selector: &Selector,
-    candidates: &[ResourceId],
-    snapshot: &SessionSnapshot,
-) -> Option<String> {
-    if !matches!(selector, Selector::Tag(_)) || candidates.len() < 2 {
-        return None;
-    }
-    let panes: Vec<String> = candidates
-        .iter()
-        .map(|id| {
-            let pane = format_terminal_id(id);
-            crate::spawn::session_name_for_terminal(snapshot, id)
-                .map_or_else(|| pane.clone(), |session| format!("{pane} in {session}"))
-        })
-        .collect();
-    Some(format!(
-        "{selector} matches {} panes ({}); name one",
-        candidates.len(),
-        panes.join(", ")
-    ))
 }
 
 fn resolve_wire_id(snapshot: &SessionSnapshot, wanted: ResourceId) -> Vec<ResourceId> {

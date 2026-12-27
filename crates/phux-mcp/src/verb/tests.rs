@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{call, cli_inputs, input, words};
+use super::{call, cli_inputs, words};
 use crate::cli_adapter::{CliAdapter, fake};
 use crate::tools::{Handler, ToolError, ToolSpec, registry};
 
@@ -15,14 +15,10 @@ fn spec(name: &str) -> &'static ToolSpec {
         .unwrap_or_else(|| panic!("no tool {name}"))
 }
 
-/// The tools that are their verb as it stands, and those of a share, which are
-/// it on a 2.0 server.
+/// The tools that are their verb as it stands.
 fn taken() -> Vec<&'static ToolSpec> {
     registry()
-        .filter(|spec| {
-            matches!(spec.handler, Handler::Verb)
-                || crate::share_tools::is_verb(spec.name, &json!({ "socket": TWO }))
-        })
+        .filter(|spec| matches!(spec.handler, Handler::Verb))
         .collect()
 }
 
@@ -55,9 +51,6 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
             .keys()
         {
             // Its place is not a flag: [`CASES`] has it, or `watch` does.
-            if input(spec.name, &mut json!({ key: "x" })).is_some() {
-                continue;
-            }
             if matches!(
                 key.as_str(),
                 "op" | "area" | "decision" | "apply" | "url" | "max_events"
@@ -76,15 +69,7 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
         }
     }
     refused.sort();
-    assert_eq!(
-        refused,
-        [
-            "phux_share_read line",
-            "phux_share_read max_bytes",
-            "phux_share_read max_lines",
-            "phux_share_read offset",
-        ]
-    );
+    assert!(refused.is_empty(), "{refused:?}");
     Ok(())
 }
 
@@ -139,11 +124,6 @@ async fn what_is_refused_here_starts_nothing() {
             "phux_tree_wait",
             json!({ "target": "@1", "until": "x", "timeout_secs": 0 }),
             "timeout_secs",
-        ),
-        (
-            "phux_share_read",
-            json!({ "name": "n", "path": "p", "line": 1 }),
-            "`line` of phux_share_read does not work on a phux 2.0",
         ),
     ] {
         let no = said(name, args, &phux).await.unwrap_err();
@@ -240,15 +220,4 @@ async fn no_text_is_on_the_command_line() {
         let mut words = fake::logged(&log).into_iter();
         assert!(words.any(|word| word.ends_with(text)), "{name}");
     }
-}
-
-/// `phux share write` has no argument for it.
-#[tokio::test]
-async fn the_text_of_a_file_follows_the_words() -> Tested {
-    let (dir, phux, _) = fake::cli("cat > \"$(dirname \"$0\")/read\"\necho '{}'\n");
-    let args = json!({ "name": "n", "path": "p", "if_absent": true, "text": "a\nb" });
-    said("phux_share_write", args, &phux).await?;
-    let read = std::fs::read_to_string(dir.path().join("read"))?;
-    assert_eq!(read, "a\nb");
-    Ok(())
 }

@@ -264,7 +264,7 @@ pub(crate) struct RmArgs {
 #[usage(
     example = "phux relaunch @7",
     example = "phux relaunch --approve-raw ^3f9a2c",
-    after_help = "See also: `phux restore` relaunches every pane a server restart ended, and `phux mission restore` brings back an archived task."
+    after_help = "See also: `phux restore` relaunches every pane a server restart ended."
 )]
 pub(crate) struct RelaunchArgs {
     /// The pane to start again.
@@ -290,7 +290,7 @@ pub(crate) struct RelaunchArgs {
 #[usage(
     example = "phux restore",
     example = "phux restore --dry-run work",
-    after_help = "See also: `phux relaunch` starts one stopped pane, and `phux mission restore` brings back an archived task."
+    after_help = "See also: `phux relaunch` starts one stopped pane."
 )]
 pub(crate) struct RestoreArgs {
     /// Only this session's panes.

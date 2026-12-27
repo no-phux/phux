@@ -26,6 +26,3 @@ pub(crate) async fn post(target: &GrantValue, counts: Counts) -> Result<u16, Str
     });
     super::post_json(target, &body).await
 }
-
-#[cfg(test)]
-mod tests {}

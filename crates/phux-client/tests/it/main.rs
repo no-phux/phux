@@ -10,12 +10,4 @@
     reason = "integration tests"
 )]
 
-mod support;
-
-mod connection;
 mod native_controller;
-mod polling_reuse;
-mod quic_spawn_stream;
-mod search;
-mod upload;
-mod wait_wake;

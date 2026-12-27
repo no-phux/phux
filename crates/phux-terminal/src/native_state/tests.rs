@@ -210,5 +210,4 @@ fn lease_through(
 }
 
 mod bootstrap;
-mod browser_fixture;
 mod history;

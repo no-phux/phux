@@ -195,16 +195,6 @@ impl ReloadingWorkloadRegistry {
             })
     }
 
-    /// The active share credential for a verified TLS leaf: its id and the
-    /// grants still current. A terminal or satellite credential is `None`.
-    #[must_use]
-    pub(crate) fn lookup_share_certificate(
-        &self,
-        certificate: &[u8],
-    ) -> Option<(super::CredentialId, Vec<phux_protocol::share::ShareScope>)> {
-        self.current().lookup_share_certificate(certificate)
-    }
-
     /// Whether satellite credential `id` is still active as `name` right now.
     #[must_use]
     pub(crate) fn satellite_is_active(&self, id: &str, name: &str) -> bool {

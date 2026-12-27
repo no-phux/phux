@@ -13,6 +13,8 @@ judges = [
   "server2::first_use::the_first_command_starts_it_and_the_next_comes_back",
   "server2::no_server::a_client_that_loses_the_server_does_not_start_it_again",
   "server2::no_server::who_goes_there_starts_it_and_who_only_looks_does_not",
+  "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not",
+  "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket",
   "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server",
   "lifecycle_e2e::ssh_bootstrap_e2e::a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks",
   "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_falls_back_when_the_host_cannot_bootstrap",

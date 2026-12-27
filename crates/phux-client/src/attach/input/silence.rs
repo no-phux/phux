@@ -6,39 +6,6 @@ use phux_protocol::input::key::{ModSet, PhysicalKey};
 use super::key::{alt_key, make_named_key};
 use super::{State, StdinParser};
 
-/// What is known of the outer terminal that decides the wait.
-#[derive(Debug, Default)]
-pub(super) struct Silence {
-    link: bool,
-    asked: bool,
-    /// The terminal said that it disambiguates: an Escape and an Alt chord
-    /// have sequences of their own, so the ESC of a key always begins one.
-    named: bool,
-}
-
-impl Silence {
-    pub(super) const fn new() -> Self {
-        Self {
-            link: false,
-            asked: false,
-            named: false,
-        }
-    }
-
-    /// Reads the parameters of `CSI ? flags u`, the answer about the kitty
-    /// keyboard. Answers whether it was one.
-    pub(super) fn hear(&mut self, params: &[u8]) -> bool {
-        let Some(flags) = params.strip_prefix(b"?") else {
-            return false;
-        };
-        self.named = self.asked
-            && flags
-                .last()
-                .is_some_and(|b| b.is_ascii_digit() && b & 1 == 1);
-        true
-    }
-}
-
 impl StdinParser {
     /// The last byte of the sequence in progress, if it could be a key instead:
     /// ESC for a lone one, `O` for `ESC O`.

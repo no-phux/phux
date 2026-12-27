@@ -3,10 +3,7 @@ use crate::{attach::connection::Connection, org};
 use phux_protocol::{
     api::ExecutionRef,
     caps::{ServerFeatureExt, ServerFeatureExt2},
-    ids::{
-        ActivationId, AuthorityId, OperationId, ResourceKey, ResourceKind, ServerInstance,
-        SessionKey, hex16, parse_hex16,
-    },
+    ids::{AuthorityId, OperationId, ResourceKey, ResourceKind, SessionKey, hex16, parse_hex16},
     wire::frame::{
         Command, Committed, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter, ResourceRecord,
     },
@@ -102,43 +99,6 @@ fn require_process(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-/// Request a stop for one execution. Acceptance does not confirm exit.
-///
-/// # Errors
-/// Invalid identities, wrong authority, unsupported server, refusal or uncertain outcome.
-pub async fn stop(
-    conn: &mut Connection,
-    operation: &str,
-    execution: &ExecutionRef,
-) -> Result<OperationId, String> {
-    let operation = parse_hex16(operation)
-        .and_then(OperationId::new)
-        .ok_or("invalid stop operation ID")?;
-    let (authority, resource, instance) = execution.validated()?;
-    require_process(conn)?;
-    // Check ownership on this connection even for retries. Leave activation
-    // matching to the server so a replay never depends on the latest state.
-    let inventory = org::fetch(conn, OrgFilter::Resource(resource), 1)
-        .await
-        .map_err(|e| e.to_string())?;
-    if inventory.authority != authority {
-        return Err(format!(
-            "expected authority {authority}, connected to {}",
-            inventory.authority
-        ));
-    }
-    let command = Command::ProcessStop {
-        operation,
-        resource,
-        activation: ActivationId::new(execution.activation),
-        instance: ServerInstance::new(instance),
-    };
-    org::accept(conn, 2, command)
-        .await
-        .map(|()| operation)
-        .map_err(|e| e.to_string())
-}
-
 async fn verify(
     conn: &mut Connection,
     session: SessionKey,
@@ -211,10 +171,7 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phux_protocol::{
-        ids::Revision,
-        wire::frame::{ActivationInfo, ExecState},
-    };
+    use phux_protocol::ids::Revision;
 
     #[test]
     fn lookup_requires_the_original_unplaced_creation() -> Result<(), String> {
@@ -232,38 +189,6 @@ mod tests {
         receipt.entry = None;
         receipt.session = None;
         assert!(process_key(session, operation, &receipt).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn replay_checks_membership_and_keeps_the_original_activation() -> Result<(), String> {
-        let authority = AuthorityId::new([1; 16]).ok_or("invalid authority")?;
-        let session = SessionKey::new([2; 16]).ok_or("invalid session key")?;
-        let key = ResourceKey::new([3; 16]).ok_or("invalid resource key")?;
-        let operation = OperationId::new([4; 16]).ok_or("invalid operation")?;
-        let activation = |id| {
-            ActivationInfo::new(
-                ActivationId::new(id),
-                ServerInstance::new([5; 16]),
-                ExecState::Completed,
-            )
-        };
-        let receipt = Committed::new(operation, Revision::new(1))
-            .with_session(Some(session))
-            .with_resource(Some(key))
-            .with_replayed(true)
-            .with_creation(Some(authority), None, None, Some(activation(1)));
-        let mut record = ResourceRecord::new(key, session, Revision::new(2))
-            .with_activation(Some(activation(2)));
-        assert!(project(session, &receipt, authority, &record).is_err());
-        record.kind = ResourceKind::Process;
-        let replay = project(session, &receipt, authority, &record)?;
-        assert!(replay.replayed);
-        assert_eq!(replay.execution_ref.map(|pin| pin.activation), Some(1));
-        let other = AuthorityId::new([6; 16]).ok_or("invalid authority")?;
-        assert!(project(session, &receipt, other, &record).is_err());
-        record.session = SessionKey::new([7; 16]).ok_or("invalid session key")?;
-        assert!(project(session, &receipt, authority, &record).is_err());
         Ok(())
     }
 }

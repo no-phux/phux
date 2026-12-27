@@ -15,8 +15,6 @@ use crate::json;
 use crate::keys::KeySpec;
 
 mod budget;
-#[cfg(feature = "decision-inbox")]
-pub(crate) use budget::Meter;
 mod script;
 mod types;
 

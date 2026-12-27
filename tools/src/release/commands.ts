@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { nameBuild } from "./build-name.ts";
 import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { isCommitChannel } from "./manifest.ts";
@@ -53,6 +54,18 @@ export const commands: Record<string, Command> = {
   "dispatch-integration-publishes": {
     summary: "Dispatch agent-integration-release.yml for each of TAGS and wait for it.",
     run: () => dispatchIntegrations(),
+  },
+  "build-name": {
+    summary: "Write into a finished phux which build it is",
+    usage: "PHUX next|blood COMMIT",
+    run([phux, channel, commit, ...extra]) {
+      if (extra.length > 0) throw new UsageError("expected a program, a channel and a commit");
+      return nameBuild(
+        required(phux, "PHUX"),
+        required(channel, "CHANNEL"),
+        required(commit, "COMMIT"),
+      );
+    },
   },
   "changelog-section": {
     summary: "Print or write one release tag's Keep-a-Changelog section, as of the tag.",

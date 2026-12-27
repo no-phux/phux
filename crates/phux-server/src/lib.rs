@@ -41,7 +41,6 @@ pub(crate) mod policy;
 pub(crate) mod push;
 pub mod runtime;
 pub(crate) mod secure_file;
-pub(crate) mod share;
 pub(crate) mod ssh_agent;
 pub mod state;
 pub mod telemetry;

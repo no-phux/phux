@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use phux_protocol::input::InputEvent;
@@ -237,9 +236,7 @@ pub struct SessionKernel<E: EngineAdapter> {
     frozen_now_ms: std::cell::Cell<Option<u64>>,
     /// Consecutive frames dropped off the current generations, per resource.
     benign_drops: HashMap<ResourceId, u32>,
-    /// Native default clock. Web hosts inject their own monotonic time because
-    /// `std::time::Instant::now` panics on `wasm32-unknown-unknown`.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Native default clock. [`Self::inject_now`] replaces it.
     monotonic_origin: Instant,
 }
 impl<E: EngineAdapter> std::fmt::Debug for SessionKernel<E> {
@@ -301,7 +298,6 @@ impl<E: EngineAdapter> SessionKernel<E> {
             clock_frozen: false,
             frozen_now_ms: std::cell::Cell::new(None),
             benign_drops: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             monotonic_origin: Instant::now(),
         }
     }
@@ -333,10 +329,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
         if let Some(now_ms) = self.injected_now_ms.or_else(|| self.frozen_now_ms.get()) {
             return now_ms;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         let now_ms = u64::try_from(self.monotonic_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
-        #[cfg(target_arch = "wasm32")]
-        let now_ms = 0;
         if self.clock_frozen {
             self.frozen_now_ms.set(Some(now_ms));
         }

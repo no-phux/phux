@@ -18,6 +18,3 @@ use phux_perf::Counter;
 pub(crate) static AUDIT_WRITE_FAILURES: Counter = Counter::new();
 
 // --- gauges, refreshed when a report is taken -----------------------------
-
-#[cfg(test)]
-mod tests {}

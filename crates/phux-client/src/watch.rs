@@ -7,27 +7,17 @@
 //! Terminals, and follows spawns/closes to keep the record set current. An
 //! additive accelerator of the [`crate::wait`] poll floor.
 
-use std::path::Path;
-
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::FrameKind;
 
 use crate::agent_meta::AgentRecord;
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
 
 mod event;
-mod event_org;
 mod fleet;
 mod metadata;
-#[cfg(test)]
-mod tests;
 
-pub use event::{WatchEvent, event_json};
+pub(crate) use event::WatchEvent;
 pub use fleet::{FleetSubscription, subscribe_fleet_after};
 pub(crate) use metadata::{ControllerUpdate, PortsUpdate};
-
-use metadata::subscribe_records;
 
 /// One observed change to a Terminal's `phux.agent/v1` record.
 ///
@@ -55,38 +45,4 @@ pub enum WatchItem {
     Controller(ControllerUpdate),
     /// A `METADATA_CHANGED` frame for the `phux.ports/v1` key.
     Ports(PortsUpdate),
-}
-
-/// Open a connection and register the watch subscriptions, before reading
-/// anything.
-///
-/// A level read sent next on this same connection is answered
-/// after the subscription registers, so no transition between the two is
-/// lost (`phux agent wait`, ADR-0076 point 5).
-pub async fn subscribe(
-    socket: &Path,
-    terminal: Option<ResourceId>,
-) -> Result<Connection, AttachError> {
-    let mut conn = Connection::connect(socket).await?;
-    send_subscriptions(&mut conn, terminal, None).await?;
-    Ok(conn)
-}
-
-/// Register the watch subscriptions on `conn`: events for `terminal` (from
-/// journal sequence `after_seq` when resuming), plus its `phux.agent/v1`
-/// record.
-async fn send_subscriptions(
-    conn: &mut Connection,
-    terminal: Option<ResourceId>,
-    after_seq: Option<u64>,
-) -> Result<(), AttachError> {
-    conn.send(&FrameKind::SubscribeEvents {
-        terminal: terminal.clone(),
-        after_seq,
-    })
-    .await?;
-    if let Some(id) = terminal {
-        subscribe_records(conn, &id).await?;
-    }
-    Ok(())
 }

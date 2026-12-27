@@ -11,11 +11,10 @@
     reason = "argv and parsed args are deliberately adjacent in canonical CLI adapters"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use phux_client::attach::AttachError;
-use phux_client::contract::{Refusal, error_document, transport_refusal};
+use phux_client::contract::{Refusal, error_document};
 use phux_client::selector::{self, Selector};
 use serde_json::{Value, json};
 
@@ -29,8 +28,6 @@ include!("tools/dispatch.rs");
 include!("tools/input.rs");
 include!("tools/lifecycle.rs");
 include!("tools/parsing.rs");
-include!("tools/tests.rs");
-include!("tools/error_tests.rs");
 
 /// Longest `timeout_secs` any bounded tool accepts. A tool call that never
 /// returns wedges its host, so no bounded tool has an unbounded mode.
@@ -56,3 +53,5 @@ pub(crate) fn bounded_timeout_secs(args: &Value, default: Option<u64>) -> Result
         },
     )
 }
+
+include!("tools/tests.rs");

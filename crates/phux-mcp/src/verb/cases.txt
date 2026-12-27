@@ -78,18 +78,6 @@ phux_git {"target":"@1","op":"log","path":"f","skip":1,"limit":2}
     git log --limit 2 --skip 1 --json -- @1 f
 phux_git {"target":"@1","op":"show","sha":"abcd"}
     git show --json -- @1 abcd
-phux_share_ls {"name":"n","prefix":"p"}
-    share ls --prefix p --json -- n
-phux_share_read {"name":"n","path":"p"}
-    share read --json -- n p
-phux_share_edit {"name":"n","path":"p","base_rev":1,"old":"-","new":"b"}
-    share edit --base-rev 1 --new b --old=- --json -- n p
-phux_share_grep {"name":"n","pattern":"x","path":"p"}
-    share grep --prefix p --json -- n x
-phux_share_changes {"name":"n","since_seq":4}
-    share changes --after 4 --json -- n
-phux_share_rm {"name":"n","path":"p"}
-    share rm --json -- n p
 phux_app_open {"name":"chrome","browser":true,"url":"http://x","headless":true}
     spawn --app chrome --browser http://x --headless --json
 phux_show {"what":"/a/plan.md","type":"md","network":true,"target":"@1"}

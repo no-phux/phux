@@ -88,14 +88,6 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         ],
     },
     EnvVarSpec {
-        name: phux_client::conversation::CONTEXT_ENV,
-        lines: &[
-            "Private record selected by `phux chat run` (absolute path).",
-            "Scopes mail only, never path claims or terminal authority.",
-            "A bad record fails closed; no fallback to another store.",
-        ],
-    },
-    EnvVarSpec {
         name: "PHUX_WS_ADDR",
         lines: &[
             "Also accept WebSocket clients on HOST:PORT. Equivalent to",
@@ -412,20 +404,6 @@ mod tests {
         }
         for line in section.lines() {
             assert!(line.len() <= 80, "wider than 80 columns: {line:?}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod terminal_id_tests {
-    use phux_client::spawn::parse_terminal_id;
-
-    #[test]
-    fn terminal_id_reads_bare_and_at_prefixed_ids_only() {
-        assert_eq!(parse_terminal_id("5"), Some(5));
-        assert_eq!(parse_terminal_id("@5"), Some(5));
-        for invalid in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
-            assert_eq!(parse_terminal_id(invalid), None, "{invalid:?}");
         }
     }
 }

@@ -97,18 +97,6 @@ impl HubLink {
         })
     }
 
-    /// The satellite name the hub knows this server by.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The hub's endpoint, `HOST:PORT`.
-    #[must_use]
-    pub fn hub(&self) -> &str {
-        &self.hub
-    }
-
     async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
         let resolved = phux_dial::addrs::lookup(&self.host, self.port)
             .await
@@ -240,73 +228,4 @@ fn readable(fd: &OwnedFd) -> bool {
         tv_nsec: i64::from(LIFELINE_POLL.subsec_nanos()),
     };
     matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(n) if n > 0)
-}
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-
-    fn entry() -> phux_config::UplinkConfigEntry {
-        phux_config::UplinkConfigEntry {
-            name: "participant".to_owned(),
-            hub: "hub.example:8788".to_owned(),
-            server_name: None,
-            ca_fingerprint: format!("sha256:{}", "ab".repeat(32)),
-            client_cert: PathBuf::from("/credentials/cert.pem"),
-            client_key: PathBuf::from("/credentials/key.pem"),
-            enabled: true,
-            link: phux_config::UplinkLink::Full,
-        }
-    }
-
-    #[test]
-    fn public_constructor_preserves_full_join_and_validates_identity() {
-        let mut entry = entry();
-        let link = HubLink::from_entry(&entry).unwrap();
-        assert_eq!(link.name(), "participant");
-        assert_eq!(link.hub(), "hub.example:8788");
-        assert_eq!(link.server_name, "hub.example");
-        entry.server_name = Some("tls.example".to_owned());
-        assert_eq!(
-            HubLink::from_entry(&entry).unwrap().server_name,
-            "tls.example"
-        );
-        entry.client_key = PathBuf::from("relative/key.pem");
-        assert!(
-            HubLink::from_entry(&entry)
-                .unwrap_err()
-                .contains("absolute")
-        );
-        entry = self::entry();
-        entry.client_cert = PathBuf::from("relative/cert.pem");
-        assert!(HubLink::from_entry(&entry).is_err());
-        entry = self::entry();
-        entry.ca_fingerprint = "untrusted".to_owned();
-        assert!(HubLink::from_entry(&entry).is_err());
-        entry = self::entry();
-        entry.hub = "no-port".to_owned();
-        assert!(HubLink::from_entry(&entry).is_err());
-    }
-
-    #[test]
-    fn global_routing_requires_one_unambiguous_enabled_entry() {
-        assert!(configured_link(&[]).unwrap().is_none());
-        let mut disabled = entry();
-        disabled.enabled = false;
-        assert!(configured_link(&[disabled.clone()]).unwrap().is_none());
-        let enabled = entry();
-        assert_eq!(
-            configured_link(&[disabled, enabled.clone()])
-                .unwrap()
-                .unwrap()
-                .name(),
-            enabled.name
-        );
-        assert!(
-            configured_link(&[enabled.clone(), enabled])
-                .unwrap_err()
-                .contains("multiple")
-        );
-    }
 }

@@ -42,6 +42,9 @@ pub(crate) fn dispatch(
 fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
     match command {
         Command::AgentStatsWorker { publish } => commands::agent_stats::run(publish, socket),
+        Command::Keeper { idle_exit } => {
+            commands::store::keeper(idle_exit.map(commands::duration::DurationArg::secs_ceil))
+        }
         Command::Attach(args) => commands::attach_cli::run(args, socket),
         Command::Server(args) => commands::server::run(args, socket),
         Command::RuntimeInfo(args) => commands::runtime_info::run(args.json.json),
@@ -85,21 +88,14 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Pair(args) => commands::pair::run(args, socket),
         Command::Policy(args) => commands::policy::run(&args),
         Command::Workload(args) => commands::workload::run(args),
-        Command::Fleet(args) => commands::fleet::run(&args, socket),
         Command::Completion(args) => commands::completion::run(args),
         Command::Man(_) => commands::man::run(),
         // Returned above, before process-global setup.
         Command::Mcp(..) => ExitCode::FAILURE,
         Command::Skill(args) => skill::dispatch(args.action, args.scope, socket),
-        Command::Mission(args) => commands::mission::run(args, socket),
         Command::Mail(args) => commands::coord::mail(args),
-        #[cfg(feature = "decision-inbox")]
-        Command::Decision(args) => commands::decision::run(&args, socket.as_deref()),
-        Command::Share(args) => commands::share::run(args, socket),
-        Command::Chat(args) => commands::chat::run(args, socket),
         Command::Claim(args) => commands::coord::claim(args),
         Command::Worktree(args) => commands::worktree::run(args, socket),
-        Command::Project(args) => commands::project::run_project(&args.action, socket),
         Command::Doctor(args) => commands::doctor::run(args, socket),
         Command::Logs(args) => commands::logs::run(args),
         Command::PreviewUpgrade(args) => commands::preview_upgrade::run(args, socket),

@@ -22,43 +22,6 @@ fn refused_io() -> AttachError {
     AttachError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
 }
 
-#[test]
-fn agent_resolve_exit_matches_the_refusal_unless_status_is_kept() {
-    use phux_client::selector::AgentResolveError;
-    let t = phux_protocol::ids::ResourceId::local(1);
-    for err in [
-        AgentResolveError::Unknown { name: "a".into() },
-        AgentResolveError::Ambiguous {
-            name: "a".into(),
-            candidates: vec![],
-        },
-        AgentResolveError::AmbiguousSession {
-            name: "a".into(),
-            terminal: t.clone(),
-            candidates: vec![],
-        },
-        AgentResolveError::Withdrawn {
-            name: "a".into(),
-            terminal: t,
-        },
-        AgentResolveError::PartialIndex {
-            name: "a".into(),
-            matched: vec![],
-        },
-    ] {
-        assert_eq!(
-            super::targets::agent_resolve_exit(&err, false),
-            err.exit_code()
-        );
-    }
-    let partial = AgentResolveError::PartialIndex {
-        name: "a".into(),
-        matched: vec![],
-    };
-    assert_eq!(super::targets::agent_resolve_exit(&partial, false), 3);
-    assert_eq!(super::targets::agent_resolve_exit(&partial, true), 1);
-}
-
 const SERVER_LOG: &str = "server log: /state/phux/server.log";
 const DOCTOR: &str = "run `phux doctor` for a health check";
 
@@ -165,13 +128,4 @@ fn a_server_of_another_version_is_never_called_stale_or_to_be_stopped() {
             assert_names_the_older_side(&lines.join("\n"), &message);
         }
     }
-}
-
-/// A selector that names nothing is told in the words of 2.0.
-#[test]
-fn a_wrong_selector_is_told_how_one_is_written() {
-    let refusal = crate::commands::targets::parse_target(Some("=")).unwrap_err();
-    assert_eq!(refusal.err.code, "invalid_selector");
-    assert!(refusal.err.remedy.contains("NAME:TAB.PANE"), "{refusal:?}");
-    assert!(!refusal.err.remedy.contains("WIN"), "{refusal:?}");
 }

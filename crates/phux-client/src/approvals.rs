@@ -10,7 +10,7 @@
 //! decision's correlated `ERROR` arrives before the read's answer.
 
 use phux_protocol::ids::ApprovalId;
-use phux_protocol::wire::frame::{APPROVAL_KEY_PREFIX, FrameKind, Scope};
+use phux_protocol::wire::frame::{FrameKind, Scope};
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
@@ -123,33 +123,6 @@ pub enum ApprovalError {
     /// The exchange with the server failed.
     #[error(transparent)]
     Transport(#[from] AttachError),
-}
-
-/// Every action awaiting a decision on the server behind `conn`, oldest
-/// first. A record decided between the listing and its read is skipped.
-///
-/// # Errors
-///
-/// A refusal, an unparsable record, or a transport failure.
-pub async fn list(conn: &mut Connection) -> Result<Vec<Approval>, ApprovalError> {
-    let (answer, _interleaved) = conn
-        .request_metadata_keys(LIST_ID, Scope::Global)
-        .await?
-        .into_parts();
-    let keys = answer.map_err(ApprovalError::Refused)?;
-    let mut approvals = Vec::new();
-    for (index, key) in keys
-        .into_iter()
-        .filter(|key| key.starts_with(APPROVAL_KEY_PREFIX))
-        .enumerate()
-    {
-        let request_id = u32::try_from(index).map_or(u32::MAX, |i| i.saturating_add(LIST_ID + 1));
-        if let Some(approval) = read_record(conn, request_id, key).await? {
-            approvals.push(approval);
-        }
-    }
-    approvals.sort_by_key(|approval| approval.requested_at_ms);
-    Ok(approvals)
 }
 
 async fn read_record(

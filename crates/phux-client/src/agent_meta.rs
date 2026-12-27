@@ -6,15 +6,10 @@
 //! available-shell precondition (`phux agent start`, `phux run`) built on it
 //! live here too; see [`pane_shell_availability`].
 
-use std::path::Path;
 use std::time::Duration;
 
 use phux_core::screen::{ScreenState, SemanticContent};
-use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::Scope;
 use serde::{Deserialize, Serialize};
-
-use crate::attach::connection::{Answer, Connection};
 
 pub use phux_protocol::wire::frame::RESOURCE_AGENT_KEY;
 pub use phux_protocol::wire::frame::RESOURCE_ASKED_KEY;
@@ -49,35 +44,6 @@ pub struct PaneOccupantRecord {
     pub icon: Option<String>,
 }
 
-impl PaneOccupantRecord {
-    /// Whether whatever asked this pane a question is gone: the pane's own
-    /// shell has the foreground and is not reading a line, so a typed answer
-    /// would run as a command. A shell running `phux ask … && read x` holds
-    /// the foreground while it reads the answer; that asker is still here.
-    #[must_use]
-    pub const fn asker_gone(&self) -> bool {
-        self.is_pane_shell && !self.line_mode
-    }
-}
-
-/// Parse a `phux.pane-occupant/v1` value. Malformed or future-incompatible
-/// records are absent evidence, never an available-shell answer.
-#[must_use]
-pub(crate) fn parse_pane_occupant(bytes: &[u8]) -> Option<PaneOccupantRecord> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    if !value.is_object() {
-        return None;
-    }
-    let record: PaneOccupantRecord = serde_json::from_value(value).ok()?;
-    if record.foreground.is_empty()
-        || record.foreground.chars().any(char::is_control)
-        || record.foreground.contains('/')
-    {
-        return None;
-    }
-    Some(record)
-}
-
 // The available-shell precondition: the server-published occupant record is
 // the process truth; OSC-133 marks are a conservative cross-check (a mark on
 // the cursor row corroborates, marks elsewhere prove the screen is busy).
@@ -96,18 +62,6 @@ pub enum ShellCheck {
     NotAtPrompt,
     /// No marks or no cursor: shell integration is probably off.
     Unanswerable,
-}
-
-impl ShellCheck {
-    /// The wire word for `--json`.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AtPrompt => "at-prompt",
-            Self::NotAtPrompt => "not-at-prompt",
-            Self::Unanswerable => "unanswerable",
-        }
-    }
 }
 
 /// Evaluate the OSC-133 check against one screen. Scoped to the cursor's
@@ -172,56 +126,6 @@ pub fn shell_availability(
     }
 }
 
-/// Read the detector-owned occupant record, allowing its first tick to land.
-/// Absence stays distinct from `is_pane_shell: false`.
-pub async fn read_pane_occupant(
-    socket: &Path,
-    terminal: &ResourceId,
-) -> Option<PaneOccupantRecord> {
-    read_pane_occupant_within(socket, terminal, PANE_OCCUPANT_WAIT).await
-}
-
-/// [`read_pane_occupant`] with its own patience: `Duration::ZERO` reads once,
-/// for a caller sweeping many panes that cannot wait out each first tick.
-pub(crate) async fn read_pane_occupant_within(
-    socket: &Path,
-    terminal: &ResourceId,
-    wait: Duration,
-) -> Option<PaneOccupantRecord> {
-    let mut conn = Connection::connect(socket).await.ok()?;
-    let deadline = tokio::time::Instant::now() + wait;
-    let mut request_id = 70;
-    loop {
-        let reply = conn
-            .request_metadata(
-                request_id,
-                Scope::Resource(terminal.clone()),
-                RESOURCE_PANE_OCCUPANT_KEY.to_owned(),
-            )
-            .await
-            .ok()?;
-        let (answer, _) = reply.into_parts();
-        match answer {
-            Answer::Ok(Some(bytes)) => {
-                drop(conn);
-                return parse_pane_occupant(&bytes);
-            }
-            Answer::Ok(None) => {}
-            Answer::Err(_) => {
-                drop(conn);
-                return None;
-            }
-        }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            drop(conn);
-            return None;
-        }
-        tokio::time::sleep(crate::wait::DEFAULT_POLL_INTERVAL.min(remaining)).await;
-        request_id += 1;
-    }
-}
-
 /// The one `phux.agent/v1` state and attention vocabulary, shared with every
 /// client through `phux_client_core::agent_record`.
 pub use phux_client_core::agent_record::{AgentAttention, AgentState as AgentMetaState};
@@ -270,7 +174,7 @@ pub use phux_client_core::agent_record::MAX_AGENT_RECORD_BYTES;
 /// non-blank `name` is "no declared agent". The record is read by
 /// `phux_client_core::agent_record`, the one reader every client shares.
 #[must_use]
-pub fn parse_agent_record(bytes: &[u8]) -> Option<AgentRecord> {
+pub(crate) fn parse_agent_record(bytes: &[u8]) -> Option<AgentRecord> {
     let record = phux_client_core::agent_record::parse_agent_record(bytes)?;
     // An unsupported word already reads as `Normal`.
     Some(AgentRecord {
@@ -328,24 +232,6 @@ mod tests {
         };
         let parsed = parse_agent_record(&record.encode()).expect("roundtrip");
         assert_eq!(parsed, record);
-    }
-
-    #[test]
-    fn pane_occupant_is_strict_and_privacy_bounded() {
-        let record = parse_pane_occupant(br#"{"foreground":"zsh","is_pane_shell":true}"#)
-            .expect("valid occupant");
-        assert_eq!(record.foreground, "zsh");
-        assert!(record.is_pane_shell);
-
-        for malformed in [
-            br#"{"foreground":"","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"/bin/zsh","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"zsh\n","is_pane_shell":true}"#.as_slice(),
-            br#"{"foreground":"zsh"}"#.as_slice(),
-            br#"["zsh",true]"#.as_slice(),
-        ] {
-            assert_eq!(parse_pane_occupant(malformed), None, "{malformed:?}");
-        }
     }
 
     #[test]

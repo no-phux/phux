@@ -5,7 +5,6 @@ mod agents;
 mod attach;
 mod clipboard;
 mod creator;
-mod fleet;
 mod git;
 mod machines;
 mod maintain;
@@ -15,7 +14,6 @@ mod options;
 mod pane_input;
 mod pane_read;
 mod panes;
-mod project;
 mod recording;
 mod reopen;
 mod server;
@@ -24,12 +22,12 @@ mod settings;
 mod show;
 mod slot;
 mod terminfo;
+mod worktree;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
-pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
@@ -39,7 +37,6 @@ pub(crate) use self::options::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
-pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
 pub(crate) use self::reopen::*;
 pub(crate) use self::server::*;
@@ -48,6 +45,7 @@ pub(crate) use self::settings::*;
 pub(crate) use self::show::*;
 pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
+pub(crate) use self::worktree::*;
 
 use usage::Subcommands;
 
@@ -58,6 +56,17 @@ pub(crate) enum Command {
     AgentStatsWorker {
         #[usage(long)]
         publish: bool,
+    },
+
+    /// Run the background process that alone writes the work store.
+    ///
+    /// `phux mail` and `phux claim` start it on demand.
+    #[usage(hide)]
+    Keeper {
+        /// How long without a request before it exits. Default 10m. A bare
+        /// number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        idle_exit: Option<super::duration::DurationArg>,
     },
 
     #[usage(help_heading = "Scripting", display_order = 147)]
@@ -151,18 +160,16 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),
 
-    #[usage(help_heading = "Agents", display_order = 64)]
-    Mission(MissionArgs),
-
-    #[cfg(feature = "decision-inbox")]
-    #[usage(help_heading = "Agents", display_order = 64)]
-    Decision(super::decision::Args),
+    /// Tasks for agents
+    #[usage(hide)]
+    Mission(Refused),
 
     #[usage(help_heading = "Agents", display_order = 65)]
     Mail(MailArgs),
 
-    #[usage(help_heading = "Agents", display_order = 73)]
-    Chat(super::chat::ChatArgs),
+    /// Words between people and agents
+    #[usage(hide)]
+    Chat(Refused),
 
     #[usage(help_heading = "Agents", display_order = 66)]
     Claim(ClaimArgs),
@@ -236,8 +243,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 95)]
     Forward(ForwardArgs),
 
-    #[usage(help_heading = "Machines", display_order = 98)]
-    Share(super::share::ShareArgs),
+    /// Files shared with other people and agents
+    #[usage(hide)]
+    Share(Refused),
 
     #[usage(alias = "send")]
     #[usage(help_heading = "Tabs and panes", display_order = 33)]
@@ -387,8 +395,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 100)]
     Workload(WorkloadArgs),
 
-    #[usage(help_heading = "Machines", display_order = 101)]
-    Fleet(FleetArgs),
+    /// Work handed to agents on other computers
+    #[usage(hide)]
+    Fleet(Refused),
 
     #[usage(alias = "machine", help_heading = "Machines", display_order = 90)]
     Host(HostArgs),
@@ -414,8 +423,9 @@ pub(crate) enum Command {
     Doctor(DoctorArgs),
 
     #[usage(alias = "p")]
-    #[usage(help_heading = "Sessions", display_order = 18)]
-    Project(ProjectArgs),
+    /// Sessions from a recipe in a folder
+    #[usage(hide)]
+    Project(Refused),
 
     #[usage(help_heading = "Sessions", display_order = 22)]
     Worktree(WorktreeArgs),

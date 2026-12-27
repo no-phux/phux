@@ -263,18 +263,14 @@ fn a_watch_gives_the_events_that_came() {
     assert_eq!(ended["count"], 1, "{ended}");
 }
 
-/// Each says itself what it does not do, in a sentence that names it.
+/// What the verb refuses, its tool refuses with the same code.
 #[test]
-fn a_refusal_says_what_and_why() {
+fn a_refusal_is_that_of_the_verb() {
     let server = Server::new();
     let mut mcp = Mcp::on(&server);
     let verb = cli::phux(&server, &["snapshot", "--json", "@99"]).refusal();
     let (code, _) = mcp.refuses("phux_snapshot", &json!({ "target": "@99" }));
     assert_eq!(code, verb.0);
-    let line = json!({ "name": "notes", "path": "a", "line": 1 });
-    let (code, words) = mcp.refuses("phux_share_read", &line);
-    assert_eq!(code, "unsupported_server", "{words}");
-    assert!(words.contains("2.0 server yet"), "{words}");
 }
 
 /// An agent may type a password, and everybody can read `ps`.
