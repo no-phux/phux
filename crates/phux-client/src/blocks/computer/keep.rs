@@ -214,7 +214,10 @@ fn left() -> ControlFlow<()> {
 const fn end(why: &LinkError) -> &'static str {
     match why {
         LinkError::Old => "end_old",
-        LinkError::NotLetIn(_) | LinkError::Refused(_) | LinkError::Dismissed => "end_refused",
+        LinkError::NotLetIn(_)
+        | LinkError::Refused(_)
+        | LinkError::Newer
+        | LinkError::Dismissed => "end_refused",
         LinkError::Nonsense(_) => "end_nonsense",
         LinkError::Io(_) | LinkError::Over(_) | LinkError::Silent(_) | LinkError::NotOne(_) => {
             "end_dropped"
@@ -230,9 +233,10 @@ fn of(why: &LinkError, target: &Target) -> State {
             State::Refused(why.to_string())
         }
         LinkError::Old => State::Old,
-        LinkError::NotLetIn(_) | LinkError::Refused(_) | LinkError::Dismissed => {
-            State::Refused(why.to_string())
-        }
+        LinkError::NotLetIn(_)
+        | LinkError::Refused(_)
+        | LinkError::Newer
+        | LinkError::Dismissed => State::Refused(why.to_string()),
         why => State::Looking {
             why: Some(why.to_string()),
         },
