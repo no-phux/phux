@@ -100,7 +100,7 @@ impl Asker {
     ///
     /// # Errors
     ///
-    /// [`AskerError`] for `self`, `starter`, or a side of the caller, from
+    /// `AskerError` for `self`, `starter`, or a side of the caller, from
     /// one without a confirmed block.
     pub fn check(&self, said: &Phrase) -> Result<(), AskerError> {
         if !said.is_about_the_asker() {

@@ -9,14 +9,11 @@
 //! urxvt-1015 mouse reports (0-indexed cells as integer `f64`, re-quantised
 //! by the server's encoder), focus reports, and bracketed paste. DCS / OSC /
 //! SOS / PM / APC strings are absorbed and dropped, except that the host
-//! terminal's OSC 52 clipboard answer is kept for
-//! [`StdinParser::take_clipboard_reply`], its OSC 10/11 colour answers for
-//! [`StdinParser::take_default_colors`], and its cursor's shape for
-//! [`StdinParser::take_cursor_shape`].
+//! terminal's answers about its clipboard (OSC 52), its colours (OSC 10/11) and
+//! its cursor are kept for whoever asked.
 //!
 //! A bare ESC is ambiguous with the start of a sequence, so the parser stays
-//! timer-free: the driver arms an idle timer for [`StdinParser::flush_after`]
-//! and calls [`StdinParser::flush`] when it fires. Partial sequences resume
+//! timer-free: the driver arms an idle timer and calls [`StdinParser::flush`] when it fires. Partial sequences resume
 //! across [`StdinParser::feed`] calls.
 
 use phux_protocol::input::InputEvent;

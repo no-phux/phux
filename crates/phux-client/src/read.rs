@@ -1,20 +1,5 @@
-//! Kind dispatch for the verbs that address one resource.
-//!
-//! `phux snapshot` and `phux wait` read a document by its kind; `phux
-//! send-keys` and every other verb that reaches a Terminal only (`run`,
-//! `paste`, `resize`, `upload`, `take`, `give`, `signal`, `ask`, `rec`, and
-//! the agent input verbs) refuse any other kind.
-//!
-//! Their MCP tools route through it too, but read a Terminal only, so they keep their
-//! read-only annotation and name the per-kind tool for a document.
-//!
-//! The kind catalog ([`phux_protocol::kinds`]) decides. Each verb names the
-//! Terminal facet method it sends ([`Verb::terminal_method`]); a kind whose
-//! facet carries it takes the verb: today the Terminal. The document kinds
-//! are read through an attach ([`crate::tree`]); their input goes to their
-//! producer as typed intents, which keys do not map onto, so the input
-//! verbs refuse them. Any other kind, or one this build does not know, is
-//! refused with [`WrongKind`] before anything is sent.
+//! What a document that is no terminal prints as: a tree's JSON, a typed
+//! document's text, or what a picture is.
 
 use std::borrow::Cow;
 
@@ -70,7 +55,7 @@ pub(crate) fn terminal_safe(text: &str) -> Cow<'_, str> {
 }
 
 /// A document's text as a terminal shows it: [`text_of`], made
-/// [`terminal_safe`], ending in a newline. `None` when it has no text.
+/// safe to print, ending in a newline. `None` when it has no text.
 #[must_use]
 pub fn terminal_text(kind: Kind, document: &Document) -> Option<String> {
     let text = text_of(kind, document)?;
