@@ -16,13 +16,13 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 fn open_schema() -> Value {
     typed_schema::<AppOpenRequest>(
         "phux_app_open",
-        "Open a program with windows as a tile, or a web page. On Linux the program gets a screen of its own that nobody sits at, and sees neither the person's screen nor their clipboard; it is not a sandbox. On a Mac its window is on the person's screen too, and phux Server needs their permission: Screen Recording to show it, Accessibility to use it. `name` is a command on Linux, a program on a Mac, or with `url` the browser (`chrome`, `chromium`, or a path). Returns the tile as `resource_id`: read it with phux_tree_snapshot or phux_surface_snapshot, use it with phux_document_click, phux_document_type and phux_document_key, and close it with phux_app_close. If it does not start, the error says why.",
+        "Open a desktop app as a tile, or a web page. On Linux the app gets a screen of its own that nobody sits at, and sees neither the person's screen nor their clipboard; it is not a sandbox. On a Mac it is on the person's screen too, and phux Server needs their permission: Screen Recording to show it, Accessibility to use it. `name` is a command on Linux, an app's name on a Mac, or with `url` the browser (`chrome`, `chromium`, or a path). Returns the tile as `resource_id`: read it with phux_tree_snapshot or phux_surface_snapshot, use it with phux_document_click, phux_document_type and phux_document_key, and close it with phux_app_close. If it does not start, the error says why.",
     )
 }
 
 fn close_schema() -> Value {
     typed_schema::<AppCloseRequest>(
         "phux_app_close",
-        "Close what phux_app_open opened, and end its program. A window that a person had open already is not closed. Requires confirm=true.",
+        "Close what phux_app_open opened, and quit that app. What a person had open already stays open. Requires confirm=true.",
     )
 }

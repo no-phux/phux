@@ -76,14 +76,14 @@ pub(crate) struct SpawnArgs {
     #[usage(long, value_name = "PANE", conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
-    /// Open a program with windows as a tile; its arguments follow `--`. On
-    /// Linux it has a screen of its own, on a Mac it is also on yours.
+    /// Open a desktop app as a tile; its arguments follow `--`. On Linux it
+    /// has a screen of its own, on a Mac it is also on yours.
     #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
     /// Show and use what is on the screen of that computer already: `screen`,
-    /// `screen:DP-1` for one of several, or on a Mac a window, as `Notes` or
-    /// `Notes:Shopping`. A notice there says so while it is used.
+    /// `screen:DP-1` for one of several, or on a Mac an app window, as `Notes`
+    /// or `Notes:Shopping`. A notice there says so while it is used.
     #[usage(long, value_name = "WINDOW", conflicts("--app", "--display"))]
     pub(crate) window: Option<String>,
 
@@ -102,8 +102,8 @@ pub(crate) struct SpawnArgs {
     #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
-    /// Put a screen of its own beside the new terminal (Linux): programs that
-    /// are started in it open their windows there, not on your screen.
+    /// Put a screen of its own beside the new terminal (Linux): desktop apps that
+    /// are started in it open there, not on your screen.
     #[usage(long, conflicts("--app"))]
     pub(crate) display: bool,
 

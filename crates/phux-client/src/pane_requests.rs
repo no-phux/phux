@@ -42,8 +42,8 @@ pub struct SpawnRequest {
     pub idempotency_key: Option<String>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-    /// Linux: put a screen of its own beside the new terminal. Programs that are started in the terminal
-    /// open their windows there, not on the person's screen.
+    /// Linux: put a screen of its own beside the new terminal. Desktop apps that are started in the
+    /// terminal open there, not on the person's screen.
     pub display: Option<bool>,
 }
 

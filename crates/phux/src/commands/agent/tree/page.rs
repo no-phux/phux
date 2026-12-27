@@ -70,7 +70,7 @@ pub(crate) enum PageAction {
         #[usage(long)]
         json: bool,
     },
-    /// Press one key in a page or window, alone or with others held
+    /// Press one key in a page or an app, alone or with others held
     Key {
         /// The page's surface or tree.
         #[usage(complete = crate::commands::completers::targets)]
