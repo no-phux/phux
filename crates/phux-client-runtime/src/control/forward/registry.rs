@@ -20,7 +20,7 @@ impl ControlPlane {
     }
 
     /// Tell the server about a listener this client runs, so other clients
-    /// list it and can stop it ([`ListenerEvent::Stopped`]).
+    /// list it and can stop it.
     pub fn forward_announce(
         &mut self,
         spec: ForwardSpec,

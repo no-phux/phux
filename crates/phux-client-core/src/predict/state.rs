@@ -63,7 +63,7 @@ pub enum PredictionKind {
     CursorRight,
 }
 
-/// What [`PredictionState::predict_key`] decided about a key event.
+/// What [`PredictionState::predict_key_at`] decided about a key event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PredictionOutcome {
     /// The key was predicted; the new prediction is at `queue.back()`.
@@ -74,7 +74,7 @@ pub enum PredictionOutcome {
     Disabled,
 }
 
-/// The client-side prediction state: [`Self::predict_key`] enqueues on the
+/// The client-side prediction state: [`Self::predict_key_at`] enqueues on the
 /// keystroke path; `super::reconcile_terminal_output_per_cell` confirms
 /// or drops on the server-output path.
 #[derive(Debug, Default)]
