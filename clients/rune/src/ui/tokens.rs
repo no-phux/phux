@@ -6,6 +6,7 @@
 //! out of views (`TextStyle::new`, `El::box_shadow`, `Spring::new`, colour
 //! literals) are legal here and nowhere else. Views read `Tokens`.
 
+#[cfg(test)]
 use crate::num;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -40,7 +41,9 @@ mod ty;
 use crate::desk::PhoneStyle;
 #[cfg(test)]
 use colors::solved;
-pub(crate) use colors::{srgb8, theme_input};
+pub(crate) use colors::srgb8;
+#[cfg(test)]
+pub(crate) use colors::theme_input;
 pub(crate) use form::Form;
 pub(crate) use glass::GlassSurface;
 pub(crate) use list::List;

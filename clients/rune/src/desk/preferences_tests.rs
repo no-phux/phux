@@ -10,6 +10,13 @@ fn configuration(endpoint: &str) -> Configuration {
     serde_json::from_value(serde_json::json!({"endpoint": endpoint})).unwrap()
 }
 
+fn assert_is_dialed(desk: &super::Desk) {
+    let target = &desk.native.as_ref().unwrap().target;
+    assert_eq!(target.transport, Transport::Quic("localhost:8788".into()));
+    assert_eq!(target.cert_fingerprint, Some("11".repeat(32)));
+    assert_eq!(target.token, Some("22".repeat(32)));
+}
+
 #[test]
 fn public_native_factories_load_save_and_reopen_only_private_preferences() {
     isolated_preferences(
@@ -45,13 +52,7 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             assert!(!first.launch.can_ensure());
             assert!(!first.launch.missing_cli());
             assert!(first.launch.phux.is_none());
-            let native = first.native.as_ref().unwrap();
-            assert_eq!(
-                native.target.transport,
-                Transport::Quic("localhost:8788".into())
-            );
-            assert_eq!(native.target.cert_fingerprint, Some("11".repeat(32)));
-            assert_eq!(native.target.token, Some("22".repeat(32)));
+            assert_is_dialed(&first);
             first.offer_tour();
             assert_eq!(
                 first.prefs.get::<bool>("tour_offered"),
