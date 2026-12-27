@@ -10,6 +10,7 @@ pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.minute is .Some(t) { wake = sooner(wake, t) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
+    for l in a.lines { if l.server.preview_wake() is .Some(t) { wake = sooner(wake, t) } }
     if a.early_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.late_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.quick_wake() is .Some(t) { wake = sooner(wake, t) }

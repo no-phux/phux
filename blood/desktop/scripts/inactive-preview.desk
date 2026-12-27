@@ -1,0 +1,37 @@
+# The left pane turns green only after the second tab has the keyboard.
+focus
+size 1000 640
+wait $
+type mkfifo ~/go; clear; echo waiting-$((1+1)); read line < ~/go; clear; for i in $(seq 1 18); do printf '\033[42;30m FRESH OUTPUT %02d              \033[0m\n' "$i"; done; touch ~/printed
+key enter
+wait waiting-2
+run split-right
+wait 5 of 5
+run new-pane
+wait 6 of 6
+gone waiting-2
+type echo active-$((2+2))
+key enter
+wait active-4
+move 96 209
+wait 2 panes
+shot waiting.png
+move 420 400
+gone 2 panes
+sh echo go > "$HOME/go"; until test -e "$HOME/printed"; do sleep 0.05; done; echo output-ready
+wait output-ready
+move 96 209
+wait 2 panes
+# Keep the pointer over the first tab while the second answers.
+type echo still-active-$((3+3))
+key enter
+wait still-active-6
+wait active-4
+wait 2 panes
+# The left miniature should match the green block in source.png.
+shot fresh.png
+move 420 400
+gone 2 panes
+run previous-tab
+wait FRESH OUTPUT 18
+shot source.png

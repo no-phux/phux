@@ -1,3 +1,4 @@
+# Requires the terminal client bundled with the Blood release CLI.
 focus
 size 1000 700
 wait $

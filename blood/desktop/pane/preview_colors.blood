@@ -1,0 +1,16 @@
+namespace desk.pane
+
+/// Unlike a live replica, a VT screen includes OSC 4 for every palette entry.
+/// Undo the engine's defaults so the chosen theme shows through, retaining
+/// any custom entries the program has set.
+priv fn preview_colors(mut palette: vt.Palette) {
+    // blood/engine/terminal/settings.blood, default_palette
+    let defaults: [u32; 16] = [
+        0x1D1F21, 0xCC6666, 0xB5BD68, 0xF0C674, 0x81A2BE, 0xB294BB, 0x8ABEB7, 0xC5C8C6,
+        0x666666, 0xD54E53, 0xB9CA4A, 0xE7C547, 0x7AA6DA, 0xC397D8, 0x70C0B1, 0xEAEAEA,
+    ]
+    for i in 0..16 {
+        let slot = vt.ColorTarget.Palette(i.to_u8())
+        if palette.get(slot) == desk.base.rgb_of(defaults[i]) { palette.reset(slot) }
+    }
+}
