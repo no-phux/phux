@@ -263,19 +263,25 @@ async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
     if !is_way && !is_line_two(socket) {
         return Ok(None);
     }
-    match connect(socket).await {
-        Ok(link) => Ok(Some(link)),
-        // The verb says what is wrong with the way. A 1.x server here has the
-        // verbs for one there.
-        Err(why)
-            if is_way
-                && (why.err.code != codes::UNSUPPORTED_SERVER
-                    || !is_line_two(&default_socket_path())) =>
-        {
-            Ok(None)
-        }
-        Err(why) => Err(why),
+    let why = match connect(socket).await {
+        Ok(link) => return Ok(Some(link)),
+        Err(why) => why,
+    };
+    if !is_way {
+        return Err(why);
     }
+    if !is_line_two(&default_socket_path()) {
+        // A 1.x server here has the verbs for one there.
+        return Ok(None);
+    }
+    if why.err.code == codes::UNSUPPORTED_SERVER {
+        return Err(why);
+    }
+    if super::attach::far::is_old(socket).await {
+        return Err(old::there(super::attach::far::asked_at(socket).as_deref()));
+    }
+    // The verb says what is wrong with the way.
+    Ok(None)
 }
 
 /// A server that is replaced just then hangs up, and the next one answers.

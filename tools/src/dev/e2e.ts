@@ -63,12 +63,16 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Bash assignments of `e2e_targets`, `e2e_filter` and `e2e_partition_extra`. */
-export function e2eAssignments(selection: E2eSelection): string {
+/**
+ * Bash assignments of `e2e_targets`, `e2e_filter`, `e2e_partition_extra`, and
+ * of `attaching_filter`: the tests that need a terminal client.
+ */
+export function e2eAssignments(selection: E2eSelection, attaching: readonly string[]): string {
   const array = (values: readonly string[]) => `(${values.map(shellQuote).join(" ")})`;
   return [
     `e2e_targets=${array(selection.targets)}`,
     `e2e_filter=${shellQuote(selection.filter)}`,
     `e2e_partition_extra=${array(selection.partitionExtra)}`,
+    `attaching_filter=${shellQuote(filterset(attaching))}`,
   ].join("\n");
 }
