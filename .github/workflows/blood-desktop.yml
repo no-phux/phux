@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       part:
-        description: tests or scripts. Only the scripts need phux, in the archive of the calling run.
+        description: tests or scripts. The scripts take phux from the archive of the calling run, the tests the one that is out.
         required: true
         type: string
     secrets:
@@ -54,6 +54,13 @@ jobs:
           nix develop -c true
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      # The app may be out before the phux of its commit, so what it writes into config.toml must pass this one.
+      - name: Install the phux that is out
+        if: inputs.part == 'tests'
+        run: |
+          mkdir "$RUNNER_TEMP/people"
+          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
+          echo "$RUNNER_TEMP/people/bin" >> "$GITHUB_PATH"
       - name: Lint our Blood
         if: inputs.part == 'tests'
         run: bun tools/main.ts blood-lint
@@ -101,8 +108,11 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test state
           "$BLOOD" test net
+      - name: What the app writes passes the phux of this commit too
+        if: "!cancelled() && inputs.part != 'tests'"
+        run: bun tools/main.ts desk test settings/settings_tests.blood
       - name: Run the scripts
-        if: inputs.part != 'tests'
+        if: "!cancelled() && inputs.part != 'tests'"
         run: |
           export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
           bun tools/main.ts desk build desk.main -o "$DESK"
