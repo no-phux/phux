@@ -154,7 +154,7 @@ use() { # NAME: a window, typing, pictures, with a server of 2.0 of its own
 }
 sessions() { phux ls 2>&1 | grep -q proof; }
 # On a Mac only a path leads to the program of a server of 1.x, and the update put another one there.
-goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && phux ls 2>&1 | grep 'phux channel stable'; }; }
+goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2>&1; } | grep 'phux channel stable'; }; }
 
 installer="$kit/install.sh"
 if [ "$mac" -eq 1 ]; then
