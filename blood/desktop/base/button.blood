@@ -42,6 +42,17 @@ pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
 /// How wide and how high it is.
 pub const PICTURE: f32 = 26.0
 
+/// An arrow leaving the window, shared by pane titles and tab rows.
+pub fn pop_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    p.line(ui.canvas.Pt.new(8.0, 4.0), ui.canvas.Pt.new(3.0, 4.0), pen)
+    p.line(ui.canvas.Pt.new(3.0, 4.0), ui.canvas.Pt.new(3.0, 15.0), pen)
+    p.line(ui.canvas.Pt.new(3.0, 15.0), ui.canvas.Pt.new(14.0, 15.0), pen)
+    p.line(ui.canvas.Pt.new(14.0, 15.0), ui.canvas.Pt.new(14.0, 10.0), pen)
+    p.line(ui.canvas.Pt.new(8.0, 10.0), ui.canvas.Pt.new(15.0, 3.0), pen)
+    p.line(ui.canvas.Pt.new(10.0, 3.0), ui.canvas.Pt.new(15.0, 3.0), pen)
+    p.line(ui.canvas.Pt.new(15.0, 3.0), ui.canvas.Pt.new(15.0, 8.0), pen)
+}
+
 /// The same stack and plus on the sidebar and the session prompt.
 pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
     p.line(ui.canvas.Pt.new(1.0, 5.0), ui.canvas.Pt.new(8.0, 1.5), pen)

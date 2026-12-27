@@ -1,0 +1,39 @@
+namespace desk.app
+
+priv fn preview_frame(a: App, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box.fill()) { mut v => drag_preview(a.windows[0], a.panes, mut v) }
+}
+
+test "the drag carries the title and printed runs, even away from a landing" {
+    let s = met()?
+    s.prints(0, "\r\n\x1b[31mred\x1b[0m plain")?
+    let _ = s.turn(1)?
+    let a = move s.app
+    let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    let scene = ui.Scene.open<Msg>(128, 1000.0, 600.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let out = desk.base.Out {}
+    let drag = ui.DragEvent { kind: .Move, x: 170.0, y: 120.0, start_x: 300.0, start_y: 10.0, dx: -130.0, dy: 110.0, rect: ui.Rect.new(220.0, 0.0, 300.0, 30.0) }
+    a.windows[0].carry(on, drag, mut out)
+    assert a.windows[0].areas.splits.landing is .None
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, preview_frame)
+    assert shell.core.fb.runs.len() >= 3
+    let id = ui.Id.root().child("window").child("drag").child("pointer")
+    assert scene.rect_of(id) == .Some(ui.Rect.new(54.0, 105.0, PREVIEW_W, PREVIEW_H))
+    drag.kind = .Cancel
+    a.windows[0].carry(on, drag, mut out)
+    scene.invalidate()
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, preview_frame)
+    assert scene.rect_of(id) is .None && shell.core.fb.runs.is_empty() && out.asks.is_empty()
+}
+
+test "the preview stays inside small windows and clamps outside the window" {
+    let info = typing_app().windows[0].facts.window
+    info.w = 400.0
+    info.h = 240.0
+    assert preview_at(info, 999.0, -100.0) == ui.Rect.new(400.0 - PREVIEW_W, 0.0, PREVIEW_W, PREVIEW_H)
+    info.w = 120.0
+    info.h = 80.0
+    assert preview_at(info, -30.0, 999.0) == ui.Rect.new(0.0, 0.0, 120.0, 80.0)
+}

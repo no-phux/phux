@@ -154,7 +154,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         },
         .Focus { win } => {
             let w = a.window(win) ?? { return }
-            if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)) } else { cmds.focus(keyboard()) }
+            a.give_keys(w, mut cmds)
         },
         .Notice { id, reply } => a.heard_notice(id, reply),
         .In { win, msg } => {
@@ -184,7 +184,12 @@ priv fn only_types(a: App, e: Event) -> bool {
 /// it hit, so this is done after each: what is marked has the keys.
 priv fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
     if a.windows[w].closed { return }
-    cmds.focus(if a.windows[w].top() is .Some(o) { over_keys(o) } else { keyboard() })
+    if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)); return }
+    if a.windows[w].list && a.windows[w].areas.list.filtering {
+        cmds.focus(keyboard().child("beside").child("shown").child("side").child("list").child("list").child("foot").child("filter").child("field"))
+        return
+    }
+    cmds.focus(keyboard())
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -198,6 +203,9 @@ pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
 
 pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
+    if msg is .Pane(.Mouse { event, .. }) && event.kind is .Down { .. } {
+        desk.list.stop_filter(mut a.windows[w].areas.list)
+    }
     match move msg {
         .Window { info } => {
             if info.focused && !a.windows[w].facts.window.focused { for l in mut a.lines { l.server.try_sooner(a.now) } }

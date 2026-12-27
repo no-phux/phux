@@ -1,0 +1,55 @@
+/// Windows have their own view of the same server layout. Only taking one pane
+/// out of a shared tab changes that layout.
+namespace desk.app
+
+/// The list may have taken its rows from another window on the same session.
+priv fn App.source_frame(a: App, w: u64, on: desk.base.PaneRef) -> Option<u64> {
+    let from = a.line(on.line)?
+    let l: view desk.line.Line = a.lines[from]
+    if l.server.left || !l.is_up() || l.core.client.session.name.is_empty() { return .None }
+    if !l.core.client.tabs.any({ t => t.root.holds(on.pane) }) { return .None }
+    let frames: view Vec<Held> = a.windows[w].frames
+    if frames.find_index({ h => h.line == on.line.n }) is .Some(i) { return .Some(i) }
+    frames.find_index { h => a.lines.any({ x => x.id.n == h.line && x.is_to(l.computer, l.core.client.session.name) }) }
+}
+
+/// A slot can hold several panes even when there is no divider.
+priv fn left_in(tab: bphux.state.Tab, pane: bphux.state.PaneId) -> Option<bphux.state.PaneId> {
+    if tab.focus != pane { return .Some(tab.focus.clone()) }
+    for slot in tab.root.slots() { for e in slot.entries {
+        if e.pane != pane { return .Some(e.pane.clone()) }
+    } }
+    .None
+}
+
+pub fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef, whole: bool) {
+    let frame = a.source_frame(w, on) ?? { return }
+    let line = a.windows[w].frames[frame].line
+    let n = a.numbered(line) ?? { return }
+    if a.lines[n].server.left || !a.lines[n].is_up() { return }
+    let c: view bphux.state.Client = a.lines[n].core.client
+    let i = c.tabs.find_index({ t => t.root.holds(on.pane) }) ?? { return }
+    let target = if whole { c.tabs[i].focus.clone() } else { on.pane.clone() }
+    let other = left_in(c.tabs[i], target)
+    if !whole && other is .Some(sibling) {
+        let stay = if i == c.active { sibling.clone() } else { c.tabs[c.active].focus.clone() }
+        a.lines[n].core.act(.PaneToTab { pane: target.clone() })
+        a.lines[n].core.go_to_pane(stay)
+    } else if c.tabs.len() == 1 {
+        // Keep the live connection if this window has somewhere else to go.
+        // Otherwise the two windows may both show the same tab.
+        if a.windows[w].frames.len() > 1 || a.back_except(w, .Some(n)) {
+            a.drop_frame(w, frame)
+            let _ = a.open_with([Held { line }], 0, true, 220.0)
+            return
+        }
+    } else if i == c.active {
+        let index = if i > 0 { i - 1 } else { 1 }
+        a.lines[n].core.act(.SelectTab { index })
+    }
+    // Address the destination by pane: the server may reorder tabs before attach.
+    let place = desk.base.Place { line: a.lines[n].id, pane: .Some(target) }
+    let new = a.dial(a.lines[n].computer.clone(), .Name { name: a.lines[n].core.client.session.name.clone() })
+    a.goals.push((new, place))
+    let _ = a.open_with([Held { line: new }], 0, true, 220.0)
+}

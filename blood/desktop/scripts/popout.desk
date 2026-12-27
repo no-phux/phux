@@ -1,0 +1,36 @@
+# Moving a tab keeps its layout. Moving a pane leaves its sibling behind.
+focus
+size 1000 640
+wait $
+run new-pane
+wait 6 of 6
+type echo left-$((2+2))
+key enter
+wait left-4
+run split-right
+type echo right-$((2+3))
+key enter
+wait right-5
+move 96 243
+wait Move tab to new window
+click Move tab to new window
+blur
+gone Move tab to new window
+wait group, left-4
+wait group, right-5
+type echo tab-ready-$((3+3))
+key enter
+wait group, tab-ready-6
+shot tab.png
+run move-to-window
+blur
+gone group, left-4
+wait group, right-5
+type echo pane-ready-$((3+4))
+key enter
+wait group, pane-ready-7
+gone group, left-4
+shot pane.png
+run close-window
+wait group, left-4
+gone group, right-5
