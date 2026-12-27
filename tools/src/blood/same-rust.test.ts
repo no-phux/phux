@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Api } from "../lib/github.ts";
-import { find, keyOf } from "./same-rust.ts";
+import { find, keyOf, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -57,4 +57,13 @@ test("a phux comes from a green package run of a commit on BLOOD", () => {
   expect(from({ event: "pull_request" })).toBeUndefined();
   expect(from({ head_repository: { id: 2 } })).toBeUndefined();
   expect(from({ display_title: "only pool" })).toBeUndefined();
+});
+
+test("what builds the engine is all that its builder imports", () => {
+  const files = withImports("tools/src/dev/blood.ts");
+  expect(files).toContain("tools/src/dev/blood.ts");
+  expect(files).toContain("tools/src/dev/shell.ts");
+  // Only another of them imports this one.
+  expect(withImports("tools/src/dev/blood-notice.ts")).toContain("tools/src/lib/output.ts");
+  expect(files).toContain("tools/src/lib/output.ts");
 });

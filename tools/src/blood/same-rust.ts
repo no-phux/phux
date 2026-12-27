@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -43,6 +44,17 @@ export function keyOf(tree: string, others: readonly string[]): string {
     .slice(0, 32);
 }
 
+/** FILE of tools/ and all of ours that it imports. */
+export function withImports(file: string, seen = new Set<string>()): string[] {
+  if (seen.has(file)) return [];
+  seen.add(file);
+  const read = new Bun.Transpiler({ loader: "ts" }).scanImports(readFileSync(join(ROOT, file)));
+  for (const { path } of read) {
+    if (path.startsWith(".")) withImports(join(dirname(file), path), seen);
+  }
+  return [...seen].toSorted();
+}
+
 /** What compiles here: each says its version. */
 function toolchain(): string[] {
   const tools = [
@@ -55,7 +67,8 @@ function toolchain(): string[] {
 }
 
 function artifact(target: string): string {
-  const engine = [engineName(ROOT, undefined), git(["rev-parse", `HEAD:${ENGINE_BUILD}`])];
+  const made = withImports(ENGINE_BUILD).map((file) => git(["rev-parse", `HEAD:${file}`]));
+  const engine = [engineName(ROOT, undefined), ...made];
   const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, ...engine, ...toolchain()]);
   return `phux-${target}-${key}`;
 }
@@ -126,6 +139,8 @@ export function take(target: string, phux: string, client: string): number {
   const next = `${phux}.same`;
   let run = "";
   try {
+    const blood = "+refs/heads/BLOOD:refs/remotes/origin/BLOOD";
+    git(["fetch", "-q", "--no-tags", "--depth=513", "origin", blood]);
     const found = find(artifact(target), api, onBlood);
     if (found !== undefined) {
       fetched(found.zip, found.digest, next);
