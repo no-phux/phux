@@ -2,7 +2,7 @@
 //! together. Not a live region, so rows in long lists stay quiet; kit
 //! `Badge` cannot take a tone.
 
-use crate::ui::tokens::{Paint, Voice};
+use crate::ui::tokens::Voice;
 use phux_design::State;
 use rune::{Color, El, row, text};
 
@@ -37,18 +37,6 @@ pub(crate) fn tone_badge(t: &Tokens, state: State, words: Option<String>) -> El 
                 .a11y_hidden(),
         )
         .children(words.map(|w| text(w).font(font).color(ink.tone.ink)))
-}
-
-/// The same pill for a word that is not a status (Recommended): no mark and
-/// no wash, `text.dim` on the control edge, so it carries no tone.
-pub(crate) fn neutral_badge(t: &Tokens, words: impl Into<String>) -> El {
-    pill(t, Color::TRANSPARENT, t.roles.border.control.paint())
-        .child(
-            text(words.into())
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint()),
-        )
-        .self_center()
 }
 
 fn pill(t: &Tokens, wash: Color, edge: Color) -> El {

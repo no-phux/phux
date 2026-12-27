@@ -6,7 +6,7 @@ Subject: [PATCH] fix(ui): give a Linux app every key it is bound to
 Ctrl+Q and the full screen keys where the app taps the window, and a chord by its key without Shift.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 17ce7c3063f66f091ee9d30ef4bf979e22e08bb9..cdb7eb51c85875f9537f370b09b589e9013e52be 100644
+index 915ac2b55cd7528c592f3610a6d2ed7f2cd86e3a..5c1fd996adeb2b7c09e58af825918a7d3d2fcae8 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -599,6 +599,18 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {

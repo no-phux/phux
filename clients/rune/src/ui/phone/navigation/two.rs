@@ -39,12 +39,8 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
     let two = desk.two()?;
     let lines = two.computer.records(|records| {
         let host = records.host()?;
-        // Where new things land that name no session: not worth a line empty.
-        let is_shown = |line: &&SessionLine| {
-            let is_empty = line.blocks == 0 && line.session.key == host.intake();
-            crate::two::is_here(host, line) && !is_empty
-        };
-        let lines = host.sessions().into_iter().filter(is_shown);
+        let lines = host.sessions().into_iter();
+        let lines = lines.filter(|line| crate::two::is_listed(host, line));
         Some(lines.cloned().collect::<Vec<_>>())
     });
     let list = col()
@@ -397,4 +393,22 @@ impl Desk {
         let turn = on.map(|on| on.two.show_block(session, block));
         self.took_turn(turn.unwrap_or_default());
     }
+}
+
+/// What a block of the computer on screen is, how it is, and whether it is
+/// on the screen, for a list elsewhere.
+pub(in crate::ui) fn face_of(
+    desk: &Desk,
+    session: SessionKey,
+    block: BlockKey,
+) -> Option<(Identity, Mark, bool)> {
+    let two = desk.two()?;
+    let is_shown = two.pane.as_ref().is_some_and(|pane| pane.block == block);
+    two.computer.records(|records| {
+        let view = records.session(session)?;
+        let row = rows(view).into_iter().find(|row| row.block == block)?;
+        let state = card(view, block).state;
+        let mark = mark_of(&state, row.needs_you, row.finished_unseen);
+        Some((identity(view, &row), mark, is_shown))
+    })
 }

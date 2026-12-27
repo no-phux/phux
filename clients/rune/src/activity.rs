@@ -112,12 +112,6 @@ impl Mark {
         matches!(self, Self::Blocked | Self::Done | Self::Failed | Self::Bell)
     }
 
-    /// Whether something is in progress. Drawn still: anything that moves
-    /// here would keep the window drawing for as long as an agent works.
-    pub const fn live(self) -> bool {
-        matches!(self, Self::Working | Self::Running)
-    }
-
     /// The ladder state this mark draws as; `None` for the bell,
     /// an event with its own mark, not a state. A command that succeeded
     /// off screen is a result not yet seen, so `done`.
@@ -387,12 +381,6 @@ impl Activities {
             self.exits += 1;
         }
         self.settled(id, before)
-    }
-
-    /// How many times a last exit code changed: a reader of `{exit}`
-    /// compares it to the count it last drew.
-    pub const fn exits(&self) -> u64 {
-        self.exits
     }
 
     /// Note what moved since `before`: a mark's change dates it for ⌘J.

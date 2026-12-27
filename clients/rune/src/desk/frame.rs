@@ -12,18 +12,6 @@ use rune::Tx;
 
 use super::{Desk, Painted};
 
-/// How long the title bar shows the terminal's size after it changes.
-const SIZE_GLANCE: f64 = 1.2;
-
-/// The shown terminal's grid size as last seen, until when (app clock)
-/// the title bar shows it after a window resize, and whether it did.
-#[derive(Debug, Default)]
-pub(super) struct SizeGlance {
-    seen: Option<(u16, u16)>,
-    until: f64,
-    shown: bool,
-}
-
 /// A blinking cursor's phase and the opacity it draws at.
 #[derive(Debug)]
 pub(crate) struct Blink {
@@ -105,45 +93,21 @@ impl Desk {
             .any(|f| crate::grid::blink_phase(&f, was) != crate::grid::blink_phase(&f, on))
     }
 
-    /// The terminal's size shows in the title bar only while the window is
-    /// resized, as Ghostty's resize overlay does: for [`SIZE_GLANCE`]
-    /// seconds after the last change, never at rest or for a launch's fit.
-    /// Remembers the grid it shows and wakes to hide it.
-    pub(super) fn glance_size(&mut self, client: &Client, tx: &mut Tx) -> bool {
-        let size = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|shown| client.acquire_view(shown.view?))
-            .map(|frame| (frame.cols, frame.rows));
-        let changed = size.is_some() && size != self.size.seen;
-        if size.is_some() {
-            self.size.seen = size;
+    /// The root's layout: learn the window's size, and post a frame when it
+    /// changed, since `on_layout` runs after poll.
+    pub fn window_laid_out(&mut self, size: [f32; 2]) {
+        #[expect(
+            clippy::float_cmp,
+            reason = "any change in the reported size is a resize"
+        )]
+        let resized = self.window_w > 0.0 && size != [self.window_w, self.window_h];
+        [self.window_w, self.window_h] = size;
+        if resized {
+            self.resize_live();
+            if let Some(waker) = &self.waker {
+                waker();
+            }
         }
-        if self.size_glance().is_some() {
-            tx.wake_after(Duration::from_secs_f64(
-                (self.size.until - self.clock).max(0.01),
-            ));
-        }
-        let shown = self.size_glance().is_some();
-        let flipped = shown != self.size.shown;
-        self.size.shown = shown;
-        (changed && shown) || flipped
-    }
-
-    /// The window changed size: show the terminal's size for a moment.
-    pub(crate) fn glance_resize(&mut self) {
-        self.size.until = self.clock + SIZE_GLANCE;
-    }
-
-    /// The grid size to show in the title bar, while a resize is fresh.
-    pub fn size_glance(&self) -> Option<(u16, u16)> {
-        self.size.seen.filter(|_| self.clock < self.size.until)
-    }
-
-    /// The shown terminal's grid size as last seen.
-    pub const fn last_size(&self) -> Option<(u16, u16)> {
-        self.size.seen
     }
 
     /// Typing shows the cursor and restarts its blink.
@@ -172,18 +136,17 @@ impl Desk {
 
     /// A pane's grid moved or resized: `[x, y, w, h]` in window points.
     pub fn laid_out(&mut self, terminal: ResourceId, [x, y, w, h]: [f32; 4]) {
-        if self.phone.is_some()
-            && self
-                .connection
-                .shown
-                .as_ref()
-                .is_none_or(|s| s.resource != terminal)
+        if self
+            .connection
+            .shown
+            .as_ref()
+            .is_none_or(|s| s.resource != terminal)
         {
             return;
         }
         self.connection.origins.insert(terminal.clone(), [x, y]);
-        self.connection.areas.insert(terminal.clone(), [w, h]);
-        self.fit_panes(Some(terminal));
+        self.connection.areas.insert(terminal, [w, h]);
+        self.fit();
     }
 
     /// Propose every pane's size from its grid area. The runtime refuses it
@@ -191,23 +154,12 @@ impl Desk {
     /// While the window or a divider is on the move, a changed size waits
     /// for the throttle (`frame::coalesce`).
     pub(super) fn fit(&mut self) {
-        self.fit_panes(None);
-    }
-
-    /// [`Self::fit`], from the layout that just `measured` a pane, if one
-    /// did: only rects of the layout on screen are used (`frame::measure`).
-    fn fit_panes(&mut self, measured: Option<ResourceId>) {
         self.resize_begin();
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         self.prune_fits();
-        let mut on_screen = if self.fits_await_arrangement(&client) {
-            Vec::new()
-        } else {
-            self.measured_panes(measured)
-        };
-        on_screen.extend(self.connection.popup.terminal().cloned());
+        let on_screen = self.fitted_panes();
         let metrics = self.metrics();
         let cell = metrics.cell_px();
         let held = self.resize_held();
@@ -216,16 +168,10 @@ impl Desk {
         }
     }
 
-    /// The panes of the layout a fit sizes: every one on a desktop, the
-    /// one filling the stage on a phone.
+    /// The panes of the layout a fit sizes: the one
+    /// filling the stage.
     fn fitted_panes(&self) -> Vec<ResourceId> {
-        let mut panes: Vec<ResourceId> = if self.phone.is_some() {
-            Vec::new()
-        } else {
-            self.connection.others.keys().cloned().collect()
-        };
-        panes.extend(self.shown_resource().cloned());
-        panes
+        self.shown_resource().cloned().into_iter().collect()
     }
 
     /// Using this window takes back panes another client resized (a phone,
@@ -255,7 +201,7 @@ impl Desk {
         (metrics, cell): (&crate::grid::Metrics, (u16, u16)),
         held: bool,
     ) {
-        if self.view_of(&terminal).is_none() || self.bare_holds_fit(&terminal) {
+        if self.view_of(&terminal).is_none() {
             return;
         }
         let area = self.connection.areas.get(&terminal).copied();
@@ -271,9 +217,6 @@ impl Desk {
         }
         let sent = self.connection.fitted.get(&terminal) == Some(&(size, cell));
         if sent && !self.fit_lost(client, &terminal, size) {
-            return;
-        }
-        if !sent && self.fit_yields(client, &terminal, (size, cell)) {
             return;
         }
         if held {
@@ -320,51 +263,16 @@ impl Desk {
     }
 }
 
-pub(crate) mod awaited;
 #[cfg(test)]
 mod blink_tests;
 #[cfg(test)]
 mod caret_look_tests;
 pub(crate) mod coalesce;
 pub(crate) mod converge;
-pub(crate) mod measure;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_title_bar_shows_the_size_only_while_the_window_resizes() {
-        let (client, mut rt) = crate::test_support::input_fixture_showing("");
-        rt.frame(0.0);
-        let mut at = |clock: f64| {
-            rt.update(|desk, tx| {
-                desk.clock = clock;
-                desk.glance_size(&client, tx);
-            });
-            rt.state.size_glance()
-        };
-        // Attaching and the launch's first fits say nothing.
-        assert_eq!(at(0.5), None);
-        assert!(rt.state.last_size().is_some());
-        rt.state.window_laid_out([1100.0, 720.0]);
-        assert_eq!(
-            rt.state.size_glance(),
-            None,
-            "the first layout is no resize"
-        );
-        rt.state.window_laid_out([900.0, 720.0]);
-        assert_eq!(rt.state.size_glance(), rt.state.last_size());
-        let mut at = |clock: f64| {
-            rt.update(|desk, tx| {
-                desk.clock = clock;
-                desk.glance_size(&client, tx);
-            });
-            rt.state.size_glance()
-        };
-        assert!(at(1.0).is_some());
-        assert_eq!(at(0.5 + SIZE_GLANCE + 0.01), None, "and goes once it rests");
-    }
 
     #[test]
     fn the_cursor_blinks_only_while_the_connection_is_up() {

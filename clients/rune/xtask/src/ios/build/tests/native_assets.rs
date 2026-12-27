@@ -197,12 +197,6 @@ fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
         ["opencode-view"],
         "the shipping graph links the timeline"
     );
-    for opt_in in ["plugin-ui", "native-qualification"] {
-        assert!(
-            features.get(opt_in).is_some() && !default.contains(&opt_in),
-            "{opt_in} stays opt-in"
-        );
-    }
 
     let bridge: toml::Table =
         toml::from_str(&fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap())

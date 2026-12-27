@@ -14,7 +14,7 @@ pub(super) use super::super::entry::pane_switch as open_terminal;
 use super::super::live::{Seen, Stream};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Room, delay, empty_state, icons, pane_chip};
+use crate::ui::{delay, empty_state, icons};
 
 /// Narrow region-cache stamp for `session-view`'s timeline body, strictly
 /// excluding composer draft/hover/picker/slash-menu state so typing hits the
@@ -40,7 +40,6 @@ pub(super) fn timeline_stamp(
             t.version,
             (p.theme, p.generation, p.dark, p.forced, p.readable),
             desk.scale.get().to_bits(),
-            desk.phone.is_some(),
             desk.transcript_source_id(),
             desk.transcript_version(native),
             desk.loading_error(native),
@@ -80,15 +79,6 @@ pub(super) const fn status_tone(seen: Seen<'_>, waiting: Option<Waiting>) -> Ton
     }
 }
 
-/// The words a waiting request adds to the pane's header, beside the
-/// connection state.
-pub(super) const fn waiting_note(waiting: Waiting) -> &'static str {
-    match waiting {
-        Waiting::Approval => "Permission required",
-        Waiting::Answer => "Answer required",
-    }
-}
-
 /// A small status indicator beside a pane's connection words.
 pub(super) fn status_dot(tone: Tone, t: &Tokens) -> El {
     el().size(t.space.s2, t.space.s2)
@@ -125,37 +115,6 @@ pub(super) fn stopped_banner(words: &str, font: TextStyle, t: &Tokens) -> El {
                 .grow(1.0)
                 .min_w(0.0),
         )
-}
-
-/// Over the pane while files are dragged onto it: where they go.
-pub(super) fn drop_hint(t: &Tokens) -> El {
-    let ink = t.roles.text.text.paint();
-    let content = row()
-        .gap(t.space.s2)
-        .items_center()
-        .child(
-            icon(&icons::PAPERCLIP, t.icon.size.md)
-                .color(t.roles.accent.accent_text.paint())
-                .a11y_hidden(),
-        )
-        .child(
-            text("Drop to attach to the prompt")
-                .font(t.ty.body)
-                .color(ink),
-        );
-    col()
-        .key("opencode-drop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(t.roles.layer.scrim.paint())
-        .inert()
-        .items_center()
-        .justify_center()
-        .child(pane_chip(
-            content,
-            Room::Roomy,
-            Some(t.roles.border.focus.paint()),
-            t,
-        ))
 }
 
 /// Inert, non-focusable dock placeholder shown while rechecking endpoint

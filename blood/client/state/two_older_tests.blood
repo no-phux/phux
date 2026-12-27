@@ -58,6 +58,21 @@ test "older lines are asked for once, at the top, and what is read stays" {
     c.act(.ScrollToTop)
     c.act(.Scroll { pane: PaneId.local(1), rows: 0 })
     assert c.client.panes[i].replica.screen.row_text(0) == "line 0"
+    // One that they do not fit in front of does, and they are asked for again.
+    drawn(mut c, 4, 9, counted(7000, 8021 + 22), true)?
+    c.act(.ScrollToTop)
+    assert c.client.panes[i].replica.left_out && ups(mut c) == 1 && ups(mut c) == 0
+}
+
+test "a server that has fewer lines than are here is asked once" {
+    let c = cut_short()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.act(.Scroll { pane: PaneId.local(1), rows: 5000 })
+    assert ups(mut c) == 1
+    drawn(mut c, 2, 7, counted(3000 - 1010 - 22, 3000), false)?
+    c.act(.ScrollToTop)
+    assert c.client.panes[i].replica.screen.scrollback_len() == 1021
+    assert ups(mut c) == 0
 }
 
 test "a selection stays on its text when older lines come" {

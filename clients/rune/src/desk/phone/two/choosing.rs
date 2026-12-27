@@ -46,14 +46,18 @@ impl Desk {
         true
     }
 
-    /// The letter under a point of the room.
-    fn letter_of_two(&self, at: [f32; 2]) -> Option<Letter> {
+    /// The column and the row under a point of the room.
+    pub(super) fn cell_of_two(&self, at: [f32; 2]) -> Option<(u16, u16)> {
         let cell = self.two_cell();
         let on = self.phone.as_ref().and_then(Phone::two)?;
-        let pane = on.two.pane.as_ref()?;
-        let [x, y] = pane.lie(cell, on.room)?.inside(at);
-        let picture = pane.seen()?;
-        Some(picture.letter(num::sat_u16(x / cell[0]), num::sat_u16(y / cell[1])))
+        let [x, y] = on.two.pane.as_ref()?.lie(cell, on.room)?.inside(at);
+        Some((num::sat_u16(x / cell[0]), num::sat_u16(y / cell[1])))
+    }
+
+    /// The letter under a point of the room.
+    fn letter_of_two(&self, at: [f32; 2]) -> Option<Letter> {
+        let (column, row) = self.cell_of_two(at)?;
+        Some(self.two()?.pane.as_ref()?.seen()?.letter(column, row))
     }
 
     /// The finger went on to `at`.

@@ -7,8 +7,21 @@ use phux_client_runtime::Client;
 use phux_protocol::ids::SessionKey;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
-use super::Renaming;
 use crate::desk::{Desk, NoticeKind};
+
+/// What the rename sheet is renaming.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renaming {
+    Session(SessionKey),
+    Tab([u8; 16]),
+    /// Something of this computer over protocol 2, in this session.
+    #[cfg(feature = "line2")]
+    OnTwo(
+        phux_protocol::v2::HostKey,
+        phux_core::SessionKey,
+        phux_core::block::CloseTarget,
+    ),
+}
 
 /// What the rename sheet says under a tab's name.
 pub(crate) const RENAME_TAB_HINT: &str = "Leave the name empty to restore the default.";
@@ -45,6 +58,12 @@ impl Desk {
     /// field's placeholder. `None` while renaming a session, which always
     /// has a name.
     pub fn rename_automatic(&self) -> Option<String> {
+        #[cfg(feature = "line2")]
+        if let Some(Renaming::OnTwo(_, session, thing)) = &self.connection.tabs.renaming {
+            let is_named = !self.connection.tabs.rename_from.is_empty();
+            let name = (!is_named).then(|| self.two()?.name_of(*session, *thing));
+            return name.flatten();
+        }
         let Some(Renaming::Tab(id)) = &self.connection.tabs.renaming else {
             return None;
         };
@@ -54,7 +73,7 @@ impl Desk {
             .map(|tab| self.automatic_tab_label(tab))
     }
 
-    fn open_rename(&mut self, target: Renaming, current: String) {
+    pub(in crate::desk) fn open_rename(&mut self, target: Renaming, current: String) {
         self.retire_phone_dismissal();
         self.connection.tabs.renaming = Some(target);
         let end = current.len();
@@ -94,10 +113,19 @@ impl Desk {
         let from = self.connection.tabs.rename_from.trim().to_owned();
         self.cancel_rename();
         tx.blur();
+        #[cfg(feature = "line2")]
+        if let Some(Renaming::OnTwo(host, _, thing)) = target {
+            if name != from {
+                self.renamed_in_two(host, thing, &name);
+            }
+            return;
+        }
         let (Some(target), Some(client)) = (target, self.connection.client.clone()) else {
             return;
         };
         match target {
+            #[cfg(feature = "line2")]
+            Renaming::OnTwo(..) => {}
             Renaming::Session(_) if name.is_empty() => {}
             Renaming::Session(key) => {
                 if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {

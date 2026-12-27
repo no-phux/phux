@@ -71,9 +71,7 @@ impl Tokens {
     /// a tint, or `None` where it draws opaque. Glass draws only on
     /// the surfaces `material.glass.where` lists, never under increased
     /// contrast, reduce transparency or forced colours, and never thinner
-    /// than the verified floor. A desktop surface's tint follows the
-    /// `Settings.glass` slider; the phone, which has no slider, keeps the
-    /// look's authored tint.
+    /// than the verified floor. Only the phone's bars are glass.
     pub(crate) fn glass(&self, surface: GlassSurface, layer: Rgba8) -> Option<(f32, Color)> {
         let glass = tok::MATERIAL.glass;
         if !self.glass_allowed() || !glass.r#where.contains(&surface.key()) {
@@ -88,7 +86,7 @@ impl Tokens {
                 };
                 tint.max(min)
             }
-            _ => self.glass_tint_alpha(self.glass),
+            _ => return None,
         };
         (alpha < 1.0).then(|| (surface.blur(), self.alpha(layer.paint(), alpha)))
     }
@@ -153,31 +151,5 @@ impl Tokens {
                 [(0.0, self.alpha(light, veil)), (0.55, clear), (1.0, clear)],
             )
             .border_gradient(hairline, self.alpha(light, rim), base)
-    }
-
-    /// The ground a desktop sheet's scrim draws: `layer.scrim` frosted with
-    /// the overlay glass's blur (`material.glass.blur.overlay`), so the
-    /// window it holds back reads as behind glass, not greyed over. Flat
-    /// where glass may not draw: increased contrast, reduce transparency
-    /// and forced colours.
-    pub(crate) fn frosted_scrim(&self, base: El) -> El {
-        let base = base.fill(self.roles.layer.scrim.paint());
-        if self.glass_allowed() {
-            base.backdrop_blur(tok::MATERIAL.glass.blur.overlay)
-        } else {
-            base
-        }
-    }
-
-    /// The glass tint's alpha for the `Settings.glass` fraction `g`:
-    /// `1 − g·(1 − tint_min)`, so full glass stops at the verified floor
-    ///. Opaque when glass may not draw.
-    pub(crate) fn glass_tint_alpha(&self, g: f32) -> f32 {
-        if !self.glass_allowed() || g <= 0.0 {
-            return 1.0;
-        }
-        let min = tok::MATERIAL.glass.tint_min;
-        let floor = if self.dark() { min.dark } else { min.light };
-        1.0 - g.clamp(0.0, 1.0) * (1.0 - floor)
     }
 }

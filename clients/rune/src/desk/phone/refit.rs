@@ -19,7 +19,6 @@ use phux_client_runtime::Client;
 use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
-use super::super::input::Modal;
 use super::super::{Desk, Fitted};
 
 /// Quiet time after the last *grid* change, not the last layout callback.
@@ -78,7 +77,7 @@ impl Desk {
     /// redraw a full-screen program twice, there and back. The poll after it
     /// closes proposes whatever the stage is then.
     pub(in crate::desk) fn defer_phone_fit(&mut self, terminal: &ResourceId, size: Fitted) -> bool {
-        let covered = self.modal().is_some_and(Modal::takes_pointer);
+        let covered = self.is_covered();
         let Some(phone) = self.phone.as_mut() else {
             return false;
         };

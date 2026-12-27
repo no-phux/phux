@@ -11,7 +11,6 @@ pub(super) fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         theme,
         dark,
         forced,
-        glass,
         type_scale,
         increased_contrast: _,
         reduce_transparency: _,
@@ -57,13 +56,6 @@ pub(super) fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
             "forced",
             Inputs {
                 forced: forced.xor(Some(contrast)),
-                ..base
-            },
-        ),
-        (
-            "glass",
-            Inputs {
-                glass: glass + 0.5,
                 ..base
             },
         ),

@@ -3,9 +3,7 @@ use super::*;
 
 /// Every form the integrated type-scaling frames cover: phone, window
 /// size in points, pixel scale and file tag.
-pub(super) const FORMS: [(bool, (u32, u32), u32, &str); 6] = [
-    (false, (1100, 720), 1, "desktop"),
-    (false, (640, 360), 1, "desktop-min"),
+pub(super) const FORMS: [(bool, (u32, u32), u32, &str); 4] = [
     (true, (393, 852), 1, "phone"),
     (true, (320, 568), 1, "small"),
     (true, (393, 480), 2, "native"),
@@ -38,11 +36,7 @@ pub(super) fn scene(
         desk.native = Some(crate::mobile::Platform::test());
     }
     if large {
-        if phone {
-            desk.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
-        } else {
-            desk.set_text_scale(1.4);
-        }
+        desk.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
     }
     let mut rt = crate::test_support::runtime(
         desk,
@@ -61,32 +55,17 @@ pub(super) fn scene(
 fn settings_size_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (phone, size, scale, tag) in FORMS {
-        let controls: &[(Category, &str)] = if phone {
-            &[(Category::Terminal, "text-bigger")]
-        } else {
-            &[
-                (Category::Terminal, "text-bigger"),
-                (Category::Appearance, "interface-bigger"),
-            ]
-        };
         for (dark, large) in LOOKS {
             let mut rt = scene(Category::Terminal, phone, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("size-{tag}-{}", look(dark, large));
             let mut camera = Camera::new(gpu, pixels, name);
-            for &(category, control) in controls {
-                rt.update(|d, tx| {
-                    d.settings_category(category);
-                    tx.instant();
-                });
-                rt.frame(1.0);
-                assert!(rt.accessibility_action(control, Action::Focus, None));
-                rt.update(|_, tx| {
-                    tx.scroll_into_view(control);
-                    tx.instant();
-                });
-                camera.shoot(&mut rt, &format!("-{control}-{scale}x"));
-            }
+            assert!(rt.accessibility_action("text-bigger", Action::Focus, None));
+            rt.update(|_, tx| {
+                tx.scroll_into_view("text-bigger");
+                tx.instant();
+            });
+            camera.shoot(&mut rt, &format!("-text-bigger-{scale}x"));
         }
     }
 }
@@ -176,74 +155,6 @@ fn phone_text_size_controls_step_and_keep_adjustable_semantics() {
             assert_eq!(
                 rt.state.settings.font_size, value,
                 "the limit remains clamped"
-            );
-        }
-    }
-}
-
-#[test]
-fn phone_hides_noop_interface_size_while_desktop_keeps_it() {
-    for size in [(393, 480), (320, 340)] {
-        let mut rt = scene(Category::Appearance, true, size, 2, true, true);
-        for key in ["interface-size", "interface-smaller", "interface-bigger"] {
-            assert!(rt.find(key).is_none(), "{size:?}: {key} is desktop only");
-        }
-        assert!(
-            rt.elements()
-                .iter()
-                .all(|el| el.text.as_deref() != Some("Interface size")),
-            "{size:?}: Interface size heading must not show on phone",
-        );
-        rt.update(|d, _| d.set_interface_size(Some(200)));
-        rt.frame(1.0);
-        assert!(
-            (rt.state.ui_zoom() - 1.0).abs() <= f32::EPSILON,
-            "phone chrome zoom follows OS Dynamic Type, not desktop interface_size",
-        );
-        assert!(
-            crate::ui::setting_items(&rt.state, "interface")
-                .iter()
-                .all(|item| item.title != "Interface size"),
-            "phone palette must not offer no-op Interface size",
-        );
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        rt.key(crate::keys::plain(Key::Text("interface".into())));
-        rt.frame(1.0);
-        for key in ["interface-size", "interface-smaller", "interface-bigger"] {
-            assert!(
-                rt.find(key).is_none(),
-                "{size:?}: searching interface must not reveal {key} on phone",
-            );
-        }
-    }
-    for size in [(1100, 720), (640, 360)] {
-        let mut rt = scene(Category::Appearance, false, size, 1, false, true);
-        rt.update(|d, _| d.set_interface_size(None));
-        rt.frame(1.0);
-        assert!(
-            crate::ui::setting_items(&rt.state, "interface")
-                .iter()
-                .any(|item| item.title == "Interface size"),
-            "desktop palette keeps Interface size",
-        );
-        reveal(&mut rt, "interface-bigger");
-        assert!(rt.accessibility_action("interface-bigger", Action::Click, None));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.interface_size, 110);
-        assert!((rt.state.ui_zoom() - 1.1).abs() <= 0.001);
-        assert!(rt.accessibility_action("interface-size", Action::Decrement, None));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings.interface_size, 100);
-        assert!((rt.state.ui_zoom() - 1.0).abs() <= 0.001);
-        for (value, key) in [(80, "interface-smaller"), (200, "interface-bigger")] {
-            rt.update(|d, _| d.set_interface_size(Some(value)));
-            rt.frame(1.0);
-            reveal(&mut rt, key);
-            assert!(rt.accessibility_action(key, Action::Click, None));
-            rt.frame(1.0);
-            assert_eq!(
-                rt.state.settings.interface_size, value,
-                "the desktop limit remains clamped"
             );
         }
     }

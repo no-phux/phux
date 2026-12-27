@@ -1,10 +1,11 @@
 //! What can be opened, and who can open it: `FLAVORS_READ` and `CREATORS_READ`.
 //!
 //! Both are answered from the registry. Nothing here names a creator of its
-//! own. A creator that is not connected is listed as down. One answer stays
+//! own. A creator that is not connected is listed as down. A guest hears only
+//! of what made a block they see, and of what they may open. One answer stays
 //! under the record's limit; what does not fit follows, as `HOST_VIEW` does.
 
-use phux_core::block::CreatorName;
+use phux_core::block::{CreatorName, FlavorRef, Model};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{CreatorsRead, FlavorsRead};
 use phux_protocol::v2::server::{Creators as CreatorsSent, Flavors as FlavorsSent};
@@ -14,6 +15,7 @@ use phux_resource::creator::Flavor;
 
 use super::asks::{Answer, broken, not_yet};
 use super::host::Server;
+use super::rights::Rights;
 use super::same;
 use crate::creators::Known;
 use crate::edge2::No;
@@ -29,33 +31,66 @@ enum Asked {
 
 impl Server {
     pub(super) fn flavors_read(&self, client: u32, ask: &FlavorsRead) -> Answer {
-        if !self.clients.contains_key(&client) {
+        let Some(one) = self.clients.get(&client) else {
             return Ok(());
-        }
+        };
         if elsewhere(self, ask.host) {
             return Err(not_yet("flavors on another host"));
         }
         let asked = ask.name.as_deref().map(asked_name).transpose()?;
         let asked = asked.unwrap_or(Asked::All);
         let only = ask.creator.as_ref().map(core_name).transpose()?;
-        let known = self.registry.known().map_err(|why| broken(&why))?;
+        let known = self.creators_for(&one.rights)?;
         let lines = lines_of(&known, &asked, only.as_ref())?;
         say_flavors(self, client, ask.request_id, lines);
         Ok(())
     }
 
     pub(super) fn creators_read(&self, client: u32, ask: &CreatorsRead) -> Answer {
-        if !self.clients.contains_key(&client) {
+        let Some(one) = self.clients.get(&client) else {
             return Ok(());
-        }
-        let known = self.registry.known().map_err(|why| broken(&why))?;
-        let lines = known
+        };
+        let lines = self
+            .creators_for(&one.rights)?
             .iter()
             .map(creator_line)
             .collect::<Result<Vec<_>, _>>()?;
         say_creators(self, client, ask.request_id, lines);
         Ok(())
     }
+
+    /// The creators that someone with these rights may know of.
+    fn creators_for(&self, rights: &Rights) -> Result<Vec<Known>, No> {
+        let known = self.registry.known().map_err(|why| broken(&why))?;
+        if rights.is_owners() {
+            return Ok(known);
+        }
+        let model = self.registry.model();
+        let viewer = rights.viewer();
+        let seen = model.blocks().filter(|block| viewer.sees_row(block));
+        let made: Vec<&FlavorRef> = seen.map(|block| &*block.made_by).collect();
+        let known = known.into_iter();
+        Ok(known
+            .filter_map(|one| as_seen(one, &made, model, rights))
+            .collect())
+    }
+}
+
+/// A creator as someone sees it for whom only `made` is there: with the flavors
+/// of those and the ones they may open. `None`: they need not know of it.
+fn as_seen(mut one: Known, made: &[&FlavorRef], model: &Model, rights: &Rights) -> Option<Known> {
+    let own = made.iter().filter(|made| made.creator == one.name);
+    let own: Vec<_> = own.map(|made| &made.flavor).collect();
+    one.blocks = u32::try_from(own.len()).unwrap_or(u32::MAX);
+    let mut opens = false;
+    if let Some(declared) = &mut one.declaration {
+        declared.flavors.retain(|flavor| {
+            let may_open = flavor.opens && rights.opens(model, &flavor.open_need);
+            opens |= may_open;
+            may_open || own.contains(&&flavor.name)
+        });
+    }
+    (opens || !own.is_empty()).then_some(one)
 }
 
 fn elsewhere(server: &Server, host: Option<wire::HostKey>) -> bool {

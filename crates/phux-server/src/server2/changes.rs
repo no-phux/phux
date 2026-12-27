@@ -17,7 +17,7 @@ use super::keep::Stored;
 use super::listeners::Others;
 use super::rest::Rest;
 use super::rights::{On, not_approved, verb};
-use crate::creators::{Apply, Opening, Registry};
+use crate::creators::{Apply, Opening, Registry, Starts};
 use crate::edge2::{Asked, No, applied};
 
 /// [`Registry::apply_for`] or [`Registry::would`].
@@ -114,7 +114,13 @@ impl Server {
                 may.has(verb(asks))
             },
             may_go: &|was, now| others.may_go(&one.rights, was, now),
-            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
+            may_open: &|need, starts| {
+                let on = match starts {
+                    Starts::New(block) => On::New(block),
+                    Starts::Again(block) => On::Block(block),
+                };
+                one.rights.check(need, on, "open that")
+            },
             opening: Opening::default(),
         };
         what(&mut self.registry, asked, now).map_err(|no| {

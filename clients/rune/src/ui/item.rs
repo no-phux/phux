@@ -91,14 +91,6 @@ impl<'a> Item<'a> {
         (self.loudest(activities)).unwrap_or_else(|| activities.mark(&self.lead(activities).id))
     }
 
-    /// What it is called: its tab's given name, else its lead's.
-    pub(in crate::ui) fn name(&self, desk: &Desk) -> String {
-        if let Some(name) = self.tab.and_then(Tab::given_name) {
-            return name.to_owned();
-        }
-        self.lead(&desk.activities).presentation(desk).name
-    }
-
     /// Whether `id` is one of its panes.
     pub(in crate::ui) fn holds(&self, id: &ResourceId) -> bool {
         self.companion.is_some_and(|c| &c.id == id) || self.members.iter().any(|m| &m.id == id)

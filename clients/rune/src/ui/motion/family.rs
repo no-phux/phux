@@ -19,9 +19,9 @@
 //!   leaves as it does ([`bottom_sheet`], [`dim`], [`sheet_holder`]).
 //! - A page rises and lowers as a bottom sheet does ([`page`]).
 
-use rune::{Edge, El, Transition};
+use rune::{El, Transition};
 
-use super::{fade_on, gate, modal, slide_fade};
+use super::{fade_on, gate, modal};
 use crate::ui::phone::motion::{holding, sheet};
 use crate::ui::tokens::Tokens;
 
@@ -53,12 +53,6 @@ pub(crate) fn dialog_scrim(t: &Tokens) -> Transition {
 /// a bar's buttons keep their whole touch size from the frame they show.
 pub(crate) fn bar(t: &Tokens) -> Transition {
     modal(t)
-}
-
-/// A drawer slides in from the window's trailing edge fading up on the
-/// drawer springs, and back out to it: the Inbox.
-pub(crate) fn drawer(t: &Tokens) -> Transition {
-    slide_fade(Edge::Trailing, t.motion.drawer, t)
 }
 
 /// The dim behind a drawer or a sheet: it fades on the drawer springs the
@@ -104,7 +98,6 @@ mod tests {
             ("dialog", dialog(t)),
             ("dialog_scrim", dialog_scrim(t)),
             ("bar", bar(t)),
-            ("drawer", drawer(t)),
             ("dim", dim(t)),
             ("bottom_sheet", bottom_sheet(t)),
             ("sheet_holder", sheet_holder(t)),
@@ -122,13 +115,12 @@ mod tests {
         }
     }
 
-    /// A dialog and its scrim move on one pair of springs, as a drawer or
-    /// a sheet and its dim do, so each pair arrives and leaves as one.
+    /// A dialog and its scrim move on one pair of springs, as a sheet
+    /// and its dim do, so each pair arrives and leaves as one.
     #[test]
     fn a_panel_and_what_dims_behind_it_share_their_springs() {
         let t = tokens(false);
         assert_eq!(dialog(&t).springs, dialog_scrim(&t).springs);
-        assert_eq!(drawer(&t).springs, dim(&t).springs);
         assert_eq!(bottom_sheet(&t).springs, dim(&t).springs);
         assert_eq!(bottom_sheet(&t).springs, sheet_holder(&t).springs);
     }

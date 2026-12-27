@@ -26,7 +26,7 @@ use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
 use super::shown::Drawn;
 use super::sizes::fits;
-use super::views::{Pace, State, UP_BYTES, View};
+use super::views::{Had, Pace, State, UP_BYTES, View};
 use crate::edge2::{Moment, No};
 use crate::state::now_stamp;
 
@@ -355,6 +355,7 @@ impl Server {
             pace: paced.then(Pace::new),
             state,
             turn: 0,
+            had: Had::default(),
             missed: false,
             up: up.map(|up| up.0.clone().into()),
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),

@@ -319,6 +319,8 @@ test "a search finds what comes with the older lines, and shows it" {
     let all = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
     all.replica.screen.primary.evicted_rows = ever_had - all.replica.screen.primary.pages.total_rows
     pane = move all
+    // As after a change of the theme or the cursor.
+    panes.all[0].seen = .None
     let _ = panes.look_at(on(), mut pane, true, 1.0, 2)
     let _ = panes.tick(on(), mut pane, 1000000000)
     assert panes.of(on()) is .Some(g) && g.found() == .Some((1, 1))

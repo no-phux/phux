@@ -6,7 +6,7 @@ Subject: [PATCH] feat(ui): let an app read a window's accessibility tree
 For screen readers where ui serves none, and for tests of an app.
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 4ef7c0592badbf49e8785748df90bec25d002e00..e28d53b7d2b3681f2d3c1afc49415c6cab00069a 100644
+index e71eeea075eeb419e19e5a0f8a314609937260b7..4ddeb3610df0634b466e9f0c88b4460552dea60f 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
 @@ -134,7 +134,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
@@ -19,10 +19,10 @@ index 4ef7c0592badbf49e8785748df90bec25d002e00..e28d53b7d2b3681f2d3c1afc49415c6c
  pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
      ui.engine.SemTree {
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index 93d660f97b37288de9fbf341198da6c6fc563292..5b7c91fca47a2f61d804d71850a8d43b54f761f7 100644
+index 176a6b64f3cd63ef48e2ac7b23b5eac7878d5178..35e3f72c1f0dab89a02da17d4f0c4c4e933f1445 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -647,6 +647,13 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
+@@ -648,6 +648,13 @@ priv fn slot_effective_now_ns(win_now: u64, host_clock_ns: u64, is_open: bool) -
      if is_open && host_clock_ns > win_now { host_clock_ns } else { win_now }
  }
  

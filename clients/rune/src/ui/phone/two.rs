@@ -22,6 +22,7 @@ use crate::desk::phone::two::OnPhone;
 use crate::grid;
 use crate::two::Two;
 use crate::two::pane::{Lie, Pane};
+use crate::ui::conversation;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Button, Size};
 
@@ -185,6 +186,10 @@ fn button(key: &str, label: &str, variant: ButtonVariant, t: &Tokens) -> El {
 
 /// One block: its picture, and its card where that says more.
 fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
+    if let Some(entries) = on.two.chat().filter(|_| on.two.reads_chat()) {
+        let key = format!("chat-{}", pane.block);
+        return sideways(room.child(conversation::log(desk, &key, entries, p)));
+    }
     let card = on.two.look(|view, _| card(view, pane.block));
     let wants = card.filter(|card| pane.wants_card(card));
     let picture = picture(desk, on, pane, p);

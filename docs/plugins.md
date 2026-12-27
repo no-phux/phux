@@ -350,11 +350,9 @@ the capability.
 
 `phux plugin validate` checks that the entry is a regular `.js` file inside
 the folder, the contract parses and has this phux's major, and every
-capability is known. The terminal UI, phone and iOS app ignore `[ui]`.
-Writing scripts, the enable prompt and the security model are in
-[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md);
-[examples/plugins/agent-board](../examples/plugins/agent-board/README.md) is
-a working plugin to copy.
+capability is known. Only the older desktop app draws `[ui]`; every other client
+ignores it. [examples/plugins/agent-board](../examples/plugins/agent-board/README.md)
+is a working plugin to copy.
 
 ## Startup sidecars
 

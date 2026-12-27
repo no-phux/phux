@@ -103,14 +103,6 @@ fn a_phone_restores_what_a_restart_ended_without_a_tap() {
 }
 
 #[test]
-fn a_desktop_still_offers_restore() {
-    let (client, mut desk) = restarted(false);
-    desk.tend_link(&mut Tx::default());
-    assert_eq!(relaunches(&client), 0);
-    assert_eq!(desk.standing(), Standing::Ended(2));
-}
-
-#[test]
 fn restoring_forgets_a_request_for_a_terminal_from_before_the_restart() {
     let (client, mut desk) = restarted(true);
     // The window was showing `@1` when the server went down; the restarted

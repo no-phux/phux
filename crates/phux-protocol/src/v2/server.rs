@@ -133,7 +133,8 @@ messages! {
             /// them, and nothing is guessed.
             more: Option<bool> = 5,
         }
-        /// What a flavor name means.
+        /// What a flavor name means. A guest hears only of what made a
+        /// block they see, and of what they may open.
         Flavors = 0xDA "FLAVORS" {
             /// The request.
             request_id: u32 = 1,
@@ -144,7 +145,8 @@ messages! {
             /// Whether another part follows.
             more: Option<bool> = 6,
         }
-        /// What can make blocks.
+        /// What can make blocks. A guest hears only of what made a
+        /// block they see, and of what they may open.
         Creators = 0xDB "CREATORS" {
             /// The request.
             request_id: u32 = 1,

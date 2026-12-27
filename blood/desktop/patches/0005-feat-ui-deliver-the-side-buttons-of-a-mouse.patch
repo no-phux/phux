@@ -4,24 +4,10 @@ Date: Fri, 25 Dec 2026 10:08:21 +0000
 Subject: [PATCH] feat(ui): deliver the side buttons of a mouse
 
 Blood names left, right and middle. Back and Forward take the next two codes, on Linux and macOS.
+Blood's issue 3940. Delete this patch when that closes.
 
-diff --git a/pkg/ui/AGENTS.md b/pkg/ui/AGENTS.md
-index 0fbec00890aea3978bc5f8c45d7919749eb11417..c7e6a622254fc2ecf7bf0697c345c6ba76e16acb 100644
---- a/pkg/ui/AGENTS.md
-+++ b/pkg/ui/AGENTS.md
-@@ -79,8 +79,8 @@ Retained UI toolkit layered over `abi`, `color`, `gpu`, `motion`, `ui.authority`
-   nodes expose `Role.Group`, `Effect.Focus` / `pending_focus` work on non-`Button` `on_input` nodes,
-   focused offscreen `on_input` nodes retain keyboard/IME routing, and the native desktop shells
-   (macOS, X11, Wayland, and Win32) pack left, right, and middle buttons into `EV_DOWN`/`EV_UP`
--  `HostEvent.mods` bits 16-17 (`UI_BUTTON_SHIFT`/`UI_BUTTON_MASK`), so right and middle presses
--  reach `on_input` (extra mouse buttons above middle are not delivered as `EV_DOWN`/`EV_UP`).
-+  `HostEvent.mods` bits 16-18 (`UI_BUTTON_SHIFT`/`UI_BUTTON_MASK`), so right and middle presses
-+  reach `on_input`, and so do back and forward on macOS, X11 and Wayland.
- - **Padding & bounds** — `Insets.specified` defaults `true`, so `Insets.zero()` clears default padding while `Insets.unset()` leaves it to `Style.pad` or the control default; `Box.min_w`/`min_h` win over `max_w`/`max_h`, `Style.clip_children` clips both drawing and hits inset by `border_w`, and window minimums come from `SurfaceMode` or `Window.set_min_size`.
- - **Styles & state colors** — `ui.Style` is reusable across frames, whereas a 4-byte `ui.StyleId` is frame-scoped and must not be cached across rebuilds; `Style.with_*` helpers are not `@inline` and return whole-`Style` copies, and fields without `with_*` helpers (such as `overlay`, `blocks_input`, `clip_children`, `frost`, `glass`, `glass_rim`, `gradient`, `radii`, `squircle`, and `shadow_*`) use literals or `ui.Style { ..., ..base }`, so hoist reused values and `StyleId`s out of loops. Explicit `bg` paints exact with no auto-tint, `bg: .None` leaves containers transparent and steps buttons through `ui.Theme` `bg`/`surface`/`border`, and pressed or visibly focused (pointer-suppressed focus is stripped first) `bg`/`border`/`color` overrides fall back to `hover_*` when `pressed_*` is `.None`.
- - **Shortcuts** - `v.key(key, mods, msg)` matches `mods` exactly. Key precedence is matching
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 0b7ca2ec84a34f7e7e09c67a6db1bcf6c6486812..2093902ad22ed84c29689e7f2e094a9a9e59c22c 100644
+index 95450c4566bf9ed8330df0894ff6aae5c240da47..ff522405b019bee05d55702a05f2502272660ffd 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -149,7 +149,7 @@ typedef struct LinuxShell {
@@ -47,10 +33,10 @@ index e0561032d9bc317c034876ace371050b92fc59e1..69f2a163a0302c265d305becb4976c89
      }
  }
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index d9ae0e1459d49f658d3a31c6235bc0990e5812fc..832280a1487edfbea8a5bd7508a815d5c2fa0c79 100644
+index 05f019485cb56b81b7cbe77cec6a09e1026fc7b2..7f848378a1273b74ab94eabecce2e05e69b50f65 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1276,6 +1276,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
+@@ -1422,6 +1422,8 @@ static inline bool x11_button_code(uint8_t detail, uint32_t *out) {
          case 1u: *out = UI_BUTTON_LEFT; return true;
          case 3u: *out = UI_BUTTON_RIGHT; return true;
          case 2u: *out = UI_BUTTON_MIDDLE; return true;
@@ -60,7 +46,7 @@ index d9ae0e1459d49f658d3a31c6235bc0990e5812fc..832280a1487edfbea8a5bd7508a815d5
      }
  }
 diff --git a/pkg/ui/mac/shell_mac.m b/pkg/ui/mac/shell_mac.m
-index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d897a753ca 100644
+index b116c9e376891e35d3efdb91bb4646b85956db73..22a00ba3bb2da90e136b5e8c80e1fa25f8b7fbb3 100644
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
 @@ -134,6 +134,7 @@ typedef struct MacShell {
@@ -80,7 +66,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
  
  static void finish_close_shell(MacShell *s);
  
-@@ -1435,6 +1436,10 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
+@@ -1441,6 +1442,10 @@ static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
  
  static uint32_t translate_mods(NSEventModifierFlags flags);
  
@@ -91,7 +77,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
  // The Option keys that are Alt for the app and type no letter: 1 left, 2 right.
  static _Atomic uint32_t g_option_is_alt;
  
-@@ -1548,7 +1553,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1554,7 +1559,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
      [super rightMouseDown:e];
  }
  - (void)otherMouseDown:(NSEvent *)e {
@@ -100,7 +86,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
      [super otherMouseDown:e];
  }
  
-@@ -1570,7 +1575,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+@@ -1576,7 +1581,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
      (void)e;
      BORROW_SHELL(s, self.shellHandle);
      if (!s) return;
@@ -109,7 +95,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
      inbox_push(s, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = shell_now_ns(s) });
      post_wakeup_event();
  }
-@@ -3274,16 +3279,16 @@ static uint64_t blood_ui_poll_impl(
+@@ -3280,16 +3285,16 @@ static uint64_t blood_ui_poll_impl(
                      double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
                      bool has_sibling = shell_has_sibling_above_metal(dst);
                      bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
@@ -132,7 +118,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
                      if (t == NSEventTypeMouseMoved || is_btn_drag) {
                          uint8_t *owner_ptr = NULL;
                          NSView *__strong *sib_ptr = NULL;
-@@ -3358,7 +3363,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3364,7 +3369,7 @@ static uint64_t blood_ui_poll_impl(
                          }
                      } else if (is_btn_down) {
                          uint32_t btn = (t == NSEventTypeLeftMouseDown) ? UI_BUTTON_LEFT
@@ -141,7 +127,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
                          uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
-@@ -3410,7 +3415,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3416,7 +3421,7 @@ static uint64_t blood_ui_poll_impl(
                          }
                      } else if (is_btn_up) {
                          uint32_t btn = (t == NSEventTypeLeftMouseUp) ? UI_BUTTON_LEFT
@@ -150,7 +136,7 @@ index 7916994d4333bc258a8d5961230ef0a319666d24..ba8c6979c9039dbabf1afa600f1ff8d8
                          uint8_t *owner_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_owner
                              : (btn == UI_BUTTON_RIGHT ? &dst->right_drag_owner : &dst->middle_drag_owner);
                          NSView *__strong *sib_ptr = (btn == UI_BUTTON_LEFT) ? &dst->left_drag_sibling
-@@ -3434,7 +3439,7 @@ static uint64_t blood_ui_poll_impl(
+@@ -3440,7 +3445,7 @@ static uint64_t blood_ui_poll_impl(
                                  inbox_push(dst, (HostEvent){ .kind = 5u, .mods = translate_mods(e.modifierFlags) | (btn << UI_BUTTON_SHIFT), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                                  if (!NSPointInRect(pt, dst->metal_view.bounds)) {
                                      if (dst->left_drag_owner == 0u && dst->right_drag_owner == 0u && dst->middle_drag_owner == 0u
@@ -205,14 +191,14 @@ index 4ee45d3e7a94b76efa65d01a7a062a79e7b1525a..ce8e597dc83b0fb720ec6ab3318a69cb
  // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
  // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 03c264459769b06d16b7c7aaa7af7bf00f756404..815b8501afdc42e1a6f09c448a3594692dbc61cc 100644
+index 5c51001cec8ff58e00c45ff7b76fbacd812e12e0..170264a909724ceac4b6ee0c32f04a80a1d11ecd 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -1666,12 +1666,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
+@@ -1710,12 +1710,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
  }
  
  /// Mouse button carried by `ui.InputKind.Down` and `ui.InputKind.Up`.
--/// Desktop hosts currently emit `Left`; `Right` and `Middle` are forwarded when encoded on the host wire.
+-/// Desktop hosts (macOS, X11, Wayland, and Windows) emit `Left`, `Right`, and `Middle`.
 +/// `Back` and `Forward` are the side buttons of a mouse.
  @derive(Copy, Eq, Hash, Show)
  pub enum Button {
@@ -225,7 +211,7 @@ index 03c264459769b06d16b7c7aaa7af7bf00f756404..815b8501afdc42e1a6f09c448a359469
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index eacb600c4063a1785977e21fdfb1b4fd6d499ef8..97306f1d114014ea069e52542a6458b6800093ec 100644
+index 3b6fb7b3cf8e9eba6ff7beeccfe1dc25b92117a8..930025ce81597522a1cf0f76eae2cd23430622bf 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
 @@ -52,9 +52,9 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32

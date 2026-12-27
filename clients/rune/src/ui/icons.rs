@@ -33,7 +33,6 @@ icon!(
     "phux-chat",
     "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 2 9.5v-5A1.5 1.5 0 0 1 3.5 3z"
 );
-icon!(PIN, "phux-pin", "M5 2h6l-1 5 2.5 2v1h-9V9L6 7zM8 10v4");
 icon!(
     LOCK,
     "phux-lock",
@@ -130,11 +129,6 @@ icon!(
 icon!(CHECK, "phux-check", "M3.5 8.5l3 3 6-7");
 icon!(ARROW_UP, "phux-arrow-up", "M8 13V3M4 7l4-4 4 4");
 icon!(ARROW_DOWN, "phux-arrow-down", "M8 3v10M4 9l4 4 4-4");
-icon!(
-    AWAKE,
-    "phux-awake",
-    "M3 6.5h8V10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM11 7.5h1a1.5 1.5 0 0 1 0 3h-1M6 2.5v2M8.5 2.5v2"
-);
 icon!(BOLT, "phux-bolt", "M9 2L3.5 9h4L7 14l5.5-7h-4z");
 icon!(
     WINDOW,
@@ -175,16 +169,6 @@ icon!(
     "M5.5 8V3.5a1 1 0 0 1 2 0V7.5M7.5 7V2.5a1 1 0 0 1 2 0V7.5M9.5 7.5V3.5a1 1 0 0 1 2 0V9.5c0 2.5-1.5 4.5-4 4.5S4 12.5 3 10.5L2 8.5a1 1 0 0 1 1.7-1L5.5 9.5"
 );
 icon!(
-    BRING,
-    "phux-bring",
-    "M1.5 8h1M4 8h1M6.5 8h7M10.5 4.5L14 8l-3.5 3.5"
-);
-icon!(
-    SKIP,
-    "phux-skip",
-    "M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM3.8 3.8l8.4 8.4"
-);
-icon!(
     PALETTE,
     "phux-palette",
     "M8 14a6 6 0 1 1 6-6c0 1.5-1 2.5-2.5 2.5H10a1.2 1.2 0 0 0-.8 2.1c.4.4.3 1.4-1.2 1.4zM5 7h.01M7 4.8h.01M10 5h.01"
@@ -215,16 +199,6 @@ icon!(
     SPLIT_DOWN,
     "phux-split-down",
     "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM2.5 8h11"
-);
-icon!(
-    ZOOM,
-    "phux-zoom",
-    "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"
-);
-icon!(
-    UNZOOM,
-    "phux-unzoom",
-    "M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"
 );
 icon!(
     TEXT_SIZE,

@@ -9,12 +9,19 @@ final class PasteMenu: NSObject, @MainActor UIEditMenuInteractionDelegate {
     var paste: (() -> Void)?
     private lazy var interaction = UIEditMenuInteraction(delegate: self)
 
-    /// Open it where a frame's `paste_menu` request says, if it says.
-    func show(_ request: Any?, over view: UIView) {
-        guard let at = request as? [Double], at.count == 2 else { return }
+    /// Open it where a frame's `paste_menu` request says, if it says. It goes
+    /// when a sheet covers the terminal, as one opened by a link does.
+    func follow(_ requests: [String: Any], over view: UIView) {
+        if requests["covered"] as? Bool == true, interaction.view != nil { return close() }
+        guard let at = requests["paste_menu"] as? [Double], at.count == 2 else { return }
         if interaction.view !== view { view.addInteraction(interaction) }
         let point = CGPoint(x: at[0], y: at[1])
         interaction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    private func close() {
+        interaction.dismissMenu()
+        interaction.view?.removeInteraction(interaction)
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,

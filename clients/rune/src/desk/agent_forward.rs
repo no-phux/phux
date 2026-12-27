@@ -68,7 +68,7 @@ impl Desk {
     fn agent_to_offer(&self) -> Option<Offer> {
         use phux_client_runtime::target;
         // The quick terminal's window may be hidden, with nobody to ask.
-        if self.quick.is_some() || self.native.is_some() {
+        if self.native.is_some() {
             return None;
         }
         let current = target::RemoteTarget::parse(self.machines.current.as_deref()?).ok()?;

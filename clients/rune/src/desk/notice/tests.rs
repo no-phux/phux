@@ -63,24 +63,6 @@ fn note(level: NoteLevel, notify: bool) -> Note {
 }
 
 #[test]
-fn only_the_main_window_posts_a_notes_system_notification() {
-    let pane = ResourceId::local(3);
-    let mut main = desk();
-    main.settings.notifications = true;
-    main.focused = false;
-    let (error, info) = (note(NoteLevel::Error, false), note(NoteLevel::Info, false));
-    assert!(main.posts_note(&pane, &error), "out of sight");
-    assert!(!main.posts_note(&pane, &info), "info only toasts");
-    let mut extra = desk();
-    extra.settings.notifications = true;
-    extra.focused = false;
-    extra.machines.extra = Some("window-2".to_owned());
-    assert!(!extra.posts_note(&pane, &error), "no second post");
-    assert!(extra.note_posted(&pane, &error), "it still toasts");
-    assert!(extra.notice.is_some());
-}
-
-#[test]
 fn a_programs_osc_notification_posts_out_of_sight_but_not_in_front() {
     let pane = ResourceId::local(3);
     let osc = note(NoteLevel::Info, true);
@@ -169,7 +151,6 @@ fn an_info_toast_waits_out_an_upload_then_goes() {
         .push(crate::desk::connection::Upload {
             transfer: 2,
             terminal: ResourceId::local(1),
-            destination: None,
             origin_server: None,
         });
     desk.say(NoticeKind::Info, "Uploading image…");

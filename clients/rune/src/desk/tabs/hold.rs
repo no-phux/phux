@@ -196,11 +196,7 @@ impl Desk {
             self.close_shown(client, &closed_slots);
             // The phone shows one session: it lands on Sessions, where the
             // rest are, rather than in whichever comes next.
-            if self.phone.is_some() {
-                self.park_phone_on_sessions();
-            } else {
-                self.step_session(0);
-            }
+            self.park_phone_on_sessions();
         }
         self.drop_closed_slots(&closed_slots);
         self.offer_undo(&format!("Closed session {}", quoted(&name)));
@@ -228,7 +224,6 @@ impl Desk {
         let shown = self
             .shown_resource()
             .is_some_and(|id| closed_slots.contains(id));
-        let next = shown.then(|| self.after_closing(&closed_slots)).flatten();
         self.connection
             .tabs
             .recent
@@ -237,9 +232,6 @@ impl Desk {
         self.retire_closed_views(client, &closed_slots);
         if shown {
             self.close_shown(client, &closed_slots);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
         }
         self.drop_closed_slots(&closed_slots);
     }

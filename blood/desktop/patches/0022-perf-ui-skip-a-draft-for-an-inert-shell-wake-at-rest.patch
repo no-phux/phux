@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Sat, 26 Dec 2026 21:55:00 +0000
+Subject: [PATCH] perf(ui): skip a draft for an inert shell wake at rest
+
+An fd or deadline can just end the wait. Require a stronger promise than
+unseen: the live routes are still valid too. Keep input and shell completion
+on the usual path and fall back to drawing for effects or outstanding work.
+
+diff --git a/pkg/ui/app.blood b/pkg/ui/app.blood
+index 4d95aa3e06aca8395a13cb4f302add853d7085e1..2aecb12beb1188a620f9cfa78715744ebd1d3d41 100644
+--- a/pkg/ui/app.blood
++++ b/pkg/ui/app.blood
+@@ -46,6 +46,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) ->
+ pub struct Cmds<Msg> {
+     priv items: Vec<ui.Effect<Msg>> = []
+     unseen: bool = false
++    inert: bool = false
+ }
+ 
+ /// Create an empty command sink without allocating.
+@@ -97,6 +98,13 @@ pub fn Cmds.unseen<Msg>(mut c: ui.Cmds<Msg>) {
+     c.unseen = true
+ }
+ 
++/// A shell wake that only ends the wait. Unlike `unseen`, this promises that the
++/// live declaration, including input routes and field ownership, is still valid.
++pub fn Cmds.inert<Msg>(mut c: ui.Cmds<Msg>) {
++    c.unseen = true
++    c.inert = true
++}
++
+ /// Dispatch `msg` immediately in the current event turn.
+ pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
+     c.items.push(ui.Effect<Msg>.Send { msg: move msg })
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index 35e3f72c1f0dab89a02da17d4f0c4c4e933f1445..e952e97d76d01999e86e46e2e8ac68107b8a106a 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -2623,6 +2623,12 @@ priv fn after_shell_draw<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app
+         r.measure_passes = 0u8
+     }
+     let pump = r.shell_input.after_draw(mut r.live[ix].session.scene)
++    finish_shell_input(mut r, ix, move pump)
++}
++
++priv fn finish_shell_input<WinId: std.Copy, Msg>(
++    mut r: ui.app.Runner<WinId, Msg>, ix: u64, move pump: ui.engine.Pump<Msg>,
++) -> ui.app.TurnPump<Msg> needs { ui.WindowHost } {
+     if !(pump is .Done) {
+         return pump_to_turn(ix, move pump)
+     }
+@@ -2743,6 +2749,21 @@ pub fn Runner.send<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
+     true
+ }
+ 
++priv fn end_update<WinId: std.Copy + std.Eq, Msg: std.Clone>(
++    mut r: ui.app.Runner<WinId, Msg>, slot: Option<u64>, move sink: ui.Cmds<Msg>,
++) -> ui.app.TurnPump<Msg> needs { ui.WindowHost } {
++    if sink.inert && sink.is_empty() && r.phase is .Shell && slot is .Some(ix)
++        && r.shell_commit is .Fd { .. } | .At { .. } && ui.can_skip_wake(r.live[ix].session.scene) {
++        ui.commit_wake(mut r.live[ix].session.scene, move sink)
++        r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
++        r.measure_passes = 0u8
++        r.phase = .ShellDraw
++        let pump = r.shell_input.after_wake(mut r.live[ix].session.scene)
++        return finish_shell_input(mut r, ix, move pump)
++    }
++    r.end_on_any(slot, move sink)
++}
++
+ /// Advances one full desktop turn (shell -> reconcile windows -> pre-shell messages -> step &
+ /// present -> wake/timer/fd dispatch -> poll -> route -> post-route shell). Returns `false` when
+ /// the app should exit. Accepts inline closures or bare named functions for all callbacks.
+@@ -2819,7 +2840,7 @@ pub fn Runner.next<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
+             .On { slot, msg } => {
+                 let sink = r.begin_on_any(slot)
+                 update(mut state, move msg, mut sink)
+-                pump = r.end_on_any(slot, move sink)
++                pump = end_update(mut r, slot, move sink)
+             }
+             .ShellChange { slot, info } => {
+                 probe_slot = slot
+diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
+index e7bb24d195526248019fc125ae6d1712fb443774..2089a3e112b98a68f27d6428383a9ba143078c82 100644
+--- a/pkg/ui/step.blood
++++ b/pkg/ui/step.blood
+@@ -1844,6 +1844,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
+     let sink = move w.cmd_buf
+     w.cmd_buf = ui.Cmds.new<Msg>()
+     sink.unseen = false
++    sink.inert = false
+     sink
+ }
+ 
+@@ -1853,6 +1854,19 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+     w.draft.clear_simple_field_rollback()
+ }
+ 
++/// A shell wake can reuse the displayed routes only at rest. In particular,
++/// leave focus resolution and any staged or pending frame to the normal path.
++fn can_skip_wake<Msg>(w: ui.Scene<Msg>) -> bool {
++    w.before_on is .Idle && !w.staged && !w.needs_routes_step()
++        && w.pending_focus is .None && w.pending_focus_key.is_none()
++        && !w.draft.has_pending_measure()
++}
++
++fn commit_wake<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
++    w.pending = w.before_on
++    w.cmd_buf = move sink
++}
++
+ /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending`, returns `sink` to `w`,
+ /// and prepares `w.draft` for `draw(app, mut w.draft)`.
+ fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
+@@ -2120,6 +2134,14 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
+     InputDriver { phase: .AfterDraw, floor, flags: DRV_SKIP }
+ }
+ 
++/// A fresh shell dispatch has no drag, provisional input or effects to commit.
++/// Still deliver any focus transitions, leave probes and queued input.
++fn InputDriver.after_wake<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Pump<Msg> {
++    if finish_or_continue_input(mut d, mut w) is .Some(p) { return p }
++    d.phase = .Done
++    .Done
++}
++
+ @inline(always)
+ @budget(max_heap_allocs: 0)
+ fn InputDriver.is_refresh_draw(d: InputDriver) -> bool {

@@ -7,23 +7,15 @@ use phux_client_runtime::publication::GridFrame;
 use phux_protocol::ids::ResourceId;
 use rune::El;
 
-use super::{Lit, Tokens, framed, headed, keyed, terminal_input};
+use super::{Tokens, keyed, stage, terminal_input};
 use crate::desk::Desk;
 use crate::grid;
 
-pub(super) fn pane(
-    desk: &Desk,
-    id: &ResourceId,
-    (several, focused, lit): (bool, bool, Lit),
-    host: El,
-    frame: &GridFrame,
-    t: &Tokens,
-) -> El {
+pub(super) fn pane(desk: &Desk, id: &ResourceId, host: El, frame: &GridFrame, t: &Tokens) -> El {
     let ground = grid::background(frame);
     // Touches still reach it: a swipe begun now must not be lost.
     let host = terminal_input(host.fill(ground), desk, id);
-    let held = headed(desk, id, several, focused, host, t);
-    keyed(desk, id, framed(desk, id, held, ground, lit, t), t)
+    keyed(desk, id, stage(host).fill(ground), t)
 }
 
 /// The grid of a pane held until now: it fades in onto the ground it was

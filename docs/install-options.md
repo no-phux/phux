@@ -160,7 +160,7 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The [desktop app](../clients/rune/README.md) needs macOS 14 on Apple
+The desktop app needs macOS 14 on Apple
 silicon, or Linux with glibc 2.39, Vulkan, and `libxkbcommon-x11`. It
 updates itself.
 
@@ -215,7 +215,7 @@ and the server advertises the features it supports.
 | What you use | What to check | How it updates |
 | --- | --- | --- |
 | CLI and server | `phux version` | Package manager or `phux update` for archives |
-| Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
+| Desktop | **Settings → About & Updates** | App updates are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
 | Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
