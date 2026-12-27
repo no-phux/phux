@@ -41,7 +41,7 @@ fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
     assert_eq!(doc["running"], true);
     assert_eq!(doc["socket"], socket.display().to_string());
     assert_eq!(doc["disposition"], "supervised_started");
-    assert_eq!(doc["cli_version"], env!("PHUX_VERSION_LABEL"));
+    assert_eq!(doc["cli_version"], phux_config::build_name::label());
     assert!(doc["server_log"].is_string());
     assert!(doc.get("protocol").is_none());
     assert!(doc.get("server_version").is_none());

@@ -18,9 +18,11 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen([".github/workflows/blood-browser.yml"])).toBe("browser engine");
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
-  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune engine");
+  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune e2e engine");
+  // A build for the iPhone asks for a green run, and that has to have compiled new colours too.
+  expect(chosen(["crates/phux-design/tokens/src/themes.json"])).toContain("rune");
   // The desktop app does not compile the server.
-  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client engine");
+  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client e2e engine");
 });
 
 test("Blood's window tests run for another Blood and a changed patch, and for nothing else of the app", () => {
@@ -29,13 +31,24 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
   expect(chosen(["blood/desktop/main.blood"])).toBe("desktop engine");
 });
 
+test("a round of the desktop app alone waits neither for phux's programs nor for the rest", () => {
+  const app = ["blood/desktop/app/app.blood", "blood/desktop/main.blood", "docs/install.md"];
+  expect(lanes(app, true)).toMatchObject({ pool: false, pool_x86: false, e2e: false, rest: "" });
+});
+
+test("a candidate's tests on x86_64 can be asked for alone, with phux's programs", () => {
+  const one = only(lanes(undefined, false), ["pool_x86"]);
+  expect(one).toMatchObject({ pool: false, pool_x86: true, e2e: true, rest: "" });
+  expect(one).toMatchObject({ client: false, desktop: false, unit_mode: "workspace" });
+});
+
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client desktop windows browser rune engine";
+  const all = "pool pool_x86 client desktop windows browser rune e2e engine";
   // The counts do not hold back a push.
   expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
   expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune engine");
+  expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune e2e engine");
   // Another processor passes structs differently.
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
@@ -44,8 +57,19 @@ test("a change of one test runs that test", () => {
   const one = lanes(["crates/phux/tests/far_links.rs"], false);
   expect(one).toMatchObject({ pool: true, pool_x86: false, client: false, unit_mode: "narrow" });
   expect(one.unit_targets).toContain("phux:far_links");
+  // It starts none of phux's programs.
+  expect(one.e2e).toBe(false);
+  expect(lanes(["crates/phux/tests/upload_e2e.rs"], false).e2e).toBe(true);
   // The client is judged by this one.
   expect(lanes(["crates/phux/tests/terminal_e2e.rs"], false).client).toBe(true);
+});
+
+test("a change of the pool's own jobs runs all of the pool", () => {
+  const pool = ".github/workflows/blood-pool.yml";
+  for (const paths of [[pool], [pool, "crates/phux/tests/far_links.rs"]]) {
+    expect(chosen(paths)).toBe("pool pool_x86 client e2e engine");
+    expect(lanes(paths, false)).toMatchObject({ unit_mode: "workspace", unit_targets: "" });
+  }
 });
 
 test("the client's jobs get their programs without the whole workspace", () => {
@@ -54,10 +78,27 @@ test("the client's jobs get their programs without the whole workspace", () => {
   expect(one.unit_targets).toContain("phux:terminal_e2e");
 });
 
+test("what only main tried is tried for the files that it reads", () => {
+  const rest = (...paths: string[]): string => lanes(paths, false).rest;
+  expect(lanes(undefined, false).rest).toBe("integrations native");
+  expect(rest("blood/client/src/app.blood", "docs/install.md")).toBe("");
+  expect(rest("integrations/pi/package.json")).toContain("integrations");
+  expect(rest("plugins/nvim/tests/attached.py")).toContain("native");
+  expect(rest("rust-toolchain.toml")).toContain("native");
+  expect(rest("crates/phux-mcp/src/lib.rs")).toBe("");
+  // Whoever changes the list tries all of it.
+  expect(rest(".github/workflows/blood-rest.yml")).toBe("integrations native");
+  const jobs = readFileSync(repoPath(".github/workflows/blood-rest.yml"), "utf8");
+  for (const part of lanes(undefined, false).rest.split(" ")) {
+    expect(jobs).toContain(`if: contains(inputs.parts, '${part}')`);
+  }
+});
+
 test("a person can ask for one job, and such a run is no proof of the others", () => {
   const one = only(lanes(undefined, false), ["desktop"]);
   expect(one).toMatchObject({ desktop: true, client: false, pool: false, pool_x86: false });
   expect(one).toMatchObject({ rune: false, counts: false, engine: true, unit_mode: "narrow" });
+  expect(one).toMatchObject({ rest: "", e2e: false });
   const workflow = readFileSync(repoPath(".github/workflows/blood.yml"), "utf8");
   expect(workflow).toContain(
     `run-name: \${{ inputs.only && format('${PARTIAL}{0}', inputs.only) || '' }}`,
@@ -92,6 +133,8 @@ test("the app alone is out before the whole list is over, unless a push came to 
   const green = run(base, "success");
   const app = ["blood/desktop/app/app.blood", "blood/desktop/README.md", "docs/install.md"];
   expect(isQuick(app, [green], base)).toBe(true);
+  const beside = ["crates/phux-design/src/generated/tokens.rs", "clients/rune/src/ui/tokens.rs"];
+  expect(isQuick([...app, ...beside], [green], base)).toBe(true);
   // The list of the push before may still run.
   expect(isQuick(app, [run(later, ""), green], base)).toBe(true);
   expect(isQuick(app, [run(later, "failure"), green], base)).toBe(false);
@@ -104,6 +147,8 @@ test("the app alone is out before the whole list is over, unless a push came to 
     "blood/desktop/patches/0001-a.patch",
     "packaging/blood-desktop/build.sh",
     "tools/src/blood/desk.ts",
+    "crates/phux-design/src/solve.rs",
+    "crates/phux-server/src/lib.rs",
     ".github/workflows/blood.yml",
   ])
     expect(isQuick([...app, other], [green], base)).toBe(false);

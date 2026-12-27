@@ -264,7 +264,7 @@ exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
 after 10 seconds when GitHub does not answer; the error's `message` then names
 the installed build and its channel. On `next`
-and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
+and `blood`, packaging writes the commit and up to 512 before it into the finished program; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next` or `blood`.

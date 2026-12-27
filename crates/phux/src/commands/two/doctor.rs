@@ -43,7 +43,7 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
         count(here.count(), "session", "sessions"),
         count(blocks, "block", "blocks"),
     );
-    let ours = env!("PHUX_VERSION_LABEL");
+    let ours = phux_config::build_name::label();
     if program == ours {
         return Check::pass("server", detail);
     }

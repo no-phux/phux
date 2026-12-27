@@ -95,10 +95,13 @@ pub const UNUSED: &[Unused] = &[
     row("organize", JUDGE),
     row("share", "`phux share` does not run there"),
     row("voice", "nothing there turns speech into text"),
-    row("mirrors", "nothing there mirrors a display or a window"),
+    row(
+        "mirrors",
+        "nothing there mirrors a display or a window; keep it until your 1.x sessions have come over",
+    ),
     row(
         "producers",
-        "none is started; `phux spawn -- COMMAND` runs one, but does not start it again",
+        "none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over",
     ),
     row("labs.block-model", "2.0 is what it tried out"),
     row("labs.resync-logs", "the 2.0 server logs no such thing"),
