@@ -40,6 +40,8 @@ fn answers() -> Vec<ToClient> {
             features: Some(vec!["forward".to_owned()]),
             program: "2.0.0".to_owned(),
             within: Some(vec!["observe@global".to_owned()]),
+            may: Some(vec!["observe".to_owned()]),
+            held: Some(vec!["input".to_owned()]),
         }
         .into(),
         Pong { nonce: 42 }.into(),

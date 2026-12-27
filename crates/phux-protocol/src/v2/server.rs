@@ -51,6 +51,13 @@ messages! {
             program: String = 16,
             /// What `HELLO.within` said. It is held to that.
             within: Option<Vec<String>> = 17,
+            /// What this connection may do in one place at least, in the words
+            /// of [`Verb`](super::Verb). It says what to offer and grants
+            /// nothing. Absent: the server is older, and nothing is known.
+            may: Option<Vec<String>> = 18,
+            /// The same for what the owner has to say yes to each time. No
+            /// word is in both.
+            held: Option<Vec<String>> = 19,
         }
         /// Answers `PING`. Same bytes as 1.x.
         Pong = 0xFF "PONG" {
