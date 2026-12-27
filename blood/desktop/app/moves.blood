@@ -13,8 +13,6 @@ pub enum How {
     Closed,
     /// It runs on out of sight. It stood on that side of that pane, or in a tab of its own.
     Hidden { by: Option<(bphux.state.PaneId, bphux.state.Direction)> },
-    /// It moved within its session, which was arranged like this.
-    Layout { doc: bphux.state.Doc },
     /// It stood on that side of that pane, or in a tab of its own.
     Beside { by: Option<(bphux.state.PaneId, bphux.state.Direction)> },
     /// It moved in this window only.
@@ -23,7 +21,7 @@ pub enum How {
 
 pub fn Undo.said(u: Undo) -> str {
     let name = short(u.name)
-    match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", .Layout { .. } | .Beside { .. } | .Frames => "Moved ${name}" }
+    match u.how { .Closed => "Closed ${name}", .Hidden { .. } => "${name} runs on out of sight", .Beside { .. } | .Frames => "Moved ${name}" }
 }
 
 /// As much of a name as fits a corner of a small window.
@@ -46,10 +44,8 @@ priv fn App.remember(mut a: App, w: u64, n: u64, pane: bphux.state.PaneId, move 
     if a.undo.len() > MOST_UNDO { let _ = a.undo.remove(0) ?? { return } }
 }
 
-/// How a session is arranged, to be put back. A 2.0 server keeps that to itself, so only the neighbour is known.
-priv fn App.arranged(a: App, n: u64, pane: bphux.state.PaneId) -> How {
-    if a.lines[n].core.two is .Some(_) { .Beside { by: a.lines[n].core.neighbour_of(pane) } } else { .Layout { doc: a.lines[n].core.layout_now() } }
-}
+/// Where a pane stands, to be put back. The server keeps to itself how the session is arranged.
+priv fn App.place_of(a: App, n: u64, pane: bphux.state.PaneId) -> How { .Beside { by: a.lines[n].core.neighbour_of(pane) } }
 
 pub fn App.shut(mut a: App, w: u64, on: desk.base.PaneRef, undo: bool) {
     let n = a.line(on.line) ?? { return }
@@ -86,11 +82,11 @@ pub fn App.move_beside(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.b
     if a.lines[from].computer != a.lines[to].computer { a.move_frame(w, on, beside, side); return }
     if a.windows[w].frames.find_index({ h => h.line == beside.line.n }) is .Some(i) { a.windows[w].facts.at = i }
     if a.lines[from].core.client.session.name == a.lines[to].core.client.session.name {
-        a.remember(w, from, on.pane, a.arranged(from, on.pane))
+        a.remember(w, from, on.pane, a.place_of(from, on.pane))
         a.lines[to].core.act(.MovePane { pane: on.pane.clone(), beside: beside.pane.clone(), side })
         return
     }
-    a.remember(w, from, on.pane, .Beside { by: a.lines[from].core.neighbour_of(on.pane) })
+    a.remember(w, from, on.pane, a.place_of(from, on.pane))
     a.give(from, to, on.pane, .Some((beside.pane.clone(), side)))
 }
 
@@ -124,7 +120,7 @@ priv fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.b
     let sibling = a.sibling(from, on.pane)
     let line = on.line.n
     if sibling is .Some(other) {
-        a.remember(w, from, on.pane, a.arranged(from, on.pane))
+        a.remember(w, from, on.pane, a.place_of(from, on.pane))
         a.lines[from].core.act(.PaneToTab { pane: on.pane.clone() })
         a.lines[from].core.go_to_pane(other)
         let computer = a.lines[from].computer.clone()
@@ -197,10 +193,9 @@ priv fn App.take_back(mut a: App, n: u64, u: Undo) {
         },
         // Without a connection to its session, going there shows it.
         .Hidden { by } => if a.lines[n].is_to(u.computer, u.session) && a.lines[n].core.placed {
-            if by is .None || a.lines[n].core.two is .None { a.lines[n].core.act(.ShowPane { pane: u.pane.clone() }) }
+            if by is .None { a.lines[n].core.act(.ShowPane { pane: u.pane.clone() }) }
             if by is .Some(b) { a.lines[n].core.act(.MovePane { pane: u.pane.clone(), beside: b.0.clone(), side: b.1 }) }
         },
-        .Layout { doc } => a.lines[n].core.act(.PutBack { doc: doc.clone(), pane: u.pane.clone() }),
         .Beside { by } => {
             let now = a.still_in(Past { computer: u.computer.clone(), session: u.session.clone(), pane: u.pane.clone() }) ?? { return }
             let from = a.lines.find_index({ l => l.is_to(u.computer, now) && l.core.client.pane(u.pane) is .Some(_) })

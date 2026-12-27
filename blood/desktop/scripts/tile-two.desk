@@ -21,12 +21,26 @@ wait first step
 wait Drawing, a picture
 shot tiles.png
 click first step
+run find-in-pane
+wait Match capitals
+type step
+wait 1 of 1
+key escape
+gone Match capitals
+run select-all
+run copy
+run paste
+wait only shows something
 run fill-window
 gone Drawing, a picture
 run fill-window
 wait Drawing, a picture
 sh touch "$HOME/go"
 wait all done
+key m
+wait [x] all done
+key m
+gone [x] all done
 run close-pane
 wait Closed Plan
 gone all done

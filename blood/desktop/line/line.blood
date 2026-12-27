@@ -39,7 +39,9 @@ pub struct Run { pub pane: bphux.state.PaneId, pub instance: Vec<u8>, pub activa
 
 /// `path` is the socket of this computer's server.
 pub fn Line.open(n: u32, computer: str, path: str, move target: bphux.Target) -> Line needs { Io } {
-    Line.with(n, computer, path, move target, bphux.net.fresh(80, 24))
+    let l = Line.with(n, computer, path, move target, bphux.net.fresh(80, 24))
+    l.core.two = .Some(l.server.link())
+    l
 }
 
 /// `core` has not been told anything yet.

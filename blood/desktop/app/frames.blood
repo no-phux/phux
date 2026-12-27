@@ -262,7 +262,7 @@ priv fn App.go_in_view(mut a: App, w: u64, n: u64, place: Option<desk.base.Place
     if put is .Here && a.keep_behind(w, n, .Go { place: to.clone() }) { return }
     if !(put is .Here) && to.pane is .Some(p) && a.lines[n].core.focused() is .Some(by) && by != p {
         a.lines[n].core.act(.MovePane { pane: p.clone(), beside: by.clone(), side: if put is .Below { .Down } else { .Right } })
-        if a.lines[n].core.two is .Some(_) { return }
+        return
     }
     a.lines[n].go(to)
 }

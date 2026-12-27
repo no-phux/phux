@@ -65,8 +65,6 @@ pub struct Server {
     priv wished: bool = false,
     /// The connections there have been.
     priv dials: u64 = 0,
-    /// It refused the version it was greeted with.
-    pub refused: bool = false,
     priv asked_ns: u64 = 0,
     /// It took the connection a while ago and has not answered. One that is upgraded with much in it can take a
     /// minute, so it is waited for as long as the connection stands.
@@ -250,7 +248,7 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Ok(read) => { n = read },
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
-        // It hung up after it named another version. That is no loss: `follow` greets it again.
+        // It hung up after it named another version, which `follow` says.
         if n == 0 && core.other_version { return true }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
         s.typing.heard_ns = core.now_ns
@@ -328,27 +326,20 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
 /// What greets a 2.0 server.
 pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins }) }
 
-/// Goes where the person or the server says: another session, another version of the protocol, away.
+/// Goes where the person or the server says: another session, or away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.refused = false; s.starts = false; s.wished = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    if core.placed && s.fd >= 0 { s.starts = false; s.wished = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
-        if s.refused {
-            core.other_version = false
-            if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
-            return s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
-        }
-        s.refused = true
-        let had = std.mem.take(mut core.two)
-        core.two = if had is .Some(_) { .None } else { .Some(s.link()) }
-        return s.again(mut core)
+        core.other_version = false
+        if !s.host.is_empty() { return s.no_way(mut core, .Old, too_old(s.host)) }
+        return s.lose(mut core, "this server speaks no version of phux's protocol that the app does")
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {
         s.target = to.clone()
-        let had = std.mem.take(mut core.two)
-        if had is .Some(_) { core.two = .Some(bphux.net.link_to(to, had, .Begins {})) }
+        core.two = .Some(bphux.net.link_to(to, std.mem.take(mut core.two), .Begins {}))
         return s.again(mut core)
     }
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }
