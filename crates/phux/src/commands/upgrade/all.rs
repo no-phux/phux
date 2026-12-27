@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::explain::server_pid;
-use phux_config::socket::{kept_sockets, same_socket};
+use phux_config::socket::{is_line_two, kept_sockets, same_socket};
 use phux_resource::proc_query::{process_argv, process_executable};
 
 use super::{Consent, LiveUpgrade, UpgradeAck, drive, resolve_socket};
@@ -87,6 +87,9 @@ impl<'a> Asking<'a> {
                 Handoff::NoServer
             };
         };
+        if !is_line_two(socket) {
+            return Handoff::LeftAlone;
+        }
         let is_asked_for = is_usual || self.named.is_some_and(|named| same_socket(named, socket));
         match self.is_ours(pid) {
             Ok(()) => {}

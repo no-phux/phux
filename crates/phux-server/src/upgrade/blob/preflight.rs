@@ -43,8 +43,9 @@ pub fn preflight(mut file: File, engine: &dyn TerminalEngineFactory) -> Result<(
     if bytes == TWO || bytes == TWO_WITH_COPIES {
         return two(file, engine);
     }
-    file.read_to_end(&mut bytes).map_err(unread)?;
-    one(&bytes)
+    Err(format!(
+        "{NO_LINE_ONE}. Nothing was changed: the server and everything in it go on"
+    ))
 }
 
 /// The same for what a 1.x server wrote.

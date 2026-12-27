@@ -1,15 +1,18 @@
 //! `phux upgrade` itself: the versions either side of the restart, and
 //! what the verb prints.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use phux_client::explain::server_pid;
 use phux_client::whoami::{WhoamiError, fetch_on};
+use phux_config::socket::is_line_two;
 
 use super::{Consent, LiveUpgrade, UpgradeAck, drive, resolve_socket};
 use crate::commands::report_no_server;
 use crate::commands::server_target::ServerTarget;
+use crate::commands::update::handoff::{Handoff, LEFT_IN_ONE};
 
 /// How long the re-execed image has to resume and answer `whoami`.
 const RESUME_WAIT: Duration = Duration::from_secs(10);
@@ -74,6 +77,9 @@ pub(crate) fn run_upgrade(
         return super::all::run(socket.as_deref(), consent, json);
     }
     let (socket_path, explicit) = resolve_socket(socket);
+    if !is_line_two(&socket_path) && server_pid(&socket_path).is_some() {
+        return left_alone(&socket_path, json);
+    }
     let mut previous_version = None;
     let mut version = None;
     let outcome = LiveUpgrade::new(&socket_path, json).and_then(|mut env| {
@@ -112,6 +118,19 @@ pub(crate) fn run_upgrade(
         }
         Err(err) => report_no_server(&err, &socket_path, "upgrade"),
     }
+}
+
+/// A 1.x server is no fault, and nothing that this phux could upgrade.
+fn left_alone(socket: &Path, json: bool) -> ExitCode {
+    if json {
+        return crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "result": Handoff::LeftAlone.as_str(),
+            "socket": socket.display().to_string(),
+        }));
+    }
+    outln!("{LEFT_IN_ONE}");
+    ExitCode::SUCCESS
 }
 
 /// What `phux upgrade` says after the ack, and whether the version may be

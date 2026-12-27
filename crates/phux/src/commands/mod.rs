@@ -108,6 +108,8 @@ pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod org;
 pub(crate) mod organize;
+#[cfg(feature = "line2")]
+pub(crate) mod own_program;
 pub(crate) mod pair;
 pub(crate) mod pane;
 pub(crate) mod partial;
@@ -118,7 +120,6 @@ pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
 pub(crate) mod policy;
-#[cfg(feature = "line2")]
 pub(crate) mod preview_upgrade;
 pub(crate) mod process;
 pub(crate) mod program_resume;

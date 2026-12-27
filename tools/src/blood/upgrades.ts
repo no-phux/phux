@@ -49,8 +49,8 @@ function sameLines(what: string, got: readonly string[], wanted: readonly string
 }
 
 /**
- * Upgrades the 1.x server and the 2.0 one that run side by side from one installation, as `phux update` does once
- * the new program is in its place.
+ * Upgrades the 2.0 server of an installation, as `phux update` does once the new program is in its place. The 1.x
+ * server beside it goes on with the program it has, and the new one still leads to it.
  */
 export async function allCheck(
   older: string,
@@ -66,7 +66,7 @@ export async function allCheck(
   // A first start of 2.0 imports the 1.x session names. Give each live cat its own target.
   const session = (line: string) => (line === "1.x" ? "work-one" : "work");
   // Of another installation, and somebody typed `phux server` for it.
-  const strange = join(home.folder, "run/phux-other/phux.sock");
+  const strange = join(home.folder, "run/phux-other/phux2.sock");
   const there = { ...home.env, PHUX_SOCKET: strange };
   const asks = async (env: Record<string, string>) =>
     table(JSON.parse(await run([home.phux, "status", "--json"], env).catch(() => "{}")));
@@ -93,6 +93,7 @@ export async function allCheck(
       () => "the server of another installation",
     );
     const before = [(await asks(there))["pid"], await version(there)];
+    const oldBefore = [(await asks(at("phux.sock")))["pid"], await version(at("phux.sock"))];
     copyFileSync(newer, `${home.phux}.next`);
     renameSync(`${home.phux}.next`, home.phux);
     const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
@@ -111,12 +112,18 @@ export async function allCheck(
     ) {
       throw new Failure(`another installation's server: ${JSON.stringify([other, before, after])}`);
     }
+    const old = SOCKETS["1.x"] ?? "";
+    const left = results.find((one) => String(one["socket"]).endsWith(`/${old}`));
+    const oldAfter = [(await asks(at(old)))["pid"], await version(at(old))];
+    if (left?.["result"] !== "left_alone" || JSON.stringify(oldBefore) !== JSON.stringify(oldAfter)) {
+      throw new Failure(`the 1.x server: ${JSON.stringify([left, oldBefore, oldAfter])}`);
+    }
     for (const [line, socket] of servers) {
       let serves = "";
       await until(
         async () => {
           serves = String(await version(at(socket)));
-          return serves.split(" ").at(-1) === named;
+          return line === "1.x" || serves.split(" ").at(-1) === named;
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
       );
@@ -128,7 +135,7 @@ export async function allCheck(
         () => `the program of the ${line} server`,
       );
     }
-    say("ok  all: the 1.x server and the 2.0 one go on with the new program, and no other does");
+    say("ok  all: the 2.0 server goes on with the new program, the 1.x one with its own");
   } finally {
     for (const env of [...servers.map(([, socket]) => at(socket)), there]) {
       await run([home.phux, "server", "stop", "--yes"], env).catch(() => "");

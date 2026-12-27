@@ -23,6 +23,8 @@ pub(crate) enum Handoff {
     Elsewhere(Option<PathBuf>),
     /// No server was running, so there was nothing to hand off.
     NoServer,
+    /// A 1.x server, which goes on with its own program.
+    LeftAlone,
     /// The server refused.
     Refused(String),
     /// The handoff was not attempted (`--no-restart`).
@@ -40,6 +42,7 @@ impl Handoff {
             Self::Behind(_) => "behind",
             Self::Elsewhere(_) => "other_installation",
             Self::NoServer => "no_server",
+            Self::LeftAlone => "left_alone",
             Self::Refused(_) => "refused",
             Self::Skipped => "skipped",
             Self::Failed(_) => "failed",
@@ -67,7 +70,7 @@ impl Handoff {
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
                            `phux channel blood` brings you back to it";
 
-const LEFT_IN_ONE: &str =
+pub(crate) const LEFT_IN_ONE: &str =
     "a phux 1.x server goes on with its own program, and everything in it too";
 
 /// A server, and what became of it.
@@ -126,6 +129,7 @@ impl Served {
             Handoff::NoServer => {
                 "no server was running; the next `phux` starts the new binary".to_owned()
             }
+            Handoff::LeftAlone => LEFT_IN_ONE.to_owned(),
             Handoff::Skipped => {
                 format!("server left alone (--no-restart); run {upgrade} when ready")
             }
