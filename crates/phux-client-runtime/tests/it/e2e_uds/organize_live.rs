@@ -32,7 +32,7 @@ async fn drive(client: &Client, run: &mut Sequencer, first: Option<Report>) -> R
 #[test]
 fn a_plan_applies_and_undoes_through_the_runtime_lane() {
     run_local(async {
-        let live = OldServer::start();
+        let live = OldServer::start().unwrap();
         let client = attached(&live, options()).await;
         wait_until("the organization seed", || {
             let replica = client.organization();
@@ -96,6 +96,7 @@ fn a_plan_applies_and_undoes_through_the_runtime_lane() {
         })
         .await;
         client.close();
-        live.stop().await;
-    });
+        live.stop().await.unwrap();
+    })
+    .unwrap();
 }

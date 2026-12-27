@@ -9,14 +9,7 @@
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test support: whatever goes wrong here fails the test that asked"
-)]
 
-use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt as _;
@@ -30,37 +23,36 @@ use tempfile::TempDir;
 mod wire;
 pub use wire::*;
 
+/// What went wrong, in words for the test that asked.
+pub type Failure = Box<dyn std::error::Error + Send + Sync>;
+/// What was asked for, or what went wrong.
+pub type Result<T> = std::result::Result<T, Failure>;
+
 /// The program that `bun tools/main.ts old-phux` downloaded.
 ///
-/// # Panics
+/// # Errors
 ///
 /// When it is not there.
-#[must_use]
-pub fn program() -> PathBuf {
-    let pin: Value = serde_json::from_str(include_str!("../../../.config/old-phux.json")).unwrap();
+pub fn program() -> Result<PathBuf> {
+    let pin: Value = serde_json::from_str(include_str!("../../../.config/old-phux.json"))?;
+    let version = pin["version"].as_str().ok_or("the pin has no version")?;
     let system = if cfg!(target_os = "macos") {
         "apple-darwin"
     } else {
         "unknown-linux-gnu"
     };
-    let cache = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(
-            || PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".cache"),
-            PathBuf::from,
-        );
-    let release = format!(
-        "{}-{}-{system}",
-        pin["version"].as_str().unwrap(),
-        std::env::consts::ARCH
-    );
+    let named = std::env::var_os("XDG_CACHE_HOME").filter(|dir| !dir.is_empty());
+    let cache = match named {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("no HOME")?).join(".cache"),
+    };
+    let release = format!("{version}-{}-{system}", std::env::consts::ARCH);
     let program = cache.join("phux/old").join(release).join("phux");
-    assert!(
-        program.exists(),
-        "no {}; run `bun tools/main.ts old-phux` once",
-        program.display()
-    );
-    program
+    if !program.exists() {
+        let program = program.display();
+        return Err(format!("no {program}; run `bun tools/main.ts old-phux` once").into());
+    }
+    Ok(program)
 }
 
 /// How to start an [`OldServer`].
@@ -89,7 +81,8 @@ impl Setup {
 
     /// More of its `config.toml`: whole tables.
     pub fn config(mut self, toml: &str) -> Self {
-        writeln!(self.config, "{toml}").unwrap();
+        self.config.push_str(toml);
+        self.config.push('\n');
         self
     }
 
@@ -107,38 +100,35 @@ impl Setup {
 
     /// Starts it in a directory of its own.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it ends before it serves.
-    #[must_use]
-    pub fn start(self) -> OldServer {
-        self.start_in(TempDir::new().unwrap())
+    pub fn start(self) -> Result<OldServer> {
+        self.start_in(TempDir::new()?)
     }
 
     /// Starts it in `tmp`, which may hold what an earlier one left.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it ends before it serves.
-    #[must_use]
-    pub fn start_in(self, tmp: TempDir) -> OldServer {
+    pub fn start_in(self, tmp: TempDir) -> Result<OldServer> {
         let home = tmp.path().join("home");
         let folders = [tmp.path().join("run"), home.join(".config/phux")];
         for folder in &folders {
-            std::fs::create_dir_all(folder).unwrap();
+            std::fs::create_dir_all(folder)?;
         }
         // The server refuses a socket where others could swap it, and a test
         // may have made this directory with any umask.
         for private in [tmp.path(), &folders[0]] {
-            std::fs::set_permissions(private, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::set_permissions(private, std::fs::Permissions::from_mode(0o700))?;
         }
         let seed = tmp.path().join("seed");
         std::fs::write(
             &seed,
             format!("#!/bin/sh\nexec {}\n", shell_words(&self.seed)),
-        )
-        .unwrap();
-        std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o700)).unwrap();
+        )?;
+        std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o700))?;
         let mut config = format!(
             "[defaults]\nshell = \"{}\"\n{}",
             seed.display(),
@@ -147,29 +137,35 @@ impl Setup {
         if self.websocket.is_some() {
             config.push_str("[policy]\nmode = \"paired\"\n");
         }
-        std::fs::write(folders[1].join("config.toml"), config).unwrap();
+        std::fs::write(folders[1].join("config.toml"), config)?;
 
         let mut server = OldServer {
             socket: tmp.path().join("old.sock"),
+            dir: tmp.path().to_owned(),
             tmp: Some(tmp),
             child: None,
         };
-        let mut command = server.command(&["server", "--session", &self.session]);
+        let mut command = server.command(&["server", "--session", &self.session])?;
         if let Some(addr) = self.websocket {
             command.args(["--quic", "127.0.0.1:0", "--listen", &addr.to_string()]);
         }
-        let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
-        let mut said = BufReader::new(child.stderr.take().unwrap()).lines();
+        let mut child = command.stderr(Stdio::piped()).spawn()?;
+        let stderr = child.stderr.take();
         server.child = Some(child);
-        let is_up = said.by_ref().any(|line| {
-            let line = line.unwrap();
+        let mut said = BufReader::new(stderr.ok_or("it has no stderr")?).lines();
+        loop {
+            let line = said.next().ok_or("the old phux ended before it served")??;
             log(&line);
-            line.contains("server listening on")
-        });
-        assert!(is_up, "the old phux ended before it served");
+            if line.contains("server listening on") {
+                break;
+            }
+        }
         // It must never wait for somebody to read what it says.
-        std::thread::spawn(move || said.map_while(Result::ok).for_each(|line| log(&line)));
-        server
+        std::thread::spawn(move || {
+            said.map_while(std::result::Result::ok)
+                .for_each(|line| log(&line));
+        });
+        Ok(server)
     }
 }
 
@@ -190,6 +186,8 @@ fn shell_words(words: &[String]) -> String {
 pub struct OldServer {
     /// Where its owner connects.
     pub socket: PathBuf,
+    dir: PathBuf,
+    /// Taken only by [`Self::stop_for_restart`].
     tmp: Option<TempDir>,
     child: Option<Child>,
 }
@@ -232,19 +230,18 @@ impl OldServer {
     }
 
     /// [`Self::setup`], started.
-    #[must_use]
-    pub fn start() -> Self {
+    ///
+    /// # Errors
+    ///
+    /// When it ends before it serves.
+    pub fn start() -> Result<Self> {
         Self::setup().start()
     }
 
     /// The directory that holds all it has.
-    ///
-    /// # Panics
-    ///
-    /// Never: only [`Self::stop_for_restart`] takes it, with the server.
     #[must_use]
     pub fn dir(&self) -> &Path {
-        self.tmp.as_ref().expect("a running server").path()
+        &self.dir
     }
 
     /// Its process id.
@@ -255,9 +252,9 @@ impl OldServer {
 
     /// Nothing of the caller's own phux gets through: not its variables, and
     /// not its folders.
-    fn command(&self, args: &[&str]) -> Command {
+    fn command(&self, args: &[&str]) -> Result<Command> {
         let home = self.dir().join("home");
-        let mut command = Command::new(program());
+        let mut command = Command::new(program()?);
         command
             .env_clear()
             .env("HOME", home)
@@ -272,99 +269,97 @@ impl OldServer {
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null());
-        command
+        Ok(command)
     }
 
     /// What its own command `phux ARGS` prints.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it fails.
-    #[must_use]
-    pub fn phux(&self, args: &[&str]) -> String {
-        let ran = self
-            .command(args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&ran.stderr);
-        assert!(ran.status.success(), "phux {args:?} failed: {said}");
-        String::from_utf8(ran.stdout).unwrap()
+    pub fn phux(&self, args: &[&str]) -> Result<String> {
+        let mut command = self.command(args)?;
+        let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let ran = command.output()?;
+        if !ran.status.success() {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            return Err(format!("phux {args:?} failed: {said}").into());
+        }
+        Ok(String::from_utf8(ran.stdout)?)
     }
 
     /// Pairs one device with a server that listens.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it does not.
-    #[must_use]
-    pub fn pair(&self) -> Pairing {
-        let said: Value =
-            serde_json::from_str(&self.phux(&["pair", "--json", "--enroll"])).unwrap();
+    pub fn pair(&self) -> Result<Pairing> {
+        let said: Value = serde_json::from_str(&self.phux(&["pair", "--json", "--enroll"])?)?;
         let text = |field: &str| {
-            let value = said[field].as_str();
-            value
-                .unwrap_or_else(|| panic!("`phux pair` says no {field}"))
-                .to_owned()
+            let value = said[field].as_str().map(str::to_owned);
+            value.ok_or_else(|| format!("`phux pair` says no {field}"))
         };
-        Pairing {
-            quic: text("quic_addr").parse().unwrap(),
-            websocket: text("ws_addr").parse().unwrap(),
-            leaf: text("cert_fingerprint"),
-            authority: text("ca_fingerprint"),
-            ticket: text("enrollment_ticket"),
-            token: text("token"),
-        }
+        Ok(Pairing {
+            quic: text("quic_addr")?.parse()?,
+            websocket: text("ws_addr")?.parse()?,
+            leaf: text("cert_fingerprint")?,
+            authority: text("ca_fingerprint")?,
+            ticket: text("enrollment_ticket")?,
+            token: text("token")?,
+        })
     }
 
     /// Enrolls a device that may do what `scopes` say, such as `observe@global`.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it refuses the scopes.
-    #[must_use]
-    pub fn device(&self, scopes: &[&str]) -> Device {
+    pub fn device(&self, scopes: &[&str]) -> Result<Device> {
         let folder = tempfile::Builder::new()
             .prefix("device-")
-            .tempdir_in(self.dir())
-            .unwrap()
+            .tempdir_in(self.dir())?
             .keep();
         let [request, certificate, private_key] =
             ["request.pem", "certificate.pem", "key.pem"].map(|name| folder.join(name));
-        let key = rcgen::KeyPair::generate().unwrap();
-        let asked = rcgen::CertificateParams::new(Vec::<String>::new())
-            .unwrap()
-            .serialize_request(&key)
-            .unwrap();
-        std::fs::write(&request, asked.pem().unwrap()).unwrap();
-        std::fs::write(&private_key, key.serialize_pem()).unwrap();
-        std::fs::set_permissions(&private_key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let key = rcgen::KeyPair::generate()?;
+        let asked = rcgen::CertificateParams::new(Vec::<String>::new())?.serialize_request(&key)?;
+        std::fs::write(&request, asked.pem()?)?;
+        std::fs::write(&private_key, key.serialize_pem())?;
+        std::fs::set_permissions(&private_key, std::fs::Permissions::from_mode(0o600))?;
+        let named = |path: &Path| {
+            let path = path.to_str().map(str::to_owned);
+            path.ok_or("a folder whose name is no text")
+        };
+        let (request, wanted) = (named(&request)?, named(&certificate)?);
         let mut args = vec!["workload", "add-key"];
-        args.extend(["--file", request.to_str().unwrap()]);
-        args.extend(["--cert-out", certificate.to_str().unwrap()]);
+        args.extend(["--file", &request, "--cert-out", &wanted]);
         for scope in scopes {
             args.extend(["--scope", scope]);
         }
-        let _ = self.phux(&args);
-        Device {
+        self.phux(&args)?;
+        Ok(Device {
             certificate,
             private_key,
-        }
+        })
     }
 
     /// Takes back every device it enrolled.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it fails.
-    pub fn revoke_devices(&self) {
-        let list = self.phux(&["workload", "--json", "list"]);
-        let list: Value = serde_json::from_str(&list).unwrap();
-        for device in list["credentials"].as_array().unwrap() {
-            let id = device["credential_id"].as_str().unwrap();
-            let _ = self.phux(&["workload", "revoke", id]);
+    pub fn revoke_devices(&self) -> Result<()> {
+        let list: Value = serde_json::from_str(&self.phux(&["workload", "--json", "list"])?)?;
+        let devices = list["credentials"]
+            .as_array()
+            .ok_or("it lists no devices")?;
+        for device in devices {
+            let id = device["credential_id"]
+                .as_str()
+                .ok_or("a device has no id")?;
+            self.phux(&["workload", "revoke", id])?;
         }
+        Ok(())
     }
 
     /// Tells it to stop, and does not wait.
@@ -377,27 +372,31 @@ impl OldServer {
 
     /// Stops it, with nothing of it left.
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it does not end well.
-    pub async fn stop(self) {
-        drop(self.stop_for_restart().await);
+    pub async fn stop(self) -> Result<()> {
+        self.stop_for_restart().await.map(drop)
     }
 
     /// Stops it, and keeps its directory for [`Setup::start_in`].
     ///
-    /// # Panics
+    /// # Errors
     ///
     /// When it does not end well.
-    pub async fn stop_for_restart(mut self) -> TempDir {
+    pub async fn stop_for_restart(mut self) -> Result<TempDir> {
         self.end();
-        let mut child = self.child.take().unwrap();
+        let mut child = self.child.take().ok_or("it has ended")?;
         // The test's own programs and clients go on meanwhile.
         let ended = tokio::task::spawn_blocking(move || child.wait());
-        let ended = ended.await.unwrap().unwrap();
-        assert!(ended.success(), "the old phux ended with {ended}");
-        assert!(!self.socket.exists(), "it left its socket");
-        self.tmp.take().unwrap()
+        let ended = ended.await??;
+        if !ended.success() {
+            return Err(format!("the old phux ended with {ended}").into());
+        }
+        if self.socket.exists() {
+            return Err("it left its socket".into());
+        }
+        self.tmp.take().ok_or_else(|| "it has no directory".into())
     }
 }
 

@@ -3,16 +3,16 @@
 
 use super::servers::{ROUTE, RelayedServer, quic, test_key};
 use super::*;
-use phux_old_server::OldServer;
+use phux_old_server::{OldServer, Result};
 
 /// ADR-0154 for the phone, against a `paired` server: with no certificate
 /// it is refused; it enrolls a keystore key with a ticket and attaches; the
 /// ticket does not enroll a second key; and a chain presented with another
 /// device's key does not complete the handshake.
 #[test]
-fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() {
-    let server = OldServer::setup().session(SESSION).listen().start();
-    let pairing = server.pair();
+fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() -> Result<()> {
+    let server = OldServer::setup().session(SESSION).listen().start()?;
+    let pairing = server.pair()?;
     let (endpoint, leaf) = (quic(&pairing), pairing.leaf);
 
     let bare = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
@@ -79,14 +79,15 @@ fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() {
     wait_for(&impostor, |remote| remote.last_error().is_some());
     assert_ne!(impostor.status(), WireStatus::Attached);
     impostor.stop_connection();
+    Ok(())
 }
 
 /// ADR-0154 item 5 for the phone: through a relay to a `paired` server, it
 /// enrolls with a ticket inside the end-to-end session and attaches; without
 /// its certificate the relay route admits nothing.
 #[test]
-fn a_phone_enrolls_and_attaches_through_a_relay_to_a_paired_server() {
-    let server = RelayedServer::start();
+fn a_phone_enrolls_and_attaches_through_a_relay_to_a_paired_server() -> Result<()> {
+    let server = RelayedServer::start()?;
     let bare = server.client();
     bare.connect().expect("the runtime owns the failure");
     wait_for(&bare, |remote| remote.last_error().is_some());
@@ -144,4 +145,5 @@ fn a_phone_enrolls_and_attaches_through_a_relay_to_a_paired_server() {
         "relay-observed consumer SNI before {sni_before_resync}, after {seen:?}"
     );
     phone.stop_connection();
+    Ok(())
 }
