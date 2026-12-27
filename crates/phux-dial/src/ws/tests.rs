@@ -286,8 +286,11 @@ async fn a_peer_that_reads_nothing_is_stalled_too() {
     assert!(!is_sent, "the connection is full");
 
     let said = tokio::time::timeout(TEST_DEAD * 10, recv_message_alive(&mut reader, &mut writer));
-    let said = said.await.expect("the keepalive must bound the ping");
-    assert!(matches!(said, Err(DialError::Stalled(_))), "got {said:?}");
+    let said = said.await;
+    assert!(
+        matches!(said, Ok(Err(DialError::Stalled(_)))),
+        "got {said:?}"
+    );
 }
 
 /// No false positives: a quiet peer that answers pings stays up across
