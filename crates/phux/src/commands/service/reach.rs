@@ -4,39 +4,53 @@ use std::path::Path;
 
 use super::{Manager, launchd_target, run_tool, uid};
 
-/// After `phux update`. Who updated has nothing to do, so it names no command:
-/// on a Mac the only one that would hurry it ends every pane.
-pub(super) const AFTER_UPDATE: &str = "Your phux service runs this phux from its next start on, at the latest when you log\n\
-     in again. Nothing was stopped, and there is nothing to do.";
+/// Who updated has nothing to do, so it names no command: on a Mac the only
+/// one that would hurry it ends every pane.
+const AFTER_UPDATE: &str = "Your phux service is set up for this phux. That takes hold by itself, at the latest\n\
+     when you log in again. Nothing was stopped, and there is nothing to do.";
 
 /// Say, per platform, whether the policy just written is in effect, and what
 /// making it so would cost, to somebody who asked for it.
-pub(super) fn report_policy_reach(manager: Manager, unit_path: &Path, live: bool, print: bool) {
-    report_policy_reach_with(manager, unit_path, live, print, run_tool);
+pub(super) fn report_policy_reach(manager: Manager, unit_path: &Path, live: bool) {
+    let was_read = warned(reread(manager, run_tool));
+    match manager {
+        Manager::Systemd => outln!("{}", systemd_words(was_read)),
+        Manager::Launchd => outln!("{}", launchd_words(unit_path, live)),
+    }
 }
 
-fn report_policy_reach_with(
-    manager: Manager,
-    unit_path: &Path,
-    live: bool,
-    print: bool,
-    run_tool: impl FnOnce(&str, &[String]) -> Result<(), String>,
-) {
-    let words = match manager {
-        Manager::Systemd => {
-            let reload = ["--user".to_owned(), "daemon-reload".to_owned()];
-            let reload = run_tool("systemctl", &reload);
-            if let Err(err) = &reload
-                && print
-            {
-                warn!("service: {err}");
-            }
-            systemd_words(reload.is_ok()).to_owned()
-        }
-        Manager::Launchd => launchd_words(unit_path, live),
-    };
+/// The same after `phux update`; without `print` the unit is still read again.
+pub(super) fn report_after_update(manager: Manager, print: bool) {
+    let read = reread(manager, run_tool);
     if print {
-        outln!("{words}");
+        outln!("\n{}", after_update_words(warned(read)));
+    }
+}
+
+fn warned(read: Result<(), String>) -> bool {
+    read.inspect_err(|err| warn!("service: {err}")).is_ok()
+}
+
+/// Have the init system read its units again. launchd can't without ending the
+/// job, and does it at the next login.
+fn reread(
+    manager: Manager,
+    run_tool: impl FnOnce(&str, &[String]) -> Result<(), String>,
+) -> Result<(), String> {
+    match manager {
+        Manager::Systemd => {
+            let args = ["--user".to_owned(), "daemon-reload".to_owned()];
+            run_tool("systemctl", &args)
+        }
+        Manager::Launchd => Ok(()),
+    }
+}
+
+const fn after_update_words(was_read: bool) -> &'static str {
+    if was_read {
+        AFTER_UPDATE
+    } else {
+        systemd_words(false)
     }
 }
 
@@ -77,34 +91,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn silent_systemd_policy_reconciliation_still_reloads_the_unit() {
-        let called = std::cell::Cell::new(false);
-        report_policy_reach_with(
-            Manager::Systemd,
-            Path::new("unused"),
-            false,
-            false,
-            |program, args| {
-                called.set(true);
-                assert_eq!(program, "systemctl");
-                assert_eq!(args, ["--user", "daemon-reload"]);
-                Ok(())
-            },
-        );
-        assert!(
-            called.get(),
-            "JSON mode must suppress output, not side effects"
-        );
+    fn systemd_reads_its_units_again_and_launchd_is_left_alone() {
+        let called = std::cell::Cell::new(0);
+        let tool = |program: &str, args: &[String]| {
+            called.set(called.get() + 1);
+            assert_eq!(program, "systemctl");
+            assert_eq!(args, ["--user", "daemon-reload"]);
+            Ok(())
+        };
+        assert_eq!(reread(Manager::Launchd, tool), Ok(()));
+        assert_eq!(called.get(), 0);
+        assert_eq!(reread(Manager::Systemd, tool), Ok(()));
+        assert_eq!(called.get(), 1);
     }
 
     /// Whoever reads a command right after an update runs it.
     #[test]
     fn an_update_names_nothing_to_run() {
-        assert!(AFTER_UPDATE.contains("nothing to do"));
-        assert!(AFTER_UPDATE.contains("log\nin again"));
+        let words = after_update_words(reread(Manager::Systemd, |_, _| Ok(())).is_ok());
+        assert!(words.contains("nothing to do"), "{words}");
         for tool in ["launchctl", "systemctl", "`"] {
-            assert!(!AFTER_UPDATE.contains(tool), "{tool}");
+            assert!(!words.contains(tool), "{words}");
         }
+    }
+
+    #[test]
+    fn an_update_that_systemd_did_not_read_says_what_is_left_to_do() {
+        let read = reread(Manager::Systemd, |_, _| Err("no bus".to_owned()));
+        let words = after_update_words(read.is_ok());
+        assert!(!words.contains("nothing to do"), "{words}");
+        assert!(words.contains("systemctl --user daemon-reload"), "{words}");
     }
 
     #[test]

@@ -41,7 +41,7 @@ use logs::{count_client_logs, run_logs, run_prune_logs};
 use policy::settle_policy;
 pub(crate) use policy::write_paired_mode;
 
-use reach::{AFTER_UPDATE, report_policy_reach};
+use reach::{report_after_update, report_policy_reach};
 pub(crate) use reconcile::{Reconcile, reconcile_unit};
 use reconcile::{plist_container_end, settled};
 pub(crate) use unit::{ServicePlan, render_launchd_plist, render_systemd_unit};
@@ -585,7 +585,7 @@ pub(crate) fn run_reconcile(print: bool) -> ExitCode {
             outln!("  panes   untouched — nothing was stopped");
             outln!();
             let live = socket::probe(&unit_socket(manager, &body)) == SocketState::Live;
-            report_policy_reach(manager, &unit_path, live, true);
+            report_policy_reach(manager, &unit_path, live);
             ExitCode::SUCCESS
         }
     }
@@ -620,10 +620,7 @@ pub(crate) fn reconcile_after_update(print: bool) {
         return;
     }
 
-    report_policy_reach(manager, &unit_path, false, false);
-    if print {
-        outln!("\n{AFTER_UPDATE}");
-    }
+    report_after_update(manager, print);
 }
 
 /// The interpreter a `--restore` unit execs its wrapper with.
