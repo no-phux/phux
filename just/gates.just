@@ -72,11 +72,13 @@ rust-lint-builds: worktree-claim doc
     bun tools/main.ts ghostty-pin
 
 
-# The binding crate with the mobile artifact's exact features (ADR-0135).
+# The binding crate with the mobile artifact's exact features (ADR-0135). Each
+# test in a process of its own: a server that one of them starts holds, until it
+# runs, the ports that another has open and wants to close.
 [group('gates')]
 [private]
-binding-uniffi-test:
-    {{AUTO_SPAWN_BACKSTOP}} cargo test --locked -p phux-client-ffi --no-default-features --features uniffi --lib
+binding-uniffi-test: old-phux
+    {{AUTO_SPAWN_BACKSTOP}} cargo nextest run --locked -p phux-client-ffi --no-default-features --features uniffi --lib
 
 
 # One agent integration's type, unit, packed-artifact, and audit gates.
@@ -195,6 +197,13 @@ install-surface-check:
 [private]
 worktree-claim:
     @bun tools/main.ts worktree-lease claim
+
+
+# The released phux 1.x that the old client is tested against. It is
+# downloaded once and checked before every run; no test downloads anything.
+[private]
+old-phux:
+    @bun tools/main.ts old-phux >/dev/null
 
 
 # After a long run (`test`, `e2e`): fail (exit 3) when HEAD moved or the lease

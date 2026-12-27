@@ -52,10 +52,11 @@ test.each<[string[], Trigger, Lane[]]>([
     ["guards", "lint", "tests", "e2e", "ffi", "icount", "web", "native"],
   ],
   [["crates/phux-mcp/benches/b.rs"], "pull_request", ["guards", "lint"]],
+  [["crates/phux-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e", "web"]],
   [
-    ["crates/phux-server/src/lib.rs"],
+    ["crates/phux-old-server/src/lib.rs"],
     "pull_request",
-    ["guards", "lint", "tests", "e2e", "ffi", "web"],
+    ["guards", "lint", "tests", "e2e", "ffi"],
   ],
   [[], "pull_request", [...LANES]],
 ])("%p on %s runs %p", (paths, trigger, want) => {

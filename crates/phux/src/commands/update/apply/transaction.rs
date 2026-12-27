@@ -83,7 +83,7 @@ fn write_manifest(
         "schema_version": MANIFEST_SCHEMA,
         "version": previous_version,
         "channel": channel::read_file(bin_dir).unwrap_or_else(channel::of_build).as_str(),
-        "sha": channel::build_sha(),
+        "sha": phux_config::build_name::sha(),
         "built_for": channel::of_build().as_str(),
         "binaries": targets,
         "saved_at": jiff::Timestamp::now().to_string(),

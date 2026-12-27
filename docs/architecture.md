@@ -104,6 +104,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-agent-host` | guardian process for native agent sessions over ACP |
 | `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-server-testkit` | server wire-test fixtures; dev-only |
+| `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
 | `phux` | the `phux` binary: argument parsing and dispatch; `agent tree|surface|page|doc|app` run `phux-producer` |

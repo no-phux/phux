@@ -223,9 +223,21 @@ impl Place {
     }
 
     pub(in crate::server2) fn join_as(&self, grant: &ConnectionGrant, only_looks: bool) -> Guest {
-        let (out, written) = Out::new();
         let mut hello = ask::Hello::new("a guest");
         hello.only_looks = Some(only_looks);
+        hello.features = Some(vec![wire::OPEN_LINK.to_owned()]);
+        self.joins(grant, &hello)
+    }
+
+    /// One whom a linked computer passes on, with what they may there.
+    pub(in crate::server2) fn passed_on(&self, may: &[&str]) -> Guest {
+        let mut hello = ask::Hello::new("a guest");
+        hello.within = Some(may.iter().map(|&word| word.to_owned()).collect());
+        self.joins(&ConnectionGrant::owner(), &hello)
+    }
+
+    fn joins(&self, grant: &ConnectionGrant, hello: &ask::Hello) -> Guest {
+        let (out, written) = Out::new();
         let mut caller = owner();
         caller.actor.principal = grant.principal().clone();
         let who = Who {
@@ -234,7 +246,7 @@ impl Place {
             caller,
             actor: AuditActor::server(),
         };
-        let id = self.host.with(|server, _| server.join(&hello, who, out));
+        let id = self.host.with(|server, _| server.join(hello, who, out));
         let host = self.host.clone();
         Guest {
             host,

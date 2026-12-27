@@ -9,8 +9,8 @@ use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward::{self, ListenerEvent};
 use phux_client_runtime::runtime::Listener;
 use phux_client_runtime::{Client, Runtime, Target};
+use phux_old_server::{OldServer, run_local};
 use phux_protocol::forward::{ForwardDirection, ForwardSpec};
-use phux_server_testkit::{SpawnedServer, run_local};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
@@ -80,7 +80,7 @@ fn spec(listen_port: u16, port: u16) -> ForwardSpec {
 #[test]
 fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
     run_local(async {
-        let server = SpawnedServer::builder().session("main").start();
+        let server = OldServer::start().unwrap();
         let (owner, owner_activity) = connect(&server.socket, "phux-forward");
         let (other, other_activity) = connect(&server.socket, "phux-forward-ls");
         attached(&owner, &owner_activity).await;
@@ -152,12 +152,12 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
         // The server restarts: registrations do not survive it, and the
         // owner listens on the same port again once it is back.
         let port = listener.spec.listen_port;
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         until(&owner, &owner_activity, |client, _| {
             (client.status() != Status::Attached).then_some(())
         })
         .await;
-        let server = SpawnedServer::builder().session("main").start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         attached(&owner, &owner_activity).await;
         let again = forward::listen(&owner, spec(port, target)).await.unwrap();
         assert_eq!(again.spec.listen_port, port);
@@ -165,8 +165,9 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
 
         owner.close();
         other.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 fn tcp(host: &str, port: u16) -> forward::LocalTarget {

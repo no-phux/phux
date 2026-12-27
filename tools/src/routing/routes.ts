@@ -136,6 +136,8 @@ const ROUTES: Record<string, Surface[]> = {
   // How the native lane gets libghostty's Zig; the Nix lanes
   // use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, "rune"],
+  // The released phux 1.x that the old client's tests start.
+  ".config/old-phux.json": ["phux"],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],

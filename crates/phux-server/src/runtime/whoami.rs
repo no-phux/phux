@@ -21,9 +21,6 @@ use crate::auth::AuthenticatedCredential;
 use crate::policy::Authority;
 use crate::state::{ClientId, ServerState};
 
-/// The server's release version, reported as `server_version`.
-const SERVER_VERSION: &str = env!("PHUX_VERSION_LABEL");
-
 /// Whether a `GET_METADATA` names the whoami key. Only the `Global` scope
 /// carries it; the same key string under another scope is an ordinary key.
 pub(super) fn is_whoami_key(scope: &Scope, key: &str) -> bool {
@@ -218,7 +215,7 @@ fn build_record(
         peer_uid: kernel_peer_uid(peer),
         serving_user: host.user.clone(),
         host: host.name.clone(),
-        server_version: SERVER_VERSION.to_owned(),
+        server_version: phux_config::build_name::label().to_owned(),
         ssh_client: ssh_origin.map(|origin| SshClient {
             addr: origin.client.ip().to_string(),
             port: origin.client.port(),

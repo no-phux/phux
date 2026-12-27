@@ -56,6 +56,7 @@ test("the archive and runner use the shared e2e selection", () => {
   for (const [recipe, selection] of [
     ["test-archive", "${e2e_targets[@]}"],
     ["e2e", '-E "$e2e_filter"'],
+    ["page-tests", "$attaching_filter"],
   ] as const) {
     const body = recipeBody(recipe);
     expect(body).toContain('selection="$(bun tools/main.ts e2e-select)"');

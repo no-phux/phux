@@ -74,7 +74,10 @@ fn write(spec: &SettingSpec, edit: Edit, json: bool) -> ExitCode {
         Err(err) if SettingsSnapshot::read(&path).is_ok() => return usage(json, err.to_string()),
         Err(err) => return invalid(json, err.to_string()),
     };
-    let when = when(spec.applies);
+    let when = phux_config::unused::of(spec.key).map_or_else(
+        || when(spec.applies).to_owned(),
+        |unused| format!("It {}.", unused.message()),
+    );
     if json {
         return crate::output::json(&json!({
             "schema_version": 1,

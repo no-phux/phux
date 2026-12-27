@@ -207,7 +207,7 @@ fn build_report(
             PROTOCOL_VERSION.patch,
         ),
         server_version: None,
-        client_version: env!("PHUX_VERSION_LABEL"),
+        client_version: phux_config::build_name::label(),
         features: features.iter().map(ServerFeature::snake_name).collect(),
         sessions,
         pane_counts,
@@ -475,8 +475,7 @@ fn print_json(report: &StatusReport) -> ExitCode {
 
 /// The `--json` answer when nothing listens: `running: false` on stdout,
 /// exit 1, with contract-vocabulary `error` / `remedy` fields.
-fn not_running_document(err: &AttachError, socket_path: &Path) -> serde_json::Value {
-    let cli_err = json_err::no_server_error(err, socket_path, "status");
+fn not_running_document(cli_err: json_err::CliError, socket_path: &Path) -> serde_json::Value {
     serde_json::json!(StatusDocument::Stopped(StoppedStatus {
         schema_version: V1,
         running: false,
@@ -494,16 +493,21 @@ fn not_running_document(err: &AttachError, socket_path: &Path) -> serde_json::Va
 /// anything else goes through the error contract. Exit 1 in all cases.
 fn report_failure(json: bool, err: &AttachError, socket_path: &Path) -> ExitCode {
     if json && err.is_no_server() {
-        let doc = not_running_document(err, socket_path);
-        match serde_json::to_string_pretty(&doc) {
-            Ok(s) => outln!("{s}"),
-            // A Value of strings and numbers cannot fail to serialize; the
-            // fallback keeps the failure visible rather than silent.
-            Err(_) => error!("no server running at {}", socket_path.display()),
-        }
-        return ExitCode::from(1);
+        return not_running(
+            json_err::no_server_error(err, socket_path, "status"),
+            socket_path,
+        );
     }
     json_err::report_no_server(json, err, socket_path, "status")
+}
+
+/// Print that nothing listens there, for `--json`.
+pub(crate) fn not_running(err: json_err::CliError, socket_path: &Path) -> ExitCode {
+    let printed = crate::output::json(&not_running_document(err, socket_path));
+    if printed == ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
+    printed
 }
 
 /// Run `phux status` as parsed.

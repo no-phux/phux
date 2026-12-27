@@ -1,6 +1,7 @@
 //! A computer you added, from one 2.0 server to another. The way there is a
 //! stand-in for ssh, which runs what it is given as that computer would.
 
+use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
@@ -12,6 +13,9 @@ use tempfile::TempDir;
 
 use crate::cli::Said;
 use crate::common::PtyAttach;
+use crate::devices::dials;
+use crate::line::Computer;
+use crate::phone::Paired;
 use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
@@ -216,20 +220,102 @@ fn attach_goes_over_ssh_when_told_so() {
 
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(Any::adds, "'box' runs phux 1.x");
+}
+
+#[test]
+fn a_linked_computer_that_runs_1x_is_to_be_updated() {
+    is_refused(
+        Any::links,
+        "phux there has to be updated: run `phux update` there",
+    );
+}
+
+/// Over QUIC it hangs up before its refusal is out.
+#[test]
+fn over_quic_a_computer_that_runs_1x_is_to_be_updated() -> Result<(), Box<dyn Error>> {
+    let mut far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
+    let near = Any::start(2);
+    let config = near.home().join(".config/phux/config.toml");
+    std::fs::create_dir_all(near.home().join(".config/phux"))?;
+    std::fs::write(&config, "")?;
+    dials(&config, "box", &format!("quic://{}", far.quic), &far.trust)?;
+    refuses_all(&near);
+    let mut stop = far.here.command(&["server", "stop", "--yes"]);
+    assert!(stop.env("PHUX_SOCKET", far.here.old()).status()?.success());
+    far.server.wait()?;
+    Ok(())
+}
+
+/// Whatever is asked of a 1.x computer says what to do, and does nothing there.
+fn is_refused(know: fn(&Any, &Any), unlisted: &str) {
     let near = Any::start(2);
     let far = Any::start(1);
-    near.adds(&far);
-    for args in [&["ls", "box"][..], &["snapshot", "box/@1"]] {
-        let said = near.says(args);
-        assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
-    }
+    know(&near, &far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    let is_there = || (far.does(&["ls", "--json"]), files_in(far.home()));
+    let before = is_there();
+    refuses_all(&near);
     let listed = near.does(&["ls", "--all"]);
+    let unlisted = format!("box can't be listed: {unlisted}");
+    assert!(listed.contains(&unlisted), "{listed}");
+    assert_eq!(is_there(), before, "nothing starts or changes there");
+}
+
+/// What `near` asks of its `box`.
+fn refuses_all(near: &Any) {
+    let remedy = "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it";
+    let refuses = |said: &str| {
+        assert!(said.contains("'box' runs phux 1.x"), "{said}");
+        assert!(said.contains(remedy), "{said}");
+    };
+    for args in [
+        &["ls", "box"][..],
+        &["ls", "--remote", "box"],
+        &["snapshot", "box/@1"],
+        &["send-keys", "box/@1", "echo typed", "Enter"],
+        &["new", "--json", "--remote", "box", "-s", "more"],
+    ] {
+        let said = near.says(args);
+        assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
+        refuses(&(said.out + &said.err));
+    }
+    for args in [&["box"][..], &["box/work"], &["--remote", "box", "work"]] {
+        let mut person = near.at_a_terminal("attach", args);
+        assert!(!person.wait_exit(SOON).success(), "{}", person.painted());
+        refuses(&person.painted());
+    }
+}
+
+/// What is in `dir`, at any depth.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_in(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn the_version_there_is_not_that_of_here() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
     assert!(
-        listed.contains("box can't be listed: 'box' runs phux 1.x"),
-        "{listed}"
+        near.does(&["version", "--remote", "box"])
+            .contains("Server version")
     );
-    near.at_a_terminal("attach", &["box"])
-        .await_painted(&["'box' runs phux 1.x"], SOON);
+    far.does(&["kill", "--server", "--yes"]);
+    let said = near.says(&["version", "--remote", "box"]);
+    assert!(
+        said.err.contains("no phux server runs on 'box'"),
+        "{said:?}"
+    );
 }
 
 #[test]

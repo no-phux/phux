@@ -52,6 +52,7 @@ mod scrollback_e2e;
 mod server_log_level_e2e;
 mod shared_home_e2e;
 mod slot_tabs_e2e;
+#[cfg(feature = "line2")]
 mod ssh_bootstrap_e2e;
 mod upgrade_crossing_e2e;
 mod upgrade_e2e;

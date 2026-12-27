@@ -21,7 +21,7 @@ fn behind_check(one: &crate::commands::update::Served) -> Check {
         format!(
             "the server at {} is {theirs}; this phux is {}",
             one.socket.display(),
-            env!("PHUX_VERSION_LABEL")
+            phux_config::build_name::label()
         ),
         format!("`{command}` takes it along; what runs in it goes on"),
     )
@@ -44,7 +44,7 @@ pub(super) fn check_server_health(socket_path: &std::path::Path) -> Vec<Check> {
     let armed_unit = crate::commands::service::armed_adoption_unit(socket_path);
 
     // Version skew: the binary was replaced but the server was not restarted.
-    let ours = env!("PHUX_VERSION_LABEL");
+    let ours = phux_config::build_name::label();
     let theirs = phux_server::health::running_version();
     let version_skew = theirs
         .as_deref()

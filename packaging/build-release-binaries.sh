@@ -46,18 +46,14 @@ export PHUX_RELEASE_ARTIFACT=1
 # A locally packaged hotfix can be ahead of its channel's published build. Give
 # the CLI recent ancestry without requiring Git on the installed machine.
 # --first-parent: BLOOD merges main, whose commits its channel never publishes.
-if [[ ${PHUX_BUILD_CHANNEL:-stable} != stable ]]; then
-  PHUX_BUILD_ANCESTORS=$(git rev-list --first-parent --max-count=512 --skip=1 "${PHUX_BUILD_SHA:?missing the $PHUX_BUILD_CHANNEL commit}")
-  export PHUX_BUILD_ANCESTORS
-fi
 # The blood channel attaches with the terminal client in blood/client, which phux carries inside its
 # own executable: the archive's members, and so the installer and every updater, stay as they are.
 # An engine built elsewhere brings it along.
 features=()
 if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
-  # It ships with each push. A numbered release takes the time for whole-program optimization, which is
-  # most of a Mac's 40 minutes.
-  export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  # It ships with each push. A numbered release takes the time for whole-program optimization. Without
+  # it a flood took the same processor time on both servers, and a typed key the same delay, within the noise.
+  export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
   if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
     PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
@@ -81,5 +77,9 @@ rm -f -- "$receipt"
 # An empty array counts as unset in the bash of macOS.
 cargo build --locked --release --bin phux ${features[@]+"${features[@]}"}
 [[ $target != *-linux-gnu ]] || strip --strip-debug target/release/phux
+if [[ ${PHUX_BUILD_CHANNEL:-stable} != stable ]]; then
+  bun "$(dirname "${BASH_SOURCE[0]}")/../tools/main.ts" build-name target/release/phux \
+    "$PHUX_BUILD_CHANNEL" "${PHUX_BUILD_SHA:?missing the $PHUX_BUILD_CHANNEL commit}"
+fi
 printf '%s rust=%s engine=blood\n' "$target" "$rust_cpu" \
   > "$receipt"

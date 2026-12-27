@@ -172,7 +172,7 @@ fn a_uds_connection_reports_its_peer_uid() {
             "peer_uid": 501,
             "serving_user": { "uid": 501, "name": "me" },
             "host": "mini",
-            "server_version": env!("PHUX_VERSION_LABEL"),
+            "server_version": phux_config::build_name::label(),
             "ssh_client": null,
         })
     );

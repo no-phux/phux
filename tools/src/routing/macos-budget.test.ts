@@ -22,6 +22,9 @@ const MACOS_BUDGET = [
   // Its two halves, when both builds have given their Macs back.
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  // Instead of the two above, for a change of the app alone.
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches BLOOD, workflow_dispatch",
   "desk-ui-proof.yml mac on macos-26 | workflow_dispatch",
