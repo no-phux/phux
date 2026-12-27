@@ -190,14 +190,21 @@ fn the_newest_that_reaches_it_stands_in() -> io::Result<()> {
         Ok(program)
     };
     let socket = Path::new("/run/phux.sock");
-    let found = || newest_of(&root, |program| lists(program, socket));
-    assert_eq!(found(), None);
+    let within = |time| {
+        let until = Instant::now() + time;
+        newest_of(&root, |program| lists(program, socket, until))
+    };
+    let found = || within(SEARCHES_WITHIN);
+    assert_eq!(found(), Ok(None));
     let answers = "[ \"$1 $PHUX_SOCKET\" = \"ls /run/phux.sock\" ] && [ -n \"$_PHUX_HANDED_BY\" ]";
     keep("v0.1.0", answers, 30)?;
     let newer = keep("v0.2.0", answers, 20)?;
     keep("blood.2", "exit 1", 10)?;
     std::fs::create_dir_all(root.join("Versions/empty"))?;
     std::os::unix::fs::symlink("blood.2", root.join("Versions/Current"))?;
-    assert_eq!(found(), Some(newer));
+    assert_eq!(found(), Ok(Some(newer)));
+    // The time is for all of them together, and nobody knows what the others say.
+    keep("v0.3.0", "exec tail -f /dev/null", 5)?;
+    assert_eq!(within(Duration::from_millis(200)), Err(TimeUp::Timeout));
     Ok(())
 }
