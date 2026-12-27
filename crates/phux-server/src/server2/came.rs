@@ -30,7 +30,7 @@ use super::host::{Host, Server};
 use super::place::{STORE, dir_of, is_usual};
 use crate::autosave::write_atomic;
 use crate::migrate::preview::{Failure, standing};
-use crate::migrate::{self, Along, Arrived, Pane, arrive};
+use crate::migrate::{self, Along, Arrived, Newer, Pane, arrive};
 use crate::org_store::store_in;
 use crate::org_store::v2::Store;
 use crate::state::now_stamp;
@@ -41,6 +41,9 @@ pub(super) const FILE: &str = "came-along.json";
 const WITHIN: Duration = Duration::from_secs(4);
 /// The same when a person asked for it and waits.
 const ASKED: Duration = Duration::from_secs(60);
+
+/// The same for words that wait for it, which are said without it then.
+const SAID: Duration = Duration::from_secs(2);
 
 /// How often it is looked whether a program in the old server has ended.
 const LOOK: Duration = Duration::from_secs(5);
@@ -89,6 +92,27 @@ impl Came {
             tracing::warn!(%why, "what came along can't be written down");
         }
     }
+}
+
+/// Whether the server on `socket` ever ran, and so has sessions of its own.
+#[must_use]
+pub fn is_begun(socket: &Path) -> bool {
+    dir_of(socket).is_ok_and(|dir| dir.join(STORE).exists())
+}
+
+/// What was made in phux 1.x after the server on `socket` began, which it
+/// therefore has not. Nothing when that can't be read.
+#[must_use]
+pub fn newer(socket: &Path) -> Vec<Newer> {
+    let Some(dir) = dir_of(socket).ok().filter(|dir| is_usual(dir)) else {
+        return Vec::new();
+    };
+    let known = Came::read(&dir).unwrap_or_default().panes;
+    let old = read_old(SAID)
+        .inspect_err(|why| tracing::debug!(%why, "what is newer in phux 1.x"))
+        .ok()
+        .flatten();
+    old.map_or_default(|old| old.newer(&known))
 }
 
 /// Make the store at `path` with what the 1.x server has. `None` when that has

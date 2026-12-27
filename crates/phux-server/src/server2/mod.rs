@@ -158,7 +158,7 @@ use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
-pub use came::{Came, restore_old};
+pub use came::{Came, is_begun, newer, restore_old};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use listeners::Listen;
