@@ -202,7 +202,7 @@ fn a_page_opens_on_another_computer() {
 }
 
 /// The programs that this server is the parent of, with what `ps` says of each.
-fn children(server: u32) -> Vec<(u32, String)> {
+pub fn children(server: u32) -> Vec<(u32, String)> {
     let said = Command::new("ps")
         .args(["-axo", "pid=,ppid=,stat=,args="])
         .output()

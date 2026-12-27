@@ -109,7 +109,7 @@ fn a_block_says_what_listens_in_it() -> Tested {
     let paired = Paired::new()?;
     let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
     let session = phone.shows();
-    let block = phone.opens(session)?.block;
+    let block = phone.opens(session)?.of;
     let nothing = wire::Opaque::new(PORTS_JSON, "");
     let to = wire::Target::Block(block);
     let listens: PortsRecord = phone.reads_of(to, PORTS, nothing)?;

@@ -38,7 +38,7 @@ fn another_session_is_seen_without_going_there() -> Tested {
         })
     });
     let block = wire::BlockRef {
-        host: phone.opens(here)?.block.host,
+        host: phone.opens(here)?.of.host,
         block: same(&block)?,
     };
     let ask = ScreenAsked {
