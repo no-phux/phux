@@ -67,6 +67,7 @@ fn brought(old: &OldTask) -> Task {
             at,
             note,
             by: None,
+            principal: None,
             proof: None,
         });
     }

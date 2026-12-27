@@ -1,17 +1,20 @@
 //! The board as Markdown, for every client that shows a document. What its
 //! links do is in `docs/creator-documents.md`.
 //!
-//! Titles and lines are other people's words, and stand here escaped: none can
-//! become a button or a heading.
+//! Titles and lines are other people's words. All of them go through [`words`],
+//! so none can become a button or a heading.
 
 use std::fmt::Write as _;
 
+use phux_core::PrincipalId;
+use phux_core::block::Open;
+use phux_resource::creator;
 use unicode_width::UnicodeWidthStr as _;
 
 use super::board::{Board, State, span};
 use super::creator::{DONE, REOPEN, START, TAKE};
 use super::record::Task;
-use crate::human::printable;
+use crate::commands::pair::percent_encode;
 
 /// Of what is done, this many of the newest have a row. All are counted.
 const DONE_ROWS: usize = 20;
@@ -23,21 +26,24 @@ const COLUMNS: usize = 7;
 
 type Row = [String; COLUMNS];
 
-/// `text` as words and nothing else.
+/// What somebody else wrote, as words and nothing else.
 fn words(text: &str) -> String {
-    let text = printable(text);
-    let mut said = String::with_capacity(text.len());
-    for (at, one) in text.chars().enumerate() {
-        if at == LONGEST {
-            said.push('…');
-            break;
-        }
-        if one.is_ascii_punctuation() && !matches!(one, ',' | '.' | '\'' | '/' | ':' | '-' | '@') {
-            said.push('\\');
-        }
-        said.push(one);
+    let mut chars = text.chars();
+    let mut cut: String = chars.by_ref().take(LONGEST).collect();
+    if chars.next().is_some() {
+        cut.push('…');
     }
-    said
+    creator::words(&cut)
+}
+
+/// A person: who reads it sees "you" for themselves.
+fn person(name: &str, principal: &Open<PrincipalId>) -> String {
+    let is = match principal.known() {
+        Some(PrincipalId::Owner) => "owner".to_owned(),
+        Some(PrincipalId::Credential(id)) => format!("credential/{}", percent_encode(id)),
+        _ => return words(name),
+    };
+    format!("[{}](phux:who/{is})", words(name))
 }
 
 /// A word in the colour of what it means.
@@ -87,14 +93,21 @@ fn since(task: &Task, now: u64) -> String {
 }
 
 fn who(board: &Board, task: &Task) -> String {
-    let who = board.who(task);
-    if who
-        .strip_prefix('@')
-        .is_some_and(|at| at.parse::<u32>().is_ok())
-    {
-        return format!("[{who}](phux://pane/{who})");
+    if let Some(at) = board.at(task) {
+        return format!("[{at}](phux://pane/{at})");
     }
-    words(&who)
+    let taken = task.taken.as_ref().map(|taken| &taken.by);
+    taken.map_or_default(|by| person(&by.name, &by.principal))
+}
+
+/// What comes next, or what proves it.
+fn line(board: &Board, task: &Task) -> String {
+    let said = task.done.as_ref().filter(|done| done.proof.is_none());
+    let by = said.and_then(|done| done.by.as_ref().zip(done.principal.as_ref()));
+    match by {
+        Some((name, principal)) => format!("not checked, says {}", person(name, principal)),
+        None => words(&board.line(task)),
+    }
 }
 
 fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
@@ -105,7 +118,7 @@ fn row(board: &Board, number: u32, task: &Task, agents: bool, now: u64) -> Row {
         state(is),
         who(board, task),
         since(task, now),
-        words(&board.line(task)),
+        line(board, task),
         buttons(is, number, agents),
     ]
 }
@@ -211,7 +224,7 @@ pub(super) fn none() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::record::{Finished, Mission, Taken};
+    use super::super::record::{Finished, Mission, Person, Taken};
     use super::*;
 
     fn board(tasks: Vec<Task>) -> Board {
@@ -248,7 +261,10 @@ mod tests {
         let taken = Task {
             taken: Some(Taken {
                 at: 0,
-                by: "ana".to_owned(),
+                by: Person {
+                    name: "ana".to_owned(),
+                    principal: Open::Known(PrincipalId::Credential("a)b".to_owned())),
+                },
             }),
             ..titled("b")
         };
@@ -257,6 +273,7 @@ mod tests {
                 at: 0,
                 note: None,
                 by: Some("ana".to_owned()),
+                principal: Some(Open::Known(PrincipalId::Owner)),
                 proof: None,
             }),
             ..titled("c")
@@ -271,7 +288,8 @@ mod tests {
             "[Start](phux:do/start?task=1) [Take](phux:do/take?task=1)",
             "[Done](phux:do/done?task=2)",
             "[Reopen](phux:do/reopen?task=3)",
-            "not checked, says ana",
+            "[ana](phux:who/credential/a%29b)",
+            "not checked, says [ana](phux:who/owner)",
             "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
         ] {
             assert!(page.contains(one), "{one}: {page}");
@@ -286,6 +304,7 @@ mod tests {
                 at,
                 note: None,
                 by: None,
+                principal: None,
                 proof: None,
             }),
             ..titled(&format!("task {at} "))

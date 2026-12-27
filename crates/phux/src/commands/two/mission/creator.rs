@@ -18,10 +18,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use phux_client::blocks::{Link, LinkError, same};
-use phux_core::OperationId;
 use phux_core::block::{
-    Attribution, BlockKey, EndsWith, Facts, FlavorName, Opaque, Outcome, Party, RunId,
+    Attribution, BlockKey, EndsWith, Facts, FlavorName, Opaque, Open, Outcome, Party, RunId,
 };
+use phux_core::{OperationId, PrincipalId};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_resource::creator::{
@@ -37,7 +37,7 @@ use tokio::sync::watch;
 
 use super::super::{Refusal, Two};
 use super::document;
-use super::record::{Finished, Mission, Task};
+use super::record::{Finished, Mission, Person, Task};
 use super::steps::is_to_do;
 
 pub(super) const CREATOR: &str = "phux.mission";
@@ -53,6 +53,9 @@ pub(super) const REOPEN: &str = "reopen";
 
 /// The output that shows it.
 const SHOWN: &str = "page";
+/// All words in it are the creator's own or were made plain, so its buttons
+/// work. Who doesn't know that takes the second.
+const OWN: &str = "text/markdown;by=creator";
 const MARKDOWN: &str = "text/markdown";
 /// Times on the board, and blocks of other sessions, are looked at again while
 /// somebody looks, and while nobody does.
@@ -187,7 +190,7 @@ fn flavor() -> Flavor {
         outputs: vec![OutputSpec {
             name: named(SHOWN),
             delivery: Delivery::Snapshot,
-            formats: vec![named(MARKDOWN)],
+            formats: vec![named(OWN), named(MARKDOWN)],
             watch: Need::of(&[Verb::Observe]),
         }],
         input: Vec::new(),
@@ -342,11 +345,10 @@ async fn follow(room: Weak<Room>, mut told: watch::Receiver<Sees>) {
 }
 
 /// Who pressed.
-struct Who {
-    /// In words that they did not choose.
-    name: String,
-    /// The block that a program typed it in.
-    block: Option<wire::BlockRef>,
+enum Who {
+    /// A program, in this block that is called so.
+    Block(wire::BlockRef, String),
+    Person(Person),
 }
 
 impl Room {
@@ -396,7 +398,7 @@ impl Room {
             return;
         };
         shown.set(NewSnapshot {
-            format: named(MARKDOWN),
+            format: named(OWN),
             size: None,
             body: page.as_bytes().to_vec().into(),
         });
@@ -409,18 +411,21 @@ impl Room {
             // One on another computer is not known here.
             let found = two.link.resolve(&target).await.unwrap_or_default();
             if let Some(found) = found.into_iter().next() {
-                return Ok(Who {
-                    name: format!("@{}", found.alias.0),
-                    block: Some(found.block),
-                });
+                return Ok(Who::Block(found.block, format!("@{}", found.alias.0)));
             }
         }
         let label = from.label.as_deref().map(phux_chat::plain);
         let label = label.map(|label| label.replace('\n', " "));
-        Ok(Who {
-            name: label.unwrap_or_else(|| self.owner.clone()),
-            block: None,
-        })
+        let principal = match from.party.known() {
+            Some(Party::Principal(principal)) => principal.clone(),
+            _ => Open::Known(PrincipalId::Owner),
+        };
+        let name = match (&principal, label) {
+            (_, Some(label)) => label,
+            (Open::Known(PrincipalId::Owner), None) => self.owner.clone(),
+            _ => "a paired device".to_owned(),
+        };
+        Ok(Who::Person(Person { name, principal }))
     }
 
     async fn act(&self, call: &Call) -> Result<(), CallFailed> {
@@ -432,13 +437,17 @@ impl Room {
             return self.start(&mission, number).await;
         }
         let who = self.who(&mut two, &call.from).await;
-        let Who { name, block } = who.map_err(|why| refused(&why))?;
+        let who = who.map_err(|why| refused(&why))?;
+        let (name, principal) = match &who {
+            Who::Block(_, at) => (at.clone(), None),
+            Who::Person(person) => (person.name.clone(), Some(person.principal.clone())),
+        };
         let change = |task: &mut Task| match call.method.as_str() {
             TAKE => {
                 is_to_do(number, task)?;
-                match block {
-                    Some(block) => task.is_done_by(Some(block)),
-                    None => task.is_taken_by(name.clone()),
+                match &who {
+                    Who::Block(block, _) => task.is_done_by(Some(*block)),
+                    Who::Person(person) => task.is_taken_by(person.clone()),
                 }
                 Ok(())
             }
@@ -447,6 +456,7 @@ impl Room {
                     at: now_unix_ms(),
                     note: None,
                     by: Some(name.clone()),
+                    principal: principal.clone(),
                     proof: None,
                 };
                 task.finish(number, done)

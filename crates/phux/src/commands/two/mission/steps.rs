@@ -4,7 +4,7 @@ use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
 
 use super::super::{EXIT_FAILURE, Refusal, codes};
-use super::record::{Finished, Taken, Task};
+use super::record::{Finished, Person, Taken, Task};
 
 /// Refuse a task that nobody can begin.
 pub(super) fn is_to_do(number: u32, task: &Task) -> Result<(), Refusal> {
@@ -31,7 +31,7 @@ impl Task {
     }
 
     /// A person does it from now on, in no block.
-    pub(super) fn is_taken_by(&mut self, person: String) {
+    pub(super) fn is_taken_by(&mut self, person: Person) {
         self.is_done_by(None);
         self.taken = Some(Taken {
             at: now_unix_ms(),

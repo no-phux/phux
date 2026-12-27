@@ -407,6 +407,7 @@ async fn finish(
         at: now_unix_ms(),
         note,
         by,
+        principal: None,
         proof,
     };
     let change = |task: &mut Task| task.finish(number, done.clone());

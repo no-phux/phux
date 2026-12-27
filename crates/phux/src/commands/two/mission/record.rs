@@ -4,6 +4,8 @@
 use std::fmt::Write as _;
 
 use phux_client::blocks::LinkError;
+use phux_core::PrincipalId;
+use phux_core::block::Open;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::DataAt;
 use serde::{Deserialize, Serialize};
@@ -73,7 +75,16 @@ pub(super) struct Starting {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Taken {
     pub(super) at: u64,
-    pub(super) by: String,
+    #[serde(flatten)]
+    pub(super) by: Person,
+}
+
+/// A person, as the server knew them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Person {
+    #[serde(rename = "by")]
+    pub(super) name: String,
+    pub(super) principal: Open<PrincipalId>,
 }
 
 /// One line about a task.
@@ -92,9 +103,13 @@ pub(super) struct Finished {
     pub(super) at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) note: Option<String>,
-    /// The block it was typed in, or the person who pressed it on the board.
+    /// The block it was typed in, or the name of the person who pressed it on
+    /// the board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) by: Option<String>,
+    /// That person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) principal: Option<Open<PrincipalId>>,
     /// Absent: somebody said so, and nothing was run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) proof: Option<Proof>,
@@ -417,6 +432,7 @@ mod tests {
                 at,
                 note,
                 by,
+                principal: None,
                 proof,
             }
             .words()

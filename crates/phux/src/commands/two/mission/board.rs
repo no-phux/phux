@@ -211,11 +211,15 @@ impl Board {
         }
     }
 
-    /// Who does it: the block, as `@7`, or a person.
+    /// The block that does it, as `@7`.
+    pub(super) fn at(&self, task: &Task) -> Option<String> {
+        self.doer(task)?.row.at.clone()
+    }
+
+    /// Who does it: the block, or a person.
     pub(super) fn who(&self, task: &Task) -> String {
-        let block = self.doer(task).map(Doer::at);
-        let person = || task.taken.as_ref().map(|taken| taken.by.clone());
-        block.or_else(person).unwrap_or_default()
+        let person = || task.taken.as_ref().map(|taken| taken.by.name.clone());
+        self.at(task).or_else(person).unwrap_or_default()
     }
 
     /// The same board without what blocks elsewhere ask and say of themselves:
