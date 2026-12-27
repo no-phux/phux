@@ -324,12 +324,26 @@ pub(crate) const LEGACY_PAIRED_DEVICE_SCOPE: &str =
     "inventory,observe,create,bind,input,signal@global";
 
 /// Whether these are the rights of a device that was paired with
-/// [`LEGACY_PAIRED_DEVICE_SCOPE`] and not repaired since.
+/// [`LEGACY_PAIRED_DEVICE_SCOPE`] and not repaired since. It may have been
+/// given the watch grants later.
 #[cfg(feature = "line2")]
 pub(crate) fn is_legacy_pairing(clauses: &[EffectiveClause]) -> bool {
-    let old = parse_ceiling(&[LEGACY_PAIRED_DEVICE_SCOPE.to_owned()]).ok();
-    let old = old.and_then(|old| EffectiveScopeSet::unattenuated(&old).ok());
-    old.is_some_and(|old| old.clauses() == clauses)
+    let gives = |scope: &str| {
+        let scope = parse_ceiling(&[scope.to_owned()]).ok()?;
+        EffectiveScopeSet::unattenuated(&scope).ok()
+    };
+    let is_of = |scope: &str, clause: &EffectiveClause| {
+        gives(scope).is_some_and(|gives| gives.clauses().contains(clause))
+    };
+    let mut others = clauses
+        .iter()
+        .filter(|clause| !is_of(LEGACY_PAIRED_DEVICE_SCOPE, clause));
+    let watches = |clause| {
+        PAIRED_DEVICE_WATCH_SCOPES
+            .iter()
+            .any(|to| is_of(to, clause))
+    };
+    others.clone().count() < clauses.len() && others.all(watches)
 }
 
 /// Who a registry credential was enrolled for (ADR-0163 §6,
