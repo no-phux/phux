@@ -293,7 +293,7 @@ priv fn State.finished(mut s: State, f: desk.base.Facts, what: str, ok: bool, sa
 priv fn State.succeeded(mut s: State, f: desk.base.Facts, what: str, said: str, mut out: desk.base.Out) {
     match what {
         "check" => s.checked_version(said),
-        "install" => s.installed(said),
+        "install" => installed(mut s, said),
         "phone-gone" => list_devices(mut out),
         "paired" => s.paired(f, mut out),
         _ => {},
@@ -331,7 +331,7 @@ priv fn State.checked_version(mut s: State, said: str) {
     if s.update is .Current { .. } {
         let v = std.json.decode<std.json.Value>(said) ?? { return }
         if cli_only(v) { return }
-        if v.get_view("desktop") is .Some(app) { s.desktop_result(app, text_at(v, "current_label")) }
+        if v.get_view("desktop") is .Some(app) { desktop_result(mut s, app, text_at(v, "current_label")) }
     }
 }
 
@@ -349,27 +349,4 @@ pub fn checked(said: str) -> Update {
     // The app comes some minutes after phux itself.
     if v.get_view("desktop") is .Some(x) && text_at(x, "result") == "available" { return .Newer { now, next: "Phux Blood ${text_at(x, "detail")}" } }
     .Current { now }
-}
-
-/// phux itself is new at once. The app is the old one until it is opened again.
-priv fn State.installed(mut s: State, said: str) {
-    let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
-    // update_available describes the plan before installation. `to` is what actually landed.
-    if cli_only(v) {
-        s.update = .Current { now: text_at(v, "to") }
-        return
-    }
-    let app = v.get_view("desktop") ?? { s.say("Could not confirm a desktop update. Check for updates again."); return }
-    s.desktop_result(app, text_at(v, "to"))
-}
-
-priv fn State.desktop_result(mut s: State, app: std.json.Value, version: str) {
-    match text_at(app, "result") {
-        "updated" => s.update = .Installed,
-        "current" => s.update = .Current { now: version.clone() },
-        "failed" => s.say("Could not update the app: ${text_at(app, "detail")}"),
-        "not_offered" => s.say("This channel has no desktop update available."),
-        "left_alone" => s.say("The desktop app was left unchanged. Check its installation location."),
-        _ => s.say("CLI version: ${version}. Phux could not locate the desktop app. Check the installation location."),
-    }
 }
