@@ -139,10 +139,12 @@ pub fn render_default_session_name(template: &str, cwd: &Path, rng: &mut NameRng
     }
 }
 
-/// What a server's first session is called and what runs in it, when nobody
-/// said.
+/// The session for whoever names none: which it is, and when it has to be made,
+/// what it is called and what runs in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirstSession {
+    /// `defaults.attach-session`: always this one. `None` is the one shown last.
+    pub always: Option<String>,
     /// `defaults.session-name-template`.
     pub template: String,
     /// `defaults.spawn-on-attach`, for `<shell> -c`. `None` is the shell.
@@ -159,7 +161,10 @@ impl FirstSession {
     /// As the config has it.
     #[must_use]
     pub fn of(defaults: &crate::DefaultsCfg) -> Self {
+        let always = defaults.attach_session.as_deref();
+        let always = always.map(addressable_session_name);
         Self {
+            always: always.filter(|name| !name.trim().is_empty()),
             template: defaults.session_name_template.clone(),
             command: defaults.spawn_on_attach.clone(),
         }
@@ -168,6 +173,9 @@ impl FirstSession {
     /// Its name when it starts in `cwd`, else at home.
     #[must_use]
     pub fn name(&self, cwd: Option<&Path>, rng: &mut NameRng) -> String {
+        if let Some(name) = &self.always {
+            return name.clone();
+        }
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let dir = cwd.or(home.as_deref()).unwrap_or_else(|| Path::new("/"));
         render_default_session_name(&self.template, dir, rng)

@@ -30,6 +30,8 @@ pub struct Sessions {
     priv live: u64 = 0,
     /// The session that takes in what names no other. Every host has one.
     pub intake: Key = Key {},
+    /// The session for whoever names none, as the server's config has it. Empty for the one shown last.
+    pub opens: str = "",
     pub lines: Vec<Line> = [],
     /// The computers that the server has linked, by what it calls them.
     priv hosts: Vec<(Key, str)> = [],
@@ -99,6 +101,7 @@ priv fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.B
 pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
     if opt_key(c, "intake")? is .Some(k) { s.intake = k }
+    if s.part is .None { s.opens = c.opt_str("opens")? ?? "" }
     let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
     if c.opt_field("sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
     if c.opt_field("clients")? is .Some(all) {

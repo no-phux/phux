@@ -150,7 +150,6 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 |---|---|
 | `defaults.cwd-inheritance` | a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another |
 | `defaults.fixed-cwd` | `phux spawn --cwd` and `phux new --cwd` name a folder |
-| `defaults.attach-session` | `phux` opens the session that you saw last; `phux attach NAME` opens another |
 | `defaults.window-size` | whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours |
 | `defaults.retain-on-exit` | `phux spawn --retain` keeps a pane after its program ended |
 | `defaults.retain-on-exit-secs` | `phux spawn --retain` keeps a pane after its program ended |
