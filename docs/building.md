@@ -49,45 +49,26 @@ adapter availability are in [plugins](./plugin-dialogue.md).
 
 ## Session inventory
 
-This is for 1.x. A 2.0 server lists
-[`blocks[]`, schema 5](./scripting.md#on-a-20-server).
-
-`phux ls --json` (`schema_version: 4`) is scoped by `SESSION` to that session's
-local host group with `hosts_complete: false`. Check `unreachable[]` and
-`hosts_complete` even on exit 0: empty `unreachable` alone does not prove
-complete coverage.
-
-`phux ls --all --json` (`schema_version: 1`) lists `hosts[]` in registry order
-after `kind: "local"` (`name: "local"`, hostname as `label`). Remote hosts add
-`endpoint` and use the registry name for `name` and `label`. Probes run
-concurrently with 3 s each; `reachable: false` gives `[]` and `error` (exit
-0). Registry read failure exits 1 (`remote_unresolved`).
+`phux ls --json` (`schema_version: 5`) lists what this server has;
+`phux ls SESSION --json` only that session, with what is in it.
 
 | Path | Fields |
 | --- | --- |
-| `sessions[]` | `name`, `windows`, `attached`, `attached_clients`, `keep_empty`, `empty`, `lifetime` (`persistent`/`ephemeral`/null), `members`, nullable `key`, `project_link`, optional `touched`; `exec` counts `dormant`/`starting`/`running`/`stopping`/`completed`/`failed`/`lost`/`abandoned`; `panes[]` with `SESSION`/`--detail` has `status` and nullable `id`, `key`, `title`, `cwd`. |
-| `sessions[].project` | Null or `id`, `name`, `checkout`, `linked_worktree`, nullable `branch`, `host`; group by `project_link` first, then project `id`. |
-| `terminals[]`, `resources[]` | `terminals` holds only terminal selectors. Resources have `id`, `kind`, `lifecycle`, nullable `parent`, `key`, `exit`; optional `name`, `producer`, `control`, `unseen`, `process`. Exit: `exited_at_ms`, `retained_until_ms`, nullable `status`, `signal`, `reason`. |
-| `hosts[]` | `local`, `reachable`, nullable `host`, `unreachable`; `hosts[].sessions[]`: `name`, host-local `id`, `windows`, `panes`, `attached`, `attached_clients`, nullable `active_terminal`. |
+| `sessions[]` | `name`, `key`, `windows` (its tabs), `members`, `empty`, `lifetime` (`persistent` or `ephemeral`), nullable `project_link`, `attached`, `attached_clients`. `needs_you` counts what waits for a person, `unseen` what finished or rang since one looked. |
+| `blocks[]` | `id` (its key, which never means another), `at` (`@N`), `host`, `session` (a key), `creator`, `flavor`, `name`, `title`, `program`, `directory`, `state`, `activity`, `outcome`, `note`, `converses`, `needs_you`, `notices`, `place`, `runs_in`, `started_by`, `acts_for` |
+| `computers[]` | Each linked computer: `name`, `reachable`, `error` if it is not, `sessions[]`. Empty with `SESSION`. `--all` adds the computers you added, and waits 3 s for each |
 
-`attached` means `attached_clients > 0`; `keep_empty` means persistent and
-`empty` means zero members. A newer execution state can count in `members`
-without an `exec` counter. Pane `status` is display text (`not started`,
-`starting`, `running`, `waiting`, `stopping`, `stopped by restart`, `failed
-to start`, `lost`, `abandoned`, `unknown`, `exited`, `done`); nonzero exits
-show `failed (exit N)`, signals `failed (signal N)` except 1, 2, 9, 15 which
-count as `done`. Resource `kind` is `terminal`, `agent_session`,
-`accessibility_tree`, `pixel_surface`, `document`, `process`, or `unknown`.
-Exit `reason` is `exited`, `killed`, `parent_closed`, `server_shutdown`, or
-null. `lifecycle` is `running`, `frozen`, `exited`; document `producer` is
-`connected`/`gone`; `control` is `page`/`window`/`display`; `unseen` is
-`output`/`bell`/`finished`.
+- `state` is `not_started`, `starting`, `running`, `stopping`, `ended`, `lost`,
+  `down`, `closing`, `unmatched`, or `no_access` for one you may not see.
+- `activity` is `idle`, `working`, `needs_you`, `done` or null.
+- `outcome` is null until it ended: `how` (`exited`, `signaled`, `finished`,
+  `not_started` or `unobserved`), `ok`, `code`, `signal`.
+- `place` is `{"kind": "tab", "tab": KEY, "behind": false}`, or `detached` with a
+  `reason`.
+- `title` may change at any time: find a block by `id`.
 
-`--process` adds `process` to terminal rows (`null` means read failed); it
-contains `child` (`pid`, nullable `start_ms`), `foreground` (`pgid`, nullable
-`start_ms`, `name`), `cwd`, `prompt` (`state`, nullable `last_exit_code`), and
-`exit` (`reason`, nullable `status`, `signal`, `exited_at_ms`). Only resource
-`exit` has a retention deadline.
+More words and fields may come: skip what you don't know. An unreachable
+computer does not make the command fail, so look at `reachable`.
 
 ## Companion terminal panes
 
