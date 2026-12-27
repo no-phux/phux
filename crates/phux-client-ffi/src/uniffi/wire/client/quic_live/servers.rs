@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use phux_dial::relay::{RelayRuntime, cert_fingerprint, config_in};
-use phux_old_server::{OldServer, Pairing};
+use phux_old_server::{OldServer, Pairing, Result};
 use tokio::sync::oneshot;
 
 use super::*;
@@ -20,20 +20,18 @@ pub(super) struct QuicServer {
 }
 
 impl QuicServer {
-    pub(super) fn start() -> Self {
-        let old = OldServer::setup().session(SESSION).listen().start();
-        let (pairing, key) = (old.pair(), test_key());
+    pub(super) fn start() -> Result<Self> {
+        let old = OldServer::setup().session(SESSION).listen().start()?;
+        let (pairing, key) = (old.pair()?, test_key());
         let phone = RemoteClient::new(quic(&pairing), 80, 24, Some(pairing.leaf.clone()), None);
         phone.set_authority_pin(Some(pairing.authority.clone()));
-        let chain = phone
-            .enroll_device(pairing.ticket.clone(), Arc::clone(&key))
-            .expect("the ticket enrolls the device key");
-        Self {
+        let chain = phone.enroll_device(pairing.ticket.clone(), Arc::clone(&key))?;
+        Ok(Self {
             old,
             pairing,
             key,
             chain,
-        }
+        })
     }
 
     /// The enrolled phone, which pins what `phux pair` said.
@@ -126,16 +124,15 @@ fn start_relay(tunnel: &str, seen: Arc<Mutex<Vec<String>>>) -> (Relay, SocketAdd
 }
 
 impl RelayedServer {
-    pub(super) fn start() -> Self {
+    pub(super) fn start() -> Result<Self> {
         use std::os::unix::fs::PermissionsExt as _;
         let tunnel = "31".repeat(32);
         let observed_sni = Arc::new(Mutex::new(Vec::new()));
         let (serving, relay, relay_pin) = start_relay(&tunnel, Arc::clone(&observed_sni));
-        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = tempfile::tempdir()?;
         let token_file = dir.path().join("connector-token");
-        std::fs::write(&token_file, format!("{tunnel}\n")).expect("secret");
-        std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600))
-            .expect("chmod");
+        std::fs::write(&token_file, format!("{tunnel}\n"))?;
+        std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600))?;
         let connector = format!(
             "[[connector]]\nrelay = \"{relay}\"\ntoken-file = \"{}\"\ncert-fingerprint = \"{relay_pin}\"",
             token_file.display()
@@ -144,14 +141,14 @@ impl RelayedServer {
             .session(SESSION)
             .listen()
             .config(&connector)
-            .start_in(dir);
+            .start_in(dir)?;
         let Pairing {
             authority,
             ticket,
             token,
             ..
-        } = old.pair();
-        Self {
+        } = old.pair()?;
+        Ok(Self {
             relay,
             relay_pin,
             authority,
@@ -160,7 +157,7 @@ impl RelayedServer {
             observed_sni,
             _old: old,
             _relay: serving,
-        }
+        })
     }
 
     pub(super) fn client(&self) -> Arc<RemoteClient> {
@@ -187,7 +184,7 @@ impl DeviceKey for TestKey {
         phux_client_runtime::enroll::DeviceSigner::public_point(&self.0)
     }
 
-    fn sign(&self, message: Vec<u8>) -> Result<Vec<u8>, DeviceKeyError> {
+    fn sign(&self, message: Vec<u8>) -> std::result::Result<Vec<u8>, DeviceKeyError> {
         phux_client_runtime::enroll::DeviceSigner::sign(&self.0, &message)
             .map_err(|reason| DeviceKeyError::Failed { reason })
     }

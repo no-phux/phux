@@ -24,7 +24,7 @@ async fn decision_outcome(client: &Client, id: ApprovalId) -> DecisionOutcome {
 #[test]
 fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let owner = Runtime::connect(Target::uds(&server.socket), options()).unwrap();
         wait_for_status(&owner, Status::Attached).await;
         owner.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
@@ -92,6 +92,7 @@ fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
 
         requester.shutdown().await;
         owner.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

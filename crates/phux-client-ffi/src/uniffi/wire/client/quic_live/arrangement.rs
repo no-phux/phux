@@ -94,8 +94,8 @@ impl<'a> LiveArrangement<'a> {
 /// shared layout reads as a flat tree, and each edit commits through the
 /// compare-and-swap and comes back as a new revision.
 #[test]
-fn a_phone_reads_and_edits_the_shared_arrangement() {
-    let server = QuicServer::start();
+fn a_phone_reads_and_edits_the_shared_arrangement() -> phux_old_server::Result<()> {
+    let server = QuicServer::start()?;
     let remote = server.phone();
     remote.connect().expect("connect");
     remote.attach_session(SESSION.to_owned());
@@ -164,4 +164,5 @@ fn a_phone_reads_and_edits_the_shared_arrangement() {
     let swapped = arrangement.commit(retuned.revision, swap);
     assert_eq!(swapped.groups[0].nodes[1], leaf(&added));
     remote.stop_connection();
+    Ok(())
 }

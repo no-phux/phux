@@ -85,7 +85,7 @@ fn is_bootstrap_of(frame: &FrameKind, terminal: &ResourceId) -> bool {
 #[test]
 fn a_unix_session_requests_spawns_attaches_and_types() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let mut session = connect_uds(&server.socket).await;
         assert_eq!(
             session.peer_pid(),
@@ -134,8 +134,9 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
             .expect("type");
         wait_for_output(&mut session, &cat, "over-uds").await;
         session.shutdown().await;
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Metadata writes read back through every read shape, and a subscribed
@@ -143,7 +144,7 @@ fn a_unix_session_requests_spawns_attaches_and_types() {
 #[test]
 fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let mut session = connect_uds(&server.socket).await;
         let key = "test.session/v1".to_owned();
         session
@@ -198,8 +199,9 @@ fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
         assert_eq!(answers[0].as_ref().expect("set"), &Some(b"v1".to_vec()));
         assert_eq!(answers[1].as_ref().expect("unset"), &None);
         session.shutdown().await;
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// QUIC multistream: a Terminal has no route until it is bound, its input
@@ -208,7 +210,7 @@ fn a_unix_session_reads_metadata_with_the_notices_ahead_of_each_answer() {
 #[test]
 fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let target = device::quic(&server, device::FULL);
         let mut session = Session::connect_target(&target, CLIENT.to_owned(), control_caps())
             .await
@@ -258,8 +260,9 @@ fn a_quic_session_binds_routes_and_unbinds_terminal_streams() {
         timeout(STEP, session.shutdown())
             .await
             .expect("QUIC close drains");
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// The reconnecting runtime, attached over QUIC, redials after its token is
@@ -286,7 +289,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
     }
 
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let target = device::quic(&server, device::FULL);
         let options = ClientOptions {
             control: ControlOptions {
@@ -303,7 +306,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
         let client = Runtime::connect(target, options).expect("connect");
         wait_for(&client, "the attach", |status| status == Status::Attached).await;
 
-        server.revoke_devices();
+        server.revoke_devices().unwrap();
         client.resync();
         wait_for(&client, "the refusal", Status::is_terminal).await;
         assert_eq!(client.status(), Status::Failed);
@@ -311,6 +314,7 @@ fn a_revoked_quic_token_ends_an_attached_runtime() {
         assert!(error.contains("re-pair"), "{error}");
         client.close();
         drop(client);
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

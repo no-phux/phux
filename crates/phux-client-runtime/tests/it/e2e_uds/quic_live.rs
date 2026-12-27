@@ -8,7 +8,7 @@ use phux_protocol::wire::frame::Scope;
 #[test]
 fn a_phone_types_resizes_sends_a_file_and_dials_again_over_quic() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let target = device::quic(&server, device::FULL);
         let client = Runtime::connect(target, options()).unwrap();
         wait_for_status(&client, Status::Attached).await;
@@ -58,8 +58,9 @@ fn a_phone_types_resizes_sends_a_file_and_dials_again_over_quic() {
         .await;
         wait_for_text(&client, &terminal, "from-the-phone").await;
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// A watched key of the whole server, such as the plan usage: what it says,
@@ -68,12 +69,12 @@ fn a_phone_types_resizes_sends_a_file_and_dials_again_over_quic() {
 fn a_phone_follows_a_global_key_over_quic() {
     const KEY: &str = "phux.usage/v1";
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let client = Runtime::connect(device::quic(&server, device::FULL), options()).unwrap();
         wait_for_status(&client, Status::Attached).await;
         let asked = client.with_control(|control| control.watch_global_metadata(KEY.to_owned()));
         assert_ne!(asked, 0);
-        let mut owner = phux_old_server::connect(&server.socket).await;
+        let mut owner = phux_old_server::connect(&server.socket).await.unwrap();
         for value in [Some(b"{\"v\":1}"), Some(b"{\"v\":2}"), None] {
             let (request_id, scope, key) = (1, Scope::Global, KEY.to_owned());
             let write = match value.map(|value| value.to_vec()) {
@@ -89,7 +90,7 @@ fn a_phone_follows_a_global_key_over_quic() {
                     key,
                 },
             };
-            send_frame(&mut owner, &write).await;
+            send_frame(&mut owner, &write).await.unwrap();
             wait_until("what the key says now", || {
                 let seen = client.with_control(ControlPlane::take_global_metadata);
                 seen.iter()
@@ -98,15 +99,16 @@ fn a_phone_follows_a_global_key_over_quic() {
             .await;
         }
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Neither the certificate's own pin nor its authority's may be another's.
 #[test]
 fn a_phone_with_another_pin_never_attaches_over_quic() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
+        let server = OldServer::setup().listen().start().unwrap();
         let right = device::quic(&server, device::FULL);
         let mut leaf = right.clone();
         leaf.authority.ca = None;
@@ -121,6 +123,7 @@ fn a_phone_with_another_pin_never_attaches_over_quic() {
             assert!(!client.with_control(|control| control.attached_once()));
             client.close();
         }
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

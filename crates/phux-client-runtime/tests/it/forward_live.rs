@@ -38,7 +38,7 @@ async fn relayed(
 #[test]
 fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let client = Arc::new(
             Runtime::connect(Target::uds(&server.socket), browsing("phux-forward-e2e")).unwrap(),
         );
@@ -71,14 +71,15 @@ fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
         );
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 #[test]
 fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let client = Arc::new(
             Runtime::connect(Target::uds(&server.socket), browsing("phux-forward-e2e")).unwrap(),
         );
@@ -92,7 +93,7 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         app.read_exact(&mut pong).await.unwrap();
 
         // The server goes away mid-connection.
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         // A server that shuts down in order may still answer the parked
         // read `NOT_FOUND` before the socket closes; either way it failed.
         let ended = relay.await.unwrap();
@@ -108,7 +109,7 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         assert_eq!(while_down, Err(ForwardError::NotConnected));
 
         // The same client serves a new connection once the server is back.
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_for(&client, Status::Attached).await;
         let id = forward::open(&client, "127.0.0.1", port).await.unwrap();
         let (mut app, relay) = relayed(&client, id).await;
@@ -120,6 +121,7 @@ fn a_dropped_connection_ends_the_local_side_and_a_reconnect_serves_new_ones() {
         assert_eq!(relay.await.unwrap(), Ok(()));
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
