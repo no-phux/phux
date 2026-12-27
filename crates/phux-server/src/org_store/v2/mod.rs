@@ -1,7 +1,6 @@
 //! The 2.0 store: one host's [`Model`] in one SQLite file, `v2.sqlite3`.
 //!
-//! Only the unfinished 2.0 server (`server2`) uses it. It is compiled only with
-//! the `line2` feature, it refuses every place where a 1.x phux keeps its
+//! Only the server (`server2`) uses it. It refuses every place where a 1.x phux keeps its
 //! state, and it knows its own files by a mark in their first bytes, so it can
 //! never open a 1.x store. Opening never converts one either.
 //!

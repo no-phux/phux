@@ -18,7 +18,6 @@
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-#![cfg(feature = "line2")]
 
 mod address;
 mod browser;

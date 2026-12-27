@@ -15,9 +15,6 @@ workspace = true
 [features]
 # `phux_client::testkit`, the scripted server; enabled from dev-dependencies.
 testkit = ["phux-client-runtime/testing", "dep:phux-wire-fixtures"]
-# The unfinished 2.0 commands (`blocks`). No release turns it on
-# (tools/src/policy/line2.test.ts).
-line2 = ["phux-protocol/line2", "phux-client-runtime/line2"]
 
 [dependencies]
 phux-protocol.workspace = true
@@ -84,4 +81,3 @@ tokio = { workspace = true, features = ["test-util", "fs"] }
 [[test]]
 name = "blocks"
 path = "tests/blocks/main.rs"
-required-features = ["line2"]

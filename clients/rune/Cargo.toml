@@ -103,10 +103,6 @@ plugin-ui = ["dep:rune-psychoscript"]
 line2 = [
     "dep:phux-client",
     "dep:phux-core",
-    "phux-client/line2",
-    "phux-client-core/line2",
-    "phux-client-runtime/line2",
-    "phux-protocol/line2",
 ]
 
 [dev-dependencies]

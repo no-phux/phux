@@ -35,7 +35,6 @@ mod rex;
 mod runtime;
 mod sandbox;
 pub mod shim;
-#[cfg(feature = "line2")]
 mod two;
 pub mod worker;
 
@@ -50,7 +49,6 @@ pub use phux::PhuxHost;
 pub use phux::ids::{block_id, parse_block, session_id};
 #[cfg(feature = "phux")]
 pub use rex::{CLIENT_METHODS, default_socket};
-#[cfg(feature = "line2")]
 pub use two::BlocksHost;
 
 /// The revision of the `rex` API this crate implements.

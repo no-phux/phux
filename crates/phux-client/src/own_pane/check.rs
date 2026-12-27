@@ -196,7 +196,6 @@ async fn exchange(socket: &Path, id: u32) -> Result<Seen, AttachError> {
 }
 
 async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
-    #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
         return super::two::ask(socket, id).await;
     }

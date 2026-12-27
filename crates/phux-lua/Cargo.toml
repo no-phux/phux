@@ -20,9 +20,6 @@ decision-inbox = []
 # table, its phase rules, capabilities and budgets.
 default = ["phux"]
 phux = ["dep:base64", "dep:phux-client", "dep:phux-client-core", "dep:phux-config", "dep:phux-core", "dep:phux-protocol", "dep:tokio"]
-# `BlocksHost`, for a 2.0 server. Nothing that is shipped may turn it on
-# (tools/src/policy/line2.test.ts).
-line2 = ["phux", "phux-client/line2", "phux-protocol/line2"]
 
 [dependencies]
 # Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,

@@ -155,7 +155,7 @@ fn schema() -> Value {
     json!({
         "description": [
             "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
-            "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --features line2 --test v2 schema`. A test fails when the two differ.",
+            "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`. A test fails when the two differ.",
             "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
             "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
             "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends.",

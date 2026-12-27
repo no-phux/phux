@@ -33,7 +33,7 @@ pub(crate) enum DialFailure {
     /// ssh refused the sign-in or the host key.
     Ssh(std::io::Error),
     /// The server here did not pass the connection on, for this reason.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     Linked(String),
     /// The remote dial failed (reachability, TLS, pin, or token).
     Remote(DialError),
@@ -61,7 +61,7 @@ impl DialFailure {
             Self::Ssh(error) => ConnectionEnd::Dropped(Some(format!(
                 "{name}: could not start the ssh stdio bridge: {error}"
             ))),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked(why) => ConnectionEnd::Dropped(Some(why)),
             Self::Remote(error) if is_fatal_refusal(&error) => {
                 ConnectionEnd::Refused(dial_message(name, &error))
@@ -108,7 +108,7 @@ pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {
         } => super::ssh::establish(destination, remote_phux, *no_server, askpass.as_deref())
             .await
             .map_err(DialFailure::Ssh),
-        #[cfg(all(unix, feature = "line2"))]
+        #[cfg(unix)]
         Dial::Linked { socket, computer } => {
             super::linked::pass_on(establish_uds(socket).await?, computer).await
         }

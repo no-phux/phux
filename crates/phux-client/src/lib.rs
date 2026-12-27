@@ -28,7 +28,6 @@ pub mod approvals;
 pub mod archive;
 pub mod ask;
 pub mod attach;
-#[cfg(feature = "line2")]
 pub mod blocks;
 pub mod checklist;
 pub mod checkout;

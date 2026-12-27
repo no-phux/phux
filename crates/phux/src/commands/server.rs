@@ -18,15 +18,8 @@ pub(crate) mod two;
 pub use ensure::ENSURE_TIMEOUT_ENV;
 pub(crate) use permissions::{PrivacyService, run as run_permissions};
 pub use spawn::AUTO_SPAWN_IDLE_ENV;
-<<<<<<< HEAD
 pub(crate) use spawn::{ensure_server_for_bootstrap, ensure_server_unseeded};
-||||||| bde7d2f5b
-pub(crate) use spawn::{ensure_server, ensure_server_for_bootstrap, ensure_server_unseeded};
-=======
-pub(crate) use spawn::{ensure_server, ensure_server_for_bootstrap, ensure_server_unseeded};
-#[cfg(feature = "line2")]
 pub use two::programs;
->>>>>>> origin/bloodtui/switch-d
 
 /// How long the auto-spawn path waits for a fresh server to accept. Bind is
 /// sub-ms on a healthy system, but startup first waits up to 3s for the

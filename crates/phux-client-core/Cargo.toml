@@ -18,9 +18,6 @@ default = []
 # dependency below keeps wasm builds, including `--all-features`, off the
 # native C/Zig linkage graph.
 native-engine = ["dep:libghostty-vt", "dep:phux-vt"]
-# A view of a block over the unfinished protocol 2.0 (`shown`). Nothing turns
-# it on by itself (tools/src/policy/line2.test.ts).
-line2 = ["phux-protocol/line2"]
 
 [dependencies]
 # Stable IDs, ungated wire/input atoms, bootstrap profiles, and layout records.

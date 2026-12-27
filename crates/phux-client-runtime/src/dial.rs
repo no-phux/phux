@@ -50,7 +50,7 @@ pub enum Dial {
     },
     /// A computer that the 2.0 server on `socket` has linked. The server passes
     /// the connection on to it.
-    #[cfg(all(unix, feature = "line2"))]
+    #[cfg(unix)]
     Linked {
         /// The server's socket.
         socket: PathBuf,
@@ -100,7 +100,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { socket, .. } => socket.display().to_string(),
             Self::Ssh { destination, .. } => destination.clone(),
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { computer, .. } => computer.clone(),
             Self::Quic(quic) => quic.addr.to_string(),
             Self::Ws(ws) => ws.url.clone(),
@@ -118,7 +118,7 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
-            #[cfg(all(unix, feature = "line2"))]
+            #[cfg(unix)]
             Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Ws(_) => "websocket",

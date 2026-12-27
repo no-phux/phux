@@ -15,7 +15,6 @@
     reason = "test fixtures: a malformed fixture is a test bug and should fail loudly"
 )]
 
-#[cfg(feature = "line2")]
 pub mod v2;
 
 use bytes::{Bytes, BytesMut};

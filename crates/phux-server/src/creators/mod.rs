@@ -36,9 +36,6 @@
 //! ([`Registry::connect`]). This module believes that name. Checking it is
 //! the work of the server's credentials, before it calls here.
 //!
-//! Only the unfinished 2.0 server uses this (`server2`): it is compiled only
-//! for tests and with the `line2` feature.
-//!
 //! [`Model`]: phux_core::block::Model
 
 mod about;
@@ -83,7 +80,6 @@ pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunK
 pub use pace::{BURST, WRITES_PER_SECOND};
 pub use port::{HandedOver, Linked};
 pub use registry::{ConnId, Failed, Registry};
-#[cfg(feature = "line2")]
 pub(crate) use request::new_blocks;
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};

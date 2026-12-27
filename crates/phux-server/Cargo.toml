@@ -22,13 +22,10 @@ measure = []
 # `policy::testing::FnPolicy`, a scripted HELLO engine for other crates'
 # live-server tests. Never enabled by a runtime dependency.
 testing = []
-# Compiles the unfinished 2.0 code in beside 1.x. It changes nothing that runs,
-# and no release turns it on.
-line2 = []
 
 
 [dependencies]
-phux-protocol = { workspace = true, features = ["line2"] }
+phux-protocol.workspace = true
 phux-core.workspace = true
 # The substrate every kind shares.
 phux-resource.workspace = true

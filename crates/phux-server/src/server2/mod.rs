@@ -1,8 +1,7 @@
 //! The 2.0 server, as thin as it can be and still be real: one process with
 //! one store, one socket and one creator, the terminal.
 //!
-//! Unfinished, and compiled only with the `line2` feature. The program is
-//! `phux2-server`, which no release builds. It has a directory of its own and
+//! It has a directory of its own and
 //! refuses every one where a 1.x phux keeps its state.
 //!
 //! # How the parts join, and who owns what

@@ -22,7 +22,6 @@ use crate::spawn::{TERMINAL_ID_ENV, parse_terminal_id, same_socket};
 mod caller;
 mod check;
 mod tmux;
-#[cfg(feature = "line2")]
 mod two;
 
 pub use caller::{Caller, Refused};

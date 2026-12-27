@@ -4,19 +4,9 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
-<<<<<<< HEAD
 use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET, default_socket_path, is_line_two};
-use phux_server::migrate::Along;
-use phux_server::server2::{Came, Old};
-||||||| bde7d2f5b
-use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
-use phux_server::migrate::Along;
-use phux_server::server2::{Came, Old};
-=======
-use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
 use phux_server::migrate::{Along, Newer};
 use phux_server::server2::{Came, Old, is_begun, newer};
->>>>>>> origin/bloodtui/switch-d
 use serde_json::{Value, json};
 
 use crate::commands::diagnostics::server_pid;
