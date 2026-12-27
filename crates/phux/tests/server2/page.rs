@@ -557,11 +557,18 @@ fn the_command_line_has_pages_by_the_same_words() {
     let other = spawn("chromium", &[]).json();
     let other = format!("@{}", other["terminal_id"]);
     let waits = [
-        "agent", "tree", "follow", &other, "--until", "nowhere", "--json",
+        "agent",
+        "tree",
+        "follow",
+        &other,
+        "--until",
+        "nowhere",
+        "--json",
+        "--timeout",
+        "60",
     ];
     let over = std::thread::scope(|scope| {
         let over = scope.spawn(|| phux(&server, &waits));
-        // Once it reads, the page is there.
         until("the page", || {
             let tree = phux(&server, &["agent", "tree", "snapshot", &other, "--json"]).json();
             tree["document"]
@@ -569,7 +576,7 @@ fn the_command_line_has_pages_by_the_same_words() {
                 .contains("textbox")
                 .then_some(())
         });
-        assert_eq!(phux(&server, &["kill", &other]).code, Some(0));
+        assert_eq!(phux(&server, &["kill", &other, "--yes"]).code, Some(0));
         over.join().unwrap()
     });
     assert!(over.err.contains("the tree closed"), "{over:?}");

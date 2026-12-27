@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lanes } from "./lanes.ts";
-import { counts, sum, underWay, without, type Proof } from "./proof.ts";
+import { counts, enginesOf, sum, underWay, without, type Proof } from "./proof.ts";
 
 const own = { id: 1 };
 const run = {
@@ -103,6 +103,13 @@ test("an engine with another byte or another name has another sum", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a run with chosen jobs leaves no engine for one that publishes", () => {
+  const engines = { "engine-x": "sum" };
+  expect(enginesOf({ display_title: "blood" }, engines)).toBe(engines);
+  expect(enginesOf({ display_title: "only pool" }, engines)).toEqual({});
+  expect(enginesOf({}, engines)).toEqual({});
 });
 
 test("the clock leaves a commit to the run of its push while that goes on", () => {
