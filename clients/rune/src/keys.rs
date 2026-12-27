@@ -8,7 +8,7 @@ use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use rune::{Key, Mods, PhysicalKeyCode};
 
 mod commands;
-#[cfg(test)]
+#[cfg(all(test, not(any(target_os = "macos", target_os = "ios"))))]
 mod linux_tests;
 pub(crate) use commands::developer_only;
 pub(crate) use commands::{COMMANDS, Command, Keymap, bind, command};
