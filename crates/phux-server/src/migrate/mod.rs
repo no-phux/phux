@@ -26,7 +26,7 @@ mod report;
 #[cfg(test)]
 mod tests;
 
-pub use arrive::{Along, Arrived, Pane, arrive};
+pub use arrive::{Along, Arrived, Newer, Pane, arrive};
 pub use convert::{Converted, LAUNCH, ROW, Standing, convert};
 pub use external::conversation_id;
 pub use names::{BlockAt, SessionAt, TabAt, Text};
