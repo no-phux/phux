@@ -16,7 +16,8 @@ use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
 use crate::ui::tokens::{Paint, Voice};
 
-/// Back, the place, and the Inbox with a dot while something waits.
+/// Back, the place, find while there is a picture, and the Inbox with a dot
+/// while something waits.
 pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
     let s = &p.space;
@@ -57,8 +58,31 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
             .window_drag()
             .child(back)
             .child(place(desk, p))
+            .children(find(desk, p))
             .child(inbox),
     )
+}
+
+/// Looks for words in what the block showed. A second tap has it away.
+fn find(desk: &Desk, p: &Look) -> Option<El> {
+    desk.two()?.pane.as_ref()?.seen()?;
+    let look = floating_round(
+        desk,
+        "phone-find-open",
+        "Find",
+        &icons::SEARCH,
+        "magnifyingglass",
+        None,
+        p,
+    );
+    Some(look.on_press(|d: &mut Desk, tx: &mut rune::Tx| {
+        if d.is_finding() {
+            d.close_find();
+            tx.blur();
+        } else {
+            d.open_find();
+        }
+    }))
 }
 
 /// What is on screen, over its session and the computer.

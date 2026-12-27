@@ -21,7 +21,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{ApprovalsAnswer, JSON, REPLY, reply_bytes};
 use phux_protocol::v2::server::{
-    BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, ViewOpened,
+    BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, Output, ViewOpened,
 };
 use phux_protocol::wire::frame::{
     CommandResult, CommandValue, ErrorCode, FileUploadAck, FrameKind,
@@ -43,6 +43,8 @@ pub(crate) struct Scene {
     keys: SequentialKeys,
     clock: u64,
     streams: u64,
+    /// The size of the last view.
+    size: Option<wire::Size>,
     pub(crate) work: SessionKey,
     pub(crate) shell: BlockKey,
     pub(crate) agent: BlockKey,
@@ -71,6 +73,7 @@ impl Scene {
             keys: SequentialKeys::new(*b"phonekey"),
             clock: 1000,
             streams: 0,
+            size: None,
             work: none,
             shell: nothing,
             agent: nothing,
@@ -305,6 +308,30 @@ impl Scene {
     /// Answer the views that were asked for since, each with `screen` as what
     /// its program wrote. What else was asked.
     pub(crate) fn shows(&mut self, screen: &str, size: Option<(u32, u32)>) -> Asked {
+        self.opens(screen, size, None)
+    }
+
+    /// The same, but the server has older lines than those.
+    pub(crate) fn shows_newest(&mut self, screen: &str) -> Asked {
+        self.opens(screen, None, Some(true))
+    }
+
+    /// What the last view shows is drawn anew, with every line there is.
+    pub(crate) fn draws_again(&self, screen: &str) {
+        self.draws(stream(self.streams), self.size.clone(), screen, None);
+    }
+
+    /// The program of the last view writes.
+    pub(crate) fn writes(&self, text: &str) {
+        self.stand_in.says(Output {
+            stream: stream(self.streams),
+            cut: 1,
+            seq: 1,
+            bytes: wire::Data(text.as_bytes().to_vec().into()),
+        });
+    }
+
+    fn opens(&mut self, screen: &str, size: Option<(u32, u32)>, leaves_out: Option<bool>) -> Asked {
         let (once, said) = self.asked();
         let mut rest = Vec::new();
         for message in said {
@@ -335,23 +362,34 @@ impl Scene {
                 ],
                 log: None,
             });
-            self.stand_in.says(CutBegin {
-                stream,
-                cut: 1,
-                after: 0,
-                size: Some(at),
-                format: wire::terminal::VT.into(),
-                leaves_out: None,
-            });
-            self.stand_in.says(CutChunk {
-                stream,
-                cut: 1,
-                index: 0,
-                bytes: wire::Data(screen.as_bytes().to_vec().into()),
-            });
-            self.stand_in.says(CutReady { stream, cut: 1 });
+            self.draws(stream, Some(at.clone()), screen, leaves_out);
+            self.size = Some(at);
         }
         (once, rest)
+    }
+
+    fn draws(
+        &self,
+        stream: phux_protocol::ids::StreamId,
+        size: Option<wire::Size>,
+        screen: &str,
+        leaves_out: Option<bool>,
+    ) {
+        self.stand_in.says(CutBegin {
+            stream,
+            cut: 1,
+            after: 0,
+            size,
+            format: wire::terminal::VT.into(),
+            leaves_out,
+        });
+        self.stand_in.says(CutChunk {
+            stream,
+            cut: 1,
+            index: 0,
+            bytes: wire::Data(screen.as_bytes().to_vec().into()),
+        });
+        self.stand_in.says(CutReady { stream, cut: 1 });
     }
 
     /// The answer to a piece of a file: the next byte, and where all of it is.

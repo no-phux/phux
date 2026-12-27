@@ -31,6 +31,7 @@ mod changes;
 mod beside;
 mod choosing;
 mod files;
+mod find;
 mod paste;
 mod scroll;
 mod slot;
@@ -200,6 +201,7 @@ impl Desk {
             tx.wake_after(Duration::from_secs(1));
         }
         self.put_two(on);
+        self.keep_find_on_two(tx);
         let coasted = self.coast_two(tx) | self.hold_two(tx) | self.land_swipe(tx);
         self.took_turn(turn) | coasted | left
     }

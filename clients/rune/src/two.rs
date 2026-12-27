@@ -22,6 +22,7 @@ use phux_protocol::v2::server::ToClient;
 pub(crate) mod approvals;
 pub(crate) mod changes;
 mod files;
+pub(crate) mod find;
 pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;

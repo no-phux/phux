@@ -29,9 +29,11 @@ use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
 
 mod chosen;
 mod copied;
+mod found;
 mod picture;
 
 pub use chosen::Letter;
+pub use found::Match;
 pub use picture::Picture;
 
 /// Most input kept for a view that is not open yet.
