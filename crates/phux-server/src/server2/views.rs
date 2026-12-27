@@ -238,7 +238,7 @@ impl Server {
                 }
             }
             State::Follows(last) if seq <= *last => {}
-            State::Follows(_) if client.out.is_behind() => view.state = State::Behind,
+            State::Follows(_) if client.out.is_behind(id.1) => view.state = State::Behind,
             State::Follows(last) if seq == *last + 1 && body.len() <= client.chunk => {
                 *last = seq;
                 client.out.say(Output {
@@ -271,7 +271,7 @@ impl Server {
         // them, its view would show no key until they are through.
         let is_small = cut.body.len() <= client.chunk;
         let waits = if is_small {
-            client.out.is_behind()
+            client.out.is_behind(id.1)
         } else {
             client.out.is_full()
         };
