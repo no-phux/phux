@@ -3,19 +3,29 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use phux_core::block::{BlockKey, Event, HostKey};
 
 use super::host::Server;
 use crate::atomic::write_atomic;
-use crate::workload::WorkloadError;
-use crate::workload::tickets;
+use crate::workload::{ReloadingWorkloadRegistry, WorkloadError, tickets};
 
 /// Which host the server in a directory was when it last ended its guests. A
 /// store that began anew, or was replaced, has another.
 const FILE: &str = "guests-of";
 
 impl Server {
+    /// Know from `records` who is paired, and end the guests of what is gone.
+    pub(super) fn reads_who_is_paired(
+        &mut self,
+        records: Option<Arc<ReloadingWorkloadRegistry>>,
+        dir: &Path,
+    ) {
+        self.records = records;
+        self.end_left_guests(dir);
+    }
+
     /// Take back what they have who were invited to a block that has just left.
     pub(super) fn end_guests(&self, events: &[Event]) {
         let left = events.iter().filter_map(|event| match event {
@@ -31,7 +41,7 @@ impl Server {
     /// The same for blocks that left while no server ran, or when one ended.
     /// Whoever was invited to what the server in `dir` was before has nothing
     /// left either.
-    pub(super) fn end_left_guests(&self, dir: &Path) {
+    fn end_left_guests(&self, dir: &Path) {
         self.end_former_guests(dir);
         let there: BTreeSet<_> = self.known.blocks().map(|block| block.key).collect();
         self.end_guests_where(move |block| !there.contains(&block));

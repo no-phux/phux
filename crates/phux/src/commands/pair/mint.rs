@@ -9,8 +9,8 @@ use phux_config::machine_policy::Feature;
 
 use super::{
     Door, ENROLL_NEEDS_AUTHORITY, ENROLL_NEEDS_QUIC, Lifetime, LinkOutput, PairAction, RelayRoute,
-    bound_remote_listener, link_refusal, mint_pairing_bundle, mint_relay_link,
-    phone_enrollment_requested, prepare_secret_file, present_listener_credential,
+    bound_remote_listener, link_refusal, mint_enrollment_ticket, mint_pairing_credential,
+    mint_relay_link, phone_enrollment_requested, prepare_secret_file, present_listener_credential,
     provision_pairing_certificate, resolve_certificate_paths, resolve_pair_addresses,
     run_credential_action, shows_default_qr,
 };
@@ -301,4 +301,64 @@ impl MintAt<'_> {
             }
         }
     }
+}
+
+/// Mint the ticket before touching the credential store. A failed ticket write
+/// must not leave a live bearer or revoke the predecessor of `replace_token`.
+/// If credential mint fails, withdraw the unexposed ticket best-effort.
+pub(super) fn mint_pairing_bundle(
+    tokens: &Path,
+    replace_token: Option<&str>,
+    output: LinkOutput<'_>,
+    enroll: bool,
+) -> Option<(
+    phux_server::auth::MintedCredential,
+    Option<phux_server::workload::tickets::MintedTicket>,
+)> {
+    use phux_server::workload::{WorkloadPaths, tickets};
+    let ticket = match output.guest {
+        Some(whom) => match super::guest::mint(whom, output.expires_at) {
+            Ok(ticket) => Some(ticket),
+            Err(why) => {
+                error!("pair: {why}");
+                return None;
+            }
+        },
+        None if enroll => Some(mint_enrollment_ticket()?),
+        None => None,
+    };
+    let Some(credential) = mint_pairing_credential(tokens, replace_token, output) else {
+        if let Some(ticket) = ticket.as_ref() {
+            let registry = WorkloadPaths::from_env().registry;
+            let withdrawn = if output.guest.is_some() {
+                tickets::end_guest(&registry, &ticket.id)
+            } else {
+                tickets::revoke_ticket(&tickets::tickets_path(&registry), &ticket.id)
+            };
+            if let Err(err) = withdrawn {
+                warn!("pair: could not withdraw unused enrollment ticket: {err}");
+            }
+        }
+        return None;
+    };
+    if let Some(ticket) = ticket.as_ref().filter(|_| output.guest.is_some())
+        && let Err(err) = super::guest::came_with(ticket, &credential.id)
+    {
+        // It only says which token to revoke with it, and that one opens nothing alone.
+        warn!("pair: the list of guests does not name the token of this link: {err}");
+    }
+    // `--confirm`: neither is shown yet, so holding them now leaves no
+    // window in which the link pairs unapproved.
+    if output.confirm {
+        let held = ticket
+            .as_ref()
+            .ok_or_else(|| "--confirm needs the link to carry an enrollment ticket".to_owned())
+            .and_then(|ticket| super::confirm::hold(tokens, &ticket.id, &credential.id));
+        if let Err(err) = held {
+            error!("pair: could not hold the link for confirmation: {err}");
+            let _ = phux_server::auth::revoke_credential(tokens, &credential.id);
+            return None;
+        }
+    }
+    Some((credential, ticket))
 }

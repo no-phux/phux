@@ -71,6 +71,6 @@ only where you trust the people.
 
 ## What is not there any more
 
-phux 1.x had other conversations, with `phux chat open`, `run`, `status` and
-`ack`. What was said in them stays in your mail: `phux mail read --all`. Its files
+The conversations of phux 1.x were mail, and had an agent's program started for
+them. What was said in them stays in your mail: `phux mail read --all`. Its files
 in `chats/` are not touched.

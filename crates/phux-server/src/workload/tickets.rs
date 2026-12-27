@@ -111,21 +111,6 @@ struct Enrolls {
     guest: Option<GuestPart>,
 }
 
-impl TicketRecord {
-    /// When there is nothing more to say of it. A guest's ticket says who has
-    /// the credential for as long as there is one.
-    const fn is_over_at(&self) -> i64 {
-        match (self.revoked_at, self.used_at) {
-            (Some(at), _) => at,
-            (None, Some(at)) => match &self.guest {
-                Some(guest) => guest.until,
-                None => at,
-            },
-            (None, None) => self.expires_at,
-        }
-    }
-}
-
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if passes a reference"
@@ -517,22 +502,16 @@ pub fn enroll_with_ticket(
             redeemed.credential_expires_at,
         )?
     } else if let Some(guest) = &redeemed.guest {
-        // Its ticket names it first, so it is found whatever happens in between.
-        let credential = super::credential_id(prepared.public_key());
-        guests::comes(&paths.registry, &redeemed.id, &credential)?;
-        let registered = super::WorkloadRegistry::register_guest(
+        let expires_at = redeemed.credential_expires_at;
+        let key = prepared.public_key();
+        guests::enroll(
             &paths.registry,
-            prepared.public_key(),
+            &redeemed.id,
+            key,
             redeemed.scopes,
-            redeemed.credential_expires_at,
+            expires_at,
             guest,
-        );
-        if matches!(registered, Err(WorkloadError::AlreadyRegistered(_))) {
-            guests::comes_not(&paths.registry, &redeemed.id)?;
-        }
-        let registered = registered?;
-        guests::came(&paths.registry, &redeemed.id, &registered.id)?;
-        registered
+        )?
     } else {
         // A device ticket is how a person pairs a phone or desktop: its
         // credential is a human principal (ADR-0163 §6), whatever ceiling the
