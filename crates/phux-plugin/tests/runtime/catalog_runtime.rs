@@ -1,5 +1,7 @@
 use phux_config::plugin::{ActionProtocol, PluginConfigEntry};
-use phux_plugin::catalog::{CatalogSnapshot, CatalogStatus, Contribution};
+use phux_plugin::catalog::{
+    CatalogSnapshot, CatalogStatus, Contribution, ContributionId, ContributionKind,
+};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -113,12 +115,6 @@ capabilities = ["panes.read"]
     assert_eq!(action.protocol, ActionProtocol::StdioV1);
     assert_eq!(action.keys.as_deref(), Some("g f"));
     assert_eq!(action.shortcut.as_deref(), Some("ctrl+alt+f"));
-    let links = phux_plugin::links_from_catalog(&catalog);
-    assert_eq!(links.len(), 1);
-    assert_eq!(links[0].plugin, "test.all");
-    let surfaces = phux_plugin::widgets::surfaces_from_catalog(&catalog);
-    assert_eq!(surfaces.sidebar.len(), 1);
-    assert_eq!(surfaces.widgets.len(), 1);
 }
 
 #[test]
@@ -290,11 +286,6 @@ fn invalid_widget_and_theme_entries_are_diagnosed_not_advertised_as_live_contrib
         1,
         "only the valid action is normalized"
     );
-    assert!(
-        phux_plugin::widgets::surfaces_from_catalog(&catalog)
-            .widgets
-            .is_empty()
-    );
 }
 
 #[test]
@@ -317,26 +308,103 @@ fn identity_paths_are_injective_case_safe_and_never_escape_instance_state() {
     );
 }
 
-#[cfg(unix)]
+#[test]
+fn equal_local_ids_across_kinds_are_valid_and_distinct() {
+    let (directory, config) = super::support::fixture("exit 0");
+    let manifest = directory.path().join("phux-plugin.toml");
+    let mut source = std::fs::read_to_string(&manifest).expect("manifest");
+    source.push_str("\n[[panes]]\nid = 'probe'\ntitle = 'Probe pane'\ncommand = ['cat']\n[[profiles]]\nid = 'probe'\ntitle = 'Probe profile'\nactions = ['probe']\n");
+    std::fs::write(&manifest, source).expect("cross-kind fixture");
+    let snapshot = CatalogSnapshot::load(&config, 1).expect("snapshot");
+    assert!(!snapshot.has_errors());
+    let identities: BTreeSet<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect();
+    assert_eq!(identities.len(), snapshot.entries.len());
+    assert!(identities.contains(&ContributionId::action("test.stdio", "probe")));
+    assert!(identities.contains(&ContributionId::new(
+        ContributionKind::Pane,
+        "test.stdio",
+        "probe"
+    )));
+    assert!(identities.contains(&ContributionId::new(
+        ContributionKind::Profile,
+        "test.stdio",
+        "probe"
+    )));
+}
+
 #[tokio::test]
-async fn exact_catalog_session_does_not_re_resolve_a_replaced_manifest() {
-    let (_directory, config) = super::session_runtime::fixture(
-        "read hello; printf '%s\\n' '{\"type\":\"complete\",\"message\":\"original\"}'",
+async fn profiles_with_platform_excluded_dependencies_are_not_advertised_or_copied() {
+    let (directory, config) = super::support::fixture("exit 0");
+    let manifest = directory.path().join("phux-plugin.toml");
+    let mut source = std::fs::read_to_string(&manifest).expect("manifest");
+    source.push_str(
+        r#"
+[[actions]]
+id = "hidden"
+title = "Hidden"
+platforms = []
+command = ["true"]
+[[panes]]
+id = "hidden"
+title = "Hidden"
+platforms = []
+command = ["cat"]
+[[profiles]]
+id = "blocked"
+title = "Blocked"
+actions = ["hidden"]
+[[profiles.panes]]
+id = "role"
+pane = "hidden"
+role = "assistant"
+[[profiles]]
+id = "working"
+title = "Working"
+actions = ["probe"]
+"#,
     );
-    let catalog = CatalogSnapshot::load(&config, 19).expect("catalog");
-    std::fs::write(&catalog.manifests[0].manifest_path, "invalid replacement")
-        .expect("replacement");
-    let mut session = phux_plugin::start_catalog_action_session(
-        &catalog,
-        &super::session_runtime::request(),
-        &[],
-    )
-    .expect("captured declaration");
-    let output = session.finish().await.expect("completion");
-    assert_eq!(
-        output.outcome,
-        phux_plugin::SessionOutcome::Completed,
-        "{output:?}"
+    std::fs::write(&manifest, source).expect("platform fixture");
+    let snapshot = CatalogSnapshot::load(&config, 2).expect("snapshot");
+    assert!(
+        !snapshot.has_errors(),
+        "normal platform exclusions are availability, not corruption"
     );
-    assert_eq!(output.message, "original");
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.id.local != "blocked" && entry.id.local != "hidden")
+    );
+    assert!(snapshot.entries.iter().any(|entry| matches!(&entry.contribution, Contribution::Profile(profile) if profile.id == "working")));
+    assert!(snapshot.manifests[0].panes.is_empty());
+    assert!(
+        snapshot.manifests[0]
+            .actions
+            .iter()
+            .all(|action| action.id != "hidden")
+    );
+    assert_eq!(snapshot.manifests[0].profiles.len(), 1);
+    let row = &snapshot.rows[0];
+    assert!(row.unavailable_contributions.contains(&ContributionId::new(
+        ContributionKind::Profile,
+        "test.stdio",
+        "blocked"
+    )));
+    assert!(
+        row.diagnostics
+            .iter()
+            .any(|reason| reason.contains("profile \"blocked\"")
+                && reason.contains("action \"hidden\"")
+                && reason.contains("pane \"hidden\""))
+    );
+    let mut invocation = super::support::request();
+    invocation.action_id = "hidden".into();
+    assert!(matches!(
+        phux_plugin::run_configured_action(&config, &invocation).await,
+        Err(phux_plugin::PluginActionError::UnsupportedPlatform)
+    ));
 }

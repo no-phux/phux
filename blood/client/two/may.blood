@@ -1,0 +1,27 @@
+namespace bphux.two
+
+/// What HELLO_OK says that this connection may do somewhere, once the owner agreed too. It is for what to offer.
+@derive(Copy, Eq, Show)
+pub struct May {
+    /// It does something beside looking.
+    pub acts: bool = false,
+    /// It opens, moves or ends something.
+    pub arranges: bool = false,
+}
+
+/// None from an older server, which says nothing of it.
+pub fn may(body: [u8]) -> Option<May> fails { std.Malformed } {
+    let free = bphux.field(body, 18) ?? { return .None }
+    let held = bphux.field(body, 19) ?? { return .None }
+    let all = May {}
+    for list in [free, held] {
+        let at: u64 = 0
+        while at < list.len() {
+            let n = bphux.read_uint(list, mut at, 2)?
+            let word = std.text.from_utf8_lossy(bphux.read_raw(list, mut at, n)?)
+            if word != "inventory" && word != "observe" { all.acts = true }
+            if word == "create" || word == "organize" || word == "terminate" { all.arranges = true }
+        }
+    }
+    .Some(all)
+}

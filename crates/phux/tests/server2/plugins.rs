@@ -2,6 +2,7 @@
 //! declare.
 
 use std::error::Error;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use phux_protocol::v2::client::Showing;
@@ -42,6 +43,51 @@ fn key(server: &Server, name: &str) -> Result<phux_protocol::v2::SessionKey, Box
     let listed = phux(server, &["ls", "--json", name]).json();
     let key = listed["sessions"][0]["key"].clone();
     Ok(serde_json::from_value(key)?)
+}
+
+/// It has the variables of the block that it is about, as a daemon from there
+/// would, and never was in it.
+#[test]
+fn a_hook_is_no_daemon_from_a_block() -> Tested {
+    let home = tempfile::tempdir()?;
+    let phux_is = crate::server::built("phux");
+    let phux_is = phux_is.display();
+    let run = format!("{phux_is} relaunch @$PHUX_TERMINAL_ID >part 2>&1; mv part $HOME/again");
+    let hook = format!("[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"{run}\" }}\n");
+    configure(home.path(), &hook)?;
+    let server = Server::at(home);
+    let made = phux(&server, &["spawn", "--retain", "--", "true"]);
+    made.ok();
+    let again = server.home.path().join("again");
+    let again = until("the hook ran", || std::fs::read_to_string(&again).ok());
+    assert!(again.contains("--approve-raw"), "{again}");
+    Ok(())
+}
+
+/// Else it would act in the name of the person.
+#[test]
+fn a_hook_of_a_server_that_was_started_in_another_phux_is_still_known() -> Tested {
+    let home = tempfile::tempdir()?;
+    let phux_is = crate::server::built("phux");
+    let run = format!(
+        "{} mail read; echo $? >part; mv part $HOME/read",
+        phux_is.display()
+    );
+    let hook = format!("[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"{run}\" }}\n");
+    configure(home.path(), &hook)?;
+    let inside = home.path().join("inside");
+    let script = format!(
+        "#!/bin/sh\nexport PHUX_TERMINAL_ID=7 PHUX_TERMINAL_SERVER=/another/phux2.sock\nexec {} \"$@\"\n",
+        phux_is.display()
+    );
+    std::fs::write(&inside, script)?;
+    std::fs::set_permissions(&inside, std::fs::Permissions::from_mode(0o700))?;
+    let server = Server::run_by(home, &inside);
+    phux(&server, &["spawn", "--", "true"]).ok();
+    let read = server.home.path().join("read");
+    let read = until("the hook ran", || std::fs::read_to_string(&read).ok());
+    assert_eq!(read, "2\n");
+    Ok(())
 }
 
 #[test]

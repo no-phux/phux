@@ -37,8 +37,8 @@ pub struct AgentStateReport {
     pub address: Option<String>,
     /// Why this pane's record name is listed but not `%`-addressable: the
     /// `--json` code `%name` would refuse with (`invalid_agent_name`,
-    /// `selector_not_single`, `partial_view`). `null` when addressable or
-    /// when the pane has no record.
+    /// `selector_not_single`). `null` when addressable or when the pane has
+    /// no record.
     pub address_refusal: Option<&'static str>,
 }
 

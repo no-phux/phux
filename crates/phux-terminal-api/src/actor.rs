@@ -398,12 +398,11 @@ impl TerminalHandle {
     #[must_use]
     pub fn into_resource(
         self,
-        parent: Option<phux_resource::ResourceId>,
         output: tokio::sync::broadcast::Sender<phux_resource::ResourceOutput>,
     ) -> phux_resource::ResourceHandle {
         let resizable = phux_resource::companions::Resizable::new(self.resize.clone());
         let leasable = phux_resource::companions::Leasable::new(LeaseControl(self.control.clone()));
-        phux_resource::ResourceHandle::new(parent, output, self)
+        phux_resource::ResourceHandle::new(output, self)
             .with_companion(resizable)
             .with_companion(leasable)
     }

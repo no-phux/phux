@@ -15,6 +15,7 @@ on:
       - blood/desktop/app/shares.blood
       - blood/client/state/contents.blood
       - blood/desktop/paper/**
+      - blood/client/paper/**
 
 permissions:
   contents: read

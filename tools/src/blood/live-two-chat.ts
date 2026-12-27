@@ -2,12 +2,11 @@
 import { resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { Server, until } from "./live.ts";
-import type { Two } from "./live-two.ts";
 
 const PANE = "chats";
 
 export async function twoChatCheck(
-  two: Two,
+  client: string,
   phux: string,
   say: (line: string) => void,
 ): Promise<void> {
@@ -34,7 +33,7 @@ export async function twoChatCheck(
     await Promise.all([desk.start(), there.start()]);
     there.run("chat", "new", "plan");
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
-    const set = `${there.home} PHUX_SOCKET='${there.socket}' PHUX_BLOOD_TUI='${resolve(two.client)}'`;
+    const set = `${there.home} PHUX_SOCKET='${there.socket}' PHUX_BLOOD_TUI='${resolve(client)}'`;
     keys(`clear; env ${set} '${resolve(phux)}' attach plan; echo rc=$?`, "Enter");
     await until("the first words", () => text().includes("Your session is live"));
     keys("Escape");
@@ -50,7 +49,8 @@ export async function twoChatCheck(
     await step("what somebody says comes in", () => text().includes("tests pass"));
     // Each row of it is a quote, and the name above is phux's.
     const forged = rows().find((row) => row.includes("me, 09:00"));
-    if (!forged?.startsWith("> ")) throw new Failure(`a heading of their own\n${text()}`);
+    if (!forged?.trimStart().startsWith("▎ "))
+      throw new Failure(`a heading of their own\n${text()}`);
     if (text().includes("\u202e")) throw new Failure(`a mark that turns the text\n${text()}`);
     say("ok  chat: a line can not pass for somebody else's");
 
@@ -60,7 +60,7 @@ export async function twoChatCheck(
     keys("Enter");
     await step("Enter says it", () => said().includes("merged, thank you"));
     await step("and it moves up from the line", () => {
-      return line() === ">" && text().includes("> merged, thank you");
+      return line() === ">" && text().includes("▎ merged, thank you");
     });
 
     keys("C-a", "d");

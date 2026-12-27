@@ -32,7 +32,7 @@ pub(super) fn session_create_commits_session_resource_and_launch_together() {
     assert_eq!(h.resource(r).provenance.operation, applied.operation);
     // The arrangement comes with the session, its first member placed.
     let ak = h.session(s).arrangement.expect("arranged at creation");
-    let arrangement = h.reg.org().arrangement(&ak).expect("committed").clone();
+    let arrangement = h.org.arrangement(&ak).expect("committed").clone();
     assert_eq!(arrangement.revision, Revision::FIRST);
     assert_eq!(arrangement.groups.len(), 1);
     assert_eq!(arrangement.groups[0].name, None);
@@ -52,14 +52,7 @@ pub(super) fn session_create_commits_session_resource_and_launch_together() {
         .session(empty.expect("session"))
         .arrangement
         .expect("arranged at creation");
-    assert!(
-        h.reg
-            .org()
-            .arrangement(&ak)
-            .expect("committed")
-            .groups
-            .is_empty()
-    );
+    assert!(h.org.arrangement(&ak).expect("committed").groups.is_empty());
 }
 
 #[test]
@@ -129,7 +122,7 @@ pub(super) fn session_create_refusals() {
             ..
         })
     ));
-    assert!(h.reg.org().session_by_name("x").is_none());
+    assert!(h.org.session_by_name("x").is_none());
 }
 
 /// A project link is set, kept on an identical write, refused when blank,
@@ -247,7 +240,7 @@ pub(super) fn session_rename_and_lifetime() {
         lifetime: SessionLifetime::Ephemeral,
     })
     .expect("ephemeral");
-    assert!(h.reg.org().session(&s).is_none());
+    assert!(h.org.session(&s).is_none());
 
     let inbox = h.inbox();
     assert!(matches!(
@@ -275,7 +268,7 @@ pub(super) fn session_delete_refuses_members_and_never_deletes_inbox() {
     h.report(ended(t, exited())).expect("ended");
     h.run(Op::ResourceRemove { resource: t }).expect("remove");
     h.run(Op::SessionDelete { session: s }).expect("delete");
-    assert!(h.reg.org().session(&s).is_none());
+    assert!(h.org.session(&s).is_none());
 
     let inbox = h.inbox();
     assert!(matches!(
@@ -296,9 +289,9 @@ pub(super) fn session_kill_removes_every_member_terminates_the_running_and_delet
         applied.effects.as_slice(),
         [Effect::Terminate { resource, mode: TerminateMode::Graceful, .. }] if *resource == running
     ));
-    assert!(h.reg.org().session(&s).is_none());
-    assert!(h.reg.org().resource(&running).is_none());
-    assert!(h.reg.org().resource(&done).is_none());
+    assert!(h.org.session(&s).is_none());
+    assert!(h.org.resource(&running).is_none());
+    assert!(h.org.resource(&done).is_none());
 
     // A retry replays; a session already gone is killed.
     let replay = h

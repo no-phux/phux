@@ -1,5 +1,5 @@
-/// The `exec` widget: what to run, and the first line of its output as styled text. The bounds and
-/// the escapes read are `crates/phux-plugin/src/widgets.rs`'s. The loop runs the commands.
+/// The `exec` widget: what to run, and the first line of its output as styled text. The loop
+/// runs the commands.
 namespace bphux.screen
 
 priv const SECOND: u64 = 1_000_000_000

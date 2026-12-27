@@ -9,7 +9,8 @@ priv enum Drag {
     /// The program in this pane has it.
     Program { pane: bphux.state.PaneId },
     /// Selecting text. `moved` once it left the first cell.
-    Copy { pane: bphux.state.PaneId, moved: bool },
+    /// `to` is where the link leads that was pressed.
+    Copy { pane: bphux.state.PaneId, moved: bool, to: Option<str> },
     /// A session in the sidebar. `moved` once it was over another row.
     Session { name: str, moved: bool },
 }
@@ -166,7 +167,7 @@ priv fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.Pan
     let n = i.click.press(pane, m.col, m.row, now_ns)
     let at = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + m.row, col: m.col }
     i.copy_keys.taking = n
-    i.drag = .Copy { pane: pane.clone(), moved: false }
+    i.drag = .Copy { pane: pane.clone(), moved: false, to: way_at(p, m.row, m.col) }
     i.start(c, .SetCopy { copy: bphux.state.Copy { pane: pane.clone(), cursor: at, anchor: .Some(at), shape: if m.mods & ALT != 0 { .Block } else { .Char } } })
 }
 
@@ -212,17 +213,17 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if ends { i.drag = .None }
             if cell_in(c, s, pane, m.col, m.row) is .Some(at) { i.out.push(.SendMouse { pane: pane.clone(), mouse: bphux.state.Mouse { col: at.0, row: at.1, ..m } }) }
         },
-        .Copy { pane, moved } => {
+        .Copy { pane, moved, to } => {
             if ends { i.drag = .None }
             let .Some(was) = c.copy else { i.drag = .None; return }
             let .Some(p) = c.pane(pane) else { i.drag = .None; return }
-            if wheel { i.wheel(c, p, m); i.drag = .Copy { pane: pane.clone(), moved: true }; return }
+            if wheel { i.wheel(c, p, m); i.drag = .Copy { pane: pane.clone(), moved: true, to: .None }; return }
             let .Some(at) = cell_in(c, s, pane, m.col, m.row) else { return }
             let copy = was.clone()
             copy.cursor = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + (if ends { at.1 } else { beyond(c, s, p, at.1, m.row) }), col: at.0 }
             let left = moved || copy.anchor != .Some(copy.cursor)
             if !ends {
-                i.drag = .Copy { pane: pane.clone(), moved: left }
+                i.drag = .Copy { pane: pane.clone(), moved: left, to }
                 i.out.push(.SetCopy { copy })
                 return
             }
@@ -233,6 +234,16 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if !text.is_empty() { i.out.push(.CopyText { text }) }
             // A click on a pane whose program is gone closes it.
             else if !left && p.ended is .Some(_) { i.out.push(.ClosePane { pane: pane.clone() }) }
+            else if !left && to is .Some(link) && way_at(p, at.1, at.0) == to { i.out.push(.Follow { pane: pane.clone(), to: link.clone() }) }
         },
     }
+}
+
+/// Where the link of a document leads that is drawn there.
+priv fn way_at(p: bphux.state.Pane, row: u64, col: u64) -> Option<str> {
+    if !p.is_content { return .None }
+    let uri = (p.replica.screen.hyperlink_at(row, col)?).uri
+    if !uri.starts_with("#") { return .None }
+    let n = std.num.parse_u64(uri[1..]) ?? { return .None }
+    if n > 0 && n <= p.ways.len() { .Some(p.ways[n - 1].to.clone()) } else { .None }
 }

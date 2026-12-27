@@ -33,14 +33,17 @@ pub struct Roles {
 }
 
 /// What `solve` starts from.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct Palette {
     pub bg: Rgb,
     pub fg: Rgb,
     pub ansi: [Rgb; 16],
     pub accent: Rgb,
     pub selection: Option<Rgb> = .None,
+    pub cursor: Option<Rgb> = .None,
     pub dark: bool,
+    /// How many of these its file leaves out. They are another theme's.
+    pub filled: u64 = 0,
 }
 
 priv fn light(v: u8) -> f64 { std.f64.from_bits(LINEAR[v.to_u64()]) }

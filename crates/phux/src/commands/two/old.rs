@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::own_program::{self, FAR_WAY};
 use crate::commands::sh_quote;
 use crate::commands::update::handoff::{typed, typed_at};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
@@ -55,11 +56,15 @@ pub(super) fn say(socket: &Path) {
     let is_new = came.as_ref().is_some_and(|came| !came.is_said) && std::io::stderr().is_terminal();
     if let Some(old) = Old::beside(socket) {
         warn!("{}", words(&old, server_pid(&old.socket), came.as_ref()));
-        hint!(
-            "to look at it: `{}`; to end it and them: `{}`",
-            typed_at(&old.socket, "attach"),
-            typed_at(&old.socket, "server stop")
-        );
+        if own_program::reaches(&old.socket) {
+            hint!(
+                "to look at it: `{}`; to end it and them: `{}`",
+                typed_at(&old.socket, "attach"),
+                typed_at(&old.socket, "server stop")
+            );
+        } else {
+            hint!("{FAR_WAY}");
+        }
     } else if let Some(came) = came.as_ref().filter(|_| is_new) {
         info!("{}", alone(came));
     }
@@ -82,20 +87,28 @@ pub(super) fn card(socket: &Path) -> Option<String> {
     let old = Old::beside(socket)?;
     // Told again and again is worse than not at all.
     std::fs::write(&told, pid).ok()?;
-    Some(on_card(&old, Came::to(socket).as_ref()))
+    let is_reached = own_program::reaches(&old.socket);
+    Some(on_card(&old, Came::to(socket).as_ref(), is_reached))
 }
 
 /// The first line is its title.
-fn on_card(old: &Old, came: Option<&Came>) -> String {
+fn on_card(old: &Old, came: Option<&Came>, is_reached: bool) -> String {
     let came = came.map_or_else(String::new, |came| {
         format!("\nTheir names, tabs and folders {}.", outcome(came))
     });
+    let ways = if is_reached {
+        format!(
+            "To see them:\n  {}\nTo end it and them:\n  {}",
+            typed_at(&old.socket, "attach"),
+            typed_at(&old.socket, "server stop")
+        )
+    } else {
+        "To see them, with phux 1.x:\n  phux channel stable\nTo come back here:\n  phux channel blood"
+            .to_owned()
+    };
     format!(
-        "The phux from before 2.0 still runs\nUntil they end, {} stay in it.{came}\n\n\
-         To see them:\n  {}\nTo end it and them:\n  {}",
-        kept(old),
-        typed_at(&old.socket, "attach"),
-        typed_at(&old.socket, "server stop")
+        "The phux from before 2.0 still runs\nUntil they end, {} stay in it.{came}\n\n{ways}",
+        kept(old)
     )
 }
 
@@ -138,8 +151,12 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
             (message, remedy)
         }
         Some(old) => {
-            let ls = typed_at(&old.socket, "ls");
-            let remedy = format!("`{ls}` lists what runs there; {starts}");
+            let remedy = if own_program::reaches(&old.socket) {
+                let ls = typed_at(&old.socket, "ls");
+                format!("`{ls}` lists what runs there; {starts}")
+            } else {
+                format!("{FAR_WAY}; {starts}")
+            };
             (words(&old, server_pid(&old.socket), None), remedy)
         }
     };
@@ -153,7 +170,12 @@ pub(crate) fn after_update() -> Option<String> {
         return None;
     }
     let old = Old::beside(&socket)?;
-    let at = old.socket.display();
+    let goes_on = if own_program::reaches(&old.socket) {
+        let attach = typed_at(&old.socket, "attach");
+        format!("\nTo go on with them:     {attach}")
+    } else {
+        String::new()
+    };
     let runs = words(&old, server_pid(&old.socket), None);
     let (opens, lacks) = if is_begun(&socket) {
         let opens = "opens the 2.0 server that you have, with all that is in it";
@@ -165,8 +187,7 @@ pub(crate) fn after_update() -> Option<String> {
     };
     Some(format!(
         "\nThis is phux 2.0. In a new terminal `phux` {opens}.\n\
-         Nothing was ended: {runs}.{lacks}\n\
-         To go on with them:     phux --socket {at} attach\n\
+         Nothing was ended: {runs}.{lacks}{goes_on}\n\
          To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
          what you make in 2.0 stays in 2.0)"
     ))
@@ -350,7 +371,7 @@ mod tests {
     fn a_card_has_what_came_and_the_commands_to_copy() -> serde_json::Result<()> {
         let mut old = old(Some((30, 4)));
         assert_eq!(
-            on_card(&old, None),
+            on_card(&old, None, true),
             "The phux from before 2.0 still runs\nUntil they end, 30 panes in 4 sessions stay in it.\n\n\
              To see them:\n  phux --socket /run/phux.sock attach\n\
              To end it and them:\n  phux --socket /run/phux.sock server stop"
@@ -361,7 +382,7 @@ mod tests {
             others: 1,
             ..Along::default()
         })?;
-        let card = on_card(&old, Some(&some));
+        let card = on_card(&old, Some(&some), true);
         assert!(card.contains(
             "\nTheir names, tabs and folders came along when 2.0 began, but not 2 panes on other \
              computers and 1 document or page.\n\n"
@@ -371,7 +392,10 @@ mod tests {
             "{card}"
         );
         let none = read(json!({ "why": "it is damaged" }))?;
-        assert!(on_card(&old, Some(&none)).contains("did not come along: it is damaged."));
+        let far = on_card(&old, Some(&none), false);
+        assert!(far.contains("did not come along: it is damaged."));
+        assert!(far.contains("\n  phux channel stable\n"), "{far}");
+        assert!(!far.contains("--socket"), "nothing gets there: {far}");
         Ok(())
     }
 

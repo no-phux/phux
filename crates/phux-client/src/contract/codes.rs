@@ -27,9 +27,6 @@ pub const SERVER_START_CANCELLED: &str = "server_start_cancelled";
 pub const SERVER_START_FAILED: &str = "server_start_failed";
 /// A selector resolved against a complete view and matched nothing.
 pub const NO_SUCH_TARGET: &str = "no_such_target";
-/// A selector miss against an incomplete fleet view — the target may
-/// exist on an unreachable satellite (see `partial::EXIT_PARTIAL_VIEW`).
-pub const PARTIAL_VIEW: &str = "partial_view";
 /// A `#tag` matched several panes and the verb acts on one. Exit 2.
 pub const AMBIGUOUS_TARGET: &str = "ambiguous_target";
 /// A selector that does not parse under the target grammar.
@@ -39,9 +36,6 @@ pub const INVALID_SELECTOR: &str = "invalid_selector";
 pub const INVALID_SESSION_NAME: &str = "invalid_session_name";
 /// `phux new` named a session that already exists.
 pub const SESSION_EXISTS: &str = "session_exists";
-/// The server did not confirm a session create (refused read-back, no
-/// registered result, or a missing capability for the requested shape).
-pub const SESSION_CREATE_FAILED: &str = "session_create_failed";
 /// The server refused a spawn (a missing command or cwd), or a placed
 /// spawn could not land at its target. Exit 1.
 pub const SPAWN_FAILED: &str = "spawn_failed";
@@ -269,11 +263,6 @@ pub const CLAIM_NOT_FOUND: &str = "claim_not_found";
 /// condition held, or a `--when-quiet` send before the pane was quiet. Exit 124, or 125 for `run`; `error.recovery` says what a
 /// timed-out `run` delivered.
 pub const TIMED_OUT: &str = "timed_out";
-
-// The spatial edits' own refusal codes. `phux_client::spatial::codes`
-// re-exports them with the shared ones above.
-mod spatial;
-pub use spatial::*;
 
 // What `phux mission`, mail and claims refuse with.
 mod mission;
