@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use super::film::Pace;
 use super::shown::{ALONE, HERE, NO_WAY, Shown};
 use super::{Film, Page, Place, TITLE};
-use crate::address::{EMPTY, FORBIDDEN, HELD, address};
+use crate::address::{EMPTY, FORBIDDEN, HELD, address, outward};
 use crate::browser;
 use crate::declare::{FORMAT, JPEG, Options, PICTURE, PNG, SHARP};
 use crate::keys::Pointer;
@@ -111,8 +111,8 @@ pub(super) async fn begin(
         pace: Pace::new(Instant::now()),
         target,
         status: Status {
-            title: status_line(shown.as_ref().map_or(&url, |shown| &shown.name)),
-            note: status_line(&shown.as_ref().map_or_else(|| url.clone(), Shown::note)),
+            title: status_line(shown.as_ref().map_or(&outward(&url), |shown| &shown.name)),
+            note: status_line(&shown.as_ref().map_or_else(|| outward(&url), Shown::note)),
             activity: Activity::Working,
             ..Status::default()
         },

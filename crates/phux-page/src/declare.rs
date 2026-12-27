@@ -4,6 +4,7 @@ use phux_resource::creator::{CONTRACT, status_line};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::address::outward;
 use crate::document::{FORMATS, WRITE};
 
 /// The name it registers under. Names that begin with `phux.` are for what is
@@ -41,12 +42,13 @@ pub struct Options {
 }
 
 impl Options {
-    /// What a person should know before a page with these opens.
+    /// What a person should know before a page with these opens. Everyone in the
+    /// session reads it once the page has ended.
     pub(crate) fn note(self) -> Option<String> {
         match self.shown {
             Some(name) if self.network => status_line(&format!("with network: {name}")),
             Some(name) => status_line(&name),
-            None => Some(self.url).filter(|url| !url.is_empty()),
+            None => status_line(&outward(&self.url)),
         }
     }
 
@@ -241,6 +243,8 @@ mod tests {
     fn who_lets_a_page_open_reads_what_it_is() {
         let note = |said: &str| Options::read(said.as_bytes()).ok()?.note();
         assert_eq!(note(r#"{"url": "a.b"}"#).as_deref(), Some("a.b"));
+        let secret = note(r#"{"url": "https://me:key@a.b/c?key#key"}"#);
+        assert_eq!(secret.as_deref(), Some("https://a.b/c…"));
         assert_eq!(note(r#"{"shown": "report"}"#).as_deref(), Some("report"));
         let open = note(r#"{"shown": "report", "network": true}"#);
         assert_eq!(open.as_deref(), Some("with network: report"));

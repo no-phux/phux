@@ -34,6 +34,9 @@ pub const FORMATS: [&str; 7] = [
 
 /// What is a page, and needs a browser.
 pub const HTML: &str = "text/html";
+/// The same, from somebody who means it to have no network: a page that has it
+/// does not take it.
+pub const HTML_ALONE: &str = "text/html;network=none";
 
 /// How a document is opened.
 #[derive(Debug, Default, Serialize, Deserialize)]

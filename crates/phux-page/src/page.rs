@@ -13,10 +13,10 @@ use phux_tile::{Hands, Kind, Order, Outlet, Said, Voice, failed_at, tidy};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::address::is_web;
+use crate::address::{is_address, is_web, outward};
 use crate::browser::Settings;
 use crate::declare::{DOCUMENT, FORMAT, Options, declaration};
-use crate::document::{self, HTML, WRITE, content, keep};
+use crate::document::{self, HTML, HTML_ALONE, WRITE, content, keep};
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::tools::{Event, Tools};
@@ -350,7 +350,7 @@ impl Page {
             }
             self.status.note = match &self.shown {
                 Some(shown) if is_here(url) => status_line(&shown.note()),
-                _ => status_line(url),
+                _ => status_line(&outward(url)),
             };
             self.is_called(info["title"].as_str().unwrap_or_default());
             self.tell_status();
@@ -369,14 +369,12 @@ impl Page {
 
     /// One without a title is called by its address.
     fn is_called(&mut self, title: &str) {
-        // Without a title the browser says where it is.
-        let is_named = !title.is_empty() && !HERE.contains(title);
-        let title = match &self.shown {
-            _ if is_named => title,
-            Some(shown) if is_here(&self.url) => &shown.name,
-            _ => &self.url,
+        let is_named = !title.is_empty() && !is_address(title, &self.url);
+        self.status.title = match &self.shown {
+            _ if is_named => status_line(title),
+            Some(shown) if is_here(&self.url) => status_line(&shown.name),
+            _ => status_line(&outward(&self.url)),
         };
-        self.status.title = status_line(title);
     }
 
     fn busy(&mut self, is_busy: bool) {
@@ -429,7 +427,12 @@ impl Page {
             let why = "this page has an address: `navigate` takes it to another".to_owned();
             return Err(CallFailed::Refused { why });
         };
-        let given = content(given, &[HTML])?;
+        let mut given = content(given, &[HTML, HTML_ALONE])?;
+        if shown.has_network && *given.format == *HTML_ALONE {
+            let why = "this page has the network, and that is to have none".to_owned();
+            return Err(CallFailed::Refused { why });
+        }
+        given.format = HTML.into();
         self.voice.say(keep(&given));
         self.saved.clear();
         shown.html = given.bytes;

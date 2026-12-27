@@ -65,6 +65,10 @@ fn answer(mut stream: std::net::TcpStream) {
         () if is_for("long") => ends::LONG,
         () if is_for("frames") => guest::FRAMES,
         () if is_for("inner") => guest::INNER,
+        () if is_for("bare") => "<!doctype html><p>nothing",
+        () if is_for("asks") => {
+            "<!doctype html><script>document.title = 'asked ' + location.search</script>"
+        }
         () => FORM,
     };
     let length = page.len();

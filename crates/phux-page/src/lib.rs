@@ -29,6 +29,6 @@ mod tools;
 
 pub use browser::{Settings, is_browser};
 pub use declare::{CREATOR, DOCUMENT, FLAVOR, FORMAT, Options};
-pub use document::{FORMATS, HTML, KEPT_BYTES, WRITE};
+pub use document::{FORMATS, HTML, HTML_ALONE, KEPT_BYTES, WRITE};
 pub use open::{document, opening, showing};
 pub use page::run;

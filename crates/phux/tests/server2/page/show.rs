@@ -2,8 +2,12 @@
 
 use std::fs;
 
+use phux_client_core::blocks::Activity;
+use phux_core::block::Open;
+
 use super::*;
 use crate::cli::Said;
+use crate::data::{read_at, write_at};
 
 /// It has a button, asks for something from elsewhere, and tries a socket and a
 /// link. Its title says how far it got.
@@ -83,6 +87,37 @@ fn a_document_is_shown_and_shown_anew_in_the_same_tile() {
     // Whoever shows it again does not have to know that it ended.
     assert_eq!(tile(&show(&server, &[&path])), at);
     assert_ne!(tile(&show(&server, &[&path, "--new"])), at);
+}
+
+/// Have the session say that `block` shows everything that is shown in it.
+fn says_all_is_in(client: &mut Client, session: SessionKey, block: BlockKey) {
+    let at = wire::DataAt::Session(same(&session));
+    let rows = read_at(client, at, "show.", true);
+    let block = block.to_string();
+    for key in rows.into_iter().filter_map(|row| row.key) {
+        write_at(client, at, &key, Some(block.as_bytes()), None);
+    }
+}
+
+/// Others may write into the session which tile shows a file.
+#[test]
+fn a_tile_that_is_something_else_is_not_written_into() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let plan = server.home.path().join("plan.md");
+    fs::write(&plan, "# One").unwrap();
+    let path = plan.to_str().unwrap();
+    let at = tile(&show(&server, &[path]));
+    let shell = client.mirror.view().unwrap();
+    let shell = shell
+        .blocks()
+        .find(|block| block.made_by.creator.as_str() != phux_page::CREATOR);
+    let shell = shell.unwrap().key;
+    says_all_is_in(&mut client, session, shell);
+    let again = show(&server, &[path]);
+    assert_eq!(again.json()["new"], true, "{again:?}");
+    assert_ne!(tile(&again), at);
 }
 
 #[test]
@@ -190,6 +225,46 @@ fn html_is_a_page_without_network() {
     here.client.until("it has the network", |client| {
         title(client, open).is_some_and(|title| title.contains("got"))
     });
+    // What is meant to have none never gets it, whatever the session says.
+    says_all_is_in(&mut here.client, here.session, open);
+    fs::write(&report, "<title>alone</title>").unwrap();
+    let no = show(&here.server, &[path]);
+    assert!(no.err.contains("this page has the network"), "{no:?}");
+    let was = title(&here.client, open).unwrap_or_default();
+    assert!(was.contains("got"), "{was}");
+}
+
+/// What may let somebody in is for who may read the page, and not for everyone
+/// in its session. The page itself gets all of it.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn an_address_is_told_without_what_may_let_somebody_in() {
+    let mut here = Here::new();
+    let page = here.open("bare?key=1#key");
+    let site = here.site.clone();
+    let is_at = |client: &mut Client, path: &str| {
+        let told = format!("{site}{path}");
+        client.until(path, |client| {
+            let said = [title(client, page), note(client, page)];
+            let said = said.map(Option::unwrap_or_default);
+            assert!(said.iter().all(|said| !said.contains("key")), "{said:?}");
+            let view = client.mirror.view().and_then(|view| view.live_of(page));
+            let is_idle = view
+                .and_then(|live| live.status.as_ref())
+                .is_some_and(|status| status.activity == Open::Known(Activity::Idle));
+            is_idle && said == [&*told, &*told]
+        });
+    };
+    is_at(&mut here.client, "bare…");
+    let other = json!({"url": format!("{site}bare/two?key=2")});
+    call(&mut here.client, page, "navigate", &other).unwrap();
+    is_at(&mut here.client, "bare/two…");
+    here.server.restart();
+    here.join();
+    is_at(&mut here.client, "bare/two…");
+    let asks = json!({"url": format!("{site}asks?key=3")});
+    call(&mut here.client, page, "navigate", &asks).unwrap();
+    says(&mut here.client, page, "asked ?key=3");
 }
 
 fn at_of(here: &Here, block: BlockKey) -> String {

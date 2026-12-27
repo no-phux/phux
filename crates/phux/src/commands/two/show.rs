@@ -15,8 +15,8 @@ use phux_client::app::ShowDocument;
 use phux_client::blocks::{LinkError, same};
 use phux_client::tree::DocumentInput;
 use phux_client_core::blocks::{Opening, Request};
-use phux_core::block::{Block, CloseTarget, PlaceAt};
-use phux_page::{FORMATS, HTML, KEPT_BYTES, WRITE};
+use phux_core::block::{Block, CloseTarget, FlavorRef, PlaceAt};
+use phux_page::{FORMATS, HTML, HTML_ALONE, KEPT_BYTES, WRITE};
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::MAX_SNAPSHOT_BYTES;
@@ -114,6 +114,11 @@ fn read(args: &ShowArgs, source: &Source) -> Result<Content, Refusal> {
     } else {
         (format, bytes)
     };
+    let format = if format == HTML && !args.network {
+        HTML_ALONE
+    } else {
+        format
+    };
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned());
@@ -126,7 +131,7 @@ fn read(args: &ShowArgs, source: &Source) -> Result<Content, Refusal> {
 
 /// Which tile it is, however often it is shown. HTML with network is another
 /// than without: that is settled when its browser starts.
-fn key(args: &ShowArgs, source: &Source, content: &Content) -> String {
+fn key(source: &Source, content: &Content) -> String {
     let what = match source {
         Source::Input => content.name.clone(),
         Source::Address(url) => url.clone(),
@@ -137,12 +142,26 @@ fn key(args: &ShowArgs, source: &Source, content: &Content) -> String {
     };
     let flavor = match &content.given {
         Given::Address(_) => "address",
-        Given::Bytes(bytes) if bytes.format.as_str() != HTML => "document",
-        Given::Bytes(_) if args.network => "network",
-        Given::Bytes(_) => "html",
+        Given::Bytes(bytes) => match bytes.format.as_str() {
+            HTML => "network",
+            HTML_ALONE => "html",
+            _ => "document",
+        },
     };
     let digest = Sha256::digest(format!("{}\0{flavor}\0{what}", local_hostname()));
     format!("{KEY}{}", hex::encode(&digest[..16]))
+}
+
+/// The tile that is made for it.
+fn opening(content: &Content) -> Result<Opening, LinkError> {
+    match &content.given {
+        Given::Address(url) => phux_page::opening(url),
+        Given::Bytes(given) => match given.format.as_str() {
+            HTML => phux_page::showing(&content.name, true),
+            HTML_ALONE => phux_page::showing(&content.name, false),
+            _ => phux_page::document(&content.name),
+        },
+    }
 }
 
 pub(super) async fn run(mut two: Two, args: ShowArgs) -> Done {
@@ -151,17 +170,19 @@ pub(super) async fn run(mut two: Two, args: ShowArgs) -> Done {
         return Err(refused("`--follow` is for a file", "leave it out"));
     }
     let content = read(&args, &source)?;
-    let key = key(&args, &source, &content);
+    let key = key(&source, &content);
+    let opening = opening(&content)?;
     let place = two.place_to_show(&args).await?;
     let known = if args.new {
         None
     } else {
-        two.shown_as(place.session, &key).await?
+        let made_by = &opening.block.made_by;
+        two.shown_as(place.session, &key, made_by).await?
     };
     let is_new = known.is_none();
     let tile = match known {
         Some(tile) => tile,
-        None => two.open_to_show(&args, &content, place.at).await?,
+        None => two.open_to_show(&opening, place.at).await?,
     };
     // An address is where a new page went already.
     if let Err(why) = two.give(&tile, &content.given, is_new).await {
@@ -240,12 +261,15 @@ impl Two {
         })
     }
 
-    /// The tile that shows it already.
+    /// The tile that shows it already. Others may write that value too, so it
+    /// can name one that is something else.
     async fn shown_as(
         &mut self,
         session: wire::SessionKey,
         key: &str,
+        made_by: &FlavorRef,
     ) -> Result<Option<wire::Match>, Refusal> {
+        let made_by: wire::FlavorRef = same(made_by).map_err(LinkError::from)?;
         let at = wire::DataAt::Session(session);
         let rows = self.link.data_read(at, key, false).await?;
         let value = rows.into_iter().next().and_then(|row| row.value);
@@ -255,7 +279,7 @@ impl Two {
         match self.block(&format!("^{block}")).await {
             Err(why) if why.err.code == codes::NO_SUCH_TARGET => Ok(None),
             // One that was moved away is somebody's own now.
-            Ok(tile) if tile.session != session => Ok(None),
+            Ok(tile) if tile.session != session || *tile.made_by != made_by => Ok(None),
             Ok(tile) => {
                 self.wake(&tile).await?;
                 Ok(Some(tile))
@@ -298,18 +322,10 @@ impl Two {
 
     async fn open_to_show(
         &mut self,
-        args: &ShowArgs,
-        content: &Content,
+        opening: &Opening,
         at: PlaceAt,
     ) -> Result<wire::Match, Refusal> {
-        let opening: Opening = match &content.given {
-            Given::Address(url) => phux_page::opening(url)?,
-            Given::Bytes(given) if given.format.as_str() == HTML => {
-                phux_page::showing(&content.name, args.network)?
-            }
-            Given::Bytes(_) => phux_page::document(&content.name)?,
-        };
-        let applied = self.link.done(&Request::open(&opening, at, None)).await?;
+        let applied = self.link.done(&Request::open(opening, at, None)).await?;
         let made = applied.blocks.first();
         let made = made.ok_or_else(|| LinkError::Nonsense("it made nothing".to_owned()))?;
         let tile = self.block(&format!("^{}", made.block.block)).await?;
