@@ -256,6 +256,23 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
 }
 
 #[test]
+fn the_version_there_is_not_that_of_here() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    assert!(
+        near.does(&["version", "--remote", "box"])
+            .contains("Server version")
+    );
+    far.does(&["kill", "--server", "--yes"]);
+    let said = near.says(&["version", "--remote", "box"]);
+    assert!(
+        said.err.contains("no phux server runs on 'box'"),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_server_on_another_computer_is_not_ended_from_here() {
     for protocol in [1, 2] {
         let near = Any::start(protocol);
