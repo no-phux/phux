@@ -17,6 +17,8 @@ use crate::notice::Notice;
 use crate::view::{View, until};
 
 const JOINS_WITHIN: Duration = Duration::from_secs(20);
+/// How a program is ended whose tile ended by itself.
+const ASKS: Stop = Stop::Ask { within_ms: 2000 };
 
 /// One that is shown.
 pub(crate) struct Joined {
@@ -72,11 +74,11 @@ pub(crate) async fn lives(
             break None;
         }
     };
+    joined.view.lets_go().ok();
     notice.closes().await;
     let ok = stop.is_some();
-    if let Some(stop) = stop {
-        joined.theirs.ends(stop).await;
-    }
+    // What was started for the tile ends with it, whyever that ended.
+    joined.theirs.ends(stop.unwrap_or(ASKS)).await;
     Said::Over(Outcome::Finished { ok })
 }
 
@@ -102,11 +104,14 @@ impl Joined {
         request: u64,
         call: &Call,
     ) -> std::result::Result<(), CallFailed> {
-        if !matches!(call.method.as_str(), "copy" | "tree") {
+        let method = call.method.as_str();
+        if !matches!(method, "copy" | "tree") {
             let refused = |why: &str| CallFailed::Refused {
                 why: why.to_owned(),
             };
             self.theirs.may_act().map_err(refused)?;
+        }
+        if method != "tree" {
             notice.shows().await;
         }
         if self.theirs.asked(&self.view, request, call).await? {

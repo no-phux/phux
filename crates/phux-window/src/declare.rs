@@ -155,8 +155,9 @@ mod said {
     }
 
     fn method((name, reads, args): &Method, class: Option<&str>) -> Value {
-        // Whoever knows the way there can type there.
-        let is_open = *reads && *name != ENV;
+        // Whoever knows the way there can type there. And what a person copied
+        // need not have been on their screen.
+        let is_open = *reads && *name != ENV && !(*name == "copy" && class.is_some());
         json!({
             "name": name,
             "effect": if *reads { "read" } else { "write" },
@@ -239,6 +240,22 @@ mod said {
             let read = Declaration::read(&said).map_err(|faults| format!("{faults:?}"))?;
             assert_eq!(read.declaration.faults(), []);
             Ok(())
+        }
+
+        /// It need not have been on their screen.
+        #[test]
+        fn what_a_person_copied_is_not_for_whoever_only_watches() {
+            let said = super::declaration();
+            for flavor in said["flavors"].as_array().into_iter().flatten() {
+                let methods = flavor["methods"].as_array().into_iter().flatten();
+                let copy = methods.filter(|method| method["name"] == "copy");
+                let class = &flavor["open_need"]["class"];
+                let verb = if class.is_null() { "observe" } else { "input" };
+                for copy in copy {
+                    assert_eq!(copy["need"]["verbs"][0], verb, "{flavor}");
+                    assert_eq!(&copy["need"]["class"], class);
+                }
+            }
         }
     }
 }

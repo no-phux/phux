@@ -38,7 +38,8 @@ phux agent surface snapshot @7 --out window.png
 
 Places are in pixels of the picture, from its top left corner. `copy` says what
 was marked or copied last. Not every program says what is only marked, and no
-Mac does, so press the key to copy first.
+Mac does, so press the key to copy first. A picture of more than 4 MiB comes at
+half the width and height, and places are those of that picture.
 
 A program that does not say what it shows has an empty tree; use the picture
 then. Chromium and Electron programs say what is in a page only when they are
@@ -61,9 +62,14 @@ On a Mac, phux Server needs two
 a window, and Accessibility to type, click and read its tree. macOS asks when
 you open the first one, and not before.
 
+A key that is typed there is let go at once, so holding one down does nothing
+more, and a button that is held is let go when nobody looks any more. The tile
+ends when its monitor is unplugged.
+
 This reaches past what phux started. Another person needs a share that names
 `display` for a screen, or `window` for a window or a program on a Mac. A share
-of the session is not enough.
+of the session is not enough. Reading what you copied takes the right to type
+there, because it need not have been on the screen.
 
 ## A separate screen, not a sandbox
 

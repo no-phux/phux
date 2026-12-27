@@ -12,6 +12,8 @@ const MAGIC: &[u8] = b"i3-ipc";
 const RUN: u32 = 0;
 const SUBSCRIBE: u32 = 2;
 const TREE: u32 = 4;
+/// The magic, a length and a kind.
+const HEAD: usize = 14;
 /// More than any tree of windows.
 const MOST: usize = 16 * 1024 * 1024;
 
@@ -42,9 +44,17 @@ impl Sway {
     }
 
     async fn ask(&self, kind: u32, what: &str) -> Result<Value> {
-        let mut link = UnixStream::connect(&self.socket).await?;
-        say(&mut link, kind, what).await?;
-        hear(&mut link).await
+        self.link(kind, what).await?.hear().await
+    }
+
+    async fn link(&self, kind: u32, what: &str) -> Result<Link> {
+        let mut to = UnixStream::connect(&self.socket).await?;
+        let length = u32::try_from(what.len()).map_err(Error::other)?;
+        let head = [length.to_ne_bytes(), kind.to_ne_bytes()].concat();
+        to.write_all(&[MAGIC, &head, what.as_bytes()].concat())
+            .await?;
+        let had = Vec::new();
+        Ok(Link { to, had })
     }
 
     /// Be `size` large.
@@ -78,41 +88,58 @@ impl Sway {
 
     /// Hear of each change of a window, until sway ends.
     pub(crate) async fn changes(&self) -> Result<Changes> {
-        let mut link = UnixStream::connect(&self.socket).await?;
-        say(&mut link, SUBSCRIBE, r#"["window"]"#).await?;
-        hear(&mut link).await?;
+        let mut link = self.link(SUBSCRIBE, r#"["window"]"#).await?;
+        link.hear().await?;
         Ok(Changes(link))
     }
 }
 
 /// What changes, one after another.
 #[derive(Debug)]
-pub(crate) struct Changes(UnixStream);
+pub(crate) struct Changes(Link);
 
 impl Changes {
-    /// Wait for the next.
+    /// Wait for the next. Being left half way loses nothing.
     pub(crate) async fn next(&mut self) -> Result<()> {
-        hear(&mut self.0).await.map(drop)
+        self.0.hear().await.map(drop)
     }
 }
 
-async fn say(link: &mut UnixStream, kind: u32, what: &str) -> Result<()> {
-    let length = u32::try_from(what.len()).map_err(Error::other)?;
-    let head = [length.to_ne_bytes(), kind.to_ne_bytes()].concat();
-    link.write_all(&[MAGIC, &head, what.as_bytes()].concat())
-        .await
+/// A connection to sway.
+#[derive(Debug)]
+struct Link {
+    to: UnixStream,
+    /// What came and was not heard yet.
+    had: Vec<u8>,
 }
 
-async fn hear(link: &mut UnixStream) -> Result<Value> {
-    let mut head = [0; 14];
-    link.read_exact(&mut head).await?;
+impl Link {
+    /// Wait for what sway says next. Being left half way loses nothing.
+    async fn hear(&mut self) -> Result<Value> {
+        loop {
+            if let Some(end) = whole(&self.had)? {
+                let said = serde_json::from_slice(&self.had[HEAD..end])?;
+                self.had.drain(..end);
+                return Ok(said);
+            }
+            if self.to.read_buf(&mut self.had).await? == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+        }
+    }
+}
+
+/// Where the first message in `had` ends, once all of it is there.
+fn whole(had: &[u8]) -> Result<Option<usize>> {
+    let Some(head) = had.first_chunk::<HEAD>() else {
+        return Ok(None);
+    };
     let (magic, rest) = head.split_at(MAGIC.len());
     let length = rest.first_chunk().map(|length| u32::from_ne_bytes(*length));
     let length = length.and_then(|length| usize::try_from(length).ok());
     let length = length.filter(|length| magic == MAGIC && *length <= MOST);
-    let mut body = vec![0; length.ok_or(ErrorKind::InvalidData)?];
-    link.read_exact(&mut body).await?;
-    Ok(serde_json::from_slice(&body)?)
+    let end = HEAD + length.ok_or(ErrorKind::InvalidData)?;
+    Ok((had.len() >= end).then_some(end))
 }
 
 fn collect(node: &Value, all: &mut Vec<Window>) {

@@ -138,14 +138,17 @@ pub(crate) async fn start(home: &Path) -> Result<Private> {
     let complains = log(home)?;
     std::fs::write(home.join("config"), config(home))?;
     let socket = home.join("sway");
+    let bus = address(&home.join("bus"));
     let mut command = Command::new("/bin/sh");
+    // What is started by way of sway is on this screen too.
+    belongs(&mut command, &on(home, Path::new(""), "", &bus));
     command
         .args(["-c", UNLESS_ALONE, "sh", "sway", "--config"])
         .arg(home.join("config"))
+        // It names these two itself.
         .env_remove("WAYLAND_DISPLAY")
-        .env_remove("WAYLAND_SOCKET")
         .env_remove("DISPLAY")
-        .env("SWAYSOCK", &socket)
+        .env_remove("WAYLAND_SOCKET")
         .env("XDG_RUNTIME_DIR", &own)
         .env("WLR_BACKENDS", "headless")
         .env("WLR_HEADLESS_OUTPUTS", "1")
@@ -159,7 +162,6 @@ pub(crate) async fn start(home: &Path) -> Result<Private> {
     let ready = std::fs::read_to_string(ready)?;
     let mut lines = ready.lines();
     let wayland = own.join(lines.next().unwrap_or_default());
-    let bus = address(&home.join("bus"));
     let env = on(home, &wayland, lines.next().unwrap_or_default(), &bus);
     std::fs::write(home.join("bus.conf"), bus_config(home, &bus)?)?;
     let mut daemon = Command::new("dbus-daemon");
@@ -216,14 +218,19 @@ pub(crate) fn program(argv: &[String], env: &Env) -> Result<Command> {
     let (name, more) = argv.split_first().ok_or(ErrorKind::InvalidInput)?;
     let mut command = Command::new(name);
     command.args(more);
+    belongs(&mut command, env);
+    Ok(command)
+}
+
+/// What runs here belongs to this server and this screen, whatever the server
+/// was started in.
+fn belongs(command: &mut Command, env: &Env) {
     for (name, _) in std::env::vars_os() {
-        // What runs here belongs to this server, whatever that was started in.
         if name.as_encoded_bytes().starts_with(b"PHUX_") {
             command.env_remove(name);
         }
     }
     command.envs(env.iter().map(|(name, value)| (name, value)));
-    Ok(command)
 }
 
 #[cfg(test)]

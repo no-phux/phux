@@ -22,16 +22,16 @@ pub(crate) struct Shot {
 }
 
 impl Shot {
-    /// As PNG. One that phux would not take is made smaller.
-    pub(crate) fn png(&self) -> Result<Vec<u8>> {
+    /// As PNG, with one pixel of `every` so many in both directions, or of more:
+    /// one that phux would not take is made smaller. It says of how many.
+    pub(crate) fn png(&self, mut every: u32) -> Result<(u32, Vec<u8>)> {
         let size = usize::try_from(u64::from(self.stride) * u64::from(self.height));
         let mut pixels = vec![0; size.map_err(Error::other)?];
         self.pixels.read_exact_at(&mut pixels, 0)?;
-        let mut every = 1;
         loop {
-            let png = self.every(&pixels, every)?;
+            let png = self.every(&pixels, every as usize)?;
             if png.len() <= LARGEST {
-                return Ok(png);
+                return Ok((every, png));
             }
             every *= 2;
         }
@@ -106,10 +106,10 @@ mod tests {
     fn colours_and_rows_are_where_they_were() -> Result<()> {
         let two = [3, 2, 1, 0, 6, 5, 4, 0];
         let mut shot = shot(1, 2, &two)?;
-        assert_eq!(read(&shot.png()?)?, (1, 2, vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(read(&shot.png(1)?.1)?, (1, 2, vec![1, 2, 3, 4, 5, 6]));
         shot.is_flipped = true;
         shot.is_red_first = true;
-        assert_eq!(read(&shot.png()?)?, (1, 2, vec![6, 5, 4, 3, 2, 1]));
+        assert_eq!(read(&shot.png(1)?.1)?, (1, 2, vec![6, 5, 4, 3, 2, 1]));
         Ok(())
     }
 
@@ -126,8 +126,9 @@ mod tests {
         .take(1601 * 1201)
         .flatten()
         .collect();
-        let png = shot(1601, 1201, &noise)?.png()?;
+        let (every, png) = shot(1601, 1201, &noise)?.png(1)?;
         assert!(png.len() <= LARGEST);
+        assert_eq!(every, 2);
         let (width, height, _) = read(&png)?;
         assert_eq!((width, height), (801, 601));
         Ok(())

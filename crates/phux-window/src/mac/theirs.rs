@@ -21,10 +21,21 @@ use crate::view::View;
 const LOOKS_EVERY: Duration = Duration::from_secs(3);
 const ENDS_EVERY: Duration = Duration::from_millis(50);
 
-/// What is known of it beside its pictures.
+/// What is known of it beside its pictures. A program that was started for the
+/// tile ends with this, also when the tile never began.
 #[derive(Debug)]
 pub(crate) struct Theirs {
     target: Target,
+}
+
+impl Drop for Theirs {
+    fn drop(&mut self) {
+        if let Target::Program(pid) = self.target
+            && desktop::runs(pid)
+        {
+            desktop::kills(pid);
+        }
+    }
 }
 
 async fn waits<T: Send + 'static>(what: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -118,6 +129,7 @@ impl Theirs {
     }
 
     /// Have the program quit if it was started for this tile. All else stays.
+    /// One that does not is ended.
     pub(crate) async fn ends(self, stop: Stop) {
         let Target::Program(pid) = self.target else {
             return;
@@ -129,45 +141,49 @@ impl Theirs {
                 tokio::time::sleep(ENDS_EVERY).await;
             }
         }
-        if desktop::runs(pid) {
-            desktop::kills(pid);
-        }
     }
 }
 
 /// Which one is meant, and what it is called.
-fn target(start: &Start) -> Result<(Target, String)> {
+fn target(start: &Start) -> Result<(Theirs, String)> {
+    let is = |target, name| Ok((Theirs { target }, name));
     if start.flavor.as_str() == APP {
         let Options { argv, cwd, .. } = serde_json::from_slice(&start.options.bytes)?;
         let cwd = cwd.or_else(|| start.hints.directory.clone());
         let pid = desktop::starts(&argv, cwd.as_deref())?;
         let name = argv.first().map(Path::new).and_then(Path::file_stem);
         let name = name.unwrap_or_default().to_string_lossy().into_owned();
-        return Ok((Target::Program(pid), name));
+        return is(Target::Program(pid), name);
     }
     let Of { of } = serde_json::from_slice(&start.options.bytes)?;
     if start.flavor.as_str() == SCREEN {
         let number = of.as_deref().unwrap_or("1").parse::<usize>();
         let number = number.ok().and_then(|number| number.checked_sub(1));
         let number = number.ok_or_else(|| Error::other("screens of a Mac are 1, 2 and so on"))?;
-        return Ok((Target::Screen(number), "Screen".to_owned()));
+        return is(Target::Screen(number), "Screen".to_owned());
     }
     let name = of.ok_or_else(|| Error::other("say which window: PROGRAM or PROGRAM:TITLE"))?;
     let all = desktop::windows()?;
     let window = desktop::named(&all, &name);
     let window = window.ok_or_else(|| Error::other(format!("no window is called {name}")))?;
-    Ok((Target::Window(window.id), name))
+    is(Target::Window(window.id), name)
 }
 
 pub(crate) async fn join(start: &Start, home: &Path, voice: &Voice) -> Result<Joined> {
+    if start.flavor.as_str() == APP {
+        // Nobody is asked for a permission that would not help.
+        let options: Options = serde_json::from_slice(&start.options.bytes)?;
+        desktop::program(&options.argv)?;
+    }
     // Nothing is started that could not be shown.
     allowed::sees().map_err(Error::other)?;
     let (start, home) = (start.clone(), home.to_owned());
-    let (target, title) = waits(move || target(&start)).await?;
+    let (theirs, title) = waits(move || target(&start)).await?;
+    let target = theirs.target;
     let screen = waits(move || Screen::of(target, home)).await?;
     Ok(Joined {
         view: View::of(screen, Keyboard::default(), None, voice)?,
         title,
-        theirs: Theirs { target },
+        theirs,
     })
 }

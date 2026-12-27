@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use super::keys::Keyboard;
 use super::private::{self, Private};
 use super::sway::{Changes, Window};
-use super::tree::Tree;
+use super::tree::{Dense, Tree};
 use super::wayland::Screen;
 use crate::declare::{ENDS_WITH, ENV, Options, SIZE};
 use crate::methods::{Node, args, failed, says};
@@ -264,7 +264,7 @@ impl App {
             "click" if args::<Node>(call).is_ok() => {
                 let Node { node } = args(call)?;
                 let windows = self.private.sway.windows().await.map_err(failed)?;
-                let pressed = self.tree.press(&node, &windows, self.view.scale());
+                let pressed = self.tree.press(&node, &windows, self.dense());
                 if let Some((x, y)) = pressed.await.map_err(failed)? {
                     self.view.clicks(x, y)?;
                 }
@@ -275,13 +275,20 @@ impl App {
         Ok(())
     }
 
+    const fn dense(&self) -> Dense {
+        Dense {
+            scale: self.view.scale(),
+            every: self.view.every(),
+        }
+    }
+
     /// Say what is in the windows. That takes a while, and the film goes on.
     fn reads(&self, request: u64) {
         let (tree, sway) = (Rc::clone(&self.tree), self.private.sway.clone());
-        let (voice, scale) = (self.view.voice.clone(), self.view.scale());
+        let (voice, dense) = (self.view.voice.clone(), self.dense());
         tokio::task::spawn_local(async move {
             let windows = sway.windows().await.unwrap_or_default();
-            match tree.read(&windows, scale).await {
+            match tree.read(&windows, dense).await {
                 Ok(tree) => says(&voice, request, &tree),
                 Err(why) => {
                     let why = format!("the programs there do not say what they show: {why}");

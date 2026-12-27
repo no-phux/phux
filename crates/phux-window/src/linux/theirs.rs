@@ -25,7 +25,7 @@ pub(crate) struct Theirs;
     reason = "a Mac has more to do here"
 )]
 impl Theirs {
-    /// Its pictures say when it is gone.
+    /// The compositor says when it is gone.
     pub(crate) async fn gone(&self) -> Error {
         pending().await
     }

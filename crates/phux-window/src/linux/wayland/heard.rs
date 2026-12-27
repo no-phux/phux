@@ -8,7 +8,7 @@ use rustix::fs::{MemfdFlags, memfd_create};
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_output::{self, WlOutput};
-use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_shm::{Format, WlShm};
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
@@ -49,29 +49,40 @@ impl Asked {
 impl State {
     pub(super) fn output(&self, name: Option<&str>) -> Result<WlOutput> {
         let mut all = self.outputs.iter();
-        let found = all.find(|(_, called)| name.is_none_or(|name| name == called));
-        let found = found.map(|(output, _)| output.clone());
+        let found = all.find(|one| name.is_none_or(|name| name == one.called));
+        let found = found.map(|one| one.of.clone());
         found.ok_or_else(|| {
-            let all = self.outputs.iter().map(|(_, called)| called.as_str());
+            let all = self.outputs.iter().map(|one| one.called.as_str());
             let all = all.collect::<Vec<_>>().join(", ");
             lacks(format!("it is not one of these: {all}"))
         })
     }
 
-    /// Give sway a place to draw into.
-    fn place(&self, frame: &ZwlrScreencopyFrameV1) -> Result<()> {
-        let Some(asked) = self.asked.iter().find(|one| one.frame == *frame) else {
+    /// An error: there will be no more pictures of `output`.
+    pub(super) fn is_there(&self, output: &WlOutput) -> Result<()> {
+        if self.is_unknown {
+            return Err(lacks("its pixels are of an unknown kind"));
+        }
+        if self.outputs.iter().any(|one| one.of == *output) {
             return Ok(());
+        }
+        Err(lacks("its monitor was taken away"))
+    }
+
+    /// Give sway a place to draw into.
+    fn place(&mut self, frame: &ZwlrScreencopyFrameV1) {
+        let Some(asked) = self.asked.iter().find(|one| one.frame == *frame) else {
+            return;
         };
         let Some((_, buffer)) = &asked.shot else {
-            return Err(lacks("its pixels are of an unknown kind"));
+            self.is_unknown = true;
+            return;
         };
         if asked.waits {
             asked.frame.copy_with_damage(buffer);
         } else {
             asked.frame.copy(buffer);
         }
-        Ok(())
     }
 
     /// Make room for the pixels of this shape.
@@ -139,8 +150,8 @@ impl Dispatch<WlOutput, ()> for State {
     ) {
         if let wl_output::Event::Name { name } = event {
             let mut all = state.outputs.iter_mut();
-            if let Some(one) = all.find(|(one, _)| one == output) {
-                one.1 = name;
+            if let Some(one) = all.find(|one| one.of == *output) {
+                one.called = name;
             }
         }
     }
@@ -168,12 +179,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
                     one.shot = room;
                 }
             }
-            Event::BufferDone => {
-                if let Err(why) = state.place(frame) {
-                    tracing::warn!(%why);
-                    state.done(frame, false);
-                }
-            }
+            Event::BufferDone => state.place(frame),
             Event::Flags {
                 flags: WEnum::Value(flags),
             } => {
@@ -265,13 +271,16 @@ impl Dispatch<ZwlrDataControlSourceV1, String> for State {
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         _: &WlRegistry,
-        _: <WlRegistry as wayland_client::Proxy>::Event,
+        event: wl_registry::Event,
         _: &GlobalListContents,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let wl_registry::Event::GlobalRemove { name } = event {
+            state.outputs.retain(|one| one.number != name);
+        }
     }
 }
 

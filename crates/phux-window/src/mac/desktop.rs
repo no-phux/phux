@@ -98,12 +98,16 @@ pub(crate) fn named<'a>(all: &'a [Window], name: &str) -> Option<&'a Window> {
     all.find(|window| window.of.eq_ignore_ascii_case(of) && window.title.contains(title))
 }
 
+/// The program of `argv`, and what it is given.
+pub(crate) fn program(argv: &[String]) -> Result<(&String, &[String])> {
+    argv.split_first()
+        .ok_or_else(|| Error::other("only Linux has a screen of its own for a terminal"))
+}
+
 /// Start another one of that program, and say which it is. One that the person
 /// has open is never taken: it is not ours to quit.
 pub(crate) fn starts(argv: &[String], cwd: Option<&Path>) -> Result<i32> {
-    let (name, more) = argv
-        .split_first()
-        .ok_or_else(|| Error::other("only Linux has a screen of its own for a terminal"))?;
+    let (name, more) = program(argv)?;
     let before = programs(name)?;
     // What is a file is opened in it, and all else is for the program.
     let file = |arg: &String| {

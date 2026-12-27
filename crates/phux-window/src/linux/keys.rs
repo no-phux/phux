@@ -323,6 +323,10 @@ impl Keyboard {
         ]
     }
 
+    pub(crate) fn is_held(&self) -> bool {
+        !self.held.is_empty()
+    }
+
     /// Let go of all that is held.
     pub(crate) fn rest(&mut self) -> Vec<Act> {
         let held = std::mem::take(&mut self.held).into_values();

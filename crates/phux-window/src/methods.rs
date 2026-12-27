@@ -107,9 +107,10 @@ impl View {
             }
             "scroll" => {
                 let By { dx, dy, x, y } = args(call)?;
-                let middle = [self.size.width, self.size.height].map(|side| f64::from(side) / 2.0);
-                self.at(x.unwrap_or(middle[0]), y.unwrap_or(middle[1]))
-                    .map_err(failed)?;
+                let (width, height) = self.sides();
+                let middle = |side: u32| f64::from(side) / 2.0;
+                let (x, y) = (x.unwrap_or(middle(width)), y.unwrap_or(middle(height)));
+                self.at(x, y).map_err(failed)?;
                 let dense = f64::from(self.scale()) / 100.0;
                 self.screen.wheel(dx / dense, dy / dense).map_err(failed)?;
             }
@@ -132,8 +133,11 @@ impl View {
         self.screen.button(0, is_down).map_err(failed)
     }
 
-    pub(crate) fn scale(&self) -> u16 {
-        self.size.scale.unwrap_or(100)
+    pub(crate) const fn scale(&self) -> u16 {
+        match self.size.scale {
+            Some(scale) => scale,
+            None => 100,
+        }
     }
 
     async fn drags(&self, drag: &Drag) -> Result<(), CallFailed> {

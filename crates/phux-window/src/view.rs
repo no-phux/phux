@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use phux_core::block::Opaque;
 use phux_protocol::input::InputEvent;
+use phux_protocol::input::key::ModSet;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_resource::creator::{CallFailed, Size};
 use phux_tile::{Hands, Order, Outlet, Said, Voice};
@@ -27,23 +28,40 @@ use crate::mac::{
 pub(crate) const WIDEST: u32 = 8192;
 /// Two pictures are this far apart at least: 30 a second.
 const APART: Duration = Duration::from_millis(33);
+/// Whoever asked is told that there is no picture after this long without one,
+/// and then it is tried only now and then: a screen may be asleep.
+const GIVES_UP: Duration = Duration::from_secs(2);
+const TRIES_EVERY: Duration = Duration::from_secs(1);
 
-/// A picture that is ready, and whether it is one of the film.
-type Drawn = (Why, Result<Vec<u8>>);
+/// A picture that is ready.
+struct Drawn {
+    why: Why,
+    /// Who asked for it.
+    asked: Vec<u64>,
+    /// It has one pixel of so many, and what it is.
+    picture: Result<(u32, Vec<u8>)>,
+}
 
 pub(crate) struct View {
     pub(crate) screen: Screen,
     pub(crate) keyboard: Keyboard,
     pub(crate) size: Size,
     pub(crate) voice: Voice,
-    /// Its size is what it is, and not what whoever looks at it asks for.
-    is_as_drawn: bool,
+    /// It is one that somebody sits at. Its size is what it is, and not what
+    /// whoever looks at it asks for.
+    is_theirs: bool,
+    /// The newest picture has one pixel of so many, in both directions.
+    every: u32,
     hands: Hands,
+    /// The buttons of the mouse that are held.
+    held: Vec<u32>,
     outlet: Outlet,
     /// The next picture is due though nothing changed.
     is_new: bool,
     is_drawing: bool,
     shot: Instant,
+    /// Since when there is nothing to take a picture of.
+    dark: Option<Instant>,
     draws: mpsc::UnboundedSender<Drawn>,
     pictures: mpsc::UnboundedReceiver<Drawn>,
     /// Who waits for a picture of now.
@@ -71,12 +89,15 @@ impl View {
             keyboard,
             size: size.unwrap_or(SIZE),
             voice: voice.clone(),
-            is_as_drawn: size.is_none(),
+            is_theirs: size.is_none(),
+            every: 1,
             hands: Hands::default(),
+            held: Vec::new(),
             outlet: Outlet::new(PICTURE, PNG).ok_or_else(|| Error::other("no output"))?,
             is_new: true,
             is_drawing: false,
             shot: Instant::now(),
+            dark: None,
             draws,
             pictures,
             looks: Vec::new(),
@@ -91,7 +112,7 @@ impl View {
             let due = self.due();
             tokio::select! {
                 taken = self.screen.next() => self.took(taken?),
-                Some((why, picture)) = self.pictures.recv() => self.drew(why, picture)?,
+                Some(drawn) = self.pictures.recv() => self.drew(drawn)?,
                 () = until(due) => {}
             }
         }
@@ -101,6 +122,7 @@ impl View {
     #[cfg(target_os = "linux")]
     pub(crate) const fn is_sized(&mut self, size: Size) {
         self.size = size;
+        self.every = 1;
         self.is_new = true;
     }
 
@@ -119,8 +141,23 @@ impl View {
                 self.screen.shoot(Why::Look, false)?;
                 Ok(None)
             }
+            Order::Watched(_, false) => {
+                self.lets_go()?;
+                Ok(Some(order))
+            }
             order => Ok(Some(order)),
         }
+    }
+
+    /// Whoever held a key or a button here cannot let go of it any more.
+    pub(crate) fn lets_go(&mut self) -> Result<()> {
+        for button in std::mem::take(&mut self.held) {
+            self.screen.button(button, false)?;
+        }
+        if self.keyboard.is_held() {
+            self.screen.acts(&self.keyboard.rest())?;
+        }
+        Ok(())
     }
 
     /// Whether the server would take a picture of the film.
@@ -128,17 +165,32 @@ impl View {
         self.outlet.is_watched() && !self.outlet.is_busy() && !self.is_drawing
     }
 
+    /// Whether whoever asked has to be given a picture by trying again.
+    const fn tries_again(&self) -> bool {
+        self.dark.is_some() && !self.looks.is_empty()
+    }
+
+    /// When the next picture may be taken.
+    fn next_at(&self) -> Instant {
+        let is_long = self.dark.is_some_and(|since| since.elapsed() >= GIVES_UP);
+        self.shot + if is_long { TRIES_EVERY } else { APART }
+    }
+
     fn due(&self) -> Option<Instant> {
-        let at = self.shot + APART;
-        (self.wants() && at > Instant::now()).then_some(at)
+        let at = self.next_at();
+        ((self.wants() || self.tries_again()) && at > Instant::now()).then_some(at)
     }
 
     /// Have the next picture of the film taken: at once when somebody new
     /// looks, and else as soon as something changes.
     fn films(&mut self) -> Result<()> {
+        let is_due = self.next_at() <= Instant::now();
+        if is_due && self.tries_again() {
+            self.screen.shoot(Why::Look, false)?;
+        }
         if !self.outlet.is_watched() {
             self.screen.cut()
-        } else if self.wants() && self.shot + APART <= Instant::now() {
+        } else if is_due && self.wants() {
             let is_new = std::mem::take(&mut self.is_new);
             let cut = if is_new { self.screen.cut() } else { Ok(()) };
             cut.and_then(|()| self.screen.shoot(Why::Film, !is_new))
@@ -149,38 +201,54 @@ impl View {
 
     fn took(&mut self, (why, shot): Taken) {
         let Some(shot) = shot else {
-            // It had another size by then.
+            // It had another size by then, or shows nothing.
             self.is_new |= why == Why::Film;
             self.shot = Instant::now();
-            if why == Why::Look && self.screen.shoot(why, false).is_err() {
-                self.drew(why, Err(Error::other("its screen is gone"))).ok();
+            let since = *self.dark.get_or_insert(self.shot);
+            if since.elapsed() >= GIVES_UP {
+                let asked = std::mem::take(&mut self.looks);
+                self.answers(asked, &Err(Error::other("it shows nothing now")));
             }
             return;
         };
-        if self.is_as_drawn {
+        self.dark = None;
+        if self.is_theirs && (self.size.width, self.size.height) != (shot.width, shot.height) {
             (self.size.width, self.size.height) = (shot.width, shot.height);
+            self.every = 1;
         }
         if why == Why::Film {
             self.is_drawing = true;
             self.shot = Instant::now();
         }
+        let asked = match why {
+            Why::Look => std::mem::take(&mut self.looks),
+            Why::Film => Vec::new(),
+        };
+        // While somebody looks it does not grow again: a click must not land
+        // elsewhere because the next picture is another size.
+        let every = if self.outlet.is_watched() {
+            self.every
+        } else {
+            1
+        };
         let draws = self.draws.clone();
-        tokio::task::spawn_blocking(move || draws.send((why, shot.png())));
+        tokio::task::spawn_blocking(move || {
+            let picture = shot.png(every);
+            draws.send(Drawn {
+                why,
+                asked,
+                picture,
+            })
+        });
     }
 
-    fn drew(&mut self, why: Why, picture: Result<Vec<u8>>) -> Result<()> {
-        if why == Why::Look {
-            let failed = |why: &Error| CallFailed::Failed {
-                why: why.to_string(),
-            };
-            let picture = picture.map(|png| Opaque {
-                format: PNG.into(),
-                bytes: png.into(),
-            });
-            for request in std::mem::take(&mut self.looks) {
-                let answer = picture.as_ref().map(Opaque::clone).map_err(failed);
-                self.voice.say(Said::Answer(request, answer));
-            }
+    fn drew(&mut self, drawn: Drawn) -> Result<()> {
+        let picture = drawn.picture.map(|(every, png)| {
+            self.every = every;
+            png
+        });
+        if drawn.why == Why::Look {
+            self.answers(drawn.asked, &picture);
             return Ok(());
         }
         self.is_drawing = false;
@@ -189,15 +257,37 @@ impl View {
         Ok(())
     }
 
+    fn answers(&self, asked: Vec<u64>, picture: &Result<Vec<u8>>) {
+        for request in asked {
+            let answer = match picture {
+                Ok(png) => Ok(Opaque {
+                    format: PNG.into(),
+                    bytes: png.clone().into(),
+                }),
+                Err(why) => Err(CallFailed::Failed {
+                    why: why.to_string(),
+                }),
+            };
+            self.voice.say(Said::Answer(request, answer));
+        }
+    }
+
     fn carry_out(&mut self, event: InputEvent) -> Result<()> {
         match event {
-            InputEvent::Key(key) => self.screen.acts(&self.keyboard.did(&key)),
+            InputEvent::Key(key) => {
+                let mut acts = self.keyboard.did(&key);
+                if self.is_theirs {
+                    // Their screen repeats a key that is held, and not every
+                    // viewer says that it came up.
+                    acts.extend(self.keyboard.rest());
+                }
+                self.screen.acts(&acts)
+            }
             InputEvent::Mouse(mouse) => self.points(&mouse),
             InputEvent::Paste(paste) => {
                 self.pastes(String::from_utf8_lossy(&paste.data).into_owned())
             }
-            // Whoever left with a key held lets go of it nowhere.
-            InputEvent::Focus(_) => self.screen.acts(&self.keyboard.rest()),
+            InputEvent::Focus(_) => self.lets_go(),
             // What a later phux may send.
             _ => Ok(()),
         }
@@ -208,8 +298,16 @@ impl View {
         self.screen.acts(&Keyboard::chord('v'))
     }
 
-    const fn sides(&self) -> (u32, u32) {
-        (self.size.width, self.size.height)
+    /// The width and height of the newest picture.
+    pub(crate) const fn sides(&self) -> (u32, u32) {
+        let (width, height) = (self.size.width, self.size.height);
+        (width.div_ceil(self.every), height.div_ceil(self.every))
+    }
+
+    /// The newest picture has one pixel of so many.
+    #[cfg(target_os = "linux")]
+    pub(crate) const fn every(&self) -> u32 {
+        self.every
     }
 
     /// Put the pointer at this place of the picture.
@@ -224,7 +322,7 @@ impl View {
         self.screen.points((pixel(x), pixel(y)), self.sides())
     }
 
-    fn points(&self, event: &MouseEvent) -> Result<()> {
+    fn points(&mut self, event: &MouseEvent) -> Result<()> {
         self.at(event.x, event.y)?;
         // A terminal's wheel is four buttons.
         let turn = match event.button {
@@ -253,7 +351,13 @@ impl View {
             MouseButton::Nine => 4,
             _ => return Ok(()),
         };
+        self.held.retain(|held| *held != number);
         self.screen.acts(&[Keyboard::holds(event.mods)])?;
-        self.screen.button(number, is_down)
+        self.screen.button(number, is_down)?;
+        if is_down {
+            self.held.push(number);
+            return Ok(());
+        }
+        self.screen.acts(&[Keyboard::holds(ModSet::empty())])
     }
 }

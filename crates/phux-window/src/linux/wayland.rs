@@ -68,6 +68,15 @@ struct Asked {
     shot: Option<(Shot, WlBuffer)>,
 }
 
+/// A monitor.
+#[derive(Debug)]
+struct Output {
+    of: WlOutput,
+    /// Its number, by which the compositor says that it is gone.
+    number: u32,
+    called: String,
+}
+
 /// Something that a program there copied.
 #[derive(Debug)]
 struct Offer {
@@ -78,8 +87,9 @@ struct Offer {
 #[derive(Debug)]
 struct State {
     shm: WlShm,
-    /// Its outputs, and what they are called.
-    outputs: Vec<(WlOutput, String)>,
+    outputs: Vec<Output>,
+    /// Its pixels are of a kind that is not known here.
+    is_unknown: bool,
     asked: Vec<Asked>,
     taken: VecDeque<Taken>,
     offers: Vec<Offer>,
@@ -121,12 +131,14 @@ fn meets(link: UnixStream) -> Result<(Connection, GlobalList, EventQueue<State>,
         outputs: outputs
             .map(|one| {
                 let version = one.version.min(4);
-                (
-                    globals.registry().bind(one.name, version, &to, ()),
-                    String::new(),
-                )
+                Output {
+                    of: globals.registry().bind(one.name, version, &to, ()),
+                    number: one.name,
+                    called: String::new(),
+                }
             })
             .collect(),
+        is_unknown: false,
         asked: Vec::new(),
         taken: VecDeque::new(),
         offers: Vec::new(),
@@ -191,6 +203,7 @@ impl Screen {
             if let Some(taken) = self.state.taken.pop_front() {
                 return Ok(taken);
             }
+            self.state.is_there(&self.output)?;
             self.flush()?;
             let Some(reader) = self.queue.prepare_read() else {
                 continue;

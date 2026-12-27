@@ -91,7 +91,10 @@ enum Does {
 #[derive(Debug)]
 pub(crate) struct Screen {
     target: Target,
-    folder: Arc<PathBuf>,
+    folder: PathBuf,
+    /// How many shots were asked for. Each has a file of its own, as one that
+    /// nobody waits for any more may still be taken.
+    count: u64,
     newest: Arc<Mutex<Option<Shot>>>,
     film: Option<AbortHandle>,
     looks: bool,
@@ -101,9 +104,10 @@ pub(crate) struct Screen {
 }
 
 impl Shot {
+    /// It is small enough already, and its size is that of the picture.
     #[expect(clippy::unnecessary_wraps, reason = "that of Linux can fail")]
-    pub(crate) fn png(&self) -> Result<Vec<u8>> {
-        Ok(self.png.clone())
+    pub(crate) fn png(&self, _: u32) -> Result<(u32, Vec<u8>)> {
+        Ok((1, self.png.clone()))
     }
 }
 
@@ -124,12 +128,12 @@ fn place(target: Target) -> Result<Option<Place>> {
                 window: None,
             }));
         }
-        Target::Window(id) => desktop::windows()?.into_iter().find(|one| one.id == id),
+        Target::Window(id) => windows().into_iter().find(|one| one.id == id),
         Target::Program(pid) => {
             if !desktop::runs(pid) {
                 return Err(Error::other("the program ended"));
             }
-            desktop::windows()?
+            windows()
                 .into_iter()
                 .find(|one| one.pid == pid && one.is_seen)
         }
@@ -141,6 +145,14 @@ fn place(target: Target) -> Result<Option<Place>> {
         height: window.height,
         window: Some((window.id, window.pid)),
     }))
+}
+
+/// What is open now. That macOS did not say it once does not end a tile.
+fn windows() -> Vec<desktop::Window> {
+    desktop::windows().unwrap_or_else(|why| {
+        tracing::warn!(%why, "macOS does not say what windows there are");
+        Vec::new()
+    })
 }
 
 /// The width and height that a PNG says it has.
@@ -160,15 +172,28 @@ fn shoot(target: Target, window: Option<u32>, file: &Path) -> Result<Option<Shot
         (_, None) => return Ok(None),
     };
     let said = command.arg(file).stdin(Stdio::null()).output()?;
-    if !said.status.success() {
-        return Ok(None);
+    let shot = if said.status.success() {
+        fitting(file)
+    } else {
+        None
+    };
+    let _ = std::fs::remove_file(file);
+    Ok(shot)
+}
+
+/// The picture in `file`. One that phux would not take is made half as wide.
+fn fitting(file: &Path) -> Option<Shot> {
+    loop {
+        let png = std::fs::read(file).ok()?;
+        let (width, height) = size_of(&png)?;
+        if png.len() <= phux_tile::LARGEST {
+            return Some(Shot { png, width, height });
+        }
+        let mut smaller = Command::new("/usr/bin/sips");
+        smaller.args(["--resampleWidth", &(width / 2).to_string()]);
+        let said = smaller.arg(file).stdin(Stdio::null()).output().ok()?;
+        said.status.success().then_some(())?;
     }
-    let png = std::fs::read(file)?;
-    std::fs::remove_file(file)?;
-    if png.len() > phux_tile::LARGEST {
-        return Err(Error::other("its picture is larger than phux takes"));
-    }
-    Ok(size_of(&png).map(|(width, height)| Shot { png, width, height }))
 }
 
 /// Take one, and go on until it is another than the newest if it is to be one.
@@ -176,11 +201,10 @@ fn takes(
     target: Target,
     why: Why,
     changed: bool,
-    folder: &Path,
+    file: &Path,
     newest: &Mutex<Option<Shot>>,
     goes_on: impl Fn() -> bool,
 ) -> Result<Taken> {
-    let file = folder.join(format!("{why:?}.png"));
     let mut window = None;
     let mut known: Option<Instant> = None;
     while goes_on() {
@@ -190,7 +214,7 @@ fn takes(
                 .map(|(id, _)| id);
             known = Some(Instant::now());
         }
-        let shot = shoot(target, window, &file)?;
+        let shot = shoot(target, window, file)?;
         if why == Why::Look {
             return Ok((why, shot));
         }
@@ -222,7 +246,8 @@ impl Screen {
         });
         Ok(Self {
             target,
-            folder: Arc::new(folder),
+            folder,
+            count: 0,
             newest: Arc::default(),
             film: None,
             looks: false,
@@ -256,7 +281,9 @@ impl Screen {
         if is_asked {
             return Ok(());
         }
-        let (target, folder) = (self.target, Arc::clone(&self.folder));
+        self.count += 1;
+        let file = self.folder.join(format!("{}.png", self.count));
+        let target = self.target;
         let (newest, to) = (Arc::clone(&self.newest), self.takes.clone());
         let (is_wanted, ends) = line::channel::<()>();
         let task = tokio::spawn(async move {
@@ -264,7 +291,7 @@ impl Screen {
             let _is_wanted = is_wanted;
             let goes_on = move || matches!(ends.try_recv(), Err(line::TryRecvError::Empty));
             let taken = tokio::task::spawn_blocking(move || {
-                takes(target, why, changed, &folder, &newest, goes_on)
+                takes(target, why, changed, &file, &newest, goes_on)
             });
             let taken = taken.await.unwrap_or_else(|why| Err(Error::other(why)));
             let _ = to.send(taken);

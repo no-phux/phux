@@ -37,7 +37,18 @@ const IN_WINDOW: u32 = 1;
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
 /// More than anybody reads.
 const MOST: usize = 20_000;
+/// A program may say that something is in itself.
+const DEEPEST: usize = 60;
 const TAKES: Duration = Duration::from_secs(15);
+
+/// How many pixels of the picture there are to a point of a window.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Dense {
+    /// Pixels of the screen, in percent.
+    pub(crate) scale: u16,
+    /// The picture has one pixel of so many of the screen's.
+    pub(crate) every: u32,
+}
 
 /// The bus of one screen.
 #[derive(Debug)]
@@ -50,8 +61,7 @@ pub(crate) struct Tree {
 /// One reading of it.
 struct Reading<'a> {
     link: &'a Connection,
-    /// Pixels of the picture to a point of a window, in percent.
-    scale: u16,
+    dense: Dense,
     left: usize,
     ends: Instant,
 }
@@ -78,11 +88,11 @@ impl Tree {
 
     /// All of it. `id` names one to press, and `frame` is where it is in the
     /// picture.
-    pub(crate) async fn read(&self, windows: &[Window], scale: u16) -> Result<Value> {
+    pub(crate) async fn read(&self, windows: &[Window], dense: Dense) -> Result<Value> {
         let link = self.link().await?;
         let mut reading = Reading {
             link,
-            scale,
+            dense,
             left: MOST,
             ends: Instant::now() + TAKES,
         };
@@ -102,7 +112,7 @@ impl Tree {
         &self,
         id: &str,
         windows: &[Window],
-        scale: u16,
+        dense: Dense,
     ) -> Result<Option<(f64, f64)>> {
         let link = self.link().await?;
         let at = named(id)?;
@@ -114,7 +124,7 @@ impl Tree {
         let theirs = theirs(link, &at, windows).await;
         let window = theirs.iter().find(|window| window.is_focused);
         let window = window.or_else(|| theirs.first()).copied();
-        let frame = in_picture(frame, window, scale);
+        let frame = in_picture(frame, window, dense);
         let [x, y, width, height] = frame.map(|side| i32::try_from(side).map_or(0.0, f64::from));
         Ok(Some((x + width / 2.0, y + height / 2.0)))
     }
@@ -129,7 +139,7 @@ impl Reading<'_> {
             let title = property(self.link, child, "Name").await.unwrap_or_default();
             let window = theirs.iter().find(|window| window.title == title);
             let window = window.or_else(|| theirs.first()).copied();
-            all.extend(self.below(child, window).await);
+            all.extend(self.below(child, window, DEEPEST).await);
         }
         said.insert("children".to_owned(), all.into());
         Some(said.into())
@@ -139,17 +149,18 @@ impl Reading<'_> {
         &'a mut self,
         at: &'a At,
         window: Option<&'a Window>,
+        deep: usize,
     ) -> Pin<Box<dyn Future<Output = Option<Value>> + 'a>> {
         Box::pin(async move {
             let (mut said, children) = self.one(at, window).await?;
             let mut all = Vec::new();
             for child in &children {
-                if self.left == 0 || self.ends <= Instant::now() {
+                if deep == 0 || self.left == 0 || self.ends <= Instant::now() {
                     // Whoever reads it knows that this is not all.
                     said.insert("more".to_owned(), true.into());
                     break;
                 }
-                all.extend(self.below(child, window).await);
+                all.extend(self.below(child, window, deep - 1).await);
             }
             if !all.is_empty() {
                 said.insert("children".to_owned(), all.into());
@@ -191,7 +202,7 @@ impl Reading<'_> {
         if window.is_some() && can(COMPONENT) {
             let frame = call(link, at, COMPONENT, "GetExtents", &(IN_WINDOW,)).await;
             if let Ok(frame) = frame {
-                let frame = in_picture(frame, window, self.scale);
+                let frame = in_picture(frame, window, self.dense);
                 said.insert("frame".to_owned(), frame.to_vec().into());
             }
         }
@@ -235,7 +246,7 @@ async fn theirs<'a>(link: &Connection, at: &At, windows: &'a [Window]) -> Vec<&'
 }
 
 /// Where in the picture this place of a window is.
-fn in_picture((x, y, width, height): Frame, window: Option<&Window>, scale: u16) -> [i64; 4] {
+fn in_picture((x, y, width, height): Frame, window: Option<&Window>, dense: Dense) -> [i64; 4] {
     let (left, top) = window.map_or((0, 0), |window| window.at);
     let all = [
         i64::from(x) + left,
@@ -243,7 +254,7 @@ fn in_picture((x, y, width, height): Frame, window: Option<&Window>, scale: u16)
         i64::from(width),
         i64::from(height),
     ];
-    all.map(|points| points * i64::from(scale) / 100)
+    all.map(|points| points * i64::from(dense.scale) / (100 * i64::from(dense.every)))
 }
 
 /// The one that an `id` names.
@@ -298,7 +309,11 @@ mod tests {
             at: (100, 50),
             is_focused: true,
         };
-        let frame = in_picture((10, 5, 20, 8), Some(&window), 200);
-        assert_eq!(frame, [220, 110, 40, 16]);
+        let of = |scale, every| {
+            let dense = Dense { scale, every };
+            in_picture((10, 5, 20, 8), Some(&window), dense)
+        };
+        assert_eq!(of(200, 1), [220, 110, 40, 16]);
+        assert_eq!(of(100, 2), [55, 27, 10, 4]);
     }
 }

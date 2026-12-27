@@ -62,12 +62,16 @@ fn left(server: &Server) -> Vec<String> {
     let said = Command::new("ps").args(["-axo", "pid=,args="]).output();
     let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
     let home = server.home.path().to_string_lossy().into_owned();
-    let of_it = |line: &&str| line.contains(&home) && !line.contains("phux");
+    let is_phux = |line: &str| {
+        let program = line.split_whitespace().nth(1);
+        program.is_some_and(|program| program.ends_with("phux"))
+    };
+    let of_it = |line: &&str| line.contains(&home) && !is_phux(line);
     said.lines().filter(of_it).map(str::to_owned).collect()
 }
 
 fn folders(server: &Server) -> Vec<PathBuf> {
-    let all = std::fs::read_dir(server.dir().join("windows"));
+    let all = std::fs::read_dir(server.beside("windows"));
     let all = all.into_iter().flatten().map(|one| one.unwrap().path());
     all.filter(|path| path.is_dir()).collect()
 }
@@ -128,6 +132,15 @@ impl Here {
     fn at(&self, block: BlockKey) -> String {
         let view = self.client.mirror.view().unwrap();
         format!("@{}", view.block(block).unwrap().alias.0)
+    }
+
+    /// The one that the command line opened.
+    fn made_here(&self) -> BlockKey {
+        let view = self.client.mirror.view().unwrap();
+        let is_it = |block: &&phux_core::block::Block| {
+            block.made_by.creator.as_str() == phux_window::CREATOR
+        };
+        view.blocks().find(is_it).unwrap().key
     }
 
     fn ends(&mut self, block: BlockKey) {
@@ -375,14 +388,7 @@ fn a_terminal_can_have_a_screen() {
     let said = phux(&here.server, &open);
     let terminal = format!("@{}", said.json()["terminal_id"]);
     here.join();
-    let screen = {
-        let view = here.client.mirror.view().unwrap();
-        let mut blocks = view.blocks();
-        let is_screen = |block: &&phux_core::block::Block| {
-            block.made_by.creator.as_str() == phux_window::CREATOR
-        };
-        blocks.find(is_screen).unwrap().key
-    };
+    let screen = here.made_here();
     says(&mut here.client, screen, "empty");
     phux(&here.server, &["kill", "--yes", &terminal]).ok();
     nothing_is_left(&here.server);
