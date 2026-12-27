@@ -11,7 +11,7 @@ use std::time::Duration;
 use phux_client::blocks::{LinkError, same};
 use phux_client::tree::DocumentInput;
 use phux_client_core::blocks::{Opening, Request};
-use phux_core::block::{Block, BlockKey, CloseTarget, PlaceAt};
+use phux_core::block::{Block, CloseTarget, PlaceAt};
 use phux_page::{FORMATS, HTML, KEPT_BYTES, WRITE};
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
@@ -125,8 +125,7 @@ fn key(args: &ShowArgs, source: &Source, content: &Content) -> String {
         Given::Bytes(_) => "html",
     };
     let digest = Sha256::digest(format!("{}\0{flavor}\0{what}", local_hostname()));
-    let digest: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
-    format!("{KEY}{digest}")
+    format!("{KEY}{}", hex::encode(&digest[..16]))
 }
 
 pub(super) async fn run(mut two: Two, args: ShowArgs) -> Done {

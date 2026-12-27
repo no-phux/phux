@@ -187,10 +187,8 @@ impl Two {
         let Some(Open::Known(Outcome::NotStarted { stage, errno })) = outcome else {
             return Ok(row);
         };
-        let why = match errno {
-            Some(errno) => std::io::Error::from_raw_os_error(*errno).to_string(),
-            None => stage.clone(),
-        };
+        let why = errno.map(std::io::Error::from_raw_os_error);
+        let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
         let why = self.said_why(key).await.unwrap_or(why);
         let at = found.alias.0;
         Err(Refusal::new(

@@ -1,12 +1,11 @@
 //! Finding a browser and starting it.
 
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::rc::Rc;
-use std::time::Duration;
 
-use rustix::process::{Pid, Signal, kill_process_group};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use phux_tile::{Program, complaints, log};
+use tokio::process::{ChildStdin, ChildStdout, Command};
 
 use crate::address::RULE;
 
@@ -16,39 +15,6 @@ use crate::address::RULE;
 /// the settings of the person whose pages these are.
 pub type Settings = Rc<dyn Fn() -> Result<Vec<String>, String>>;
 
-/// A browser and all that it started, which end together.
-#[derive(Debug)]
-pub(crate) struct Program {
-    child: Child,
-    group: Option<Pid>,
-}
-
-impl Program {
-    /// Wait until it ended by itself, or end it. The rest of it ends as well.
-    pub(crate) async fn wait(&mut self, within: Duration) -> Option<ExitStatus> {
-        let ended = tokio::time::timeout(within, self.child.wait()).await;
-        self.kill();
-        match ended {
-            Ok(ended) => ended.ok(),
-            Err(_) => self.child.wait().await.ok(),
-        }
-    }
-
-    pub(crate) fn kill(&mut self) {
-        // Its number may be another's once it was let go of.
-        if let Some(group) = self.group.take() {
-            // None of them may be left.
-            let _ = kill_process_group(group, Signal::KILL);
-        }
-    }
-}
-
-impl Drop for Program {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
 /// A started browser and its debugging pipe.
 #[derive(Debug)]
 pub(crate) struct Browser {
@@ -56,10 +22,6 @@ pub(crate) struct Browser {
     pub(crate) to: ChildStdin,
     pub(crate) from: ChildStdout,
 }
-
-/// The file in a page's folder that has what its browser complains of. It is
-/// locked for as long as anything of that browser runs.
-pub(crate) const LOG: &str = "browser.log";
 
 /// A shell moves the pipe to where the browser looks for it: Rust has no safe
 /// way to give a child any file but its first three.
@@ -73,12 +35,12 @@ pub(crate) fn start(command: &[String], home: &Path, more: &[&str]) -> Result<Br
         .map_or(("", &[][..]), |(name, args)| (name.as_str(), args));
     let program = find(name, &paths())?;
     let broken = |why: std::io::Error| format!("{} does not start: {why}", program.display());
-    let log = std::fs::File::create(home.join(LOG)).map_err(broken)?;
-    log.lock().map_err(broken)?;
+    let log = log(home).map_err(broken)?;
     let profile = home.join("profile").join("Default");
     std::fs::create_dir_all(&profile).map_err(broken)?;
     std::fs::write(profile.join("Preferences"), RULE).map_err(broken)?;
-    let mut child = Command::new("/bin/sh")
+    let mut command = Command::new("/bin/sh");
+    command
         .args(["-c", TO_3_AND_4, "sh"])
         .arg(&program)
         .args(args)
@@ -88,17 +50,10 @@ pub(crate) fn start(command: &[String], home: &Path, more: &[&str]) -> Result<Br
         .arg("about:blank")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(log)
-        .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(broken)?;
-    let group = child.id().and_then(|id| i32::try_from(id).ok());
+        .stderr(log);
+    let mut program = Program::start(&mut command).map_err(broken)?;
+    let child = program.child();
     let (to, from) = (child.stdin.take(), child.stdout.take());
-    let program = Program {
-        child,
-        group: group.and_then(Pid::from_raw),
-    };
     match (to, from) {
         (Some(to), Some(from)) => Ok(Browser { program, to, from }),
         _ => Err("it has no pipe".to_owned()),
@@ -107,7 +62,7 @@ pub(crate) fn start(command: &[String], home: &Path, more: &[&str]) -> Result<Br
 
 /// Why it went away while it was starting, in its own words.
 pub(crate) fn complaint(home: &Path) -> String {
-    let log = std::fs::read_to_string(home.join(LOG)).unwrap_or_default();
+    let log = complaints(home);
     let fatal = log.lines().find_map(|line| line.split_once(":FATAL:"));
     fatal.map_or_else(
         || "the browser ended before it showed a page".to_owned(),
@@ -208,9 +163,13 @@ fn candidates(name: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    use phux_tile::log;
     use tokio::io::AsyncReadExt as _;
 
-    use super::{Duration, complaint, find, is_browser, start};
+    use super::{complaint, find, is_browser, start};
 
     /// A browser starts a dozen programs, and one that hangs ends none. A pipe
     /// that all of them hold says when the last is gone.
@@ -267,8 +226,8 @@ mod tests {
             complaint(dir.path()),
             "the browser ended before it showed a page"
         );
-        let log = "noise\n[9:9:1226/06.1:FATAL:content/zygote.cc:145] No usable sandbox!\nmore";
-        std::fs::write(dir.path().join(super::LOG), log)?;
+        let said = "noise\n[9:9:1226/06.1:FATAL:content/zygote.cc:145] No usable sandbox!\nmore";
+        log(dir.path())?.write_all(said.as_bytes())?;
         assert_eq!(complaint(dir.path()), "No usable sandbox!");
         Ok(())
     }

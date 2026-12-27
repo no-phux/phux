@@ -5,6 +5,7 @@
 //! the destination acknowledged, reusing the upload id, so the destination
 //! publishes nothing until the source SHA-256 matches the digest it verifies.
 
+
 /// A copy the destination published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyReceipt {

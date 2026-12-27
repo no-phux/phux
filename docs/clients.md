@@ -75,7 +75,7 @@ Something not working? [When something breaks](./troubleshooting.md).
 ## Looking for something?
 
 - <a id="which-client"></a>[Several screens on one session](./client-options.md#several-screens-at-once)
-- <a id="terminal-browser"></a>[A web page as a tile](./creator-tiles.md#web-pages)
+- <a id="terminal-browser"></a>[A web page as a tile](./resource-kinds.md#show-a-file-or-a-page)
 - <a id="two-hosts-in-one-app-window"></a>[Two machines side by side in the app](./client-options.md#two-hosts-in-one-app-window)
 - <a id="browser"></a>[phux in a web page](./client-options.md#browser)
 - <a id="host-colours"></a>[Colours for your machines](./client-options.md#host-colours)

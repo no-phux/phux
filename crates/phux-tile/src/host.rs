@@ -1,4 +1,4 @@
-//! All pages of one server.
+//! All tiles that one program has at a server.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -12,21 +12,18 @@ use phux_resource::creator::{
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
-use crate::browser::Settings;
-use crate::declare::{DOCUMENT, declaration};
-use crate::document;
 use crate::door::{Door, NoDoor};
 use crate::folder::Folder;
-use crate::page::{self, Key, Order, Place, Said, Voice};
+use crate::tile::{Key, Kind, Order, Said, Voice};
 
-/// It ends itself once there was no page for this long.
+/// It ends itself once there was no tile for this long.
 const IDLE: Duration = Duration::from_secs(60);
-/// How long pages wait for a server that went without a word, as every creator
+/// How long tiles wait for a server that went without a word, as every creator
 /// waits with what it has in hand.
 const AWAY: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_millis(250);
 
-/// A page that runs here.
+/// A tile that runs here.
 #[derive(Debug)]
 struct Held {
     orders: mpsc::UnboundedSender<Order>,
@@ -34,18 +31,18 @@ struct Held {
     pictures: BTreeMap<Tag, NewSnapshot>,
 }
 
-/// A page that nobody was told of yet, since the server was away.
+/// A tile that nobody was told of yet, since the server was away.
 #[derive(Debug)]
 struct Ended(Key, Outcome);
 
-struct Host {
-    browser: Settings,
+struct Host<K> {
+    kind: K,
     folder: Folder,
-    pages: BTreeMap<Key, Held>,
+    tiles: BTreeMap<Key, Held>,
     ended: Vec<Ended>,
     said: mpsc::UnboundedSender<(Key, Said)>,
     generation: CreatorGeneration,
-    /// Methods that wait for their answer, by the number the page knows. An
+    /// Methods that wait for their answer, by the number the tile knows. An
     /// answer to an earlier connection is no answer.
     asked: BTreeMap<u64, u32>,
     numbers: u64,
@@ -53,25 +50,24 @@ struct Host {
     turns: VecDeque<Key>,
 }
 
-/// Hold the pages of the server at `socket` until none is left, each in the
-/// browser that `browser` says. If another program does that already, there is
-/// nothing to do.
+/// Hold the tiles of this kind for the server at `socket` until none is left. If
+/// another program does that already, there is nothing to do.
 ///
 /// # Errors
 ///
 /// It cannot keep its files beside the socket, or the server says no.
-pub async fn run(socket: &Path, browser: Settings) -> Result<(), String> {
+pub async fn run<K: Kind>(socket: &Path, kind: K) -> Result<(), String> {
     let broken = |why: std::io::Error| why.to_string();
-    let Some(folder) = Folder::take(socket).await.map_err(broken)? else {
+    let Some(folder) = Folder::take(socket, K::FOLDER).await.map_err(broken)? else {
         return Ok(());
     };
     let mut term = signal(SignalKind::terminate()).map_err(broken)?;
     let mut int = signal(SignalKind::interrupt()).map_err(broken)?;
-    let (said, mut pages) = mpsc::unbounded_channel();
+    let (said, mut tiles) = mpsc::unbounded_channel();
     let mut host = Host {
-        browser,
+        kind,
         folder,
-        pages: BTreeMap::new(),
+        tiles: BTreeMap::new(),
         ended: Vec::new(),
         said,
         generation: CreatorGeneration(0),
@@ -82,13 +78,13 @@ pub async fn run(socket: &Path, browser: Settings) -> Result<(), String> {
     let all = tokio::task::LocalSet::new();
     let serve = async {
         tokio::select! {
-            done = host.serve(socket, &mut pages) => done,
+            done = host.serve(socket, &mut tiles) => done,
             _ = term.recv() => Ok(()),
             _ = int.recv() => Ok(()),
         }
     };
     let done = all.run_until(serve).await;
-    all.run_until(host.close(&mut pages)).await;
+    all.run_until(host.close(&mut tiles)).await;
     done
 }
 
@@ -100,24 +96,24 @@ enum Over {
     Replaced,
 }
 
-impl Host {
+impl<K: Kind> Host<K> {
     async fn serve(
         &mut self,
         socket: &Path,
-        pages: &mut mpsc::UnboundedReceiver<(Key, Said)>,
+        tiles: &mut mpsc::UnboundedReceiver<(Key, Said)>,
     ) -> Result<(), String> {
         let mut proof = self.folder.proof();
         let mut away = Instant::now();
         loop {
             let register = FromCreator::CreatorRegister {
-                declaration: declaration(),
+                declaration: self.kind.declaration(),
                 proof: proof.clone(),
             };
             let why = match Door::open(socket, register).await {
                 Ok((door, ready)) => {
                     self.folder.keep(&ready.proof)?;
                     proof = Some(ready.proof.clone());
-                    match self.talk(door, &ready, pages).await {
+                    match self.talk(door, &ready, tiles).await {
                         Ok(Over::Idle | Over::Replaced) => return Ok(()),
                         Err(why) => {
                             away = Instant::now();
@@ -136,7 +132,7 @@ impl Host {
                         // No server can come back where there is no place for one.
                         return Err(why);
                     }
-                    let waits = if self.pages.is_empty() {
+                    let waits = if self.tiles.is_empty() {
                         IDLE / 6
                     } else {
                         AWAY
@@ -144,7 +140,7 @@ impl Host {
                     if away.elapsed() > waits {
                         return Err(why);
                     }
-                    self.overhear(pages, RETRY).await;
+                    self.overhear(tiles, RETRY).await;
                 }
             }
         }
@@ -153,31 +149,31 @@ impl Host {
     /// Go on for a while without a server.
     async fn overhear(
         &mut self,
-        pages: &mut mpsc::UnboundedReceiver<(Key, Said)>,
+        tiles: &mut mpsc::UnboundedReceiver<(Key, Said)>,
         lasts: Duration,
     ) {
         let heard = async {
-            while let Some((key, said)) = pages.recv().await {
+            while let Some((key, said)) = tiles.recv().await {
                 let outcome = match said {
                     Said::Over(outcome) => outcome,
                     Said::Started(Err(failed)) => failed.outcome(),
                     _ => continue,
                 };
-                self.pages.remove(&key);
+                self.tiles.remove(&key);
                 self.ended.push(Ended(key, outcome));
             }
         };
-        // What else a page said is said again when the server is back.
+        // What else a tile said is said again when the server is back.
         drop(tokio::time::timeout(lasts, heard).await);
     }
 
-    /// End every page and wait until their browsers are gone.
-    async fn close(&mut self, pages: &mut mpsc::UnboundedReceiver<(Key, Said)>) {
-        for page in self.pages.values() {
-            let _ = page.orders.send(Order::Stop(Stop::Ask { within_ms: 2000 }));
+    /// End every tile and wait until they are gone.
+    async fn close(&mut self, tiles: &mut mpsc::UnboundedReceiver<(Key, Said)>) {
+        for tile in self.tiles.values() {
+            let _ = tile.orders.send(Order::Stop(Stop::Ask { within_ms: 2000 }));
         }
-        while !self.pages.is_empty() {
-            self.overhear(pages, RETRY).await;
+        while !self.tiles.is_empty() {
+            self.overhear(tiles, RETRY).await;
         }
     }
 
@@ -199,12 +195,12 @@ impl Host {
         &mut self,
         mut door: Door,
         ready: &Ready,
-        pages: &mut mpsc::UnboundedReceiver<(Key, Said)>,
+        tiles: &mut mpsc::UnboundedReceiver<(Key, Said)>,
     ) -> Result<Over, NoDoor> {
         self.come_back(&mut door, ready);
         let mut idle = Instant::now();
         loop {
-            if !self.pages.is_empty() {
+            if !self.tiles.is_empty() {
                 idle = Instant::now();
             }
             if door.is_free() {
@@ -216,9 +212,9 @@ impl Host {
                     Some(heard) => self.hear(&mut door, heard),
                     None => {}
                 },
-                Some((key, said)) = pages.recv() => self.pass_on(&mut door, key, said),
+                Some((key, said)) = tiles.recv() => self.pass_on(&mut door, key, said),
                 () = tokio::time::sleep_until((idle + IDLE).into()) => {
-                    if self.pages.is_empty() && door.is_free() {
+                    if self.tiles.is_empty() && door.is_free() {
                         return Ok(Over::Idle);
                     }
                 }
@@ -247,9 +243,9 @@ impl Host {
                         outcome: outcome.into(),
                     },
                 ));
-            } else if let Some(page) = self.pages.get_mut(&key) {
-                page.pictures.clear();
-                let _ = page.orders.send(Order::Again);
+            } else if let Some(tile) = self.tiles.get_mut(&key) {
+                tile.pictures.clear();
+                let _ = tile.orders.send(Order::Again);
                 door.say(&self.resumed(key));
             } else if open && run.state != RunState::Starting {
                 // It was here before this program was.
@@ -264,8 +260,8 @@ impl Host {
             let mut runs = ready.runs.iter();
             runs.any(|run| (run.block.block, run.run) == *key)
         };
-        for (_, page) in self.pages.iter().filter(|(key, _)| !known(key)) {
-            let _ = page.orders.send(Order::Stop(Stop::Now));
+        for (_, tile) in self.tiles.iter().filter(|(key, _)| !known(key)) {
+            let _ = tile.orders.send(Order::Stop(Stop::Now));
         }
         let generation = self.generation;
         door.say(&ToCore::Said(FromCreator::ListDone { generation }));
@@ -292,10 +288,10 @@ impl Host {
             ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
                 self.numbers += 1;
                 self.asked.insert(self.numbers, asked.request);
-                let page = asked.of.and_then(|at| self.pages.get(&of(at)));
+                let tile = asked.of.and_then(|at| self.tiles.get(&of(at)));
                 let order = Order::Call(self.numbers, Box::new(asked.call));
-                if page.is_none_or(|page| page.orders.send(order).is_err()) {
-                    let why = "that page is over".to_owned();
+                if tile.is_none_or(|tile| tile.orders.send(order).is_err()) {
+                    let why = "that tile is over".to_owned();
                     let gone = CallFailed::Refused { why };
                     self.answer(door, self.numbers, Err(gone));
                 }
@@ -321,7 +317,7 @@ impl Host {
                 door.say(&ToCore::Said(FromCreator::StartReview { request, answer }));
             }
             ToCreator::BlockSave { request, .. } => {
-                // The address is kept whenever it changes.
+                // What is to be kept is said whenever it changes.
                 let answer = Ok(None).into();
                 door.say(&ToCore::Said(FromCreator::BlockSaved { request, answer }));
             }
@@ -332,14 +328,14 @@ impl Host {
     }
 
     fn order(&self, key: Key, order: Order) {
-        if let Some(page) = self.pages.get(&key) {
+        if let Some(tile) = self.tiles.get(&key) {
             // One that ends says so itself.
-            let _ = page.orders.send(order);
+            let _ = tile.orders.send(order);
         }
     }
 
     fn stop(&self, door: &mut Door, key: Key, how: Stop) {
-        if self.pages.contains_key(&key) {
+        if self.tiles.contains_key(&key) {
             self.order(key, Order::Stop(how));
         } else {
             let outcome = Outcome::Unobserved.into();
@@ -349,7 +345,7 @@ impl Host {
 
     fn start(&mut self, door: &mut Door, start: Start) {
         let key = (start.block.block, start.run);
-        if self.pages.contains_key(&key) {
+        if self.tiles.contains_key(&key) {
             // The server came back and does not know that it has begun.
             return self.started(door, key, Ok(()));
         }
@@ -358,17 +354,9 @@ impl Host {
             key,
             to: self.said.clone(),
         };
-        if start.flavor.as_str() == DOCUMENT {
-            tokio::task::spawn_local(document::run(start, voice, told));
-        } else {
-            let place = Place {
-                home: self.folder.profile(key),
-                browser: self.browser.clone(),
-            };
-            tokio::task::spawn_local(page::run(start, place, voice, orders.clone(), told));
-        }
+        self.kind.begin(start, self.folder.home(key), voice, told);
         let pictures = BTreeMap::new();
-        self.pages.insert(key, Held { orders, pictures });
+        self.tiles.insert(key, Held { orders, pictures });
     }
 
     fn started(&mut self, door: &mut Door, key: Key, started: Result<(), StartFailed>) {
@@ -376,7 +364,7 @@ impl Host {
         door.say(&ToCore::Said(match started {
             Ok(()) => FromCreator::BlockStarted { at, proc: None },
             Err(failed) => {
-                self.pages.remove(&key);
+                self.tiles.remove(&key);
                 FromCreator::BlockFailed { at, failed }
             }
         }));
@@ -387,8 +375,8 @@ impl Host {
             Said::Started(started) => self.started(door, key, started),
             Said::Report(report) => door.say(&self.report(key, report)),
             Said::Picture(output, picture) => {
-                if let Some(page) = self.pages.get_mut(&key) {
-                    page.pictures.insert(output, picture);
+                if let Some(tile) = self.tiles.get_mut(&key) {
+                    tile.pictures.insert(output, picture);
                     if !self.turns.contains(&key) {
                         self.turns.push_back(key);
                     }
@@ -396,7 +384,7 @@ impl Host {
             }
             Said::Answer(number, answer) => self.answer(door, number, answer),
             Said::Over(outcome) => {
-                self.pages.remove(&key);
+                self.tiles.remove(&key);
                 let outcome = outcome.into();
                 door.say(&self.report(key, Report::BlockEnded { outcome }));
             }
@@ -410,19 +398,19 @@ impl Host {
         }
     }
 
-    /// Give the next page's picture to the connection.
+    /// Give the next tile's picture to the connection.
     fn show(&mut self, door: &mut Door) {
         while let Some(key) = self.turns.pop_front() {
-            let Some(page) = self.pages.get_mut(&key) else {
+            let Some(tile) = self.tiles.get_mut(&key) else {
                 continue;
             };
-            let Some((output, picture)) = page.pictures.pop_first() else {
+            let Some((output, picture)) = tile.pictures.pop_first() else {
                 continue;
             };
-            if !page.pictures.is_empty() {
+            if !tile.pictures.is_empty() {
                 self.turns.push_back(key);
             }
-            let _ = page.orders.send(Order::Taken(output.clone()));
+            let _ = tile.orders.send(Order::Taken(output.clone()));
             let item = Item::Snapshot(picture);
             door.say(&self.report(key, Report::BlockOutput { output, item }));
             return;

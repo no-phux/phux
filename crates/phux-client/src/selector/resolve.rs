@@ -159,10 +159,7 @@ fn resolve_key(
 /// `phux kill` can tear it down in one round trip; `None` for every
 /// narrower form.
 #[must_use]
-pub(crate) fn whole_session_name(
-    selector: &Selector,
-    snapshot: &SessionSnapshot,
-) -> Option<String> {
+pub(crate) fn whole_session_name(selector: &Selector, snapshot: &SessionSnapshot) -> Option<String> {
     let session_id = match selector {
         Selector::Current => snapshot.focused_session,
         Selector::Session(name) => session_id_by_name(snapshot, name)?,
@@ -223,10 +220,7 @@ impl Resolved {
 /// Choose one pane from a selector's `candidates`: the `focused` one if
 /// present, else the first; `None` on a miss.
 #[must_use]
-pub(crate) fn pick_target_pane(
-    candidates: &[ResourceId],
-    focused: &ResourceId,
-) -> Option<ResourceId> {
+pub(crate) fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Option<ResourceId> {
     candidates
         .iter()
         .find(|id| *id == focused)

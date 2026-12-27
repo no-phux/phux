@@ -50,6 +50,17 @@ impl Shown {
     /// Have the browser ask here before it asks elsewhere.
     pub(super) async fn begin(&self, tools: &Tools) -> Result<(), String> {
         let of = if self.has_network {
+            // Nobody sees the browser ask whether a page may reach this
+            // computer and those near it. Whoever gave the page said so, of it
+            // and of no other. The names are those of several versions, and one
+            // that knows none does not ask.
+            for names in [
+                &["localNetworkAccess"][..],
+                &["localNetwork", "loopbackNetwork"],
+            ] {
+                let may = json!({"origin": HERE, "permissions": names});
+                let _ = tools.ask("Browser.grantPermissions", may).await;
+            }
             format!("{HERE}*")
         } else {
             // Nothing else says that a page wants a socket.

@@ -263,9 +263,8 @@ mod tests {
     use phux_protocol::ResourceId;
 
     use super::{
-        ROW_WINDOW_ALL, SCREEN_FORMAT_HTML, SCREEN_FORMAT_NONE, ScreenState, SoftWrap,
-        TRUNCATED_ROW_WINDOW, format_unsupported_message, get_screen_scrollback_format,
-        history_request, project,
+        ROW_WINDOW_ALL, SCREEN_FORMAT_HTML, SCREEN_FORMAT_NONE,
+        ScreenState, SoftWrap, TRUNCATED_ROW_WINDOW, format_unsupported_message, get_screen_scrollback_format, history_request, project,
     };
 
     fn screen(scrollback: &[&str], lines: &[&str], wrapped_lines: &[u32]) -> ScreenState {

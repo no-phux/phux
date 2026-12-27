@@ -4,14 +4,15 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use phux_resource::creator::{Activity, Size, SizeUnit, Start, Status, status_line};
+use phux_tile::{Hands, Outlet, Program, Voice};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::film::{Outlet, Pace};
+use super::film::Pace;
 use super::shown::{ALONE, HERE, NO_WAY, Shown};
-use super::{Order, Page, Place, TITLE, Voice};
+use super::{Film, Page, Place, TITLE};
 use crate::address::{EMPTY, FORBIDDEN, HELD, address};
-use crate::browser::{self, Program};
+use crate::browser;
 use crate::declare::{FORMAT, JPEG, Options, PICTURE, PNG, SHARP};
 use crate::keys::Pointer;
 use crate::tools::{Event, Tools};
@@ -41,7 +42,7 @@ pub(super) async fn begin(
     start: &Start,
     place: &Place,
     voice: &Voice,
-    orders: mpsc::UnboundedSender<Order>,
+    film: mpsc::UnboundedSender<Film>,
 ) -> Result<Begun, String> {
     let options = Options::read(&start.options.bytes)?;
     let shown = shown(start, &options);
@@ -94,20 +95,17 @@ pub(super) async fn begin(
     for (method, params) in before {
         tools.ask(method, params).await?;
     }
-    let outlets = (
-        Outlet::new(PICTURE, JPEG, "jpeg"),
-        Outlet::new(SHARP, PNG, "png"),
-    );
+    let outlets = (Outlet::new(PICTURE, JPEG), Outlet::new(SHARP, PNG));
     let (Some(picture), Some(sharp)) = outlets else {
         return Err("its outputs have no name".to_owned());
     };
     let page = Page {
         tools,
         voice: voice.clone(),
-        orders,
+        film,
         size: start.size.unwrap_or(SIZE),
         pointer: Pointer::default(),
-        typed: None,
+        hands: Hands::default(),
         outlets: [picture, sharp],
         shrunk: 1,
         pace: Pace::new(Instant::now()),
@@ -126,7 +124,15 @@ pub(super) async fn begin(
         ends: None,
     };
     page.fits();
-    page.tools.say("Page.navigate", &json!({"url": url}));
+    // One that has nothing to show yet would only load that in the way of what
+    // comes.
+    if page
+        .shown
+        .as_ref()
+        .is_none_or(|shown| !shown.html.is_empty())
+    {
+        page.tools.say("Page.navigate", &json!({"url": url}));
+    }
     Ok((page, events, started.program))
 }
 
@@ -163,7 +169,7 @@ fn shown(start: &Start, options: &Options) -> Option<Shown> {
     let html = saved.filter(|saved| *saved.format != *FORMAT);
     Some(Shown {
         name: options.shown.clone()?,
-        html: html.map(|saved| saved.bytes.clone()).unwrap_or_default(),
+        html: html.map_or_default(|saved| saved.bytes.clone()),
         has_network: options.network,
         asked: BTreeSet::new(),
     })

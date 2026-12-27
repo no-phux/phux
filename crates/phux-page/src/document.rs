@@ -7,14 +7,14 @@
 use phux_core::block::{Opaque, Outcome};
 use phux_resource::creator::{
     Activity, Body, Call, CallFailed, InputVerdict, MAX_SNAPSHOT_BYTES, NewSnapshot, Report, Start,
-    StartFailed, Status, Tag, status_line,
+    Status, Tag, status_line,
 };
+use phux_tile::{Order, Said, Voice, failed_at};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::declare::CONTENT;
 use crate::methods::{answer, refused};
-use crate::page::{Order, Said, Voice};
 
 /// The method that gives a tile its content. The argument is the content
 /// itself, and its format says what it is.
@@ -81,14 +81,7 @@ struct Document {
 pub(crate) async fn run(start: Start, voice: Voice, mut told: mpsc::UnboundedReceiver<Order>) {
     let mut document = match Document::new(start, voice.clone()) {
         Ok(document) => document,
-        Err(why) => {
-            let failed = StartFailed {
-                stage: "options".to_owned(),
-                errno: None,
-                why,
-            };
-            return voice.say(Said::Started(Err(failed)));
-        }
+        Err(why) => return voice.say(failed_at("options", why)),
     };
     voice.say(Said::Started(Ok(())));
     document.tell_status();
