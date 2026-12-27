@@ -41,9 +41,21 @@ test("nothing of what does not count is built into phux, but for the client that
     }
     // The tests are no part of it. What they have in them counts for them alone.
     const apart = /\/tests\/|\/tests\.rs$/.test(file) ? APART_OF_TESTS : APART;
-    const paths = /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*"([^"]+)"/g;
-    for (const [, path = ""] of text.matchAll(paths)) {
-      const from = normalize(join(dirname(file), path));
+    const paths =
+      /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*(?:concat!\(\s*env!\("(\w+)"\),\s*)?"([^"]+)"/g;
+    const found = [...text.matchAll(paths)];
+    // One that is written in another way has to be taught to this test. A build script only writes such words.
+    if (
+      !file.endsWith("/build.rs") &&
+      found.length !== (text.match(/include(?:_str|_bytes)?!\(|#\[path =/g)?.length ?? 0)
+    ) {
+      inside.push(`${file} includes a file in a way that is not known here`);
+    }
+    for (const [, root, path = ""] of found) {
+      // What the build script wrote, and that is looked at below.
+      if (root === "OUT_DIR") continue;
+      const base = root === undefined ? dirname(file) : file.split("/", 2).join("/");
+      const from = normalize(join(base, `./${path}`));
       if (apart.test(from)) inside.push(`${file} has ${from}`);
     }
     // A build script says its paths from the root or from its crate.

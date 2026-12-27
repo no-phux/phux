@@ -25,6 +25,7 @@ import { engineName } from "../dev/blood.ts";
 import { nameBuild } from "../release/build-name.ts";
 import { pick, refusal } from "./built.ts";
 import { put } from "./carried.ts";
+import { check } from "./test-archive.ts";
 
 /**
  * What cargo does not see. All else counts, so that a new folder makes a build too many and never one too few.
@@ -234,9 +235,10 @@ export function takeCompiler(name: string, file: string, isTrial: boolean): numb
 
 /**
  * Take the archive of all tests, compiled for CPU from the same Rust, to FILE. Output `run` is empty when they are to
- * be compiled, and `name` is what to call a note about them, for the next run.
+ * be compiled, as also when TARGETS or the end-to-end tests are not among them, and `name` is what to call a note
+ * about them, for the next run.
  */
-export function takeTests(cpu: string, file: string): number {
+export function takeTests(cpu: string, file: string, targets: string, e2e: boolean): number {
   const name = testArtifact(cpu);
   let run = "";
   try {
@@ -244,6 +246,7 @@ export function takeTests(cpu: string, file: string): number {
     const found = find(name, api, onBlood, undefined, `phux-tests-${cpu}`);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux-tests.tar.zst", file);
+      check(file, targets, e2e);
       run = found.run;
     }
   } catch (error) {

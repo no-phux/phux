@@ -29,7 +29,9 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-      run: bun tools/main.ts blood-same-rust tests "$RUNNER_ARCH" "$RUNNER_TEMP/phux-tests.tar.zst"
+        TARGETS: ${{ inputs.unit-targets }}
+        E2E: ${{ inputs.e2e }}
+      run: bun tools/main.ts blood-same-rust tests "$RUNNER_ARCH" "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E"
     - uses: ./.github/actions/blood-engine
       if: steps.same.outputs.run == ''
       with:
@@ -48,6 +50,12 @@ runs:
         PHUX_E2E: ${{ inputs.e2e }}
         PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
       run: nix develop -c just test-archive
+    - name: Every chosen test is in it
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.unit-targets }}
+        E2E: ${{ inputs.e2e }}
+      run: bun tools/main.ts blood-test-archive "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: phux-tests-${{ runner.arch }}
