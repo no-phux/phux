@@ -86,8 +86,21 @@ fn a_letter_goes_before_what_other_views_put_out() {
     let rest = [next(&mut written), next(&mut written)].concat();
     assert_eq!(
         rest,
-        [(1, 9), (1, 10), (1, 11), (1, 12), (0, 1), (2, 2), (1, 13)]
+        [(1, 9), (1, 10), (1, 11), (1, 12), (0, 1), (1, 13), (2, 2)]
     );
+}
+
+/// Also where nobody types.
+#[test]
+fn a_view_that_says_little_goes_beside_one_that_says_a_lot() {
+    let (out, mut written) = Out::new();
+    for seq in 1..=12 {
+        out.say(output(1, seq, WRITE_BYTES / 4));
+    }
+    out.say(output(3, 1, 1));
+    out.say(output(3, 2, 1));
+    let all = [(1, 1), (3, 1), (3, 2), (1, 2), (1, 3)];
+    assert_eq!(next(&mut written)[..5], all);
 }
 
 /// An answer, a change of the tree and what is told of its own block keep
@@ -114,12 +127,13 @@ fn a_picture_stays_behind_what_came_before_it() {
     for seq in 1..=5 {
         out.say(output(1, seq, WRITE_BYTES / 4));
     }
+    out.say(event(1, BlockKey::from_bytes([1; 16])));
     out.say(output(3, 1, 1));
     out.say_picture(output(3, 2, 1));
     assert_eq!(next(&mut written).len(), 4);
     out.types_into(view(2), BLOCK);
     out.say(output(2, 1, 1));
-    let all = [(2, 1), (1, 5), (3, 1), (3, 2)];
+    let all = [(2, 1), (1, 5), (0, 1), (3, 1), (3, 2)];
     assert_eq!(next(&mut written), all);
 }
 
@@ -157,6 +171,8 @@ struct Said {
 struct Line {
     said: Vec<Said>,
     had: Vec<(u64, u64)>,
+    /// So many batches in turn left out what a view would show next.
+    left_out: [usize; 3],
 }
 
 impl Line {
@@ -166,6 +182,23 @@ impl Line {
             about,
             is_picture,
         });
+    }
+
+    /// Each view has its turn once all three had one, unless it waits for a
+    /// picture or for what may be about it.
+    fn has(&mut self, batch: Vec<(u64, u64)>, seed: u64) {
+        for (of, left_out) in (1..).zip(&mut self.left_out) {
+            let mut waits = self
+                .said
+                .iter()
+                .filter(|said| !self.had.contains(&said.name));
+            let next = waits.find(|said| said.about.view().is_none_or(|one| one == view(of)));
+            let may = next.filter(|said| said.about.view().is_some() && !said.is_picture);
+            let is_out = may.is_some_and(|said| !batch.contains(&said.name));
+            *left_out = if is_out { *left_out + 1 } else { 0 };
+            assert!(*left_out < 3, "seed {seed}: view {of} waits");
+        }
+        self.had.extend(batch);
     }
 
     /// Whether the one at `before` may be written after the later `after`.
@@ -225,7 +258,7 @@ fn goes_on(seed: u64) {
                 continue;
             }
             3 | 4 => {
-                line.had.extend(next(&mut written));
+                line.has(next(&mut written), seed);
                 continue;
             }
             _ if heeds && out.is_behind(view(of)) => continue,
@@ -251,11 +284,12 @@ fn goes_on(seed: u64) {
         if more.is_empty() {
             break;
         }
-        line.had.extend(more);
+        line.has(more, seed);
     }
     line.check(seed);
-    let left = [&out.waits, &out.pictures, &out.own].map(|bytes| bytes.get());
-    assert_eq!(left, [0; 3], "seed {seed}");
+    let left = [&out.waits, &out.pictures].map(|bytes| bytes.get());
+    assert_eq!(left, [0; 2], "seed {seed}");
+    assert!(out.views.borrow().is_empty(), "seed {seed}");
 }
 
 /// Everything comes, no more waits than may, and only what has nothing to do
@@ -282,16 +316,20 @@ fn the_others_go_on_while_someone_types() {
     }
 }
 
-/// The view typed into goes on when the others stop, and stops too when it
-/// has as much, or all of them twice that, wherever someone types then.
+/// The view typed into goes on when the others stop, and so does one with
+/// little that waits. It stops too when it has as much, and all of them when
+/// twice that waits, wherever someone types then.
 #[test]
 fn what_waits_for_a_client_that_does_not_read_is_bounded() {
     let (out, _written) = Out::new();
     out.say(output(1, 1, BEHIND_BYTES));
     out.types_into(view(2), BLOCK);
     assert!(out.is_behind(view(1)) && !out.is_behind(view(2)));
+    assert!(!out.is_behind(view(3)));
+    out.say(output(3, 1, BEHIND_BYTES / 16));
+    assert!(out.is_behind(view(3)));
     out.say(output(2, 1, BEHIND_BYTES));
-    assert!(out.is_behind(view(2)));
+    assert!(out.is_behind(view(2)) && out.is_behind(view(4)));
     out.types_into(view(3), BLOCK);
     assert!(out.is_behind(view(3)));
 }
