@@ -93,7 +93,7 @@ impl Drop for Watch {
 
 /// What it printed last. What happened before it listens does not count, so
 /// `again` happens until it has heard one.
-fn hears(server: &Server, args: &[&str], mut again: impl FnMut(u32)) -> Value {
+pub fn hears(server: &Server, args: &[&str], mut again: impl FnMut(u32)) -> Value {
     let mut child = starts(server, args);
     let mut n = 0;
     until("it hears that", || {

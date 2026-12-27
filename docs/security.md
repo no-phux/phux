@@ -13,8 +13,7 @@ Use separate OS accounts when programs must be isolated from each other.
 | --- | --- |
 | Your own device | [Pair it](./remote-reference.md#pairing-with-a-link). Treat the credential as full access. |
 | A script or collaborator | Issue a [read-only key](#read-only-keys). Grant only the actions needed. |
-| A browser viewer | A [share link](#share-links); it expires. |
-| Someone exchanging files or messages | Use a [share grant](#share-grants) or [chat](./chat.md). |
+| Somebody who is to look, in a browser | A [share link](#share-links); it ends by itself. |
 | Managed devices | Check `phux policy --json` on a [pilot machine](./enterprise-security.md). |
 
 Review [outbound connections](./privacy.md) and test [network plugins](./network-plugins.md)
@@ -83,13 +82,15 @@ its live connections end at once, with no overlap.
 
 ## Share links
 
-A [share link](./remote-reference.md#sharing-a-session-read-only) is a pairing-store
-bearer granting only `inventory,observe` on one `session:KEY` or one
-`resource:KEY`, rebuilt from the key at each connection. An older phux refuses a
-link to a block. Only WSS admits it, with no certificate. Each attach
-becomes a `VIEWER` with no viewport; the server refuses input, leases,
-resize, other sessions, forwards and files. Expiry and `phux pair revoke`
-end open views. Its holder sees all the session shows.
+`phux share link` makes a [link](./remote-reference.md#share-links) that shows one
+session, or one block and nothing beside it: `inventory,observe` on one
+`session:KEY` or one `resource:KEY`, and it always ends. Its holder sees all of a
+session. Of a block they see all that it has, with its whole history, and the
+names of its session and tab. They can't type, resize, close or open anything.
+
+Only the WebSocket listener takes such a link. It ends when its time is over, with
+`phux pair revoke ID`, and with the block: when that is closed and can't be brought
+back. Open views end then too. A phux from before 2.0 refuses a link to a block.
 
 ## Web pages
 
@@ -242,51 +243,6 @@ phux hands no secrets to programs. Use the command of your password manager in
 the pane, such as `op run`.
 
 For SSH keys use [an agent](./ssh.md#keys-in-an-agent).
-
-## Share grants
-
-A share grant is a credential of its own. It names one share folder, an
-optional prefix inside that folder, and read or read-write access:
-
-```sh
-phux share grant notes/docs --access ro
-phux share grant notes --access rw --ttl 2h
-phux share grant notes/docs --access ro --ticket
-phux share grants
-phux share revoke sha256:ID
-```
-
-The registry spelling is `read@share:NAME[/prefix]` or
-`rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and `-`.
-The prefix is a relative path inside that folder: `..`, an absolute path, a
-`.git` component in any spelling, a control character, and a non-canonical
-spelling (`a//b`, `a/./b`, trailing `/`) are refused rather than rewritten.
-
-Once any share grant exists, an older binary refuses the registry and the
-ticket store (`deny_unknown_fields`). That fails closed and takes every
-remote credential down with it.
-
-This is not a full join. `phux pair` and `phux host add` enroll a device with
-a terminal scope ceiling: inventory, observe, input, and the rest, on sessions
-and panes. A share grant carries none of those verbs. It is not a
-`TerminalScopeSet`, and the server will not admit it as a terminal client, a
-satellite, or a coordination client. A terminal credential cannot hold a share
-grant either; `phux workload grant` refuses one. `--no-expiry` is refused here:
-the default lifetime is one hour and the longest is twelve. When that time
-passes, or the grant is revoked, lookup no longer returns it. Full join
-implies read-write on configured shares; share keys imply nothing else.
-
-`phux share grant` enrolls a certificate or CSR the same way
-`phux workload add-key` does, or `--ticket` prints a single-use enrollment
-secret that enrolls only this grant. `phux share grants` and `phux share
-revoke` list and retire share credentials; a terminal or satellite credential
-is left to `phux workload revoke`. Minting and revoking a grant are audit-log
-credential rows, on the same chain as any other registry change, and the row
-names the share grant. Revocation is the registry write: a later connection
-presenting that key is refused, and no terminal path ever accepted it.
-
-Creating a grant does not open a listener. Check the
-[share channel limits](./share.md#remote-access) before issuing credentials.
 
 ## Agent provider endpoints
 

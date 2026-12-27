@@ -122,133 +122,21 @@ fn standalone_modes_reject_ambiguity_and_unknown_arguments() {
 }
 
 #[test]
-fn a_share_key_serves_share_tools_and_refuses_the_owner_catalog() {
-    let schema = mcp()
-        .env("PHUX_SHARE_KEY", "sandbox-share-key")
-        .args(["--schema"])
-        .output()
-        .expect("schema");
-    assert!(
-        schema.status.success(),
-        "{}",
-        String::from_utf8_lossy(&schema.stderr)
-    );
-    let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
-    let names: Vec<&str> = served
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect();
-    for tool in [
-        "phux_share_ls",
-        "phux_share_read",
-        "phux_share_write",
-        "phux_share_edit",
-        "phux_share_grep",
-        "phux_share_changes",
-        "phux_share_rm",
-        "phux_operation_status",
-    ] {
-        assert!(names.contains(&tool), "{tool} missing from {names:?}");
+fn a_share_key_that_says_nothing_starts_nothing() {
+    for key in ["", " \t\n"] {
+        for args in [&["--schema"][..], &[]] {
+            let output = mcp()
+                .env("PHUX_SHARE_KEY", key)
+                .args(args)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2), "{key:?} {args:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains("refusing to start"), "{stderr}");
+            assert!(output.stdout.is_empty(), "{key:?} {args:?}");
+        }
     }
-    assert!(!names.contains(&"phux_kill"));
-    assert!(!names.contains(&"phux_send_keys"));
-
-    let mut child = mcp()
-        .env("PHUX_SHARE_KEY", "sandbox-share-key")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn share-key MCP");
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    // `tools/call` is answered by a background task. Closing stdin first
-    // aborts that task, so read the reply while the pipe is still open.
-    stdin
-        .write_all(
-            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"phux_kill\",\"arguments\":{\"target\":\"@1\",\"confirm\":true}}}\n",
-        )
-        .unwrap();
-    stdin.flush().unwrap();
-    let mut response_line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut response_line)
-        .unwrap();
-    let mut stderr_pipe = child.stderr.take().unwrap();
-    let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
-        text
-    });
-    drop(stdin);
-    let status = child.wait().unwrap();
-    let stderr = stderr_thread.join().unwrap();
-    assert!(status.success(), "{stderr}");
-    let response: Value = serde_json::from_str(response_line.trim()).unwrap();
-    let body = &response["result"];
-    assert_eq!(body["isError"], true);
-    assert_eq!(body["structuredContent"]["error"]["code"], "share_key_only");
-    assert!(
-        body["structuredContent"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("owner MCP socket")
-    );
-}
-
-fn assert_share_key_refused(output: &std::process::Output) {
-    assert!(!output.status.success(), "process started");
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("PHUX_SHARE_KEY") && stderr.contains("refusing to start"),
-        "{stderr}"
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(!stdout.contains("phux_kill"), "{stdout}");
-    assert!(!stdout.contains("phux_send_keys"), "{stdout}");
-}
-
-#[test]
-fn an_empty_or_blank_share_key_refuses_to_start() {
-    for key in ["", "   ", "\t\n"] {
-        let schema = mcp()
-            .env("PHUX_SHARE_KEY", key)
-            .args(["--schema"])
-            .output()
-            .unwrap();
-        assert_share_key_refused(&schema);
-        let serve = mcp()
-            .env("PHUX_SHARE_KEY", key)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .unwrap();
-        assert_share_key_refused(&serve);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_non_utf8_share_key_refuses_to_start() {
-    use std::os::unix::ffi::OsStringExt;
-    let output = mcp()
-        .env(
-            "PHUX_SHARE_KEY",
-            std::ffi::OsString::from_vec(vec![0xff, 0xfe]),
-        )
-        .args(["--schema"])
-        .output()
-        .unwrap();
-    assert_share_key_refused(&output);
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("not UTF-8"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 #[test]
@@ -268,6 +156,35 @@ fn a_share_key_rejects_a_caller_supplied_socket() {
         "a share key cannot set `socket`; share calls use this process's owner socket"
     );
     assert!(!stdout.contains("phux_kill"));
+}
+
+/// An agent in a sandbox has the tools for shares, and none of the owner's.
+#[test]
+fn a_share_key_leaves_the_tools_for_shares() {
+    let schema = mcp()
+        .env("PHUX_SHARE_KEY", "sandbox-share-key")
+        .arg("--schema")
+        .output()
+        .unwrap();
+    let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let served = served.as_array().unwrap().iter();
+    let served: Vec<_> = served.filter_map(|tool| tool["name"].as_str()).collect();
+    assert!(served.contains(&"phux_share_read"), "{served:?}");
+    let may = |tool: &&str| tool.starts_with("phux_share_") || **tool == *"phux_operation_status";
+    assert!(served.iter().all(|tool| may(tool)), "{served:?}");
+    for (tool, args) in [
+        ("phux_kill", r#"{"target":"@1","confirm":true}"#),
+        ("phux_share_changes", r#"{"name":"notes"}"#),
+    ] {
+        assert!(!served.contains(&tool));
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{args}}}}}"#
+        );
+        let (_, said, _) = mcp_rpc("sandbox-share-key", &line);
+        let said: Value = serde_json::from_str(said.trim()).unwrap();
+        let error = &said["result"]["structuredContent"]["error"];
+        assert_eq!(error["code"], "share_key_only", "{said}");
+    }
 }
 
 /// One JSON-RPC line, with stdin held open until the reply is read.

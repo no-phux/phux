@@ -21,8 +21,8 @@ called, or `--name NAME`. To copy one file now, use
 [upload or download](./remote-reference.md#moving-files).
 
 New shares go to a session `shares`, so nobody gets one with a session they may
-already see. `--here` shows it beside your block instead. `phux rm notes` ends the
-share, and the files stay.
+already see. `--here` shows it beside your block instead. `phux kill notes` ends the
+share and every link to it, and the files stay.
 
 ## Commands
 
@@ -37,10 +37,24 @@ share, and the files stay.
 | `phux share restore notes plan.md` | Put it back |
 | `phux share grep notes PATTERN [PATH]` | Search the files |
 | `phux share changes notes --after N --wait 60s` | Say what changed, also by other programs |
-| `phux share link notes --for 1h` | Print a [link for a browser](#give-it-to-others) |
+| `phux share link notes --ttl 1h` | Print a [link for a browser](#give-it-to-others) |
 
-A share of a [linked computer](./remote.md) is `COMPUTER/notes`. All of them take
-`--json`, and the MCP tools `phux_share_*` do the same.
+A share of [another computer](./remote.md) is `COMPUTER/notes`. When it is not linked,
+a change needs the number of the share there: `COMPUTER/@7`. All of them take `--json`,
+and the MCP tools `phux_share_*` do the same.
+
+Every answer in JSON has `schema_version` 1, and:
+
+| Command | Fields |
+| --- | --- |
+| `create` | as [`phux new`](./cli-results.md) |
+| `ls` | `path`, `entries` (`name`, `kind`: `file`, `folder` or `link`, `size`), `more` |
+| `read` | `path`, `version`, `size` (of the whole file), `text` or `data_base64`, `offset` or `line`, `truncated`, `next_offset` or `next_line` |
+| `write`, `edit`, `mv`, `restore` | `path`, `version`, `size` |
+| `rm` | `path` |
+| `grep` | `hits` (`path`, `line`, `text`), `more` |
+| `changes` | `changes` (`number`, `path`, `what`: `created`, `written` or `removed`, `now`, `by`, `at`), `next`, `missed` |
+| `link` | `link`, `credential_id`, `name`, `expires_at` |
 
 ## Two who write at once
 
@@ -74,7 +88,7 @@ links never show it.
 
 ## Give it to others
 
-- **To look at, in a browser:** `phux share link notes --for 1h`. Whoever has the
+- **To look at, in a browser:** `phux share link notes --ttl 1h`. Whoever has the
   link sees that share and nothing else, and can't write. It ends by itself, with
   the share, or with `phux pair revoke ID`. See
   [share links](./security.md#share-links).

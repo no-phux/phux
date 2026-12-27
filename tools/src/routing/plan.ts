@@ -18,7 +18,6 @@ export const LANES = [
   "e2e",
   "icount",
   "integrations",
-  "web",
   "native",
   "rune",
 ] as const;
@@ -28,9 +27,8 @@ export type Trigger = "pull_request" | "push";
 /**
  * The just recipes a lane runs, in order. CI gives each its own step:
  * Bun leaves a shared stdout non-blocking, and a Cargo build that follows it
- * in one process panics on EAGAIN (os error 35). The web lane runs its two
- * recipes as parallel jobs; `just web-check` still runs both, in this order.
- * The lint lane does the same with the two halves of `just rust-lint`.
+ * in one process panics on EAGAIN (os error 35).
+ * The lint lane runs the two halves of `just rust-lint`.
  */
 export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]])[]> = {
   guards: [["guards"]],
@@ -39,7 +37,6 @@ export const LANE_RECIPES: Record<Lane, readonly (readonly [string, ...string[]]
   e2e: [["e2e"]],
   icount: [["perf-icount"]],
   integrations: [["agent-integrations-check"]],
-  web: [["web-vt-check"], ["web-client-check"]],
   native: [["native-smoke"]],
   rune: [["rune-check"], ["rune-deny"]],
 };
@@ -95,8 +92,7 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * dependencies. `cargo test` on that machine runs `dev/test-env-runner.sh`
  * through `.cargo/config.toml`. Merge groups and main always run the job.
  *
- * `clients/phux-web/vendor/ghostty-vt.wasm` is not an input: the fixture creates its
- * own empty stand-in. `just/setup.just` is not: the job calls bun, not just.
+ * `just/setup.just` is not an input: the job calls bun, not just.
  * The job also builds and drives the Neovim plugin (`plugins/nvim/tests/check.sh`),
  * so the plugin and its tests are inputs.
  */
@@ -109,7 +105,6 @@ export const NATIVE_SETUP_PATHS = [
   "rust-toolchain.toml",
   "mise.toml",
   ".config/zig-toolchain.json",
-  "clients/phux-web/Cargo.toml",
   "crates/**/build.rs",
   "crates/**/*.c",
   "crates/**/*.h",
@@ -238,7 +233,6 @@ function needed(c: Classification, trigger: Trigger, options: PlanOptions): Reco
     e2e: rust && (push || c.e2eNeeded),
     icount,
     integrations: c.needed.has("integrations"),
-    web: c.needed.has("web"),
     native,
     rune: c.needed.has("rune"),
   };

@@ -99,7 +99,7 @@ fn required_args(usage: &str) -> Vec<String> {
 /// An isolated home, state, config and working directory, and a fresh
 /// socket nothing listens on for every verb.
 ///
-/// Some verbs start a server on their socket (`project open` does), and a
+/// Some verbs start a server on their socket (`new` does), and a
 /// work keeper with it. Each leaves a second after it idles, so none
 /// outlives the sweep by more, and none holds for ten minutes a pipe
 /// another lane's verb is read through. The socket is never shared: a

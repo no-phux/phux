@@ -276,9 +276,9 @@ describe("mbx target heal", () => {
     mkdirSync(cache, { recursive: true });
     writeFileSync(join(cache, "blocked"), "");
     symlinkSync("mbx/targets/blocked/child", join(wt, "target"));
-    mkdirSync(join(wt, "clients/phux-web"), { recursive: true });
-    mkdirSync(join(wt, "clients/rune"));
-    symlinkSync("../../mbx/targets/../../outside", join(wt, "clients/phux-web/target"));
+    mkdirSync(join(wt, "plugins/nvim"), { recursive: true });
+    mkdirSync(join(wt, "clients/rune"), { recursive: true });
+    symlinkSync("../../mbx/targets/../../outside", join(wt, "plugins/nvim/target"));
     symlinkSync("../../mbx/targets/rune", join(wt, "clients/rune/target"));
     expect(healMbxTarget(wt)).toBe(false);
     expect(existsSync(join(wt, "outside"))).toBe(false);
@@ -286,7 +286,7 @@ describe("mbx target heal", () => {
   });
 
   test("one claim heals pruned targets in the root and independent Cargo workspaces", () => {
-    const targets = ["", "clients/phux-web", "clients/rune", "plugins/nvim"].map((dir, i) => {
+    const targets = ["", "clients/rune", "plugins/nvim"].map((dir, i) => {
       const root = join(sibling, dir);
       mkdirSync(root, { recursive: true });
       const mbx = join(work, `Caches/mbx/targets/v1/claimed-${i}`);

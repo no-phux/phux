@@ -4,15 +4,14 @@ use std::io;
 use std::path::Path;
 
 use jiff::Timestamp;
-use phux_protocol::share::ShareScope;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
 use super::validate::share_scopes;
 use super::{
-    CredentialId, CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError,
-    credential_id, decode_lower_hex, subject_public_key_info, validate_org_name,
-    validate_satellite_name, validate_scopes, validate_subject,
+    CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id,
+    decode_lower_hex, subject_public_key_info, validate_org_name, validate_satellite_name,
+    validate_scopes, validate_subject,
 };
 use crate::secure_file::{self, FileRole};
 
@@ -245,39 +244,6 @@ impl WorkloadRegistry {
     ) -> Option<&WorkloadCredential> {
         let public_key = subject_public_key_info(certificate).ok()?;
         self.lookup_satellite(&credential_id(&public_key))
-    }
-
-    /// Find an active share credential by its id.
-    #[must_use]
-    pub(crate) fn lookup_share(&self, id: &str) -> Option<&WorkloadCredential> {
-        self.find_active(id)
-            .filter(|credential| matches!(credential.kind(), CredentialKind::Share { .. }))
-    }
-
-    /// Find an active share credential by a verified TLS leaf's public key.
-    ///
-    /// The scopes are those still current at `now`. An expired grant is
-    /// absent here even when the record is otherwise active, and a terminal
-    /// or satellite credential is never returned.
-    #[must_use]
-    pub(crate) fn lookup_share_certificate(
-        &self,
-        certificate: &[u8],
-    ) -> Option<(CredentialId, Vec<ShareScope>)> {
-        let public_key = subject_public_key_info(certificate).ok()?;
-        let credential = self.lookup_share(&credential_id(&public_key))?;
-        let now = Timestamp::now().as_second();
-        let scopes: Vec<ShareScope> = credential
-            .share_scopes()
-            .iter()
-            .filter(|scope| scope.is_current_at(now))
-            .cloned()
-            .collect();
-        if scopes.is_empty() {
-            None
-        } else {
-            Some((CredentialId::new(credential.id.clone()), scopes))
-        }
     }
 
     fn find_active(&self, id: &str) -> Option<&WorkloadCredential> {

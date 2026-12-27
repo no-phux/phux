@@ -4,6 +4,7 @@ use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
+use crate::commands::share::ShareAction;
 use crate::commands::{
     Command as C, ForwardAction, GitAction, ResourceAction, SlotAction, TagAction,
 };
@@ -47,6 +48,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
         C::Git(args) => of_git(&mut args.action),
+        C::Share(args) => (args.action.share(), args.json),
         C::Resource(args) => match &mut args.action {
             ResourceAction::Show { json, target } => (target.as_mut(), json.json),
             ResourceAction::Wait { json, target, .. }
@@ -156,6 +158,7 @@ pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
         C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
+        C::Share(args) => args.action.only_reads(),
         C::Resource(args) => matches!(
             args.action,
             ResourceAction::Show { .. }
@@ -188,6 +191,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         "this starts an agent with the programs, settings and conversations of this computer";
     const SHOWS: &str = "this shows a screen, an app or files of this computer";
     const SESSION: &str = "this takes the name of a session of this computer";
+    const LEADS: &str = "a link is made on the computer that it leads to";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
@@ -197,6 +201,10 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             STARTS,
             args.json.json,
         ),
+        C::Share(args) => match &args.action {
+            ShareAction::Link { name, .. } => (Some(name), LEADS, args.json),
+            _ => return None,
+        },
         C::Agent(args) => match &args.action {
             Agent::Start { flags, .. } => (Some(&flags.target), STARTS, flags.json),
             Agent::Fork { target, json, .. } => (Some(target), STARTS, *json),
@@ -252,10 +260,9 @@ mod tests {
 
     /// `phux VERB` with `box/@1` for each argument that is completed as a target.
     fn lines_with_a_target() -> Vec<Vec<String>> {
-        // What else is completed: a host, a theme, a project.
+        // What else is completed: a host, a theme.
         let other = |path: &str, words: &[&str]| {
             path.starts_with("phux theme")
-                || path.starts_with("phux project")
                 || words.iter().any(|word| word.eq_ignore_ascii_case("host"))
         };
         let mut verbs = Vec::new();

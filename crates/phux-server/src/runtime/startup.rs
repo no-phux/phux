@@ -51,6 +51,3 @@ pub(in crate::runtime) fn iroh_consumer_tokens(
         .ok()
         .flatten()
 }
-
-#[cfg(test)]
-mod tests {}

@@ -47,28 +47,3 @@ pub(crate) fn refusal_error(refusal: &Refusal, exit_code: u8) -> ToolError {
     let document = error_document(refusal, exit_code);
     ToolError::with_document(document.to_string(), document)
 }
-
-/// A transport failure on the `--json` error contract, classified by the
-/// same [`transport_refusal`] as the CLI: `no_server`,
-/// `server_disconnected`, or `transport`.
-pub(crate) fn transport_error(err: &AttachError, socket: &Path, verb: &str) -> ToolError {
-    render_transport_error(err, socket, verb, recovery_pid(err, socket))
-}
-
-/// The socket owner's pid, looked up only for the old-protocol recovery.
-fn recovery_pid(err: &AttachError, socket: &Path) -> Option<i32> {
-    phux_client::attach::is_incompatible_protocol(err)
-        .then(|| phux_client::explain::server_pid(socket))
-        .flatten()
-}
-
-/// [`transport_error`] with the server pid already resolved, so tests can pin
-/// both the known-pid and unknown-pid recoveries.
-pub(crate) fn render_transport_error(
-    err: &AttachError,
-    socket: &Path,
-    verb: &str,
-    pid: Option<i32>,
-) -> ToolError {
-    refusal_error(&transport_refusal(err, socket, verb, pid), 1)
-}

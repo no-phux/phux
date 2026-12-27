@@ -1,12 +1,9 @@
 //! What `phux status` says of a server and of none.
 
-mod time;
-
 use std::path::Path;
 use std::process::ExitCode;
 
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
-pub(super) use time::format_utc;
 
 use super::json_err::CliError;
 
@@ -18,7 +15,7 @@ use super::json_err::CliError;
 pub(crate) const STATUS_SCHEMA_VERSION: u8 = 1;
 
 /// Print that nothing listens there, for `--json`.
-pub(crate) fn not_running(err: CliError, socket_path: &Path) -> ExitCode {
+pub(crate) fn not_running(err: &CliError, socket_path: &Path) -> ExitCode {
     let printed = crate::output::json(&serde_json::json!({
         "schema_version": STATUS_SCHEMA_VERSION,
         "running": false,

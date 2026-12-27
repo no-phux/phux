@@ -200,15 +200,3 @@ pub struct ResourceWaitRequest {
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use phux_protocol::ids::{ResourceId, WindowId};
-    use phux_protocol::kinds::SUBSTRATE_METHODS;
-    use phux_protocol::wire::info::ResourceInfo;
-
-    use super::*;
-
-}

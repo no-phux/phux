@@ -26,7 +26,7 @@ use parts::Part;
 
 /// One share, and a file in it.
 struct At {
-    share: wire::BlockRef,
+    share: wire::Match,
     path: String,
 }
 
@@ -39,7 +39,7 @@ pub(super) async fn run(mut two: Two, args: ShareArgs) -> Done {
             leave_out,
             here,
         } => made::create(two, &path, name, leave_out, here).await,
-        ShareAction::Link { name, lasts, host } => link::link(two, &name, lasts, host).await,
+        ShareAction::Link { name, ttl, host } => link::link(two, &name, ttl, host).await,
         ShareAction::Ls { name, path } => ls(two, &name, path.unwrap_or_default()).await,
         ShareAction::Read {
             name,
@@ -196,7 +196,7 @@ impl Two {
     }
 
     async fn at(&mut self, target: &str, path: String) -> Result<At, Refusal> {
-        let share = self.share(target).await?.block;
+        let share = self.share(target).await?;
         Ok(At { share, path })
     }
 
@@ -206,9 +206,33 @@ impl Two {
         method: &str,
         ask: &impl Serialize,
     ) -> Result<T, Refusal> {
-        let share = self.share(target).await?.block;
-        let read = self.link.read_block(share, method, as_json(ask)?).await?;
+        let read = self.asks(target, method, as_json(ask)?).await?;
         Ok(super::agent_log::read_json(&read)?)
+    }
+
+    async fn asks(
+        &mut self,
+        target: &str,
+        method: &str,
+        ask: wire::Opaque,
+    ) -> Result<wire::Opaque, Refusal> {
+        let share = self.share(target).await?;
+        match self.link.read_block(share.block, method, ask).await {
+            Ok(said) => Ok(said),
+            Err(why) => Err(self.or_ended(&share, why).await),
+        }
+    }
+
+    /// Why a share did not do it: `why`, unless it is not served at all, as
+    /// when its folder was away while the server started.
+    async fn or_ended(&mut self, share: &wire::Match, why: LinkError) -> Refusal {
+        let row = self.row(share).await;
+        let Some(row) = row.ok().filter(|row| row.state == "ended") else {
+            return why.into();
+        };
+        let message = format!("{} is not shared at the moment", row.title);
+        let remedy = "`phux relaunch` shares it again, once its folder is there";
+        Refusal::new(codes::NO_SUCH_TARGET, message, remedy, EXIT_FAILURE)
     }
 
     /// Change something, and say what became of it. When the connection breaks
@@ -225,15 +249,16 @@ impl Two {
         let operation = operation.unwrap_or_else(fresh);
         let first = self
             .link
-            .call_block_as(operation, at.share, method, ask.clone());
+            .call_block_as(operation, at.share.block, method, ask.clone());
         let answer = match first.await {
             Err(why) if why.is_lost() => {
                 self.again().await?;
                 self.link
-                    .call_block_as(operation, at.share, method, ask)
+                    .call_block_as(operation, at.share.block, method, ask)
                     .await?
             }
-            answer => answer?,
+            Err(why) => return Err(self.or_ended(&at.share, why).await),
+            Ok(answer) => answer,
         };
         let now = match super::agent_log::read_json(&answer)? {
             Did::Done(now) => now,
@@ -295,9 +320,8 @@ async fn ls(mut two: Two, name: &str, path: String) -> Done {
 }
 
 async fn read(mut two: Two, name: &str, path: String, part: Part) -> Done {
-    let share = two.share(name).await?.block;
     let ask = as_json(&words::Path { path: path.clone() })?;
-    let answer = two.link.read_block(share, words::READ, ask).await?;
+    let answer = two.asks(name, words::READ, ask).await?;
     let read = words::split_bytes::<Version>(&answer.bytes);
     let (version, bytes) = read.map_err(LinkError::Nonsense)?;
     if two.json {

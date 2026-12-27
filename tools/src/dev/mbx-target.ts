@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 /** A root claim also covers recipes that change into standalone Cargo workspaces. */
 export function healMbxTarget(root: string): boolean {
   let ok = true;
-  for (const dir of [".", "clients/phux-web", "clients/rune", "plugins/nvim"]) {
+  for (const dir of [".", "clients/rune", "plugins/nvim"]) {
     if (!healTarget(resolve(root, dir))) ok = false;
   }
   return ok;

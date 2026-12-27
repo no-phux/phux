@@ -6,11 +6,6 @@
 }:
 let
   inherit (pkgs.stdenv.hostPlatform) system;
-  webManifest = builtins.fromTOML (builtins.readFile ../clients/phux-web/Cargo.toml);
-  wasmBindgenPin = webManifest.dependencies.wasm-bindgen;
-  wasmBindgenVersion =
-    assert pkgs.lib.hasPrefix "=" wasmBindgenPin;
-    pkgs.lib.removePrefix "=" wasmBindgenPin;
   targets = {
     aarch64-darwin = "aarch64-apple-darwin";
     x86_64-darwin = "x86_64-apple-darwin";
@@ -19,7 +14,6 @@ let
   };
   # SHA-256 digests verified against downloaded bytes and upstream metadata:
   # https://api.github.com/repos/casey/just/releases/tags/1.60.0
-  # https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/tags/0.2.130
   # Linux assets are static musl binaries; no loader patching is needed.
   justDigests = {
     "1.60.0" = {
@@ -29,28 +23,7 @@ let
       x86_64-linux = "sha256-yPDDxDpK1AYYV6SR3OI0J/KCjyTP8uu23Y2AJLp5oTE=";
     };
   };
-  wasmBindgenDigests = {
-    "0.2.130" = {
-      aarch64-darwin = "sha256-uQ3bk1f1hLGviX1YrXfkzOK0j8F+KpZ7wkmof3KAlEQ=";
-      x86_64-darwin = "sha256-6yCcEVt8uVgyQjwao/TQbWxT9j73T8S2+3nvCy7qXxA=";
-      aarch64-linux = "sha256-mf/JPOgAgbkWMuK1ObeCghqPNDmrD93GRSh0YrL1XT0=";
-      x86_64-linux = "sha256-lofzu1Ubn2bzftMqQNeROgD3li22UwVOVoV7wwbDIn8=";
-    };
-  };
-  # Browser tooling follows the latest stable wasm-pack independently of the
-  # exact wasm-bindgen schema pin above. Official Linux assets are static musl.
-  # All hashes below match downloaded bytes and GitHub release asset digests:
-  # https://api.github.com/repos/wasm-bindgen/wasm-pack/releases/tags/v0.15.1
   # https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/tags/0.20.2
-  wasmPackVersion = "0.15.1";
-  wasmPackDigests = {
-    "0.15.1" = {
-      aarch64-darwin = "sha256-vK8qQYrjnIdLBy6hIv7FjhGXCGLL2P1Oyi8AoX92xTY=";
-      x86_64-darwin = "sha256-k4dxWtNFof5YdR1gyA9J2ROZV1QHKLr9BmjQBaN872I=";
-      aarch64-linux = "sha256-cASFPHklrhmEAztfJYZuxgS7ySHvlW1ebFWVvFr20ww=";
-      x86_64-linux = "sha256-QQEBAJc5udAcfVr/qq1unJoktMumeRpIBduOibm/evI=";
-    };
-  };
   # Only maintained Intel Darwin lags; the other three use nixpkgs unchanged.
   cargoDenyDigests = {
     "0.20.2" = {
@@ -92,33 +65,6 @@ in
         };
       };
 
-  wasm-bindgen-cli =
-    if pkgs.wasm-bindgen-cli.version == wasmBindgenVersion then
-      pkgs.wasm-bindgen-cli
-    else
-      pkgs.stdenvNoCC.mkDerivation {
-        pname = "wasm-bindgen-cli";
-        version = wasmBindgenVersion;
-        src = pkgs.fetchurl {
-          url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${wasmBindgenVersion}/wasm-bindgen-${wasmBindgenVersion}-${targets.${system}}.tar.gz";
-          hash =
-            (wasmBindgenDigests.${wasmBindgenVersion}
-              or (throw "No wasm-bindgen-cli digests pinned for ${wasmBindgenVersion}")
-            ).${system};
-        };
-        dontConfigure = true;
-        dontBuild = true;
-        installPhase = ''
-          runHook preInstall
-          mkdir -p $out/bin
-          install -m755 wasm-bindgen wasm-bindgen-test-runner wasm2es6js $out/bin/
-          runHook postInstall
-        '';
-        meta = pkgs.wasm-bindgen-cli.meta // {
-          platforms = builtins.attrNames targets;
-        };
-      };
-
   cargo-deny =
     if pkgs.cargo-deny.version == miseTools.cargo-deny then
       pkgs.cargo-deny
@@ -141,29 +87,6 @@ in
           runHook postInstall
         '';
         meta = pkgs.cargo-deny.meta;
-      };
-
-  wasm-pack =
-    if pkgs.wasm-pack.version == wasmPackVersion then
-      pkgs.wasm-pack
-    else
-      pkgs.stdenvNoCC.mkDerivation {
-        pname = "wasm-pack";
-        version = wasmPackVersion;
-        src = pkgs.fetchurl {
-          url = "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${wasmPackVersion}/wasm-pack-v${wasmPackVersion}-${targets.${system}}.tar.gz";
-          hash = wasmPackDigests.${wasmPackVersion}.${system};
-        };
-        dontConfigure = true;
-        dontBuild = true;
-        installPhase = ''
-          runHook preInstall
-          install -Dm755 wasm-pack $out/bin/wasm-pack
-          runHook postInstall
-        '';
-        meta = pkgs.wasm-pack.meta // {
-          platforms = builtins.attrNames targets;
-        };
       };
 
   python =

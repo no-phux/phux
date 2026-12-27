@@ -7,7 +7,6 @@ mod naming;
 mod tests;
 
 pub(crate) use create::name_taken;
-pub(crate) use create::{committed_session_error, report_create_session_error};
 pub(crate) use naming::check_name;
 pub(crate) use naming::new_session_name;
 pub(crate) use naming::requested_session_name;

@@ -124,7 +124,7 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
     );
 }
 
-/// A share link (`docs/remote.md#sharing-a-session-read-only`) needs no
+/// A share link needs no
 /// client certificate on a CA-verifying WSS listener: a browser has none.
 /// It is admitted as itself, with its bearer kept for live revocation.
 #[tokio::test]

@@ -42,10 +42,6 @@ const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves on
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[
-    row(
-        "defaults.term",
-        "every pane begins with `TERM=xterm-256color`; the startup file of your shell can set another",
-    ),
     does(
         "defaults.cwd-inheritance",
         "inherit-focused",
@@ -90,15 +86,21 @@ pub const UNUSED: &[Unused] = &[
     row("satellites[].color", COLOR),
     row(
         "projects",
-        "`phux project` does not run there; `phux new --cwd` begins a session in a folder",
+        "`phux project` is not in phux 2.0 yet; `phux new --cwd` begins a session in a folder",
     ),
     row("organize", JUDGE),
-    row("share", "`phux share` does not run there"),
+    row(
+        "share",
+        "`phux share create` shares a folder, and `phux config check` prints that line for each one here",
+    ),
     row("voice", "nothing there turns speech into text"),
-    row("mirrors", "nothing there mirrors a display or a window"),
+    row(
+        "mirrors",
+        "nothing there mirrors a display or a window; keep it until your 1.x sessions have come over",
+    ),
     row(
         "producers",
-        "none is started; `phux spawn -- COMMAND` runs one, but does not start it again",
+        "none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over",
     ),
     row("labs.block-model", "2.0 is what it tried out"),
     row("labs.resync-logs", "the 2.0 server logs no such thing"),
@@ -235,6 +237,28 @@ mod tests {
     }
 
     #[test]
+    fn each_shared_folder_of_1x_says_how_to_share_it_again() -> Result<(), ConfigError> {
+        let text = "[share]\nexcludes = [\".git\", \"my drafts\"]\n\
+                    [[share.entries]]\nname = \"notes\"\npath = \"~/it's here\"\n\
+                    [[share.entries]]\nname = \"plans\"\npath = \"/data/plans\"";
+        let report = check(text, Path::new("/nonexistent/config.toml"))?;
+        assert!(report.is_ok(), "{report:?}");
+        let said: Vec<_> = report.findings.iter().map(|one| &*one.message).collect();
+        for command in [
+            r"phux share create ~/'it'\''s here' --name notes --leave-out 'my drafts'",
+            "phux share create /data/plans --name plans --leave-out 'my drafts'",
+        ] {
+            assert!(said.iter().any(|one| one.ends_with(command)), "{said:?}");
+        }
+        let off = format!(
+            "[share]\nenabled = false\n{}",
+            &text[text.find("excl").unwrap_or(0)..]
+        );
+        assert_eq!(told(&off)?, ["share"]);
+        Ok(())
+    }
+
+    #[test]
     fn nothing_is_said_of_what_nobody_set_or_of_what_2_0_does_anyway() -> Result<(), ConfigError> {
         for text in [
             "",
@@ -281,10 +305,7 @@ mod tests {
     #[test]
     fn a_setting_is_found_by_itself_and_by_its_table() {
         assert_eq!(of("voice.timeout-secs").map(|one| one.key), Some("voice"));
-        assert_eq!(
-            of("defaults.term").map(|one| one.key),
-            Some("defaults.term")
-        );
+        assert_eq!(of("defaults.term"), None);
         assert_eq!(of("defaults.shell"), None);
         assert_eq!(
             of("sidebar.hosts-provider").map(|one| one.key),

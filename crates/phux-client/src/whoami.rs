@@ -16,6 +16,3 @@ pub struct WhoamiRequest {
     /// default.
     pub socket: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {}

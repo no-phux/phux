@@ -147,7 +147,7 @@ fn is_owner_socket(peer: &PeerIdentity) -> bool {
         && peer.uid == nix::unistd::geteuid().as_raw()
 }
 
-/// A share link's grant (`docs/remote.md#sharing-a-session-read-only`): list
+/// A share link's grant: list
 /// and read its one session, view-only, until the link expires. Only over a
 /// WebSocket, the one transport that admits a share link. It names no
 /// registry record: the pairing store's verdict on the bearer ends it live.

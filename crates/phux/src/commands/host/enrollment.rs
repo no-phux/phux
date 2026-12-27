@@ -11,7 +11,8 @@ use super::super::enroll::{
 use super::super::json_err::{CliError, codes};
 use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
-use super::super::{server_target, service};
+use super::super::service;
+use super::super::ssh_bootstrap::shell_quote;
 
 use super::HostRole;
 use super::add::{add_failure_error, registry_failure, reject_entry};
@@ -326,7 +327,11 @@ pub(super) fn report_registered(
             if let Ok(remote::Endpoint::Ssh(destination)) = remote::Endpoint::parse(&row.endpoint) {
                 let entry = remote::find(name);
                 let phux = entry.as_ref().map_or("phux", RemoteEntry::remote_phux);
-                let doctor = server_target::over_ssh(&destination, phux, "doctor");
+                let doctor = format!(
+                    "ssh {} {} doctor",
+                    shell_quote(&destination),
+                    shell_quote(phux)
+                );
                 rows.push((doctor, "what works there"));
             } else {
                 let relayed =

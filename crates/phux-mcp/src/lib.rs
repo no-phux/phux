@@ -143,8 +143,8 @@ fn write_schema() -> std::process::ExitCode {
 
 /// Run `phux mcp` with `args`, which are all that follows the verb.
 pub fn run(args: &[std::ffi::OsString]) -> std::process::ExitCode {
-    if let Err(message) = share_tools::validate_share_key() {
-        diagnostic("error", format_args!("{message}"));
+    if let Some(why) = share_tools::refusal() {
+        diagnostic("error", format_args!("{why}"));
         return std::process::ExitCode::from(2);
     }
     match parse_mode(args) {

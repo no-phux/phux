@@ -44,7 +44,7 @@ test("inline Rune recipe parity requires every ordered command and its effective
   expect(matches(`${commands[0]}\n# the remaining checks are absent`)).toBe(false);
   for (const directory of [
     ".",
-    "clients/phux-web",
+    "clients/other",
     "$RUNE",
     "${{ inputs.directory }}",
     "../clients/rune",

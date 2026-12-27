@@ -18,7 +18,7 @@ use super::pair::PairHost;
 #[usage(
     example = "phux share create ~/notes",
     example = "phux share write notes plan.md < plan.md",
-    example = "phux share link notes --for 1h",
+    example = "phux share link notes --ttl 1h",
     after_help = "See also: `phux cp` copies one file between computers, and `phux upload` and `phux download` move one to or from a server."
 )]
 pub(crate) struct ShareArgs {
@@ -188,11 +188,38 @@ pub(crate) enum ShareAction {
         /// The share, another block, or the name of a session.
         name: String,
         /// How long it lasts, at most 1d.
-        #[usage(long = "for", default = "1h", value_name = "DURATION")]
-        lasts: DurationArg<Secs, 1_000, DAY_MS>,
+        #[usage(long, default = "1h", value_name = "DURATION")]
+        ttl: DurationArg<Secs, 1_000, DAY_MS>,
         /// The `HOST:PORT` or `wss://` address that browsers reach, instead of
         /// the server's own.
         #[usage(long, value_name = "HOST:PORT")]
         host: Option<PairHost>,
     },
+}
+
+impl ShareAction {
+    /// The share that is asked. A new one has none, and a link is made only on
+    /// the computer that it leads to.
+    pub(crate) const fn share(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Create { .. } | Self::Link { .. } => None,
+            Self::Ls { name, .. }
+            | Self::Read { name, .. }
+            | Self::Write { name, .. }
+            | Self::Edit { name, .. }
+            | Self::Grep { name, .. }
+            | Self::Mv { name, .. }
+            | Self::Rm { name, .. }
+            | Self::Restore { name, .. }
+            | Self::Changes { name, .. } => Some(name),
+        }
+    }
+
+    /// Whether every file stays as it is.
+    pub(crate) const fn only_reads(&self) -> bool {
+        matches!(
+            self,
+            Self::Ls { .. } | Self::Read { .. } | Self::Grep { .. } | Self::Changes { .. }
+        )
+    }
 }

@@ -118,10 +118,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     },
     EnvGroup {
         title: "Read by the MCP server",
-        about: "The launcher sets this for a share-only MCP process. A nonblank UTF-8 \
-                value limits its tools to share tools and operation status; an empty, \
-                blank or non-UTF-8 value refuses startup. It does not authenticate \
-                the caller or scope share access: calls still use the owner Unix socket.",
+        about: "Set for a `phux mcp` that is to have the tools for shares and no others. It \
+                limits the tools and not the shares.",
         names: &["PHUX_SHARE_KEY"],
     },
     EnvGroup {
@@ -168,8 +166,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_ENSURE_TIMEOUT_SECS",
             "PHUX_FRAME_INTERVAL_MS",
             "PHUX_INPUT_GRACE_MS",
-            "PHUX_MISSION_PROJECTOR_DELAY_MS",
-            "PHUX_MISSION_SUBSCRIBE_AFTER",
             "PHUX_NO_PANE_SCOPE",
             "PHUX_PLUGIN_GIT_TIMEOUT_MS",
             "PHUX_REC_MARK_DIR",
@@ -213,7 +209,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_BLESS_FROZEN",
             "PHUX_BLESS_WEB_FIXTURE",
             "PHUX_BLOOD_CLIENT",
-            "PHUX_BUILD_ANCESTORS",
             "PHUX_BUILD_BLOOD",
             "PHUX_BUILD_CHANNEL",
             "PHUX_BUILD_SHA",
@@ -262,7 +257,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_UPDATE_MIGRATE_GOLDENS",
             "PHUX_UPDATE_MISSION_GOLDENS",
             "PHUX_UPDATE_WIRE_SCHEMA",
-            "PHUX_VERSION_LABEL",
             "PHUX_WORKTREE_LEASE_SECONDS",
             "PHUX_WORKTREE_OWNER",
             "PHUX_WORKTREE_TAKEOVER",

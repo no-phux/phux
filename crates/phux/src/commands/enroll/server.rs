@@ -17,7 +17,19 @@ const OWNER_ONLY: &str = "umask 077;";
 /// already runs.
 const SERVICE_ALREADY_RUNNING: &str = "phux service already running";
 
-/// [`ensure_remote_server`] once `phux` is known to be there. Under
+/// Start the server on `ssh_host` the way it is set up there, which changes
+/// nothing of that.
+pub(crate) fn start_remote_server(ssh_host: &str, remote_phux: &str) -> Result<(), EnrollFailure> {
+    remote_phux_version(ssh_host, remote_phux)?;
+    let started = ssh_run(ssh_host, &[OWNER_ONLY, remote_phux, "service", "start"])
+        .map_err(EnrollFailure::SshUnreachable)?;
+    if started.status.success() {
+        return Ok(());
+    }
+    Err(EnrollFailure::NotListening(started.failure_detail()))
+}
+
+/// Make sure a server runs on `ssh_host`, where `phux` is known to be. Under
 /// [`ServicePolicy::Install`], `phux service install --quic` covers every state:
 /// no unit (written and started), a stopped unit (reloaded), or a live server
 /// holding the socket (refused, then answered with `--adopt`). Anything else

@@ -1,4 +1,4 @@
-//! Read-only share links (`docs/remote.md#sharing-a-session-read-only`).
+//! Read-only share links.
 //!
 //! A share link is a pairing-store credential: a SHA-256 verifier in the
 //! owner-only `remote-tokens` file, compared in constant time, listed by

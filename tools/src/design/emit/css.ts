@@ -1,5 +1,5 @@
 /**
- * tokens/css/phux-tokens.css for the website, phux-web and phux-org: `--phux-*` custom properties
+ * tokens/css/phux-tokens.css for the website and phux-org: `--phux-*` custom properties
  * for both modes and every accessibility mode, plus an `@theme inline` block for Tailwind v4.
  */
 import type { Mode, Roles } from "../derive.ts";

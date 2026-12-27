@@ -13,7 +13,6 @@ use phux_server::auth::{LinkTo, default_token_store_path, mint_share_link};
 use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
-use crate::commands::attach::far;
 use crate::commands::duration::{DAY_MS, DurationArg, Secs};
 use crate::commands::pair::{PairHost, advertised_wss_url};
 
@@ -30,15 +29,12 @@ pub(super) async fn link(
     if let Some(no) = crate::commands::policy::locked(Feature::Pairing) {
         return Err(Refusal::from_error(no, EXIT_FAILURE));
     }
-    if far::asked().is_some() {
-        let why = "a link is made on the computer that it leads to";
-        return Err(refused(why, "run this command there"));
-    }
     let (to, warning) = two.shown_by(name).await?;
     if let Some(warning) = warning {
         warn!("{warning}");
     }
     let socket = two.socket.clone();
+    let is_own = host.is_none();
     let url = tokio::task::spawn_blocking(move || advertised_wss_url(&socket, host.as_ref()));
     let url = url.await.map_err(|why| refused(why.to_string(), ""))?;
     let url = url.map_err(|why| refused(why, "start the server in paired mode first"))?;
@@ -65,6 +61,12 @@ pub(super) async fn link(
         })));
     }
     outln!("{link}");
+    if is_own {
+        warn!(
+            "a browser opens it only if it trusts the certificate there, and phux's own is not \
+             one that it does; `--host` names an address that has one"
+        );
+    }
     info!("whoever has this link sees {name} until {ends}, and can change nothing");
     info!("`phux pair revoke {}` ends it before", made.id);
     Ok(ExitCode::SUCCESS)

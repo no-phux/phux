@@ -399,7 +399,7 @@ pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
 /// manager. A newer server is left alone. Best-effort: on refusal the old
 /// server keeps running.
 fn reconcile_version_skew(socket_path: &Path) {
-    let ours = env!("PHUX_VERSION_LABEL");
+    let ours = phux_config::build_name::label();
     let Some(theirs) = phux_server::health::running_version() else {
         return;
     };

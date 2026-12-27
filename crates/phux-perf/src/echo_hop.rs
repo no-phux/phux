@@ -1,9 +1,9 @@
 //! Keystroke-echo hop trace.
 //!
 //! `PHUX_ECHO_HOPS` is a path. When it is set, each hop appends one line
-//! `pid <TAB> hop <TAB> unix_nanos <TAB> thread` so a bench can diff the
-//! client and the server on one clock and see each change of thread
-//! (`benchmarks/echo_hops.py`). Unset, [`record`] is a relaxed load and returns.
+//! `pid <TAB> hop <TAB> unix_nanos <TAB> thread`, which says where the time of a
+//! typed key goes when `blood-echo` finds it slow. Unset, [`record`] is a relaxed
+//! load and returns.
 //! `PHUX_ECHO_FAST=0` turns off the inline PTY write and the small-frame
 //! stdout write; the hops stay armed so a before/after uses one binary.
 

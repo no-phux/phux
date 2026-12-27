@@ -24,6 +24,8 @@ use crate::state::ApprovalLimits;
 pub struct Settings {
     /// What runs in a terminal that was opened with nothing to run.
     pub shell: String,
+    /// What a new terminal is called in `TERM`, or `auto`.
+    pub(super) term: String,
     /// The first session, for a client that leaves it to the server.
     pub(super) first: FirstSession,
     /// When the computer is kept awake, until a client says otherwise.
@@ -51,6 +53,7 @@ impl Settings {
     pub fn fixed(config: &Config) -> Self {
         Self {
             shell: resolve_shell(config.defaults.shell.as_deref()),
+            term: config.defaults.term.clone(),
             first: FirstSession::of(&config.defaults),
             awake: config.defaults.keep_awake,
             forward: config.forward.clone(),

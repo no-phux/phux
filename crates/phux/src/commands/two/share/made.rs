@@ -14,7 +14,6 @@ use phux_share::{CREATOR, FLAVOR, JSON};
 use super::super::open::{beside, is_taken, put, say_made};
 use super::super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::SpawnSplit;
-use crate::commands::attach::far;
 
 /// Where shares are: with whoever sees another session, one in it would be
 /// shared too.
@@ -59,11 +58,7 @@ fn refused(why: impl Into<String>) -> Refusal {
 
 /// What to share, and what it is called.
 fn options(path: &Path, leave_out: Vec<String>) -> Result<(Options, String), Refusal> {
-    let whole = if far::asked().is_some() {
-        there(path)?
-    } else {
-        here(path)?
-    };
+    let whole = here(path)?;
     let text = |path: &Path| {
         let text = path.to_str().map(str::to_owned);
         text.ok_or_else(|| refused(format!("{} is no text", path.display())))
@@ -101,19 +96,6 @@ fn here(path: &Path) -> Result<Whole, Refusal> {
     Ok(Whole {
         is_file: !path.is_dir(),
         path,
-    })
-}
-
-/// A folder of another computer, which knows best whether it is there.
-fn there(path: &Path) -> Result<Whole, Refusal> {
-    if !path.is_absolute() {
-        return Err(refused(
-            "give the whole path of a folder on another computer",
-        ));
-    }
-    Ok(Whole {
-        path: path.to_owned(),
-        is_file: false,
     })
 }
 

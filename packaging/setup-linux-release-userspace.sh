@@ -25,6 +25,7 @@ apt-get install -y --no-install-recommends \
     curl \
     g++-12 \
     gcc-12 \
+    gh \
     git \
     jq \
     mold \

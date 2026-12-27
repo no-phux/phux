@@ -66,7 +66,7 @@ async fn a_link_to_a_block_shows_it_and_nothing_beside_it() -> Tested {
             return Err("no host".into());
         };
         let said = format!("{read:?}");
-        let host = read.view.read()?;
+        let host = &read.view;
         assert_eq!(host.sessions.len(), 1, "{host:?}");
         let session = wire::SessionKey::from_bytes(*place.ours.as_bytes());
         let read = guest.ask(|request_id| {

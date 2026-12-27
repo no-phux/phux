@@ -93,9 +93,7 @@ fn lookup(name: &str) -> Option<&'static ToolSpec> {
 ///
 /// An unknown tool, a malformed argument, or any underlying failure.
 pub(crate) async fn dispatch(name: &str, args: &Value) -> Result<Value, ToolError> {
-    if !crate::share_tools::admits(name) {
-        return Err(crate::share_tools::owner_socket_refused(name));
-    }
+    crate::share_tools::check(name, args)?;
     // ADR-0128: confirm before any parsing, socket resolution, or traffic.
     crate::annotations::require_confirmation(name, args)?;
     let spec = lookup(name).ok_or_else(|| ToolError::new(format!("unknown tool: {name}")))?;
@@ -107,10 +105,6 @@ async fn run(spec: &'static ToolSpec, args: &Value) -> Result<Value, ToolError> 
     let phux = CliAdapter::discover;
     match spec.handler {
         Handler::Verb => crate::verb::call(spec, args, &phux()).await,
-        // The client in `share_tools` speaks to a 1.x server only.
-        Handler::ByName(_) if crate::share_tools::is_verb(spec.name, args) => {
-            crate::verb::call(spec, args, &phux()).await
-        }
         Handler::InProcess(call) => call(args).await,
         Handler::ByName(call) => call(spec.name, args).await,
         Handler::Cli(call) => {

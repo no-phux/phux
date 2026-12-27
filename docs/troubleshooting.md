@@ -117,5 +117,5 @@ did, what you expected and what happened. Or ask on
 ## Looking for something?
 
 - [Server logs](./reference/cli.md#phux-logs)
-- <a id="shares"></a>[Errors from shared files](./share.md#errors)
+- [Commands that phux 2.0 does not have yet](./compatibility.md#not-in-phux-20-yet)
 - <a id="downgrading"></a>[Go back to an older phux](./install-options.md#downgrading)

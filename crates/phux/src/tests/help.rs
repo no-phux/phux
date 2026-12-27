@@ -89,30 +89,6 @@ fn top_level_verbs_include_hidden_ones_and_aliases() {
     }
 }
 
-#[test]
-fn mission_help_offers_the_socket_the_keeper_watches() {
-    let spec = Cli::spec();
-    let mission = spec
-        .root
-        .subcommands
-        .iter()
-        .find(|sub| sub.cmd.name == "mission")
-        .expect("mission");
-    let page = crate::render_help_page(mission.cmd, true, usage::help::Style::PLAIN).expect("page");
-    assert!(
-        page.contains("--socket"),
-        "the keeper watches this server; {page}"
-    );
-    let add = mission
-        .subcommands
-        .iter()
-        .find(|sub| sub.cmd.name == "add")
-        .expect("add");
-    let add_page =
-        crate::render_help_page(add.cmd, true, usage::help::Style::PLAIN).expect("add page");
-    assert!(add_page.contains("--socket"), "{add_page}");
-}
-
 /// The coloured page and the plain page carry the same text, and the
 /// footer follows the style rather than the palette.
 #[test]

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::box_there::Any;
 use crate::cli::{Said, phux, phux_command};
 use crate::devices::dials;
 use crate::line::Computer;
@@ -141,6 +142,16 @@ fn no_path_leaves_a_share() -> Tested {
 #[test]
 fn a_share_goes_on_after_the_server_was_away() -> Tested {
     let (mut server, folder) = with_notes()?;
+    let away = folder.with_file_name("away");
+    std::fs::rename(&folder, &away)?;
+    server.crash();
+    let ended = || {
+        let said = share(&server, &["ls", "notes"]);
+        said.err.contains("`phux relaunch`").then_some(said)
+    };
+    assert_ne!(until("the share without its folder", ended).code, Some(0));
+    std::fs::rename(&away, &folder)?;
+    phux(&server, &["relaunch", "notes"]).ok();
     server.crash();
     let read = || {
         let said = share(&server, &["read", "notes", "plan.md"]);
@@ -151,7 +162,7 @@ fn a_share_goes_on_after_the_server_was_away() -> Tested {
     assert_ne!(twice.code, Some(0), "{twice:?}");
 
     // To end it takes nothing away.
-    phux(&server, &["rm", "--yes", "notes"]).ok();
+    phux(&server, &["kill", "--yes", "notes"]).ok();
     assert_ne!(share(&server, &["ls", "notes"]).code, Some(0));
     assert_eq!(
         std::fs::read_to_string(folder.join("plan.md"))?,
@@ -175,10 +186,37 @@ fn a_share_of_one_file_has_that_file_alone() -> Tested {
     Ok(())
 }
 
+/// Whether phux here dials the other computer, or the server here is linked.
+#[test]
+fn a_share_of_another_computer_is_worked_in_from_here() -> Tested {
+    for reaches in [Any::adds, Any::links] {
+        let (near, far) = (Any::start(2), Any::start(2));
+        let folder = far.home().join("notes");
+        std::fs::create_dir(&folder)?;
+        std::fs::write(folder.join("a.md"), "one")?;
+        far.does(&["share", "create", folder.to_str().ok_or("no text")?]);
+        let shown = far.does(&["resource", "show", "notes", "--json"]);
+        let shown: Value = serde_json::from_str(&shown)?;
+        let at = format!("box/{}", shown["resource"].as_str().ok_or("no number")?);
+        reaches(&near, &far);
+
+        let read = || {
+            let said = near.says(&["share", "read", "box/notes", "a.md"]);
+            (said.code == Some(0)).then_some(said.out)
+        };
+        assert_eq!(until("the share there", read), "one");
+        near.does(&["share", "edit", &at, "a.md", "--old", "one", "--new", "two"]);
+        assert_eq!(std::fs::read_to_string(folder.join("a.md"))?, "two");
+        let link = ["share", "link", &at, "--host", "box.test:7443"];
+        assert_ne!(near.says(&link).code, Some(0));
+    }
+    Ok(())
+}
+
 /// The key of a block, in the words of a grant.
 fn key_of(here: &Computer, name: &str) -> Tested<String> {
     let shown = here.phux(&["resource", "show", name, "--json"])?.json();
-    let key = shown["resource"]["key"].as_str().ok_or("no key")?;
+    let key = shown["block"]["id"].as_str().ok_or("no key")?;
     Ok(key.to_owned())
 }
 
@@ -220,19 +258,15 @@ fn a_guest_has_the_share_they_were_given() -> Tested {
             let said = here.phux(&[&["share", "--json"], private].concat())?;
             assert_eq!(said.refusal().0, "no_such_target", "{verbs}");
         }
+        // A change goes to another computer by number alone.
+        let at = here.phux(&["resource", "show", "notes", "--json"])?.json();
+        let at = format!("near/{}", at["resource"].as_str().ok_or("no number")?);
         let edits = [
-            "share",
-            "edit",
-            "near/notes",
-            "a.md",
-            "--old",
-            "notes",
-            "--new",
-            "ours",
+            "share", "edit", &at, "a.md", "--old", "notes", "--new", "ours",
         ];
         let said = here.phux(&edits)?;
         assert_eq!(said.code == Some(0), writes, "{verbs}: {said:?}");
-        let ends = here.phux(&["rm", "--yes", "near/notes"])?;
+        let ends = here.phux(&["kill", "--yes", &at])?;
         assert_ne!(ends.code, Some(0), "{verbs}: {ends:?}");
         let there = std::fs::read_to_string(here.home.path().join("notes/a.md"))?;
         assert_eq!(there, if writes { "ours" } else { "notes" });
@@ -245,7 +279,8 @@ fn a_guest_has_the_share_they_were_given() -> Tested {
 /// A link names the one block, and goes with it.
 #[test]
 fn a_link_ends_with_its_share() -> Tested {
-    let mut paired = Paired::at(Computer::socket, two_shares)?;
+    let scope = |here: &Computer| Ok(format!("observe@resource:{}", two_shares(here)?));
+    let mut paired = Paired::at(Computer::socket, scope)?;
     let here = &paired.here;
     let made = here.phux(&[
         "share",
@@ -282,7 +317,7 @@ fn a_link_ends_with_its_share() -> Tested {
 
     let block = here.phux(&["resource", "show", "@2", "--json"])?;
     assert!(block.out.contains("notes"), "{block:?}");
-    here.does(&["rm", "--yes", "@2"])?;
+    here.does(&["kill", "--yes", "@2"])?;
     until("the link to end", || {
         (is_there() == Some(false)).then_some(())
     });

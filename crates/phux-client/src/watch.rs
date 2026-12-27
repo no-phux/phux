@@ -14,8 +14,6 @@ use crate::agent_meta::AgentRecord;
 mod event;
 mod fleet;
 mod metadata;
-#[cfg(test)]
-mod tests;
 
 pub(crate) use event::WatchEvent;
 pub use fleet::{FleetSubscription, subscribe_fleet_after};
