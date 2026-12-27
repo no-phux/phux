@@ -246,7 +246,8 @@ priv fn help_button(f: desk.base.Facts, help: Help, computer: str, mut v: ui.Vie
 
 /// The ground of the row with the keyboard is drawn below the rows.
 priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    let left = if r.folded is .Some(_) { ARROW } else { inset(r.depth) }
+    // What stands for no pane has no picture, and begins where the names beside them do.
+    let left = if r.folded is .Some(_) { ARROW } else if r.depth == 2 && r.pane is .None { inset(r.depth) + ICON + GAP } else { inset(r.depth) }
     ui.Style {
         pad: ui.Insets { left, top: 0.0, right: PAD, bottom: 0.0 },
         radius: f.look.finish.pill, hover_bg: if r.here || r.to is .None && r.lost is .None { .None } else { .Some(f.look.under) },
