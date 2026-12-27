@@ -385,8 +385,8 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    # tests-x86, browser, rune and rest go on after it, and open an issue when they are red.
-    needs: [plan, engine, test-build, tests, client, terminal, cli, cli-mac]
+    # browser, rune and rest go on after it, and open an issue when they are red.
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/BLOOD' &&
@@ -510,4 +510,4 @@ jobs:
       title: The blood channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
-      about: What x86_64, browser, rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.
+      about: What browser, rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.

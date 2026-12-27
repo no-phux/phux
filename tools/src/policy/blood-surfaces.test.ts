@@ -22,7 +22,7 @@ const JUDGES = [
   "rest",
 ];
 /** Those that go on after phux and its app are out. What is red there opens the issue. */
-const AFTER = ["tests-x86", "browser", "rune", "rest", "desktop"];
+const AFTER = ["browser", "rune", "rest", "desktop"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -117,8 +117,7 @@ test("the blood channel is built beside the tests and published after those that
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // The issue names those that come later.
   const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
-  for (const name of ["x86_64", "browser", "rune", "rest", "scripts"])
-    expect(about).toContain(name);
+  for (const name of ["browser", "rune", "rest", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
