@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use bytes::BytesMut;
 use futures_util::{SinkExt as _, StreamExt as _};
+use phux_chat::{ADD, MEMBER, Member, REMOVE};
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
 use phux_dial::tls::{CertTrust, client_config};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hello, Target};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{TELL, TELL_FORMAT, Tell, WhenBusy};
 use serde_json::Value;
@@ -125,6 +127,21 @@ fn invited(host: &Host, args: &[&str]) -> Tested<(String, String)> {
     Ok((ticket.to_owned(), id.to_owned()))
 }
 
+/// Use a method of the block, or why not.
+fn uses(
+    client: &mut Client,
+    block: BlockKey,
+    method: &str,
+    args: wire::Opaque,
+) -> Result<(), wire::server::Failed> {
+    let to = Target::Block(wire::BlockRef {
+        host: same(&client.host),
+        block: same(&block),
+    });
+    let operation = OperationId::from_bytes(rand_bytes());
+    client.call(to, method, args, operation, false).map(drop)
+}
+
 /// Say it to the block, or why not.
 fn says(client: &mut Client, chat: BlockKey, text: &str) -> Result<(), wire::server::Failed> {
     let tell = Tell {
@@ -132,13 +149,7 @@ fn says(client: &mut Client, chat: BlockKey, text: &str) -> Result<(), wire::ser
         when_busy: WhenBusy::default(),
     };
     let args = serde_json::to_vec(&tell).unwrap_or_default();
-    let to = Target::Block(wire::BlockRef {
-        host: same(&client.host),
-        block: same(&chat),
-    });
-    let args = wire::Opaque::new(TELL_FORMAT, args);
-    let operation = OperationId::from_bytes(rand_bytes());
-    client.call(to, TELL, args, operation, false).map(drop)
+    uses(client, chat, TELL, wire::Opaque::new(TELL_FORMAT, args))
 }
 
 fn said(host: &Host) -> Tested<Vec<(String, String)>> {
@@ -185,6 +196,16 @@ fn two_browsers_and_the_owner_chat() -> Tested {
 
     assert_eq!(says(&mut first, talk, "hello"), Ok(()));
     assert_eq!(says(&mut second, talk, "hi Ana"), Ok(()));
+    for method in [ADD, REMOVE] {
+        let agent = Member {
+            block: talk,
+            at: "@1".to_owned(),
+        };
+        let args = wire::Opaque::new(MEMBER, serde_json::to_vec(&agent)?);
+        let no = uses(&mut first, talk, method, args).err();
+        let no = no.ok_or("a guest changed who is in the chat")?;
+        assert_eq!(no.code, ErrorCode::PermissionDenied, "{method}: {no:?}");
+    }
     host.here.does(&["chat", "send", "talk", "-m", "welcome"])?;
     let mut again = ana.comes_back(&host)?;
     again.greet(Hello::new("a browser"));

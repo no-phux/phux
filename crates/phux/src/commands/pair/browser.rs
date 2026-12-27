@@ -37,7 +37,7 @@ impl Asked<'_> {
         let registry = WorkloadPaths::from_env().registry;
         let invite = self.whom.invite();
         tickets::may_in_browser(&registry, invite.may).map_err(|why| refused(why.to_string()))?;
-        let seconds = self.expires.map_or(TAB_SECONDS, |said| said.secs_i64());
+        let seconds = self.expires.map_or(TAB_SECONDS, Expiry::secs_i64);
         if seconds > TAB_SECONDS {
             let why = "a guest in a browser comes for a day at most: `--expires 24h` or less";
             return Err(refused(why.to_owned()));

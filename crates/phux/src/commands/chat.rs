@@ -138,7 +138,11 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
             host,
             json,
         } => {
-            let way = browser.then_some(host);
+            let way = if browser {
+                Way::Browser(host)
+            } else {
+                Way::Phux
+            };
             invite(&chat, &person, way, json.json, socket).unwrap_or_else(|code| code)
         }
         ChatAction::Join { link, name } => match join(&link, name.as_deref()) {
@@ -149,11 +153,18 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
+/// What the invited person opens the link with.
+enum Way {
+    Phux,
+    /// And where that reaches this server, if it was said.
+    Browser(Option<String>),
+}
+
 /// Only to a chat: whoever may type into a terminal may run what they like.
 fn invite(
     chat: &str,
     person: &str,
-    browser: Option<Option<String>>,
+    way: Way,
     json: bool,
     socket: Option<PathBuf>,
 ) -> Result<ExitCode, ExitCode> {
@@ -167,9 +178,9 @@ fn invite(
         "--may=type".to_owned(),
         format!("--as={person}"),
     ];
-    match browser {
-        None => line.push(format!("--name={}", found.name)),
-        Some(host) => {
+    match way {
+        Way::Phux => line.push(format!("--name={}", found.name)),
+        Way::Browser(host) => {
             line.push("--browser".to_owned());
             line.extend(host.map(|host| format!("--host={host}")));
         }
