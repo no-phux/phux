@@ -5,7 +5,7 @@ use crate::commands::enroll::{self, EnrollFailure};
 
 /// What it takes to start the server there over ssh.
 pub(crate) struct Stopped {
-    target: RemoteTarget,
+    pub(super) target: RemoteTarget,
     entry: RemoteEntry,
     /// The destination the entry was set up through; failing that, the
     /// `user@host` the operator typed (an ssh alias with a user survives),

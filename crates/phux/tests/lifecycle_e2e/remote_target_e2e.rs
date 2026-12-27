@@ -358,7 +358,7 @@ fn a_computer_that_ssh_does_not_reach_either_is_refused_with_both_reasons() {
     let ssh = home.dir.path().join("fake-ssh");
     let script =
         "#!/bin/sh\necho 'ssh: connect to host mini port 22: No route to host' >&2\nexit 255\n";
-    crate::common::write_executable(&ssh, script.to_owned());
+    crate::common::write_executable(&ssh, script);
 
     let seen = home.run_until(&["attach", "me@mini"], &ssh, "shows whether it answers");
     for reason in [

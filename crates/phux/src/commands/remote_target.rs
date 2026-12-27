@@ -265,7 +265,7 @@ fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
             );
         }
     }
-    let entry = match register_over_ssh(&args.target, ssh_host, Some(&entry)) {
+    let entry = match register_over_ssh(&stopped.target, ssh_host, Some(&entry)) {
         Ok(entry) => entry,
         Err(err) => {
             error!("{name}: {}", err.message);

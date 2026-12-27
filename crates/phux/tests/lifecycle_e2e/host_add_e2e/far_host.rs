@@ -151,9 +151,20 @@ impl FarHost {
     }
 
     fn kill_server(&self) -> Output {
+        self.phux_there(&["kill", "--server"])
+    }
+
+    /// Take `credential` back on the far host.
+    pub(super) fn revoke(&self, credential: &str) {
+        let out = self.phux_there(&["pair", "revoke", credential]);
+        assert!(out.status.success(), "pair revoke: {}", stderr(&out));
+    }
+
+    /// Run `phux <args...>` as the far host does.
+    fn phux_there(&self, args: &[&str]) -> Output {
         super::common::phux_cmd(crate::runner::phux_bin())
             .envs(hermetic_env(self.dir.path()))
-            .args(["kill", "--server"])
+            .args(args)
             .stdin(Stdio::null())
             .output()
             .expect("run phux")

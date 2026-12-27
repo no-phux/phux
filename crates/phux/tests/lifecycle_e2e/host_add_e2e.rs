@@ -185,3 +185,41 @@ fn host_add_install_puts_phux_on_a_host_without_it() {
     let curl = std::fs::read_to_string(host.dir.path().join("curl-calls")).unwrap_or_default();
     assert_eq!(curl.lines().count(), 1, "installed once: {curl}");
 }
+
+/// A server that answers and says no is not repaired: neither one with
+/// another certificate, nor one that no longer knows the key.
+#[test]
+#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
+fn an_attach_that_is_refused_starts_nothing_and_pairs_with_nobody() {
+    let host = FarHost::start();
+    let port = host.port.to_string();
+    let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+
+    let config = host.dir.path().join("config/phux/config.toml");
+    let paired = host.config();
+    let pin = paired
+        .lines()
+        .find(|line| line.starts_with("cert-fingerprint"))
+        .expect("the entry pins the certificate");
+    let another = format!("cert-fingerprint = \"{}\"", "ab".repeat(32));
+    std::fs::write(&config, paired.replace(pin, &another)).expect("pin another certificate");
+    assert_refused(&host, "another certificate");
+
+    std::fs::write(&config, &paired).expect("pin the right one again");
+    let out = host.phux(&["whoami", "--remote", "box", "--json"]);
+    let me: serde_json::Value = serde_json::from_slice(&out.stdout).expect("whoami --json");
+    let credential = me["credential_id"].as_str().expect("a paired credential");
+    host.revoke(credential);
+    assert_refused(&host, "a key that was revoked");
+}
+
+/// `phux attach box` fails, with nothing done over ssh or to the entry.
+fn assert_refused(host: &FarHost, why: &str) {
+    let (calls, config) = (host.ssh_calls(), host.config());
+    let seen = host.run_until(&["attach", "box"], "hint:");
+    assert!(seen.contains("the computer 'box'"), "{why}: {seen}");
+    assert!(!seen.contains("\u{1b}[?1049h"), "{why}: attached: {seen}");
+    assert_eq!(host.ssh_calls(), calls, "{why}: {seen}");
+    assert_eq!(host.config(), config, "{why}: {seen}");
+}
