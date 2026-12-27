@@ -495,6 +495,7 @@ fn a_wait_bound_to_stdin_ends_with_its_caller_and_takes_nothing() {
 fn a_claim_after_the_state_was_deleted_is_in_the_new_store() {
     let mut cli = CliStore::new();
     let state = cli.root.path().join("state/phux-lease-test");
+    cli.json("@749", &["claim", "list", "--json"], 0);
     std::fs::remove_dir_all(&state).unwrap();
     let take = ["claim", "take", "/workspace/a", "--json"];
     cli.json("@749", &take, 0);

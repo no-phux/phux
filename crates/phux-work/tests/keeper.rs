@@ -312,12 +312,21 @@ fn leaves(keeper: Keeper) -> KeeperExit {
     keeper.join().expect("join").expect("keeper")
 }
 
+/// A keeper that has answered, so its store is open, and whose folder was
+/// deleted then.
+fn start_and_lose_the_store() -> (tempfile::TempDir, Endpoint, Keeper) {
+    let (root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let client = Client::new(endpoint.clone(), None);
+    client.add(add("phux", "before")).expect("add");
+    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    (root, endpoint, keeper)
+}
+
 /// A state folder that was deleted, as by an uninstall, comes back only with a
 /// store of its own.
 #[test]
 fn a_keeper_whose_store_is_gone_ends() {
-    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
-    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    let (_root, endpoint, keeper) = start_and_lose_the_store();
     assert_eq!(leaves(keeper), KeeperExit::Gone);
     assert!(!endpoint.socket.exists(), "it takes its socket with it");
     assert!(!endpoint.store.exists(), "and makes nothing anew");
@@ -328,6 +337,8 @@ fn a_keeper_whose_store_is_gone_ends() {
 #[test]
 fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
     let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
+    let client = Client::new(endpoint.clone(), None);
+    client.add(add("phux", "before")).expect("add");
     std::fs::remove_file(&endpoint.socket).expect("remove");
     std::fs::write(&endpoint.socket, "of another").expect("write");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
@@ -339,8 +350,7 @@ fn a_keeper_whose_socket_is_gone_ends_and_leaves_the_next_ones() {
 /// What it would write is lost, so it carries nothing out.
 #[test]
 fn a_keeper_whose_store_is_gone_takes_no_request() {
-    let (_root, endpoint, keeper) = start_keeper(Duration::from_secs(600));
-    std::fs::remove_dir_all(endpoint.store.parent().expect("a folder")).expect("remove");
+    let (_root, endpoint, keeper) = start_and_lose_the_store();
     let added = Client::new(endpoint, None).add(add("phux", "lost"));
     assert!(added.is_err(), "{added:?}");
     assert_eq!(leaves(keeper), KeeperExit::Gone);
