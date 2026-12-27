@@ -1,0 +1,23 @@
+namespace desk.app
+
+test "Glass reserves a draggable gutter and Classic recovers its columns" {
+    let s = met()?
+    let a = move s.app
+    let _ = a.settle()
+    let cols = a.windows[0].facts.frames[0].tiles[0].cols
+    a.manner.glass = true
+    let _ = a.settle()
+    let frame: view desk.base.Frame = a.windows[0].facts.frames[0]
+    assert frame.tiles.len() == 2
+    let .Some(left) = frame.tiles[0].surface else { assert false; return }
+    let .Some(right) = frame.tiles[1].surface else { assert false; return }
+    assert right.x - left.right() >= EDGE
+    assert left.y == frame.tiles[0].head.y
+    assert left.bottom() > frame.tiles[0].at.bottom()
+    assert left.x < frame.tiles[0].at.x
+    assert a.windows[0].facts.dividers.any({ d => d.upright && d.at.x <= left.right() && d.at.right() >= right.x })
+    a.manner.glass = false
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].tiles[0].surface is .None
+    assert a.windows[0].facts.frames[0].tiles[0].cols == cols
+}

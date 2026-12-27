@@ -184,7 +184,12 @@ pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
 
 pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     p.manner = manner
-    for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
+    for g in mut p.all {
+        g.view.min_contrast = manner.contrast
+        g.view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
+        g.blinks = manner.blinks
+        g.seen = .None
+    }
 }
 
 /// The cells of a screen. One that is not measured yet has those of another.
@@ -208,6 +213,7 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
+    view.bg_alpha = if p.manner.glass { 0.0 } else { 1.0 }
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }

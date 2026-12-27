@@ -102,7 +102,7 @@ priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
     // Beside the letters of both sides there is the same room.
     v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
         let r = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
-        if drawn { let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line }) }
+        if drawn && !f.glass { let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line }) }
     }
     v.describe(0, if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
     v.on_drag { e =>

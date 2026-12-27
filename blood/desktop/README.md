@@ -81,9 +81,9 @@ Rules:
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
-- What the app says by itself never lies over the text of a pane: a short message stands beside a name
-  (`Frame.aside`), and the rest are cards beside Find, or below the panes without the list (`base/said.blood`,
-  `app/cards.blood`). An area gives the words and their height, and draws with `desk.base.card`.
+- Feedback and Undo share the bottom-right corner without resizing panes (`app/cards.blood`, `desk.base.toast`).
+  Connection notices stay beside a name (`Frame.aside`) where they fit. Longer notices and requests have their
+  own cards beside Find or below the panes. An area gives the words and their height and draws with `desk.base.card`.
 - `Move` and `Shut` are remembered in `app/moves.blood`, and the command `undo` takes them back. A pane that was
   closed with "Keep it running" is in `Session.hidden`, and `Visit` brings it back.
 - `changes` is drawn beside the panes (`Facts.dock`) and not over them. Its `Over` says only that it has the keyboard, so
@@ -107,7 +107,9 @@ the folder `waiting` and add its lines to `app/areas.blood`.
 
 Under **Settings → Appearance**, choose **Theme** for colors and **Interface style** for shapes and depth.
 For example, `theme = "cyber-terminal"` works with both `interface-style = "classic"` (rounded, the default)
-and `interface-style = "angular"` (flat). Changing one leaves the other alone.
+and `interface-style = "angular"` (square corners). `pane-material = "glass"` gives each pane a raised
+surface with space around it. `"classic"` (the default) keeps the compact dividers. Either material works
+with either corner style. On macOS, Glass also requests a frosted window backdrop.
 `motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
 turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
 

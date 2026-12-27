@@ -144,7 +144,7 @@ pub fn App.return_to_origin(mut a: App, w: u64) -> bool {
     true
 }
 
-/// Let the edge settle around the returned pane without resizing its terminal.
+/// Let the highlight settle over the returned pane without resizing its terminal.
 pub fn Window.draw_return(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
     if f.smoothing.level is .Off { return }
@@ -153,11 +153,11 @@ pub fn Window.draw_return(w: Window, mut v: ui.View<Msg>) {
     if left == 0.0 { return }
     let .Some(on) = w.returning else { return }
     let tile = f.tile(on) ?? { return }
-    let r = tile.at
+    let r = tile.surface ?? tile.at
     let inset = left * desk.base.AROUND
     if r.w <= inset * 2.0 || r.h <= inset * 2.0 { return }
     let pad = ui.Insets { left: r.x + inset, top: r.y + inset, right: 0.0, bottom: 0.0 }
-    let edge = ui.Style { blocks_input: false, border: .Some(f.look.accent.with_alpha(left)), border_w: 2.0, radius: f.look.finish.control, bg: .Some(f.look.accent.with_alpha(left * 0.12)) }
+    let edge = ui.Style { blocks_input: false, radius: f.look.finish.panel, bg: .Some(f.look.accent.with_alpha(left * 0.12)) }
     v.stack("return", ui.Box.fill().with_style(v.style(ui.Style { blocks_input: false, pad }))) { mut v =>
         v.rect("edge", ui.Box.fixed(r.w - inset * 2.0, r.h - inset * 2.0).with_style(v.style(edge)))
     }

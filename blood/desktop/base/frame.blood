@@ -41,6 +41,8 @@ pub enum Wants {
 pub struct Tile {
     pub pane: PaneRef,
     pub at: ui.Rect,
+    /// The floating surface encloses both the header and the terminal grid.
+    pub surface: Option<ui.Rect> = .None,
     /// The row above it that has its name.
     pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
     pub cols: u64 = 0,

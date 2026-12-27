@@ -243,12 +243,7 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
     if out >= 1.0 { return }
     let at = f.list ?? w.last_list ?? { return }
     let visible = at.w * (1.0 - out)
-    let lift = 4.0 * out * (1.0 - out) * f.look.finish.depth
-    let panel = ui.Style {
-        bg: .Some(f.look.side), clip_children: true, snap_children: out > 0.0,
-        shadow_blur: desk.base.AROUND * 2.0, shadow_alpha: 0.26 * lift,
-        radii: .Some(ui.CornerRadii.new(0.0, lift * f.look.finish.panel, lift * f.look.finish.panel, 0.0)),
-    }
+    let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
     v.row("beside", ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
         v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: at.y + at.h }, justify: .End, style: v.style(panel) }) { mut v =>
@@ -262,7 +257,9 @@ priv fn side(w: Window, mut v: ui.View<Msg>) {
 priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.facts
     let was: view desk.base.Facts = w.drawn()
-    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) }))) { mut v =>
+    let ground = if was.glass && w.frosted { ui.Color.clear() } else { f.look.ground }
+    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground) }))) { mut v =>
+        if was.glass { surfaces(was, w.frosted, mut v) }
         bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
