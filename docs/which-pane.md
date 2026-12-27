@@ -71,12 +71,17 @@ pane:
 
 A program that leaves its pane (a daemon, a tmux of its own) is in no pane, as
 you are at a terminal without phux. It does not count as you either: it still
-has the `PHUX_TERMINAL_ID` and `PHUX_SOCKET` that it was started with. So does
-the app if you start it from a pane. phux says so when it refuses. Start it from
-outside of phux, or say yes in another client. If you give systemd or launchd
-the environment of a pane (`systemctl --user import-environment`), all that it
-starts later looks as if it left that pane: `systemctl --user unset-environment
-PHUX_TERMINAL_ID` ends that.
+has the `PHUX_TERMINAL_ID` and `PHUX_SOCKET` that it was started with. phux
+says so when it refuses. Start it from outside of phux, or say yes in another
+client. If you give systemd the environment of a pane (`systemctl --user
+import-environment`), all that it starts later looks as if it left that pane:
+`systemctl --user unset-environment PHUX_TERMINAL_ID` ends that.
+
+The desktop app is yours also when you open it from a pane, with `open` on a Mac
+or with `phux-blood`, `xdg-open` or `gio launch` on Linux.
+
+phux knows this of what a terminal runs. A program that a page or another kind
+of tile starts, and that leaves it, still counts as you.
 
 `phux approve` is not among them: you may type it in a pane, and so may any
 program there.

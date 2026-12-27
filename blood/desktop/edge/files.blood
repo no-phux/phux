@@ -4,8 +4,27 @@ namespace desk.edge
 /// Starts the same program with the same arguments, on its own from here on. False when it cannot be.
 pub fn start_again(args: [str]) -> bool needs { std.sys.Process } {
     let program = own_path()
+    !program.is_empty() && start_alone(program, args.to_vec())
+}
+
+/// An app that was started from a pane is the person's all the same, but the server takes what runs in a pane for a
+/// program of that pane. So it starts itself again outside of it. False when it is in none, or stays.
+///
+/// On a Mac `open` starts it outside already, and the server knows that.
+pub fn left_pane(args: [str]) -> bool needs { std.sys.Process, std.sys.Env } {
+    if ui.terminal.HostPlatform.current() is .MacOs || (std.sys.Env.var(PANE) ?? "").is_empty() { return false }
+    let program = own_path()
     if program.is_empty() { return false }
-    let cmd = std.sys.Command { program, args: args.to_vec(), cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
+    let words: Vec<str> = ["--fork", "env", "-u", PANE, program]
+    words.append_move(args.to_vec())
+    start_alone("setsid", words)
+}
+
+/// What a program in a pane finds the number of that pane in.
+priv const PANE: str = "PHUX_TERMINAL_ID"
+
+priv fn start_alone(program: str, move args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.Command { program: program.clone(), args, cwd: "", env: .None, stdout: .Null, stderr: .Null, timeout_ns: 0 }
     let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
     let c = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return false }
     match move c.detach() {

@@ -50,61 +50,134 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
     Ok(())
 }
 
-/// A daemon that a program in a block begins. It is in no block, and is not
-/// taken for the person either; one that begins outside is.
+/// A server with a block for a shell, and another that ran a command. Only a
+/// person may have that run again.
+struct Asking {
+    server: Server,
+    shell: String,
+}
+
+impl Asking {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let server = Server::new();
+        let shell = with(&server, "work", &["sh"]);
+        let spawn = ["spawn", "--retain", "--session", "work", "--"];
+        let made = phux(&server, &[&spawn[..], &["true"]].concat());
+        // It asks once who began it ($1) is gone.
+        let script = format!(
+            "cd {}\nwhile kill -0 $1 2>/dev/null; do :; done\n\
+             phux={}\n$phux whoami --json >who 2>&1\n\
+             $phux relaunch {} >part 2>&1\nmv part again\n",
+            server.home.path().display(),
+            built("phux").display(),
+            made.out.trim()
+        );
+        std::fs::write(server.home.path().join("ask"), script)?;
+        Ok(Self { server, shell })
+    }
+
+    /// A line that starts it by `how`, and is over at once.
+    fn line(&self, how: &str) -> String {
+        let ask = self.server.home.path().join("ask");
+        format!("{how} sh {} $$ </dev/null >/dev/null 2>&1 &", ask.display())
+    }
+
+    fn in_the_block(&self, line: &str) -> Result<String, Box<dyn Error>> {
+        let begins = self.server.home.path().join("begins");
+        std::fs::write(&begins, line)?;
+        let line = format!("sh {}", begins.display());
+        phux(
+            &self.server,
+            &["run", "--timeout", "30", &self.shell, &line],
+        )
+        .ok();
+        self.answer()
+    }
+
+    fn outside(&self, line: &str) -> Result<String, Box<dyn Error>> {
+        let mut shell = Command::new("/bin/sh");
+        let shell = shell.env_clear().env("PATH", "/usr/bin:/bin");
+        let shell = shell.env("HOME", self.server.home.path());
+        let shell = shell.env("PHUX_SOCKET", self.server.socket());
+        assert!(shell.args(["-c", line]).status()?.success());
+        self.answer()
+    }
+
+    /// What it was told. That it is in no block was seen each time.
+    fn answer(&self) -> Result<String, Box<dyn Error>> {
+        let home = self.server.home.path();
+        let again = home.join("again");
+        let said = until("it has asked", || std::fs::read_to_string(&again).ok());
+        std::fs::remove_file(again)?;
+        let who = std::fs::read_to_string(home.join("who"))?;
+        let who: Value = serde_json::from_str(&who)?;
+        let place = (&who["pane"], &who["pane_doubt"]);
+        assert_eq!(place, (&Value::Null, &Value::Null), "{who}");
+        Ok(said)
+    }
+}
+
+const IS_NOBODY: &str = "not a program that was started in a block";
+const IS_A_PERSON: &str = "--approve-raw";
+/// In a process session of its own.
+const DAEMON: &str = "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'";
+
 #[test]
 fn a_daemon_from_a_block_is_not_the_person() -> Tested {
-    let server = Server::new();
-    let at = with(&server, "work", &["sh"]);
-    let spawn = ["spawn", "--retain", "--session", "work", "--"];
-    let made = phux(&server, &[&spawn[..], &["true"]].concat());
-    let ended = made.out.trim();
-    // It goes on once who began it is gone, in a process session of its own.
-    let daemon = server.home.path().join("daemon");
-    let script = "while kill -0 $1 2>/dev/null; do :; done\n\
-                  $2 whoami --json >who.part 2>&1\n\
-                  $2 relaunch $3 >again 2>&1\n\
-                  mv who.part who\n";
-    std::fs::write(&daemon, script)?;
-    let begins = |to: &str| {
-        let own_session = "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'";
-        let phux = built("phux");
-        let words = format!("daemon {to} {} {ended}", phux.display());
-        format!("{own_session} sh {words} </dev/null >/dev/null 2>&1 &")
-    };
-    let heard = |file: &str| std::fs::read_to_string(server.home.path().join(file));
-    let after = || until("it is done", || heard("who").ok());
+    let asking = Asking::new()?;
+    let daemon = asking.line(DAEMON);
+    let said = asking.in_the_block(&daemon)?;
+    assert!(said.contains(IS_NOBODY), "{said}");
+    let said = asking.outside(&daemon)?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
 
-    let line = format!(
-        "cd {} && sh -c \"{}\"",
-        server.home.path().display(),
-        begins("\\$\\$")
-    );
-    phux(&server, &["run", "--timeout", "30", &at, &line]).ok();
-    let who: Value = serde_json::from_str(&after())?;
-    assert_eq!(
-        (&who["pane"], &who["pane_doubt"]),
-        (&Value::Null, &Value::Null),
-        "{who}"
-    );
-    let again = heard("again")?;
-    assert!(
-        again.contains("not a program that was started in a block"),
-        "{again}"
-    );
+/// The desktop app does this at its start (`left_pane` in blood/desktop).
+#[cfg(target_os = "linux")]
+#[test]
+fn an_app_that_starts_itself_outside_of_the_block_is_the_persons() -> Tested {
+    let asking = Asking::new()?;
+    let app = asking.line("setsid --fork env -u PHUX_TERMINAL_ID");
+    let said = asking.in_the_block(&app)?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
 
-    std::fs::remove_file(server.home.path().join("who"))?;
-    let mut outside = Command::new("/bin/sh");
-    let outside = outside.env_clear().env("PATH", "/usr/bin:/bin");
-    let outside = outside.env("HOME", server.home.path());
-    let outside = outside.env("PHUX_SOCKET", server.socket());
-    let began = outside
-        .current_dir(server.home.path())
-        .args(["-c", &begins("$$")]);
-    assert!(began.status()?.success());
-    after();
-    let again = heard("again")?;
-    assert!(again.contains("--approve-raw"), "{again}");
+/// The system starts it, and gives it all that the block's program had.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_app_opened_from_a_block_is_the_persons() -> Tested {
+    let asking = Asking::new()?;
+    let home = asking.server.home.path();
+    let app = home.join("Ask.app/Contents");
+    std::fs::create_dir_all(app.join("MacOS"))?;
+    let entry = |key: &str, value: &str| format!("<key>{key}</key><string>{value}</string>");
+    let about = [
+        entry("CFBundleIdentifier", "dev.phux.test.ask"),
+        entry("CFBundleExecutable", "ask"),
+        entry("CFBundlePackageType", "APPL"),
+    ];
+    let about = about.concat();
+    std::fs::write(
+        app.join("Info.plist"),
+        format!("<plist version=\"1.0\"><dict>{about}</dict></plist>"),
+    )?;
+    let program = app.join("MacOS/ask");
+    let mark = home.join("mark");
+    // No process has the number that it waits for.
+    let script = format!(
+        "#!/bin/sh\necho $PHUX_TERMINAL_ID >{}\nexec sh {} 999999\n",
+        mark.display(),
+        home.join("ask").display()
+    );
+    std::fs::write(&program, script)?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))?;
+    let said = asking.in_the_block(&format!("open {}", home.join("Ask.app").display()))?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    // Else it says nothing about how such an app is told apart.
+    let mark = std::fs::read_to_string(mark)?;
+    assert_eq!(mark.trim(), asking.shell.trim_start_matches('@'));
     Ok(())
 }
 
