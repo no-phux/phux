@@ -216,10 +216,12 @@ impl Board {
         self.doer(task)?.row.at.clone()
     }
 
-    /// Who does it: the block, or a person.
+    /// Who does it: the block, or a person. Else who said that it is done.
     pub(super) fn who(&self, task: &Task) -> String {
         let person = || task.taken.as_ref().map(|taken| taken.by.name.clone());
-        self.at(task).or_else(person).unwrap_or_default()
+        let finished = || task.done.as_ref().and_then(|done| done.by.clone());
+        let who = self.at(task).or_else(person).or_else(finished);
+        who.unwrap_or_default()
     }
 
     /// The same board without what blocks elsewhere ask and say of themselves:
@@ -235,7 +237,9 @@ impl Board {
     /// What a person wants to know of it next, in one line.
     pub(super) fn line(&self, task: &Task) -> String {
         if let Some(done) = &task.done {
-            return done.words();
+            let who = self.who(task);
+            let other = done.by.as_deref().filter(|by| *by != who);
+            return done.said_by(other);
         }
         let said = task.said.last().map(|said| said.text.clone());
         let Some(doer) = self.doer(task) else {

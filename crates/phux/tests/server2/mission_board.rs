@@ -195,6 +195,10 @@ fn a_board_goes_on_with_the_next_server() -> Tested {
     phux(&server, &["relaunch", &board.at]);
     phux(&server, &["mission", "done", "-t", "2"]).ok();
     board.shows(&server, "**2** of 2 done");
+    // It was typed in no block, so a person did it.
+    let done = &task(&server, 2)["done"];
+    assert_eq!(done["principal"], "owner", "{done}");
+    board.shows(&server, "](phux:who/owner)");
 
     phux(&server, &["kill", "--yes", &board.at]).ok();
     assert_eq!(task(&server, 1)["state"], "done");

@@ -92,29 +92,46 @@ fn since(task: &Task, now: u64) -> String {
     })
 }
 
+fn block(at: &str) -> String {
+    format!("[{at}](phux://pane/{at})")
+}
+
+/// Who said that it is done.
+fn finisher(task: &Task) -> Option<String> {
+    let done = task.done.as_ref()?;
+    let by = done.by.as_deref()?;
+    let is_block = by
+        .strip_prefix('@')
+        .is_some_and(|number| number.parse::<u32>().is_ok());
+    Some(match &done.principal {
+        Some(principal) => person(by, principal),
+        None if is_block => block(by),
+        None => words(by),
+    })
+}
+
+/// Who does it, else who finished it.
 fn who(board: &Board, task: &Task) -> String {
-    if let Some(at) = board.at(task) {
-        return format!("[{at}](phux://pane/{at})");
-    }
-    let taken = task.taken.as_ref().map(|taken| &taken.by);
-    taken.map_or_default(|by| person(&by.name, &by.principal))
+    let taken = || {
+        let by = &task.taken.as_ref()?.by;
+        Some(person(&by.name, &by.principal))
+    };
+    let at = board.at(task).as_deref().map(block);
+    let who = at.or_else(taken).or_else(|| finisher(task));
+    who.unwrap_or_default()
 }
 
 /// What comes next, or what proves it. Who said that it is done is named only
 /// when that is not who did it: a narrow tile has no room to say it twice.
 fn line(board: &Board, task: &Task) -> String {
-    let said = task.done.as_ref().filter(|done| done.proof.is_none());
-    let by = said.and_then(|done| done.by.as_ref().zip(done.principal.as_ref()));
-    match by {
-        Some((name, principal)) => {
-            let by = person(name, principal);
-            if by == who(board, task) {
-                "not checked".to_owned()
-            } else {
-                format!("not checked, says {by}")
-            }
-        }
-        None => words(&board.line(task)),
+    let Some(done) = &task.done else {
+        return words(&board.line(task));
+    };
+    let text = words(&done.said_by(None));
+    match finisher(task).filter(|by| *by != who(board, task)) {
+        Some(by) if done.proof.is_some() => format!("{text} by {by}"),
+        Some(by) => format!("{text}, says {by}"),
+        None => text,
     }
 }
 
@@ -292,7 +309,7 @@ mod tests {
                 at: 0,
                 by: Person {
                     name: "ana".to_owned(),
-                    principal: Open::Known(PrincipalId::Owner),
+                    principal: Open::Known(PrincipalId::Credential("a)b".to_owned())),
                 },
             }),
             ..titled("e")
@@ -312,8 +329,8 @@ mod tests {
             "[Done](phux:do/done?task=2)",
             "[Reopen](phux:do/reopen?task=3)",
             "[ana](phux:who/credential/a%29b)",
+            "| [ana](phux:who/owner)            | now   | not checked  ",
             "not checked, says [ana](phux:who/owner)",
-            "| not checked  ",
             "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
         ] {
             assert!(page.contains(one), "{one}: {page}");

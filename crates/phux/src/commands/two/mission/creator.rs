@@ -56,6 +56,8 @@ const SHOWN: &str = "page";
 /// All words in it are the creator's own or were made plain, so its buttons
 /// work. Who doesn't know that takes the second.
 const OWN: &str = "text/markdown;by=creator";
+/// A person whose device has no name.
+pub(super) const A_DEVICE: &str = "a paired device";
 const MARKDOWN: &str = "text/markdown";
 /// Times on the board, and blocks of other sessions, are looked at again while
 /// somebody looks, and while nobody does.
@@ -81,17 +83,21 @@ pub(super) struct Options {
     pub(super) folder: Option<PathBuf>,
 }
 
+/// What the person is called whose server this is.
+pub(super) fn owner() -> String {
+    let owner = std::env::var("USER").unwrap_or_default();
+    if owner.is_empty() {
+        return "owner".to_owned();
+    }
+    phux_chat::plain(&owner)
+}
+
 /// The creator of boards, for the server that listens at `socket`.
 #[must_use]
 pub fn mission_boards(socket: &Path) -> Arc<dyn Creator> {
-    let owner = std::env::var("USER").unwrap_or_default();
     Arc::new(Boards {
         socket: socket.to_owned(),
-        owner: if owner.is_empty() {
-            "owner".to_owned()
-        } else {
-            phux_chat::plain(&owner)
-        },
+        owner: owner(),
         rooms: Mutex::default(),
     })
 }
@@ -423,7 +429,7 @@ impl Room {
         let name = match (&principal, label) {
             (_, Some(label)) => label,
             (Open::Known(PrincipalId::Owner), None) => self.owner.clone(),
-            _ => "a paired device".to_owned(),
+            _ => A_DEVICE.to_owned(),
         };
         Ok(Who::Person(Person { name, principal }))
     }

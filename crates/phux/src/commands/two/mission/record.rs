@@ -103,8 +103,8 @@ pub(super) struct Finished {
     pub(super) at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) note: Option<String>,
-    /// The block it was typed in, or the name of the person who pressed it on
-    /// the board.
+    /// The block it was typed in, or the name of the person who typed it
+    /// elsewhere or pressed it on the board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) by: Option<String>,
     /// That person.
@@ -146,6 +146,11 @@ impl Task {
 impl Finished {
     /// `just lint: ok in 40s at 0c5c850 by @7`, or `not checked, says @7`.
     pub(super) fn words(&self) -> String {
+        self.said_by(self.by.as_deref())
+    }
+
+    /// The same, with these words for who it was, or without any.
+    pub(super) fn said_by(&self, by: Option<&str>) -> String {
         let mut words = self.proof.as_ref().map_or_else(
             || "not checked".to_owned(),
             |proof| {
@@ -161,7 +166,7 @@ impl Finished {
                 words
             },
         );
-        if let Some(by) = &self.by {
+        if let Some(by) = by {
             let said = if self.proof.is_some() {
                 " by"
             } else {
