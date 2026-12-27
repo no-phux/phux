@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_config::Action;
-use phux_resource::proc_query::TERMINAL_SERVER_ENV;
+use phux_resource::pane_env::TERMINAL_SERVER_ENV;
 #[cfg(test)]
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;

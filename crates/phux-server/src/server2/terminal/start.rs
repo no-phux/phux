@@ -12,7 +12,7 @@ use phux_resource::creator::{
     BlockPort, MAX_DIRECTORY_BYTES, Refused, Review, Size, SizeUnit, Start, StartFailed,
     StartSummary, Started, Status,
 };
-use phux_resource::proc_query::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
+use phux_resource::pane_env::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_terminal_api::launch::{
     LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
     default_shell_command, mint_program_resume_token,

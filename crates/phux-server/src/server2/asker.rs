@@ -22,9 +22,8 @@ use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::proc_query::{
-    TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, ancestry, proc_identity, process_env, process_parent,
-};
+use phux_resource::pane_env::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
+use phux_resource::proc_query::{ancestry, proc_identity, process_env, process_parent};
 
 use super::client::Client;
 use super::host::{Server, owner};
