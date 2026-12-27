@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Api } from "../lib/github.ts";
-import { find, keyOf, withImports } from "./same-rust.ts";
+import { readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import { git } from "../lib/git.ts";
+import { repoPath } from "../lib/repo.ts";
+import { APART, find, keyOf, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -21,7 +25,28 @@ test("all else does, and so do the engine and the compiler", () => {
   expect(key("a", "1", "engine-1")).not.toBe(key("a", "1", "engine-2"));
 });
 
-test("a phux comes from a green package run of a commit on BLOOD", () => {
+// Whatever is built into phux from outside of the key has to be swapped in a kept one, as the terminal client is
+// (carried.ts), or count in the key. Else a kept phux goes out with an old copy of it.
+test("nothing of what does not count is built into phux, but for the client that is swapped", () => {
+  const files = git(["ls-files", "crates/**/*.rs"]).split("\n").filter(Boolean);
+  const inside: string[] = [];
+  const named = new Set<string>();
+  for (const file of files) {
+    const text = readFileSync(repoPath(file), "utf8");
+    for (const [, name = ""] of text.matchAll(/rerun-if-env-changed=(\w+)/g)) named.add(name);
+    // The tests are no part of it.
+    if (/\/tests\/|\/tests\.rs$/.test(file)) continue;
+    for (const [, path = ""] of text.matchAll(/include(?:_str|_bytes)?!\(\s*"([^"]+)"/g)) {
+      const from = normalize(join(dirname(file), path));
+      if (APART.test(from)) inside.push(`${file} has ${from}`);
+    }
+  }
+  expect(files.length).toBeGreaterThan(100);
+  expect(inside).toEqual([]);
+  expect([...named]).toEqual(["PHUX_BLOOD_CLIENT"]);
+});
+
+test("a phux comes from a green run of a push or a candidate, of a commit on BLOOD", () => {
   const own = { id: 1 };
   const good = {
     id: 7,
@@ -52,6 +77,8 @@ test("a phux comes from a green package run of a commit on BLOOD", () => {
     return find("phux", github, () => landed ?? undefined)?.run;
   };
   expect(from({})).toBe("7");
+  expect(from({ event: "push" })).toBe("7");
+  expect(from({ status: "in_progress", conclusion: null })).toBeUndefined();
   expect(from({}, null)).toBeUndefined();
   expect(from({ conclusion: "failure" })).toBeUndefined();
   expect(from({ event: "pull_request" })).toBeUndefined();

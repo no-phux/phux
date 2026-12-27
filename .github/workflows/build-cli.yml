@@ -205,14 +205,13 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
 
-      # A candidate without a change to Rust takes the phux of a candidate that landed, and compiles nothing. A
-      # landing that has no phux to take builds from nothing.
+      # Without a change to Rust, the phux that a green run on one of BLOOD's commits compiled is taken: as it was
+      # before Apple's signature, and never one of a release. What follows is done to it here again.
       - &same
         name: Take the phux of a commit on BLOOD with the same Rust
         id: same
         if: >-
-          inputs.channel == 'blood' && !inputs.built && !inputs.sign && github.ref != 'refs/heads/BLOOD' &&
-          hashFiles('tools/src/blood/same-rust.ts') != ''
+          inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"

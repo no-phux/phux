@@ -30,10 +30,16 @@ import { put } from "./carried.ts";
  * Of .github/, what builds phux counts: a flag may be set there.
  * The engine is of blood/ and tools/. It counts by its name, which is made of its sources, and by what builds it.
  */
-const APART =
+export const APART =
   /^(?:\.beads|\.github(?!\/actions\/|\/workflows\/build-cli\.yml$)|blood|clients|packaging\/blood-desktop|tools)\//;
 
 const ENGINE_BUILD = "tools/src/dev/blood.ts";
+
+/**
+ * Apple's signature comes into the client later and makes it longer. If the client has grown too much for its place
+ * in a kept phux, phux is compiled.
+ */
+const SIGNATURE = 128 * 1024;
 
 /** TREE is `git ls-tree -r` of a commit. */
 export function keyOf(tree: string, others: readonly string[]): string {
@@ -79,7 +85,7 @@ export function keep(target: string): number {
   return 0;
 }
 
-/** The newest package run whose commit is on BLOOD and that left NAME. */
+/** The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME. */
 export function find(
   name: string,
   github: Api,
@@ -144,7 +150,7 @@ export function take(target: string, phux: string, client: string): number {
     const found = find(artifact(target), api, onBlood);
     if (found !== undefined) {
       fetched(found.zip, found.digest, next);
-      put(next, client);
+      put(next, client, SIGNATURE);
       nameBuild(next, "blood", "HEAD");
       renameSync(next, phux);
       run = found.run;
