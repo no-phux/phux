@@ -28,6 +28,13 @@ fn how_a_program_goes_on_is_not_kept_when_that_is_off() -> Tested {
     home.end(libc::SIGTERM)?;
     assert!(!has_said(&home.home.path().join(".local/state"))?);
     home.child = Home::start(&home.home)?;
+    // It lets others in before it has started all that ran.
+    until("its shell", || {
+        let listed = home.phux(&["ls", "--json"]).json();
+        let mut all = listed["blocks"].as_array()?.iter();
+        all.any(|one| one["at"] == *pane && one["state"] == "running")
+            .then_some(())
+    });
     shows(&home, "echo $((40+2))", "42");
     home.ran(&["ed new"]);
     Ok(())

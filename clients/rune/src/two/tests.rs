@@ -202,6 +202,58 @@ fn what_a_block_shows_is_drawn() {
 }
 
 #[test]
+fn cyber_terminal_is_reachable_from_sessions_and_repaints_the_live_block() {
+    let mut phone = Phone::showing(BUILD);
+    phone.tap("phone-back");
+    phone.tap("phone-action-Settings");
+    assert!(phone.rt.state.settings_open);
+    let cyber = crate::theme::find("cyber-terminal").unwrap();
+    phone.tap("settings-appearance");
+    phone.tap("settings-style");
+    if rune::popup_menu_supported() {
+        assert_eq!(
+            phone.rt.popup_menu().unwrap().selected_id(),
+            Some("classic")
+        );
+        phone.rt.resolve_popup(Some("angular")).unwrap();
+        phone.turn();
+    } else {
+        let key = phone
+            .rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.path.contains("settings-style-menu") && e.label.as_deref() == Some("Angular")
+            })
+            .and_then(|e| e.key)
+            .unwrap();
+        phone.tap(&key);
+    }
+    assert_eq!(phone.rt.state.settings.phone_style.id(), "angular");
+    assert_ne!(phone.rt.state.kept_theme(), Some(cyber));
+    phone.tap("settings-theme");
+    assert!(phone.rt.state.palette_open);
+    phone
+        .rt
+        .key(crate::keys::plain(rune::Key::Text(cyber.name.into())));
+    phone.turn();
+    phone.tap("palette-row-0");
+    assert_eq!(phone.rt.state.kept_theme(), Some(cyber));
+    assert_eq!(phone.rt.state.settings.phone_style.id(), "angular");
+    let pane = phone.rt.state.two().unwrap().pane.as_ref().unwrap();
+    let frame = pane.frame.as_ref().unwrap();
+    assert_eq!(
+        crate::grid::background(frame),
+        crate::theme::color(cyber.background)
+    );
+    assert_eq!(
+        crate::grid::color(frame.colors.palette[2]),
+        crate::theme::color(cyber.ansi[2])
+    );
+    assert!(phone.text().contains("Finished release"));
+}
+
+#[test]
 fn typing_goes_out_once_and_to_the_block_on_screen() {
     let mut phone = Phone::showing(BUILD);
     let _ = phone.scene.asked();

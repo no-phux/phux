@@ -3,8 +3,8 @@
 namespace desk.settings
 
 /// Commands that have another name here.
-priv const RENAMED: [(str, str); 41] = [
-    ("new-terminal", "new-pane"), ("new-session", "new-pane-in"), ("jump-to-attention", "waiting"), ("inbox", "waiting"),
+priv const RENAMED: [(str, str); 40] = [
+    ("new-terminal", "new-pane"), ("jump-to-attention", "waiting"), ("inbox", "waiting"),
     ("switch-session", "find"), ("palette", "find"), ("insert-path", "insert-file"), ("screenshot", "paste-screenshot"),
     ("keyboard-shortcuts", "keys"), ("check-for-updates", "check-update"), ("machines", "computers"), ("hosts", "computers"),
     ("what-works-here", "check-computer"), ("retry-connection", "reconnect"), ("rename-tab", "rename-pane"), ("close-session", "end-session"),

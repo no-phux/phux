@@ -3,6 +3,8 @@ namespace desk.app
 
 /// Lays one window out. True when it has to be drawn again at once; new text in a pane only sets `flowed`.
 pub fn App.arrange(mut a: App, w: u64) -> bool {
+    a.windows[w].facts.detached = a.windows[w].detached is .Some(_)
+    a.windows[w].facts.glass = a.manner.glass
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled
     let scale = a.windows[w].facts.window.scale
@@ -38,7 +40,10 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
     a.windows[w].place_cards(p.list)
-    a.windows[w].facts.corner = p.corner
+    if p.list is .Some(_) {
+        a.windows[w].last_list = p.list
+        a.windows[w].facts.corner = p.corner
+    }
     // The panel is there only from now on, so the keyboard could not go to it before.
     let fresh = a.windows[w].facts.dock is .None && p.dock is .Some(_)
     a.windows[w].facts.dock = p.dock
@@ -92,14 +97,24 @@ priv fn last_of(before: [desk.base.Frame], now: desk.base.Frame) -> Vec<desk.bas
 /// here, so what is out of sight never sizes anything.
 priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32, gives: bool, mut dividers: Vec<desk.base.Divider>) -> desk.base.Frame {
     let m = a.panes.cell_on(scale)
-    let pad = a.manner.pad
+    let glass = a.manner.glass && whole.w >= 64.0 && whole.h >= 64.0
+    let pad = a.manner.pad + if glass { SURFACE_PAD } else { 0.0 }
     let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
+    if glass {
+        let extra = std.num.max(0.0, EDGE + SURFACE_HEAD - head.h)
+        body.y = whole.y + extra + a.manner.pad
+        body.h = whole.h - extra - pad - a.manner.pad
+    }
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let grid = cells_in(body, m)
+    if glass {
+        grid.across = std.num.max(2.0 * SURFACE_PAD + EDGE - m.cell_w, 0.0)
+        grid.down = std.num.max(SURFACE_PAD + EDGE + SURFACE_HEAD - m.cell_h, 0.0)
+    }
     if a.lines[n].core.client.tab() is .Some(t) { grid.give_room(t, body) }
     let (cols, rows) = (grid.cols, grid.rows)
     a.lines[n].core.resize_window(cols, rows)
@@ -144,6 +159,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
         // At the top it is the strip, further down the row of the line.
         let from = std.num.max(tile.at.x, head.x)
         tile.head = if t.rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(tile.at.x + tile.at.w - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - m.cell_h, tile.at.w, m.cell_h) }
+        if glass { place_surface(mut tile, grid, t.rect, head, whole) }
         out.tiles.push(move tile)
     }
     for g in tiling.grabs {

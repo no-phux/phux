@@ -373,3 +373,9 @@ fn a_comment_only_scaffold_keeps_its_comments_above_the_first_table() {
         "# phux config\n# [sidebar]\n# width = 28\n[sidebar]\nwidth = 32\n"
     );
 }
+
+#[test]
+fn a_key_that_a_2_0_server_does_nothing_with_can_still_be_set() {
+    let out = set("", "defaults.window-size", "latest");
+    assert_eq!(load(&out).defaults.window_size, crate::WindowSize::Latest);
+}

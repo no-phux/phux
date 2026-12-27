@@ -143,6 +143,10 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == EARLY { a.pasted(to, news); return }
             if to.area == FETCHED { a.fetched(to.what, news); return }
             let w = a.window(to.win) ?? { return }
+            if to.area == "tui" {
+                if news is .Loaded { text: .Some(text), .. } { a.told(w, .TuiInput { input: .Paste(text.clone()) }) }
+                return
+            }
             if to.area == OPENED { a.heard_opener(w, to.what, news); return }
             let top = a.windows[w].top()
             a.heard(w, to, move news)
@@ -151,7 +155,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         },
         .Focus { win } => {
             let w = a.window(win) ?? { return }
-            if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)) } else { cmds.focus(keyboard()) }
+            a.give_keys(w, mut cmds)
         },
         .Notice { id, reply } => a.heard_notice(id, reply),
         .In { win, msg } => {
@@ -162,26 +166,6 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     }
     if std.mem.take(mut a.fills) { cmds.fullscreen() }
     if a.quit { cmds.quit() }
-}
-
-/// Whether all that this does is to send a key to a program. The picture changes when the program answers.
-priv fn only_types(a: App, e: Event) -> bool {
-    let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
-    let w = a.window(win) ?? { return false }
-    let line = a.keyed(w) ?? { return false }
-    if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) { return false }
-    let n = a.numbered(line) ?? { return false }
-    let on = a.lines[n].core.client.focus() ?? { return false }
-    // Typing goes back to the newest rows.
-    if a.copies(n, on) { return false }
-    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
-}
-
-/// Gives the keyboard to what is open now, and else to the panes, which share one node. A press gave it to what
-/// it hit, so this is done after each: what is marked has the keys.
-priv fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
-    if a.windows[w].closed { return }
-    cmds.focus(if a.windows[w].top() is .Some(o) { over_keys(o) } else { keyboard() })
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -195,6 +179,14 @@ pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
 
 pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
+    if a.windows[w].facts.settings_page() && msg is .Settings(.Section { .. } | .Browse { .. } | .Search { .. }) {
+        let back = desk.base.Out {}
+        back.asks.push(.Close)
+        a.carry_out(w, mut back)
+    }
+    if msg is .Pane(.Mouse { event, .. }) && event.kind is .Down { .. } {
+        desk.list.stop_filter(mut a.windows[w].areas.list)
+    }
     match move msg {
         .Window { info } => {
             if info.focused && !a.windows[w].facts.window.focused { for l in mut a.lines { l.server.try_sooner(a.now) } }
@@ -204,8 +196,13 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
+        .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
+            t.view.handle_input(input, a.now, mut t.actions)
+            a.windows[w].tui = .Some(move t)
+        },
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
+        .Dismiss { line } => if a.line(line) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None },
         .Away => out.asks.push(.Close),
         .Stay => {},
         // Typed before the page that waits for it had the keyboard. It is for that page, not for the pane.
@@ -247,8 +244,12 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .MoveSession { line, key, onto } => if a.line(line) is .Some(n) { a.lines[n].core.move_session(key, onto) },
             .Open { over } => {
                 let top = a.windows[w].top()
+                if top is .Some(t) && t.area == "settings" && t.what == "sheet" {
+                    over.in_settings = settings_selector(over)
+                }
                 // The same thing, open again, moves the keyboard. It does not stack.
                 if top is .Some(t) && t.area == over.area && t.what == over.what {
+                    over.in_settings = t.in_settings
                     let n = a.windows[w].facts.over.len()
                     a.windows[w].facts.over[n - 1] = over
                 } else if top != .Some(over.clone()) { a.windows[w].facts.over.push(over) }
@@ -317,6 +318,15 @@ pub fn App.front(a: App) -> Option<u64> {
 }
 
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "just-tui" { a.toggle_tui(w); return }
+    if act.name == "paste" && a.windows[w].tui is .Some(_) {
+        out.asks.push(.Paste { area: "tui", what: "paste" })
+        return
+    }
+    if act.name == "close-pane" && a.windows[w].closes_popout(on) {
+        a.close_window(w)
+        return
+    }
     let where: Option<desk.base.PaneRef> = if on is .Some(_) { on.clone() } else { a.windows[w].facts.focus.clone() }
     let does = act.clone()
     a.windows[w].clear_dock(act.name)

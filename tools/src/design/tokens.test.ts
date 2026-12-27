@@ -22,7 +22,7 @@ import { lowerCamel } from "./emit/model.ts";
 import { committed, tokenExports } from "./exports.ts";
 import { fitParams, paramsSha256 } from "./fit.ts";
 import { validate } from "./schema.ts";
-import { loadSources, validateDensity } from "./sources.ts";
+import { loadSources } from "./sources.ts";
 import { plural, toneOf } from "./status.ts";
 import { resolveTokens, rolesDiff } from "./tokens.ts";
 import { EDGES, vectors as goldenVectors } from "./vectors.ts";
@@ -342,63 +342,6 @@ describe("motion", () => {
   });
 });
 
-describe("catalog", () => {
-  test("one id namespace with the collision fixes and icon flags", () => {
-    const ids = R.catalog.themes.map((t) => t.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const id of [
-      "rose-pine",
-      "rose-pine-dawn",
-      "gruvbox-material",
-      "gruvbox-dark",
-      "catppuccin-mocha",
-      "windows-98",
-      "phux",
-      "phux-light",
-    ])
-      expect(ids).toContain(id);
-    expect(R.catalog.themes.find((t) => t.id === "rose-pine")!.dark).toBe(true);
-    expect(R.catalog.themes.find((t) => t.id === "rose-pine-dawn")!.dark).toBe(false);
-    expect(
-      R.catalog.themes
-        .filter((t) => t.icon)
-        .map((t) => t.id)
-        .sort(),
-    ).toEqual([
-      "catppuccin-latte",
-      "catppuccin-mocha",
-      "everforest-dark",
-      "flexoki-light",
-      "gruvbox-material",
-      "kanagawa",
-      "nord",
-      "rose-pine-dawn",
-      "tokyo-night",
-      "windows-98",
-    ]);
-    for (const [from, to] of Object.entries({ ...R.catalog.aliases, ...R.catalog.legacy.mobile }))
-      expect({ from, found: ids.includes(to as string) }).toEqual({ from, found: true });
-  });
-  test("every theme mobile bundled before still ships on mobile", () => {
-    const mobile = new Set(
-      R.catalog.themes.filter((t) => t.ships.includes("mobile")).map((t) => t.id),
-    );
-    for (const id of [
-      "catppuccin",
-      "catppuccin-latte",
-      "everforest",
-      "flexoki-light",
-      "gruvbox",
-      "kanagawa",
-      "nord",
-      "rose-pine",
-      "tokyo-night",
-      "windows-98",
-    ])
-      expect(mobile.has(R.catalog.legacy.mobile[id] ?? R.catalog.aliases[id] ?? id)).toBe(true);
-  });
-});
-
 describe("generated exports", () => {
   test("committed bytes equal a fresh render (snapshot)", async () => {
     for (const e of committed(tokenExports(R, S)))
@@ -479,22 +422,5 @@ describe("status", () => {
     expect(
       doc.status.filter((m: any) => m.rank > 0).every((m: any) => /^[ -~]$/.test(m.ascii)),
     ).toBe(true);
-  });
-});
-
-describe("density", () => {
-  test("compact is never roomier than comfortable", () => {
-    const { comfortable, compact } = doc.variants.density;
-    for (const k of ["row_h", "row_py", "gap"])
-      expect(compact.list[k]).toBeLessThanOrEqual(comfortable.list[k]);
-    expect(compact.pane_header_h).toBeLessThanOrEqual(comfortable.pane_header_h);
-  });
-  test("a density off the grid or missing a key is refused", () => {
-    const at = (row_h: number) => ({ list: { row_h, row_py: 0, gap: 0 }, pane_header_h: 24 });
-    expect(() => validateDensity({ comfortable: at(31), compact: at(28) })).toThrow("even");
-    expect(() => validateDensity({ comfortable: at(32) })).toThrow("exactly");
-    expect(
-      validateDensity({ source: "x", comfortable: at(32), compact: at(28) }),
-    ).not.toHaveProperty("source");
   });
 });

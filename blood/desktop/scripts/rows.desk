@@ -3,7 +3,7 @@ focus
 size 1100 700
 wait This computer
 run new-pane
-wait 5 of 5
+wait 6 of 6
 shot rows-dark.png
 run settings
 wait Settings

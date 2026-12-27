@@ -10,6 +10,8 @@ priv const HERE: str = "This computer"
 priv const MOST_ROWS: u64 = 6
 
 pub struct Form {
+    priv new_session: bool = false,
+    priv expanded: bool = false,
     priv fields: Vec<ui.TextField> = [],
     /// The field that is typed in, and the proposal for it that Return takes.
     pub at: u64 = 0,
@@ -26,15 +28,14 @@ pub fn Form.text(m: Form, at: u64) -> str { if at < m.fields.len() { m.fields[at
 pub fn Form.set(mut m: Form, at: u64, text: str) { m.fields[at].set(text); m.pick = .None }
 
 /// It starts out as here: the folder, session and computer of the pane, and the shell.
-priv fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, put: desk.base.Put, mut out: desk.base.Out) {
-    s.form = Form { fields: [ui.TextField {}, ui.TextField {}, ui.TextField {}, ui.TextField {}], put, by: on.clone() }
+priv fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, put: desk.base.Put, first: u64, mut out: desk.base.Out) {
+    s.form = Form { fields: [ui.TextField {}, ui.TextField {}, ui.TextField {}, ui.TextField {}], put, by: on.clone(), new_session: first == SESSION }
     if on is .Some(p) && f.tile(p) is .Some(t) { s.form.set(FOLDER, t.folder) }
     if f.at < f.frames.len() {
-        s.form.set(SESSION, f.frames[f.at].session)
+        if first != SESSION { s.form.set(SESSION, f.frames[f.at].session) }
         s.form.set(COMPUTER, shown_computer(f.frames[f.at].computer))
     }
-    // Who splits to go elsewhere says where first.
-    s.form.at = if put is .Here { FOLDER } else { COMPUTER }
+    s.form.at = first
     s.form.fields[s.form.at].select_all()
     show_field(s.form.at, mut out)
     ask_folder(s, f, mut out)
@@ -87,6 +88,7 @@ priv fn rows_in(f: desk.base.Facts) -> u64 {
 /// What can be taken for the field that is typed in: how it is shown, and what it puts there.
 priv fn proposals(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
     let m: view Form = s.form
+    if m.new_session && m.at == SESSION { return [] }
     let typed = m.text(m.at)
     let out: Vec<(str, str)> = []
     if m.at == FOLDER { folders(m, f, mut out) }
@@ -126,6 +128,14 @@ priv fn meant(s: State, f: desk.base.Facts, all: [(str, str)]) -> Option<u64> {
     picked(s, all)
 }
 
+priv fn focus_field(mut m: Form, at: u64, mut out: desk.base.Out) {
+    m.at = at
+    m.pick = .None
+    m.fields[at].select_all()
+    out.asks.push(.Close)
+    show_field(at, mut out)
+}
+
 priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     let all = proposals(s, f)
     match move msg {
@@ -139,12 +149,16 @@ priv fn fill(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base
             if at == FOLDER || at == COMPUTER { ask_folder(s, f, mut out) }
             if at == COMPUTER { ask_agents(s, f, mut out) }
         },
+        .Options => {
+            s.form.expanded = !s.form.expanded
+            let at = if s.form.expanded { FOLDER } else { SESSION }
+            focus_field(mut s.form, at, mut out)
+        },
         .Step { way } => {
-            s.form.at = stepped(s.form.at, 4, way)
-            s.form.pick = .None
-            s.form.fields[s.form.at].select_all()
-            out.asks.push(.Close)
-            show_field(s.form.at, mut out)
+            let order = if s.form.new_session { [SESSION, FOLDER, RUN, COMPUTER] } else { [FOLDER, RUN, SESSION, COMPUTER] }
+            let index = order.find_index({ i => i == s.form.at }) ?? 0
+            s.form.expanded = true
+            focus_field(mut s.form, order[stepped(index, 4, way)], mut out)
         },
         .Look { way } => {
             let n = all.len()
@@ -169,7 +183,9 @@ priv fn take(mut s: State, f: desk.base.Facts, all: [(str, str)], row: u64, mut 
 priv fn makes_session(s: State, f: desk.base.Facts) -> bool {
     let .Some(c) = computer_of(f, s.form.computer()) else { return false }
     let name = s.form.text(SESSION)
-    !name.is_empty() && !c.sessions.any({ x => x.name == name })
+    if name.is_empty() || c.sessions.any({ x => x.name == name }) { return false }
+    // A frame can arrive before the computer's session list catches up.
+    !f.frames.any({ x => x.computer == c.name && x.session == name })
 }
 
 /// Whether the folder that was typed is not among those of its directory, as far as they are known. It may have
@@ -187,6 +203,7 @@ priv fn missing(s: State, f: desk.base.Facts) -> bool {
 priv fn wrong(s: State, f: desk.base.Facts) -> str {
     if computer_of(f, s.form.computer()) is .None { return "There is no computer called ${s.form.text(COMPUTER)}." }
     if s.form.text(SESSION).is_empty() { return "Give the session a name." }
+    if s.form.new_session && !makes_session(s, f) { return "Session already exists." }
     if computer_of(f, s.form.computer()) is .Some(c) && c.folder is .Some(had) && had.1.refused is .Some(r) && s.form.folder(f).starts_with(had.0) && !had.0.is_empty() { return "${had.0}: ${r.1}" }
     ""
 }

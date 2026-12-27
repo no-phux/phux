@@ -94,13 +94,26 @@ test "a theme of the app is worn from the start, and goes when the usual look is
     assert !out.asks.any({ a => a is .Save { what: "desk", edits, .. } && patch("theme = \"nord\"\n", edits).contains("nord") })
 }
 
+test "Cyber Terminal overrides only its own palette and keeps the default interface style" {
+    let s = loaded("", "theme = \"cyber-terminal\"\n")
+    let read = read_now(s)
+    let t = worn(s, read) ?? { assert false; return }
+    assert theme_value(read) == "Cyber Terminal"
+    let ink = t.ink()
+    assert read.manner.finish == finish_of("classic") && read.manner.finish.pill > 0.0
+    assert ink.accent == .Some(hex_of("26FF82")) && ink.good == .Some(hex_of("78FFAB")) && ink.quiet == .Some(hex_of("83BCAB"))
+    t.from = .Name
+    assert t.ink().accent is .None && t.ink().good is .None && t.ink().quiet is .None
+    assert ours("Light", .Light, .Light).ink().accent is .None
+}
+
 test "a theme that phux knows is worn once its file has been read" {
     let s = loaded("[theme]\nname = \"mine\"\n", "")
     let out = desk.base.Out {}
     let file = "background = \"#101010\"\nforeground = \"#e0e0e0\"\nred = \"#a00000\"\ngreen = \"#00a000\"\nyellow = \"#a0a000\"\nblue = \"#0000a0\"\nmagenta = \"#a000a0\"\ncyan = \"#00a0a0\"\n"
     heard(mut s, facts(), .Loaded { what: "theme:mine", text: .Some(file), fault: "" }, mut out)
     let ink: Option<desk.base.Ink> = .None
-    for a in out.asks { if a is .Paint { ink: .Some(i) } { ink = .Some(i) } }
+    for a in out.asks { if a is .Paint { ink: .Some(i) } { ink = .Some(i.clone()) } }
     let i = ink ?? { assert false; return }
     assert i.bg.r == 16 && i.ansi[5] == vt.Rgb { r: 160, g: 0, b: 160 } && i.ansi[13] == vt.Rgb { r: 179, g: 51, b: 179 }
 }

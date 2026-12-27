@@ -1,0 +1,103 @@
+/// A tab beside the list. Only the list handles the pointer.
+namespace desk.app
+
+priv fn peek_at(f: desk.base.Facts, y: f32) -> Option<ui.Rect> {
+    let side = f.list?
+    let x = side.x + side.w + desk.base.PAD
+    let w = std.num.min(320.0, f.window.w - x - EDGE)
+    let h = std.num.min(210.0, f.window.h - 2.0 * EDGE)
+    if w < 160.0 || h < 100.0 { return .None }
+    .Some(ui.Rect.new(x, std.num.clamp(y - h / 2.0, EDGE, f.window.h - h - EDGE), w, h))
+}
+
+/// An index can be reused while the pointer stands still.
+priv fn peek_tab(f: desk.base.Facts, r: desk.list.Row) -> Option<view desk.base.Tab> {
+    let index = r.tab?
+    for c in f.computers {
+        let i = c.sessions.find_index({ s => s.line == r.line && s.name == r.session }) ?? { continue }
+        let j = c.sessions[i].tabs.find_index({ t => t.index == index })?
+        let tab: view desk.base.Tab = c.sessions[i].tabs[j]
+        if tab.panes.is_empty() || r.pane != .Some(tab.panes[0].pane.pane.clone()) { return .None }
+        return .Some(tab)
+    }
+    .None
+}
+
+priv fn peek(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let s: view desk.list.State = w.areas.list
+    let .Some((row, y)) = s.preview else { return }
+    if s.pull is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return }
+    let f: view desk.base.Facts = w.drawn()
+    let at = peek_at(f, y) ?? { return }
+    let list = v.scope_id().child("beside").child("shown").child("side").child("list").child("list")
+    let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
+    if !v.hover_within(id) || v.hover_within(id.child("close")) || v.hover_within(id.child("pop")) { return }
+    let .Some(tab) = peek_tab(f, row) else { return }
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    v.stack("peek", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 3.0) }))) { mut v =>
+        tab_card(f, tab, panes, at, mut v)
+    }
+}
+
+priv fn tab_card(f: desk.base.Facts, tab: desk.base.Tab, panes: desk.pane.Panes, at: ui.Rect, mut v: ui.View<Msg>) {
+    let count = tab.panes.len()
+    let card = ui.Style { blocks_input: false, pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
+    v.col("tab", ui.Box.fixed(at.w, at.h).with_style(v.style(card))) { mut v =>
+        v.row("title", ui.Box { h: .Fixed { pt: desk.base.ROW }, align: .Center, gap: 6.0 }) { mut v =>
+            desk.list.terminal(f.look, count, mut v)
+            desk.base.one_line("name", desk.list.tab_title(tab), .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
+            if count > 1 { v.text("count", "${count} panes", v.style(desk.base.words(desk.base.TINY, f.look.quiet))) }
+        }
+        let size = ui.Size { w: at.w - 2.0 * desk.base.PAD, h: at.h - desk.base.ROW - desk.base.PAD }
+        let body = split_body(f, tab)
+        v.stack("panes", ui.Box.fixed(size.w, size.h)) { mut v =>
+            for i in 0..count {
+                let p: view desk.base.PaneRow = tab.panes[i]
+                let r = if body is .Some(b) && f.tile(p.pane) is .Some(t) { scaled_tile(b, t.at, size) } else { pane_grid(i, count, size) }
+                peek_pane(f, p, panes, r, i, mut v)
+            }
+        }
+    }
+}
+
+/// A zoomed pane only tells us its own size. Use the grid for the whole tab in that case.
+priv fn split_body(f: desk.base.Facts, tab: desk.base.Tab) -> Option<ui.Rect> {
+    for frame in f.frames {
+        if frame.body.w <= 0.0 || frame.body.h <= 0.0 || frame.tiles.len() != tab.panes.len() { continue }
+        if tab.panes.all({ p => frame.tiles.any({ t => t.pane == p.pane }) }) { return .Some(frame.body) }
+    }
+    .None
+}
+
+priv fn scaled_tile(body: ui.Rect, t: ui.Rect, size: ui.Size) -> ui.Rect {
+    let sx = size.w / body.w
+    let sy = size.h / body.h
+    ui.Rect.new((t.x - body.x) * sx, (t.y - body.y) * sy, t.w * sx, t.h * sy)
+}
+
+/// The session directory lists panes in order, without their split positions.
+priv fn pane_grid(i: u64, count: u64, size: ui.Size) -> ui.Rect {
+    let cols: u64 = 1
+    while cols * cols < count { cols += 1 }
+    let rows = (count + cols - 1) / cols
+    let wide = size.w / std.num.min(cols, count - i / cols * cols).to_f32()
+    let high = size.h / rows.to_f32()
+    ui.Rect.new((i % cols).to_f32() * wide, (i / cols).to_f32() * high, wide, high)
+}
+
+priv fn peek_pane(f: desk.base.Facts, p: desk.base.PaneRow, panes: desk.pane.Panes, r: ui.Rect, i: u64, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
+    let wide = r.w - 2.0
+    let high = r.h - 2.0
+    if wide <= 0.0 || high <= 0.0 { return }
+    let edge = if f.focus == .Some(p.pane.clone()) { f.look.good } else { f.look.line }
+    let paper = ui.Style { bg: .Some(f.look.ground), border: .Some(edge), border_w: 1.0, radius: f.look.finish.control, clip_children: true }
+    v.stack_at("pane", i, ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+        v.row("screen", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, align: .Center, style: v.style(paper) }) { mut v =>
+            if wide <= 2.0 * desk.base.ROUND || high <= 2.0 * desk.base.ROUND { return }
+            if miniature(f, p.pane, panes, wide, high, mut v) { return }
+            let label = ui.Style { pad: ui.Insets.xy(desk.base.ROUND, 0.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
+            desk.base.one_line("name", p.name, .Fill, label, mut v)
+        }
+    }
+}

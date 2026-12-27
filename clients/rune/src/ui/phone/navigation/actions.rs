@@ -255,7 +255,7 @@ fn selected_session_keyed(desk: &Desk) -> bool {
 }
 
 /// An action's row, led by the glyph the palette gives the same command.
-fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
+pub(super) fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     let icon = crate::ui::palette::action_mark(action);
     let Some(command) = keys::command(action) else {
         return el();

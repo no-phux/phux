@@ -52,6 +52,8 @@ pub enum Fault {
     /// A hook action that can never execute server-side (only `run` does);
     /// a match still consumes the event under first-match-wins.
     DeadAction,
+    /// A key that a 2.0 server does nothing with ([`crate::unused`]).
+    NoEffect,
 }
 
 impl Fault {
@@ -64,6 +66,7 @@ impl Fault {
             Self::BadChord => "bad chord",
             Self::UnknownName => "unknown name",
             Self::DeadAction => "dead action",
+            Self::NoEffect => "no effect",
         }
     }
 }
@@ -202,6 +205,16 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
             ));
         }
         semantic_pass(&config, path, &provenance, &mut findings);
+        let unused = crate::unused::set_in(&merged, &provenance);
+        for (unused, source) in unused {
+            // What is wrong with it was said, and that is to be mended first.
+            if findings.iter().all(|finding| finding.path != unused.key) {
+                findings.push(Finding {
+                    fault: Fault::NoEffect,
+                    ..Finding::warning(unused.key, unused.message(), Some(source.clone()))
+                });
+            }
+        }
         if findings.len() > MAX_FINDINGS {
             findings.truncate(MAX_FINDINGS);
             truncated = true;

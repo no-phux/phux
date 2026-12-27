@@ -110,6 +110,7 @@ fn prepared(
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
     startup::pane_env(&theirs.defaults.env);
     log_startup(&socket);
+    say_unused();
 
     let engine = Arc::new(phux_terminal::TerminalEngine);
     let dir = dir_of(&socket).map_err(|why| {
@@ -133,6 +134,20 @@ fn prepared(
         again: Some(again),
         ..config
     })
+}
+
+/// Name the settings that this server does nothing with, once.
+fn say_unused() {
+    let Ok(keys) = phux_config::unused::set_now() else {
+        return;
+    };
+    if !keys.is_empty() {
+        tracing::warn!(
+            "config.toml sets what a 2.0 server does nothing with: {}. `phux config check` says \
+             what to do instead",
+            keys.join(", ")
+        );
+    }
 }
 
 /// The creators that phux can be itself, and what it is started with for that.

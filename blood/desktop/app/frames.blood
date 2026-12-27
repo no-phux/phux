@@ -24,9 +24,17 @@ pub struct Past { pub computer: str, pub session: str, pub pane: bphux.state.Pan
 
 pub struct Window {
     pub id: u32,
+    pub tui: Option<Tui> = .None,
+    pub detached: Option<Detached> = .None,
+    priv frost_light: Option<bool> = .None,
+    priv frosted: bool = false,
+    priv returning: Option<desk.base.PaneRef> = .None,
+    priv arrivals: f32 = 0.0,
     pub frames: Vec<Held> = [],
     pub list: bool = true,
     pub list_w: f32 = 220.0,
+    /// Keep the last measured panel while it slides out, including the width allowed by the dock.
+    priv last_list: Option<ui.Rect> = .None,
     /// Of the changes, once the person has dragged them. 0: a part of the window.
     pub dock_w: f32 = 0.0,
     pub facts: desk.base.Facts,
@@ -75,7 +83,6 @@ pub fn Window.take_press(mut w: Window) -> Option<u32> {
 
 /// A new window on a Mac is that much right of the last and below it.
 priv const STEP: f32 = 24.0
-priv const TRAIL: u64 = 50
 /// A frame is never narrower than this part of what two share.
 priv const LEAST: f32 = 0.1
 priv const LEAST_LIST: f32 = 120.0
@@ -122,7 +129,9 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "undo", title: "Undo Close or Move", group: .Pane, also: "restore reopen", mac: "cmd-z", linux: "ctrl-shift-z", needs: .Undo },
         desk.base.Command { name: "start-again", title: "New Shell in Its Place", group: .Pane, needs: .Ended },
         desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, also: "balance equal size", mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
-        desk.base.Command { name: "move-to-window", title: "Move to New Window", group: .Pane, needs: .Pane, menu: true },
+        desk.base.Command { name: "move-to-window", title: "Move Pane to New Window", group: .Pane, also: "pop out detach", needs: .Pane, menu: true },
+        desk.base.Command { name: "move-tab-to-window", title: "Move Tab to New Window", group: .Pane, also: "pop out detach splits", needs: .Pane, menu: true },
+        desk.base.Command { name: "pop-back", title: "Pop Back to Original Window", group: .Window, also: "return attach restore", menu: true },
         desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", needs: .Pane },
         desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, also: "path choose attach upload", needs: .Pane },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
@@ -143,14 +152,12 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "full-screen" { a.fills = true }
     else if name == "start-server" { a.start_server() }
     else if name == "quick-terminal" { a.toggle_quick() }
-    else if name == "toggle-list" { a.windows[w].list = !a.windows[w].list }
+    else if name == "toggle-list" { a.windows[w].toggle_list() }
     else if name == "fill-window" { a.fill(w) }
     else if name == "go-back" { let _ = a.go_back(w) }
     else if name == "undo" { a.undo_last(w) }
     else if name == "even-out" { a.even_out(w) }
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
-    else if name == "move-to-window" { if on is .Some(p) { a.move_to_window(w, p) } }
-    else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None } }
@@ -167,6 +174,21 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
             let line = a.windows[new].frames[0].line
             let _ = a.keep(new, line, .First, .Make { cwd, argv: [] })
         }
+    } else { a.window_command(w, name, on) }
+}
+
+priv fn Window.toggle_list(mut w: Window) {
+    if w.detached is .Some(_) { return }
+    desk.list.stop_filter(mut w.areas.list)
+    w.list = !w.list
+}
+
+priv fn App.window_command(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
+    match name {
+        "move-to-window" | "move-tab-to-window" => if on is .Some(p) { a.move_to_window(w, p, name == "move-tab-to-window") },
+        "close-window" => a.close_window(w),
+        "pop-back" => if a.return_to_origin(w) { a.finish_close(w) },
+        _ => {},
     }
 }
 
@@ -286,86 +308,10 @@ pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {
 
 pub fn Window.unfill(mut w: Window, lasting: str) { w.full.retain { x => x != lasting } }
 
-/// The pane leaves this window for one of its own. This one goes on with what is left, or with what was
-/// there before.
-priv fn App.move_to_window(mut a: App, w: u64, on: desk.base.PaneRef) {
-    let n = a.line(on.line) ?? { return }
-    let computer = a.lines[n].computer.clone()
-    let session = a.lines[n].core.client.session.name.clone()
-    let sibling = a.sibling(n, on.pane)
-    if sibling is .Some(other) {
-        a.lines[n].core.act(.PaneToTab { pane: on.pane.clone() })
-        a.lines[n].core.act(.FocusPane { pane: other })
-    } else if a.windows[w].frames.len() > 1 {
-        if a.windows[w].frames.find_index({ h => h.line == on.line.n }) is .Some(i) { a.drop_frame(w, i) }
-    } else if !a.go_back(w) { return }
-    a.open_window(computer, .Name { name: session })
-    let last = a.windows.len() - 1
-    a.goals.push((a.windows[last].frames[0].line, desk.base.Place { line: on.line, pane: .Some(on.pane.clone()) }))
-}
-
 /// The ratio with room for a few words left on both sides.
 pub fn App.kept_open(a: App, w: u64, of: desk.base.Edge, ratio: f32) -> f32 {
     let i = a.windows[w].facts.dividers.find_index({ d => d.of == of }) ?? { return ratio }
     let d: view desk.base.Divider = a.windows[w].facts.dividers[i]
     let least = std.num.min(if d.upright { LEAST_ACROSS / d.area.w } else { LEAST_DOWN / d.area.h }, 0.5)
     std.num.max(std.num.min(ratio, 1.0 - least), least)
-}
-
-/// To the pane that had the keyboard before this one, and again back to this. False when there is none.
-pub fn App.go_back(mut a: App, w: u64) -> bool {
-    let now: Option<Past> = if a.windows[w].facts.focus is .Some(f) { a.past(f) } else { .None }
-    let all = a.windows[w].trail.len()
-    for i in 0..all {
-        let to = a.windows[w].trail[all - 1 - i].clone()
-        if now is .Some(p) && to.is_same(p) { continue }
-        if a.out_of_sight(to) { continue }
-        let session = a.still_in(to) ?? { continue }
-        let from = a.lines.find_index({ l => l.computer == to.computer })
-        let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
-        a.visit(w, to.computer, session, place, .Here)
-        return true
-    }
-    false
-}
-
-/// Whether the person took it off the screen. Going back is no wish to see it again.
-priv fn App.out_of_sight(a: App, p: Past) -> bool {
-    a.lines.any({ l => l.computer == p.computer && l.core.client.session.name == p.session && l.core.hidden().any({ h => h.0 == p.pane }) })
-}
-
-priv fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.pane == q.pane }
-
-/// The panes that had the keyboard, as the finder can name them.
-pub fn App.recents(a: App, w: u64) -> Vec<desk.base.PaneRef> {
-    let out: Vec<desk.base.PaneRef> = []
-    for p in a.windows[w].trail {
-        let .Some(session) = a.still_in(p) else { continue }
-        let n = a.lines.find_index({ l => l.computer == p.computer && l.core.client.session.name == session })
-        let .Some(n) = n else { continue }
-        out.push(desk.base.PaneRef { line: a.lines[n].id, pane: p.pane.clone() })
-    }
-    out
-}
-
-pub fn App.past(a: App, on: desk.base.PaneRef) -> Option<Past> {
-    let n = a.line(on.line)?
-    .Some(Past { computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), pane: on.pane.clone() })
-}
-
-/// The session that a pane is in now. None when it has ended.
-pub fn App.still_in(a: App, p: Past) -> Option<str> {
-    for l in a.lines {
-        if l.computer != p.computer || !l.core.placed || l.server.left { continue }
-        if l.core.session_with(p.pane) is .Some(s) { return .Some(s) }
-        if l.core.client.session.name == p.session { return .None }
-    }
-    if a.lines.any({ l => l.server.left && l.is_to(p.computer, p.session) }) { .None } else { .Some(p.session.clone()) }
-}
-
-pub fn Window.visited(mut w: Window, move now: Past) {
-    if !w.trail.is_empty() { if w.trail[w.trail.len() - 1] == now { return } }
-    w.trail.retain { p => !p.is_same(now) }
-    w.trail.push(move now)
-    if w.trail.len() > TRAIL { let _ = w.trail.remove(0) ?? { return } }
 }

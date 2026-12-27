@@ -15,7 +15,9 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
 
 pub struct Facts {
-    pub smoothing: Smoothing = .Medium,
+    pub detached: bool = false,
+    pub glass: bool = false,
+    pub smoothing: Timing = Timing {},
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
     /// The lines between panes, whatever is on each side.
@@ -264,6 +266,8 @@ pub struct Place { pub line: LineId, pub session: str = "", pub tab: Option<u64>
 @derive(Eq, Show)
 pub struct Over {
     pub area: str,
+    /// This selector occupies the content column of the Settings sheet below it.
+    pub in_settings: bool = false,
     pub what: str = "",
     /// Where the pointer was, for a menu.
     pub at: Option<(f32, f32)> = .None,
@@ -272,6 +276,8 @@ pub struct Over {
     /// Which of its nodes takes its keys: a path of names.
     pub keys: str = "place/keys",
 }
+
+pub fn Facts.settings_page(f: Facts) -> bool { !f.over.is_empty() && f.over[f.over.len() - 1].in_settings }
 
 /// A panel that the person looks something up in. Its key and those of the others go from one to the next, and
 /// what is typed after one of them never goes to the panel that was left.

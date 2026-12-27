@@ -1,0 +1,39 @@
+# Pane surfaces stay separate across a nested split, with either corner treatment.
+# before mkdir -p "$XDG_CONFIG_HOME/phux"; printf 'pane-material = "glass"\n' > "$XDG_CONFIG_HOME/phux/desktop.toml"
+focus
+size 1140 720
+wait $
+type echo left-$((1+1))
+key enter
+wait left-2
+click Split right
+type echo right-$((1+2))
+key enter
+wait right-3
+click Split down
+type echo lower-$((1+3))
+key enter
+wait lower-4
+shot composed.png
+move 350 140
+wait Move pane to new window, button @ 5
+move 120 380
+gone Move pane to new window, button @ 5
+move 350 140
+wait Move pane to new window, button @ 5
+shot hover.png
+run settings
+wait Pane material
+wait Rounded
+shot materials.png
+click Corner style
+wait Angular
+key escape
+wait lower-4
+shot angular.png
+run settings
+wait Pane material
+click Classic
+key escape
+wait lower-4
+shot flat.png

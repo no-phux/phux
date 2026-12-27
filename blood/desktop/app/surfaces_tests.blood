@@ -1,0 +1,42 @@
+namespace desk.app
+
+test "traffic lights and Show List share the Glass pane title center" {
+    let a = typing_app()
+    a.manner.glass = true
+    a.windows[0].list = false
+    let _ = a.windows[0].set_corner(84.0, 28.0)
+    let _ = a.settle()
+    let f: view desk.base.Facts = a.windows[0].facts
+    let show = f.show ?? { assert false; return }
+    let head = f.frames[0].tiles[0].head
+    assert show.x >= 84.0 && show.right() <= head.x
+    assert show.h / 2.0 == head.y + head.h / 2.0
+    assert button_center(true).to_f32() == show.h / 2.0
+    assert button_center(false) == 0
+    a.windows[0].list = true
+    let _ = a.settle()
+    assert a.windows[0].facts.corner.h == 50.0
+    assert a.windows[0].facts.corner.w == 90.0
+}
+
+test "Glass reserves a draggable gutter and Classic recovers its columns" {
+    let s = met()?
+    let a = move s.app
+    let _ = a.settle()
+    let cols = a.windows[0].facts.frames[0].tiles[0].cols
+    a.manner.glass = true
+    let _ = a.settle()
+    let frame: view desk.base.Frame = a.windows[0].facts.frames[0]
+    assert frame.tiles.len() == 2
+    let .Some(left) = frame.tiles[0].surface else { assert false; return }
+    let .Some(right) = frame.tiles[1].surface else { assert false; return }
+    assert right.x - left.right() >= EDGE
+    assert left.y == frame.tiles[0].head.y
+    assert left.bottom() > frame.tiles[0].at.bottom()
+    assert left.x < frame.tiles[0].at.x
+    assert a.windows[0].facts.dividers.any({ d => d.upright && d.at.x <= left.right() && d.at.right() >= right.x })
+    a.manner.glass = false
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].tiles[0].surface is .None
+    assert a.windows[0].facts.frames[0].tiles[0].cols == cols
+}

@@ -6,9 +6,9 @@ test "Terminal groups Mac keyboard choices and General opens with update checks"
         let first = sections(rows)
         assert [section_title(rows[i - 1]) for i in navigation_rows(rows, false)] == ["Appearance", "Terminal", "Notifications", "General"]
         assert [group_title(rows[i - 1]) for i in navigation_rows(rows, true)] == ["Typography", "Cursor", "Input"]
-        assert rows[first[0]..(first[1] - 1)] == ["theme", "motion", "keys"]
+        assert rows[first[0]..(first[1] - 1)] == ["theme", "pane-material", "interface-style", "motion-style", "motion", "keys"]
         assert rows[first[1]..(first[2] - 1)] == ["font", "size", "padding"]
-        assert rows[first[2]..(first[3] - 1)] == ["cursor", "rounded", "cursor-motion", "laser"]
+        assert rows[first[2]..(first[3] - 1)] == ["cursor", "rounded", "cursor-motion", "laser", "laser-strength"]
         assert rows[first[4]..(first[5] - 1)] == ["notes", "ended"]
         let input = [rows[i].clone() for i in first[3]..(first[4] - 1)]
         let general = [rows[i].clone() for i in first[5]..rows.len()]
@@ -37,7 +37,7 @@ test "Terminal stays selected through keyboard jumps and search results stand al
     }
     update(mut s, f, .Search { text: "cursor" }, mut out)
     let found = rows_of(s, false)
-    assert found == ["cursor", "rounded", "cursor-motion", "laser"]
+    assert found == ["cursor", "rounded", "cursor-motion", "laser", "laser-strength"]
     assert visible_rows(found, s.at) == (0, found.len())
     assert parent_group(current_group(found, 0)).is_empty()
     update(mut s, f, .Section { first: pages[1] }, mut out)
@@ -55,7 +55,7 @@ test "compact Cursor reserves its preview while search uses the entire results a
     assert sheet_fit(f, rows, pages[1]) == 1
     f.window.w = 1000.0
     f.window.h = 640.0
-    assert sheet_fit(f, rows, pages[1]) == 4
+    assert sheet_fit(f, rows, pages[1]) == 5
 }
 
 test "a long trackpad gesture stops at the current section, including in a small view" {
@@ -83,8 +83,7 @@ test "manual updates are first in search and leave the daily preference alone" {
     assert rows_of(s, false) == ["check-update", "channels", "updates"]
     out.asks.clear()
     update(mut s, f, .Take, mut out)
-    assert out.asks.len() == 2 && out.asks[0] is .Close
-    assert out.asks[1] is .Run { act, .. } && act.name == "check-update"
+    assert out.asks.len() == 1 && out.asks[0] is .Run { act, .. } && act.name == "check-update"
 }
 
 test "every setting belongs to one section and choosing a section keeps the values" {

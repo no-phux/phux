@@ -1,0 +1,88 @@
+namespace desk.pane
+
+priv struct Header { f: desk.base.Facts, out: desk.base.Out = desk.base.Out {} }
+
+priv fn draw_header(h: Header, mut v: ui.View<Msg>) {
+    show_tiles(h.f, mut v)
+}
+
+priv fn press_header(mut h: Header, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut State {}, h.f, move msg, mut h.out)
+    cmds
+}
+
+priv fn strip_id(t: desk.base.Tile) -> ui.Id {
+    ui.Id.root().child(place_key(t.pane, "name")).index(t.pane.pane.id.to_u64()).child("strip")
+}
+
+test "hovering a pane body reveals its controls and leaves the title draggable" {
+    let t = tile_of()
+    t.name = "shell"
+    t.head = ui.Rect.new(0.0, 0.0, 300.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 300.0, 100.0)
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    let scene = ui.Scene.open<Msg>(256, 320.0, 122.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let strip = strip_id(t)
+    let label = strip.child("label")
+    let pop = strip.child("move-to-window").child("press")
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(pop) is .None
+    scene.input_with(mut h, .Move { x: 5.0, y: 80.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let r = scene.rect_of(pop) ?? { assert false; return }
+    assert r.x == 300.0 - 3.0 * TOOL
+    scene.input_with(mut h, .Move { x: 120.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let right: f32 = 300.0 - 5.0 * TOOL
+    for name in ["split-right", "split-down", "move-to-window", "fill-window", "close-pane"] {
+        let button = scene.rect_of(strip.child(name).child("press")) ?? { assert false; return }
+        assert button.x == right && button.w == TOOL
+        right += TOOL
+        let x = button.x + button.w / 2.0
+        scene.input_with(mut h, .Move { x, y: 10.0 }, draw_header, press_header)
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        // Leaving the terminal may have sent a mouse event before the click.
+        h.out.asks.clear()
+        let _ = scene.input_serial_with(mut h, .Down { x, y: 10.0 }, 1, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x, y: 10.0 }, 1, draw_header, press_header)
+        if name == "split-right" || name == "split-down" || name == "fill-window" {
+            assert h.out.asks.len() == 2 && h.out.asks[0] is .Focus { on } && on == t.pane
+        } else { assert h.out.asks.len() == 1 }
+        assert h.out.asks[h.out.asks.len() - 1] is .Run { act, on: .Some(p) } && act.name == name && p == t.pane
+    }
+    scene.input_with(mut h, .Move { x: 310.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(pop) is .None
+    scene.input_with(mut h, .Move { x: 5.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(pop) is .Some(_)
+    assert scene.rect_of(label.child("title").child("prompt")) is .Some(_)
+    let _ = scene.input_serial_with(mut h, .Down { x: 5.0, y: 10.0 }, 2, draw_header, press_header)
+    scene.input_with(mut h, .Move { x: 100.0, y: 10.0 }, draw_header, press_header)
+    assert h.out.asks.any({ a => a is .Carry { on, .. } && on == t.pane })
+}
+
+test "a focused narrow detached pane keeps a drag handle and pop-back without hovering" {
+    let t = tile_of()
+    t.name = "a long title that will not fit"
+    t.head = ui.Rect.new(0.0, 0.0, 100.0, 34.0)
+    t.at = ui.Rect.new(0.0, 34.0, 100.0, 60.0)
+    let h = Header { f: facts(t) }
+    h.f.detached = true
+    let scene = ui.Scene.open<Msg>(256, 100.0, 94.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let strip = strip_id(t)
+    let title = scene.rect_of(strip.child("label").child("title")) ?? { assert false; return }
+    let pop = scene.rect_of(strip.child("pop-back").child("press")) ?? { assert false; return }
+    assert title.w >= 40.0 && title.right() <= pop.x && pop.right() == 100.0
+    assert scene.rect_of(strip.child("move-to-window")) is .None
+    let x = pop.x + pop.w / 2.0
+    let _ = scene.input_serial_with(mut h, .Down { x, y: 17.0 }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x, y: 17.0 }, 1, draw_header, press_header)
+    assert h.out.asks[0] is .Run { act, on: .Some(p) } && act.name == "pop-back" && p == t.pane
+}

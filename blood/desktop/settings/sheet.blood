@@ -26,9 +26,9 @@ priv fn section_title(group: str) -> str {
 /// The rows in keyboard order, including the Mac keyboard and startup preferences.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
-        "group-look", "theme", "motion", "keys",
+        "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
-        "group-cursor", "cursor", "rounded", "cursor-motion", "laser",
+        "group-cursor", "cursor", "rounded", "cursor-motion", "laser", "laser-strength",
         "group-input", "repeat", "meta", "copy", "scrollback", "bell",
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
@@ -38,16 +38,20 @@ pub fn sheet(mac: bool) -> Vec<str> {
     rows
 }
 
-priv const LABELS: [(str, str, str); 26] = [
+priv const LABELS: [(str, str, str); 30] = [
     ("theme", "Theme", "Colors for the window and terminal"),
+    ("pane-material", "Pane material", "Solid or frosted backgrounds"),
+    ("interface-style", "Corner style", "Rounded or angular controls"),
     ("font", "Font", "Typeface for terminal text"),
     ("size", "Text size", "Terminal text in points"),
     ("cursor", "Cursor style", "Shape of the terminal cursor"),
     ("rounded", "Rounded corners", "Round the corners of the cursor"),
     ("cursor-motion", "Cursor motion", "Adjust with − or +. Press Enter to match the app"),
     ("laser", "Laser trail", "Fade a beam behind the moving cursor"),
+    ("laser-strength", "Trail strength", "Adjust the cursor trail. Press Enter to reset"),
     ("padding", "Space around text", "Inset from each edge of a pane"),
-    ("motion", "Motion smoothing", "Smooth interface animations"),
+    ("motion-style", "Motion style", "Choose Smooth or Snappy animations"),
+    ("motion", "Motion smoothing", "Adjust the amount of smoothing"),
     ("scrollback", "Scrollback", "Applies when the server starts"),
     ("copy", "Copy on select", "Send selected text to the clipboard"),
     ("meta", "Option as Alt", "Choose which Option key sends Alt"),

@@ -82,22 +82,24 @@ priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes,
 priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
-    let out = plan(room, w.corner, w.list_wide(), size, held)
+    let out = plan(room, w.corner, w.list_wide(), size, held, w.facts.detached, w.facts.glass)
     w.add_dock(mut out)
     out
 }
 
 /// The frames in columns beside each other, and those of a column below each other.
 /// `size` is that of the text.
-priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held]) -> Plan {
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
     let out = Plan {}
+    let strip = if glass { 2.0 * button_center(true).to_f32() } else { corner.h }
+    let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
     let left: f32 = 0.0
     if list is .Some(wide) {
         left = std.num.min(wide, w.w / 2.0).floor()
         // The list's first strip is beside the window's buttons if it has the room, and else below them.
         let beside = left >= corner.w + size * STRIP
-        if beside { out.corner = ui.Size { w: corner.w, h: corner.h } }
-        let y = if beside { 0.0 } else { corner.h }
+        if beside { out.corner = ui.Size { w: if glass { toggle + 6.0 } else { corner.w }, h: strip } }
+        let y = if beside || corner.h == 0.0 { 0.0 } else { strip }
         out.list = .Some(ui.Rect.new(0.0, y, left, std.num.max(w.h - y, 0.0)))
         out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left - GRIP / 2.0, 0.0, GRIP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
     }
@@ -119,8 +121,8 @@ priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, size: f32, hel
     }
     // Without the list the buttons are where the first name would be.
     if list is .None {
-        let taken = corner.w + size * SHOW
-        out.show = .Some(ui.Rect.new(corner.w, 0.0, size * SHOW, std.num.max(HEAD, corner.h)))
+        let taken = if detached { corner.w } else { toggle + size * SHOW }
+        if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, size * SHOW, std.num.max(HEAD, strip))) }
         for f in mut out.frames {
             if f.0.y > 0.0 || f.0.x >= taken { continue }
             let from = std.num.min(taken, f.0.x + f.0.w)
@@ -161,7 +163,8 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
     if o.area == "waiting" { id = id.child("card") }
-    id = if desk.base.is_beside(o.area) { id.child("dock").child(o.area) } else { id.child("over").child("area") }
+    if o.in_settings { id = id.child("over").child("host").child("sheet").child("content").child("area") }
+    else { id = if desk.base.is_beside(o.area) { id.child("dock").child(o.area) } else { id.child("over").child("area") } }
     for name in o.keys.split("/") { id = id.child(name) }
     id
 }
@@ -239,29 +242,29 @@ priv fn veil(f: desk.base.Facts, o: desk.base.Over) -> ui.Style {
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
     let target: f32 = if f.list is .Some(_) { 0.0 } else { 1.0 }
-    let out = if f.smoothing is .Off { target } else { v.spring("side", target, f.smoothing.token(desk.base.MOVES)) }
-    if out > 0.995 { return }
-    let at = f.list ?? ui.Rect.new(0.0, w.corner.h, w.list_w, std.num.max(f.window.h - w.corner.h, 0.0))
+    let out = if f.smoothing.level is .Off { target } else { v.spring("side", target, f.smoothing.token(desk.base.SIDEBAR)) }
+    if out >= 1.0 { return }
+    let at = f.list ?? w.last_list ?? { return }
+    let visible = at.w * (1.0 - out)
+    let panel = ui.Style { clip_children: true, snap_children: out > 0.0 }
     v.row("beside", ui.Box.fill()) { mut v =>
         // Nothing is as wide as less than nothing, so it is pushed out of the window from its own end.
-        v.row("shown", ui.Box { w: .Fixed { pt: at.w * (1.0 - out) }, h: .Fixed { pt: at.y + at.h }, justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.side), pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.row("shown", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: at.y + at.h }, justify: .End, style: v.style(panel) }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed { pt: at.w }, h: .Fill, style: v.style(ui.Style { opacity: 1.0 - out * out, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
                 v.scope("list", |move m: desk.list.Msg| -> Msg { .List(move m) }, |mut v: ui.View<desk.list.Msg>| desk.list.draw(w.areas.list, f, at, mut v))
             }
         }
     }
 }
 
-priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
-    let f: view desk.base.Facts = w.facts
-    let was: view desk.base.Facts = w.drawn()
-    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(f.look.ground) }))) { mut v =>
+priv fn desktop(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
+        if was.glass { surfaces(was, w.frosted, mut v) }
         bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
         v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
-        side(w, mut v)
         if f.show is .Some(at) { back(f, at, mut v) }
+        side(w, mut v)
         if f.dock is .Some(at) {
             v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
                 v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
@@ -269,10 +272,24 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         }
         // Above all panes, since these are about them.
         v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
+        w.draw_return(mut v)
+        peek(w, panes, mut v)
+        drag_preview(w, panes, mut v)
         v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
-        v.scope("said", |move m: desk.make.Msg| -> Msg { .Make(move m) }, |mut v: ui.View<desk.make.Msg>| desk.make.draw(w.areas.make, f, mut v))
+        toasts(w, mut v)
         v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
         v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
+}
+
+priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let was: view desk.base.Facts = w.drawn()
+    let ground = if was.glass && w.frosted { ui.Color.clear() } else { f.look.ground }
+    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground) }))) { mut v =>
+        if w.tui is .Some(t) && t.ready {
+            if t.fading_until > 0 { desktop(w, panes, f, was, mut v) }
+            draw_tui(f, t, mut v)
+        } else { desktop(w, panes, f, was, mut v) }
         if w.top() is .Some(o) && o.area == "waiting" { card(w, o, mut v) }
         if w.top() is .Some(o) && o.area != "waiting" && !desk.base.is_beside(o.area) {
             v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o))))
@@ -280,11 +297,17 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
                 v.rect("behind", ui.Box.fill())
                 v.describe(0, "Close")
                 v.on_click(.Away)
-                draw_over(w.areas, f, o, mut v)
+                if o.in_settings { settings_page(w.areas, f, o, mut v) }
+                else { draw_over(w.areas, f, o, mut v) }
             }
         }
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
+    }
+    if w.tui is .Some(_) && f.over.is_empty() {
+        v.on_input { move e => tui_key(f, e) }
+        for k in f.keys { if tui_shortcut(k.1) { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
+        return
     }
     v.on_input { move e => if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) { .Send(.Pane(.Page { on: on.clone(), does: .Read(move m) })) } else { match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } } }
     // The changes stay beside the panes, so every command goes on working there.

@@ -1,7 +1,18 @@
 /// The colours and the text size, worked out once from the theme. Nothing draws with a colour of its own.
 namespace desk.base
 
+/// Window geometry and relief. Neither the palette nor the hit areas depend on them.
+@derive(Copy, Eq)
+pub struct Finish {
+    pub control: f32 = ROUND,
+    pub panel: f32 = ROUNDER,
+    pub pill: f32 = 20.0,
+    pub icon: f32 = 4.0,
+    pub depth: f32 = 1.0,
+}
+
 pub struct Look {
+    pub finish: Finish = Finish {},
     pub kind: ui.terminal.ThemeKind = .Dark,
     /// Points of the text in the panes.
     pub size: f32 = 13.0,

@@ -1,6 +1,6 @@
 namespace desk.list
 
-test "a tab with one pane is one row, and with more its panes are below it" {
+test "single and split tabs each occupy one row" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let tabs: Vec<desk.base.Tab> = [
@@ -10,10 +10,13 @@ test "a tab with one pane is one row, and with more its panes are below it" {
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs }] }]
     let out = ""
     for r in rows(f) { out.push("${r.depth}${r.text} ") }
-    assert out == "0This computer 1work 2single 2split 3p2 3p3 "
+    assert out == "0This computer 1work 2single 2split "
+    let all = rows(f)
+    assert all[2].count == 1 && all[3].count == 2 && !all[3].names
+    assert all[3].to is .Some(to) && to.tab == .Some(1) && to.pane is .None
 }
 
-test "only the pane with the keyboard is marked, not its tab and not the other session" {
+test "only the tab containing the focused pane is marked" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let other = desk.base.LineId { n: 2, gen: 0 }
@@ -29,7 +32,7 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
     ]
     let marked_rows = ""
     for r in rows(f) { if r.here { marked_rows.push("${r.text} ") } }
-    assert marked_rows == "p2 "
+    assert marked_rows == "split "
 }
 
 test "a double-click starts rename-pane on that row, and the list has no rename of its own" {
@@ -44,7 +47,7 @@ test "a double-click starts rename-pane on that row, and the list has no rename 
     let s = State {}
     let out = desk.base.Out {}
     let row = current(f)
-    let (x, y) = field_at(s, f, at, row, 1)
+    let (x, y) = field_at(s, f, at, row, 2)
     update(mut s, f, .Rename { row }, mut out)
     let asked = out.asks[0].clone()
     assert asked is .Run { act, on: .Some(on) } && act.name == "rename-pane" && on.pane.id == 4
@@ -77,7 +80,7 @@ test "a computer says how it stands, and login is a button that does not say off
     assert out.asks[0] is .Run { act, .. } && act.name == "sign-in" && desk.base.argument(act, "name") == "lock"
 }
 
-test "two hundred panes still list, and the current one is brought into view" {
+test "two hundred panes in one tab take one row with an exact count" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     let panes: Vec<desk.base.PaneRow> = []
@@ -88,8 +91,7 @@ test "two hundred panes still list, and the current one is brought into view" {
     let all = rows(f)
     let here: u64 = 0
     for i in 0..all.len() { if all[i].here { here = i } }
-    // Computer, session, the tab, and the two hundred panes.
-    assert all.len() == 203
+    assert all.len() == 3 && here == 2 && all[here].count == 200
     let tall = heights(all, 13.0)
     let room = row_h(13.0) * 8.0
     let start = shown_from(0, tall, room, here, true)
@@ -158,7 +160,7 @@ test "an empty session says whether it has no panes or is not loaded yet" {
     assert std.text.join([r.text.clone() for r in rows(f)], "|") == "This computer · trying|a|no panes|b|not loaded yet"
 }
 
-test "a session with one pane is one row, which goes to that pane and can be dragged" {
+test "single-pane sessions keep their own heading and tab" {
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [
@@ -166,9 +168,9 @@ test "a session with one pane is one row, which goes to that pane and can be dra
         desk.base.Session { name: "b", line, key: .Some("b"), tabs: only(line, 2) },
     ] }]
     let all = rows(f)
-    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1ap1", "1bp2"])
-    assert all[1].drag && all[2].to is .Some(to) && to.pane is .Some(p) && p.id == 2
-    assert all[1].apart && !all[2].apart
+    std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1a", "2p1", "1b", "2p2"])
+    assert all[1].drag && all[4].to is .Some(to) && to.tab == .Some(0) && to.session == "b"
+    assert all[1].apart && !all[2].apart && all[3].apart
     f.computers[0].sessions[0].tabs[0].panes[0].agent = .Some("claude")
     let expanded = rows(f)
     assert expanded[1].text == "a" && expanded[2].text == "p1" && expanded[2].depth == 2

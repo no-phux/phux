@@ -47,6 +47,31 @@ priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all],
 
 priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
 
+test "Find fits the window and scrolls by the height of a result" {
+    let f = some_facts()
+    f.window.w = 1000.0
+    f.window.h = 800.0
+    assert desk.base.dialog_wide(f, FINDER_W) == 380.0 && room(f) == 14
+    f.window.w = 320.0
+    f.window.h = 300.0
+    assert desk.base.dialog_wide(f, FINDER_W) == 296.0 && room(f) == 5
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Turn { dy: 27.0 }, mut out)
+    assert s.scroll.top == 0
+    update(mut s, f, .Turn { dy: 1.0 }, mut out)
+    assert s.scroll.top == 1
+    update(mut s, f, .Typed { text: "spl" }, mut out)
+    assert s.scroll.top == 0 && rows(s, f, open_all()).len() == 1
+}
+
+test "the selection stays legible on light and dark accents" {
+    let black = ui.Color.srgb(0, 0, 0, 1.0)
+    let white = ui.Color.srgb(255, 255, 255, 1.0)
+    assert on_accent(ui.Color.srgb(30, 60, 140, 1.0)) == white
+    assert on_accent(ui.Color.srgb(90, 210, 255, 1.0)) == black
+}
+
 test "an empty finder shows what waits, then panes, sessions and commands, and not the one that is open" {
     let f = some_facts()
     let all = rows(State {}, f, open_all())

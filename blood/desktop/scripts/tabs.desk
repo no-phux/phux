@@ -3,7 +3,7 @@ focus
 wait $
 run lock-tab
 run new-pane
-wait 5 of 5
+wait 6 of 6
 wait $
 run split-right
 wait 6 of 6
