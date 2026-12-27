@@ -16,6 +16,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.9.5](https://github.com/no-phux/phux/compare/omp-extension-v0.9.4...omp-extension-v0.9.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **integrations:** report agents to a 2.0 server ([#3990](https://github.com/no-phux/phux/issues/3990)) ([58f5152](https://github.com/no-phux/phux/commit/58f51522d66b384c24e75dbc7c0589da191f80a9))
+
 ## [0.9.4](https://github.com/no-phux/phux/compare/omp-extension-v0.9.3...omp-extension-v0.9.4) (2026-12-25)
 
 
