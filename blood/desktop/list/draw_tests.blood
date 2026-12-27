@@ -89,11 +89,11 @@ priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.C
 }
 
 test "the sidebar actions remain clickable beside native buttons and at the narrowest list width" {
-    for width in [120.0f32, 220.0] {
+    for width in [120.0f32, 90.0 + toolbar_width(), 220.0] {
         let p = Pulled { f: three() }
         p.f.list = .Some(ui.Rect.new(0.0, 0.0, width, 600.0))
         p.f.held = 1
-        if width > 120.0 { p.f.corner = ui.Size { w: 78.0, h: 38.0 } }
+        if width > 120.0 { p.f.corner = ui.Size { w: 90.0, h: 50.0 } }
         let w = ui.Scene.open<Msg>(256, width, 600.0)
         w.prefer(.Instant)
         let letters = Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }

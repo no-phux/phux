@@ -104,10 +104,13 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let _ = v
 }
 
+/// The toggle and three targets, including room for a waiting badge before it appears.
+pub fn toolbar_width() -> f32 { desk.base.PICTURE + 3.0 * 24.0 + PAD }
+
 /// What waits stands here while something does. The strip keeps its height, so no row moves.
 priv fn head(f: desk.base.Facts, width: f32, mut v: ui.View<Msg>) {
     let n = f.waiting_n()
-    let room = width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE
+    let room = std.num.max(width - std.num.max(f.corner.w, PAD) - PAD - desk.base.PICTURE, 0.0)
     let wide = std.num.min(TARGET, room / if n > 0 { 3.0 } else { 2.0 })
     v.row("head", ui.Box { h: .Fixed { pt: head_h(f) }, align: .Center }) { mut v =>
         if f.corner.w > PAD { v.spacer("buttons", .Fixed { pt: f.corner.w - PAD }, .Fixed { pt: 1.0 }) }
