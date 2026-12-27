@@ -8,13 +8,14 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use phux_core::block::{BlockKey, Evidence};
+use phux_core::block::BlockKey;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::host::clipboard::{MOST_TEXT, Refused, Reply, SECS, Wanted};
 use phux_resource::creator::CallFailed;
 use tokio::sync::{Notify, oneshot};
 
+use super::again::doubt;
 use super::audited::Deed;
 use super::client::Client;
 use super::host::{Host, Server};
@@ -66,7 +67,7 @@ impl Client {
     /// Whether that is known. A program in a block could say so too, and be given
     /// what is copied.
     fn is_sure(&self) -> bool {
-        self.caller.evidence == Evidence::Issued
+        doubt(self).is_none()
     }
 }
 

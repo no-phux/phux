@@ -122,6 +122,7 @@ impl Room {
             grant,
             bearer: None,
             caller,
+            has_left: false,
             actor: AuditActor::server(),
         };
         let id = self.host.with(|server, _| server.join(&hello, who, out));
