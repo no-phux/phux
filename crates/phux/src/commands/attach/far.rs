@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
 use phux_client_runtime::{Target, session::Session};
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, is_line_two};
 use tokio::sync::oneshot;
 
 use super::bridge::Bridge;
@@ -180,7 +180,8 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
-    Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+    let is_two = is_line_two(&default_socket_path());
+    Bridge::open(&dial, first, is_two).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.

@@ -101,7 +101,11 @@ fn on_card(old: &Old, came: Option<&Came>) -> String {
 pub(super) fn there(computer: Option<&str>) -> Refusal {
     let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
     let message = format!("{whose} runs phux 1.x, and this computer 2.0");
-    let remedy = "run `phux update` there";
+    let remedy = if computer.is_some() {
+        "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it"
+    } else {
+        "run `phux update` there"
+    };
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
