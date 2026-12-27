@@ -30,7 +30,8 @@ pub fn App.settle(mut a: App) -> bool {
     }
     // They need room now, and nothing else may happen for long.
     if cards { let _ = a.settle_once() }
-    changed || cards
+    let previews = a.tend_previews()
+    changed || cards || previews
 }
 
 priv fn App.settle_once(mut a: App) -> bool {

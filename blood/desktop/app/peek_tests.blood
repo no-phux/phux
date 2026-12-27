@@ -52,21 +52,99 @@ test "a tab waits beside the row, shows both terminals and leaves the keyboard a
     let label = tiles.index(0).child("screen").child("name")
     assert scene.rect_of(label) is .None
     assert scene.rect_of(tiles.index(1).child("screen").child("name")) is .None
-    // Off screen, the last snapshot still works. Without a snapshot the pane gets a label.
+    // Leaving the screen makes that snapshot stale. Wait for a fresh read.
     a.windows[0].facts.frames = []
     scene.invalidate()
     let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
-    assert scene.rect_of(card) is .Some(_) && scene.rect_of(label) is .None
-    let cached = scene.rect_of(tiles.index(0).child("screen")) ?? { assert false; return }
-    check_miniature(shell, cached, a.panes.all[0].view)
-    a.panes.all = []
-    scene.invalidate()
-    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
-    assert scene.rect_of(label) is .Some(_)
+    assert scene.rect_of(card) is .Some(_) && scene.rect_of(label) is .Some(_)
     assert a.windows[0].facts.focus == focus && out.asks.is_empty()
     scene.input_with(mut a, .Move { x: left.x + 4.0, y: left.y + 4.0 }, peek_frame, peek_input)
     let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
     assert scene.rect_of(card) is .None
+}
+
+priv fn read_request(mut a: App) -> u64 {
+    let out = std.mem.take(mut a.lines[0].core.out)
+    let n = bphux.frame_len(out, 0) ?? .None
+    assert n == .Some(out.len() - 4) && out.view_of()[4] == bphux.two.BLOCK_READ
+    let body = out.view_of()[5..]
+    assert std.text.from_utf8_lossy(bphux.field(body, 4) ?? b"").contains(BLOCKS[2].text())
+    assert (bphux.field(body, 5) ?? b"") == b"GET_SCREEN"
+    bphux.uint(body, 1)
+}
+
+priv fn preview_answer(request: u64, text: str) -> std.bytes.Bytes {
+    let data = std.enc.base64_str(std.bytes.of_str(text), .Standard)
+    let json = "{\"cols\":40,\"rows\":23,\"rendered\":{\"format\":\"vt\",\"data\":\"${data}\"}}"
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(17)
+    form.push_str("terminal.screen/1${json}")
+    let out = std.bytes.Bytes.new()
+    bphux.put_frame(mut out, bphux.two.BLOCK_RESULT, frame([(1, num(request, 4)), (4, form.view_of().to_vec())]))
+    out
+}
+
+test "hover reads a never visited tab in colour and refreshes without changing views" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let s = met()?
+        let a = move s.app
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        a.lines[0].server.fd = std.os.into_raw(move ours)
+        defer a.lines[0].server.close()
+        let rows = desk.list.rows(a.windows[0].facts)
+        let row = rows.find({ r => r.tab == .Some(1) && r.count == 1 }) ?? { assert false; return }
+        let on = desk.base.PaneRef { line: row.line, pane: row.pane.clone() ?? { assert false; return } }
+        let focus = a.windows[0].facts.focus.clone()
+        let tiles = a.windows[0].facts.frames[0].tiles.clone()
+        assert a.panes.of(on) is .None
+        a.lines[0].core.out.clear()
+        a.windows[0].areas.list.preview = .Some((row.clone(), 120.0))
+        let _ = a.settle()
+        let first = read_request(mut a)
+        let _ = a.tend_previews()
+        assert a.lines[0].core.out.len() == 0
+        let reply = preview_answer(first, MARKS)
+        assert std.os.send(theirs, reply.view_of())? == reply.len()
+        assert a.lines[0].server.read(mut a.lines[0].core)
+        assert a.settle()
+        assert a.panes.of(on) is .None && a.panes.previews.len() == 1
+        assert a.windows[0].facts.focus == focus && a.windows[0].facts.frames[0].tiles == tiles
+        let scene = ui.Scene.open<Msg>(128, 1000.0, 600.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        a.windows[0].areas.splits.carried = .Some(on.clone())
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, preview_frame)
+        let id = ui.Id.root().child("window").child("drag").child("pointer").child("preview").child("screen")
+        check_miniature(shell, scene.rect_of(id) ?? { assert false; return }, a.panes.previews[0].view)
+        a.windows[0].areas.splits.carried = .None
+        a.now = a.lines[0].server.preview_wake() ?? { assert false; return }
+        a.lines[0].core.now_ns = a.now
+        let _ = a.tend_previews()
+        let next = read_request(mut a)
+        assert next != first
+        let updated = preview_answer(next, "new")
+        assert std.os.send(theirs, updated.view_of())? == updated.len()
+        assert a.lines[0].server.read(mut a.lines[0].core)
+        assert a.tend_previews()
+        assert a.panes.previews[0].view.snap.rows[0].runs[0].text.trim_end() == "new"
+        a.lines[0].core.client.panes[2].password = true
+        assert a.tend_previews()
+        assert a.panes.previews.is_empty() && a.lines[0].server.preview_wake() is .None
+        a.lines[0].core.client.panes[2].password = false
+        a.windows[0].facts.shares = [desk.base.Share { on: on.clone(), picture: true }]
+        let _ = a.tend_previews()
+        assert a.lines[0].core.out.len() == 0
+        a.windows[0].facts.shares = []
+        let _ = a.tend_previews()
+        let late = preview_answer(read_request(mut a), "late")
+        a.windows[0].areas.list.preview = .None
+        let _ = a.tend_previews()
+        assert std.os.send(theirs, late.view_of())? == late.len()
+        let _ = a.lines[0].server.read(mut a.lines[0].core)
+        let _ = a.tend_previews()
+        assert a.panes.previews.is_empty() && a.lines[0].server.preview_wake() is .None
+    } }
 }
 
 test "the tab stays beside the list even at the bottom and gives up when too narrow" {
