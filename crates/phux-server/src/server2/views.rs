@@ -196,6 +196,13 @@ impl Views {
 }
 
 impl Server {
+    pub(super) fn add_view(&mut self, id: ViewId, view: View) {
+        if let Some(client) = self.clients.get(&id.0) {
+            client.out.shows(id.1, view.block);
+        }
+        self.views.all.insert(id, view);
+    }
+
     /// Something came out of a run, for everyone who watches it.
     pub(super) fn put_out(&mut self, at: RunAt, output: &Tag, item: &Item) {
         for id in self.views.of_block(at.block, Some(at.run)) {
