@@ -56,7 +56,7 @@ impl Server {
         };
         if input.act.is_typing() {
             if let Some(client) = self.clients.get(&id.0) {
-                client.out.types_into(id.1, block);
+                client.out.types_into(id.1);
             }
             self.typed_in(block, id);
         }
