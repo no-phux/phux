@@ -1055,6 +1055,10 @@
       "path": {
         "description": "The file. Its folder is made when it is not there.",
         "type": "string"
+      },
+      "text": {
+        "description": "Write this instead of stdin.",
+        "type": "string"
       }
     },
     "required": [

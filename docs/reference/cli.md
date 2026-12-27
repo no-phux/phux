@@ -6730,6 +6730,7 @@ Arguments:
 
 Flags:
       --from <FILE>               Read this file instead of stdin.
+      --text <TEXT>               Write this instead of stdin.
       --if-absent                 Only if there is no such file yet.
       --base <VERSION>            Only if the file still has this version, as
                                   `read --json` and the last change said it.

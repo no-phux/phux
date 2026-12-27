@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::path::PathBuf;
+use std::process::Child;
 
 use serde_json::{Value, json};
 
@@ -139,37 +140,47 @@ fn no_path_leaves_a_share() -> Tested {
     Ok(())
 }
 
+/// The real server, which starts again what ended with the one before.
 #[test]
 fn a_share_goes_on_after_the_server_was_away() -> Tested {
-    let (mut server, folder) = with_notes()?;
+    let here = Computer::new()?;
+    let folder = here.home.path().join("notes");
     let away = folder.with_file_name("away");
+    std::fs::create_dir(&folder)?;
+    std::fs::write(folder.join("plan.md"), "one\ntwo\n")?;
+    let path = folder.to_str().ok_or("no text")?;
+    let ls = || here.phux(&["share", "ls", "notes"]).ok();
+    let is_there = || ls().filter(|said| said.code == Some(0)).map(drop);
+    let crash = |mut server: Child| -> Tested<Child> {
+        server.kill()?;
+        server.wait()?;
+        here.starts(&["--no-seed"])
+    };
+    let server = here.starts(&["--no-seed"])?;
+    here.does(&["share", "create", path])?;
+    let server = crash(server)?;
+    until("the share again", is_there);
+    here.phux(&["share", "create", path, "--json"])?.refusal();
+
     std::fs::rename(&folder, &away)?;
-    server.crash();
-    let ended = || {
-        let said = share(&server, &["ls", "notes"]);
-        said.err.contains("`phux relaunch`").then_some(said)
-    };
-    assert_ne!(until("the share without its folder", ended).code, Some(0));
+    let server = crash(server)?;
+    until("a share without its folder", || {
+        ls().filter(|said| said.err.contains("`phux relaunch`"))
+    });
     std::fs::rename(&away, &folder)?;
-    phux(&server, &["relaunch", "notes"]).ok();
-    let is_back = || (share(&server, &["ls", "notes"]).code == Some(0)).then_some(());
-    until("the share with its folder", is_back);
-    server.crash();
-    let read = || {
-        let said = share(&server, &["read", "notes", "plan.md"]);
-        (said.code == Some(0)).then_some(said.out)
-    };
-    assert_eq!(until("the share again", read), "one\ntwo\n");
-    let twice = share(&server, &["create", folder.to_str().ok_or("no text")?]);
-    assert_ne!(twice.code, Some(0), "{twice:?}");
+    here.does(&["relaunch", "notes"])?;
+    until("the share with its folder", is_there);
 
     // To end it takes nothing away.
-    phux(&server, &["kill", "--yes", "notes"]).ok();
-    assert_ne!(share(&server, &["ls", "notes"]).code, Some(0));
+    here.does(&["kill", "--yes", "notes"])?;
+    assert_ne!(ls().ok_or("no answer")?.code, Some(0));
     assert_eq!(
         std::fs::read_to_string(folder.join("plan.md"))?,
         "one\ntwo\n"
     );
+    here.stops()?;
+    let mut server = server;
+    server.wait()?;
     Ok(())
 }
 

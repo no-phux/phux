@@ -165,8 +165,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     let at = with(&server, "work", &["cat"]);
     let empty = phux(&server, &["notify", "--json", "--pane", &at, ""]).refusal();
     assert_eq!(empty.0, "cli_error");
-    let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
-    assert_eq!(shared, "unsupported_server");
+    let chat = refusal(&server, &["chat", "--json", "ls"]);
+    assert_eq!(chat, "unsupported_server");
     let page = phux(&server, &["agent", "page", "mirror", "first"]);
     assert!(
         page.err.contains("`phux spawn --app chrome --browser URL`"),
