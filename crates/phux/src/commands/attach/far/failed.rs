@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use phux_client::attach::AttachError;
 use phux_client_runtime::connection::{NO_SERVER, OLD_SERVER};
+use phux_client_runtime::reconnect::is_refused_key_detail;
 
 use super::{computer_of, linked};
 use crate::commands::attach::bridge::Ending;
 use crate::commands::attach::lost::Lost;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::remote;
+use crate::commands::remote::{self, RemoteEntry};
 use crate::commands::remote_target::{DEFAULT_QUIC_PORT, endpoint_port};
 use crate::exit_codes::EXIT_FAILURE;
 
@@ -137,13 +138,24 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
         };
         return Refusal::new(codes::NO_SERVER, none_runs(computer, why), hint, exit);
     }
-    Refusal::new(
-        codes::TRANSPORT,
-        format!("{}{why}", not_reached(computer)),
-        repairs(computer),
-        exit,
-    )
+    let entry = remote::find(computer);
+    let (why, hint) = why_and_hint(entry.as_ref(), why);
+    let message = format!("{}{why}", not_reached(computer));
+    Refusal::new(codes::TRANSPORT, message, hint, exit)
 }
+
+/// What a person reads of `why`, and what they do about it.
+fn why_and_hint<'a>(entry: Option<&RemoteEntry>, why: &'a str) -> (&'a str, String) {
+    if !is_refused_key_detail(why) {
+        return (why, repairs(entry));
+    }
+    let hint = entry.map_or_else(|| repairs(None), RemoteEntry::new_key);
+    (KEY_REFUSED, hint)
+}
+
+/// The server there says only that it refuses the key, and not why.
+const KEY_REFUSED: &str =
+    "it doesn't take the key of this computer, which was taken back or has run out";
 
 fn not_reached(computer: &str) -> String {
     format!("the computer '{computer}' is not reached: ")
@@ -157,14 +169,12 @@ pub(crate) fn why_alone(computer: &str, said: String) -> String {
 
 /// What a person does about it. The name of a computer here may be nothing to
 /// ssh.
-fn repairs(computer: &str) -> String {
-    let Some(entry) = remote::find(computer) else {
+fn repairs(entry: Option<&RemoteEntry>) -> String {
+    let Some(entry) = entry else {
         return "`phux host ls` lists the computers".to_owned();
     };
-    let is_ssh = entry.endpoint.starts_with("ssh://");
-    let there = entry.ssh_destination();
-    let there = entry.ssh.unwrap_or(there);
-    if is_ssh {
+    let (computer, there) = (&entry.name, entry.ssh_destination());
+    if entry.endpoint.starts_with("ssh://") {
         format!("`ssh {there}` shows whether it answers; `phux host ls` lists it")
     } else {
         let port = endpoint_port(&entry.endpoint)
@@ -182,7 +192,39 @@ mod tests {
 
     use phux_client::attach::AttachError;
 
-    use super::in_words;
+    use super::{KEY_REFUSED, in_words, why_and_hint};
+    use crate::commands::remote::RemoteEntry;
+
+    /// A key that is refused needs a new one, however it came here. What is
+    /// wrong with the way or with the host's certificate is another matter.
+    #[test]
+    fn a_refused_key_is_told_from_a_way_that_changed() {
+        let by_link = RemoteEntry::of_test("box", "wss://box:8788", None);
+        let by_ssh = RemoteEntry::of_test("box", "wss://box:8788", Some("me@box"));
+        for refused in [
+            "transport connect error: WebSocket handshake: HTTP error: 401 Unauthorized",
+            "transport connect error: pairing token refused, or this device's certificate: x",
+        ] {
+            let (why, hint) = why_and_hint(Some(&by_link), refused);
+            assert_eq!(why, KEY_REFUSED);
+            assert!(hint.contains("phux host add box --code LINK"), "{hint}");
+            let (why, hint) = why_and_hint(Some(&by_ssh), refused);
+            assert_eq!(why, KEY_REFUSED);
+            assert!(hint.contains("phux host renew box"), "{hint}");
+        }
+        for changed in [
+            "transport connect error: dial 127.0.0.1:8401: Connection refused (os error 111)",
+            "transport connect error: fingerprint mismatch (pinned ab401c, got cd403e)",
+            "transport connect error: certificate authority changed",
+        ] {
+            let (why, hint) = why_and_hint(Some(&by_link), changed);
+            assert_eq!(why, changed);
+            assert!(
+                hint.contains("checks the connection and repairs it"),
+                "{hint}"
+            );
+        }
+    }
 
     #[test]
     fn a_person_reads_what_ssh_said_and_no_more() {
