@@ -31,15 +31,6 @@ impl Miss {
             .flatten();
         Self { why, degradation }
     }
-
-    /// `name` is none of the `sessions`, all of which are known.
-    #[must_use]
-    pub fn of_session(name: &str, sessions: &[&str]) -> Self {
-        Self {
-            why: Some(no_session(name, sessions)),
-            degradation: Degradation::default(),
-        }
-    }
 }
 
 fn no_session(name: &str, sessions: &[&str]) -> String {

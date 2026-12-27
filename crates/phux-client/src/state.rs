@@ -4,8 +4,7 @@ use std::path::Path;
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, FrameKind, PaneUnseen, RESOURCE_TAGS_KEY, Scope,
-    StateScope,
+    Command, CommandResult, CommandValue, FrameKind, RESOURCE_TAGS_KEY, Scope, StateScope,
 };
 use phux_protocol::wire::info::SessionSnapshot;
 
@@ -17,9 +16,7 @@ mod perf;
 mod targets;
 
 pub use perf::get_perf_on;
-pub(crate) use targets::resolve_targets;
-pub(crate) use targets::tab_panes_on;
-pub use targets::{fetch_arrangement, resolve_targets_on};
+pub use targets::resolve_targets_on;
 
 /// How much of the fleet a `GET_STATE` answer could not see: one hub
 /// diagnostic per unreachable satellite, empty when complete. Branch on
@@ -48,19 +45,8 @@ impl Degradation {
 
     /// The per-satellite diagnostics, for rendering only.
     #[must_use]
-    pub fn notices(&self) -> &[String] {
+    pub(crate) fn notices(&self) -> &[String] {
         &self.notices
-    }
-
-    /// Both answers' notices, `self`'s first, each notice once.
-    #[must_use]
-    pub fn and(mut self, later: Self) -> Self {
-        for notice in later.notices {
-            if !self.notices.contains(&notice) {
-                self.notices.push(notice);
-            }
-        }
-        self
     }
 }
 
@@ -78,40 +64,15 @@ pub struct StateView {
     snapshot: SessionSnapshot,
     /// What that snapshot could not see.
     degradation: Degradation,
-    /// The organization records read alongside, when the reader asked for
-    /// them.
-    organization: Option<Box<crate::org::OrgInventory>>,
-    /// Each pane's unseen mark, when the reader asked for them.
-    unseen: Vec<(ResourceId, PaneUnseen)>,
 }
 
 impl StateView {
     /// Pair a snapshot with the degradation observed alongside it.
-    pub const fn new(snapshot: SessionSnapshot, degradation: Degradation) -> Self {
+    pub(crate) const fn new(snapshot: SessionSnapshot, degradation: Degradation) -> Self {
         Self {
             snapshot,
             degradation,
-            organization: None,
-            unseen: Vec::new(),
         }
-    }
-
-    /// Attach the organization records read alongside the snapshot.
-    pub fn with_organization(mut self, organization: Option<crate::org::OrgInventory>) -> Self {
-        self.organization = organization.map(Box::new);
-        self
-    }
-
-    /// The organization records read alongside the snapshot, when any.
-    #[must_use]
-    pub fn organization(&self) -> Option<&crate::org::OrgInventory> {
-        self.organization.as_deref()
-    }
-
-    /// The unseen mark of each pane that has one.
-    #[must_use]
-    pub fn unseen(&self) -> &[(ResourceId, PaneUnseen)] {
-        &self.unseen
     }
 
     /// The snapshot and its degradation, both bound.
@@ -124,12 +85,6 @@ impl StateView {
     #[must_use]
     pub const fn snapshot(&self) -> &SessionSnapshot {
         &self.snapshot
-    }
-
-    /// Borrow what the snapshot could not see.
-    #[must_use]
-    pub const fn degradation(&self) -> &Degradation {
-        &self.degradation
     }
 
     /// Whether this answer covers the whole fleet — see
@@ -291,7 +246,10 @@ pub(crate) async fn fetch_tag_index(conn: &mut Connection, snapshot: &SessionSna
 ///
 /// Unlike [`fetch_tag_index`], a transport failure or refused read returns
 /// [`AgentIndex::partial`]; a missing or invalid record is a definite absence.
-pub async fn fetch_agent_index(conn: &mut Connection, snapshot: &SessionSnapshot) -> AgentIndex {
+pub(crate) async fn fetch_agent_index(
+    conn: &mut Connection,
+    snapshot: &SessionSnapshot,
+) -> AgentIndex {
     let panes: Vec<&ResourceId> = crate::resource::terminals(snapshot)
         .map(|pane| &pane.id)
         .collect();
@@ -334,20 +292,6 @@ pub(crate) async fn resolve_agent_on(
 ) -> Result<AgentTarget, AgentResolveError> {
     let index = fetch_agent_index(conn, snapshot).await;
     resolve_agent_in(name, snapshot, &index, for_input)
-}
-
-/// Resolve `%name` over a fresh connection, as [`resolve_agent_on`]. A failed
-/// connect is a partial index, not a miss.
-pub(crate) async fn resolve_agent_target(
-    socket: &Path,
-    name: &str,
-    snapshot: &SessionSnapshot,
-    for_input: bool,
-) -> Result<AgentTarget, AgentResolveError> {
-    match Connection::connect(socket).await {
-        Ok(mut conn) => resolve_agent_on(&mut conn, name, snapshot, for_input).await,
-        Err(_) => resolve_agent_in(name, snapshot, &AgentIndex::default(), for_input),
-    }
 }
 
 fn resolve_agent_in(

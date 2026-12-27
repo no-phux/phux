@@ -273,7 +273,7 @@ pub(crate) struct QuicWriter {
 impl QuicWriter {
     /// Wrap one already-authenticated send stream. `window` belongs to the
     /// connection: build it once and clone it per stream.
-    pub(crate) fn from_stream(send: quinn::SendStream, window: SendWindow) -> Self {
+    pub(crate) const fn from_stream(send: quinn::SendStream, window: SendWindow) -> Self {
         Self {
             send: TrackedSend::new(send, window),
             finished: false,
