@@ -26,6 +26,16 @@ impl Program {
         Ok(Self { child, group })
     }
 
+    /// Start another one in this group, which ends with it.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be started, or the group has ended.
+    pub fn joins(&self, command: &mut Command) -> std::io::Result<Child> {
+        let group = self.group.ok_or(std::io::ErrorKind::NotFound)?;
+        command.process_group(group.as_raw_nonzero().get()).spawn()
+    }
+
     /// The program itself, for its pipes.
     pub const fn child(&mut self) -> &mut Child {
         &mut self.child

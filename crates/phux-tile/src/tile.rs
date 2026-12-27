@@ -60,6 +60,8 @@ pub enum Said {
     Report(Report),
     /// A picture. The next one of that output waits for [`Order::Taken`].
     Picture(Tag, NewSnapshot),
+    /// It lives and dies with that block from now on.
+    With(BlockKey),
     /// The answer to [`Order::Call`].
     Answer(u64, Result<Opaque, CallFailed>),
     /// It ended.

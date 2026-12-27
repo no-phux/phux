@@ -153,9 +153,16 @@ fn say_unused() {
 /// The creators that phux can be itself, and what it is started with for that.
 #[must_use]
 pub fn programs() -> Programs {
-    let page = phux_page::CREATOR.parse();
-    let page = page.map(|page| (page, vec!["creator".into(), "page".into()]));
-    page.into_iter().collect()
+    let own = [
+        (phux_page::CREATOR, "page", true),
+        (phux_window::CREATOR, "window", cfg!(target_os = "linux")),
+    ];
+    let there = own.into_iter().filter(|(.., is_here)| *is_here);
+    let named = there.filter_map(|(name, does, _)| {
+        let args = vec!["creator".into(), does.into()];
+        Some((name.parse().ok()?, args))
+    });
+    named.collect()
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.

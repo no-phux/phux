@@ -93,7 +93,7 @@ pub fn shown_by_chrome() -> String {
 }
 
 /// The browser that this was started for.
-fn chrome() -> Vec<String> {
+pub fn chrome() -> Vec<String> {
     let chrome = std::env::var("CHROME").unwrap_or_else(|_| "chrome".to_owned());
     let args = std::env::var("CHROME_ARGS").unwrap_or_default();
     let args = args.split_whitespace().map(str::to_owned);
@@ -202,7 +202,7 @@ pub fn look(
 }
 
 /// Wait for the next picture, and say that it was shown.
-fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
+pub fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
     client.until("a picture", |client| {
         client.newest.iter().any(|newest| newest.stream == stream)
     });
@@ -217,7 +217,7 @@ fn picture(client: &mut Client, stream: StreamId) -> Vec<u8> {
 }
 
 /// Pictures until one has this size.
-fn picture_of(client: &mut Client, stream: StreamId, size: (u32, u32)) {
+pub fn picture_of(client: &mut Client, stream: StreamId, size: (u32, u32)) {
     until("a picture of that size", || {
         (measure(&picture(client, stream)) == Some(size)).then_some(())
     });
@@ -244,7 +244,7 @@ fn measure(picture: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Result<Value, Failed> {
+pub fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Result<Value, Failed> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let call = BlockCall {
@@ -266,7 +266,7 @@ fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Res
     Ok(serde_json::from_slice(&answer.result.bytes).unwrap())
 }
 
-fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
+pub fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let read = BlockRead {
@@ -285,7 +285,7 @@ fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
     answer.result.bytes.to_vec()
 }
 
-fn title(client: &Client, block: BlockKey) -> Option<String> {
+pub fn title(client: &Client, block: BlockKey) -> Option<String> {
     let view = client.mirror.view()?;
     view.live_of(block)?.status.as_ref()?.title.clone()
 }
@@ -299,7 +299,7 @@ pub fn says(client: &mut Client, block: BlockKey, what: &str) {
     client.until(what, |client| title(client, block).as_deref() == Some(what));
 }
 
-fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, text: Option<&str>) {
+pub fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, text: Option<&str>) {
     for action in [KeyAction::Press, KeyAction::Release] {
         let event = KeyEvent {
             action,
@@ -314,7 +314,7 @@ fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, te
     }
 }
 
-fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: MouseButton) {
+pub fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: MouseButton) {
     let event = MouseEvent {
         action,
         button,

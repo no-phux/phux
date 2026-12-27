@@ -11,6 +11,7 @@
 //! - `tile`: what a tile hears and says.
 //! - `picture`: the newest picture, when the server is ready for it.
 //! - `hands`: what a person does in it.
+//! - `keys`: keys by the names that scripts have for them.
 //! - `program`: what a tile starts, and all that this starts.
 
 #![forbid(unsafe_code)]
@@ -20,6 +21,7 @@ mod door;
 mod folder;
 mod hands;
 mod host;
+mod keys;
 mod picture;
 mod program;
 mod tile;
@@ -27,6 +29,7 @@ mod tile;
 pub use folder::{complaints, log, tidy};
 pub use hands::Hands;
 pub use host::run;
+pub use keys::{code, named, typed};
 pub use picture::{LARGEST, Outlet};
 pub use program::Program;
 pub use tile::{Key, Kind, Order, Said, Voice, failed_at};

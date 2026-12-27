@@ -382,6 +382,11 @@ impl<K: Kind> Host<K> {
                     }
                 }
             }
+            Said::With(block) => door.say(&ToCore::Said(FromCreator::BlockRebind {
+                at: self.at(key),
+                bound_to: Some(block),
+                runs_in: None,
+            })),
             Said::Answer(number, answer) => self.answer(door, number, answer),
             Said::Over(outcome) => {
                 self.tiles.remove(&key);

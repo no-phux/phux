@@ -197,6 +197,12 @@
     "expect": 27,
     "sleep": 0
   },
+  "phux-window": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-wire-fixtures": {
     "allow": 1,
     "unwrap": 0,

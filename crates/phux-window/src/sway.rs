@@ -1,0 +1,168 @@
+//! What sway is asked over its own socket: its windows, and its size.
+
+use std::io::{Error, ErrorKind, Result};
+use std::path::{Path, PathBuf};
+
+use phux_resource::creator::Size;
+use serde_json::Value;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::UnixStream;
+
+const MAGIC: &[u8] = b"i3-ipc";
+const RUN: u32 = 0;
+const SUBSCRIBE: u32 = 2;
+const TREE: u32 = 4;
+/// More than any tree of windows.
+const MOST: usize = 16 * 1024 * 1024;
+
+/// A window of a program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Window {
+    /// Its number in sway.
+    pub(crate) id: i64,
+    /// The process that has it.
+    pub(crate) pid: i64,
+    pub(crate) title: String,
+    /// The top left of what the program draws, in points.
+    pub(crate) at: (i64, i64),
+    pub(crate) is_focused: bool,
+}
+
+/// One sway.
+#[derive(Debug, Clone)]
+pub(crate) struct Sway {
+    socket: PathBuf,
+}
+
+impl Sway {
+    pub(crate) fn at(socket: &Path) -> Self {
+        Self {
+            socket: socket.to_owned(),
+        }
+    }
+
+    async fn ask(&self, kind: u32, what: &str) -> Result<Value> {
+        let mut link = UnixStream::connect(&self.socket).await?;
+        say(&mut link, kind, what).await?;
+        hear(&mut link).await
+    }
+
+    /// Be `size` large.
+    pub(crate) async fn resize(&self, size: &Size) -> Result<()> {
+        let scale = f64::from(size.scale.unwrap_or(100)) / 100.0;
+        let (width, height) = (size.width, size.height);
+        let what = format!("output * mode --custom {width}x{height}@60Hz scale {scale}");
+        let done = self.ask(RUN, &what).await?;
+        if done[0]["success"] == true {
+            return Ok(());
+        }
+        let why = done[0]["error"].as_str().unwrap_or("sway said no");
+        Err(Error::other(why.to_owned()))
+    }
+
+    /// Ask each window to close, as a person would.
+    pub(crate) async fn close(&self) -> Result<()> {
+        for window in self.windows().await? {
+            let what = format!("[con_id={}] kill", window.id);
+            self.ask(RUN, &what).await?;
+        }
+        Ok(())
+    }
+
+    /// The windows that are open.
+    pub(crate) async fn windows(&self) -> Result<Vec<Window>> {
+        let mut all = Vec::new();
+        collect(&self.ask(TREE, "").await?, &mut all);
+        Ok(all)
+    }
+
+    /// Hear of each change of a window, until sway ends.
+    pub(crate) async fn changes(&self) -> Result<Changes> {
+        let mut link = UnixStream::connect(&self.socket).await?;
+        say(&mut link, SUBSCRIBE, r#"["window"]"#).await?;
+        hear(&mut link).await?;
+        Ok(Changes(link))
+    }
+}
+
+/// What changes, one after another.
+#[derive(Debug)]
+pub(crate) struct Changes(UnixStream);
+
+impl Changes {
+    /// Wait for the next.
+    pub(crate) async fn next(&mut self) -> Result<()> {
+        hear(&mut self.0).await.map(drop)
+    }
+}
+
+async fn say(link: &mut UnixStream, kind: u32, what: &str) -> Result<()> {
+    let length = u32::try_from(what.len()).map_err(Error::other)?;
+    let head = [length.to_ne_bytes(), kind.to_ne_bytes()].concat();
+    link.write_all(&[MAGIC, &head, what.as_bytes()].concat())
+        .await
+}
+
+async fn hear(link: &mut UnixStream) -> Result<Value> {
+    let mut head = [0; 14];
+    link.read_exact(&mut head).await?;
+    let (magic, rest) = head.split_at(MAGIC.len());
+    let length = rest.first_chunk().map(|length| u32::from_ne_bytes(*length));
+    let length = length.and_then(|length| usize::try_from(length).ok());
+    let length = length.filter(|length| magic == MAGIC && *length <= MOST);
+    let mut body = vec![0; length.ok_or(ErrorKind::InvalidData)?];
+    link.read_exact(&mut body).await?;
+    Ok(serde_json::from_slice(&body)?)
+}
+
+fn collect(node: &Value, all: &mut Vec<Window>) {
+    // Only a window has one.
+    if let (Some(id), Some(pid)) = (node["id"].as_i64(), node["pid"].as_i64()) {
+        let place = |of: &str, side: &str| node[of][side].as_i64().unwrap_or(0);
+        all.push(Window {
+            id,
+            pid,
+            title: node["name"].as_str().unwrap_or_default().to_owned(),
+            at: (
+                place("rect", "x") + place("window_rect", "x"),
+                place("rect", "y") + place("window_rect", "y"),
+            ),
+            is_focused: node["focused"] == true,
+        });
+    }
+    for inner in ["nodes", "floating_nodes"] {
+        for node in node[inner].as_array().into_iter().flatten() {
+            collect(node, all);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Window, collect};
+
+    #[test]
+    fn a_window_is_found_wherever_it_is() {
+        let window = |id: i64, focused: bool| {
+            json!({
+                "id": id, "pid": 3, "name": "One", "focused": focused,
+                "rect": {"x": 100, "y": 50}, "window_rect": {"x": 2, "y": 0},
+            })
+        };
+        let tree = json!({"type": "root", "nodes": [{"type": "output", "nodes": [
+            {"type": "workspace", "nodes": [window(7, false)], "floating_nodes": [window(8, true)]},
+        ]}]});
+        let mut all = Vec::new();
+        collect(&tree, &mut all);
+        let one = |id, is_focused| Window {
+            id,
+            pid: 3,
+            title: "One".to_owned(),
+            at: (102, 50),
+            is_focused,
+        };
+        assert_eq!(all, [one(7, false), one(8, true)]);
+    }
+}

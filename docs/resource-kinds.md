@@ -15,6 +15,7 @@ moved, named, closed and watched. The program that makes a kind is its
 | A terminal | `phux.terminal` | `phux spawn -- COMMAND` |
 | An agent's conversation | `phux.agent` | It comes with [the agent](./agents.md) |
 | A web page | `sh.phux.page` | `phux spawn --app chrome --browser URL` |
+| A program with windows | `sh.phux.window` | `phux spawn --app NAME` ([Linux](./private-displays.md)) |
 | Yours | The name you choose | [Write a creator](./creators.md) |
 
 `phux ls --json` names the `creator` and `flavor` of each block.
@@ -96,8 +97,8 @@ after them.
 | `phux agent tree mirror`, `phux agent surface mirror`: another program's window or a whole screen | Web pages only |
 | `[[mirrors]]`, and picking a screen in an app | |
 | `[[producers]]` | `phux creator run` in a pane. It connects again by itself, but nothing starts it |
-| `phux spawn --app NAME` without `--browser` | `phux spawn -- NAME`; its window opens on your screen |
-| `phux spawn --display`, `--headless`: windows on a screen of their own | |
+| `phux spawn --app NAME` without `--browser`, on a Mac | `phux spawn -- open -a NAME`; its window opens on your screen |
+| `phux agent display run -- COMMAND` | `phux spawn --display -- COMMAND` |
 | `phux spawn --satellite HOST` | `phux spawn --target HOST/@N` opens one beside a block there |
 
 ## Where it is in the code

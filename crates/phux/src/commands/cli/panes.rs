@@ -76,14 +76,13 @@ pub(crate) struct SpawnArgs {
     #[usage(long, value_name = "PANE", conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
-    /// Run an application in the new pane instead of a command, mirrored
-    /// into documents under the pane and quit when the pane is killed (as
-    /// `phux agent app run NAME`). With `--satellite`, on that machine.
+    /// Open a program with windows as a tile, on a screen of its own (Linux);
+    /// its arguments follow `--`.
     #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
-    /// With `--app`, launch that browser on URL (default `about:blank`) with
-    /// a fresh profile and mirror the page.
+    /// With `--app`, open the web page at URL (default `about:blank`) in that
+    /// browser, with a fresh profile.
     #[usage(
         long,
         value_name = "URL",
@@ -93,14 +92,12 @@ pub(crate) struct SpawnArgs {
     )]
     pub(crate) browser: Option<String>,
 
-    /// With `--app`, keep it off your screen: a browser draws
-    /// nothing on screen; on Linux any other app gets its own headless display.
+    /// With `--app`, keep it off your screen. It always is.
     #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
-    /// Give the pane a private display (Linux): GUI apps its command starts
-    /// open on a headless sway mirrored from the pane, not on your screen.
-    /// The display starts only when an app connects.
+    /// Put a screen of its own beside the new terminal (Linux): programs that
+    /// are started in it open their windows there, not on your screen.
     #[usage(long, conflicts("--app"))]
     pub(crate) display: bool,
 

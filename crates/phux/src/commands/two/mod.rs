@@ -61,6 +61,7 @@ mod view;
 mod wait;
 mod watch;
 mod wheel;
+mod window;
 pub(crate) mod worktree;
 
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};

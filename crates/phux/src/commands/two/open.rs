@@ -18,6 +18,7 @@ use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::attach::shown_last;
+use super::window;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{
@@ -171,7 +172,10 @@ impl Two {
             return Ok(row);
         };
         let why = errno.map(std::io::Error::from_raw_os_error);
-        let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
+        let mut why = why.map_or_else(|| stage.clone(), |why| why.to_string());
+        if let Some(note) = &row.note {
+            why = format!("{why}: {note}");
+        }
         let at = found.alias.0;
         Err(Refusal::new(
             codes::SPAWN_FAILED,
@@ -282,14 +286,9 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
             "`--target` with a block on that computer, such as `box/@1`, opens one beside it",
         ),
         (
-            "--app",
-            args.app.is_some() && args.browser.is_none(),
-            "leave it out, and give the program after `--`: it opens its own window",
-        ),
-        (
-            "--display",
-            args.display,
-            "leave it out, and its windows open on your screen",
+            "--idempotency-key",
+            args.display && args.idempotency_key.is_some(),
+            "leave out one of the two: `--display` makes two blocks, and a key is for one",
         ),
         (
             "--parent",
@@ -311,6 +310,10 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         let mut page = page_at(browser, url, &args.command)?;
         keeps(&mut page, keep);
         put(&mut two, page, operation, at).await?
+    } else if let Some(name) = args.app {
+        let mut app = window::app(name, args.command, args.cwd)?;
+        keeps(&mut app, keep);
+        put(&mut two, app, operation, at).await?
     } else {
         let want = ToMake {
             argv: args.command,
@@ -321,7 +324,11 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
             operation,
             at,
         };
-        make_terminal(&mut two, want).await?
+        if args.display {
+            window::with_a_screen(&mut two, want).await?
+        } else {
+            make_terminal(&mut two, want).await?
+        }
     };
     Ok(say_made(&two, made))
 }

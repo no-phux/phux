@@ -29,6 +29,7 @@ use tokio::task::{JoinError, JoinHandle};
 use super::{CreatorAction, CreatorArgs};
 
 mod page;
+mod window;
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 /// After a connection was there, a hello this slow is the server being away.
@@ -52,6 +53,7 @@ pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
     let program = match args.action {
         CreatorAction::Run { program } => program,
         CreatorAction::Page => return page::run(&runtime, &socket),
+        CreatorAction::Window => return window::run(&runtime, &socket),
     };
     let Some((program, args)) = program.split_first() else {
         error!("creator run: PROGRAM is required");
