@@ -171,7 +171,7 @@
     "allow": 86,
     "unwrap": 3021,
     "expect": 1188,
-    "sleep": 153
+    "sleep": 155
   },
   "phux-terminal-api": {
     "allow": 2,
@@ -213,6 +213,6 @@
     "allow": 60,
     "unwrap": 837,
     "expect": 776,
-    "sleep": 148
+    "sleep": 149
   }
 }
