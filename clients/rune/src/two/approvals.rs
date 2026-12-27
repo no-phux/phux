@@ -57,7 +57,7 @@ impl Two {
         };
         let ask = wire::Opaque::new(JSON, ask);
         self.approvals.again = None;
-        self.approvals.listens = self.computer.call(wire::Target::Host, APPROVALS, ask);
+        self.approvals.listens = self.computer.read(wire::Target::Host, APPROVALS, ask);
     }
 
     /// Take the list. `false`: the message is about something else.

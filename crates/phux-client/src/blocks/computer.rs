@@ -265,6 +265,23 @@ impl Computer {
         self.inner.say(message.into())
     }
 
+    /// Read something on the connection that is there now. A server refuses to
+    /// have that called, and what does more than read has to be. The answer
+    /// comes as with [`Self::call`].
+    #[must_use]
+    pub fn read(&self, to: wire::Target, method: &str, args: wire::Opaque) -> Option<u32> {
+        let request_id = self.number();
+        let read = ask::BlockRead {
+            request_id,
+            caller: None,
+            to: Box::new(to),
+            method: method.to_owned(),
+            args,
+            asked_by: None,
+        };
+        self.say(read).then_some(request_id)
+    }
+
     /// Ask something on the connection that is there now, with nothing to
     /// confirm. The answer comes as [`News::Said`] and has this number.
     /// `None`: there is no connection, and it is not kept for the next.

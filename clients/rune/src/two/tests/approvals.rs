@@ -39,7 +39,7 @@ impl Phone {
     fn listens(&self) -> (u32, Option<u64>) {
         let (_, said) = self.scene.asked();
         let asks = said.into_iter().filter_map(|message| match message {
-            FromClient::BlockCall(call) if call.method == APPROVALS => {
+            FromClient::BlockRead(call) if call.method == APPROVALS => {
                 let asked: ApprovalsAsked = serde_json::from_slice(&call.args.bytes).unwrap();
                 Some((call.request_id, asked.seen))
             }
