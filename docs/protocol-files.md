@@ -112,30 +112,6 @@ the `device`: 1 to 64 letters, digits, `-` and `_`. Without `to` it posts no
 more. Only the owner's own devices may ask, and what one left goes with its
 pairing.
 
-## Shares
-
-`SHARE` (tag `0x59`, `features_ext2.SHARE`) reads, writes, edits, moves,
-lists, removes, restores, greps, and follows changes in a `[share]` folder.
-Advertised by default; `[share] enabled = false` clears it and the command is
-`UNAVAILABLE`. Owner socket only, on the server's existing endpoint. A hub
-with no `[[share.entries]]` lists nothing and creates no store. See
-[shares](./share.md).
-
-The body is JSON (≤1 MiB) in
-[`ShareRequest`](../crates/phux-protocol/src/share/request.rs); the answer is
-JSON in `CommandValue::Json`. Writes carry ≤64 KiB `data`. Errors:
-`stale_revision` (with `current_rev`, `current_sha`), `not_found`,
-`invalid_path`, `too_large` (with `detail` naming the limit), `forbidden`,
-`conflict`, `invalid_pattern`, `cursor_expired`. Unknown request fields are
-refused.
-
-For multipart writes send a fresh random UUID as 32 lowercase hex digits in
-`upload_id` on every chunk. `end: false` stages bytes; nonzero `offset` must
-match that upload's staged length for the same caller/share/path. The server
-refuses unidentified multipart chunks; one-shot writes (`offset: 0`, `end:
-true`) may omit `upload_id`. This is independent of optional `idempotency_key`,
-which replays a published answer within the same caller/share/path.
-
 ## Host checklist
 
 `HOST_CHECKLIST` answers the `checklist` document of the host's `phux doctor

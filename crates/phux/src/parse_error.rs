@@ -318,7 +318,7 @@ pub(crate) fn report_parse_error(argv: &[&std::ffi::OsStr], err: usage::Error<'_
             ExitCode::SUCCESS
         }
         usage::Error::Version { .. } => {
-            output::bytes(format!("phux {}\n", env!("PHUX_VERSION_LABEL")).as_bytes());
+            output::bytes(format!("phux {}\n", phux_config::build_name::label()).as_bytes());
             ExitCode::SUCCESS
         }
         mut err => {

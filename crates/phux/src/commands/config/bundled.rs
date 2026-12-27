@@ -10,7 +10,7 @@ pub(super) fn ensure(dirs: &[PathBuf]) -> Result<(), String> {
     let Some(root) = phux_config::data_root() else {
         return Ok(());
     };
-    ensure_in(&root, dirs, env!("PHUX_VERSION_LABEL")).map(|_| ())
+    ensure_in(&root, dirs, phux_config::build_name::label()).map(|_| ())
 }
 
 /// Materialize the bundle when `[builtin-plugins]` switches any plugin on,
@@ -66,7 +66,7 @@ fn publish_builtins(config: &phux_config::Config, held: bool) -> Result<bool, St
         return Ok(false);
     };
     let before = phux_config::distro::bundled_snapshot(&root).ok().flatten();
-    let version = env!("PHUX_VERSION_LABEL");
+    let version = phux_config::build_name::label();
     let after = if held {
         phux_config::production::refuse_dev_on_production_state(&root.join("plugins"))?;
         materialize_held(&root, FILES, version)?

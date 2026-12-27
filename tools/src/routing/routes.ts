@@ -30,7 +30,7 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/agent-reference.md": ["phux"],
   // examples_e2e runs this page's automation example.
   "docs/scripting.md": ["phux"],
-  // client_contract.rs checks this page's JSON examples.
+  // The tests of server2/building.rs check this page's JSON examples.
   "docs/building.md": ["phux"],
   // phux-creator-kit plays its conversation.
   "docs/creators.md": ["phux"],

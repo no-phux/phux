@@ -65,7 +65,7 @@ pub fn set_checkout_distros(dir: &'static str) {
 #[derive(Debug, usage::Cli)]
 #[usage(
     bin = "phux",
-    version = env!("PHUX_VERSION_LABEL"),
+    version = env!("CARGO_PKG_VERSION"),
     unknown_flags = "error",
     completion,
     // `--rec` and `--remote` belong to the naked attach; their scope is a
@@ -139,11 +139,13 @@ struct RootRemote {
 /// stderr clean for scripts.
 pub(crate) fn print_banner() {
     // Stable foreground build banner, not a diagnostic.
-    eprintln!("{BANNER}");
+    eprintln!("{}", banner());
 }
 
 /// The banner line: `phux <version>`, nothing else.
-pub(crate) const BANNER: &str = concat!("phux ", env!("PHUX_VERSION_LABEL"));
+pub(crate) fn banner() -> String {
+    format!("phux {}", phux_config::build_name::label())
+}
 
 /// Whether this invocation enters the TUI (raw mode + alt screen) and must
 /// keep logs off stderr: `attach`, `host attach`, naked `phux`, `new` without
@@ -265,16 +267,18 @@ pub fn run() -> ExitCode {
     code
 }
 
-fn run_cli() -> ExitCode {
+/// Another phux that asks this program something, and what is refused before
+/// the arguments are parsed.
+fn answered_before_parsing(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     // A server about to hot-swap into this binary asks what kind of build it
     // is (`phux_config::instance::BuildKind`) before anything else runs.
     if std::env::var_os(phux_config::instance::PROBE_BUILD_KIND_ENV).is_some() {
         let kind = phux_config::instance::build_kind();
         output::bytes(format!("{}\n", kind.as_str()).as_bytes());
-        return ExitCode::SUCCESS;
+        return Some(ExitCode::SUCCESS);
     }
     if std::env::var_os(phux_config::instance::PROBE_UPGRADE_BLOB_ENV).is_some() {
-        return commands::server::answer_upgrade_preflight();
+        return Some(commands::server::answer_upgrade_preflight());
     }
     // A development build whose state directory resolves to production
     // (`PHUX_PROFILE=default` outside a temp sandbox) would log, record, and
@@ -283,18 +287,17 @@ fn run_cli() -> ExitCode {
         &phux_config::instance::state_dir_as_found(),
     ) {
         // The refusal carries its own remedies; `--help` would not help.
-        return commands::json_err::emit(
+        return Some(commands::json_err::emit(
             json_output_requested(),
             &commands::json_err::CliError::new(commands::json_err::codes::USAGE_ERROR, refusal, ""),
             2,
-        );
+        ));
     }
-    let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     // Key material never belongs on a `phux workload` command line, and argv is
     // echoed in too many places to scrub, so that verb is refused before parsing
     // (`docs/remote.md#who-can-connect`).
-    if workload_argv_carries_key_material(&raw[1..]) {
-        return commands::json_err::emit(
+    if workload_argv_carries_key_material(args) {
+        return Some(commands::json_err::emit(
             json_output_requested(),
             &commands::json_err::CliError::new(
                 commands::json_err::codes::WORKLOAD,
@@ -302,9 +305,14 @@ fn run_cli() -> ExitCode {
                 "pass certificates and CSRs on stdin or with --file, and keep private keys out of arguments entirely",
             ),
             2,
-        );
+        ));
     }
-    if let Some(code) = preparse_endpoint(&raw[1..]) {
+    preparse_endpoint(args)
+}
+
+fn run_cli() -> ExitCode {
+    let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
+    if let Some(code) = answered_before_parsing(&raw[1..]) {
         return code;
     }
     let raw = rewrite_help_verb(raw);

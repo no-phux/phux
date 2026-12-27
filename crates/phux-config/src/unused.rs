@@ -42,10 +42,6 @@ const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves on
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[
-    row(
-        "defaults.term",
-        "every pane begins with `TERM=xterm-256color`; the startup file of your shell can set another",
-    ),
     does(
         "defaults.cwd-inheritance",
         "inherit-focused",
@@ -95,10 +91,13 @@ pub const UNUSED: &[Unused] = &[
     row("organize", JUDGE),
     row("share", "`phux share` does not run there"),
     row("voice", "nothing there turns speech into text"),
-    row("mirrors", "nothing there mirrors a display or a window"),
+    row(
+        "mirrors",
+        "nothing there mirrors a display or a window; keep it until your 1.x sessions have come over",
+    ),
     row(
         "producers",
-        "none is started; `phux spawn -- COMMAND` runs one, but does not start it again",
+        "none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over",
     ),
     row("labs.block-model", "2.0 is what it tried out"),
     row("labs.resync-logs", "the 2.0 server logs no such thing"),
@@ -281,10 +280,7 @@ mod tests {
     #[test]
     fn a_setting_is_found_by_itself_and_by_its_table() {
         assert_eq!(of("voice.timeout-secs").map(|one| one.key), Some("voice"));
-        assert_eq!(
-            of("defaults.term").map(|one| one.key),
-            Some("defaults.term")
-        );
+        assert_eq!(of("defaults.term"), None);
         assert_eq!(of("defaults.shell"), None);
         assert_eq!(
             of("sidebar.hosts-provider").map(|one| one.key),

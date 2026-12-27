@@ -407,6 +407,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(test)]
-mod terminal_id_tests {}

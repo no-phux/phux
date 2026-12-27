@@ -439,7 +439,7 @@ impl super::host::Server {
                     .map(str::to_owned)
                     .into(),
             ),
-            program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
+            program: format!("phux {}", phux_config::build_name::label()),
             within: hello.within.clone(),
         });
         let rights = Rights::new(&grant, hello.only_looks == Some(true), &self.known);
