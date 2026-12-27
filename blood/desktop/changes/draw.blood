@@ -113,7 +113,8 @@ priv fn letter(text: str) -> Option<Msg> {
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
 
-priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
+/// In a row the middle of its capitals counts, as for the letters beside it.
+priv fn code(f: desk.base.Facts, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, font: ui.Font.sized(f.look.size, f.faces.plain), color: .Some(ink) } }
 
 priv fn row_box(high: f32, mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Fixed { pt: high }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) } }
 
