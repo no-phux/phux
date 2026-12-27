@@ -155,7 +155,7 @@ fn why_and_hint<'a>(entry: Option<&RemoteEntry>, why: &'a str) -> (&'a str, Stri
 
 /// The server there says only that it refuses the key, and not why.
 const KEY_REFUSED: &str =
-    "it doesn't take the key of this computer, which was taken back or has run out";
+    "it doesn't take this computer's key, which was taken back, has run out or was never right";
 
 fn not_reached(computer: &str) -> String {
     format!("the computer '{computer}' is not reached: ")

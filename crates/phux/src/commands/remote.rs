@@ -129,7 +129,7 @@ impl RemoteEntry {
     }
 
     #[cfg(test)]
-    pub(crate) fn of_test(name: &str, endpoint: &str, ssh: Option<&str>) -> RemoteEntry {
+    pub(crate) fn of_test(name: &str, endpoint: &str, ssh: Option<&str>) -> Self {
         Self {
             index: 0,
             name: name.to_owned(),

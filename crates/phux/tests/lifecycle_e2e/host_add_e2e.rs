@@ -216,7 +216,20 @@ fn an_attach_that_is_refused_starts_nothing_and_pairs_with_nobody() {
     let me: serde_json::Value = serde_json::from_slice(&out.stdout).expect("whoami --json");
     let credential = me["credential_id"].as_str().expect("a paired credential");
     host.revoke(credential);
-    assert_nothing_done(&host, &["attach", "box"], "pairing token refused");
+    let why = "doesn't take this computer's key";
+    assert_nothing_done(&host, &["attach", "box"], why);
+
+    // What it names lets this computer in again.
+    let out = host.phux(&["ls", "--remote", "box"]);
+    assert!(
+        stderr(&out).contains("phux host renew box"),
+        "{}",
+        stderr(&out)
+    );
+    let out = host.phux(&["host", "renew", "box"]);
+    assert!(out.status.success(), "host renew: {}", stderr(&out));
+    let out = host.phux(&["ls", "--remote", "box"]);
+    assert!(out.status.success(), "{}", stderr(&out));
 }
 
 /// A new session on a computer that was stopped begins there.

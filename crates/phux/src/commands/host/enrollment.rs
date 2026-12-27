@@ -352,7 +352,7 @@ fn report_remote(row: &HostRow) {
 fn next_commands(row: &HostRow, may_ask: bool) -> Vec<(String, &'static str)> {
     let name = &row.name;
     let entry = remote::find(name);
-    let mut doctor = Some(format!("phux doctor --remote {name}")).filter(|_| may_ask);
+    let mut doctor = may_ask.then(|| format!("phux doctor --remote {name}"));
     let attach =
         if let Ok(remote::Endpoint::Ssh(destination)) = remote::Endpoint::parse(&row.endpoint) {
             // `doctor` needs a direct route.

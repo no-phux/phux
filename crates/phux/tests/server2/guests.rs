@@ -234,7 +234,10 @@ fn a_guest_is_out_when_revoked_and_when_the_block_goes() -> Tested {
         until("the end of the connection", || watch.try_wait().ok()?);
         let said = one.phux(&["snapshot", "box/@1"])?;
         assert_ne!(said.code, Some(0), "{said:?}");
-        assert!(said.err.contains("taken back or has run out"), "{said:?}");
+        assert!(
+            said.err.contains("doesn't take this computer's key"),
+            "{said:?}"
+        );
         assert!(
             said.err.contains("phux host add box --code LINK"),
             "{said:?}"
