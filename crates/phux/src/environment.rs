@@ -277,8 +277,9 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
     EnvVarSpec {
         name: "PHUX_NO_UPDATE_CHECK",
         lines: &[
-            "Set (non-empty) to keep the desktop app from looking for a",
-            "newer phux, as `[update] check = false` does.",
+            "Set (non-empty) to keep the terminal UI and the desktop app",
+            "from looking for a newer phux, as `[update] check = false`",
+            "does.",
         ],
     },
     EnvVarSpec {

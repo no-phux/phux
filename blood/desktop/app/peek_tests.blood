@@ -1,0 +1,83 @@
+namespace desk.app
+
+priv fn peek_frame(a: App, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box.fill()) { mut v =>
+        side(a.windows[0], mut v)
+        peek(a.windows[0], a.panes, mut v)
+    }
+}
+
+priv fn peek_input(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if move msg is .List(m) {
+        let out = desk.base.Out {}
+        let f = a.windows[0].facts.clone()
+        desk.list.update(mut a.windows[0].areas.list, f, move m, mut out)
+    }
+    cmds
+}
+
+test "a tab waits beside the row, shows both terminals and leaves the keyboard alone" {
+    let s = met()?
+    s.prints(0, MARKS)?
+    s.prints(1, "right")?
+    let _ = s.turn(1)?
+    let a = move s.app
+    let focus = a.windows[0].facts.focus.clone()
+    let rows = desk.list.rows(a.windows[0].facts)
+    let row = rows.find({ r => r.count == 2 }) ?? { assert false; return }
+    let scene = ui.Scene.open<Msg>(512, 1000.0, 600.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    let root = ui.Id.root().child("window")
+    let list = root.child("beside").child("shown").child("side").child("list").child("list")
+    let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
+    let at = scene.rect_of(id) ?? { assert false; return }
+    let card = root.child("peek").child("tab")
+    scene.input_with(mut a, .Move { x: at.x + 36.0, y: at.y + at.h / 2.0 }, peek_frame, peek_input)
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    assert scene.rect_of(card) is .None && a.windows[0].areas.list.hovering is .Some(_)
+    let out = desk.base.Out {}
+    let serial = a.windows[0].areas.list.serial
+    let f = a.windows[0].facts.clone()
+    desk.list.heard(mut a.windows[0].areas.list, f, .Due { what: "preview-${serial}" }, mut out)
+    scene.invalidate()
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    assert scene.rect_of(card) is .Some(r) && r.x > at.x + at.w
+    let tiles = card.child("panes").child("pane")
+    let left = scene.rect_of(tiles.index(0).child("screen")) ?? { assert false; return }
+    let right = scene.rect_of(tiles.index(1).child("screen")) ?? { assert false; return }
+    assert left.x + left.w < right.x && left.y == right.y
+    check_miniature(shell, left, a.panes.all[0].view)
+    let label = tiles.index(0).child("screen").child("name")
+    assert scene.rect_of(label) is .None
+    assert scene.rect_of(tiles.index(1).child("screen").child("name")) is .None
+    // Off screen, the last snapshot still works. Without a snapshot the pane gets a label.
+    a.windows[0].facts.frames = []
+    scene.invalidate()
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    assert scene.rect_of(card) is .Some(_) && scene.rect_of(label) is .None
+    let cached = scene.rect_of(tiles.index(0).child("screen")) ?? { assert false; return }
+    check_miniature(shell, cached, a.panes.all[0].view)
+    a.panes.all = []
+    scene.invalidate()
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    assert scene.rect_of(label) is .Some(_)
+    assert a.windows[0].facts.focus == focus && out.asks.is_empty()
+    scene.input_with(mut a, .Move { x: left.x + 4.0, y: left.y + 4.0 }, peek_frame, peek_input)
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, peek_frame)
+    assert scene.rect_of(card) is .None
+}
+
+test "the tab stays beside the list even at the bottom and gives up when too narrow" {
+    let f = typing_app().windows[0].facts
+    f.window.w = 500.0
+    f.window.h = 300.0
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 200.0, 300.0))
+    assert peek_at(f, 300.0) is .Some(r) && r.x > 200.0 && r.y + r.h < 300.0 && r.x + r.w < 500.0
+    f.window.w = 340.0
+    assert peek_at(f, 0.0) is .None
+    let size = ui.Size { w: 300.0, h: 160.0 }
+    assert pane_grid(2, 3, size) == ui.Rect.new(0.0, 80.0, 300.0, 80.0)
+    assert scaled_tile(ui.Rect.new(10.0, 30.0, 600.0, 320.0), ui.Rect.new(10.0, 110.0, 600.0, 240.0), size) == ui.Rect.new(0.0, 40.0, 300.0, 120.0)
+}

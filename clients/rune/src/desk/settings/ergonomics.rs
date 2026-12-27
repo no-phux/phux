@@ -5,7 +5,46 @@ mod tests;
 use super::Desk;
 use super::switches::switch;
 
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub(crate) enum PhoneStyle {
+    #[default]
+    Classic,
+    Angular,
+}
+
+impl PhoneStyle {
+    pub(crate) const ALL: [Self; 2] = [Self::Classic, Self::Angular];
+
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Angular => "angular",
+        }
+    }
+
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Angular => "Angular",
+        }
+    }
+
+    pub(super) fn from_id(id: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|s| s.id() == id)
+            .unwrap_or_default()
+    }
+}
+
 impl Desk {
+    pub(crate) fn choose_phone_style(&mut self, id: &str) {
+        self.settings.phone_style = PhoneStyle::from_id(id);
+        let _ = self
+            .prefs
+            .set("phone_style", &self.settings.phone_style.id());
+    }
+
     switch!(toggle_square_phone_corners, square_phone_corners);
     switch!(toggle_pin_arrows, pin_arrows);
     switch!(toggle_accessory_symbols, accessory_symbols);

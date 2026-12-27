@@ -23,6 +23,7 @@ mod desktop;
 pub(crate) mod handoff;
 mod manifest;
 mod model;
+mod notice;
 mod outcome;
 pub(crate) mod progress;
 pub(crate) mod release;
@@ -518,6 +519,9 @@ pub(crate) fn run(args: crate::commands::UpdateArgs, socket: Option<&Path>) -> E
     let crate::commands::UpdateArgs { opts } = args;
     if opts.after {
         return after::say();
+    }
+    if opts.notice {
+        return notice::say();
     }
     run_update(&opts, socket)
 }

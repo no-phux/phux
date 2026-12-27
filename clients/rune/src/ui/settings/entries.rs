@@ -406,7 +406,16 @@ const UPDATES: Spec = Spec {
 /// Keep desktop headings with their rows so a platform hiding the first
 /// setting in a group never hides its heading or leaves an empty section.
 static GROUPS: &[(Option<&str>, &[&Spec])] = &[
-    (None, &[&THEME, &SCHEME, &SYSTEM_ACCENT, &GLASS]),
+    (
+        None,
+        &[
+            &THEME,
+            &choice::PHONE_STYLE,
+            &SCHEME,
+            &SYSTEM_ACCENT,
+            &GLASS,
+        ],
+    ),
     (
         Some("Window and tabs"),
         &[

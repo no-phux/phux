@@ -1,0 +1,71 @@
+/// The canvas stays still while tiles move. The server sees only the final cell grid.
+namespace desk.app
+
+priv const SURFACE_PAD: f32 = 11.0
+priv const SURFACE_HEAD: f32 = 34.0
+
+/// The native controls stay on the pane title centerline as the sidebar moves.
+pub fn button_center(glass: bool) -> u32 {
+    if glass { (EDGE + SURFACE_HEAD / 2.0).to_u32() } else { 0 }
+}
+
+/// A pane spanning a split in another branch also spans its gutter. Include
+/// that space in the surface, even though it holds no extra terminal cells.
+priv fn place_surface(mut t: desk.base.Tile, grid: Cells, cells: bphux.state.Rect, head: ui.Rect, whole: ui.Rect) {
+    let span = grid.whole(cells)
+    let left = if cells.x == 0 { whole.x } else { span.x - SURFACE_PAD }
+    let top = if cells.y == 0 { head.y + EDGE } else { span.y - SURFACE_HEAD }
+    let right = if cells.x + cells.w == grid.cols { whole.right() } else { span.right() + SURFACE_PAD }
+    let end = if cells.y + cells.h == grid.rows { whole.bottom() } else { span.bottom() + SURFACE_PAD }
+    t.surface = .Some(ui.Rect.new(left, top, right - left, end - top))
+    let start = if cells.y == 0 { std.num.max(head.x, t.at.x) } else { t.at.x }
+    t.head = ui.Rect.new(start, top, std.num.max(right - start - 6.0, 0.0), SURFACE_HEAD)
+}
+
+/// Apply the host material only when the preference or light appearance changes.
+pub fn Window.sync_frost(mut w: Window, mut to: ui.Window) needs { ui.WindowHost } {
+    let light = w.facts.look.kind is .Light
+    let want: Option<bool> = if w.facts.glass && w.facts.mac { .Some(light) } else { .None }
+    if w.frost_light == want { return }
+    let knobs = ui.GlassKnobs.off()
+    if want is .Some(_) {
+        knobs.frost_opacity = 1.0
+        knobs.appearance = if light { .Light } else { .Dark }
+    }
+    w.frost_light = want
+    w.frosted = to.set_glass(knobs) && want is .Some(_)
+}
+
+priv fn surfaces(f: desk.base.Facts, frosted: bool, mut v: ui.View<Msg>) {
+    let l = f.look
+    let opacity: f32 = if frosted { 0.72 } else { 1.0 }
+    let canvas = ui.Gradient { from: l.ground.mix_srgb(l.accent, 0.15).with_alpha(opacity), to: l.ground.mix_srgb(l.quiet, 0.09).with_alpha(opacity), vertical: true }
+    v.rect("canvas", ui.Box.fill().with_style(v.style(ui.Style { gradient: .Some(canvas) })))
+    for x in f.frames {
+        for t in x.still { surface(f, t, mut v) }
+        for t in x.tiles { surface(f, t, mut v) }
+    }
+}
+
+priv fn surface(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let at = t.surface ?? { return }
+    let l = f.look
+    let active = f.focus == .Some(t.pane.clone())
+    let radius = l.finish.panel
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    let layer = ui.Style { pad, ..desk.base.reveal_pane(f) }
+    v.col_at("surface:${t.pane.line.n}:${t.pane.line.gen}:${t.pane.pane.host}", t.pane.pane.id.to_u64(), ui.Box.fill().with_style(v.style(layer))) { mut v =>
+        let tint = l.ground.mix_srgb(l.accent, if active { 0.032 } else { 0.014 })
+        // Concentric translucent fills soften the boundary without a rim or a shadow.
+        v.stack("sheet", ui.Box.fixed(at.w, at.h)) { mut v =>
+            let weights = [0.12f32, 0.19, 0.29, 0.42, 0.58]
+            for i in 0..weights.len() {
+                let inset = i.to_f32()
+                let r = at.inset(inset)
+                if r.w <= 0.0 || r.h <= 0.0 { break }
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(inset, inset, r.w, r.h),
+                    radius: std.num.max(radius - inset, 0.0), fill: tint.with_alpha(weights[i]) })
+            }
+        }
+    }
+}

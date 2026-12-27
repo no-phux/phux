@@ -1,4 +1,4 @@
-/// What a program itself wants to say (OSC 9 and 777, `phux notify`), as words above the panes and as a
+/// What a program itself wants to say (OSC 9 and 777, `phux notify`), as a toast and as a
 /// notice of the system when nobody looks at its pane.
 namespace desk.app
 

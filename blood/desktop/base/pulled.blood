@@ -8,13 +8,13 @@ pub fn is_pulled(drag: ui.DragEvent) -> bool { drag.dx.abs() + drag.dy.abs() > S
 
 /// In its own place it is dimmed until it has another.
 pub fn lifts<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
-    placed(f, "lifted", r, ui.Style { bg: .Some(f.look.ground.with_alpha(0.6)), radius: ROUND }, mut v)
+    placed(f, "lifted", r, ui.Style { bg: .Some(f.look.ground.with_alpha(0.6)), radius: f.look.finish.control }, mut v)
 }
 
 /// The place that it would take, or a line where it goes in between. It slides from one to the next.
 pub fn lands<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
     let line = std.num.min(r.w, r.h) < SLIP
-    let look = if line { ui.Style { bg: .Some(f.look.accent), radius: 1.0 } } else { ui.Style { bg: .Some(f.look.accent.with_alpha(0.08)), radius: ROUND, border_w: 1.0, border: .Some(f.look.accent) } }
+    let look = if line { ui.Style { bg: .Some(f.look.accent), radius: 1.0 } } else { ui.Style { bg: .Some(f.look.accent.with_alpha(0.08)), radius: f.look.finish.control, border_w: 1.0, border: .Some(f.look.accent) } }
     placed(f, "landing", r, ui.Style { animate: true, transition: f.smoothing.curve(MOVES), ..look }, mut v)
 }
 

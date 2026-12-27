@@ -40,7 +40,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_TAILSCALE` | Tailscale-compatible CLI used to detect the overlay address (default: `tailscale` on PATH) for `phux pair`, `phux doctor`, and the server's auto-bound remote listener. When set and PHUX_OVERLAY_ADDRS is unset, it is the only source: a command reporting nothing disables overlay discovery. `phux pair` also reads its `status --json` for the host's MagicDNS name, which its links name instead of the address. |
 | `PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE` | Idle limit in seconds (1..=86400) for an auto-spawned server, as if started with `phux server --exit-after-idle`. Unset means no limit. For test harnesses and CI jobs that cannot guarantee their own cleanup runs. |
 | `PHUX_ALLOW_NESTED` | Set (non-empty) to let `phux`, `phux attach`, and `phux new` attach from inside one of the same server's panes, which they otherwise refuse (exit 2). |
-| `PHUX_NO_UPDATE_CHECK` | Set (non-empty) to keep the desktop app from looking for a newer phux, as `[update] check = false` does. |
+| `PHUX_NO_UPDATE_CHECK` | Set (non-empty) to keep the terminal UI and the desktop app from looking for a newer phux, as `[update] check = false` does. |
 | `PHUX_LOG` | Write logs to this file (the server tees to it; the client writes only here). |
 | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 | `PHUX_LOG_FORMAT` | `text` (default) or `json`: the log line format. |

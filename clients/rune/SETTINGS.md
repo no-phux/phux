@@ -18,6 +18,10 @@ a value in place, and opens Settings at a setting that has more to choose.
 
 - **Theme** opens the live-preview palette; Return keeps a choice and Escape
   restores the old theme, both returning to Settings.
+- **Style** (Appearance, phone only) keeps the same colours while switching
+  between Classic (raised controls) and Angular (flat, square controls).
+  Classic remembers its own **Square corners** switch. Changing the theme
+  leaves the style in place.
 - **Colour scheme** (Appearance) is Auto, Light or Dark, as onboarding offers
   it: Light and Dark pick a theme in that scheme, Auto follows the system.
 - **Ground** (Appearance) picks what the sidebar, title bar and gutters

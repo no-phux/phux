@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rune::Tx;
 
-use super::Desk;
+use super::{Desk, NoticeKind};
 
 impl Desk {
     /// A wait the view just mounted under Reduce Motion: it is due `wait`
@@ -14,17 +14,27 @@ impl Desk {
         self.waits.begin(key, self.clock + wait);
     }
 
-    /// Keep on with what is dictated. True when that is over.
+    /// Keep on with what a person said. True when any of it came to
+    /// something, or a notice says that it did not.
     fn tend_dictation(&mut self, tx: &mut Tx) -> bool {
-        let dictating = self
-            .phone
-            .as_ref()
-            .is_some_and(|p| p.dictation.is_some() || p.agent.is_some());
+        let copied = self.take_copied_words();
+        let is_copied = copied.is_some();
+        if let Some(words) = copied {
+            tx.copy(words);
+            self.say(NoticeKind::Info, "Copied");
+        }
+        let before = self.words_waiting();
         if self.follow_dictation() {
             tx.wake_after(Duration::from_millis(250));
-            return false;
         }
-        dictating
+        is_copied || self.words_waiting() != before
+    }
+
+    /// How much of what a person said still waits, and the newest notice.
+    fn words_waiting(&self) -> (usize, Option<u64>) {
+        let waiting = self.phone.as_ref();
+        let waiting = waiting.map_or(0, |p| p.dictations.len() + p.agents.len());
+        (waiting, self.toasts().front().map(|toast| toast.id))
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.
@@ -68,6 +78,8 @@ impl Desk {
         let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
+            // Words wait for a computer over protocol 2 too, which has none.
+            let updated = updated | self.tend_dictation(tx);
             self.animate_arrivals(arrived, false, tx);
             return updated | self.tend_link(tx);
         };

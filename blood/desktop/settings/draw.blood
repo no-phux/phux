@@ -41,20 +41,16 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
-    let room = f.window.h - desk.base.dialog_top(f, .High) - REST
+    let room = if f.settings_page() { desk.base.settings_room(f) - 34.0 - 28.0 } else { f.window.h - desk.base.dialog_top(f, .High) - REST }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
-}
-
-priv fn sheet_height(f: desk.base.Facts) -> f32 {
-    std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 454.0)
 }
 
 /// Reserve the same tab tracks, preview and gaps for drawing and scrolling.
 priv fn sheet_room(f: desk.base.Facts, group: str) -> f32 {
     let gap = if wide(f) { desk.base.AROUND } else { 0.0 }
     let room = if wide(f) {
-        sheet_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
+        desk.base.settings_height(f) - 2.0 * desk.base.ASKS - 34.0 - 28.0 - 8.0 - 3.0 * gap
     } else {
         f.window.h - desk.base.dialog_top(f, .High) - REST - 42.0 - TAB_H
     }
@@ -82,10 +78,10 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         show_rows(s, f, rows, start, stop, at, mut v)
         return
     }
-    let high = sheet_height(f)
+    let high = desk.base.settings_height(f)
     v.row("settings", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
         sidebar(s, f, group, mut v)
-        let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radius: desk.base.ROUNDER }
+        let body = content_style(f)
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
             v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
@@ -109,7 +105,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
     let first = std.num.max(start, s.scroll.first(stop, count, at))
     let end = std.num.min(stop, first + count)
     let read = read_now(s)
-    let card = ui.Style { bg: .Some(f.look.raised), radius: desk.base.ROUNDER, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
+    let card = ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.panel, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
     v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()
@@ -148,7 +144,7 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
 
 /// What the keys do on that row of the settings.
 priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
-    if stepper(name) || name == "meta" { return ("\u{2190} \u{2192}", "adjust") }
+    if stepper(name) || name == "meta" || name == "pane-material" { return ("\u{2190} \u{2192}", "adjust") }
     match name {
         "check-update" => (desk.base.sign(f, .Enter), "check now"),
         "theme" | "font" | "cursor" | "keys" | "old" | "channels" => (desk.base.sign(f, .Enter), "open"),
@@ -157,7 +153,7 @@ priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
 }
 
 priv fn typography_preview(f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.ground), border_w: 1.0, border: .Some(f.look.edge), radius: desk.base.ROUND, pad: ui.Insets.xy(12.0, 0.0), clip_children: true }
+    let style = ui.Style { bg: .Some(f.look.ground), border_w: 1.0, border: .Some(f.look.edge), radius: f.look.finish.control, pad: ui.Insets.xy(12.0, 0.0), clip_children: true }
     let mono = ui.Font.sized(f.look.size, f.faces.plain)
     v.col("type-sample", ui.Box { w: .Fill, h: .Fixed { pt: SAMPLE }, justify: .Center, gap: 4.0, style: v.style(style) }) { mut v =>
         v.row("prompt", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
@@ -176,7 +172,7 @@ priv fn preview(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let bg = swatch(t.bg)
     let fg = swatch(t.fg)
     let accent = swatch(t.accent)
-    let plate = v.style(ui.Style { bg: .Some(bg), radius: desk.base.ROUND, pad: ui.Insets.all(desk.base.PAD) })
+    let plate = v.style(ui.Style { bg: .Some(bg), radius: f.look.finish.control, pad: ui.Insets.all(desk.base.PAD) })
     let mono = ui.Font.sized(desk.base.BODY, ui.FACE_MONO)
     v.col("preview", ui.Box { h: .Fixed { pt: SAMPLE }, justify: .Center, gap: 6.0, style: plate }) { mut v =>
         v.row("prompt", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
@@ -199,7 +195,7 @@ priv fn theme_row(f: desk.base.Facts, t: Theme, title: str, value: str, i: u64, 
         v.describe(0, "${title}, ${value}")
         desk.base.one_line("name", title, .Fill, desk.base.words(desk.base.BODY, f.look.text), mut v)
         for k in 1..6 {
-            let fill = ui.Style { bg: .Some(swatch(t.ansi[k])), radius: desk.base.ROUND }
+            let fill = ui.Style { bg: .Some(swatch(t.ansi[k])), radius: f.look.finish.control }
             v.rect("chip${k}", ui.Box.fixed(10.0, 10.0).with_style(v.style(fill)))
         }
         v.text("mode", value, v.style(ui.Style { pad: ui.Insets.xy(6.0, 0.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }))

@@ -132,6 +132,28 @@ fn pick_kit(rt: &mut Runtime<Desk>, menu: &str, count: usize, title: &str) {
     assert_eq!(rt.state.settings_ui.choice_menu, None, "the pick closes it");
 }
 
+#[test]
+fn phone_style_menu_changes_geometry_without_changing_colours() {
+    let desk = crate::test_support::settings_window().with_phone(true);
+    let env = rune::Env::new(true, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, (393.0, 852.0), env);
+    rt.update(|d, tx| {
+        d.settings_category(Category::Appearance);
+        d.choose_theme(crate::theme::find("cyber-terminal"));
+        tx.instant();
+    });
+    settle_frames(&mut rt, 3, 1.0);
+    let classic = crate::ui::phone::page_look(&rt.state);
+    for (title, id) in [("Angular", "angular"), ("Classic", "classic")] {
+        rt.update(|d, _| d.settings_ui.choice_menu = Some("settings-style"));
+        pick_kit(&mut rt, "settings-style-menu", 2, title);
+        assert_eq!(rt.state.settings.phone_style.id(), id);
+        let current = crate::ui::phone::page_look(&rt.state);
+        assert_eq!(current.roles, classic.roles);
+        assert_eq!(current.radius.md > 0.0, id == "classic");
+    }
+}
+
 /// Without native pop-ups (Linux, the phone) the kit's menu opens at the
 /// row, the current value checked, and a pick sets it and closes.
 #[test]

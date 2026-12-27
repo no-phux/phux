@@ -69,6 +69,32 @@ test "a session that ended stays ended whatever comes after that" {
     assert c.client.connection is .Ended { .. } && c.client.notices.is_empty()
 }
 
+/// What the server says of a session that is gone, after how its last blocks went.
+priv fn farewell_after(left: [str]) -> str fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    for why in left {
+        let json = "{\"change\":{\"block_gone\":{\"block\":\"${A.text()}\",\"left\":{\"block\":\"${A.text()}\",\"at\":5,\"why\":${why}}}}}"
+        c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (6, num(5, 8)), (8, std.bytes.of_str(json)), (10, [1])]))?
+    }
+    c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (6, num(5, 8)), (8, std.bytes.of_str("{\"change\":\"session_gone\"}"))]))?
+    if c.client.connection is .Ended { why } { why.clone() } else { "" }
+}
+
+priv fn ended(how: str) -> str { "{\"ended\":{\"outcome\":${how}}}" }
+
+test "the last line says how the session came to its end" {
+    assert farewell_after([])? == "the session has ended"
+    assert farewell_after([ended("{\"exited\":{\"code\":3}}")])? == "session ended: the last pane exited 3"
+    assert farewell_after([ended("{\"signaled\":{\"signal\":9}}")])? == "session ended: the last pane was killed by signal 9"
+    assert farewell_after(["\"closed\""])? == "session ended: the last pane was closed"
+    assert farewell_after(["\"closed\"", "\"closed\""])? == "session ended: its panes were closed"
+    // A conversation goes with its terminal.
+    assert farewell_after([ended("{\"exited\":{\"code\":0}}"), "\"closed\""])? == "session ended: the last pane exited 0"
+    // A word that this client does not know.
+    assert farewell_after(["\"evaporated\""])? == "the session has ended"
+}
+
 test "a pane that left and comes back has a new view" {
     let c = met()?
     open_first(mut c)?

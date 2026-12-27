@@ -43,7 +43,10 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
   return [
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
-    { path: "blood/catalog.blood", bytes: emitBloodThemes(desktopThemes, R.catalog.aliases) },
+    {
+      path: "blood/catalog.blood",
+      bytes: emitBloodThemes(desktopThemes, R.catalog.aliases, R.finishes),
+    },
     { path: "css/phux-tokens.css", bytes: emitCss(model) },
     ...emitColorsets(R),
   ];

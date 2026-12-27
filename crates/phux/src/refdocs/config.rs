@@ -229,7 +229,7 @@ const SECTIONS: &[Section] = &[
         key: "update",
         header: "[update]",
         summary: "The terminal UI's background release check: `check = false` \
-                  stops it looking for a newer phux when a client attaches, \
+                  stops it looking for a newer phux while a client is attached, \
                   and the Blood desktop app from looking once a day.",
     },
     Section {
@@ -447,6 +447,18 @@ pub(crate) fn page() -> Page {
     );
     for (key, value) in rendered_scalar_rows() {
         let _ = writeln!(body, "| `{key}` | {value} |");
+    }
+
+    body.push_str(
+        "\n## What a 2.0 server does nothing with\n\n\
+         A phux 2.0 server and its terminal UI load these and do nothing with them. \
+         `phux config check`, `phux config set` and the server's log name those that \
+         you set.\n\n\
+         | Key | Instead |\n\
+         |---|---|\n",
+    );
+    for unused in phux_config::unused::UNUSED {
+        let _ = writeln!(body, "| `{}` | {} |", unused.key, unused.instead);
     }
 
     debug_assert!(

@@ -29,6 +29,10 @@ click Rounded corners
 wait Rounded corners, On
 click Laser trail
 wait Laser trail, On
+click Increase Trail strength
+wait Trail strength, 125%
+key enter
+wait Trail strength, 100%
 click Move the preview cursor
 sleep 60
 shot cursor.png
@@ -118,6 +122,8 @@ key down
 key down
 wait Laser trail
 shot cursor-small.png
+key down
+wait Trail strength
 key down
 linux wait Copy on select
 mac wait Hold a letter

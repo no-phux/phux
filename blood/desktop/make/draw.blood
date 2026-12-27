@@ -14,14 +14,13 @@ pub fn says_undo(s: State, f: desk.base.Facts) -> Option<str> {
     if s.said is .None || undo.starts_with("Moved") { .None } else { .Some(undo) }
 }
 
-pub fn undo_high(f: desk.base.Facts, undo: str, wide: f32) -> f32 { desk.base.card_high(undo_words(f, undo), wide, 1) }
-
-priv fn undo_words(f: desk.base.Facts, undo: str) -> Vec<desk.base.Words> { [desk.base.Words { key: "what", text: undo.clone(), ink: f.look.text }] }
-
-pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+pub fn draw(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let .Some(undo) = says_undo(s, f) else { return }
-    desk.base.card(f, .Undo, 0, f.look.line, undo_words(f, undo), mut v) { mut v =>
-        desk.base.card_row("answers", mut v) { mut v => desk.base.button(f, "undo", "Undo  ${f.keys_of("undo")}", .Calm, mut v, .Undo) }
+    let label = if wide < 240.0 { "Undo" } else { "Undo  ${f.keys_of("undo")}".trim() }
+    let text = if wide < 160.0 { if undo.starts_with("Closed ") { "Closed" } else { "Hidden" } } else { undo }
+    let room = ui.Size { w: wide, h: desk.base.TOAST_H }
+    desk.base.toast(f, "closed", text, desk.base.cells_of(label).to_f32() * desk.base.LETTER + 2.0 * desk.base.PAD, room, mut v) { mut v =>
+        desk.base.toast_action(f, "undo", label, mut v, .Undo)
     }
 }
 
@@ -42,7 +41,7 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
     } else if o.what == "rename-pane" && o.on is .Some(on) && f.tile(on) is .Some(t) { x = t.head.x - 6.0; y = std.num.max(t.head.y + (t.head.h - 24.0) / 2.0, 2.0) }
     x = std.num.max(std.num.min(x, f.window.w - wide - 4.0), 4.0)
     at(mut v, "keys", x, y) { mut v =>
-        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: desk.base.ROUND, pad: ui.Insets.xy(6.0, 0.0), border_w: 1.0, border: .Some(f.look.accent), blocks_input: true, ..desk.base.lines(desk.base.BODY, f.look.text) })
+        let look = v.style(ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.control, pad: ui.Insets.xy(6.0, 0.0), border_w: 1.0, border: .Some(f.look.accent), blocks_input: true, ..desk.base.lines(desk.base.BODY, f.look.text) })
         let label = if o.what == "rename-pane" { "Name of the pane" } else { "Name of the session" }
         v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
     }
@@ -76,22 +75,23 @@ priv fn question(s: State, f: desk.base.Facts, text: str, keep: str, mut v: ui.V
     }
 }
 
-priv const FORM_W: f32 = 520.0
-priv const LABEL_W: f32 = 80.0
+priv const FORM_W: f32 = 420.0
+priv const LABEL_W: f32 = 74.0
 
 /// The proposals are below all fields, so that no field moves as one types.
 priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    desk.base.dialog(f, "New Pane", .High, FORM_W, desk.base.ASKS, 8.0, mut v, |mut v: ui.View<Msg>| {
-        desk.base.dialog_title(f, "New Pane", mut v)
-        let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
-        for i in 0..labels.len { field(s, f, i, labels[i].0, labels[i].1, mut v) }
-        all_proposals(s, f, mut v)
-        v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            let why = wrong(s, f)
-            let said = if why.is_empty() && missing(s, f) && proposals(s, f).is_empty() { "There is no folder ${s.form.text(FOLDER)}." } else { why.clone() }
-            v.text_box("wrong", said, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.warn)))
-            desk.base.button(f, "open", "Open Pane", if why.is_empty() { .Main } else { .Calm }, mut v, .Open)
+    let title = if s.form.new_session { "New Session" } else { "New Pane" }
+    desk.base.dialog(f, title, .High, FORM_W, 9.0, 3.0, mut v, |mut v: ui.View<Msg>| {
+        if s.form.new_session { session_name(s, f, mut v) }
+        else { desk.base.list_title(f, title, mut v) }
+        if !s.form.new_session || s.form.expanded {
+            field(s, f, FOLDER, "Folder", "Home", mut v)
+            field(s, f, RUN, "Run", "Your shell", mut v)
+            if !s.form.new_session { field(s, f, SESSION, "Session", "Session name", mut v) }
+            field(s, f, COMPUTER, "Computer", "Computer name", mut v)
+            all_proposals(s, f, mut v)
         }
+        form_actions(s, f, mut v)
     }) { mut v =>
         v.key(.Enter, ui.Mods {}, .Enter)
         v.key(.Tab, ui.Mods {}, .Step { way: .On })
@@ -99,10 +99,73 @@ priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn session_name(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let pad = ui.Insets.xy(9.0, 0.0)
+    v.row("session", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 11.0, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.canvas_static("stack", ui.Size { w: 18.0, h: 18.0 }) { mut p =>
+            desk.base.session_icon(mut p, ui.canvas.StrokeStyle { width: 1.5, ink: f.look.accent })
+        }
+        let ink = if s.form.fields[SESSION].value.is_empty() { f.look.quiet } else { f.look.text }
+        let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.TITLE, ink) }
+        v.text_field("text", "New session name", s.form.fields[SESSION], ui.FieldSpec { w: .Fill, h: .Fixed { pt: 40.0 }, style: v.style(style) }) { move change => .Filled { at: SESSION, change: move change } }
+    }
+}
+
+priv fn location(m: Form) -> str {
+    let folder_text = m.text(FOLDER)
+    let path = if folder_text.len() > 1 && folder_text.ends_with("/") { cut_path(folder_text).0 } else { folder_text }
+    let leaf = cut_path(path).1
+    let folder = if path.is_empty() { "Home" } else if leaf.is_empty() { path } else { leaf }
+    if m.computer().is_empty() { folder } else { "${m.computer()} · $folder" }
+}
+
+priv fn form_warning(s: State, f: desk.base.Facts, why: str) -> str {
+    if s.form.new_session && s.form.text(SESSION).is_empty() { return "" }
+    if !why.is_empty() { return why.clone() }
+    if missing(s, f) && proposals(s, f).is_empty() { return "There is no folder ${s.form.text(FOLDER)}." }
+    ""
+}
+
+priv fn form_note(s: State, f: desk.base.Facts, warning: str, mut v: ui.View<Msg>) {
+    if warning.is_empty() {
+        desk.base.one_line("location", location(s.form), .Fill, desk.base.words(desk.base.SMALL, f.look.quiet), mut v)
+    } else { v.text_box("wrong", warning, .Fill, .Hug, v.style(desk.base.lines(desk.base.SMALL, f.look.warn))) }
+}
+
+priv fn form_buttons(s: State, f: desk.base.Facts, ready: bool, mut v: ui.View<Msg>) {
+    if s.form.new_session { desk.base.button(f, "options", if s.form.expanded { "Less" } else { "Options" }, .Bare, mut v, .Options) }
+    let label = if s.form.new_session { "Create Session" } else { "Open Pane" }
+    if ready { desk.base.button(f, "open", label, .Main, mut v, .Open) }
+    else { desk.base.button_later(f, "open", label, mut v, .Open) }
+}
+
+priv fn form_actions(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let why = wrong(s, f)
+    let warning = form_warning(s, f, why)
+    let wide = desk.base.dialog_wide(f, FORM_W)
+    let separate = s.form.new_session && wide < 360.0
+    v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+    if separate { form_note(s, f, warning, mut v) }
+    if s.form.new_session && wide < 240.0 {
+        v.col("end", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v => form_buttons(s, f, why.is_empty(), mut v) }
+        return
+    }
+    let pad = ui.Insets { left: 8.0, right: 1.0, top: 5.0, bottom: 0.0 }
+    v.row("end", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        if separate { v.spacer("space", .Fill, .Fill) }
+        else { form_note(s, f, warning, mut v) }
+        form_buttons(s, f, why.is_empty(), mut v)
+    }
+}
+
 priv fn field(s: State, f: desk.base.Facts, i: u64, label: str, empty: str, mut v: ui.View<Msg>) {
-    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, align: .Center }) { mut v =>
-        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
-        v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(desk.base.field_look(f, i == s.form.at, if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text })) }) { move change => .Filled { at: i, change: move change } }
+    let active = i == s.form.at
+    let style = ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: f.look.finish.control, bg: .Some(if active { f.look.under } else { ui.Color.clear() }), ..desk.base.comes(f, 0.0) }
+    v.row(field_names()[i], ui.Box { w: .Fill, h: .Fixed { pt: desk.base.FIELD }, align: .Center, style: v.style(style) }) { mut v =>
+        v.text_box("label", label, .Fixed { pt: LABEL_W }, .Hug, v.style(desk.base.words(desk.base.SMALL, if active { f.look.accent } else { f.look.quiet })))
+        let ink = if s.form.fields[i].value.is_empty() { f.look.quiet } else { f.look.text }
+        let text = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
+        v.text_field("text", empty, s.form.fields[i], ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(text) }) { move change => .Filled { at: i, change: move change } }
         // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
         v.on_key(.Down, ui.Mods {}, .Look { way: .On })
         v.on_key(.Up, ui.Mods {}, .Look { way: .Back })

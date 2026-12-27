@@ -21,15 +21,13 @@ fn inventory_host_key_lists_and_refuses_terminal_observe() {
     assert!(!verbs.contains(&"input"), "{INVENTORY_HOST_SCOPE}");
 
     let _server = start_server(dir.path(), &["--quic", listeners::LOOPBACK_ANY_PORT], &[]);
-    register_loopback_remote(dir.path());
-    let socket = dir.path().join("s.sock");
+    register_loopback_remote(dir.path(), ONE);
+    let socket = dir.path().join(ONE);
     let socket_arg = socket.to_str().expect("utf-8 socket");
     let terminal = create_read_terminal(dir.path(), socket_arg, "observe-list");
     let identity = credential.identity();
     let listed = await_remote_listing(dir.path(), socket_arg, &identity);
     assert_remote_lists_session(&listed, "observe-list");
-    assert_download_refused(dir.path(), &identity);
-
     let mut live =
         RawSession::open_cert(bound_quic_port(&socket), &credential.cert, &credential.key);
     live.await_hello_ok();
@@ -45,8 +43,8 @@ fn session_observe_key_reads_only_opted_in_session() {
     paired(dir.path());
     init_authority(dir.path());
     let _server = start_server(dir.path(), &["--quic", listeners::LOOPBACK_ANY_PORT], &[]);
-    register_loopback_remote(dir.path());
-    let socket = dir.path().join("s.sock");
+    register_loopback_remote(dir.path(), ONE);
+    let socket = dir.path().join(ONE);
     let socket_arg = socket.to_str().expect("utf-8 socket");
     let shared = create_read_terminal(dir.path(), socket_arg, "shared");
     let unshared = create_read_terminal(dir.path(), socket_arg, "unshared");

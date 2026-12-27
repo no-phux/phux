@@ -1,3 +1,11 @@
+/// What a 2.0 client offers. Its `HELLO` and the `DETACHED` it gets last are
+/// those of 1.x too.
+const TWO_0: phux_protocol::Version = phux_protocol::Version {
+    major: 2,
+    minor: 0,
+    patch: 0,
+};
+
 /// One raw QUIC connection to the far listener, dialed the way the registry
 /// entry says (its token, pin, and enrolled certificate), with HELLO sent.
 struct RawSession {
@@ -22,10 +30,10 @@ impl RawSession {
             }),
             inner: None,
         };
-        Self::dial_with_hello(&dial)
+        Self::dial_with_hello(&dial, TWO_0)
     }
 
-    fn next_frame(&mut self) -> Option<phux_protocol::wire::frame::FrameKind> {
+    fn next_packet(&mut self) -> Option<Vec<u8>> {
         let recv = &mut self.connection.3;
         self.runtime.block_on(async {
             let mut header = [0_u8; 4];
@@ -35,11 +43,22 @@ impl RawSession {
             let mut packet = header.to_vec();
             packet.resize(4 + len, 0);
             recv.read_exact(&mut packet[4..]).await.ok()?;
-            let (frame, rest) =
-                phux_protocol::wire::frame::FrameKind::decode(&packet).expect("decode frame");
-            assert!(rest.is_empty());
-            Some(frame)
+            Some(packet)
         })
+    }
+
+    fn next_frame(&mut self) -> Option<phux_protocol::wire::frame::FrameKind> {
+        let packet = self.next_packet()?;
+        let (frame, rest) =
+            phux_protocol::wire::frame::FrameKind::decode(&packet).expect("decode frame");
+        assert!(rest.is_empty());
+        Some(frame)
+    }
+
+    /// Read the `HELLO_OK` of a 2.0 server, which says it first.
+    fn await_welcome(&mut self) {
+        let packet = self.next_packet().expect("a welcome");
+        assert_eq!(packet[4], 0x80, "{packet:?}");
     }
 
     /// Every frame until the server closes.
@@ -60,8 +79,13 @@ impl RawSession {
         );
     }
 
+    /// How the connection ended, once it has. The stream can end before it.
     fn close_reason(&self) -> String {
-        format!("{:?}", self.connection.1.close_reason())
+        let closed = self.connection.1.closed();
+        let reason = self
+            .runtime
+            .block_on(async { tokio::time::timeout(READY_DEADLINE, closed).await });
+        format!("{reason:?}")
     }
 
     /// A loopback dial that presents `cert`/`key` and no bearer. A loopback
@@ -79,13 +103,16 @@ impl RawSession {
             }),
             inner: None,
         };
-        Self::dial_with_hello(&dial)
+        Self::dial_with_hello(&dial, phux_protocol::PROTOCOL_VERSION)
     }
 
     /// Dial `dial` and send HELLO. A refused connection may already be
     /// closing, so the write is not checked; the following reads and the
     /// close reason establish the refusal.
-    fn dial_with_hello(dial: &phux_dial::quic::QuicDial) -> Self {
+    fn dial_with_hello(
+        dial: &phux_dial::quic::QuicDial,
+        version: phux_protocol::Version,
+    ) -> Self {
         use phux_protocol::wire::frame::FrameKind;
 
         let runtime = crate::common::runtime();
@@ -94,9 +121,9 @@ impl RawSession {
             .expect("the TLS handshake completes on the client side");
         let hello = FrameKind::Hello {
             client_name: "workload-e2e".to_owned(),
-            protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-            protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-            protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
+            protocol_major: version.major,
+            protocol_minor: version.minor,
+            protocol_patch: version.patch,
             client_caps: phux_protocol::caps::ClientCapabilities::default(),
         };
         let mut encoded = bytes::BytesMut::new();

@@ -141,6 +141,8 @@ fn no_unregistered_hidden_cli_surface() {
         "phux lua serve",
         // An update asks the build that it installed for the last words.
         "phux update --after",
+        // The Blood client asks it for the line about a newer phux.
+        "phux update --notice",
         // Auto-spawn / upgrade plumbing on `phux server`.
         "phux server --daemonize",
         "phux server --seed-command",

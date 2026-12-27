@@ -48,7 +48,7 @@ impl Tokens {
     /// Glass may draw: off under increased contrast and reduce
     /// transparency.
     pub(crate) const fn glass_allowed(&self) -> bool {
-        !self.increased_contrast && !self.reduce_transparency && !self.forced
+        self.depth > 0.0 && !self.increased_contrast && !self.reduce_transparency && !self.forced
     }
 
     /// The layer the look tints glass with (`material.glass.tint`).

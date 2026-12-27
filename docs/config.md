@@ -95,8 +95,13 @@ confirms only that the request was sent.
 | `[[hooks.<event>]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On server reload |
 | `[defaults]`: `shell`, `term`, `history-*`, `cwd-inheritance`, `fixed-cwd`, `agent-log-bytes`, `window-size`, `keep-awake` | On server reload, for what opens after it |
 | `[sidebar]` layout and hosts, `mouse` | On the next attach |
-| [`update.check`](./privacy.md#on-by-default) | The desktop app checks once a day while it is on |
+| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks every six hours and the desktop app once a day while it is on |
 | The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[forward]`, `[[restore.program]]` | When the server starts; the reload names each one that waits |
+
+A phux 2.0 server and its terminal UI do nothing with
+[some of these settings](./reference/config.md#what-a-20-server-does-nothing-with).
+`phux config check` warns of each that you set and says what to do instead; it
+still exits 0.
 
 Replacing [hooks](./reference/hooks.md) cancels running hooks and discards
 queued events even if unchanged; events during replacement are dropped.

@@ -105,6 +105,9 @@ pub enum Msg {
 pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "settings", title: "Settings", group: .App, also: "preferences options font theme colors", mac: "cmd-,", linux: "ctrl-shift-," },
+        desk.base.Command { name: "color-schemes", title: "Color Schemes", group: .App, also: "theme colors palette appearance" },
+        desk.base.Command { name: "choose-font", title: "Choose Font", group: .App, also: "typography typeface" },
+        desk.base.Command { name: "cursor-style", title: "Cursor Style", group: .App, also: "caret block bar underline" },
         desk.base.Command { name: "bigger-text", title: "Bigger Text", group: .App, mac: "cmd-=", linux: "ctrl-shift-=" },
         desk.base.Command { name: "smaller-text", title: "Smaller Text", group: .App, mac: "cmd-minus", linux: "ctrl-shift-minus" },
         desk.base.Command { name: "text-size", title: "Usual Text Size", group: .App, mac: "cmd-0", linux: "ctrl-shift-0" },
@@ -126,6 +129,9 @@ pub fn begin(mut s: State, old: str, mut out: desk.base.Out) {
 }
 
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "color-schemes" { activate_setting(mut s, f, "theme", mut out); return }
+    if act.name == "choose-font" { activate_setting(mut s, f, "font", mut out); return }
+    if act.name == "cursor-style" { activate_setting(mut s, f, "cursor", mut out); return }
     if act.name == "bind-key" { bind_key(mut s, f, act, mut out); return }
     if act.name == "let-plugin" { let_plugin(mut s, f, desk.base.argument(act, "id"), desk.base.argument(act, "may"), mut out); return }
     if act.name == "lend-keys" { lend_keys(mut s, f, desk.base.argument(act, "name"), mut out); return }
@@ -242,8 +248,9 @@ priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: d
         "cursor" => { s.pick = cursor_at(read.cursor); out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "cursors" } }) },
         "font" => open_fonts(mut s, mut out),
         "cursor-motion" => if read.manner.cursor_motion is .Some(_) { write_desk(mut s, f, [drop_key("cursor-motion")], mut out) },
+        "laser-strength" => write_desk(mut s, f, [drop_key("cursor-laser-strength")], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
-        "keys" | "check-update" | "channels" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named(name), on: .None }) },
+        "keys" | "check-update" | "channels" => out.run(name),
         _ => change_setting(mut s, f, name, read, mut out),
     }
 }
@@ -255,7 +262,8 @@ priv fn change_setting(mut s: State, f: desk.base.Facts, name: str, read: Read, 
         "repeat" => write_desk(mut s, f, [set_value("key-repeat", flipped(read.repeat_letters))], mut out),
         "rounded" => write_desk(mut s, f, [set_value("cursor-rounded", flipped(read.manner.rounded))], mut out),
         "laser" => write_desk(mut s, f, [set_value("cursor-laser", flipped(read.manner.laser))], mut out),
-        "meta" => nudge(mut s, f, 1, mut out),
+        "pane-material" => set_material(mut s, f, !read.manner.glass, mut out),
+        "meta" | "interface-style" | "motion-style" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", flipped(read.copy))], mut out),
         "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", flipped(read.manner.bell))], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),

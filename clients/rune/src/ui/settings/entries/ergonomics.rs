@@ -6,7 +6,7 @@ pub(super) const SQUARE_CORNERS: Spec = Spec {
     title: "Square corners",
     detail: |_| "Give phux's phone controls, cards and sheets square corners.",
     aliases: "ios mobile phone rounding radius shape",
-    shown: |d| d.phone.is_some(),
+    shown: |d| d.phone.is_some() && d.settings.phone_style == crate::desk::PhoneStyle::Classic,
     managed: never,
     row: Row::Switch {
         key: "set-square-phone-corners",

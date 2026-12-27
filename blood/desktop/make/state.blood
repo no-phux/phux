@@ -37,6 +37,7 @@ pub enum Msg {
     Filled { at: u64, change: ui.FieldChange },
     /// To the next field, or back.
     Step { way: Way },
+    Options,
     /// To the next proposal, or back.
     Look { way: Way },
     /// Takes that proposal.
@@ -64,6 +65,7 @@ pub fn commands() -> Vec<desk.base.Command> {
     [
         desk.base.Command { name: "new-pane", title: "New Pane", group: .Pane, also: "tab terminal shell", mac: "cmd-t", linux: "ctrl-shift-t", does: "new-tab" },
         desk.base.Command { name: "new-pane-in", title: "New Pane in Another Place", group: .Pane, also: "session agent folder computer run", mac: "cmd-o", linux: "ctrl-shift-o" },
+        desk.base.Command { name: "new-session", title: "New Session", group: .Session },
         desk.base.Command { name: "split-right-in", title: "Split Right in Another Place", group: .Pane, needs: .Pane },
         desk.base.Command { name: "split-down-in", title: "Split Down in Another Place", group: .Pane, needs: .Pane },
         desk.base.Command { name: "close-others", title: "Close the Other Tabs", group: .Session, needs: .Pane },
@@ -88,9 +90,10 @@ pub fn commands() -> Vec<desk.base.Command> {
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     match act.name {
-        "new-pane-in" => { open_form(mut s, f, on, .Here, mut out); return },
-        "split-right-in" => { open_form(mut s, f, on, .Right, mut out); return },
-        "split-down-in" => { open_form(mut s, f, on, .Below, mut out); return },
+        "new-session" => { open_form(mut s, f, on, .Here, SESSION, mut out); return },
+        "new-pane-in" => { open_form(mut s, f, on, .Here, FOLDER, mut out); return },
+        "split-right-in" => { open_form(mut s, f, on, .Right, COMPUTER, mut out); return },
+        "split-down-in" => { open_form(mut s, f, on, .Below, COMPUTER, mut out); return },
         "close-others" => { ask_tabs(mut s, f, .Others, mut out); return },
         "close-after" => { ask_tabs(mut s, f, .After, mut out); return },
         "not-back" => { show_lost(mut s, act, mut out); return },

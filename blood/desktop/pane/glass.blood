@@ -64,6 +64,9 @@ pub struct Panes {
     priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
+    priv accent: Option<vt.Rgb> = .None,
+    priv good: Option<vt.Rgb> = .None,
+    priv quiet: Option<vt.Rgb> = .None,
 }
 
 pub fn Panes.new() -> Panes {
@@ -108,7 +111,7 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
 
 /// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
 pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
-    if p.custom && p.kind == kind { return desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg) }
+    if p.custom && p.kind == kind { return p.look(size) }
     p.custom = false
     p.wear(kind, size, .None)
 }
@@ -119,6 +122,9 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     p.kind = kind
     p.palette = one.term.palette.clone()
     p.custom = ink is .Some(_)
+    p.accent = if ink is .Some(c) { c.accent } else { .None }
+    p.good = if ink is .Some(c) { c.good } else { .None }
+    p.quiet = if ink is .Some(c) { c.quiet } else { .None }
     if ink is .Some(c) {
         p.palette.base_fg = c.fg
         p.palette.base_bg = c.bg
@@ -132,7 +138,15 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         g.seen = .None
         g.fitted = false
     }
-    desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+    p.look(size)
+}
+
+priv fn Panes.look(p: Panes, size: f32) -> desk.base.Look {
+    let look = desk.base.Look.of(p.kind, size, p.palette.base_fg, p.palette.base_bg)
+    if p.accent is .Some(c) { look.accent = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.good is .Some(c) { look.good = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.quiet is .Some(c) { look.quiet = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    look
 }
 
 /// The cursor the person asked for, until they leave it to the program.
@@ -170,7 +184,12 @@ pub fn Panes.dress(mut p: Panes, faces: desk.base.Faces) {
 
 pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     p.manner = manner
-    for g in mut p.all { g.view.min_contrast = manner.contrast; g.blinks = manner.blinks; g.seen = .None }
+    for g in mut p.all {
+        g.view.min_contrast = manner.contrast
+        g.view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
+        g.blinks = manner.blinks
+        g.seen = .None
+    }
 }
 
 /// The cells of a screen. One that is not measured yet has those of another.
@@ -194,6 +213,7 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     view.cursor_blink_enabled = false
     put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
+    view.bg_alpha = if p.manner.glass { 0.0 } else { 1.0 }
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
     Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
