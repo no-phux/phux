@@ -12,10 +12,10 @@ use super::super::rights::On;
 use super::failed;
 use crate::edge2::No;
 
-pub(super) fn opaque(value: &wire::Opaque) -> Opaque {
+pub(super) fn opaque(value: wire::Opaque) -> Opaque {
     Opaque {
         format: value.format.as_str().into(),
-        bytes: value.bytes.clone(),
+        bytes: value.bytes,
     }
 }
 
@@ -51,7 +51,7 @@ impl Server {
     ) -> Result<Option<BlockKey>, No> {
         let whose = self.whose(one, &ask.to)?;
         let spec = self.method_of(&whose, &ask.method)?;
-        let named = self.named_by(one, spec, &opaque(&ask.args))?;
+        let named = self.named_by(one, spec, &opaque(ask.args.clone()))?;
         Ok(named.map(|named| named.block))
     }
 }

@@ -10,6 +10,7 @@ use phux_protocol::v2::server::{Failed, ToClient};
 use serde_json::{Value, json};
 
 use crate::client::{Client, rand_bytes, same};
+use crate::door::Door;
 use crate::guests::Tested;
 use crate::life::made;
 use crate::page::at;
@@ -136,18 +137,40 @@ fn a_device_adds_only_whom_it_may_type_to() -> Tested {
     Ok(())
 }
 
-/// The owner says yes to the agent that it is, whatever number came with it.
+/// Only class-specific input may be held. This creator's add method instead
+/// needs a signal on the named pane, so the owner must approve that pane.
+fn room(host: &Host) -> Tested<(Door, BlockKey)> {
+    use crate::creators::{announce, block_id, declaration, list_done};
+
+    let mut door = Door::open(&host.here.socket());
+    let mut declared = declaration("acme.rooms");
+    declared["flavors"][0]["methods"] = json!([{
+        "name": ADD, "effect": "write", "need": {"verbs": ["organize"]},
+        "names": {"arg": "block", "need": {"verbs": ["signal"]}},
+        "repeat": "once", "timeout_ms": 30000,
+    }]);
+    let register = json!({"type": "creator_register", "declaration": declared});
+    door.send_line(&register.to_string());
+    let ready = door.until_type("creator_ready");
+    let mut room: Value = serde_json::from_str(&announce(&ready, "one", "Room", "work"))?;
+    room["announce"]["reach"] = json!("granted");
+    door.send_line(&room.to_string());
+    let room = block_id(&door.until_type("block_announced")).parse()?;
+    door.send_line(&list_done(&ready));
+    Ok((door, room))
+}
+
+/// The owner approves the actual pane, whatever number came with it.
 #[test]
 fn the_owner_is_asked_about_the_one_that_is_added() -> Tested {
     let host = Host::new(&["/no/such/browser".to_owned()])?;
     let (theirs, number) = pane(&host, &["new", "--json", "-s", "other"])?;
     let (_, own) = pane(&host, &["spawn", "--json", "--session", "work"])?;
+    let (mut door, room) = room(&host)?;
     let all = format!("*@session:{}", host.session);
-    let device = host.device("asks first", &[&all, "inventory,observe,?input@host"]);
-    let mut chat = Chat::of(&host, device)?;
-    let to = at(&chat.device, chat.block);
+    let mut device = host.device("asks first", &[&all, "inventory,observe,?signal@host"]);
     let args = json!({"block": theirs, "at": own});
-    chat.device.send(add(to, 1_000, &args));
+    device.send(add(at(&device, room), 1_000, &args));
     let asked = until("something waits", || {
         let listed = host.here.phux(&["approvals", "--json"]).ok()?.json();
         listed["approvals"].as_array()?.first().cloned()
@@ -158,9 +181,11 @@ fn the_owner_is_asked_about_the_one_that_is_added() -> Tested {
     let subject = format!("resource:{}", theirs.as_str().ok_or("no key")?);
     let subjects = asked["subjects"].as_array().ok_or("no subjects")?;
     assert!(subjects.contains(&json!(subject)), "{asked}");
-    assert!(chat.members()?.is_empty());
+    assert!(door.is_quiet());
     let id = asked["id"].as_str().ok_or("no id")?;
     host.here.does(&["approve", "--yes", id])?;
-    assert_eq!(chat.members()?, [number]);
+    let call = door.until_type("block_call");
+    assert_eq!(call["call"]["names"]["block"], theirs);
+    assert_eq!(format!("@{}", call["call"]["names"]["alias"]), number);
     Ok(())
 }
