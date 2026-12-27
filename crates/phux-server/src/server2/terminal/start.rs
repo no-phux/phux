@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_config::loader;
+use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
     BlockPort, MAX_DIRECTORY_BYTES, Refused, Review, Size, SizeUnit, Start, StartFailed,
     StartSummary, Started, Status,
 };
-use phux_resource::pane_env::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_terminal_api::launch::{
     LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
     default_shell_command, mint_program_resume_token,

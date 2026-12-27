@@ -5,7 +5,7 @@ use std::path::Path;
 use phux_protocol::ids::{IdempotencyKey, ResourceId, SessionId};
 use phux_protocol::wire::info::SessionSnapshot;
 
-pub use phux_resource::pane_env::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
+pub use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 
 /// Parse a `PHUX_TERMINAL_ID` value: bare digits (`5`) or the `@5` spelling
 /// older guardians wrote, never the reserved id `0`.

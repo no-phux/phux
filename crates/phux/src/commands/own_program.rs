@@ -18,8 +18,7 @@ use std::process::{Command as Process, ExitCode, Stdio};
 
 use phux_client::blocks::Runs;
 use phux_config::instance::without_deleted_suffix;
-use phux_config::socket::default_socket_path;
-use phux_resource::pane_env::TERMINAL_SERVER_ENV;
+use phux_config::socket::{TERMINAL_SERVER_ENV, default_socket_path};
 
 use super::attach::far::is_way;
 use super::diagnostics::server_pid;

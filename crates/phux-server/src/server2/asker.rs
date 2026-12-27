@@ -17,12 +17,12 @@
 use std::path::Path;
 
 use nix::unistd::{Pid, getsid};
+use phux_config::socket::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::pane_env::{TERMINAL_ID_ENV, TERMINAL_SERVER_ENV};
 use phux_resource::proc_query::{ancestry, proc_identity, process_env, process_parent};
 
 use super::client::Client;

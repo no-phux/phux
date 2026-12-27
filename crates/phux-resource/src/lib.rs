@@ -29,7 +29,6 @@ pub mod cwd_query;
 pub mod event_sink;
 pub mod handoff_env;
 pub mod mailbox;
-pub mod pane_env;
 pub mod proc_query;
 pub mod replication;
 
