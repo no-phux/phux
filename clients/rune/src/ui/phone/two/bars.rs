@@ -2,7 +2,7 @@
 //! person is, the Inbox, and the tabs and blocks beside this one.
 
 use phux_client::blocks::State as Link;
-use phux_client_core::blocks::{Own, SessionView, card, rows, title};
+use phux_client_core::blocks::{Own, Row, SessionView, card, rows, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_design::State;
@@ -12,6 +12,7 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
+use crate::desk::phone::two::blocks_here;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
 use crate::ui::tokens::{Paint, Voice};
@@ -196,7 +197,7 @@ fn group(tab: Chip, session: SessionKey, blocks: Vec<(BlockKey, Chip)>, p: &Look
         .children(blocks)
 }
 
-fn marked(view: &SessionView, row: &phux_client_core::blocks::Row) -> Mark {
+fn marked(view: &SessionView, row: &Row) -> Mark {
     let state = card(view, row.block).state;
     mark_of(&state, row.needs_you, row.finished_unseen)
 }
@@ -216,22 +217,17 @@ fn tab_chips(view: &SessionView, own: &Own) -> Vec<(TabKey, Chip)> {
     view.tabs().map(|tab| (tab.key, chip(tab.key))).collect()
 }
 
-/// What is in the tab on screen, or shown with it.
 fn block_chips(view: &SessionView, own: &Own) -> Vec<(BlockKey, Chip)> {
-    let shown = own.focused(view);
-    let tab = shown.and_then(|block| view.tab_of(block));
-    let here = |row: &phux_client_core::blocks::Row| {
-        let of_tab = row.tab.or_else(|| view.tab_of(row.seen_in?));
-        tab.is_some() && of_tab == tab
+    let chip = |(row, active): (Row, bool)| {
+        let chip = Chip {
+            key: format!("phone-two-block-{}", row.block),
+            label: title(view, row.block),
+            mark: marked(view, &row),
+            active,
+        };
+        (row.block, chip)
     };
-    let chip = |row: &phux_client_core::blocks::Row| Chip {
-        key: format!("phone-two-block-{}", row.block),
-        label: title(view, row.block),
-        mark: marked(view, row),
-        active: shown == Some(row.block),
-    };
-    let rows = rows(view).into_iter().filter(here);
-    rows.map(|row| (row.block, chip(&row))).collect()
+    blocks_here(view, own).into_iter().map(chip).collect()
 }
 
 fn pill(chip: Chip, p: &Look, press: impl Fn(&mut Desk) + 'static) -> El {

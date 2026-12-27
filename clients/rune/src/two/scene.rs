@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use phux_client::blocks::{Became, Computer, StandIn, State, Welcome, same};
 use phux_client_core::blocks::{
-    Activity, AnswerBy, Ask, AskForm, AskOption, BlockRead, HostRead, Live, Read, SessionLine,
-    Status,
+    Activity, AnswerBy, Ask, AskForm, AskOption, BlockRead, HostLine, HostRead, Link, Live, Read,
+    SessionLine, Status,
 };
 use phux_core::block::{
     BlockKey, Caller, CloseTarget, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
@@ -289,7 +289,12 @@ impl Scene {
             intake: self.model.intake(),
             live: self.clock,
             sessions: self.lines(),
-            hosts: Vec::new(),
+            hosts: vec![HostLine {
+                host: HostKey::from_bytes([0xbb; 16]),
+                name: "mini".to_owned(),
+                link: Open::Known(Link::Up),
+                note: None,
+            }],
             clients: Vec::new(),
         });
         for session in self.model.sessions() {

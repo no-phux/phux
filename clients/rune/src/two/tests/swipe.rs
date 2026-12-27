@@ -21,14 +21,18 @@ fn goes(phone: &mut Phone, by: [f32; 2]) {
 }
 
 #[test]
-fn a_finger_sideways_goes_to_the_tab_beside_and_back() {
+fn a_finger_sideways_goes_through_the_blocks_of_a_tab_then_to_the_next_tab() {
     let mut phone = Phone::showing(BUILD);
     let first = phone.shown();
     goes(&mut phone, RIGHT);
     assert_eq!(phone.shown(), first, "nothing lies before the first tab");
+    let (work, agent, board) = (phone.scene.work, phone.scene.agent, phone.scene.board);
     goes(&mut phone, LEFT);
-    let (work, board) = (phone.scene.work, phone.scene.board);
+    assert_eq!(phone.shown(), (Some(work), Some(agent)));
+    goes(&mut phone, LEFT);
     assert_eq!(phone.shown(), (Some(work), Some(board)));
+    goes(&mut phone, RIGHT);
+    assert_eq!(phone.shown(), (Some(work), Some(agent)), "as it was left");
     goes(&mut phone, RIGHT);
     assert_eq!(phone.shown(), first);
 }
@@ -39,8 +43,9 @@ fn past_the_last_tab_comes_the_next_session() {
     let (late, shell) = phone.scene.makes("staging");
     phone.scene.tell();
     phone.turn();
-    goes(&mut phone, LEFT);
-    goes(&mut phone, LEFT);
+    for _ in 0..3 {
+        goes(&mut phone, LEFT);
+    }
     assert_eq!(phone.shown(), (Some(late), Some(shell)));
     goes(&mut phone, RIGHT);
     assert_eq!(phone.shown().0, Some(phone.scene.work));
@@ -89,17 +94,19 @@ fn the_page_under_the_finger_shows_where_it_goes() {
         .rt
         .state
         .beside_name(&phone.rt.state.two().unwrap().beside(1).unwrap());
-    assert_eq!(name.as_deref(), Some("Sprint 12"));
+    assert_eq!(name.as_deref(), Some("Release review"));
+    assert!(phone.has("phone-minimap"));
 }
 
 #[test]
-fn a_tab_that_closes_under_the_finger_is_gone_to_no_more() {
+fn what_closes_under_the_finger_is_gone_to_no_more() {
     let mut phone = Phone::showing(BUILD);
     let first = phone.shown();
-    let next = phone.rt.state.page_target(-1.0).unwrap();
-    let board = phone.scene.board;
-    phone.scene.closes(board);
-    phone.turn();
-    phone.does(|desk| assert!(desk.go_beside_on_two(&next)));
-    assert_eq!(phone.shown(), first);
+    for block in [phone.scene.agent, phone.scene.board] {
+        let next = phone.rt.state.page_target(-1.0).unwrap();
+        phone.scene.closes(block);
+        phone.turn();
+        phone.does(|desk| assert!(desk.go_beside_on_two(&next)));
+        assert_eq!(phone.shown(), first);
+    }
 }

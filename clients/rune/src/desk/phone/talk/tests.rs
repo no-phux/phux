@@ -68,6 +68,18 @@ fn a_task_that_only_sounds_like_a_place_is_left_whole() {
 }
 
 #[test]
+fn a_name_is_itself_before_one_with_a_number() {
+    let place = |name: &str| Place {
+        name: name.into(),
+        here: false,
+        folders: vec!["/srv/web2".into(), "/srv/web".into()],
+    };
+    let (host, folder, _) = lead_in("on mini in web tidy up", &[place("mini-2"), place("mini")]);
+    assert_eq!(host.as_deref(), Some("mini"));
+    assert_eq!(folder.as_deref(), Some("/srv/web"));
+}
+
+#[test]
 fn the_task_is_quoted_for_a_login_shell() {
     assert_eq!(claude_line("don't stop"), r"claude 'don'\''t stop'");
 }

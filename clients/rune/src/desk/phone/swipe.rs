@@ -75,6 +75,9 @@ pub enum TabAt {
     Index(usize),
     #[cfg(feature = "line2")]
     Key(phux_core::block::TabKey),
+    /// Another block of the tab on screen: a phone shows them one by one.
+    #[cfg(feature = "line2")]
+    Block(phux_core::block::BlockKey),
 }
 
 /// A session, as the server names it.

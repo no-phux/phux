@@ -257,11 +257,7 @@ impl Outcome {
     }
 
     fn target_label(&self) -> String {
-        let plan = &self.plan;
-        let version = plan
-            .restored_version
-            .or_else(|| plan.vouched().map(|entry| entry.version));
-        published_label(&plan.target, version)
+        self.plan.target_label()
     }
 
     pub(super) fn action_lines(&self) -> Vec<String> {
@@ -295,7 +291,7 @@ impl Outcome {
 
 /// A release by its tag; a commit with the version it is a build of, when
 /// that is known.
-fn published_label(build: &Build, version: Option<Version>) -> String {
+pub(super) fn published_label(build: &Build, version: Option<Version>) -> String {
     version
         .filter(|_| build.commit().is_some())
         .map_or_else(|| build.tag(), |version| build.label(version))

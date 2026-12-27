@@ -88,14 +88,17 @@ priv fn read_why(c: std.json.Cursor) -> Why fails { std.json.Bad, std.Malformed 
 
 priv fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad, std.Malformed } {
     let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()?, server: opt_key(c, "server")? ?? Key {} }
-    let .Some(o) = c.opt_field("outcome")? else { return run }
+    if c.opt_field("outcome")? is .Some(o) { run.read_end(o)? }
+    run
+}
+
+priv fn Run.read_end(mut run: Run, o: std.json.Cursor) fails { std.json.Bad } {
     let word = word_of(o)?
     run.how = word.clone()
     if carried(o, word)? is .Some(x) {
         if word == "exited" { run.code = x.opt_i64("code")? }
         if word == "signaled" { run.signal = x.opt_i64("signal")? }
     }
-    run
 }
 
 priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malformed } {
@@ -177,7 +180,14 @@ priv fn read_close(c: std.json.Cursor) -> Close fails { std.json.Bad, std.Malfor
 }
 
 priv fn read_left(c: std.json.Cursor) -> Left fails { std.json.Bad, std.Malformed } {
-    Left { block: key_of(c, "block")?, name: c.opt_str("name")? ?? "", at: c.u64_or("at", 0)?, why: word_of(c.field("why")?)? }
+    let why = c.field("why")?
+    let left = Left { block: key_of(c, "block")?, name: c.opt_str("name")? ?? "", at: c.u64_or("at", 0)?, why: word_of(why)? }
+    if carried(why, "ended")? is .Some(x) {
+        let run = Run { id: 0, state: "ended" }
+        run.read_end(x.field("outcome")?)?
+        left.run = .Some(run)
+    }
+    left
 }
 
 priv fn read_row(c: std.json.Cursor) -> Row fails { std.json.Bad, std.Malformed } {

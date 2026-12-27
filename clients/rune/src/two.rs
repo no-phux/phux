@@ -27,6 +27,7 @@ pub(crate) mod given;
 pub(crate) mod inbox;
 mod linked;
 pub(crate) mod pane;
+mod talk;
 
 use approvals::Approvals;
 use changes::{Closed, Going};
@@ -84,6 +85,8 @@ pub(crate) struct Turn {
     pub(crate) moved: bool,
     /// What did not work, in the words for a person.
     pub(crate) refused: Vec<String>,
+    /// The same of what the person said aloud, with their words.
+    pub(crate) unheard: Vec<(String, String)>,
     /// This phone came to something new that it asked for.
     pub(crate) arrived: bool,
     /// Something closes, which can be taken back.
@@ -296,6 +299,15 @@ impl Two {
             });
         }
         self.settled()
+    }
+
+    /// Go to another block of the tab on screen, as to a page beside it.
+    pub(crate) fn show_next(&mut self, block: BlockKey) -> Turn {
+        let Some(session) = self.session else {
+            return Turn::default();
+        };
+        self.page += 1;
+        self.show_block(session, block)
     }
 
     /// The tab on the screen.

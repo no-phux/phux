@@ -41,7 +41,7 @@ pub enum Change {
     Other,
     /// A session was made or changed.
     Session(Box<Session>),
-    /// A session is gone.
+    /// A session is gone. How its last blocks went comes before this, in the same change.
     SessionGone,
     /// A line of the host's list of sessions was added or changed. Sent with
     /// the host's own lists, beside what those who watch the session get.

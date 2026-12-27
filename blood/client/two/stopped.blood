@@ -35,3 +35,29 @@ priv fn said(r: view Row, before: str) -> str { match r.live.status { .Some(s) i
 priv fn run_again(block: Key, seen: u64) -> Request { Request { op: "{\"run_again\":{\"block\":\"${block.text()}\",\"expected\":${seen}}}" } }
 
 priv fn kill_run(block: Key, run: u64) -> Request { Request { op: "{\"stop_run\":{\"block\":\"${block.text()}\",\"run\":${run},\"force\":true}}" } }
+
+/// Why a session is no more, for the last line of a client that showed it.
+pub fn Link.farewell(l: Link) -> str {
+    let .Some(v) = l.mirror.view else { return ENDED }
+    let last: Option<Left> = .None
+    // What was bound to the last program goes with it, and says less.
+    for x in v.went { if x.run is .Some(_) || !(last is .Some(had) && had.run is .Some(_)) { last = .Some(x.clone()) } }
+    let .Some(x) = last else { return ENDED }
+    if v.went.len() > 1 && !v.went.any({ x => x.why != "closed" }) { return "session ended: its panes were closed" }
+    let how = how_left(x)
+    if how.is_empty() { ENDED } else { "session ended: the last pane ${how}" }
+}
+
+priv const ENDED: str = "the session has ended"
+
+priv fn how_left(x: Left) -> str {
+    if x.run is .Some(run) {
+        if run.code is .Some(n) { return "exited ${n}" }
+        if run.signal is .Some(n) { return "was killed by signal ${n}" }
+        return if run.how == "not_started" { "could not be started" } else { "ended" }
+    }
+    if x.why == "closed" { "was closed" }
+        else if x.why == "moved" { "went to another session" }
+        else if x.why == "withdrawn" { "was taken back by what made it" }
+        else { "" }
+}
