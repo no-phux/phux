@@ -73,7 +73,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f.look.warn))) }
         let room = width - std.num.min(t.name.len().to_f32() * desk.base.LETTER + 22.0, title) - 20.0
-        notes(f, x, t, here && !taken, if has_button(f, t) { room - 200.0 } else { room }, mut v)
+        notes(f, x, t, here && !taken, room - buttons_take(f, t, room), mut v)
         buttons(f, t, room, mut v)
     }
 }
@@ -92,7 +92,10 @@ priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: b
     }
 }
 
+/// They end at the right, so one that goes moves only what stands before it. News comes first, as it goes when it is
+/// pressed: a second click must not find Close there.
 priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
+    if t.below > 0 { news(f, t, room, mut v) }
     shares(f, t, mut v)
     if waits(f, t) {
         desk.base.small_button(f, "answer", "Answer", .Warns, mut v, .Answer { on: t.pane.clone() })
@@ -103,13 +106,22 @@ priv fn buttons(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View
         if t.ended { desk.base.small_button(f, "again", "New Shell", .Calm, mut v, .Again { on: t.pane.clone() }) }
         desk.base.small_button(f, "shut", "Close", .Calm, mut v, .Shut { on: t.pane.clone() })
     }
-    if t.below > 0 { news(f, t, room, mut v) }
 }
 
 priv fn waits(f: desk.base.Facts, t: desk.base.Tile) -> bool { f.waiting.any({ w => w.place.line == t.pane.line && w.place.pane == .Some(t.pane.pane.clone()) }) }
 
 /// Its row has something to press beside the name and the tools.
 priv fn has_button(f: desk.base.Facts, t: desk.base.Tile) -> bool { waits(f, t) || t.over is .Some(_) || t.below > 0 || !f.shares_of(t.pane).is_empty() }
+
+/// About how wide the buttons are, with the gaps between them.
+priv fn buttons_take(f: desk.base.Facts, t: desk.base.Tile, room: f32) -> f32 {
+    let wide: f32 = 0.0
+    if t.below > 0 { wide += if room > 150.0 { 130.0 } else { 60.0 } }
+    if waits(f, t) { wide += 66.0 }
+    if t.over is .Some(over) { wide += over.len().to_f32() * desk.base.LETTER + if t.ended { 146.0 } else { 67.0 } }
+    if !f.shares_of(t.pane).is_empty() { wide += 80.0 }
+    wide
+}
 
 /// Says that there is more below while the person reads further up. The rows themselves stay free.
 priv fn news(f: desk.base.Facts, t: desk.base.Tile, room: f32, mut v: ui.View<Msg>) {
