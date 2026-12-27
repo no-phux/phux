@@ -1,0 +1,47 @@
+# Throwaway: a 1.x server that runs, and two updates to a phux without 1.x after it. Never lands.
+name: mac-two-updates
+on:
+  push:
+    branches: [bloodtui/mac-two-updates]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mac-two-updates
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  mac:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 600
+      - uses: ./.github/actions/setup-bun
+      - run: bun tools/main.ts setup-rust core
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build phux as the channel does
+        env:
+          PHUX_BUILD_CHANNEL: blood
+          PHUX_BUILD_SHA: ${{ github.sha }}
+        run: bash packaging/build-release-binaries.sh aarch64-apple-darwin
+      - name: Two updates by install.sh, under a 1.x server that runs
+        run: bash mac-two-updates.sh
+      - name: The older and the newer phux, side by side
+        if: ${{ !cancelled() }}
+        run: |
+          codesign --force --sign - target/release/phux
+          bun tools/main.ts blood-upgrades all .published/phux target/release/phux
+          bun tools/main.ts blood-upgrades 2.0 .published/phux target/release/phux
+      - name: Two updates by the updater's own code
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p phux-resource --lib exe
+          cargo test -p phux --lib -- server_bundle handoff
