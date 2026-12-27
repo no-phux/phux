@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { pageCheck, webBuild } from "./web-app.ts";
+import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
@@ -47,10 +48,11 @@ export const commands: Record<string, Command> = {
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",
-    usage: "build DIRECTORY | check | test .",
-    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. Everything else goes to the compiler.",
+    usage: "build DIRECTORY | check | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
     run(args) {
       if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
+      if (args[0] === "try") return webTry(required(args[1], "PHUX"));
       const code = desk(args, "web");
       return code === 0 && args[0] === "check" ? pageCheck() : code;
     },

@@ -92,6 +92,10 @@ function start(aim: Aim, client: Client): void {
       greeted = true;
       round();
     },
+    ask() {
+      client.ask();
+      round();
+    },
     heard(frame) {
       const fine = client.hear(frame);
       soon();
@@ -100,6 +104,10 @@ function start(aim: Aim, client: Client): void {
     lost(tries) {
       client.lost(tries);
       soon();
+    },
+    replaced() {
+      over = true;
+      say("Another page shows phux now.", "Show it here", dial);
     },
     refused() {
       over = true;

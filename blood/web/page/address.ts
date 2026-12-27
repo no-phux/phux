@@ -17,7 +17,7 @@ export function aimOf(address: string): Aim | string {
   const page = new URL(address);
   const secret = new URLSearchParams(page.hash.slice(1)).get("token") ?? "";
   if (!/^[0-9a-f]{64}$/.test(secret))
-    return "This link is not whole. Ask for it again, and open all of it.";
+    return "The secret part of the link is missing. Open the link once more, all of it.";
   const session = page.searchParams.get("session") ?? "";
   const asked = page.searchParams.get("url");
   // Without an address, the server is the one that this page is from: `phux web`.

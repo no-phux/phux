@@ -19,6 +19,7 @@ type Exports = {
   phux_type: (tab: bigint, at: number, size: number, now: bigint) => void;
   phux_resize: (tab: bigint, cols: number, rows: number, width: number, height: number) => void;
   phux_colors: (tab: bigint, light: number) => void;
+  phux_ask: (tab: bigint) => void;
   phux_lost: (tab: bigint, tries: number) => void;
   phux_again: (tab: bigint, seed: number, seedLen: number, now: bigint) => void;
   phux_step: (tab: bigint, now: bigint, seconds: bigint) => number;
@@ -74,6 +75,11 @@ export class Client {
 
   lost(tries: number): void {
     this.#x.phux_lost(this.#tab, tries);
+  }
+
+  /** Has the server say something. */
+  ask(): void {
+    this.#x.phux_ask(this.#tab);
   }
 
   again(): void {

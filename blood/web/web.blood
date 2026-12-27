@@ -77,6 +77,8 @@ pub fn hear(handle: u64, frame: [u8], now_ns: u64) -> bool {
     try {
         // A message is a frame, neither more nor less.
         if frame.len() < 5 || bphux.frame_len(frame, 0)? != .Some(frame.len() - 4) { return false }
+        // It says that the server is there, and has said so by coming.
+        if frame[4] == bphux.PONG { return true }
         t.core.apply(frame[4], frame[5..])?
         true
     } catch { std.Malformed { .. } => false }
@@ -139,6 +141,14 @@ pub fn again(handle: u64, seed: [u8], now_ns: u64) {
     t.core.cell = cell
     t.whole = true
     t.send.clear()
+}
+
+/// Asks the server to say something, so that a page can tell whether its connection still stands.
+@export("phux_ask")
+pub fn ask(handle: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    bphux.ping(mut t.core.out, 0)
 }
 
 /// Does what is due. `local_secs` is the time in seconds since 1970, moved to the person's time zone.
