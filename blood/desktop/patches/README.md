@@ -27,27 +27,25 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0002 | Linux: both axes, and the phases of a touchpad | #687 |
 | 0003 | Linux: Ctrl+Shift+comma is the key of the comma. An app that taps the window gets Ctrl+Q and F11 | #5571, #4339 |
 | 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
-| 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
-| 0006 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |
-| 0007 | Wayland: sharp letters at a scale of 1.25 or 1.5 | #175 |
-| 0008 | `PaneState.scroll_by(points, now)`: the scrollback stops between two rows | #6236 |
-| 0009 | `PaneState.own_overlays`: the app draws the find bar and the paste question | #6237 |
-| 0010 | `Cmds.unseen`: a message that changed nothing to be seen causes no frame | #6238 |
-| 0011 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters; no "fi" in one cell | #2861, #6234 |
-| 0012 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
-| 0013 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
-| 0014 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
-| 0015 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #6419 |
-| 0016 | macOS: a window that nobody sees draws nothing | #6241 |
-| 0017 | Wayland without Vulkan draws through OpenGL | #2572 |
-| 0018 | Linux: a window opens 27 ms sooner, as a pipeline is made when something is first drawn with it | #783 |
-| 0019 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
-| 0020 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
-| 0021 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
-| 0022 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
-| 0023 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0005 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |
+| 0006 | Wayland: sharp letters at a scale of 1.25 or 1.5 | #175 |
+| 0007 | `PaneState.scroll_by(points, now)`: the scrollback stops between two rows | #6236 |
+| 0008 | `PaneState.own_overlays`: the app draws the find bar and the paste question | #6237 |
+| 0009 | `Cmds.unseen`: a message that changed nothing to be seen causes no frame | #6238 |
+| 0010 | Linux: letters that the font lacks come from an installed one; colour emoji; marks join their letters; no "fi" in one cell | #2861, #6234 |
+| 0011 | The lines of boxes in a terminal are equally thick, and meet | #6235 |
+| 0012 | macOS: screen readers get every row of a terminal, and the focus on it | #4340 |
+| 0013 | `Runner.with_access(window)`: what a screen reader gets, which `../native` tells the readers of a Linux, and tests read | #173 |
+| 0014 | `Window.font` takes `ui.FONT_SLANTED` with a weight, and `monospace` for the system's own font | #6419 |
+| 0015 | macOS: a window that nobody sees draws nothing | #6241 |
+| 0016 | Wayland without Vulkan draws through OpenGL | #2572 |
+| 0017 | Linux: the quick terminal has no title bar on X11, and keeps the keyboard on Wayland | #6411 |
+| 0018 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
+| 0019 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
+| 0020 | Wayland keeps the fractions of a finger movement that one scroll event cannot express | ours |
+| 0021 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
 
-`bindings.sh` makes the C for the Wayland protocols of 0006, 0007 and `../native` out of `wayland-protocols`. The build
+`bindings.sh` makes the C for the Wayland protocols of 0005, 0006 and `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.
 
 ## To change one

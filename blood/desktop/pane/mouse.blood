@@ -19,8 +19,6 @@ priv fn menu(on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
 priv fn button_of(b: ui.Button) -> (u32, vt.MouseButton) {
     match b {
         .Left => (bphux.input.B_LEFT, .Left), .Right => (bphux.input.B_RIGHT, .Right), .Middle => (bphux.input.B_MIDDLE, .Middle),
-        // Eight and nine, as the server and xterm number them.
-        .Back => (8, .Extra(8)), .Forward => (9, .Extra(9)),
     }
 }
 
