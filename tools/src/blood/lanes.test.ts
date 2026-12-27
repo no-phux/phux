@@ -19,14 +19,8 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
   expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune e2e engine");
-  // New colours alone do not compile the old app, unless something else of it changed.
-  const colours = [
-    "crates/phux-design/tokens/src/themes.json",
-    "blood/desktop/settings/catalog.blood",
-  ];
-  expect(chosen(colours)).toBe("pool client desktop browser e2e engine");
-  expect(chosen([...colours, "clients/rune/src/main.rs"])).toContain("rune");
-  expect(chosen(["crates/phux-design/src/solve.rs"])).toContain("rune");
+  // A build for the iPhone asks for a green run, and that has to have compiled new colours too.
+  expect(chosen(["crates/phux-design/tokens/src/themes.json"])).toContain("rune");
   // The desktop app does not compile the server.
   expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client browser e2e engine");
 });

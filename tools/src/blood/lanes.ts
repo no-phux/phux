@@ -47,7 +47,7 @@ const WINDOWS = [
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
 const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
-/** What a push may hold and still have its app out before the whole list is over. The old app is in none of it. */
+/** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
 const APP_ONLY = ["blood/desktop/**", "clients/rune/**", "docs/**", "**/*.md", ...COLOURS];
 /** How blood.yml names a run in which somebody chose the jobs. */
 export const PARTIAL = "only ";
@@ -101,9 +101,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const browser = all || needed.has("web") || paths.includes(BROWSER);
-  // The old app is compiled with new colours by the clock.
-  const shapes = paths?.filter((path) => !matchesAny(path, COLOURS)) ?? [];
-  const rune = all || new Classifier().classify(shapes).needed.has("rune");
+  const rune = all || needed.has("rune");
   const isWhole = paths === undefined || paths.includes(REST);
   const rest = Object.entries({
     ffi:
