@@ -35,11 +35,12 @@ pub use requests::{RelaunchRequest, RmRequest};
 mod session_workflows;
 mod verbs;
 
+pub use inventory::KeyNames;
 pub(crate) use inventory::arrangement;
-pub use inventory::{KeyMatch, KeyNames, OrgInventory, fetch, fetch_from_socket};
+pub(crate) use inventory::{KeyMatch, OrgInventory, fetch, fetch_from_socket};
 pub(crate) use session_workflows::session_inventory_for_receipt;
 pub(crate) use verbs::remove_resource;
-pub use verbs::{
+pub(crate) use verbs::{
     create_resource, delete_session, replace_session_arrangement, set_session_project,
 };
 
@@ -55,7 +56,7 @@ const MAX_PAGES: usize = 4096;
 
 /// Why an organization request did not succeed.
 #[derive(Debug, thiserror::Error)]
-pub enum OrgError {
+pub(crate) enum OrgError {
     /// A capability required by this organization workflow is absent; nothing sent.
     #[error("the server does not support the requested organization workflow")]
     Unsupported,
@@ -99,7 +100,7 @@ pub enum OrgError {
 impl OrgError {
     /// Recovery facts preserved from this typed failure. Unknown identities stay absent.
     #[must_use]
-    pub fn recovery(&self) -> crate::recovery::Recovery {
+    pub(crate) fn recovery(&self) -> crate::recovery::Recovery {
         use crate::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
         let operation = match self {
             Self::OutcomeUnknown { operation } => operation.map(OperationId::to_hex),
@@ -121,7 +122,7 @@ impl OrgError {
 
     /// A stable lowercase code for `--json` output.
     #[must_use]
-    pub const fn code(&self) -> &'static str {
+    pub(crate) const fn code(&self) -> &'static str {
         self.api_code().as_str()
     }
 
@@ -280,7 +281,7 @@ pub struct CommittedDocument<'a> {
 impl<'a> CommittedDocument<'a> {
     /// The document for `committed`.
     #[must_use]
-    pub fn new(verb: &'a str, target: &'a str, key: &'a str, committed: &Committed) -> Self {
+    pub(crate) fn new(verb: &'a str, target: &'a str, key: &'a str, committed: &Committed) -> Self {
         Self {
             schema_version: crate::agent::document::V1,
             verb,

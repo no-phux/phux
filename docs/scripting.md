@@ -369,8 +369,8 @@ from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 ## On a 2.0 server
 
 On the `blood` channel `phux` starts a 2.0 server. Its socket is called
-`phux2.sock`; one called `phux.sock` belongs to a 1.x server, which `--socket`
-and `PHUX_SOCKET` still reach. A script written for 1.x runs
+`phux2.sock` unless `--socket` or `PHUX_SOCKET` names another. One called
+`phux.sock` belongs to a 1.x server, which the two still reach. A script written for 1.x runs
 there as it is, but for these. A flag that a command does not take there is
 refused by name with `unsupported_server`, exit 2.
 

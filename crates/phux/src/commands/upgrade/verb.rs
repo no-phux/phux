@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::explain::server_pid;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_client::blocks::Runs;
+use phux_config::socket::default_socket_path;
 
 use super::{LiveUpgrade, UpgradeAck, request_with_retry};
 use crate::commands::report_no_server;
@@ -28,7 +28,7 @@ pub(crate) fn run_upgrade(socket: Option<PathBuf>, all: bool, json: bool) -> Exi
         return super::all::run(socket.as_deref(), json);
     }
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    if !is_line_two(&socket_path) && server_pid(&socket_path).is_some() {
+    if Runs::at(&socket_path).is_other() {
         return left_alone(&socket_path, json);
     }
     let mut previous_version = None;

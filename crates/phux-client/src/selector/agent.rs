@@ -66,7 +66,7 @@ pub(crate) struct AgentTarget {
 
 /// Why an agent name or pane label did not resolve to one target.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AgentResolveError {
+pub(crate) enum AgentResolveError {
     /// No live hub-local pane carries that name (exit 1).
     Unknown {
         /// The name that was typed after `%`.
@@ -124,7 +124,7 @@ impl AgentResolveError {
     /// The exit code (ADR-0075 point 3): `1` miss, `2` refusal, `3` phux
     /// could not answer.
     #[must_use]
-    pub const fn exit_code(&self) -> u8 {
+    pub(crate) const fn exit_code(&self) -> u8 {
         match self {
             Self::Unknown { .. } => 1,
             Self::Ambiguous { .. }
@@ -138,7 +138,7 @@ impl AgentResolveError {
     /// The stable `--json` error code (`docs/scripting.md#json-output-and-errors`) every
     /// surface reports this refusal with, CLI and MCP alike.
     #[must_use]
-    pub const fn code(&self) -> &'static str {
+    pub(crate) const fn code(&self) -> &'static str {
         match self {
             Self::Unknown { .. } => codes::NO_SUCH_TARGET,
             Self::Ambiguous { .. } | Self::AmbiguousSession { .. } => codes::SELECTOR_NOT_SINGLE,
@@ -150,7 +150,7 @@ impl AgentResolveError {
 
     /// What to do about this refusal, one line.
     #[must_use]
-    pub const fn remedy(&self) -> &'static str {
+    pub(crate) const fn remedy(&self) -> &'static str {
         match self {
             Self::Unknown { .. } => {
                 "`phux agent list` shows every declared name; set one with `phux agent set \

@@ -37,7 +37,7 @@ async function enrol(server: Server): Promise<Record<string, string>> {
   await Bun.$`openssl req -new ${curve} -keyout ${key} -subj /CN=workload -addext subjectAltName=DNS:workload -out ${csr}`.quiet();
   chmodSync(key, 0o600);
   const add = ["workload", "add-key", "--json", "--cert-out", cert];
-  const added = Bun.spawn([server.phux, ...add, "--scope", "inventory,observe,?signal@global"], {
+  const added = Bun.spawn([server.phux, ...add, "--scope", "inventory,observe,?terminate@global"], {
     env: server.env,
     stdin: Buffer.from(readFileSync(csr)),
     stdout: "ignore",
@@ -70,16 +70,16 @@ async function askToClose(
     if (asking.exitCode !== null) {
       throw new Missed(`the workload was not held: ${await new Response(asking.stderr).text()}`);
     }
-    return (await server.run("approvals")).includes(`Close pane ${pane}`);
+    return (await server.run("approvals")).includes(`Close ${pane} in`);
   }, "the server to hold it");
   return asking;
 }
 
 async function review(c: Client, pane: string): Promise<void> {
   await answered(c, () => c.type("\x1bOP"));
-  await c.sees(`Close pane ${pane} · requester`);
+  await c.sees(`Close ${pane} in session 'aside'`);
   await answered(c, () => c.type("\r"));
-  await c.sees("Review approval", "KILL_RESOURCE", "a approve", "d deny");
+  await c.sees("Review approval", "Subjects:", "a approve", "d deny");
 }
 
 /** Parity takes these into its run when it next records. */

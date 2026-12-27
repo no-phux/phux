@@ -11,7 +11,7 @@ use crate::attach::connection::Connection;
 
 /// Why a session create failed.
 #[derive(Debug, thiserror::Error)]
-pub enum CreateSessionError {
+pub(crate) enum CreateSessionError {
     /// Transport or decode failure.
     #[error(transparent)]
     Attach(#[from] AttachError),
@@ -23,7 +23,7 @@ pub enum CreateSessionError {
 
 /// What creating a session without attaching answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreateOutcome {
+pub(crate) enum CreateOutcome {
     /// The seed pane's Terminal id.
     Created(u64),
     /// The mutation was answered with a legacy server error.
@@ -50,7 +50,7 @@ pub enum CreateOutcome {
 
 /// A `phux new` create-without-attach request.
 #[derive(Debug, Clone, Copy)]
-pub struct CreateSessionRequest<'a> {
+pub(crate) struct CreateSessionRequest<'a> {
     /// The session name.
     pub name: &'a str,
     /// The seed pane's command, or `None` for the default shell.
@@ -84,7 +84,7 @@ pub struct CreateSessionRequest<'a> {
 ///
 /// Transport/decode failures, or an organization request that failed
 /// outright (see [`CreateSessionError`]).
-pub async fn create_session(
+pub(crate) async fn create_session(
     conn: &mut Connection,
     request: &CreateSessionRequest<'_>,
     notices: &mut Vec<String>,

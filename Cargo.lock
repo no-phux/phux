@@ -3150,9 +3150,7 @@ dependencies = [
  "base64 0.23.1",
  "blake2",
  "bytes",
- "ed25519-dalek",
  "futures-util",
- "getrandom 0.4.3",
  "hex",
  "jiff",
  "jsonschema",
@@ -3247,7 +3245,6 @@ name = "phux-client"
 version = "0.192.4"
 dependencies = [
  "bytes",
- "futures-util",
  "libghostty-vt",
  "phux-agent-rules",
  "phux-client-core",
@@ -3260,7 +3257,6 @@ dependencies = [
  "phux-protocol",
  "phux-record",
  "phux-resource",
- "phux-server",
  "phux-terminal",
  "phux-vt",
  "phux-wire-fixtures",
@@ -3269,7 +3265,6 @@ dependencies = [
  "quinn",
  "regex",
  "rustix",
- "rustls",
  "schemars",
  "serde",
  "serde_json",
@@ -3277,7 +3272,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tokio-tungstenite",
  "tracing",
  "uuid",
 ]
@@ -3286,7 +3280,6 @@ dependencies = [
 name = "phux-client-core"
 version = "0.192.4"
 dependencies = [
- "insta",
  "libghostty-vt",
  "phux-core",
  "phux-frozen",
@@ -3516,7 +3509,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -3669,7 +3661,6 @@ dependencies = [
  "nix 0.31.3",
  "phux-agent-rules",
  "phux-agent-session",
- "phux-beneath",
  "phux-client-core",
  "phux-config",
  "phux-core",
@@ -3683,12 +3674,10 @@ dependencies = [
  "phux-resource",
  "phux-terminal",
  "phux-terminal-api",
- "phux-vt",
  "phux-work",
  "proptest",
  "quinn",
  "rcgen",
- "regex",
  "ring",
  "rusqlite",
  "rustix",
