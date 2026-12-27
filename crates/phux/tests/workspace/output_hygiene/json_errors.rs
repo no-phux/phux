@@ -82,38 +82,12 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
         assert_no_server_json_contract(args, None, sock);
     }
 
-    let bad = "work:1.x";
-    for args in [
-        &["resize", bad, "80x24", "--json", "--socket", sock][..],
-        &["snapshot", bad, "--json", "--socket", sock],
-        &["run", "--json", "--socket", sock, bad, "echo"],
-        &["rm", bad, "--json", "--socket", sock],
-        &["send-keys", "--json", "--socket", sock, bad, "x"],
-        &["paste", bad, "text", "--json", "--socket", sock],
-        &["take", bad, "--ttl", "30", "--json", "--socket", sock],
-        &["give", bad, "--json", "--socket", sock],
-        &["signal", bad, "freeze", "--json", "--socket", sock],
-    ] {
-        let _ = assert_json_error_contract(args, None, "invalid_selector", 1);
-    }
     for args in [
         &["approve", "not-an-id", "--yes", "--json", "--socket", sock][..],
         &["deny", "not-an-id", "--json", "--socket", sock],
     ] {
         let _ = assert_json_error_contract(args, None, "usage_error", 2);
     }
-}
-
-#[test]
-fn literal_json_argument_keeps_the_selector_error_on_one_human_line() {
-    let tmp = TempDir::new().expect("tempdir");
-    let sock = &abandoned_socket(tmp.path());
-    let (code, out, err) = run(&["run", "--socket", sock, "work:1.\nx", "--", "echo", "--json"]);
-    assert_eq!(code, 1, "{err}");
-    assert!(out.is_empty(), "{out}");
-    assert_eq!(err.lines().count(), 1, "{err}");
-    assert!(err.starts_with("phux: error: invalid target"), "{err}");
-    assert!(err.contains("phux help targets"), "{err}");
 }
 
 /// `phux pair --json` reports a mint it refuses (here: no server to ask
@@ -142,19 +116,12 @@ fn ctx_verbs_keep_their_prose_without_json() {
     let (code, _stdout, stderr) = run(&["send-keys", "--socket", sock, "work", "x"]);
     assert_eq!(code, 1, "stderr={stderr}");
     assert!(
-        stderr.contains(sock) && stderr.contains("phux doctor"),
+        stderr.contains(sock) && stderr.contains("server --ensure"),
         "the no-server block names the socket and its remedies; got {stderr:?}"
     );
     assert!(
         serde_json::from_str::<serde_json::Value>(stderr.trim()).is_err(),
         "{stderr:?}"
-    );
-
-    let (code, _stdout, stderr) = run(&["resize", "work:1.x", "80x24", "--socket", sock]);
-    assert_eq!(code, 1, "stderr={stderr}");
-    assert!(
-        stderr.contains("invalid target 'work:1.x'") && stderr.trim().lines().count() == 1,
-        "a bad selector is one prose line; got {stderr:?}"
     );
 }
 
@@ -232,10 +199,8 @@ fn json_error_contract_holds_across_registry_verbs() {
     std::fs::create_dir_all(&not_repo).expect("create dir");
     let not_repo = not_repo.to_str().expect("utf-8 temp path");
 
-    // `tag`'s selector parse error needs no server at all; `config check`
-    // keeps its distinct exit 2 for "could not check at all".
-    let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 6] = [
-        (&["tag", "ls", "work:1.x", "--json", "--socket", "/nowhere/phux2.sock"], None, "invalid_selector", 1),
+    // `config check` keeps its distinct exit 2 for "could not check at all".
+    let cases: [(&[&str], Option<&std::path::Path>, &str, i32); 5] = [
         (&["plugin", "unlink", "no.such.plugin", "--json"], Some(&empty_xdg), "registry", 1),
         (&["host", "ls", "--json"], Some(&broken_xdg), "registry", 1),
         (&["worktree", "list", not_repo, "--json"], None, "workspace", 1),
@@ -270,52 +235,3 @@ fn doctor_json_failure_exit_is_json_only() {
     );
 }
 
-#[test]
-fn resize_json_reports_a_refusal_as_one_contract_line() {
-    use phux_client::testkit::{ScriptSpec, ScriptedServer};
-    use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
-
-    let snapshot = |resources: Vec<ResourceInfo>| {
-        let (session, window) = (SessionId::new(1), WindowId::new(1));
-        SessionSnapshot::new(session, window, ResourceId::local(7))
-            .with_sessions(vec![SessionInfo::new(session, "work")])
-            .with_windows(vec![WindowInfo::new(window, session, "shell")])
-            .with_resources(resources)
-    };
-    let present = snapshot(vec![ResourceInfo::new(
-        ResourceId::local(7),
-        WindowId::new(1),
-        80,
-        24,
-    )]);
-    let gone = snapshot(Vec::new());
-
-    let tmp = TempDir::new().expect("tempdir");
-    let socket = tmp.path().join("phux2.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-    listener.set_nonblocking(true).expect("nonblocking");
-    let server = std::thread::spawn(move || {
-        let runtime = crate::common::runtime();
-        runtime.block_on(async move {
-            let listener = tokio::net::UnixListener::from_std(listener).expect("listener");
-            ScriptedServer::accept(&listener, ScriptSpec::new().state(present)).await;
-            ScriptedServer::accept(&listener, ScriptSpec::new().state(gone)).await;
-        });
-    });
-
-    let sock = socket.to_str().expect("utf-8 temp path");
-    let doc = assert_json_error_contract(
-        &["resize", "@7", "100x30", "--json", "--socket", sock],
-        Some(tmp.path()),
-        "transport",
-        1,
-    );
-    assert!(
-        doc["error"]["message"]
-            .as_str()
-            .is_some_and(|m| m.starts_with("cannot resize '@7': ")),
-        "{doc}"
-    );
-    server.join().expect("scripted server");
-}

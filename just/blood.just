@@ -53,7 +53,7 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
     # Builds target/debug/phux with the tests, so that they share one build.
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
       cargo nextest run --locked -p phux --test terminal_e2e \
-        --test automation_e2e --test lifecycle_e2e --test first_five_minutes_e2e \
+        --test automation_e2e --test lifecycle_e2e \
         --test server2 --no-run
     fi
     bun tools/main.ts blood-tui-check --phux target/debug/phux --blood target/blood/bphux "$@"

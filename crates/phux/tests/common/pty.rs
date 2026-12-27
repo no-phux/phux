@@ -197,10 +197,6 @@ impl PtyAttach {
         self.writer.flush().expect("flush attach PTY");
     }
 
-    pub fn is_running(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
-    }
-
     /// Poll until the client exits, or `None` once `within` passes (the
     /// client is then killed on drop).
     pub fn exit_within(&mut self, within: Duration) -> Option<portable_pty::ExitStatus> {

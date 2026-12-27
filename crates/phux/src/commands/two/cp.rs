@@ -16,10 +16,15 @@ use crate::commands::attach::far::{self, Ends, Far, Takes};
 use crate::commands::cp::{parse_dest, parse_source, print_receipt};
 use crate::commands::download::refusal_words;
 
-pub(super) async fn run(mut two: Two, args: CpArgs) -> Done {
+/// The computer and the path of the file, and the computer it goes to.
+pub(super) fn ends(args: &CpArgs) -> Result<((Option<String>, String), String), Refusal> {
     let usage = |message| Refusal::new(codes::USAGE_ERROR, message, "", EXIT_USAGE);
-    let (from, path) = parse_source(&args.src).map_err(usage)?;
-    let to = parse_dest(&args.dst).map_err(usage)?;
+    let from = parse_source(&args.src).map_err(usage)?;
+    Ok((from, parse_dest(&args.dst).map_err(usage)?))
+}
+
+pub(super) async fn run(mut two: Two, args: CpArgs) -> Done {
+    let ((from, path), to) = ends(&args)?;
     let copied = async {
         let here = two.link.host().await?.name.clone();
         // The one that takes it first: a pane that is not there is asked of it.

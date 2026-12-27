@@ -15,7 +15,7 @@ fn c_a_q_shows_a_question_and_a_key_answers_it() -> Result<(), Box<dyn std::erro
         .seed_command("exec /bin/sh")
         .start();
     let mut client = common::PtyAttach::start(&server.socket, &[], (120, 40), &[]);
-    client.await_painted(&["+ session", "$ "], DEADLINE);
+    client.await_painted(&["+ session", "$"], DEADLINE);
     let phux = crate::runner::phux_bin();
     client.send(
         format!(

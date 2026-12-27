@@ -237,8 +237,9 @@ fn refusal(socket: &Path, pid: i32, why: &No) -> Refusal {
             format!("the tools of the phux 1.x server {at} went with the update")
         }
         No::WayForTools => {
-            remedy = "start `phux mcp` in a pane of that server, or run the command in a shell";
-            format!("a phux 1.x server runs {at}, and the tools of 2.0 do not reach it")
+            remedy = "start `phux mcp` again in a pane of that server, or run the command in \
+                      a shell";
+            format!("a phux 1.x server runs {at}, and these tools do not reach it")
         }
         No::ServerAnyMore => format!("the server {at} has just ended"),
     };

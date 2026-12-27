@@ -170,7 +170,7 @@ fn a_server_of_another_version_is_never_called_stale_or_to_be_stopped() {
 /// A selector that names nothing is told in the words of 2.0.
 #[test]
 fn a_wrong_selector_is_told_how_one_is_written() {
-    let refusal = crate::commands::parse_target(Some("=")).unwrap_err();
+    let refusal = crate::commands::targets::parse_target(Some("=")).unwrap_err();
     assert_eq!(refusal.err.code, "invalid_selector");
     assert!(refusal.err.remedy.contains("NAME:TAB.PANE"), "{refusal:?}");
     assert!(!refusal.err.remedy.contains("WIN"), "{refusal:?}");

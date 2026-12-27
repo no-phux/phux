@@ -1,12 +1,15 @@
 //! The verbs of `phux` that change, move or end something on a 2.0 server, and
 //! those that run something in it.
 
+use phux_client_core::blocks::{OpenStack, OpenTab, Request};
+use phux_core::block::LayoutNode;
 use phux_protocol::v2::client::Showing;
 use phux_protocol::v2::server::ToClient;
 use serde_json::Value;
 
 use crate::cli::{phux, shows, with};
 use crate::client::Client;
+use crate::life::{command, session};
 use crate::server::{Server, until};
 
 /// The blocks of a session as `phux ls` says it.
@@ -135,6 +138,44 @@ fn what_runs_is_only_ended_on_purpose() {
     assert_eq!(whole["members"], 1);
     let gone = phux(&server, &["ls", "--json", "work"]).refusal();
     assert_eq!(gone.0, "no_such_target");
+}
+
+/// By its name, with what is behind another block in it, and nothing beside
+/// it. The session of the last tab stays.
+#[test]
+fn a_tab_is_tagged_locked_and_ended_as_a_whole() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let stack = OpenStack {
+        blocks: vec![command(&["cat"]), command(&["cat"])],
+        front: 0,
+    };
+    let notes = OpenTab {
+        name: Some("notes".to_owned()),
+        locked: false,
+        layout: LayoutNode::Leaf(stack),
+    };
+    client.done(&Request::open_tab(work, None, &notes));
+    let beside = another(&server, "work");
+
+    done(&server, &["tag", "add", "work:notes", "mine"]);
+    let tagged = phux(&server, &["tag", "ls", "--json", "#mine"]).json();
+    let rows = tagged["terminals"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{tagged}");
+    assert!(rows.iter().all(|row| row["terminal"] != beside.as_str()));
+
+    done(&server, &["lock", "work:notes"]);
+    let locked = phux(&server, &["kill", "--yes", "--json", "work:notes"]);
+    assert_ne!(locked.code, Some(0), "{locked:?}");
+    assert_eq!(blocks(&server, "work").len(), 3);
+    done(&server, &["unlock", "work:notes"]);
+    done(&server, &["kill", "--yes", "work:notes"]);
+    let left = blocks(&server, "work");
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["at"], beside.as_str());
+    done(&server, &["kill", "--yes", &beside]);
+    assert!(blocks(&server, "work").is_empty(), "the session stays");
 }
 
 #[test]

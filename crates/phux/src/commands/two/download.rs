@@ -1,7 +1,9 @@
 //! `phux download` on a 2.0 server.
 
+use std::process::ExitCode;
+
 use phux_client::blocks::LinkError;
-use phux_client::download::{CHUNK, Refusal, download_with};
+use phux_client::download::{CHUNK, DownloadRequest, Refusal, download_with};
 use phux_protocol::v2::host::FileAsked;
 use tokio::time::Instant;
 
@@ -11,9 +13,14 @@ use crate::commands::download::{print_receipt, request};
 use crate::commands::json_err::Refusal as Said;
 use crate::output::quoted;
 
+/// What to read and where to put it.
+pub(super) fn asked(args: &DownloadArgs, json: bool) -> Result<DownloadRequest, ExitCode> {
+    request(&args.source, args.local.clone(), args.force, json)
+}
+
 pub(super) async fn run(mut two: Two, args: DownloadArgs) -> Done {
     let deadline = Instant::now() + args.timeout.get();
-    let request = match request(&args.source, args.local, args.force, two.json) {
+    let request = match asked(&args, two.json) {
         Ok(request) => request,
         Err(code) => return Ok(code),
     };

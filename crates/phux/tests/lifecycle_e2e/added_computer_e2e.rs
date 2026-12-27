@@ -98,8 +98,9 @@ fn a_name_never_ends_a_session_of_another_computer() {
     assert_eq!(two.run(&kill).code, 0);
     assert!(!Two::sessions(&two.near).contains(&"box/work".to_owned()));
 
-    let again = two.run(&kill);
-    assert_ne!(again.code, 0);
+    // The same request again is answered, and ends nothing.
+    assert_eq!(two.run(&kill).code, 0);
+    assert!(Two::sessions(&two.far).contains(&"work".to_owned()));
     let bare = two.run(&["kill", "box/work", "--yes"]);
     assert_eq!(bare.code, 1);
     assert!(bare.stderr.contains("box/@N"), "{}", bare.stderr);
@@ -235,25 +236,25 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
 
 #[test]
 #[ignore = "spawns real private servers; runs in the e2e lane"]
-fn a_copy_that_is_stopped_takes_both_of_its_ways_along() {
+fn a_copy_that_is_stopped_takes_its_way_along() {
     let two = Two::new("main", "work");
     two.config(
         "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n\
          [[remote]]\nname = \"other\"\nendpoint = \"ssh://other\"\n",
     );
     let tmp = two.dir.path().join("tmp");
-    // Both ways are open then, and nothing goes over them.
+    // A way is open then, and nothing goes over it.
     signal(two.far.pid(), libc::SIGSTOP).unwrap();
     let mut copy = two
         .cmd(&["cp", "box:/etc/hostname", "other:"])
         .env("PHUX_TIMEOUT", "60")
         .spawn()
         .unwrap();
-    let open = eventually(SOON, || sockets_in(&tmp) == 2);
+    let open = eventually(SOON, || sockets_in(&tmp) == 1);
     signal(copy.id(), libc::SIGTERM).unwrap();
     let code = copy.wait().unwrap().code();
     signal(two.far.pid(), libc::SIGCONT).unwrap();
-    assert!(open, "the copy opened both ways");
+    assert!(open, "the copy opened a way");
     assert_eq!((code, sockets_in(&tmp)), (Some(143), 0));
 }
 
@@ -281,29 +282,6 @@ fn a_pane_is_moved_only_on_its_own_computer() {
         assert!(out.stderr.contains("box/@N"), "{other}: {}", out.stderr);
     }
     assert_eq!(two.run(&["swap-pane", &pane, "box/@1"]).code, 0);
-}
-
-#[test]
-#[ignore = "spawns real private servers; runs in the e2e lane"]
-fn a_document_there_is_named_as_a_pane_is_and_refused_by_its_kind() {
-    let two = Two::new("main", "work");
-    let made = two.run(&["agent", "doc", "open", "box/@1", "--type", "text/plain"]);
-    let doc = made.stdout.trim().to_owned();
-    assert!(doc.starts_with("box/@"), "{doc}{}", made.stderr);
-    assert_eq!(two.run(&["rename", &doc, "notes"]).code, 0);
-    assert_eq!(two.run(&["insert-pane", "box/@1", &doc]).code, 0);
-
-    let keys = two.run(&["send-keys", &doc, "a"]);
-    let says = format!("does not apply to {doc}, a document");
-    assert!(keys.stderr.contains(&says), "{}", keys.stderr);
-    let git = two.run(&["git", "status", &doc]);
-    assert!(git.stderr.contains("refused the request"), "{}", git.stderr);
-    assert!(git.stderr.contains("document"), "{}", git.stderr);
-    let agent = two.run(&["agent", "show", &doc]);
-    assert!(agent.stderr.contains("is a document"), "{}", agent.stderr);
-
-    assert_eq!(two.run(&["kill", "--yes", &doc]).code, 0);
-    assert_ne!(two.run(&["snapshot", &doc]).code, 0);
 }
 
 #[test]

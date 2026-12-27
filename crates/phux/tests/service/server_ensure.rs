@@ -43,17 +43,8 @@ const STARTED: &str = "phux: info: server: phux 2.0";
 
 impl Fixture {
     fn new() -> Self {
-        Self::at("phux-ensure/phux2.sock")
-    }
-
-    /// Its server speaks 1.x, as the socket says.
-    fn line_one() -> Self {
-        Self::at("phux-ensure/phux.sock")
-    }
-
-    fn at(socket: &str) -> Self {
         let dir = tempfile::tempdir().expect("isolated environment");
-        let socket = dir.path().join(socket);
+        let socket = dir.path().join("phux-ensure/phux2.sock");
         std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("runtime dir");
         std::fs::create_dir_all(dir.path().join("phux")).expect("config dir");
         Self {
@@ -82,9 +73,6 @@ impl Fixture {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if self.socket.ends_with("phux.sock") {
-            cmd.env("PHUX_SOCKET", &self.socket);
-        }
         cmd
     }
 
@@ -332,7 +320,8 @@ fn foreign_version_coordinator_is_reused_without_reexecution() {
 fn socket_environment_selects_the_coordinator_without_a_flag() {
     let mut fixture = Fixture::new();
     let profile_socket = fixture.socket.clone();
-    fixture.socket = fixture.dir.path().join("environment.sock");
+    fixture.socket = fixture.dir.path().join("environment/phux2.sock");
+    std::fs::create_dir(fixture.dir.path().join("environment")).expect("socket directory");
     fixture.server =
         common::AutoSpawnedServer::new(crate::runner::phux_bin(), fixture.socket.clone());
     let output = bounded_output(
@@ -371,7 +360,7 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
+    let socket = locked.join("phux2.sock");
     let started = Instant::now();
     let output = bounded_output(
         fixture
@@ -384,7 +373,7 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("the server didn't start: "), "{stderr}");
-    assert!(stderr.contains("failed to bind"), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
     assert!(stderr.contains("server.log"), "{stderr}");
     // Well under the 2s deadline the old poll always ran out.
     assert!(
@@ -393,10 +382,10 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     );
     assert!(!socket.exists());
     // The banner prints only once the socket is bound, so a failed bind
-    // never logs "listening" ahead of "failed to bind".
+    // never logs "listening".
     let log = std::fs::read_to_string(fixture.dir.path().join("phux-ensure/server.log"))
         .expect("server log");
-    assert!(log.contains("failed to bind"), "{log}");
+    assert!(log.contains("Permission denied"), "{log}");
     assert!(!log.contains("listening"), "{log}");
 }
 
@@ -407,7 +396,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
+    let socket = locked.join("phux2.sock");
     let output = bounded_output(
         fixture
             .command()
@@ -427,7 +416,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
         auto_start.contains("the server didn't start: "),
         "{document}"
     );
-    assert!(auto_start.contains("failed to bind"), "{document}");
+    assert!(auto_start.contains("Permission denied"), "{document}");
     assert!(
         document["remedy"]
             .as_str()
@@ -529,5 +518,3 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
-mod elsewhere;
-mod other_major;

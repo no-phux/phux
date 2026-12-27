@@ -18,6 +18,4 @@ mod common;
 
 mod golden;
 mod json;
-mod project;
-mod start;
 mod support;

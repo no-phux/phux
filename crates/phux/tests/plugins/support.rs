@@ -203,6 +203,15 @@ impl PrivateServer {
             tmp,
         }
     }
+    /// Where this server keeps what is its own.
+    pub fn state(home: &TestHome) -> PathBuf {
+        let all = home.scratch.join("state/phux.two/sockets");
+        let mut all = std::fs::read_dir(all).expect("the state of a 2.0 server");
+        all.next()
+            .expect("one server")
+            .expect("its directory")
+            .path()
+    }
     /// `phux plugin inspect --json` against this server.
     pub fn inspect(&self, home: &TestHome) -> serde_json::Value {
         let (code, output, err) = home.run_with(&["plugin", "inspect", "--json"], |cmd| {

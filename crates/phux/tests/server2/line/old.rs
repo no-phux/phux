@@ -5,7 +5,10 @@ use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::process::Stdio;
 
+use serde_json::json;
+
 use super::{Computer, Tested};
+use crate::mcp::Mcp;
 use crate::server::{SOON, built, until};
 
 /// Its programs go on, the person hears of them, and only the person ends
@@ -149,8 +152,27 @@ fn some_words_are_not_handed_to_a_1x_server() -> Tested {
     let said = asks.wait_with_output()?;
     let why = String::from_utf8_lossy(&said.stderr);
     assert_eq!(said.status.code(), Some(1), "{why}");
-    assert!(why.contains("tools of 2.0 do not reach it"), "{why}");
+    assert!(why.contains("these tools do not reach it"), "{why}");
     here.does(&["--socket", old, "server", "stop", "--yes"])
+}
+
+/// Its release is still there whole, as its tools are a program of their own.
+#[test]
+fn the_tools_in_a_pane_of_a_1x_server_are_its_own() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    here.starts_1x()?;
+    let at = old.to_str().ok_or("no text")?;
+    here.does(&["--socket", at, "new", "--json", "-s", "work"])?;
+    let mut tools = Mcp::at(here.home.path(), &old);
+    let listed = tools.does("phux_ls", &json!({}));
+    assert_eq!(listed["sessions"][0]["windows"], 1, "{listed}");
+    tools.does(
+        "phux_paste",
+        &json!({ "target": "work", "text": "two\nlines" }),
+    );
+    drop(tools);
+    here.does(&["--socket", at, "server", "stop", "--yes"])
 }
 
 /// Who sits in a pane of it is told so, as before.

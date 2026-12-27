@@ -75,6 +75,8 @@ impl Computer {
         let kept = folder.join("phux");
         if !kept.exists() {
             std::fs::create_dir_all(folder)?;
+            let tools = program.with_file_name("phux-mcp");
+            std::fs::copy(tools, kept.with_file_name("phux-mcp"))?;
             std::fs::copy(program, &kept)?;
         }
         Ok(kept)
