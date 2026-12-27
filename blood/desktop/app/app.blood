@@ -146,6 +146,10 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == EARLY { a.pasted(to, news); return }
             if to.area == FETCHED { a.fetched(to.what, news); return }
             let w = a.window(to.win) ?? { return }
+            if to.area == "tui" {
+                if news is .Loaded { text: .Some(text), .. } { a.told(w, .TuiInput { input: .Paste(text.clone()) }) }
+                return
+            }
             if to.area == OPENED { a.heard_opener(w, to.what, news); return }
             let top = a.windows[w].top()
             a.heard(w, to, move news)
@@ -165,31 +169,6 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     }
     if std.mem.take(mut a.fills) { cmds.fullscreen() }
     if a.quit { cmds.quit() }
-}
-
-/// Whether all that this does is to send a key to a program. The picture changes when the program answers.
-priv fn only_types(a: App, e: Event) -> bool {
-    let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
-    let w = a.window(win) ?? { return false }
-    let line = a.keyed(w) ?? { return false }
-    if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) { return false }
-    let n = a.numbered(line) ?? { return false }
-    let on = a.lines[n].core.client.focus() ?? { return false }
-    // Typing goes back to the newest rows.
-    if a.copies(n, on) { return false }
-    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 } else { false }
-}
-
-/// Gives the keyboard to what is open now, and else to the panes, which share one node. A press gave it to what
-/// it hit, so this is done after each: what is marked has the keys.
-priv fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
-    if a.windows[w].closed { return }
-    if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o)); return }
-    if a.windows[w].list && a.windows[w].areas.list.filtering {
-        cmds.focus(keyboard().child("beside").child("shown").child("side").child("list").child("list").child("foot").child("filter").child("field"))
-        return
-    }
-    cmds.focus(keyboard())
 }
 
 pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
@@ -220,6 +199,10 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
+        .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
+            t.view.handle_input(input, a.now, mut t.actions)
+            a.windows[w].tui = .Some(move t)
+        },
         .Close => a.close_window(w),
         .Run { name } => out.run(name),
         .Dismiss { line } => if a.line(line) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None },
@@ -341,6 +324,11 @@ pub fn App.front(a: App) -> Option<u64> {
 }
 
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    if act.name == "just-tui" { a.toggle_tui(w); return }
+    if act.name == "paste" && a.windows[w].tui is .Some(_) {
+        out.asks.push(.Paste { area: "tui", what: "paste" })
+        return
+    }
     if act.name == "close-pane" && a.windows[w].closes_popout(on) {
         a.close_window(w)
         return

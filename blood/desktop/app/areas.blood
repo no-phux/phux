@@ -18,6 +18,7 @@ pub struct Areas {
 }
 
 pub enum Msg {
+    TuiInput { input: ui.terminal.PaneInput },
     /// The window opened, or its size, scale or focus changed.
     Window { info: ui.WindowInfo },
     Close,
@@ -46,6 +47,7 @@ pub enum Msg {
 /// Every command of every area.
 pub fn all_commands() -> Vec<desk.base.Command> {
     let out = own_commands()
+    out.push(desk.base.Command { name: "just-tui", title: "Just TUI", group: .App, also: "terminal interface bare desktop toggle" })
     add(mut out, "pane", desk.pane.commands())
     add(mut out, "splits", desk.splits.commands())
     add(mut out, "list", desk.list.commands())
@@ -98,7 +100,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
         .Pages(m) => desk.pages.update(mut a.pages, f, .None, move m, mut out),
-        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .Stay => {},
+        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .Stay | .TuiInput { .. } => {},
     }
 }
 

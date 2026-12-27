@@ -54,7 +54,7 @@ pub fn main() -> u8 needs { Io } {
             },
         }
     }
-    provide { ui.WindowHost, native.AppSys, native.AppHost.Live } {
+    provide { ui.WindowHost, native.AppSys, native.AppHost.Live, pty.PtySys } {
         let a = desk.app.App.new(mac)
         startup_settings(mut a, scripted)
         // The system gives what the app was started with to the first window.
@@ -96,6 +96,7 @@ pub fn main() -> u8 needs { Io } {
         let done = std.sync.Channel<desk.app.Painted>.new(1)
         provide { std.tasks.PoolTasks } { scope {
         let painter = fork { paint_all(jobs, done) }
+        let attached: Option<(u32, ui.terminal.LocalSession)> = .None
         loop {
             // The servers are read between turns; a window draws and waits inside one. Until there is a window to
             // show them in, none is read.
@@ -125,6 +126,7 @@ pub fn main() -> u8 needs { Io } {
             if front is .Some(win) && !scripted { edge.show_signs(a); if tell_place(mut r, a, win, mut typing) { soon = true } }
             for why in std.mem.take(mut edge.refused) { say(why) }
             if deliver(mut r, mut a, front, waits) { changed = true }
+            attached = tui_turn(move attached, mut a, edge.phux, served, mut changed)
             a.hear_programs()
             a.hear_bells()
             if a.tick() { changed = true }
@@ -147,7 +149,12 @@ pub fn main() -> u8 needs { Io } {
             if pace.wake() is .Some(t) { wake = sooner(wake, t) }
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
-            let watched = files.watch(open_files(a, system, alone.watch()))
+            let open = open_files(a, system, alone.watch())
+            if attached is .Some(p) {
+                if p.1.wait_handle().as_raw_fd() is .Some(fd) { open.push(fd) }
+                if p.1.has_pending_tx() { wake = sooner(wake, now + 8000000) }
+            }
+            let watched = files.watch(open)
             if files.changed { wake = .Some(now) }
             if scripted {
                 match follow(mut script, front, mut r, mut a, edge, now) {
@@ -167,6 +174,7 @@ pub fn main() -> u8 needs { Io } {
             if native.has_reader() { tell_readers(r, a) }
             if r.open_error_count() > 0 { say_no_window(hosted); status = 1; break }
         }
+        match move attached { .Some((_, child)) => { let _ = ui.terminal.LocalSession.kill_and_close(move child) }, .None => {} }
         jobs.close()
         painter.join_ok()
         }

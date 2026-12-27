@@ -81,6 +81,10 @@ had the older desktop app, [your settings come along once](./move-desktop.md). T
 All others are under **Keys** (Ctrl+Shift+/ or Cmd+/). There you can change each of
 them. The app writes them to `desktop.toml`, beside `config.toml`.
 
+In **Find**, choose **Just TUI** to fade into the terminal interface for the current local
+session. Run **Just TUI** again or detach with **Ctrl+A**, then **D**, to return to the
+desktop layout. One window at a time can use this mode.
+
 ## Settings
 
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
