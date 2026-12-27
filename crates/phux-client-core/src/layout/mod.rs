@@ -213,9 +213,6 @@ pub mod wire;
 
 pub use identity::fresh_id;
 
-/// The one Group that `Scope::Group` metadata lands in.
-pub const LAYOUT_METADATA_GROUP: phux_protocol::GroupId = phux_protocol::GroupId::new(1);
-
 mod arrangement;
 mod geometry;
 mod mutation;

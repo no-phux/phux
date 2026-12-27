@@ -76,10 +76,9 @@ fn a_hook_of_a_server_that_was_started_in_another_phux_is_still_known() -> Teste
     let hook = format!("[[hooks.pane-exit]]\naction = {{ kind = \"run\", command = \"{run}\" }}\n");
     configure(home.path(), &hook)?;
     let inside = home.path().join("inside");
-    let server = crate::server::built("phux2-server");
     let script = format!(
         "#!/bin/sh\nexport PHUX_TERMINAL_ID=7 PHUX_TERMINAL_SERVER=/another/phux2.sock\nexec {} \"$@\"\n",
-        server.display()
+        phux_is.display()
     );
     std::fs::write(&inside, script)?;
     std::fs::set_permissions(&inside, std::fs::Permissions::from_mode(0o700))?;

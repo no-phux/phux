@@ -1,6 +1,6 @@
 /// What plugins open links with, `[[links]]` in their manifest. The first that takes a link goes before what
 /// this computer has for it; the menu at the pointer has them all. What a link says fills an argument and is
-/// never read by a shell. Counterpart of `crates/phux-plugin/src/links.rs`.
+/// never read by a shell.
 namespace desk.app
 
 /// One of them. `there`: on the computer of the pane, beside it.

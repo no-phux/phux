@@ -51,6 +51,7 @@
 //! [`Registry`]: crate::creators::Registry
 //! [`Registry::apply_for`]: crate::creators::Registry::apply_for
 //! [`Registry::listen`]: crate::creators::Registry::listen
+//! [`TerminalEngineFactory`]: phux_terminal_api::TerminalEngineFactory
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
@@ -121,17 +122,15 @@ mod withdraw;
 mod within;
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_config::loader;
 use phux_core::InstanceId;
 use phux_core::block::CreatorName;
 use phux_core::{FreshKeys as _, Stamp};
 use phux_resource::creator::Creator;
-use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -164,7 +163,7 @@ pub use handover::Again;
 pub use listeners::Listen;
 pub use makers::Programs;
 pub use old::Old;
-pub use place::{SOCKET, dir_of, dir_seen};
+pub use place::{SOCKET, dir_of};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
@@ -177,14 +176,6 @@ pub enum Error {
     /// The directory is not one it may use.
     #[error("{0}")]
     Place(String),
-    /// The person's config is broken.
-    #[error("the config {} can't be used: {why}", path.display())]
-    Config {
-        /// Where it is.
-        path: PathBuf,
-        /// What is wrong with it.
-        why: phux_config::ConfigError,
-    },
     /// The store can't be used.
     #[error(transparent)]
     Store(#[from] v2::Error),
@@ -430,43 +421,6 @@ fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened,
         }
         opened => opened,
     }
-}
-
-/// Be the server process: serve on this thread until the system asks it to
-/// end, and say what goes wrong on stderr.
-///
-/// It follows the person's config, and like 1.x it does not start with a broken
-/// one.
-///
-/// # Errors
-///
-/// [`enum@Error`].
-pub fn run(
-    dir: PathBuf,
-    name: String,
-    engine: Arc<dyn TerminalEngineFactory>,
-    again: Again,
-    creators: Vec<Arc<dyn Creator>>,
-    programs: Programs,
-) -> Result<(), Error> {
-    // Only fails when there is one already, which is then as good.
-    drop(
-        tracing_subscriber::fmt()
-            .with_writer(std::io::stderr)
-            .with_max_level(tracing::Level::INFO)
-            .try_init(),
-    );
-    let theirs = loader::load().map_err(|why| Error::Config {
-        path: loader::config_path(),
-        why,
-    })?;
-    until_signal(Config {
-        name,
-        creators,
-        programs,
-        again: Some(again),
-        ..Config::of(&theirs, dir, engine)
-    })
 }
 
 /// Serve on this thread until the system asks it to end.

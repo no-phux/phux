@@ -1,9 +1,8 @@
-//! Captured legacy actions use the same process/group supervisor as stdio-v1.
+//! Actions whose output is captured.
 //! Handles own cancellation; clients never reconstruct argv/environment/log records.
 use crate::action_process::{PreparedAction, resolve_catalog_action};
 use crate::catalog::CatalogSnapshot;
-use crate::session::SessionOutcome;
-use crate::supervision::{ChildPipes, OwnedGroup, Signals, supervise};
+use crate::supervision::{ChildPipes, Ending, OwnedGroup, Signals, supervise};
 use crate::{PluginActionError, PluginActionOutcome, PluginActionOutput, PluginActionRequest};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -245,23 +244,19 @@ async fn execute(
 ) -> Result<PluginActionOutput, PluginActionError> {
     let start = Instant::now();
     let mut capture = Capture::default();
-    let command = spec.prepared.command(None)?;
-    let output = supervise(
-        command,
-        spec.request.timeout,
-        false,
-        signals,
-        |pipes, group| Box::pin(capture_pipes(pipes, group, &mut capture)),
-    )
+    let command = spec.prepared.command()?;
+    let output = supervise(command, spec.request.timeout, signals, |pipes, group| {
+        Box::pin(capture_pipes(pipes, group, &mut capture))
+    })
     .await;
     let outcome = match output.outcome {
-        SessionOutcome::Completed => {
+        Ending::Completed => {
             output.result?;
             PluginActionOutcome::Completed
         }
-        SessionOutcome::TimedOut => PluginActionOutcome::TimedOut,
-        SessionOutcome::Cancelled => return Err(PluginActionError::Cancelled),
-        SessionOutcome::Failed => {
+        Ending::TimedOut => PluginActionOutcome::TimedOut,
+        Ending::Cancelled => return Err(PluginActionError::Cancelled),
+        Ending::Failed => {
             return Err(output
                 .result
                 .err()

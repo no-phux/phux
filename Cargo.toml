@@ -105,7 +105,6 @@ tracing-appender = "0.2"
 # One CLI spec supplies parsing, help, completions, and generated docs.
 usage = { package = "usage-rs", version = "7.1", features = ["completions", "validation"] }
 bytes = "1"
-slotmap = "1"
 proptest = "1"
 insta = "1"
 tempfile = "3"

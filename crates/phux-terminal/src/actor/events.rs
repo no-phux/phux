@@ -134,15 +134,6 @@ impl TerminalActor {
         self.live_session_probe = Some(probe);
     }
 
-    /// Bind the producer channel of the `AgentSession` child just spawned
-    /// under this Terminal. The latest session wins.
-    pub(crate) fn bind_agent_session(
-        &mut self,
-        append: mpsc::Sender<phux_agent_session::session::AppendRequest>,
-    ) {
-        self.agent_session_append = Some(append);
-    }
-
     /// Best-effort detector emission; dropping is safe because the detector
     /// re-derives every tick.
     pub(super) fn emit_agent_state(&self, event: AgentDetectEvent) {

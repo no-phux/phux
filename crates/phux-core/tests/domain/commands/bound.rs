@@ -45,7 +45,7 @@ fn a_bound_child_does_not_keep_an_ephemeral_session() {
     let terminal = h.session(quick).members[0];
     let child = h.create_resource(quick, document(terminal));
     h.move_resource(terminal, quick, work).expect("move");
-    assert!(h.reg.org().session(&quick).is_none());
+    assert!(h.org.session(&quick).is_none());
     assert_eq!(h.session(work).members, [terminal, child]);
 }
 
@@ -73,7 +73,7 @@ fn naming_a_bound_child_beside_its_parent_moves_it_once() {
 
 /// The groups `s` shows, each as the members of its slots.
 fn shown(h: &Harness, s: SessionKey) -> Vec<Vec<ResourceKey>> {
-    let org = h.reg.org();
+    let org = &h.org;
     groups(org, org.session(&s))
         .iter()
         .map(|g| entries(g).filter_map(EntryRef::resource).collect())

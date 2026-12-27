@@ -26,7 +26,7 @@ fn kept_lines_are_back_after_a_crash() -> Tested {
     shows(&server, "work", "42end");
     // A file has another name until it is whole, and a crash before that
     // leaves what was kept before it.
-    let kept = server.home.path().join("two/scrollback");
+    let kept = server.dir().join("scrollback");
     until("it is kept", || {
         let files = std::fs::read_dir(&kept).ok()?.flatten();
         let mut whole = files

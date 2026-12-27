@@ -4,8 +4,8 @@
 //! could make, so nothing that follows one may go round or run out of stack.
 
 use phux_core::{
-    Actor, Applied, Command, NewResource, Op, OperationId, Org, Refusal, Registry, ResourceKey,
-    ResourceKind, SessionKey, SessionLifetime, TerminateMode,
+    Actor, Applied, Command, NewResource, Op, OperationId, Org, Refusal, ResourceKey, ResourceKind,
+    SessionKey, SessionLifetime, TerminateMode,
 };
 
 use crate::layout_steps::document;
@@ -21,7 +21,7 @@ fn opened_from(parent: ResourceKey) -> NewResource {
 /// `h` as it starts from a store in which these resources have these
 /// parents.
 fn restart_with(h: &mut Harness, parents: &[(ResourceKey, ResourceKey)]) {
-    let org = h.reg.org();
+    let org = &h.org;
     let mut resources: Vec<_> = org.resources().cloned().collect();
     for (child, parent) in parents {
         let row = resources.iter_mut().find(|row| row.key == *child);
@@ -35,7 +35,7 @@ fn restart_with(h: &mut Harness, parents: &[(ResourceKey, ResourceKey)]) {
         org.arrangements().cloned(),
         org.receipts().cloned(),
     );
-    h.reg = Registry::new(org.expect("1.x opens this store"));
+    h.org = org.expect("1.x opens this store");
 }
 
 /// The one opened from a stopping terminal stays, so it keeps the tab.
@@ -68,20 +68,10 @@ fn a_move_leaves_what_was_only_opened_from_the_moved_terminal() {
     assert_eq!([first, child].map(|key| at(&h, key)), [work, work]);
 }
 
-#[test]
-fn a_live_terminal_has_no_children_but_what_is_bound_to_it() {
-    let (mut h, work, _) = two_sessions();
-    let first = h.shell_in(work);
-    h.create_resource(work, opened_from(first));
-    let child = h.create_resource(work, document(first));
-    let id = |key| h.reg.resource_id(&key).expect("live");
-    assert_eq!(h.reg.children(id(first)), [id(child)]);
-}
-
 /// Every request that asks what is bound to what, on every resource. Each
 /// may be refused; all come back.
 fn ask_everything(h: &mut Harness, sessions: [SessionKey; 2]) {
-    let all: Vec<_> = h.reg.org().resources().map(|row| row.key).collect();
+    let all: Vec<_> = h.org.resources().map(|row| row.key).collect();
     for resource in all {
         let here = h.resource(resource).session;
         let there = sessions[usize::from(here == sessions[0])];
@@ -157,7 +147,7 @@ fn a_long_row_of_parents_costs_no_stack() {
             vec![tab(1, vec![local(1, bystander), local(2, last)])],
         );
         h.lock(work, 1);
-        let org = h.reg.org();
+        let org = &h.org;
         let mut sessions: Vec<_> = org.sessions().cloned().collect();
         let mut resources: Vec<_> = org.resources().cloned().collect();
         let middle = resources.iter().find(|row| {

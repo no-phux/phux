@@ -1,13 +1,13 @@
-//! A registry harness that runs commands with deterministic keys and checks
+//! A harness that runs commands with deterministic keys and checks
 //! every organization invariant after each commit.
 
 #![allow(dead_code, reason = "shared test support")]
 
 use phux_core::{
     Actor, Applied, ArrangementOwner, AuthorityId, Command, EntryRef, EntryTarget, ExitPolicy,
-    Group, InstanceId, LaunchSpec, NewResource, Op, OperationId, Org, Refusal, Registry, Resource,
+    Group, InstanceId, LaunchSpec, NewResource, Op, OperationId, Org, Refusal, Resource,
     ResourceKey, ResourceKind, SequentialKeys, Session, SessionKey, SessionLifetime, SourcePin,
-    Stamp, TerminalLaunch, TerminateMode,
+    Stamp, TerminalLaunch, TerminateMode, apply,
 };
 
 use crate::layout_steps::split_evenly;
@@ -16,7 +16,7 @@ use crate::oracle::faults;
 pub const INSTANCE: InstanceId = InstanceId::from_bytes([9; 16]);
 
 pub struct Harness {
-    pub reg: Registry,
+    pub org: Org,
     pub keys: SequentialKeys,
     pub ops: u64,
     pub now: u64,
@@ -31,7 +31,7 @@ impl Harness {
             Stamp(1),
         );
         Self {
-            reg: Registry::new(org),
+            org,
             keys: SequentialKeys::new(*b"testkeys"),
             ops: 0,
             now: 1,
@@ -39,7 +39,7 @@ impl Harness {
     }
 
     pub const fn inbox(&self) -> SessionKey {
-        self.reg.org().authority().inbox_session
+        self.org.authority().inbox_session
     }
 
     pub fn next_op(&mut self) -> OperationId {
@@ -58,18 +58,18 @@ impl Harness {
     /// Run `cmd` as `actor`; on success commit it and check invariants.
     pub fn run_cmd(&mut self, actor: &Actor, cmd: &Command) -> Result<Applied, Refusal> {
         self.now += 1;
-        let before = self.reg.org().clone();
-        let result = self
-            .reg
-            .execute(cmd, actor, Stamp(self.now), &mut self.keys)
-            .map(|(applied, _)| applied);
+        let before = self.org.clone();
+        let result = apply(&self.org, cmd, actor, Stamp(self.now), &mut self.keys);
+        if let Ok(applied) = &result {
+            self.org.commit(&applied.transition);
+        }
         match &result {
             Ok(_) => {
-                if let Err(e) = self.reg.org().check_invariants() {
+                if let Err(e) = self.org.check_invariants() {
                     panic!("{e} after {:?}", cmd.op);
                 }
             }
-            Err(_) => assert_eq!(self.reg.org(), &before, "a refusal changed state"),
+            Err(_) => assert_eq!(self.org, before, "a refusal changed state"),
         }
         result
     }
@@ -89,19 +89,11 @@ impl Harness {
     }
 
     pub fn session(&self, key: SessionKey) -> Session {
-        self.reg
-            .org()
-            .session(&key)
-            .cloned()
-            .expect("session exists")
+        self.org.session(&key).cloned().expect("session exists")
     }
 
     pub fn resource(&self, key: ResourceKey) -> Resource {
-        self.reg
-            .org()
-            .resource(&key)
-            .cloned()
-            .expect("resource exists")
+        self.org.resource(&key).cloned().expect("resource exists")
     }
 
     pub fn create_session(&mut self, name: &str, lifetime: SessionLifetime) -> SessionKey {
@@ -165,7 +157,7 @@ impl Harness {
     /// Write `tabs` as the layout of `s`.
     pub fn show(&mut self, s: SessionKey, tabs: Vec<Group>) {
         let key = self.session(s).arrangement.expect("arranged");
-        let expected = self.reg.org().arrangement(&key).expect("kept").revision;
+        let expected = self.org.arrangement(&key).expect("kept").revision;
         self.run(Op::ArrangementReplace {
             owner: ArrangementOwner::Session(s),
             expected,
@@ -186,9 +178,9 @@ impl Harness {
 
     /// Run `op` and require that it broke no rule; a refusal breaks none.
     pub fn judge(&mut self, op: &Op) -> Result<(), Refusal> {
-        let before = self.reg.org().clone();
+        let before = self.org.clone();
         self.run(op.clone())?;
-        let broken = faults(&before, self.reg.org(), &op.into());
+        let broken = faults(&before, &self.org, &op.into());
         assert!(broken.is_empty(), "broke {broken:?}");
         Ok(())
     }

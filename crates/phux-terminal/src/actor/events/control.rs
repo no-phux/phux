@@ -63,16 +63,6 @@ impl TerminalActor {
     /// Handle a request addressed to the agent running in this pane.
     pub(in crate::actor) fn handle_agent_parent_request(&mut self, req: AgentParentRequest) {
         match req {
-            AgentParentRequest::RecordInvalidated => {
-                if let Some(mut detector) = self.agent_detect.take() {
-                    detector.invalidate_published();
-                    // The server names a hosted pane after this record.
-                    detector.occupant.resend();
-                    self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
-                    self.agent_detect = Some(detector);
-                }
-                self.publish_program_status();
-            }
             AgentParentRequest::AgentStarted => {
                 let canonical = self.terminal.borrow();
                 self.agent_start = canonical
@@ -100,10 +90,6 @@ impl TerminalActor {
                 if let Some(detector) = self.agent_detect.as_mut() {
                     detector.maybe_answered();
                 }
-            }
-            AgentParentRequest::BindSession { append } => self.bind_agent_session(append),
-            AgentParentRequest::SynthesizeStateRecord { state, reply } => {
-                let _ = reply.send(self.synthesize_state_record(hook_state(state)));
             }
         }
     }
@@ -195,47 +181,6 @@ impl TerminalActor {
             self.emit_agent_state(AgentDetectEvent::State(report));
         }
         // Force one derivation so the hook never latches on a quiet screen.
-        self.agent_dirty_since_detect = true;
-        Ok(())
-    }
-
-    /// Append a synthesized `{"type":"state","data":{"state":...,
-    /// "source":"hook"}}` record to this Terminal's live `AgentSession` child.
-    ///
-    /// A missing or closed channel falls back to the hook-report path rather
-    /// than failing: a `blocked` report must reach the pane either way.
-    pub(in crate::actor) fn synthesize_state_record(
-        &mut self,
-        state: DetectedState,
-    ) -> Result<(), String> {
-        let record = format!(
-            "{{\"type\":\"state\",\"data\":{{\"state\":\"{}\",\"source\":\"hook\"}}}}\n",
-            state.as_str()
-        );
-        let (reply, _unread) = tokio::sync::oneshot::channel();
-        let appended = self.agent_session_append.as_ref().is_some_and(|append| {
-            append
-                .try_send(phux_agent_session::session::AppendRequest {
-                    bytes: bytes::Bytes::from(record),
-                    reply,
-                    publication: None,
-                })
-                .is_ok()
-        });
-        if !appended {
-            trace!(
-                state = state.as_str(),
-                "REPORT_AGENT_STATE: no agent-session stream to append to; using the detector path",
-            );
-            return self.apply_hook_state(state, false);
-        }
-        if let Ok(detector) = self.agent_detector()
-            && let Some(report) =
-                detector.report_stream_state(Some(state), std::time::Instant::now())
-        {
-            self.emit_agent_state(AgentDetectEvent::State(report));
-        }
-        // Still run one ordinary derivation behind it.
         self.agent_dirty_since_detect = true;
         Ok(())
     }
