@@ -32,8 +32,11 @@ use crate::server::{Server, built, until};
 pub mod ends;
 mod film;
 pub mod guest;
+mod image;
 pub mod moves;
 mod show;
+
+use image::measure;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.
@@ -226,27 +229,6 @@ pub fn picture_of(client: &mut Client, stream: StreamId, size: (u32, u32)) {
     until("a picture of that size", || {
         (measure(&picture(client, stream)) == Some(size)).then_some(())
     });
-}
-
-/// How large a PNG or a JPEG is.
-fn measure(picture: &[u8]) -> Option<(u32, u32)> {
-    if picture.starts_with(b"\x89PNG") {
-        let side = |at: usize| {
-            Some(u32::from_be_bytes(
-                picture.get(at..at + 4)?.try_into().ok()?,
-            ))
-        };
-        return Some((side(16)?, side(20)?));
-    }
-    let mut at = 2;
-    loop {
-        let part = picture.get(at..at + 9)?;
-        let two = |at: usize| u32::from(part[at]) << 8 | u32::from(part[at + 1]);
-        if matches!(part[1], 0xC0..=0xC2) {
-            return Some((two(7), two(5)));
-        }
-        at += 2 + two(2) as usize;
-    }
 }
 
 #[track_caller]
