@@ -25,8 +25,8 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Cp(CpArgs { remote, .. }) => remote.remote.as_deref(),
-        Command::Project(ProjectArgs {
+        | Command::Cp(CpArgs { remote, .. })
+        | Command::Project(ProjectArgs {
             action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
         }) => remote.remote.as_deref(),
         Command::Forward(args) => args.verb_remote(),

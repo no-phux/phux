@@ -29,11 +29,11 @@ const SCHEMA_VERSION: u8 = 1;
 /// Exit code of `project status` when trust cannot be determined.
 const STATUS_UNKNOWN: u8 = 2;
 
-pub(crate) fn run_project(action: &ProjectAction, socket: Option<PathBuf>) -> ExitCode {
-    let there = || socket.clone().unwrap_or_else(default_socket_path);
+pub(crate) fn run_project(action: &ProjectAction, socket: Option<&Path>) -> ExitCode {
+    let there = || socket.map_or_else(default_socket_path, Path::to_path_buf);
     match action {
         ProjectAction::Open { target, json } => run_open(target.as_deref(), *json, &there()),
-        ProjectAction::List { json } => run_list(*json, socket.as_deref()),
+        ProjectAction::List { json } => run_list(*json, socket),
         ProjectAction::Init { target, json } => {
             crate::output::prose_as_json(*json, "project init", || run_init(target.as_deref()))
         }

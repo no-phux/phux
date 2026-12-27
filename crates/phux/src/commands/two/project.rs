@@ -58,8 +58,8 @@ async fn opened(
         }
         two.check_outside().await?;
     }
-    let mut created = false;
-    if !two.has_session_of(&want).await? {
+    let is_new = !two.has_session_of(&want).await?;
+    let created = if is_new {
         let plans = match recipe() {
             Ok(plans) => plans,
             Err(code) => return Ok(code),
@@ -73,8 +73,10 @@ async fn opened(
         }
         // The question may have waited for an hour.
         two.again().await?;
-        created = make(&mut two, &want, &tabs).await?;
-    }
+        make(&mut two, &want, &tabs).await?
+    } else {
+        false
+    };
     if !two.json {
         let target = AttachTarget::ByName(want.session);
         return two.present(target, None).await;

@@ -54,7 +54,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Kill(args) if args.server => {
             commands::kill::kill_server(args.remote.remote.is_some(), socket)
         }
-        Command::Project(args) => commands::project::run_project(&args.action, socket),
+        Command::Project(args) => commands::project::run_project(&args.action, socket.as_deref()),
         Command::Launch(args) => commands::launch::run(args),
         Command::Rec(args) => commands::rec::run(args),
         Command::Play(args) => commands::play::run(args, socket),
