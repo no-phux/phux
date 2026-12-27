@@ -9,7 +9,7 @@ priv fn Desk.silent(d: Desk) -> Vec<str> {
         if id == keyboard() || d.scene.control(id) is .None { continue }
         let .Some(n) = d.scene.a11y.node(id) else { out.push("something without a role"); continue }
         if n.role is .List | .ListItem | .ScrollView { continue }
-        if n.label_len == 0 && n.value_len == 0 { out.push("${n.role.name()} ${n.bounds.w.to_i64()}x${n.bounds.h.to_i64()}") }
+        if n.label_len == 0 { out.push("${n.role.name()} ${n.bounds.w.to_i64()}x${n.bounds.h.to_i64()}") }
     }
     out
 }

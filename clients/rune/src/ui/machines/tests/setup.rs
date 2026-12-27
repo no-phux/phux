@@ -4,9 +4,7 @@ use crate::test_support::{assert_no_typing, input_fixture};
 
 const READY: &str = "builder@mini";
 const PENDING: &str = "Setting up builder@mini…";
-const FORMS: [(&str, (u32, u32), u32); 6] = [
-    ("desktop", (1100, 720), 1),
-    ("desktop-min", (640, 360), 1),
+const FORMS: [(&str, (u32, u32), u32); 4] = [
     ("phone", (393, 852), 1),
     ("small", (320, 568), 1),
     ("native-keyboard", (393, 480), 2),

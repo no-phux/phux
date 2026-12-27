@@ -205,22 +205,20 @@ fn next_draft_sends_alone(
 
 #[test]
 fn restored_prompt_appends_the_question_and_is_accepted_without_extra_send_or_terminal() {
-    for phone in [false, true] {
-        let (replica, mut rt, writes, said) = fixture(phone, true);
-        let mut bridge = Bridge::default();
+    let (replica, mut rt, writes, said) = fixture(true, true);
+    let mut bridge = Bridge::default();
 
-        let (session, id) = focus_and_send_initial(&mut rt, &mut bridge, &writes, phone);
-        failed_attempt_restores_draft(&mut rt, &mut bridge, &said, &session, &id, phone);
-        late_receipts_do_not_replay(&mut rt, &writes, &said, &session, &id, phone);
-        append_question_and_accept(&mut rt, &mut bridge, &writes, &said, phone);
-        assert!(
-            replica.client.take_outbound().is_empty(),
-            "phone={phone}: never reaches the terminal"
-        );
-        next_draft_sends_alone(&mut rt, &mut bridge, &writes, &said, session, phone);
-        assert!(
-            replica.client.take_outbound().is_empty(),
-            "phone={phone}: never reaches the terminal"
-        );
-    }
+    let (session, id) = focus_and_send_initial(&mut rt, &mut bridge, &writes, true);
+    failed_attempt_restores_draft(&mut rt, &mut bridge, &said, &session, &id, true);
+    late_receipts_do_not_replay(&mut rt, &writes, &said, &session, &id, true);
+    append_question_and_accept(&mut rt, &mut bridge, &writes, &said, true);
+    assert!(
+        replica.client.take_outbound().is_empty(),
+        "never reaches the terminal"
+    );
+    next_draft_sends_alone(&mut rt, &mut bridge, &writes, &said, session, true);
+    assert!(
+        replica.client.take_outbound().is_empty(),
+        "never reaches the terminal"
+    );
 }

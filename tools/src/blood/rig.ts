@@ -194,6 +194,8 @@ done
       await this.run("agent", "set", "--name", name, pane);
       this.agents.add(pane);
     }
+    // A busy title right after the hook would say that the agent went on, and undo what it said.
+    await Bun.sleep(500);
     await this.run("agent", "report-state", pane, does);
   }
 

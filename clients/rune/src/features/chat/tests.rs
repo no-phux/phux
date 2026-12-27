@@ -12,7 +12,8 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::{BootstrapId, StreamId};
 use rune::{Runtime, TouchPhase};
 
-use super::{Chat, Row, rows};
+use super::Chat;
+use crate::conversation::{Row, rows};
 use crate::desk::Desk;
 use crate::test_support::drive::{press, settle};
 

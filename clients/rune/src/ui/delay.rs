@@ -34,6 +34,7 @@ use crate::desk::Desk;
 pub(crate) const SHOW_AFTER: f64 = 0.2;
 /// A machine's first listing: an ssh round trip is often just past
 /// [`SHOW_AFTER`], and its heading already says the machine is there.
+#[cfg(feature = "opencode-view")]
 pub(crate) const LIST_AFTER: f64 = 0.3;
 /// How long a sent answer goes unremarked beyond its button.
 pub(crate) const SLOW_AFTER: f64 = 2.0;

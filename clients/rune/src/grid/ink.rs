@@ -1,29 +1,12 @@
 //! How a grid's cells are coloured: the theme's selection and bold colours,
 //! the minimum contrast its text keeps, and how an RGB triplet becomes a
-//! Rune colour (sRGB, or Display P3 on a wide-colour window).
-
-use std::sync::atomic::{AtomicBool, Ordering};
+//! Rune colour.
 
 use phux_client_runtime::draw::{Legible, Theme};
 use phux_client_runtime::publication::{CursorStyle, Rgb};
 use rune::Color;
 
 use crate::theme::{Selection, contrast, on_fill};
-
-/// Read program and theme colours as Display P3 (`[rune] display-p3`),
-/// fixed at launch with the window's colour space.
-static DISPLAY_P3: AtomicBool = AtomicBool::new(false);
-
-/// Read every grid and theme colour as Display P3 from now on. Only at
-/// launch, before the window opens wide-colour (`App::wide_color`).
-pub(crate) fn read_as_p3(on: bool) {
-    DISPLAY_P3.store(on, Ordering::Relaxed);
-}
-
-/// Whether colours are read as Display P3.
-pub(crate) fn p3() -> bool {
-    DISPLAY_P3.load(Ordering::Relaxed)
-}
 
 fn decode(v: u8) -> f32 {
     let c = f32::from(v) / 255.0;
@@ -34,24 +17,8 @@ fn decode(v: u8) -> f32 {
     }
 }
 
-/// An 8-bit triplet as a Rune colour: sRGB, or Display P3 (extended
-/// linear sRGB) when `read_as_p3` is on.
+/// An 8-bit sRGB triplet as a Rune colour.
 pub(crate) fn color(rgb: Rgb) -> Color {
-    read(rgb, p3())
-}
-
-/// An 8-bit sRGB triplet as a Rune colour, whatever `read_as_p3` says:
-/// the chrome's tokens are authored in sRGB.
-pub(crate) fn srgb(rgb: Rgb) -> Color {
-    read(rgb, false)
-}
-
-/// `rgb` read as Display P3 when `p3`, else as sRGB.
-fn read(rgb: Rgb, p3: bool) -> Color {
-    if p3 {
-        let unit = |v: u8| f32::from(v) / 255.0;
-        return Color::p3(unit(rgb.r), unit(rgb.g), unit(rgb.b));
-    }
     Color {
         r: decode(rgb.r),
         g: decode(rgb.g),

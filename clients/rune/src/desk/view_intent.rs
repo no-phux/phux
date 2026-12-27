@@ -228,19 +228,6 @@ impl ViewIntent {
         });
     }
 
-    /// A move selects its explicit durable destination, not the terminal's
-    /// possibly still-unrefreshed previous membership.
-    pub(super) fn select_session(
-        &self,
-        client: &Client,
-        session: &phux_protocol::ids::SessionKey,
-    ) -> bool {
-        if self.refused() || !self.owns_client(client) {
-            return false;
-        }
-        select_keyed_session(client, self.server.as_deref(), self.epoch, session)
-    }
-
     pub(super) const fn refused(&self) -> bool {
         matches!(self.phase, SourcePhase::Refused)
     }

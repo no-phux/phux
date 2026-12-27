@@ -97,65 +97,9 @@ fn tips(d: &Desk) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn titles(items: &[Item]) -> Vec<String> {
-    items.iter().map(|item| item.title.clone()).collect()
-}
-
 /// The remote ports forwarded now.
 fn forwarded(d: &Desk) -> Vec<u16> {
     d.running_forwards().iter().map(|f| f.remote.port).collect()
-}
-
-#[test]
-fn a_second_port_the_pane_serves_is_offered_once_and_forwarded_when_asked() {
-    let (mut rt, client) = window();
-    let (page, page_held) = reserved();
-    let (api, api_held) = reserved();
-    drop(page_held);
-    rt.update(|d, tx| {
-        open_from_pane(d, tx, page);
-        // Out of the server's `localhost` reach, and a port-0 bind's: not
-        // offered.
-        let record = [
-            ("127.0.0.1", page),
-            ("0.0.0.0", api),
-            ("::", api),
-            ("192.168.1.4", 9),
-            ("127.0.0.1", 41234),
-        ];
-        assert!(listens(d, &client, tx, &record));
-        let offered = tips(d);
-        assert_eq!(offered.len(), 1, "{offered:?}");
-        assert!(
-            offered[0]
-                .1
-                .contains(&format!("also listens on localhost:{api}.")),
-            "{offered:?}"
-        );
-        assert_eq!(
-            titles(&d.port_offer_items()),
-            [format!(
-                "Forward localhost:{api} from {}",
-                d.pane_name(&pane())
-            )]
-        );
-        // Nothing went unasked, and the same list again offers nothing new.
-        assert_eq!(forwarded(d), [page]);
-        listens(d, &client, tx, &record);
-        assert_eq!(tips(d).len(), 1);
-
-        drop(api_held);
-        d.take_offer_of(offered[0].0);
-        let forwards = d.running_forwards();
-        assert_eq!(forwarded(d), [page, api]);
-        // A page calls the port by number, so it is forwarded on that one.
-        assert_eq!(forwards[1].local.port(), api);
-        assert!(d.port_offer_items().is_empty(), "nothing left to offer");
-    });
-    assert_eq!(
-        rt.take_url_requests(),
-        [format!("http://localhost:{page}/")]
-    );
 }
 
 #[test]
@@ -182,47 +126,6 @@ fn each_tip_forwards_the_ports_it_named_while_two_are_up() {
         assert_eq!(forwarded(d), [page, first]);
         d.take_offer_of(up[1].0);
         assert_eq!(forwarded(d), [page, first, second]);
-    });
-}
-
-#[test]
-fn a_forward_whose_port_the_pane_stopped_serving_is_marked_and_redrawn() {
-    let (mut rt, client) = window();
-    let (page, held) = reserved();
-    drop(held);
-    rt.update(|d, tx| {
-        open_from_pane(d, tx, page);
-        let row = |d: &Desk| titles(&d.forward_items()).remove(0);
-        assert!(!row(d).contains("nothing listening"), "unknown is unmarked");
-        assert!(listens(d, &client, tx, &[("127.0.0.1", page)]));
-        assert!(!row(d).contains("nothing listening"));
-        // No tip, but the row changes: the window redraws.
-        assert!(listens(d, &client, tx, &[]));
-        assert!(
-            row(d).ends_with(" (nothing listening there now)"),
-            "{}",
-            row(d)
-        );
-        assert_eq!(forwarded(d), [page], "marked, not stopped");
-        // The dev server came back.
-        listens(d, &client, tx, &[("::1", page)]);
-        assert!(!row(d).contains("nothing listening"));
-    });
-}
-
-#[test]
-fn stopping_the_last_forward_from_a_pane_unfollows_its_ports() {
-    let (mut rt, client) = window();
-    let (page, held) = reserved();
-    drop(held);
-    rt.update(|d, tx| {
-        open_from_pane(d, tx, page);
-        listens(d, &client, tx, &[("127.0.0.1", page), ("127.0.0.1", 3001)]);
-        assert!(client.listening_ports(&pane()).is_some());
-        d.stop_forward(None);
-        assert_eq!(client.listening_ports(&pane()), None, "unfollowed");
-        assert!(!listens(d, &client, tx, &[("127.0.0.1", 3001)]));
-        assert!(d.port_offer_items().is_empty());
     });
 }
 

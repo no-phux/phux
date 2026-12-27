@@ -20,12 +20,6 @@ fn parses_every_flag() {
     assert_eq!(options.session.as_deref(), Some("work"));
     assert_eq!(options.phux, Some(PathBuf::from("/bin/phux")));
     assert!(options.phone);
-    assert!(!parse(&[]).expect("no flags").phone);
-}
-
-#[test]
-fn ignores_the_finder_serial_number() {
-    assert!(parse(&["-psn_0_12345"]).is_ok());
 }
 
 #[test]
@@ -35,30 +29,6 @@ fn keeps_the_link_a_desktop_entry_passes() {
     assert_eq!(options.links, [crate::machines::Secret(link.to_owned())]);
     assert!(!format!("{options:?}").contains("private-bearer"));
     assert!(parse(&["work"]).is_err(), "a bare word is no link");
-}
-
-/// `--check-applescript` scripts the app against a temp server only, and
-/// writes a new report.
-#[test]
-fn checks_applescript_only_against_a_named_server() {
-    let report = std::env::temp_dir().join(format!("phux-check-{}.json", std::process::id()));
-    let report = report.display().to_string();
-    let checked = parse(&["--socket", "/tmp/s", "--check-applescript", &report]);
-    if cfg!(target_os = "macos") {
-        let options = checked.expect("a check");
-        assert_eq!(options.check_applescript, Some(PathBuf::from(&report)));
-    } else {
-        assert!(checked.is_err(), "macOS only");
-    }
-    assert!(
-        parse(&["--check-applescript", &report]).is_err(),
-        "needs --socket"
-    );
-    let relative = parse(&["--socket", "/tmp/s", "--check-applescript", "r.json"]);
-    assert!(relative.is_err());
-    let here = std::env::temp_dir().display().to_string();
-    let existing = parse(&["--socket", "/tmp/s", "--check-applescript", &here]);
-    assert!(existing.is_err(), "never overwrites");
 }
 
 #[test]

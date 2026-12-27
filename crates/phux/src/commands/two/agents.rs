@@ -3,6 +3,7 @@
 //! What an agent does is the live status of its block, which any creator may
 //! report. Its name is the block's own, so `%NAME` finds it.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::agent::detect::{
@@ -225,6 +226,8 @@ pub(super) struct One {
     name: Option<String>,
     /// Told with the block that the agent is in.
     is_session: bool,
+    /// Whether a question of it is open.
+    asks: bool,
     pub(super) record: AgentRecord,
     /// Grows when it says once more what it said before it was prompted.
     pub(super) said_again: u32,
@@ -288,6 +291,26 @@ pub(super) async fn all(two: &mut Two) -> Result<Vec<One>, Refusal> {
     Ok(found)
 }
 
+/// An agent, as `phux config agents` sets it over what a plugin declares.
+pub(crate) struct There {
+    pub(crate) number: u32,
+    pub(crate) record: AgentRecord,
+    /// Whether a question of it is open.
+    pub(crate) asks: bool,
+}
+
+/// The agents on the server at `socket`.
+pub(crate) async fn agents_there(socket: &Path) -> Result<Vec<There>, Refusal> {
+    let mut two = super::named::ask(socket).await?;
+    let agents = all(&mut two).await?.into_iter();
+    let there = agents.filter(|one| one.is_agent).map(|one| There {
+        number: one.alias.0,
+        record: one.record,
+        asks: one.asks,
+    });
+    Ok(there.collect())
+}
+
 /// Every block of one session.
 pub(super) fn read_all(view: &SessionView) -> Vec<One> {
     let one = |block: &Block| {
@@ -310,6 +333,9 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
             alias: block.alias,
             key: block.key,
             is_session: is_session(block),
+            asks: view
+                .live_of(block.key)
+                .is_some_and(|live| !live.asks.is_empty()),
             is_agent: !is_session(block)
                 && (block.facts.converses || said.is_some() || program.is_some()),
             name: block.name.clone(),

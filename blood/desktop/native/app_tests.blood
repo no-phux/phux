@@ -16,7 +16,7 @@ priv fn app_shown(menus: Vec<Menu>) -> str fails { Error } {
 }
 
 test "menus are encoded one entry a line" {
-    let close = MenuCommand { title: "Close Tab", command: "tab.close", key: "w" }
+    let close = MenuCommand { title: "Close Tab", command: "tab.close", key: "w", holds: true }
     let zoom = MenuCommand {
         title: "Zoom", command: "pane.zoom", key: "enter", with_shift: true, with_option: true,
         with_control: true, enabled: false, checked: true
@@ -26,7 +26,7 @@ test "menus are encoded one entry a line" {
         Menu { title: "", items: [.About, .Separator, .Services] },
         Menu { title: "Shell", items: [.Command(close), .Command(zoom), .Command(plain)] },
     ]
-    assert app_shown(menus)? == "0|menu|\n1|about\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|c\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
+    assert app_shown(menus)? == "0|menu|\n1|about\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|cr\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
 }
 
 test "a menu text with a control character and an unnamed item are refused" {

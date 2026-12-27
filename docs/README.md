@@ -93,7 +93,6 @@ Every command, setting and key, generated from phux itself.
 - [Commands](./reference/cli.md): every flag
 - [Settings](./reference/config.md): every default
 - [Keys in a terminal](./reference/keys.md): what's bound out of the box
-- [Keys in the desktop app](./reference/app-keys.md): the app's shortcuts
 - [Actions](./reference/actions.md): everything a key can do
 - [Status bar widgets](./reference/widgets.md): kinds and options
 - [Hook events](./reference/hooks.md): what you can react to

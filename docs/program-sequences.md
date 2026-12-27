@@ -179,7 +179,8 @@ The first available source wins:
 4. Hook reports from `phux agent report-state`. A 1.x server takes the next look
    at the screen over them. On a 2.0 server `blocked` and `done` stand until the
    next report, an answer or typing in the pane, the end of the program, or a
-   screen that a rule knows.
+   screen that a rule knows. A title or progress that says busy ends `done`, and
+   `blocked` only once someone clicked or a program typed there.
 5. Foreground program and screen matched against agent rules.
 
 ### Commands a program can run

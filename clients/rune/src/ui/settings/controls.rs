@@ -2,13 +2,11 @@
 //! and onboarding.
 
 use crate::ui::tokens::Voice;
-use crate::ui::tokens::layout::RECORDER as GEOMETRY;
 use rune::{El, col, el, row, text};
 use rune_kit::{ControlSize, Switch};
 
 use super::{primary, secondary};
 use crate::desk::Desk;
-use crate::desk::INTERFACE_SIZES;
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Level, ListRow, Rhythm, Rule, grown, heading, pressable};
@@ -71,36 +69,6 @@ where
         .checked(toggle.on)
 }
 
-/// A row with a shortcut recorder: the quick terminal's chord, live, and
-/// what holds it when it's refused. Off, or set in the file, it's disabled.
-pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> El {
-    let quick = &desk.quick_chord;
-    let owner = quick.owner.clone();
-    let words = move |error: &rune::ShortcutError, chord: Option<&rune::Shortcut>| {
-        crate::desk::quick::refusal(error, chord, owner.as_deref())
-    };
-    let detail = if !quick.on && desk.file.quick_terminal.is_none() {
-        "Turn on Quick terminal to record its shortcut."
-    } else {
-        detail
-    };
-    let recorder =
-        rune_kit::ShortcutRecorder::new("set-quick-chord", &quick.recorder, |d: &mut Desk| {
-            &mut d.quick_chord.recorder
-        })
-        .label(title)
-        .on_change(|d: &mut Desk, next, _| d.record_quick_chord(next))
-        .error_message(words)
-        .width(GEOMETRY.recorder_w)
-        .disabled(!quick.on || desk.file.quick_terminal.is_some())
-        .build(&t.kit);
-    ListRow::new("quick-chord", title, Rhythm::form(t.touch()))
-        .detail(detail, t)
-        .description(detail)
-        .trailing(recorder)
-        .build(t)
-}
-
 pub(super) fn text_size(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
     stepper(
         t,
@@ -134,27 +102,6 @@ pub(super) fn line_height(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
             limit: |d, max| {
                 let (low, high) = crate::grid::LINE_HEIGHTS;
                 d.set_line_height(if max { high } else { low });
-            },
-        },
-    )
-}
-
-pub(super) fn interface_size(desk: &Desk, t: &Tokens, detail: &'static str) -> El {
-    let sizes = INTERFACE_SIZES;
-    stepper(
-        t,
-        &Stepper {
-            key: "interface",
-            title: "Interface size",
-            detail,
-            shown: format!("{}%", desk.settings.interface_size),
-            value: f64::from(desk.settings.interface_size),
-            range: (f64::from(sizes[0]), f64::from(sizes[sizes.len() - 1])),
-            step_by: 1.0,
-            step: Desk::step_interface_size,
-            limit: |d, max| {
-                let last = INTERFACE_SIZES[INTERFACE_SIZES.len() - 1];
-                d.set_interface_size(Some(if max { last } else { INTERFACE_SIZES[0] }));
             },
         },
     )

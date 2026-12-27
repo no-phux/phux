@@ -51,6 +51,20 @@ region = "viewport"
 match = { contains = "WORKING" }
 
 [[rules]]
+id = "busy-title"
+state = "working"
+priority = 100
+region = "title"
+match = { contains = "BUSY" }
+
+[[rules]]
+id = "busy-progress"
+state = "working"
+priority = 75
+region = "osc-progress"
+match = { contains = "4;3;" }
+
+[[rules]]
 id = "blocked"
 state = "blocked"
 priority = 80
@@ -181,6 +195,14 @@ impl Harness {
         self.now += self.detector.interval();
         let lines = vec![screen.to_owned()];
         self.detector.tick(self.now, None, "", "", Some(&lines))
+    }
+
+    /// As [`Self::tick`], with what the program says beside its screen.
+    fn tick_aside(&mut self, title: &str, progress: &str) -> DetectOutcome {
+        self.now += self.detector.interval();
+        let lines = ["Pick one".to_owned()];
+        self.detector
+            .tick(self.now, None, title, progress, Some(&lines))
     }
 
     /// Tick with the scan skipped (the cheap steady state).

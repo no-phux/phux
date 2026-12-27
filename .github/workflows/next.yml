@@ -8,8 +8,8 @@
 name: next
 
 # Scheduled, not per push: a release build is ~44 minutes, so a busy main
-# queued one behind every green push. Releases are unaffected: release.yml and
-# rune-auto-release.yml keep their own `workflow_run` gates on `ci`.
+# queued one behind every green push. Releases are unaffected: release.yml
+# keeps its own `workflow_run` gate on `ci`.
 on:
   schedule:
     - cron: "17 */4 * * *"

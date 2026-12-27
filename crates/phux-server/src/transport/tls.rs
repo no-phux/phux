@@ -128,8 +128,8 @@ pub fn ensure_self_signed(cert_path: &Path, key_path: &Path) -> Result<(), TlsEr
 ///
 /// Entries may be IP literals or DNS names, and nothing happens unless a
 /// file is missing. The key is written owner-only. A complete pair is left untouched, so the
-/// pinned fingerprint is stable; coverage gaps are reported by
-/// [`covers_name`] instead of repaired (ADR-0091).
+/// pinned fingerprint is stable; coverage gaps are reported
+/// instead of repaired (ADR-0091).
 pub fn ensure_self_signed_for(
     cert_path: &Path,
     key_path: &Path,

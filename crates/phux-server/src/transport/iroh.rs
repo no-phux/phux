@@ -204,7 +204,7 @@ pub struct IrohListen {
     pub discovery: Discovery,
     /// The IPv4 socket to bind, or `None` for any.
     pub bind: Option<SocketAddr>,
-    /// The key file; `None` uses [`secret_path`] under the state directory.
+    /// The key file; `None` uses the usual one under the state directory.
     pub secret: Option<PathBuf>,
     /// The relays it uses in place of n0's public ones (`[iroh] relays`);
     /// empty for n0's.

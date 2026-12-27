@@ -177,16 +177,9 @@ impl From<AttachError> for NotOver {
     }
 }
 
-/// Refuses a server or a named session that is not there, in better words than
-/// the client has.
-async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachError> {
-    let _reached = UnixStream::connect(socket).await.map_err(AttachError::Io)?;
-    if let AttachTarget::ByName(name) = target
-        && let Ok(view) = phux_client::state::get_state(socket).await
-        && super::local::session_is_missing(view.snapshot(), name)
-    {
-        return Err(AttachError::Refused(format!("no session named {name}")));
-    }
+/// Refuses a server that is not there, in better words than the client has.
+async fn is_there(socket: &Path) -> Result<(), AttachError> {
+    UnixStream::connect(socket).await.map(drop)?;
     Ok(())
 }
 
@@ -201,7 +194,7 @@ async fn attached(
     if let Dial::Uds(socket) = dial
         && !far::is_way(socket)
     {
-        is_there(socket, target).await?;
+        is_there(socket).await?;
     }
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;

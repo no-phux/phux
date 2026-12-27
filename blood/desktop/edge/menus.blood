@@ -25,7 +25,7 @@ pub fn menus(f: desk.base.Facts) -> Vec<native.Menu> {
 priv fn item(f: desk.base.Facts, name: str) -> Option<native.MenuItem> {
     if name == "-" { return .Some(.Separator) }
     let c = desk.base.find_command(f.commands, name)?
-    let out = native.MenuCommand { title: c.title.clone(), command: name.clone(), with_command: false }
+    let out = native.MenuCommand { title: c.title.clone(), command: name.clone(), with_command: false, holds: c.holds }
     // What is open over the panes has the keyboard, and a menu would take its keys before it.
     out.enabled = f.over.is_empty() && desk.base.why_not(f, c.needs).is_empty()
     if f.over.is_empty() { if f.keys.find({ k => k.1 == name }) is .Some(k) { out.show_keys(k.0) } }

@@ -114,15 +114,6 @@ pub(crate) fn text_selection(t: &Tokens) -> Color {
     t.roles.wash.selected.paint()
 }
 
-/// Where a drag would land: a hairline in the focus ring's colour while
-/// `on`. A border takes no room, so nothing moves as it lights.
-pub(crate) fn drop_outline(e: El, on: bool, t: &Tokens) -> El {
-    if !on {
-        return e;
-    }
-    e.border(t.space.hairline, t.roles.border.focus.paint())
-}
-
 /// Under increased contrast, selection's ≥ 3:1 cue: a leading accent bar.
 pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
     let r = &t.roles;

@@ -45,7 +45,7 @@ static void check_menus(void) {
     NSApp.windowsMenu = add_menu(bar, @"Window", @"Zoom");
     const char *menus =
         "0\x1fmenu\x1f\n1\x1f" "about\n1\x1fseparator\n1\x1fservices\n"
-        "0\x1fmenu\x1fShell\n1\x1f" "command\x1fNew Tab\x1ftab.new\x1ft\x1f" "c\n"
+        "0\x1fmenu\x1fShell\n1\x1f" "command\x1fNew Tab\x1ftab.new\x1ft\x1f" "cr\n"
         "1\x1f" "command\x1fZoom\x1fpane.zoom\x1f" "enter\x1f" "csdx\n"
         "1\x1f" "command\x1fLast\x1ftab.last\x1f\x1f\n"
         "0\x1fmenu\x1fView\n1\x1f" "command\x1fSidebar\x1fview.sidebar\x1f\x1f" "c\n";
@@ -58,6 +58,7 @@ static void check_menus(void) {
     CHECK([NSApp.servicesMenu.title isEqualToString:@"Services"]);
     NSMenu *shell = bar.itemArray[2].submenu;
     CHECK([titles(shell) isEqualToString:@"New Tab,Zoom,Last"]);
+    CHECK(shell.itemArray[0].tag == 1 && shell.itemArray[2].tag == 0);
     [shell performActionForItemAtIndex:0];
     CHECK([take() isEqualToString:@"mtab.new|"]);
     NSMenuItem *zoom = shell.itemArray[1];

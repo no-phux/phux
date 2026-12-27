@@ -29,6 +29,9 @@ pub struct Command {
     pub needs: Needs = .Nothing,
     /// An argument it cannot do without, such as `session`. The finder leaves such a command out.
     pub given: str = "",
+    /// Whether it goes on while its key is held, as a step or a scroll does. Any other is done once: it would go on and
+    /// off, or open and close, for as long as that.
+    pub holds: bool = false,
     /// Whether the menu of a pane has it.
     pub menu: bool = false,
     /// The area that carries it out. `all_commands` fills it in.

@@ -322,6 +322,22 @@ pub fn Facts.bound(f: Facts, chord: Chord) -> Option<str> {
     .None
 }
 
+/// Whether a command has these keys, alone or with more after them.
+pub fn Facts.takes(f: Facts, chord: Chord) -> bool { f.bound(chord) is .Some(_) || f.is_first(chord) }
+
+priv fn Facts.is_first(f: Facts, chord: Chord) -> bool { f.after.any({ k => k.0[0] == chord }) }
+
+/// Whether this is the key of a command that was done when it went down, and is held.
+pub fn Facts.is_held(f: Facts, e: ui.InputEvent) -> bool {
+    let .Key { key, repeat: true } = e.kind else { return false }
+    let chord = Chord.of(key, e.mods)
+    let name = f.bound(chord) ?? { return f.is_first(chord) }
+    if find_command(f.commands, name) is .Some(c) { !c.holds } else { false }
+}
+
+/// For what has the keyboard and leaves the keys of commands to them.
+pub fn left<Msg>(f: Facts, e: ui.InputEvent) -> ui.Reply<Msg> { if f.is_held(e) { .Take } else { .Pass } }
+
 /// How the first keys of a command are written, or empty.
 pub fn Facts.keys_of(f: Facts, name: str) -> str {
     for k in f.keys { if k.1 == name { return k.0.shown(f.mac) } }

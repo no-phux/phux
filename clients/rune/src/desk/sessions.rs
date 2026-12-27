@@ -120,34 +120,6 @@ impl Desk {
         Some(self.selected_entry(client)?.name.clone())
     }
 
-    pub fn new_terminal(&mut self) {
-        if self.still_connecting() {
-            return;
-        }
-        self.new_terminal_at(self.focused_cwd());
-    }
-
-    /// A new terminal in the session keyed `key`, whether or not it is the
-    /// selected one: a sidebar header's ⊕. A key no longer in the topology
-    /// (the session ended under a memoized header) spawns nothing.
-    pub fn new_terminal_in_session(&mut self, key: SessionKey) {
-        if self.still_connecting() {
-            return;
-        }
-        let Some(client) = self.connection.client.clone() else {
-            return;
-        };
-        let topology = self.connection.topology.as_ref();
-        let Some(id) = topology.and_then(|t| t.session_keyed(&key)).map(|s| s.id) else {
-            return;
-        };
-        self.spawn_into(&client, Some(id), None, None);
-    }
-
-    pub(super) fn new_terminal_at(&mut self, cwd: Option<String>) {
-        self.new_terminal_running(cwd, None);
-    }
-
     /// A terminal in the selected session running `command` (`None`: the
     /// shell).
     pub(super) fn new_terminal_running(
@@ -275,7 +247,7 @@ impl Desk {
             let cwd = topology.pane(id)?.cwd.clone();
             cwd.filter(|cwd| !cwd.is_empty())
         };
-        cwd(self.layout_owner(&shown.resource)).or_else(|| {
+        cwd(&shown.resource).or_else(|| {
             self.on_screen()
                 .iter()
                 .filter(|id| id.host() == shown.resource.host())
@@ -349,9 +321,9 @@ impl Desk {
         let position = |owner: &ResourceId| all.iter().position(|id| id == owner);
         let current = self
             .selection_target()
-            .and_then(|target| position(self.layout_owner(target)))
+            .and_then(position)
             // A switch to another session is outside the shown tabs.
-            .or_else(|| self.shown_layout_owner().and_then(position))
+            .or_else(|| self.shown_resource().and_then(position))
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
         self.show(&next, &session);
@@ -404,21 +376,6 @@ impl Desk {
         }
     }
 
-    /// Offer the pane in front to the person's phone. Only the window in
-    /// front speaks: another window's poll must not withdraw its offer.
-    pub(super) fn handoff(&self) {
-        if !self.focused {
-            return;
-        }
-        let machine = self.machines.current.as_deref();
-        crate::handoff::offer(
-            self.connection
-                .shown
-                .as_ref()
-                .map(|shown| crate::handoff::payload(machine, &shown.resource)),
-        );
-    }
-
     /// Pause or resume native timers at the lifecycle event, not the last frame.
     pub(crate) fn native_focus_changed(&mut self, focused: bool, tx: &Tx) {
         self.clock = self.clock.max(tx.clock());
@@ -426,17 +383,8 @@ impl Desk {
     }
 
     pub fn focus_changed(&mut self, focused: bool) {
-        if focused && !self.focused && self.phone.is_none() {
-            self.refresh_pins();
-        }
         self.place_focus_changed(focused);
         self.focused = focused;
-        // Let go before another app takes the keyboard, not at the next poll.
-        self.sync_secure_input();
-        self.chief.disarm();
-        if !focused {
-            crate::handoff::offer(None);
-        }
         // A phone app out of the foreground is off screen; a desktop window
         // that lost focus still shows its toasts.
         if self.native.is_some() {
@@ -447,9 +395,6 @@ impl Desk {
         if focused {
             self.see_visible_panes();
             self.hurry_link();
-            self.recheck_pairing();
-            // Back from System Settings, maybe having approved Open at login.
-            self.settings_ui.login.lapse();
         }
         self.generation += 1;
     }
@@ -492,9 +437,9 @@ pub(super) fn connect(target: Target, flood_screens: bool) -> Result<Client, Str
                 // Typed text shows as typed, never underlined while unconfirmed.
                 prediction_style: PredictionStyle::Plain,
                 // A phone has no prompt for a pane's links.
-                open_urls: cfg!(any(target_os = "linux", target_os = "macos")),
+                open_urls: false,
                 // A phone answers no pane's clipboard request yet.
-                clipboard_requests: cfg!(any(target_os = "linux", target_os = "macos")),
+                clipboard_requests: false,
                 // ACP questions arrive as AgentSession views.
                 subscribe_agent_sessions: true,
                 // `[labs] flood-screens`: a flood arrives as screens.

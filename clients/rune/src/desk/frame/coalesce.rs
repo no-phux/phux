@@ -52,31 +52,14 @@ impl Default for Coalesce {
 }
 
 impl Desk {
-    /// [`RESIZE_EVERY`], for the budget's bound.
-    #[cfg(test)]
-    pub(crate) const RESIZE_EVERY: f64 = RESIZE_EVERY;
-
-    /// Fit every pane now, as a poll does.
-    #[cfg(test)]
-    pub(crate) fn fit_now(&mut self) {
-        self.fit();
-    }
-
-    /// The cells last sent for `terminal`.
-    #[cfg(test)]
-    pub(crate) fn last_fit(&self, terminal: &phux_protocol::ids::ResourceId) -> Option<(u16, u16)> {
-        self.connection.fitted.get(terminal).map(|(size, _)| *size)
-    }
-
     /// The window's size changed: a live resize is under way for a moment.
     pub(crate) fn resize_live(&mut self) {
         self.connection.pointer.resize.live_until = self.clock + RESIZE_SETTLE;
     }
 
-    /// Whether the panes' sizes are on the move: the window's corner or a
-    /// divider in the hand.
+    /// Whether the panes' sizes are on the move with the window's corner.
     pub(crate) fn resizing(&self) -> bool {
-        self.connection.divider.dragging() || self.clock < self.connection.pointer.resize.live_until
+        self.clock < self.connection.pointer.resize.live_until
     }
 
     /// Whether a changed size waits: a resize is under way and one was
@@ -102,19 +85,14 @@ impl Desk {
     }
 
     /// Wake for a size owed: when the throttle next allows one, or when
-    /// the window comes to rest, whichever is first. A held divider waits
-    /// only for the throttle: its release sends at once.
+    /// the window comes to rest, whichever is first.
     fn wake_resize(&self, tx: &mut Tx) {
         let gate = &self.connection.pointer.resize;
         if !gate.owed {
             return;
         }
         let next = gate.sent + RESIZE_EVERY;
-        let at = if self.connection.divider.dragging() {
-            next
-        } else {
-            next.min(gate.live_until)
-        };
+        let at = next.min(gate.live_until);
         tx.wake_after(Duration::from_secs_f64((at - self.clock).max(0.001)));
     }
 
@@ -123,7 +101,6 @@ impl Desk {
     pub(in crate::desk) fn wake_fits(&self, tx: &mut Tx) {
         self.wake_phone_fit(tx);
         self.wake_resize(tx);
-        self.wake_arrangement(tx);
     }
 }
 

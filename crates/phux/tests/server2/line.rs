@@ -237,6 +237,31 @@ fn its_audit_log_is_found() -> Tested {
     Ok(())
 }
 
+/// A command goes on without its record, so doctor has to say it.
+#[test]
+fn an_audit_log_that_is_not_written_is_named() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    let log = || -> Result<Value, Box<dyn Error>> {
+        // It fails when any check does.
+        let said = serde_json::from_str::<Value>(&here.phux(&["doctor", "--json"])?.out)?;
+        let checks = said["checks"].as_array().ok_or("no checks")?;
+        let check = checks.iter().find(|check| check["name"] == "audit");
+        Ok(check.ok_or("no check")?.clone())
+    };
+    let good = log()?;
+    assert_eq!(good["status"], "pass", "{good}");
+    here.stops()?;
+    let file = PathBuf::from(good["detail"].as_str().ok_or("no path")?);
+    let dir = file.parent().ok_or("no folder")?;
+    std::fs::remove_dir_all(dir)?;
+    std::fs::write(dir, "in the way")?;
+    here.does(&["server", "--ensure"])?;
+    let bad = log()?;
+    assert_eq!(bad["status"], "warn", "{bad}");
+    Ok(())
+}
+
 /// Who is attached then waits for the next one.
 #[test]
 fn a_restart_says_that_it_comes_back() -> Tested {

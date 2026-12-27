@@ -200,7 +200,7 @@ impl<K: Key> Files<K> {
             return remove(&path);
         };
         open_dir(&self.dir)?;
-        crate::autosave::write_atomic(&path, text.as_bytes())
+        crate::atomic::write_atomic(&path, text.as_bytes())
     }
 }
 

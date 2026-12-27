@@ -3,7 +3,7 @@ use super::*;
 use crate::test_support::drive::inside;
 use crate::ui::element;
 
-const ACTIONS: [&str; 14] = [
+const ACTIONS: [&str; 13] = [
     "phone-action-NewTerminal",
     "phone-action-NewSession",
     "phone-action-Find",
@@ -14,7 +14,6 @@ const ACTIONS: [&str; 14] = [
     "phone-action-Inbox",
     "phone-action-Machines",
     "phone-action-Settings",
-    "phone-action-news",
     "phone-action-CloseTerminal",
     "phone-action-CloseTab",
     "phone-action-CloseSession",
@@ -223,7 +222,6 @@ fn phone_actions_offline_dims_unsafe_server_mutations_and_guards_stale_taps() {
         "phone-action-Machines",
         "phone-action-Settings",
         "phone-action-Galaxy",
-        "phone-action-news",
         "phone-show-commands",
     ];
     rt.update(|d, _| {
@@ -300,27 +298,6 @@ fn first_line(rt: &Runtime<Desk>, key: &str) -> f32 {
     text_center
 }
 
-fn unread_first_line(rt: &mut Runtime<Desk>) {
-    rt.update(|d, _| d.news.unread = true);
-    focus(rt, "phone-action-news");
-    let center = first_line(rt, "phone-action-news");
-    let prefix = format!("{}/", element(rt, "phone-action-news").path);
-    let dot_size = phux_design::tokens::SPACE.s2;
-    let dot = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            e.path.starts_with(&prefix)
-                && (e.rect[2] - dot_size).abs() < f32::EPSILON
-                && (e.rect[3] - dot_size).abs() < f32::EPSILON
-        })
-        .expect("the unread dot");
-    assert!(
-        (dot.rect[1] + dot.rect[3] / 2.0 - center).abs() <= 0.5,
-        "{dot:?}"
-    );
-}
-
 #[test]
 fn phone_action_icons_follow_the_first_line_at_every_requested_text_size() {
     for (size, native) in SIZES {
@@ -357,7 +334,6 @@ fn phone_action_icons_follow_the_first_line_at_every_requested_text_size() {
                         first_line(&rt, key);
                     }
                 }
-                unread_first_line(&mut rt);
                 no_input(&client);
             }
         }

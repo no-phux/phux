@@ -1,7 +1,7 @@
 //! What a program that ended leaves to look at. It stays as long as its block
 //! does, also when the server is replaced.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use phux_core::block::Opaque;
 use phux_core::screen::ScreenState;
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::picture::{MOST_HISTORY, PICTURE_BYTES, draw};
 use super::text::Kept;
-use super::{VT, named, ready, screen};
+use super::{VT, lock, named, ready, screen};
 
 /// How it goes to the next server process: JSON.
 pub(super) const FORMAT: &str = "terminal.left/1";
@@ -35,6 +35,18 @@ pub(super) struct Left {
     /// by a build that did not.
     #[serde(default)]
     pub(super) screen: Option<ScreenState>,
+}
+
+/// What a program shows now, or what it left if it goes meanwhile. That is there
+/// before its terminal is gone, and a drawing cut short may lack its history.
+pub(super) async fn draw_or_left(
+    terminal: &TerminalHandle,
+    last: &Mutex<Option<Arc<Left>>>,
+    lines: u32,
+) -> Option<Cut> {
+    let drawn = draw(terminal, lines).await;
+    let left = lock(last).as_ref().map(|left| left.with(lines));
+    left.or(drawn)
 }
 
 impl Left {
@@ -130,3 +142,6 @@ impl BlockIo for Left {
         ready(Ok(ViewStart::Shared { cut, adapt: None }))
     }
 }
+
+#[cfg(test)]
+mod tests;

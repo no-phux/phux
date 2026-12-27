@@ -513,12 +513,10 @@ impl Desk {
             .filter(|s| s.view.is_none())
             .map(|s| s.resource.clone())
             .filter(|id| !self.is_document(id));
-        let Some(gone) = gone else { return false };
-        let next = self.after_closing(&[gone]);
-        self.close_shown(client, &[]);
-        if let Some(next) = next {
-            self.want_automatic(next);
+        if gone.is_none() {
+            return false;
         }
+        self.close_shown(client, &[]);
         true
     }
 
@@ -548,11 +546,7 @@ impl Desk {
             .as_ref()
             .is_some_and(|s| ids.contains(&s.resource))
         {
-            let next = self.after_closing(ids);
             self.close_shown(&client, ids);
-            if let Some(next) = next {
-                self.want_automatic(next);
-            }
         }
         self.refresh_layout(&client);
     }

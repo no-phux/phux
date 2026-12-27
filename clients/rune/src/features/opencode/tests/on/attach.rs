@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::Attachment;
 use opencode_pickers::{Kind, PickerHost as _};
-use rune::{ClipboardContent, ClipboardImage, Key, Mods};
+use rune::{ClipboardContent, ClipboardImage};
 use session_view::composer::ComposerHost;
 
 use super::super::super::why::Unattached;
 use super::pickers::picking;
-use super::writes::{key, press, writing};
+use super::writes::{press, writing};
 use super::*;
 
 /// A small gradient, as a PNG.
@@ -101,7 +101,7 @@ fn a_pasted_image_is_a_chip_and_goes_inside_the_prompt() {
     );
 
     // An image alone is a prompt.
-    key(&mut rt, Key::Enter, Mods::default());
+    press(&mut rt, "opencode-phone-send");
     let writes = lanes.taken();
     let Some(Write::Send { prompt, .. }) = writes.first() else {
         panic!("a prompt went");
@@ -134,31 +134,6 @@ fn a_pasted_image_is_a_chip_and_goes_inside_the_prompt() {
 }
 
 #[test]
-fn dropped_files_are_read_off_the_window_and_join_the_prompt() {
-    let (_replica, mut rt, _lanes) = writing(false);
-    let dir = scratch("drop");
-    let notes = write(&dir, "notes.md", b"# Plan\n\nShip the pickers.\n");
-    let shot = write(&dir, "shot.png", &png());
-    drop_on_pane(&mut rt, vec![notes, shot]);
-    until(&mut rt, |d| attached(d).len() == 2);
-    let files = attached(&rt.state);
-    assert_eq!(files[0].mime, "text/plain");
-    assert_eq!(files[0].name, "notes.md");
-    assert_eq!(files[1].mime, "image/png");
-    assert_eq!(note(&rt.state), None);
-
-    // A folder and a binary file say why they stayed behind.
-    let blob = write(&dir, "data.bin", &[0, 1, 2, 0, 255]);
-    drop_on_pane(&mut rt, vec![dir.clone(), blob]);
-    until(&mut rt, |d| note(d).is_some());
-    let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-    assert_eq!(note(&rt.state), Some(Unattached::Folder(name).sentence()));
-    assert!(texts(&rt).contains("is a folder"));
-    assert_eq!(attached(&rt.state).len(), 2);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn a_read_only_pane_takes_no_files() {
     let (_replica, mut rt) = timeline(true);
     let dir = scratch("read-only");
@@ -181,49 +156,6 @@ fn haiku_note(what: &'static str) -> String {
         model: "Haiku".into(),
     }
     .sentence()
-}
-
-#[test]
-fn a_read_keeps_its_sessions_model_and_catalog_when_the_front_changes() {
-    use crate::features::opencode::compose;
-
-    let dir = scratch("switch");
-    let shot = write(&dir, "shot.png", &png());
-    for accepts in [true, false] {
-        let (_replica, mut rt, _lanes) = picking(true);
-        let (wake, done) = std::sync::mpsc::channel();
-        rt.update(|d, tx| {
-            if !accepts {
-                choose_haiku(d, tx);
-            }
-            d.features.opencode.waker = Some(std::sync::Arc::new(move || {
-                let _ = wake.send(());
-            }));
-            assert!(d.composer_paste_files(std::slice::from_ref(&shot)));
-            // Only the UI drains the result. Switch before it gets a turn,
-            // even if the worker has already finished reading the file.
-            d.features.opencode.active = Some("other".into());
-            let mut models = super::pickers::catalog().models.unwrap();
-            for model in models.as_array_mut().unwrap() {
-                model["name"] = "Other model".into();
-                model["capabilities"]["input"] = if accepts {
-                    serde_json::json!(["text"])
-                } else {
-                    serde_json::json!(["text", "image"])
-                };
-            }
-            d.pickers_mut().load_models(&models);
-            done.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
-            compose::sync(d, tx);
-        });
-        let compose = &rt.state.features.opencode.compose;
-        assert!(compose.attached.files("other").is_empty());
-        assert!(!compose.note.contains_key("other"));
-        assert_eq!(attached(&rt.state).len(), usize::from(accepts));
-        assert_eq!(note(&rt.state), (!accepts).then(|| haiku_note("images")));
-    }
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -346,9 +278,6 @@ fn every_refusal_reads_as_one_or_two_plain_sentences() {
         Unattached::TooBig(long),
         Unattached::TooMany,
         Unattached::TooMuch("logs.txt".into()),
-        Unattached::Kind("archive.zip".into()),
-        Unattached::Folder("src".into()),
-        Unattached::Unreadable("notes.md".into()),
         Unattached::Again("shot.png".into()),
         Unattached::Model {
             what: "images",
@@ -373,43 +302,5 @@ fn every_refusal_reads_as_one_or_two_plain_sentences() {
         for jargon in ["error", "MIME", "inline", "base64", "bytes", "`", "refused"] {
             assert!(!words.contains(jargon), "{why:?} says {jargon}: {words}");
         }
-    }
-}
-
-/// Chips for a pasted image and a dropped file, in dark and light.
-#[test]
-fn opencode_attach_visual_review_frames() {
-    for (tag, dark) in [("dark", true), ("light", false)] {
-        let (_replica, mut rt, _lanes) = picking(dark);
-        press(&mut rt, "prompt");
-        paste_image(&mut rt);
-        let dir = scratch(&format!("frames-{tag}"));
-        let notes = write(&dir, "plan.md", b"# Plan\n");
-        drop_on_pane(&mut rt, vec![notes]);
-        until(&mut rt, |d| attached(d).len() == 2);
-        for _ in 0..4 {
-            settle(&mut rt);
-        }
-        snap(
-            &mut rt,
-            &format!("opencode-attach-chips-{tag}"),
-            "a pasted image and a dropped file as chips on the composer",
-        );
-        let _ = std::fs::remove_dir_all(dir);
-
-        // A second frame from one window loses its text, so the drag gets
-        // a window of its own.
-        let (_replica, mut rt, _lanes) = picking(dark);
-        press(&mut rt, "prompt");
-        paste_image(&mut rt);
-        rt.update(|d, _| d.features.opencode.compose.drop_over = true);
-        for _ in 0..4 {
-            settle(&mut rt);
-        }
-        snap(
-            &mut rt,
-            &format!("opencode-attach-drop-{tag}"),
-            "files dragged over the OpenCode pane that writes",
-        );
     }
 }

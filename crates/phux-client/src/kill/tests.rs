@@ -1,5 +1,4 @@
 use super::*;
-use crate::testkit::{OrgFixture, ScriptSpec};
 
 /// `phux kill --json` and `phux_kill` share one document; each keeps its own
 /// `killed` (a member count or `true`), and both carry `members`.

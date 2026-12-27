@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_client::blocks::LinkError;
-use phux_protocol::v2::host::{CHECKLIST, PERMISSIONS};
+use phux_protocol::v2::host::{AUDIT, CHECKLIST, PERMISSIONS};
 use phux_protocol::wire::frame::ErrorCode;
 use serde_json::{Value, json};
 
@@ -60,6 +60,12 @@ pub(crate) async fn permissions(socket: &Path) -> Result<Value, Refusal> {
         LinkError::Refused(no) if no.code == ErrorCode::NotFound => too_old(),
         why => why.into(),
     })
+}
+
+/// How often the server on `socket` could not write its audit log.
+pub(crate) async fn audit_failures(socket: &Path) -> Result<u64, Refusal> {
+    let said = connect(socket).await?.read_host(AUDIT, &json!({})).await?;
+    Ok(said["failures"].as_u64().unwrap_or_default())
 }
 
 /// What works on `computer`, as its own server says.

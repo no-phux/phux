@@ -1,18 +1,17 @@
-//! An ACP agent's question, answerable in place: its options as kit radios,
-//! checkboxes and buttons, its fields as text, each sent only through the
-//! agent's protocol. On a phone every control is a full-width touch target
-//! whose words wrap.
+//! An ACP agent's question, answerable in place: its options and fields, each
+//! sent only through the agent's protocol. Every control is a full-width
+//! touch target whose words wrap.
 
 use crate::ui::tokens::Voice;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::native_agent::{NativeOption, NativeQuestion, NativeView};
 use rune::{El, TextEdit, TextStyle, col, row, text, text_input};
-use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
+use rune_kit::ButtonVariant;
 use serde_json::{Value, json};
 
 use super::delay::Waits;
 use super::tokens::{Paint, Tokens};
-use super::{Button, Field, Pressable, Size, error_line};
+use super::{Field, Pressable, error_line};
 use crate::activity::Ask;
 use crate::desk::Desk;
 use crate::desk::questions::{CLOSED, Draft, Owner, Questions, SUBMITTING, Widget, response};
@@ -28,7 +27,6 @@ struct At<'a> {
     owner: &'a Owner,
     retire_to: String,
     held: bool,
-    phone: bool,
     /// The control an answer on its way was sent from.
     sending: Option<&'a str>,
     /// The window's waits, which time what says it is sending.
@@ -60,19 +58,6 @@ pub(super) fn retirement_target(element: El, key: impl Into<String>) -> El {
         })
 }
 
-impl At<'_> {
-    /// `desktop`, or on a phone the body role, read at arm's length.
-    const fn font(&self, desktop: TextStyle, t: &Tokens) -> TextStyle {
-        if self.phone { t.ty.body } else { desktop }
-    }
-
-    /// A row of controls on the desktop; a column of them on a phone.
-    fn actions(&self, t: &Tokens) -> El {
-        let line = if self.phone { col() } else { row().flex_wrap() };
-        line.w_full().gap(t.space.icon_gap)
-    }
-}
-
 /// An ACP ask on `terminal`: its question's controls, or why there are none.
 pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
     let t = p;
@@ -90,7 +75,6 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
             pane_focus(terminal)
         },
         held: questions.held(owner),
-        phone: desk.phone.is_some(),
         sending: questions.sending_from(owner),
         waits: &desk.waits,
     };
@@ -101,27 +85,22 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
         .label(question.title.clone())
         .description(question.message.clone());
     if !question.title.is_empty() && question.title != ask.text {
-        let font = at.font(t.ty.label, t).semibold();
+        let font = t.ty.body.semibold();
         panel = panel.child(say(&question.title, font, t));
     }
     if !question.message.is_empty() && question.message != ask.text {
-        panel = panel.child(say(&question.message, at.font(t.ty.label, t), t));
+        panel = panel.child(say(&question.message, t.ty.body, t));
     }
     if let Some(details) = details(question) {
-        let mono = if at.phone {
-            t.ty.mono
-        } else {
-            t.ty.mono_caption
-        };
         panel = panel.child(
             text(details)
-                .font(mono)
+                .font(t.ty.mono)
                 .color(t.roles.text.dim.paint())
                 .wrap(),
         );
     }
     panel = controls(panel, draft, &at, t);
-    let mut actions = at.actions(t);
+    let mut actions = col().w_full().gap(t.space.icon_gap);
     if matches!(question.kind.as_str(), "input" | "editor" | "ask" | "form") {
         actions = actions.child(action(
             &at,
@@ -160,15 +139,15 @@ fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, 
     // a line here too.
     match questions.status.get(at.owner) {
         Some(status) if status == SUBMITTING => {
-            panel = panel.child(sending::slow(status, at.font(t.ty.caption, t), at.waits, t));
+            panel = panel.child(sending::slow(status, t.ty.body, at.waits, t));
         }
         Some(status) => {
-            panel = panel.child(say(status, at.font(t.ty.caption, t), t).role("status"));
+            panel = panel.child(say(status, t.ty.body, t).role("status"));
         }
         None => {}
     }
     if let Some(error) = questions.error.get(at.owner) {
-        panel = panel.child(error_line(error.clone(), at.font(t.ty.caption, t), t));
+        panel = panel.child(error_line(error.clone(), t.ty.body, t));
     }
     panel
 }
@@ -195,7 +174,9 @@ fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     match question.kind.as_str() {
         "confirm" => panel.child(
-            at.actions(t)
+            col()
+                .w_full()
+                .gap(t.space.icon_gap)
                 .child(action(
                     at,
                     Widget::Action("yes"),
@@ -235,7 +216,7 @@ fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
                 let multi = if item.multi { " (choose multiple)" } else { "" };
                 let heading = format!("{} {}{multi}", item.header, item.question);
                 panel = panel
-                    .child(say(heading.trim(), at.font(t.ty.caption, t), t))
+                    .child(say(heading.trim(), t.ty.body, t))
                     .child(choices(at, draft, &item.id, &item.options, item.multi, t));
                 let label = format!("Custom response to {}", item.question);
                 panel = panel.children(field(at, draft, &item.id, &label, false, t));
@@ -247,7 +228,7 @@ fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     }
 }
 
-fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
+fn form(panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     let Some(properties) = question.fields.get("properties").and_then(Value::as_object) else {
         return panel.child(note(UNSUPPORTED, t));
@@ -256,22 +237,17 @@ fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     // action separation s4, without changing the question's heading or message.
     let mut fields = col().w_full().gap(t.space.s3).mb(t.space.s2);
     for (id, schema) in crate::desk::questions::response::by_name(properties) {
-        if at.phone {
-            let group = col().key(at.owner.form_key(id)).w_full().gap(t.space.s1);
-            fields = fields.child(form_field(group, draft, id, schema, at, t));
-        } else {
-            // Keep the desktop's original flat children and spacing.
-            panel = form_field(panel, draft, id, schema, at, t);
-        }
+        let group = col().key(at.owner.form_key(id)).w_full().gap(t.space.s1);
+        fields = fields.child(form_field(group, draft, id, schema, at, t));
     }
-    if at.phone && !properties.is_empty() {
-        panel.child(fields)
-    } else {
+    if properties.is_empty() {
         panel
+    } else {
+        panel.child(fields)
     }
 }
 
-/// One field's heading, help and control, grouped only by the phone caller.
+/// One field's heading, help and control.
 fn form_field(
     mut group: El,
     draft: &Draft,
@@ -286,11 +262,11 @@ fn form_field(
     } else {
         ""
     };
-    group = group.child(say(&format!("{title}{star}"), at.font(t.ty.caption, t), t));
+    group = group.child(say(&format!("{title}{star}"), t.ty.body, t));
     if let Some(about) = schema.get("description").and_then(Value::as_str) {
         group = group.child(
             text(about.to_owned())
-                .font(at.font(t.ty.caption, t))
+                .font(t.ty.body)
                 .color(t.roles.text.dim.paint())
                 .wrap(),
         );
@@ -326,22 +302,9 @@ fn action(
     let from = key.clone();
     let press = move |d: &mut Desk| d.answer_from(&owner, answer.clone(), Some(from.clone()));
     let sent_here = at.sending == Some(key.as_str());
-    if at.phone {
-        let on = matches!(variant, ButtonVariant::Submit);
-        let label = if sent_here { sending::SENDING } else { label };
-        return touch_row(at, key, label, on, press, t).role("button");
-    }
-    if sent_here {
-        return sending::button(key, label, variant, at.waits, t);
-    }
-    let button = Button::new(key, label, variant, Size::LARGE)
-        .disabled(at.held)
-        .build(t);
-    if at.held {
-        button
-    } else {
-        button.on_press(press)
-    }
+    let on = matches!(variant, ButtonVariant::Submit);
+    let label = if sent_here { sending::SENDING } else { label };
+    touch_row(at, key, label, on, press, t).role("button")
 }
 
 /// A phone's control: a full-width touch target in the control outline,
@@ -405,53 +368,21 @@ fn choices(
         move |d: &mut Desk| d.inbox.questions.choose(&owner, &item, &id, multi)
     };
     let key = |option: &NativeOption| at.owner.widget(Widget::Choice(item, &option.id));
-    if at.phone {
-        let (role, group) = if multi {
-            ("checkbox", "group")
-        } else {
-            ("radio", "radiogroup")
-        };
-        return col()
-            .w_full()
-            .gap(t.space.icon_gap)
-            .role(group)
-            .children(offered.iter().map(|option| {
-                let on = chosen.contains(&option.id);
-                touch_row(at, key(option), &labelled(option), on, pick(option), t)
-                    .role(role)
-                    .checked(on)
-            }));
-    }
-    if multi {
-        let mut list = col().w_full().gap(t.space.s2).role("group");
-        for option in offered {
+    let (role, group) = if multi {
+        ("checkbox", "group")
+    } else {
+        ("radio", "radiogroup")
+    };
+    col()
+        .w_full()
+        .gap(t.space.icon_gap)
+        .role(group)
+        .children(offered.iter().map(|option| {
             let on = chosen.contains(&option.id);
-            let mut check = Checkbox::new(on).label(option.label.clone());
-            if let Some(detail) = &option.description {
-                check = check.description(detail.clone());
-            }
-            list = list.child(
-                check
-                    .disabled(at.held)
-                    .on_toggle(pick(option))
-                    .build(t.controls(at.held))
-                    .key(key(option)),
-            );
-        }
-        return list;
-    }
-    let mut group = RadioGroup::new().disabled(at.held);
-    for option in offered {
-        let on = chosen.contains(&option.id);
-        let mut radio = RadioItem::new(option.label.clone(), on).on_select(pick(option));
-        if let Some(detail) = &option.description {
-            radio = radio.description(detail.clone());
-        }
-        group = group.item(radio);
-    }
-    group
-        .build(&t.kit)
-        .key(at.owner.widget(Widget::Choices(item)))
+            touch_row(at, key(option), &labelled(option), on, pick(option), t)
+                .role(role)
+                .checked(on)
+        }))
 }
 
 /// A text field, when the draft has one by `id`. Return submits, except in
@@ -477,7 +408,7 @@ fn field(
         .disabled(at.held);
     let frame = Field {
         fill: None,
-        touch: at.phone,
+        touch: true,
         enabled: !at.held,
     };
     input = frame.fit(input, font, t);

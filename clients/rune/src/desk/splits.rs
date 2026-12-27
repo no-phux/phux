@@ -43,13 +43,12 @@ pub(super) struct SplitWrite {
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Desk {
-    /// A split, or a divider ratio or session order shown ahead of the
+    /// A split or a session order shown ahead of the
     /// server, waits on it: the window looks again until it lands or gives
     /// up.
     pub(super) const fn splits_waiting(&self) -> bool {
         !self.connection.unplaced_splits.is_empty()
             || self.connection.split_write.is_some()
-            || self.connection.divider.ahead()
             || self.connection.reorder.ahead()
     }
 
@@ -81,12 +80,6 @@ impl Desk {
             ..SpawnRequest::default()
         };
         self.queue_split(target, dir, spawn, host);
-    }
-
-    /// Split `target` along `dir` with `spawn`'s command, cwd and env.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn split_with(&mut self, target: ResourceId, dir: SplitDir, spawn: SpawnRequest) {
-        self.queue_split(target, dir, spawn, None);
     }
 
     fn queue_split(
@@ -376,7 +369,6 @@ impl Desk {
         {
             self.connection.split_write = None;
         }
-        self.divider_answered(operation, true);
         self.say(NoticeKind::Error, format!("The layout change didn't finish: {reason}. Check the server’s panes in the palette before trying again."));
         true
     }
@@ -389,7 +381,6 @@ impl Desk {
         operation: OperationId,
         refused: bool,
     ) {
-        self.divider_answered(operation, refused);
         let split = self
             .connection
             .split_write

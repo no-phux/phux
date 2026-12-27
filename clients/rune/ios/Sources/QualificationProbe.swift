@@ -38,6 +38,7 @@ final class QualificationProbe {
     var probeSnapshot: NSDictionary?
     private lazy var glass = QualificationGlass(probe: self)
     private lazy var paste = QualificationPaste(probe: self)
+    private lazy var hands = QualificationHands(probe: self)
     private lazy var walk = QualificationReader(
         wake: { [weak self] in self?.surface?.wake() },
         write: { [unowned self] in try write($0, name: $1) })
@@ -124,7 +125,7 @@ final class QualificationProbe {
         self.resuming = parsed.resuming
         if parsed.openCodeResume != nil || parsed.resuming {
             pairingLink = nil; connectionEndpoint = nil
-            _ = (glass, paste)
+            _ = (glass, paste, hands)
             return
         }
         guard let filename = parsed.configuration, filename == "qualification-connection.json" else { return nil }
@@ -134,7 +135,7 @@ final class QualificationProbe {
             self.pairingLink = link
             self.connectionEndpoint = configuration["qualification_endpoint"] as? String
         } catch { return nil }
-        _ = (glass, paste)
+        _ = (glass, paste, hands)
         #else
         return nil
         #endif
@@ -145,6 +146,7 @@ final class QualificationProbe {
         if !inOpenCode {
             try walk.observe(surface)
             try paste.observe(input: input, bridge: bridge)
+            try hands.observe(input: input, bridge: bridge)
         }
         guard didPresent else { return }
         if inOpenCode {

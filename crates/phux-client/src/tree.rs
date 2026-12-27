@@ -254,7 +254,7 @@ async fn open_spawn(
         resource: Some(Box::new(spawn)),
     };
     let (answer, interleaved) = conn.request_spawn(&frame).await?.into_parts();
-    crate::state::report_degradation(&interleaved);
+    report_degradation(&interleaved);
     let result = match answer {
         Answer::Ok(result) => result,
         Answer::Err(refusal) => return Err(TreeError::Refused(refusal.to_string())),
@@ -338,6 +338,20 @@ fn check_publish_size(len: usize) -> Result<(), TreeError> {
         )));
     }
     Ok(())
+}
+
+/// Log what a hub could not reach, which it says ahead of its answer.
+fn report_degradation(interleaved: &[FrameKind]) {
+    for frame in interleaved {
+        if let FrameKind::Error {
+            request_id: None,
+            message,
+            ..
+        } = frame
+        {
+            tracing::warn!(%message, "a linked computer took no part");
+        }
+    }
 }
 
 #[cfg(test)]

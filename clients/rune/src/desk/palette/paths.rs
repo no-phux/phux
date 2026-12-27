@@ -116,11 +116,6 @@ impl Desk {
         let mut builtin = None;
         let mut changed = false;
         for answer in answers {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if self.plugin_path_answer(client, &answer) {
-                changed = true;
-                continue;
-            }
             if self
                 .connection
                 .paths

@@ -154,10 +154,6 @@ impl crate::features::Feature for Hooks {
         command_result(desk, client, request_id, result)
     }
 
-    fn palette(&self, desk: &Desk) -> Vec<crate::palette::Item> {
-        launch_items(desk)
-    }
-
     fn palette_run(&self, desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
         launch_run(desk, id, tx)
     }
@@ -189,11 +185,6 @@ impl crate::features::Feature for Hooks {
     #[cfg(feature = "opencode-view")]
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
         entry::switch(desk, t)
-    }
-
-    #[cfg(feature = "opencode-view")]
-    fn pane_control(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-        entry::local(desk, id, t)
     }
 
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {

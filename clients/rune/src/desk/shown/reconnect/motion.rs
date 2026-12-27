@@ -65,25 +65,21 @@ fn assert_header_separated(rt: &rune::Runtime<Desk>) {
 
 #[test]
 fn runtime_selection_loss_and_recovery_never_reanimate_the_held_terminal() {
-    for (phone, size) in [
-        (false, (1100.0, 720.0)),
-        (true, (393.0, 852.0)),
-        (true, (320.0, 568.0)),
-    ] {
+    for size in [(1100.0, 720.0), (393.0, 852.0), (320.0, 568.0)] {
         for reduced in [false, true] {
             for dark in [false, true] {
-                steady_recovery(phone, size, reduced, dark);
+                steady_recovery(size, reduced, dark);
             }
         }
     }
 }
 
-fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
+fn steady_recovery(size: (f32, f32), reduced: bool, dark: bool) {
     let client = Arc::new(Runtime::embedded(ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = crate::test_support::window().with_phone(phone);
+    let mut desk = crate::test_support::window().with_phone(true);
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(&client));
     let mut rt = live::live(desk, size, rune::Env::new(dark, 2.0));

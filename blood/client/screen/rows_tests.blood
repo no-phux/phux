@@ -1,0 +1,108 @@
+/// The few rows that are drawn alone must leave the screen that a client that has drawn nothing yet would draw.
+namespace bphux.screen
+
+/// What changes a row or two, which characters of one, two and no columns do in ways of their own.
+priv const SMALL: [str; 16] = [
+    "a", "word ", "\r", "\x08", "\x1b[K", "\x1b[1K", "\x1b[41m", "\x1b[1;32m", "\x1b[0m", "日本", "e\u{301}", "\x1b[3@", "\x1b[4P",
+    "\x1b[5;7H", "\x1b[H", "\x1b[?25l\x1b[A\x1b[?25h",
+]
+
+/// Draws `c` as the client does after `steps` changes, and holds each frame against one drawn from nothing: every
+/// cell of the frame, and what the terminal shows of it. Says how many frames took their rows alone.
+priv fn drawn_both_ways(text: str, seed: u64, steps: u64) -> u64 needs { std.test.Asserts } {
+    let config: Vec<str> = [text.clone()]
+    let s = Screen.new(config, Outer {})
+    let term = vt.Terminal.new(12, 80)
+    let c = two_panes(80, 12)
+    let (n, alone): (u64, u64) = (seed, 0)
+    let _ = draw_to(mut s, mut term, c)
+    for step in 0..steps {
+        n = (n * 1103515245 + 12345) % 2147483648
+        // Mostly a program prints a little. The rest is scrolling, clearing, other sizes, sidebar, tabs and overlays.
+        let what = n / 64 % 40
+        let small = n / 4096 % 10 > 0
+        if small {
+            // One pane or both, which stand side by side.
+            for k in 0..1 + n / 1024 % 2 { c.panes[(n / 512 + k) % 2].replica.screen.feed_str(SMALL[n / (2048 << k) % 16]) }
+        } else { happen(mut c, n / 64) }
+        if n / 8192 % 97 == 0 {
+            // A smaller window, or a larger one: whoever holds the screen now has another.
+            let (rows, cols) = (9 + n / 128 % 8, 60 + n / 256 % 40)
+            c.cols = cols
+            c.rows = rows
+            term.resize(rows, cols)
+            let _ = draw_to(mut s, mut term, c)
+        }
+        // How far back it is, the client knows of a pane beside the terminal itself.
+        for p in 0..2 { c.panes[p].scroll = c.panes[p].replica.screen.viewport_offset() }
+        // An overlay, a pane that is scrolled back and colors of a program's own stay for a while and go again.
+        let clears = step % 25 == 0
+        if clears {
+            c.overlay = .None
+            c.active = 0
+            for i in 0..2 {
+                c.panes[i].replica.screen.scroll(.Bottom)
+                c.panes[i].replica.screen.feed_str("\x1b]104\x07")
+            }
+        }
+        let out = std.bytes.Bytes.new()
+        // What is not a program's is a whole frame, as in `Ui.round`.
+        if !clears && (small || what > 3) && s.draw_rows(c, mut out) { if out.len() > 0 { alone += 1 }; term.feed(out) }
+        else { let _ = draw_to(mut s, mut term, c) }
+        let anew = Screen.new(config, Outer {})
+        assert same_cells(s.shown, anew.frame(c, NOON))
+        assert_shows(term, s.shown)
+    }
+    alone
+}
+
+test "rows drawn alone come to the same screen, whatever happened before" {
+    for (text, seed) in [("", 7u64), ("[chrome]\ndim-unfocused = true\n", 11u64), ("", 1234567u64)] {
+        assert drawn_both_ways(text, seed, 1500) > 300
+    }
+}
+
+test "a program that took its colors back is drawn like any other" {
+    let s = Screen.new([], Outer {})
+    let term = vt.Terminal.new(12, 80)
+    let c = two_panes(80, 12)
+    let _ = draw_to(mut s, mut term, c)
+    let out = std.bytes.Bytes.new()
+    c.panes[1].replica.screen.feed_str("\x1b]4;1;#102030\x07x")
+    assert !s.draw_rows(c, mut out)
+    c.panes[1].replica.screen.feed_str("\x1b]104\x07")
+    let _ = draw_to(mut s, mut term, c)
+    c.panes[1].replica.screen.feed_str("y")
+    assert s.draw_rows(c, mut out)
+}
+
+test "what lies over the panes, or has just gone, takes a whole frame" {
+    let s = Screen.new([], Outer {})
+    let term = vt.Terminal.new(12, 80)
+    let c = two_panes(80, 12)
+    for _ in 0..2 { let _ = draw_to(mut s, mut term, c) }
+    let out = std.bytes.Bytes.new()
+    c.overlay = .Some(.PaneNumbers)
+    c.panes[1].replica.screen.feed_str("x")
+    assert !s.draw_rows(c, mut out)
+    let _ = draw_to(mut s, mut term, c)
+    c.overlay = .None
+    c.panes[1].replica.screen.feed_str("y")
+    assert !s.draw_rows(c, mut out)
+    assert out.is_empty()
+}
+
+test "a cursor of another shape is told with the row it stands in, to a terminal that has shapes" {
+    for shapes in [true, false] {
+        let s = Screen.new([], Outer {})
+        s.shapes = shapes
+        let term = vt.Terminal.new(12, 80)
+        let c = two_panes(80, 12)
+        // The second frame is the first that has one before it to go by.
+        for _ in 0..2 { let _ = draw_to(mut s, mut term, c) }
+        let out = std.bytes.Bytes.new()
+        c.panes[1].replica.screen.feed_str("\x1b[6 qx")
+        assert s.draw_rows(c, mut out)
+        assert std.text.from_utf8_lossy(out).contains("\x1b[6 q") == shapes
+    }
+}

@@ -119,7 +119,7 @@ priv fn Input.arrive_at_question(mut i: Input, c: bphux.state.Client, t: Trip, l
     let asked = if c.pane(t.pane) is .Some(p) { p.ask is .Some(_) } else { false }
     if !asked && !late {
         i.look_again()
-        if i.trip is .Some(u) { i.trip = .Some(Trip { until_ns: std.num.min(u.until_ns, i.now_ns + ASK_NS), ..u }) }
+        if i.trip is .Some(u) { i.trip = .Some(Trip { until_ns: std.num.min(u.until_ns, i.now_ns + ASK_NS), ..u.clone() }) }
         return
     }
     i.trip = .None

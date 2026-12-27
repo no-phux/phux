@@ -45,13 +45,13 @@ impl Source {
         }
     }
 
-    fn supported(self, remote: bool, macos: bool) -> Result<(), &'static str> {
+    fn supported(self, remote: bool) -> Result<(), &'static str> {
         if remote {
             return Err(
                 "Mirror startup needs a local selected host. Switch to This Computer, or run `phux agent page/tree/surface mirror` on the source host; reopen its resource here. This does not migrate the application.",
             );
         }
-        if self != Self::Page && !macos {
+        if self != Self::Page {
             return Err(
                 "App/tree and surface capture require macOS. Run the producer on the Mac displaying the app, then open its resource here.",
             );
@@ -127,7 +127,7 @@ impl Desk {
 
     fn mirror_argv(&self, source: Source, target: &str) -> Result<Vec<String>, String> {
         source
-            .supported(self.machines.current.is_some(), cfg!(target_os = "macos"))
+            .supported(self.machines.current.is_some())
             .map_err(str::to_owned)?;
         if target.trim().is_empty() || target.contains('\0') {
             return Err("Name an existing page, app, or window.".to_owned());
@@ -221,21 +221,10 @@ mod tests {
 
     #[test]
     fn unsupported_hosts_are_actionable_not_guessed() {
-        assert!(Source::Page.supported(false, false).is_ok());
-        assert!(
-            Source::Tree
-                .supported(false, false)
-                .unwrap_err()
-                .contains("macOS")
-        );
-        assert!(Source::Surface.supported(false, true).is_ok());
+        assert!(Source::Page.supported(false).is_ok());
+        assert!(Source::Tree.supported(false).unwrap_err().contains("macOS"));
         for source in [Source::Page, Source::Tree, Source::Surface] {
-            assert!(
-                source
-                    .supported(true, true)
-                    .unwrap_err()
-                    .contains("source host")
-            );
+            assert!(source.supported(true).unwrap_err().contains("source host"));
         }
     }
 }

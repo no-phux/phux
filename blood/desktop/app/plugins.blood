@@ -82,7 +82,7 @@ pub fn Plugins.commands(p: Plugins, mac: bool, had: [desk.base.Command]) -> Vec<
             // One of ours, or of an earlier plugin, stays as it is.
             let key = desk.base.parse_chord(chord, mac)
             if key is .None || taken.contains(key) { chord = "" } else { taken.push(key) }
-            out.push(desk.base.Command { name: "plugin:${x.id}:${a.id}", title: a.title.clone(), group: .Plugin, mac: chord.clone(), linux: chord, does: "plugin-action plugin=${x.id} id=${a.id}", from: x.name.clone() })
+            out.push(desk.base.Command { name: "plugin:${x.id}:${a.id}", title: a.title.clone(), group: .Plugin, holds: true, mac: chord.clone(), linux: chord, does: "plugin-action plugin=${x.id} id=${a.id}", from: x.name.clone() })
         }
         for q in x.panes { out.push(desk.base.Command { name: "plugin-pane:${x.id}:${q.id}", title: q.title.clone(), group: .Plugin, does: "plugin-pane plugin=${x.id} pane=${q.id}", from: x.name.clone() }) }
     }

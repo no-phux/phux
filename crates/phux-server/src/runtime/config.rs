@@ -3,7 +3,7 @@
 use std::io;
 use std::path::PathBuf;
 
-/// Errors surfaced by [`crate::runtime::ServerRuntime`].
+/// Why a server does not start.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
     /// Another server appears to be live at this socket path. The path is

@@ -247,7 +247,7 @@ unless marked):
 | `ask_stale`, `no_active_ask` | Read pane again. |
 | `no_answer`, `invalid_answer`, `no_suggestions`, `unlisted_answer`, `choice_out_of_range` | Supply a valid listed/unlisted answer per the request. |
 | `answer_refused` | Nothing written; back off if busy (exit 1), correct request on exit 2. |
-| `answer_delivery_unknown` (exit 3) | Read the pane. Do not resend. |
+| `outcome_unknown` | Read the pane. Do not resend. |
 
 ## Follow events
 

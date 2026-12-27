@@ -22,6 +22,7 @@ mod archived;
 mod asker;
 mod computer;
 mod document;
+pub mod forward;
 mod launch;
 mod line;
 mod link;

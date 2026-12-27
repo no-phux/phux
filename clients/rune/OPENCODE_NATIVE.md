@@ -1,11 +1,11 @@
 # Native OpenCode sessions in Phux
 
-Read a live turn, send or stop a prompt, or answer a request from desktop
-or a paired iPhone. The agent keeps running on its original host as you
+Read a live turn, send or stop a prompt, or answer a request from a
+paired iPhone. The agent keeps running on its original host as you
 switch devices.
 
 ```text
-desktop / phone Rune window (one Desk, different stage + input host)
+phone Rune window (Desk, native input host)
   └─ Phux: AgentSession topology, native ID, parent, endpoint lease, forward
        └─ OpenCode service on the host: history, stream, prompt receipts, tools
             └─ upstream session-view + opencode-kit + opencode-pickers
@@ -20,7 +20,7 @@ desktop / phone Rune window (one Desk, different stage + input host)
 | [OpenCode desktop](https://github.com/anomalyco/opencode/tree/dev/packages/desktop) | `session-view`, `opencode-kit`, `opencode-pickers` | Embed timeline, composer, pickers and request widgets. Do not embed the app shell or run the service on the phone. |
 | Rune / iOS | `Desk`, native `LayerHost`, target-bound `UITextInput` bridge | Reuse the adapter and phone stage; UIKit owns keyboard, safe areas and accessibility; shared Phux text input edits. |
 
-[Current implementation](./OPENCODE.md): desktop and phone show conversations
+[Current implementation](./OPENCODE.md): the phone shows conversations
 in Sessions by default with transcript, writes and docks. The adapter is in
 `src/features/opencode/`; the iOS bridge inherits `opencode-view` from the
 shipping graph and keeps an alias, so simulator/device builds link it. Phone
@@ -41,10 +41,10 @@ discovery without a demonstrated limitation.
 ## Milestones in order
 
 Each is a gate closed by real app evidence, not a compiling patch or
-phone-shaped desktop capture.
+phone-shaped capture on a computer.
 
 1. **Open and follow an existing session.** From Sessions open an eligible
-   OpenCode resource with the same transcript and connection state as desktop;
+   OpenCode resource with its transcript and connection state;
    keep the original shell reachable, and give missing/refused/stale/unsupported
    sessions a clear next action. Prove the iOS framework feature and dependency
    graph in native CI and a paired simulator following a live turn. The
@@ -57,8 +57,8 @@ phone-shaped desktop capture.
    send terminal bytes. Keep ACP's Inbox the single answer route when it owns a
    request. Test UIKit editing/composition at small widths and both keyboard
    types; attachments and pickers are separate slices.
-3. **Make it a normal Phux resource.** Launch/resume from desktop palette or
-   phone Sessions without a shell command, with real host/project selection and
+3. **Make it a normal Phux resource.** Launch/resume from
+   Sessions without a shell command, with real host/project selection and
    existing launch/attach contracts. Continue the turn across devices, keep
    agents beside terminal work, and make “needs attention” lead to the right
    resource. Require restart/reconnect and mixed-pane regressions before
@@ -136,17 +136,17 @@ joins app receipts to the server's scoped session key, resource records and
 executing-host directory; titles are not identity.
 
 These are requirements of the paired QUIC/WSS native CI journey, not proof
-from a phone-shaped desktop render. Permission replies, attachments and
+from a phone-shaped render on a computer. Permission replies, attachments and
 installed-device behaviour remain separate slices. Native CI must pass before
 iOS OpenCode support is called working.
 
 ## What counts as done
 
 - Real OpenCode session, isolated Phux server, same host/project/session on
-  desktop and paired iOS. Prove live updates and reconnect, then send, stop and
+  two paired phones. Prove live updates and reconnect, then send, stop and
   answer exactly once when in scope. Cover refused authority, unrelated
   provider, focus/host change and an ordinary terminal pane on the same server.
-  Exercise iOS on QUIC and WSS in the native lane; desktop captures do not count.
+  Exercise iOS on QUIC and WSS in the native lane; captures on a computer do not count.
 - Inspect before/after whole frames at 1100×720 and 393×852, including light,
   dark, 2×, keyboard-constrained and accessible states as applicable: loading,
   live transcript, and the honest failure with shell fallback. Follow [Visual

@@ -9,9 +9,7 @@ mod readability;
 const COPY: &str = "check-copy-restore";
 const RUN: &str = "check-run-restore";
 const FIX: &str = "phux service install --adopt";
-const FORMS: [(&str, (u32, u32), u32); 6] = [
-    ("desktop", (1100, 720), 1),
-    ("desktop-min", (640, 360), 1),
+const FORMS: [(&str, (u32, u32), u32); 4] = [
     ("phone", (393, 852), 1),
     ("small", (320, 568), 1),
     ("native", (393, 480), 2),
