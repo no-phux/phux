@@ -146,7 +146,7 @@ type nothing has this name
 wait Nothing matches
 shot find-empty.png
 END
-DESK_LINE=2.0 PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/desktop/scripts/find-empty.desk
+PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/desktop/scripts/find-empty.desk
 ```
 
 The picture is in `/tmp/looks/find-empty`. A `wait` says what must be there, and fails without it. CI runs every
@@ -185,10 +185,10 @@ lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
-`desk page` uses a page of a real Chrome by a script (`scripts/page`), and with `DESK_LINE=2.0` one that is a tile. `desk-page.yml` runs it, by hand or when that code changes.
+`desk page` uses a page of a real Chrome by a script (`scripts/page`), as a tile, or with `DESK_LINE=1.x` one that is mirrored. `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
-It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names (on a 2.0 server with `DESK_LINE=2.0`), and
+It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names (on a 1.x server with `DESK_LINE=1.x`), and
 never the one on `PATH`. `--jobs 8` runs eight scripts at a time. Several scripts write into
 `blood/.work/desk/scripts/NAME`, or into `--out DIR`: a `log`, and their pictures.
 In a `sh` step `$REPO` is this repo. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name

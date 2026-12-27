@@ -7,7 +7,7 @@ use crate::common;
 /// Who comes over ssh finds a server, and no shell started for it.
 #[test]
 fn a_connection_from_elsewhere_starts_the_server_and_no_session() {
-    let mut fixture = Fixture::new();
+    let mut fixture = Fixture::line_one();
     fixture.config("[[remote]]\nname = 'box'\nendpoint = 'ssh://box'\n");
     let ssh = fixture.dir.path().join("ssh");
     let phux = std::path::Path::new(crate::runner::phux_bin());
@@ -26,7 +26,7 @@ fn a_connection_from_elsewhere_starts_the_server_and_no_session() {
 
 /// Two computers. On `box`, which this one reaches over ssh, no server runs.
 fn here_and_there() -> (Fixture, Fixture) {
-    let (mut here, there) = (Fixture::new(), Fixture::new());
+    let (mut here, there) = (Fixture::line_one(), Fixture::line_one());
     here.config("[[remote]]\nname = 'box'\nendpoint = 'ssh://box'\n");
     assert_success(&here.ensure());
     let phux = std::path::Path::new(crate::runner::phux_bin());
