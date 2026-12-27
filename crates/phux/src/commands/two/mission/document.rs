@@ -313,7 +313,7 @@ mod tests {
             "[Reopen](phux:do/reopen?task=3)",
             "[ana](phux:who/credential/a%29b)",
             "not checked, says [ana](phux:who/owner)",
-            "| not checked |",
+            "| not checked  ",
             "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
         ] {
             assert!(page.contains(one), "{one}: {page}");

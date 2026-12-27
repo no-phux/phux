@@ -3,9 +3,8 @@
 use std::error::Error;
 
 use phux_core::OperationId;
-use phux_core::block::BlockKey;
 use phux_protocol::v2::client::Target;
-use phux_protocol::v2::{Opaque, server::ToClient};
+use phux_protocol::v2::{BlockKey, BlockRef, Opaque, server::ToClient};
 use serde_json::{Value, json};
 
 use crate::agent_start::plugin;
@@ -57,7 +56,10 @@ impl Board {
     ) -> Option<String> {
         let args = json!({ "task": task }).to_string();
         let args = Opaque::new("application/json", args);
-        let to = Target::Block(same(&self.block));
+        let to = Target::Block(BlockRef {
+            host: same(&client.host),
+            block: self.block,
+        });
         match client.call(to, method, args, id, false) {
             Ok(ToClient::BlockResult(_)) => None,
             Ok(other) => panic!("{other:?}"),
