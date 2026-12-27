@@ -362,7 +362,7 @@ impl Server {
             says = format!("{says} with {}", self.block_called(named));
             reach.block(&self.known, named);
         }
-        Ok(Would { says, reach, sent })
+        Ok(Would { reach, says, sent })
     }
 
     /// The owner decided. It is refused when nothing waits under that id any

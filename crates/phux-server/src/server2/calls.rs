@@ -151,7 +151,7 @@ impl Server {
         let longest = Duration::from_millis(spec.timeout_ms.into()) + SLACK;
         let within = ask.within_ms.map(|ms| Duration::from_millis(ms.into()));
         let within = within.map_or(longest, |within| within.min(longest));
-        let args = named::opaque(&ask.args);
+        let args = named::opaque(ask.args);
         let method = Method {
             name: spec.name.clone(),
             names: self.named_by(one, spec, &args)?,
