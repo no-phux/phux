@@ -85,7 +85,8 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let high = sheet_height(f)
     v.row("settings", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
         sidebar(s, f, group, mut v)
-        let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radius: f.look.finish.panel }
+        let r = f.look.finish.panel
+        let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radii: .Some(ui.CornerRadii.new(0.0, r, r, 0.0)) }
         v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
             let title = if start == 0 { "Search results" } else { section_title(group) }
             v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
