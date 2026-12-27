@@ -1,5 +1,4 @@
-//! The rename sheet: a session's or a tab's new name, as a fitted dialog
-//! on the desktop and a bottom sheet on the phone.
+//! The rename sheet: a session's or a tab's new name, on a bottom sheet.
 
 use super::*;
 

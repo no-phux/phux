@@ -82,7 +82,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "process",
             "`phux spawn --help` says how to run a program in a block",
         ),
-        Command::Share(_) => ("share", ""),
         Command::Terminal(_) => ("terminal", ONCE),
         _ => return not_yet("this command", ""),
     };

@@ -1,5 +1,5 @@
-// Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
-// can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
+// Builds the desktop app (`blood/desktop`) and the client for a browser (`blood/web`). The app draws with Blood's `ui`, which only a workspace of its own
+// can build, so one is put together in `blood/.work/desk` out of phux's packages and Blood's.
 import {
   existsSync,
   mkdirSync,
@@ -26,7 +26,7 @@ const PATCHES = join(DESKTOP, "patches");
 const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
 /** The packages of phux that are members. What they name decides which of Blood's are. */
-const OURS = ["client", "desktop", "desktop/native"];
+const OURS = ["client", "web", "desktop", "desktop/native"];
 /** What of Blood's packages no desktop needs. */
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
@@ -204,10 +204,14 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
+    "--exclude=/web/page",
     // From bindings.sh.
     "--exclude=third_party",
   ];
-  done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
+  done(
+    ["rsync", "-a", "--delete", ...out, "blood/client", "blood/web", "blood/desktop", WORK],
+    ROOT,
+  );
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
   settle("client/package.blood", withMembers(text("client/package.blood")));
   settle("workspace.blood", text("desktop/workspace/workspace.blood"));
@@ -221,12 +225,12 @@ export function settle(path: string, text: string): void {
   if (!existsSync(file) || readFileSync(file, "utf8") !== text) writeFileSync(file, text);
 }
 
-/** Runs the compiler in the workspace. Answers its status. */
-export function desk(args: string[]): number {
+/** Runs the compiler on one of our packages in the workspace. Answers its status. */
+export function desk(args: string[], member = "desktop"): number {
   return exclusively(() => {
     workspace();
     const run = Bun.spawnSync(["nice", "-n", "10", compilerPath(), ...args], {
-      cwd: join(WORK, "desktop"),
+      cwd: join(WORK, member),
       // Several of these run on one machine.
       env: { BLOOD_JOBS: "4", ...process.env },
       stdio: ["inherit", "inherit", "inherit"],

@@ -8,6 +8,7 @@ import { table } from "../lib/value.ts";
 import { name, replace } from "../release/build-name.ts";
 import { killedCheck } from "./killed.ts";
 import { deviceCheck } from "./packed-device.ts";
+import { webCheck } from "./packed-web.ts";
 import { Attach, Home, run, until } from "./packed.ts";
 
 /** The server is a 2.0 one because its socket is called so (crates/phux-config-core). */
@@ -89,6 +90,7 @@ export async function packedTwoCheck(archive: string, say: (line: string) => voi
     } finally {
       await first.close();
     }
+    await webCheck(home, say);
     await phux("new", "--json", "-s", "work", "--", "/bin/sh", "-c", "echo pid $$; exec cat");
     await shows("work", "pid ");
     const before = await phux("snapshot", "work");

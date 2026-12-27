@@ -11,7 +11,6 @@ use phux_client_runtime::control::Status;
 use super::{Aside, OnPhone};
 use crate::desk::Desk;
 use crate::desk::link::Replacement;
-use crate::desk::phone::Phone;
 use crate::two::Two;
 
 /// What this app calls itself, on either version.
@@ -23,9 +22,6 @@ const OLDER: &str = "older_sessions";
 impl Desk {
     /// Look for protocol 2 at `target`. `false`: the view of 1.x connects.
     pub(in crate::desk) fn meet_two(&mut self, target: &Target) -> bool {
-        if self.phone.is_none() {
-            return false;
-        }
         if let Some(on) = self.paired(target) {
             on.two.computer.look();
             let shown = self.on_two();
@@ -59,8 +55,8 @@ impl Desk {
     /// What there is of the computer at `target`, also behind one that it has
     /// linked.
     fn paired(&self, target: &Target) -> Option<&OnPhone> {
-        let slot = &self.phone.as_ref()?.two;
-        let on = slot.behind.as_deref().or(self.phone.as_ref()?.two());
+        let slot = &self.phone.two;
+        let on = slot.behind.as_deref().or_else(|| self.phone.two());
         on.filter(|on| on.target.as_ref() == Some(target))
     }
 
@@ -68,7 +64,7 @@ impl Desk {
     /// come back when it was updated.
     pub(in crate::desk) fn choose_version(&mut self) {
         let now = self.connection.status;
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return;
         };
         let was = std::mem::replace(&mut on.old, now);
@@ -115,7 +111,7 @@ impl Desk {
         if why == Aside::Chosen {
             self.keep_choice(true);
         }
-        let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
+        let Some(on) = self.phone.two_mut() else {
             return;
         };
         on.aside = Some(why);
@@ -127,7 +123,7 @@ impl Desk {
     /// Show protocol 2 again.
     pub(crate) fn show_new(&mut self) {
         self.keep_choice(false);
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
+        if let Some(on) = self.phone.two_mut() {
             on.aside = None;
         }
         self.replace_connection(Replacement::Retry);
@@ -136,9 +132,7 @@ impl Desk {
     /// The app is in front again, or on another network. `false`: there is
     /// nothing on protocol 2 to look after.
     pub(in crate::desk) fn resume_two(&self) -> bool {
-        let Some(phone) = &self.phone else {
-            return false;
-        };
+        let phone = &self.phone;
         for on in phone.two.all() {
             on.two.computer.moved();
             if let Some(ports) = &on.ports {

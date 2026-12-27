@@ -258,7 +258,7 @@ fn resolve_quic_endpoint(
 }
 
 mod listener_endpoint;
-pub(crate) use listener_endpoint::advertised_quic_endpoint;
+pub(crate) use listener_endpoint::{Advertised, advertised_quic_endpoint, advertised_wss_url};
 
 /// The words of the refusal when the server has no remote listener bound.
 /// `phux host add` recognizes them to restart a server that disabled its

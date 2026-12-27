@@ -111,7 +111,7 @@ fn switcher_preview_visual_review_frames() {
 }
 
 fn switcher_page(rt: &Runtime<Desk>) -> &crate::desk::phone::switcher::Switcher {
-    rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap()
+    rt.state.phone.switcher.as_ref().unwrap()
 }
 
 fn card_shift(rt: &Runtime<Desk>) -> [f32; 2] {

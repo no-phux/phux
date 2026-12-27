@@ -213,8 +213,8 @@ pub struct Desk {
     /// The window title last set.
     window_title: String,
     pub focused: bool,
-    /// The phone form's state, when this window is one.
-    pub phone: Option<phone::Phone>,
+    /// What only the phone's own views hold.
+    pub phone: phone::Phone,
     pub native: Option<crate::mobile::Platform>,
 }
 
@@ -319,7 +319,7 @@ impl Desk {
             system_dark: Cell::new(None),
             window_title: String::new(),
             focused: true,
-            phone: None,
+            phone: phone::Phone::default(),
             native: None,
             predictive_echo,
             developer_mode,
@@ -328,6 +328,12 @@ impl Desk {
         };
         desk.inbox.alerts.policy =
             crate::alerts::Policy::new(&desk.file.activity, tui_notifications);
+        // Rows matter more on a phone: tighter lines unless chosen otherwise.
+        let chosen =
+            desk.prefs.get::<f32>("line_height").is_some() || desk.file.line_height.is_some();
+        if !chosen {
+            desk.settings.terminal.line_height = phone::LINE_HEIGHT;
+        }
         if let Some(error) = file_error {
             desk.say(NoticeKind::Error, error);
         }

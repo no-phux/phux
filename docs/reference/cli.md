@@ -84,7 +84,9 @@ Machines:
   cp            Copy one file between hosts
   forward       Forward ports or your ssh-agent to or from the server
   policy        Show what this machine's administrator turned off
+  web           Show phux in a browser on this computer
   download      Download a file from a server or another computer
+  share         Share a folder or one file, and work with the files in it
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
 
@@ -7201,6 +7203,321 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 ```
 
+## `phux share`
+
+```text
+Share a folder or one file, and work with the files in it
+
+A share is a block like any other: whoever may see it may read the files, and
+whoever may type into it may write them. `phux rm SHARE` ends it, and the files
+stay. SHARE is its name, its number (`@7`) or `COMPUTER/NAME`. Paths are those
+in the share.
+
+Usage: phux share [--json] <SUBCOMMAND>
+
+Commands:
+  changes  Say what changed, also by other programs
+  create   Share a folder, or one file
+  edit     Replace text that is in a file once
+  grep     Search the files
+  link     Print a link that shows a share, another block or a session in a
+           browser
+  ls       List a folder of a share
+  mv       Move a file to a name that is free
+  read     Print a file
+  restore  Put back a file that was removed
+  rm       Remove a file
+  write    Write a file from stdin or another file
+  help     Print this message or the help of the given subcommand(s)
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux share create ~/notes
+
+    $ phux share write notes plan.md < plan.md
+
+    $ phux share link notes --ttl 1h
+
+See also: `phux cp` copies one file between computers, and `phux upload` and
+`phux download` move one to or from a server.
+```
+
+## `phux share changes`
+
+```text
+Say what changed, also by other programs
+
+Usage: phux share changes [--after <AFTER>] [--wait <DURATION>] <NAME>
+
+Arguments:
+  <NAME>  The share.
+
+Flags:
+      --after <AFTER>    Only those after this one: `next` of the last answer.
+                         (default: 0)
+      --wait <DURATION>  How long to wait when there is none, at most 1m.
+                         (default: 0)
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+      --json             Print JSON instead of text (`phux help json`).
+```
+
+## `phux share create`
+
+```text
+Share a folder, or one file
+
+A folder that is not there is made. It goes to a session `shares`, so nobody
+gets it with a session they may already see. `.git`, `.env`, `node_modules`,
+`.venv` and `target` are never shared.
+
+Usage: phux share create [FLAGS] <PATH>
+
+Arguments:
+  <PATH>  The folder or the file. Not `/`, your home itself, or anything in
+          `.git`.
+
+Flags:
+      --name <NAME>       What to call it. Without it, the name of the folder or
+                          the file.
+      --leave-out <NAME>  A name to leave out wherever it is in the folder. May
+                          be repeated.
+      --here              Show it beside this block instead. Whoever may see
+                          this session can then read the files.
+  -h, --help              Print help
+
+Global flags:
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
+      --json              Print JSON instead of text (`phux help json`).
+```
+
+## `phux share edit`
+
+```text
+Replace text that is in a file once
+
+Usage: phux share edit <FLAGS> <NAME> <PATH>
+
+Arguments:
+  <NAME>  The share.
+  <PATH>  The file.
+
+Flags:
+      --old <OLD>       The text.
+      --new <NEW>       What takes its place.
+      --base <VERSION>  Only if the file still has this version, as `read
+                        --json` and the last change said it.
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
+      --json            Print JSON instead of text (`phux help json`).
+```
+
+## `phux share grep`
+
+```text
+Search the files
+
+Usage: phux share grep [--fixed] [--context <CONTEXT>] <ARGS>…
+
+Arguments:
+  <NAME>     The share.
+  <PATTERN>  A regular expression.
+  [PATH]     A folder or a file to search in.
+
+Flags:
+      --fixed              It is plain text.
+      --context <CONTEXT>  Lines to show before and after each match.
+                           (default: 0)
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
+      --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux share link`
+
+```text
+Print a link that shows a share, another block or a session in a browser
+
+Whoever has it sees that and nothing else, and can't type or write. It ends by
+itself, or with `phux pair revoke ID`. The server has to listen for browsers
+(`[policy] mode = "paired"`). The link is a secret.
+
+Usage: phux share link [--ttl <DURATION>] [--host <HOST:PORT>] <NAME>
+
+Arguments:
+  <NAME>  The share, another block, or the name of a session.
+
+Flags:
+      --ttl <DURATION>    How long it lasts, at most 1d.
+                          (default: 1h)
+      --host <HOST:PORT>  The `HOST:PORT` or `wss://` address that browsers
+                          reach, instead of the server's own.
+  -h, --help              Print help
+
+Global flags:
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
+      --json              Print JSON instead of text (`phux help json`).
+```
+
+## `phux share ls`
+
+```text
+List a folder of a share
+
+Usage: phux share ls <NAME> [PATH]
+
+Arguments:
+  <NAME>  The share.
+  [PATH]  A folder in it.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --json           Print JSON instead of text (`phux help json`).
+```
+
+## `phux share mv`
+
+```text
+Move a file to a name that is free
+
+Usage: phux share mv [--base <VERSION>] <ARGS>…
+
+Arguments:
+  <NAME>  The share.
+  <FROM>  The file.
+  <TO>    Its new path.
+
+Flags:
+      --base <VERSION>  Only if the file still has this version, as `read
+                        --json` and the last change said it.
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
+      --json            Print JSON instead of text (`phux help json`).
+```
+
+## `phux share read`
+
+```text
+Print a file
+
+All of it, or a part by bytes or by lines. With `--json` a part is at most 64
+KiB unless it is asked for by lines, and says where the next begins.
+
+Usage: phux share read [FLAGS] <NAME> <PATH>
+
+Arguments:
+  <NAME>  The share.
+  <PATH>  The file.
+
+Flags:
+      --offset <OFFSET>        The first byte, from 0.
+      --max-bytes <MAX_BYTES>  The most bytes.
+      --line <LINE>            The first line, from 1.
+      --max-lines <MAX_LINES>  The most lines.
+  -h, --help                   Print help
+
+Global flags:
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
+      --json                   Print JSON instead of text (`phux help json`).
+```
+
+## `phux share restore`
+
+```text
+Put back a file that was removed
+
+Usage: phux share restore <NAME> <PATH>
+
+Arguments:
+  <NAME>  The share.
+  <PATH>  The file.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+      --json           Print JSON instead of text (`phux help json`).
+```
+
+## `phux share rm`
+
+```text
+Remove a file
+
+It stays in `.phux-share/trash` of the folder for 7 days.
+
+Usage: phux share rm [--base <VERSION>] <NAME> <PATH>
+
+Arguments:
+  <NAME>  The share.
+  <PATH>  The file.
+
+Flags:
+      --base <VERSION>  Only if the file still has this version, as `read
+                        --json` and the last change said it.
+  -h, --help            Print help
+
+Global flags:
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
+      --json            Print JSON instead of text (`phux help json`).
+```
+
+## `phux share write`
+
+```text
+Write a file from stdin or another file
+
+Usage: phux share write [FLAGS] <NAME> <PATH>
+
+Arguments:
+  <NAME>  The share.
+  <PATH>  The file. Its folder is made when it is not there.
+
+Flags:
+      --from <FILE>               Read this file instead of stdin.
+      --text <TEXT>               Write this instead of stdin.
+      --if-absent                 Only if there is no such file yet.
+      --base <VERSION>            Only if the file still has this version, as
+                                  `read --json` and the last change said it.
+      --idempotency-key <IDEMPOTENCY_KEY>  Make it safe to repeat: the same key
+                                  gets the first answer again.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
+      --json                      Print JSON instead of text (`phux help json`).
+```
+
 ## `phux signal`
 
 ```text
@@ -8378,6 +8695,38 @@ Examples:
     $ phux watch --until asked --timeout 120 reviewer
 
     $ phux watch --all --json | jq -c 'select(.event == "asked")'
+```
+
+## `phux web`
+
+```text
+Show phux in a browser on this computer
+
+Prints an address and opens it, until Ctrl-C. Only this computer can reach it,
+and only with the secret in the address, which is new each time. One page is
+open at a time: another one takes its place. The page may do what this command
+may do.
+
+Run in a pane, it opens nothing: click the address.
+
+Usage: phux web [--port <PORT>] [--no-open] [SESSION]
+
+Arguments:
+  [SESSION]  The session to show.
+
+Flags:
+      --port <PORT>    The port, in place of any free one.
+      --no-open        Print the address and open nothing.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux web
+
+    $ phux web work --port 8080
 ```
 
 ## `phux whoami`

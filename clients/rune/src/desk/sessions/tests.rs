@@ -390,7 +390,7 @@ fn restores_own_refusal_is_shown_and_others_are_left_alone() {
 #[test]
 fn start_agent_runs_claude_on_the_words_in_a_new_session() {
     let (client, mut desk) = window();
-    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.phone.keyboard = true;
     desk.talk(crate::desk::phone::talk::Talk {
         words: " fix the flaky test, don't skip it \n".into(),
         ..Default::default()
@@ -421,7 +421,7 @@ fn start_agent_runs_claude_on_the_words_in_a_new_session() {
 fn talk_starts_in_the_folder_last_used_there() {
     use crate::desk::phone::talk::Talk;
     let (client, mut desk) = window();
-    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.phone.keyboard = true;
     desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
     let cwd = |desk: &mut Desk, talk: Talk| {
         desk.talk(talk);
@@ -465,7 +465,7 @@ fn talk_starts_in_the_folder_last_used_there() {
 fn talk_to_a_missing_session_starts_an_agent() {
     use crate::desk::phone::talk::Talk;
     let (client, mut desk) = window();
-    desk.phone = Some(crate::desk::phone::Phone::default());
+    desk.phone.keyboard = true;
     desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
     desk.talk(Talk {
         words: "summarize the soak failures".into(),

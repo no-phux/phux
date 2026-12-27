@@ -77,7 +77,7 @@ fn a_session_seen_before_shows_its_picture_at_once_and_refreshes_in_place() {
 #[test]
 fn an_arrow_pages_the_card_in_from_the_side_its_session_lies_on() {
     let (_client, mut rt, _) = opened_and_stepped();
-    let w = rt.state.phone.as_ref().unwrap().stage[0];
+    let w = rt.state.phone.stage[0];
     assert!(w > 1.0);
     // Drawn beside the stage, on the right, to settle next poll.
     assert_eq!(card_shift(&rt), [w, 0.0]);

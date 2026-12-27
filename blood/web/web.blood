@@ -1,0 +1,287 @@
+/// What a page calls. It has one tab from `phux_open`, whose number each call takes, and does in turn what the terminal
+/// client's own loop does: it hands in what came from the server and from the person, calls `phux_step`, and takes out what
+/// there is to send and to draw. Times are nanoseconds of any clock that never goes back.
+namespace web
+
+priv struct Tab {
+    core: bphux.state.Core,
+    input: bphux.input.Input,
+    screen: bphux.screen.Screen,
+    /// It only looks: nothing typed leaves the page.
+    watches: bool,
+    /// More than what programs printed is to be drawn.
+    whole: bool = true,
+    /// When the clock was last drawn, in its seconds.
+    second: i64 = 0,
+    /// Frames for the server, one after another.
+    send: std.bytes.Bytes,
+    /// Of `Screen.show`.
+    cells: std.bytes.Bytes,
+    /// Pictures, bells and what is copied, as a terminal is told them.
+    told: std.bytes.Bytes,
+    /// An address that the person may want opened.
+    opens: std.bytes.Bytes,
+    /// Why it is over.
+    why: std.bytes.Bytes,
+}
+
+/// The bar of who only looks, and opens nothing here: the tabs, the name of the session, and that it is so.
+priv const GUEST: str = """
+[status]
+left = [{ kind = "windows", format = " {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" } }]
+right = [{ kind = "session-name", min-cols = 65, style = { fg = "theme.dim" } }, { kind = "text", value = " view only ", style = { fg = "theme.dim" } }]
+[sidebar]
+rail = false
+"""
+
+priv fn layers(watches: bool) -> Vec<str> { if watches { [GUEST] } else { [] } }
+
+// What `phux_step` answers, added up.
+priv const ENDED: u32 = 1
+/// The connection is to be made again, for another session.
+priv const ELSEWHERE: u32 = 2
+/// Call again without waiting.
+priv const MORE: u32 = 4
+priv const PLACED: u32 = 8
+
+/// A page draws a color as it is given, and has every glyph.
+priv fn outer(light: bool) -> bphux.screen.Outer {
+    let (ink, paper) = if light { (0x1Fu8, 0xFFu8) } else { (0xE6u8, 0x11u8) }
+    bphux.screen.Outer {
+        light,
+        foreground: .Some(bphux.screen.Rgb { r: ink, g: ink, b: ink }),
+        background: .Some(bphux.screen.Rgb { r: paper, g: paper, b: paper }),
+    }
+}
+
+/// Dark, until `phux_colors` says other. `seed` is 12 random bytes. `name` is the session that is meant, or empty.
+@export("phux_open")
+pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], watches: bool, now_ns: u64) -> u64 {
+    let core = begun(cols.to_u64(), rows.to_u64(), seed, now_ns)
+    core.role = if watches { bphux.VIEWER } else { 0 }
+    core.opens = true
+    core.look_everywhere()
+    core.meet(bphux.two.Link.new(std.text.from_utf8_lossy(name), .Joins))
+    let config: Vec<str> = []
+    let input = bphux.input.Input.new(config)
+    let screen = bphux.screen.Screen.new(layers(watches), outer(false))
+    core.client.sidebar_from = screen.look.sidebar_from()
+    std.hot.box_new<Tab>(Tab { core, input, screen, watches, send: std.bytes.Bytes.new(), cells: std.bytes.Bytes.new(), told: std.bytes.Bytes.new(), opens: std.bytes.Bytes.new(), why: std.bytes.Bytes.new() })
+}
+
+priv fn begun(cols: u64, rows: u64, seed: [u8], now_ns: u64) -> bphux.state.Core {
+    let core = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed.to_vec())
+    core.now_ns = now_ns
+    core
+}
+
+/// The tab is over.
+@export("phux_close")
+pub fn close(handle: u64) { let _ = std.hot.try_box_drop<Tab>(handle) }
+
+/// Takes one whole frame of the server. False for what no server says, after which the connection is to be closed.
+@export("phux_hear")
+pub fn hear(handle: u64, frame: [u8], now_ns: u64) -> bool {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return false }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.core.now_ns = now_ns
+    try {
+        // A message is a frame, neither more nor less.
+        if frame.len() < 5 || bphux.frame_len(frame, 0)? != .Some(frame.len() - 4) { return false }
+        // It says that the server is there, and has said so by coming.
+        if frame[4] == bphux.PONG { return true }
+        t.core.apply(frame[4], frame[5..])?
+        true
+    } catch { std.Malformed { .. } => false }
+}
+
+/// Takes what the person does, in the words of a terminal: Kitty's keys, SGR's mouse, whole pastes and the focus.
+@export("phux_type")
+pub fn typed(handle: u64, bytes: [u8], now_ns: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.core.now_ns = now_ns
+    t.input.feed(bytes, now_ns)
+}
+
+/// The window has this many cells now, of so many pixels each.
+@export("phux_resize")
+pub fn resize(handle: u64, cols: u32, rows: u32, width: u32, height: u32) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.core.cell = .Some((width.to_u64(), height.to_u64()))
+    t.core.resize_window(std.num.max(cols.to_u64(), 1), std.num.max(rows.to_u64(), 1))
+    t.screen.anew()
+    t.whole = true
+}
+
+/// Light or dark.
+@export("phux_colors")
+pub fn colors(handle: u64, light: bool) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.screen.restyle(layers(t.watches), outer(light))
+    t.screen.anew()
+    t.whole = true
+}
+
+/// The connection is gone, and the page tries for another one for the `tries`th time.
+@export("phux_lost")
+pub fn lost(handle: u64, tries: u32) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    if t.core.client.connection is .Ended { .. } { return }
+    if !(t.core.client.connection is .Lost { .. }) { t.core.line_over() }
+    let why = if t.core.restarts { "the server is starting again" } else { "the connection is gone" }
+    t.core.client.connection = .Lost { why, tries: tries.to_u64() }
+    t.whole = true
+}
+
+/// There is a new connection. What the person saw stays until the server has said more.
+@export("phux_again")
+pub fn again(handle: u64, seed: [u8], now_ns: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let link = std.mem.take(mut t.core.two)
+    if std.mem.take(mut t.core.go) is .Some(to) { link = .Some(bphux.net.link_to(to, link, .Joins)) }
+    let role = if t.watches { bphux.VIEWER } else { 0u8 }
+    let cell = t.core.cell
+    let new = begun(t.core.client.cols, t.core.client.rows, seed, now_ns)
+    let old = std.mem.replace(mut t.core, begun(1, 1, seed, now_ns))
+    t.core = bphux.net.carried(move new, mut old, move link, role)
+    t.core.cell = cell
+    t.whole = true
+    t.send.clear()
+}
+
+/// Asks the server to say something, so that a page can tell whether its connection still stands.
+@export("phux_ask")
+pub fn ask(handle: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    bphux.ping(mut t.core.out, 0)
+}
+
+/// Does what is due. `local_secs` is the time in seconds since 1970, moved to the person's time zone.
+@export("phux_step")
+pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return ENDED }
+    defer std.hot.box_put<Tab>(handle, move t)
+    // A notice that goes away, or a clock.
+    if (if t.core.wake() is .Some(due) { now_ns >= due } else { false }) || local_secs != t.second { t.whole = true }
+    t.second = local_secs
+    t.core.now_ns = now_ns
+    t.act()
+    t.core.settle()
+    t.refuse()
+    if std.mem.take(mut t.core.opening) is .Some(o) { t.open_page(o) }
+    t.paint(local_secs)
+    t.core.contents_shown()
+    t.send.push_bytes(t.core.out.view_of())
+    t.core.out.clear()
+    t.state()
+}
+
+/// Carries out what was typed, once the session is there that it is meant for.
+priv fn Tab.act(mut t: Tab) {
+    let now = t.core.now_ns
+    if t.input.wake() is .Some(at) { if now >= at { for a in t.input.tick(t.core.client, now) { t.core.act(a); t.whole = true } } }
+    while t.core.placed && t.core.go is .None && t.input.next(t.core.client, t.screen, now) is .Some(acts) {
+        // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
+        if acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || t.reads_back() { t.whole = true }
+        for a in acts { t.core.act(a) }
+    }
+}
+
+/// Whether the pane that has the keyboard shows its history.
+priv fn Tab.reads_back(t: Tab) -> bool {
+    let .Some(id) = t.core.client.focus() else { return false }
+    if t.core.client.pane(id) is .Some(p) { p.scroll != 0 } else { false }
+}
+
+/// What needs a computer of the person's own, with phux on it.
+priv fn Tab.refuse(mut t: Tab) {
+    let asked = !t.core.errands.is_empty() || !t.core.running.is_empty() || t.core.takes_leave() is .Some(_)
+    t.core.errands.clear()
+    t.core.running.clear()
+    if asked { t.core.say(.Warning, "This needs phux itself, and a browser is only a view of it") }
+}
+
+priv fn Tab.open_page(mut t: Tab, o: bphux.state.Opening) {
+    if o.port is .Some(_) { t.core.say(.Warning, "This address is one of the other computer, which a browser does not reach"); return }
+    t.opens.clear()
+    t.opens.push_str(o.url)
+}
+
+priv fn Tab.paint(mut t: Tab, local_secs: i64) {
+    t.told.push_bytes(t.core.tty.view_of())
+    t.core.tty.clear()
+    let whole = std.mem.replace(mut t.whole, false) || t.core.touched || t.screen.pictures.busy()
+    let printed = t.core.printed
+    t.core.touched = false
+    t.core.printed = false
+    if !whole && !printed { return }
+    if !t.core.placed && !(t.core.client.connection is .Lost { .. }) { return }
+    t.core.area = t.screen.area(t.core.client)
+    let tiling = t.screen.tiling(t.core.client)
+    if !tiling.too_small() {
+        let spots: Vec<bphux.state.Spot> = []
+        for p in tiling.tiles { spots.push(bphux.state.Spot { pane: p.pane.clone(), rect: p.rect }) }
+        t.core.fit(spots)
+    }
+    t.screen.pictures.now_ns = t.core.now_ns
+    t.screen.show(t.core.client, whole, local_secs, mut t.cells, mut t.told)
+}
+
+priv fn Tab.state(mut t: Tab) -> u32 {
+    let why: Option<str> = if t.core.other_version is .Some(other) { .Some(match other {
+        .Older => "The phux on that computer is older than this page, and has to be updated first",
+        .Newer => "The phux on that computer is newer than this page",
+    }) }
+        else if t.core.client.connection is .Ended { why } { .Some(why.clone()) }
+        else { .None }
+    if why is .Some(text) { t.why.clear(); t.why.push_str(text); return ENDED }
+    let all: u32 = 0
+    if t.core.go is .Some(_) { all |= ELSEWHERE }
+    if t.screen.pictures.busy() { all |= MORE }
+    if t.core.placed { all |= PLACED }
+    all
+}
+
+/// In how many milliseconds `phux_step` has something to do though nothing happens. At most a second, for the clock.
+@export("phux_wait")
+pub fn wait(handle: u64, now_ns: u64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return 1000 }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let at = now_ns + 1_000_000_000
+    for due in [t.core.wake(), t.input.wake()] { if due is .Some(d) { at = std.num.min(at, d) } }
+    if at <= now_ns { 0 } else { ((at - now_ns + 999_999) / 1_000_000).to_u32() }
+}
+
+/// What there is to take out: 0 `send`, 1 `cells`, 2 `told`, 3 `opens`, 4 `why`.
+priv fn Tab.out(mut t: Tab, which: u32) -> std.bytes.Bytes {
+    match which {
+        0 => std.mem.take(mut t.send),
+        1 => std.mem.take(mut t.cells),
+        2 => std.mem.take(mut t.told),
+        3 => std.mem.take(mut t.opens),
+        _ => std.mem.take(mut t.why),
+    }
+}
+
+/// How long the output `which` is.
+@export("phux_size")
+pub fn size(handle: u64, which: u32) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return 0 }
+    defer std.hot.box_put<Tab>(handle, move t)
+    (match which { 0 => t.send.len(), 1 => t.cells.len(), 2 => t.told.len(), 3 => t.opens.len(), _ => t.why.len() }).to_u32()
+}
+
+/// Copies the output `which` to `to`, which has the length that `phux_size` said, and empties it.
+@export("phux_take")
+pub fn take(handle: u64, which: u32, mut to: [u8]) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let from = t.out(which)
+    for i in 0..std.num.min(to.len(), from.len()) { to[i] = from.byte(i) }
+}

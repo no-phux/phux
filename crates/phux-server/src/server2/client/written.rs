@@ -1,30 +1,34 @@
 //! What waits for a client's writer, and what of it goes first.
 
-use std::cell::Cell;
-use std::collections::VecDeque;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use bytes::BytesMut;
+use phux_protocol::ids::StreamId;
 use tokio::sync::mpsc;
 
-use super::{BEHIND_BYTES, Out, Queued, Turn, Typed};
+use super::{BEHIND_BYTES, Out, Queued, Turn};
 
 /// Most bytes written at once, so that many small messages are one write. A
 /// part of a picture comes on top.
 const WRITE_BYTES: usize = 64 * 1024;
 
+/// After so much of one view another has its turn, when one waits.
+const VIEW_BYTES: usize = WRITE_BYTES / 4;
+
 /// The writer's end.
 #[derive(Debug)]
 pub(in crate::server2) struct Written {
     recv: mpsc::UnboundedReceiver<Queued>,
-    /// What the view typed into shows, unless something that it may have to do
-    /// with waits. A letter goes before what other views put out, of which there
-    /// can be a lot when the client is slow.
-    first: VecDeque<Queued>,
-    /// What goes next, in the order it came.
+    /// What each view shows, besides that. The one typed into goes first: a
+    /// letter overtakes what other views put out, of which there can be a lot
+    /// when the client is slow. The others take turns, so that one that puts out
+    /// a lot holds up none that says little.
+    turns: VecDeque<VecDeque<Queued>>,
+    /// What may be about more than one view. It keeps its place among what
+    /// those show.
     soon: VecDeque<Queued>,
-    /// So much of that holds back what is typed into.
-    holding: usize,
     /// Pictures, and what comes after one in its view. Everything else
     /// overtakes them: a large picture in one view holds up no key in another.
     /// The views take turns, so nor does it hold up a small picture there and
@@ -35,18 +39,16 @@ pub(in crate::server2) struct Written {
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
     carried: Rc<Cell<usize>>,
-    typed: Rc<Cell<Option<Typed>>>,
-    own: Rc<Cell<usize>>,
-    /// What was typed into when what waits was sorted.
-    sorted_for: Option<Typed>,
+    typed: Rc<Cell<Option<StreamId>>>,
+    views: Rc<RefCell<HashMap<StreamId, usize>>>,
     last: Rc<Cell<bool>>,
     is_cut: Rc<Cell<bool>>,
     /// Bytes of pictures that were taken and not written yet.
     taken: usize,
     /// The same of what forwards carry.
     taken_last: usize,
-    /// And of the view typed into.
-    taken_own: usize,
+    /// And of each view, besides its pictures.
+    taken_views: Vec<(StreamId, usize)>,
     /// Where each message of the last batch ends in it.
     ends: Vec<usize>,
 }
@@ -55,22 +57,20 @@ impl Written {
     pub(super) fn new(recv: mpsc::UnboundedReceiver<Queued>, out: &Out) -> Self {
         Self {
             recv,
-            first: VecDeque::new(),
+            turns: VecDeque::new(),
             soon: VecDeque::new(),
-            holding: 0,
             later: VecDeque::new(),
             last_of_all: VecDeque::new(),
             waits: out.waits.clone(),
             pictures: out.pictures.clone(),
             carried: out.carried.clone(),
             typed: out.typed.clone(),
-            own: out.own.clone(),
-            sorted_for: None,
+            views: out.views.clone(),
             last: out.last.clone(),
             is_cut: out.is_cut.clone(),
             taken: 0,
             taken_last: 0,
-            taken_own: 0,
+            taken_views: Vec::new(),
             ends: Vec::new(),
         }
     }
@@ -78,8 +78,9 @@ impl Written {
     /// Put what to write next into `batch`, once there is something. `false`
     /// when nothing more comes.
     pub(in crate::server2) async fn fill(&mut self, batch: &mut BytesMut) -> bool {
-        let waits = [&self.first, &self.soon, &self.last_of_all];
-        if waits.iter().all(|line| line.is_empty()) && self.later.is_empty() {
+        let messages = [&self.soon, &self.last_of_all];
+        let lines = [&self.turns, &self.later];
+        if messages.iter().all(|line| line.is_empty()) && lines.iter().all(|all| all.is_empty()) {
             let next = if self.last.get() {
                 self.recv.try_recv().ok()
             } else {
@@ -97,28 +98,27 @@ impl Written {
     pub(in crate::server2) fn pull(&mut self, batch: &mut BytesMut) -> bool {
         let had = batch.len();
         self.ends.clear();
-        self.take_in();
+        while let Ok(more) = self.recv.try_recv() {
+            self.sort(more);
+        }
         if self.is_cut.get() {
-            self.first.clear();
+            self.turns.clear();
             self.later.clear();
             self.last_of_all.clear();
             let last = self.soon.len().saturating_sub(1);
             self.soon.drain(..last);
         }
-        while batch.len() < WRITE_BYTES
-            && let Some(next) = self.first.pop_front()
-        {
-            self.write(&next, batch);
-        }
-        // One at least each time, or a busy view would keep it back forever. What
-        // holds back the view typed into waits for all that came before it there.
-        while let Some(next) = self.soon.front()
-            && (self.first.is_empty() || !self.holds(next))
-            && let Some(next) = self.soon.pop_front()
-        {
-            self.holding -= usize::from(self.holds(&next));
-            self.write(&next, batch);
-            if batch.len() >= WRITE_BYTES {
+        loop {
+            if batch.len() < WRITE_BYTES {
+                self.take_turn(true, WRITE_BYTES, batch);
+            }
+            // One of each at least each time, or a busy view would keep them back
+            // forever.
+            while self.tell(batch) && batch.len() < WRITE_BYTES {
+                self.take_turn(true, WRITE_BYTES, batch);
+            }
+            let most = WRITE_BYTES.min(batch.len() + VIEW_BYTES);
+            if !self.take_turn(false, most, batch) || batch.len() >= WRITE_BYTES {
                 break;
             }
         }
@@ -143,15 +143,56 @@ impl Written {
         batch.len() > had
     }
 
+    /// Write what a view shows, the one typed into or the next of the others,
+    /// until `batch` has `most`. `false` when nothing may go.
+    fn take_turn(&mut self, is_own: bool, most: usize, batch: &mut BytesMut) -> bool {
+        let next = self.turns.iter().position(|line| {
+            line.front().is_some_and(|next| {
+                (next.about.view() == self.typed.get()) == is_own && next.nth < self.held_from(next)
+            })
+        });
+        let Some(mut line) = next.and_then(|at| self.turns.remove(at)) else {
+            return false;
+        };
+        let held = line.front().map_or(0, |next| self.held_from(next));
+        while let Some(next) = line.pop_front_if(|next| next.nth < held) {
+            self.write(&next, batch);
+            if batch.len() >= most {
+                break;
+            }
+        }
+        if !line.is_empty() {
+            self.turns.push_back(line);
+        }
+        true
+    }
+
+    /// What its view shows from here on waits for something else.
+    fn held_from(&self, next: &Queued) -> u64 {
+        let mut soon = self.soon.iter();
+        let holds = soon.find(|one| one.about.goes_with(next.about));
+        holds.map_or(u64::MAX, |one| one.nth)
+    }
+
+    /// Write the next that may be about more than one view, once those have
+    /// what came before it. `false` when it waits.
+    fn tell(&mut self, batch: &mut BytesMut) -> bool {
+        let mut lines = self.turns.iter().filter_map(VecDeque::front);
+        let next = self.soon.pop_front_if(|next| {
+            !lines.any(|one| one.nth < next.nth && one.about.goes_with(next.about))
+        });
+        if let Some(next) = &next {
+            self.write(next, batch);
+        }
+        next.is_some()
+    }
+
     /// Whether the next of a line behind a picture may go: nothing older waits
     /// that is for the same view, or that may be about it.
     fn may_go(&self, line: &VecDeque<Queued>) -> bool {
         line.front().is_some_and(|next| {
-            let mut waits = self.first.iter().chain(&self.soon);
-            let of = next.about.view();
-            !waits.any(|one| {
-                one.nth < next.nth && one.about.view().is_none_or(|view| Some(view) == of)
-            })
+            let mut waits = self.turns.iter().flatten().chain(&self.soon);
+            !waits.any(|one| one.nth < next.nth && one.about.goes_with(next.about))
         })
     }
 
@@ -159,36 +200,13 @@ impl Written {
         batch.extend_from_slice(&next.frame);
         self.ends.push(batch.len());
         match next.turn {
-            Turn::Soon if self.is_own(next) => self.taken_own += next.frame.len(),
-            Turn::Soon => {}
+            Turn::Soon => {
+                let view = next.about.view();
+                self.taken_views
+                    .extend(view.map(|view| (view, next.frame.len())));
+            }
             Turn::Picture => self.taken += next.frame.len(),
             Turn::Last => self.taken_last += next.frame.len(),
-        }
-    }
-
-    /// Sort what came. Once someone types elsewhere, what waits already too: for
-    /// the first letter it would else be in the way.
-    fn take_in(&mut self) {
-        let is_elsewhere = self.sorted_for != self.typed.get();
-        if is_elsewhere {
-            self.sorted_for = self.typed.get();
-            self.holding = 0;
-            // What went first had to stay behind none of the others.
-            let first = std::mem::take(&mut self.first);
-            let soon = std::mem::take(&mut self.soon);
-            // A picture of the same view that waits came after them.
-            for queued in first.into_iter().chain(soon) {
-                self.line_up(queued);
-            }
-        }
-        while let Ok(more) = self.recv.try_recv() {
-            self.sort(more);
-        }
-        if is_elsewhere {
-            let waits = self.first.iter().chain(&self.soon);
-            let waits = waits.chain(self.later.iter().flatten());
-            let own = waits.filter(|next| next.turn == Turn::Soon && self.is_own(next));
-            self.own.set(own.map(|next| next.frame.len()).sum());
         }
     }
 
@@ -204,30 +222,12 @@ impl Written {
         match self.later.iter_mut().find(is_its) {
             Some(view) => view.push_back(queued),
             None if queued.turn == Turn::Picture => self.later.push_back(VecDeque::from([queued])),
-            None => self.line_up(queued),
+            None if of.is_some() => match self.turns.iter_mut().find(is_its) {
+                Some(view) => view.push_back(queued),
+                None => self.turns.push_back(VecDeque::from([queued])),
+            },
+            None => self.soon.push_back(queued),
         }
-    }
-
-    /// Put it behind what came before it and goes before pictures.
-    fn line_up(&mut self, queued: Queued) {
-        if self.holding == 0 && self.is_own(&queued) {
-            self.first.push_back(queued);
-        } else {
-            self.holding += usize::from(self.holds(&queued));
-            self.soon.push_back(queued);
-        }
-    }
-
-    /// Whether it is for the view typed into.
-    fn is_own(&self, queued: &Queued) -> bool {
-        let typed = self.sorted_for.map(|typed| typed.view);
-        typed.is_some() && queued.about.view() == typed
-    }
-
-    /// Whether the view typed into has to stay behind it.
-    fn holds(&self, queued: &Queued) -> bool {
-        self.sorted_for
-            .is_some_and(|typed| queued.about.holds(typed))
     }
 
     /// Where each message of the last batch ends in it.
@@ -242,8 +242,14 @@ impl Written {
         self.waits.set(self.waits.get().saturating_sub(bytes));
         let taken = std::mem::take(&mut self.taken_last);
         self.carried.set(self.carried.get().saturating_sub(taken));
-        let taken = std::mem::take(&mut self.taken_own);
-        self.own.set(self.own.get().saturating_sub(taken));
+        let mut views = self.views.borrow_mut();
+        for (view, taken) in self.taken_views.drain(..) {
+            let left = views.remove(&view).unwrap_or(0).saturating_sub(taken);
+            if left > 0 {
+                views.insert(view, left);
+            }
+        }
+        drop(views);
         self.waits.get() - self.carried.get() < BEHIND_BYTES / 4
     }
 }

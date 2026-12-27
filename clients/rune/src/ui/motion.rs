@@ -1,4 +1,4 @@
-//! Every enter and exit the desktop's views play, built in one place so
+//! Every enter and exit the views play, built in one place so
 //! Reduce Motion is one switch. The springs come from the tokens
 //! ([`MotionPairs`](super::tokens::MotionPairs)), which land at once under
 //! Reduce Motion, and [`gate`] lands the rest (Rune's own default springs)
@@ -257,7 +257,7 @@ pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
             )
             .springs(t.motion.pop),
         ),
-        State::Working if t.motion.breathe => recolored(e, t).looping(pulse(t)),
+        State::Working if !t.motion.reduced => recolored(e, t).looping(pulse(t)),
         _ => recolored(e, t),
     }
 }

@@ -16,7 +16,7 @@ fn press(rt: &mut rune::Runtime<Desk>, key: Key, ctrl: bool) {
 
 #[test]
 fn a_resize_mode_moves_the_divider_until_escape() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     let mut file = phux_config_core::RuneCfg::default();
     file.keys
         .chords

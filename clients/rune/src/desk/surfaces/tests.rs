@@ -2,8 +2,8 @@ use super::*;
 use crate::keys::Shortcut;
 use rune::{Key, Runtime};
 
-fn runtime(phone: bool) -> Runtime<Desk> {
-    let mut desk = crate::test_support::settings_window().with_phone(phone);
+fn runtime() -> Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     let mut rt = crate::test_support::app(desk, (900.0, 700.0), 1.0);
     rt.on_key = Some(Desk::key);
@@ -12,7 +12,7 @@ fn runtime(phone: bool) -> Runtime<Desk> {
 
 #[test]
 fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
-    let mut rt = runtime(true);
+    let mut rt = runtime();
     rt.update(|desk, tx| {
         desk.shortcut(Shortcut::Galaxy, tx);
         desk.shortcut(Shortcut::Settings, tx);
@@ -30,7 +30,7 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
 
 #[test]
 fn toggling_the_galaxy_opens_and_closes_its_one_surface() {
-    let mut rt = runtime(false);
+    let mut rt = runtime();
     let surfaces = |desk: &Desk| desk.surfaces().filter(|s| *s == Surface::Galaxy).count();
     rt.update(|desk, _| desk.toggle_galaxy());
     assert_eq!(surfaces(&rt.state), 1);
@@ -40,7 +40,7 @@ fn toggling_the_galaxy_opens_and_closes_its_one_surface() {
 
 #[test]
 fn phone_palette_and_navigation_use_the_same_foreground_order_as_painting() {
-    let mut rt = runtime(true);
+    let mut rt = runtime();
     rt.update(|desk, _| {
         desk.open_phone_sessions();
         desk.toggle_palette();
@@ -70,7 +70,7 @@ fn toasts_paint_under_a_menu_and_hide_behind_the_inbox() {
 
 #[test]
 fn raw_recipe_review_owns_pointer_and_keyboard_without_becoming_a_blanket_confirmation() {
-    let mut rt = runtime(false);
+    let mut rt = runtime();
     rt.update(|desk, _| {
         desk.raw_relaunch.document =
             Some("{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"untrusted\"]}}".into());

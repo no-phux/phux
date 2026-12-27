@@ -241,68 +241,46 @@ const ABOUT: Spec = Spec {
     },
 };
 
-/// Keep headings with their rows so a platform hiding the first
-/// setting in a group never hides its heading or leaves an empty section.
-static GROUPS: &[(Option<&str>, &[&Spec])] = &[
-    (None, &[&THEME, &choice::PHONE_STYLE, &SCHEME]),
-    (Some("Window and tabs"), &[&MOTION]),
-    (
-        Some("Sidebar and interface size"),
-        &[&SESSION_ACTIONS, &SESSION_INDICATORS, &SQUARE_CORNERS],
-    ),
-    (
-        None,
-        &[
-            &TERMINAL_PREVIEW,
-            &TEXT_SIZE,
-            &FONT,
-            &FONT_WEIGHT,
-            &FONT_FEATURES,
-            &LINE_HEIGHT,
-        ],
-    ),
-    (
-        Some("Colours and contrast"),
-        &[&CONTRAST, &EXTENDED_PALETTE, &PADDING],
-    ),
-    (
-        Some("Cursor and display"),
-        &[
-            &CURSOR,
-            &CURSOR_BLINK,
-            &CURSOR_THICKNESS,
-            &CURSOR_ROUNDED,
-            &CURSOR_SMOOTH,
-        ],
-    ),
-    (
-        Some("Selection and closing"),
-        &[&CONFIRM_CLOSE, &UNDO_CLOSE, &LAST_TAB],
-    ),
-    (
-        Some("Keyboard and scrolling"),
-        &[
-            &WHEEL_ARROWS,
-            &SMOOTH_SCROLL,
-            &PIN_ARROWS,
-            &ACCESSORY_SYMBOLS,
-            &ACCESSORY_NAVIGATION,
-        ],
-    ),
-    (
-        None,
-        &[&NOTIFICATIONS, &ALERT_FOCUSED, &PHONE_BANNERS, &READ_OUTPUT],
-    ),
-    (None, &[&HOSTS]),
-    (None, &[&DEVELOPER_MODE, &DIAGNOSTICS]),
-    (None, &[&ABOUT]),
+/// Every setting, in the order that its page lists it.
+static SPECS: &[&Spec] = &[
+    &THEME,
+    &choice::PHONE_STYLE,
+    &SCHEME,
+    &MOTION,
+    &SESSION_ACTIONS,
+    &SESSION_INDICATORS,
+    &SQUARE_CORNERS,
+    &TERMINAL_PREVIEW,
+    &TEXT_SIZE,
+    &FONT,
+    &FONT_WEIGHT,
+    &FONT_FEATURES,
+    &LINE_HEIGHT,
+    &CONTRAST,
+    &EXTENDED_PALETTE,
+    &PADDING,
+    &CURSOR,
+    &CURSOR_BLINK,
+    &CURSOR_THICKNESS,
+    &CURSOR_ROUNDED,
+    &CURSOR_SMOOTH,
+    &CONFIRM_CLOSE,
+    &UNDO_CLOSE,
+    &LAST_TAB,
+    &WHEEL_ARROWS,
+    &SMOOTH_SCROLL,
+    &PIN_ARROWS,
+    &ACCESSORY_SYMBOLS,
+    &ACCESSORY_NAVIGATION,
+    &NOTIFICATIONS,
+    &ALERT_FOCUSED,
+    &PHONE_BANNERS,
+    &READ_OUTPUT,
+    &HOSTS,
+    &DEVELOPER_MODE,
+    &DIAGNOSTICS,
+    &ABOUT,
 ];
-
-fn grouped_specs() -> impl Iterator<Item = (&'static Spec, Option<&'static str>)> {
-    GROUPS
-        .iter()
-        .flat_map(|&(title, rows)| rows.iter().map(move |&row| (row, title)))
-}
 
 impl Spec {
     /// What the row says under its title: its detail, or that the file
@@ -369,28 +347,17 @@ impl Spec {
     /// A link's row before its press: the title, the detail and the value.
     fn link_row(&self, key: &'static str, value: &str, desk: &Desk, t: &Tokens) -> ListRow {
         let detail = self.shown_detail(desk);
-        let phone = t.touch();
-        // A phone sets the value beside the title, wrapping under it; a
-        // desktop sets it on the trailing edge, before the chevron.
-        let row = ListRow::new(key, self.title, Rhythm::form(phone)).detail(detail, t);
+        // The value stands beside the title, wrapping under it.
+        let row = ListRow::new(key, self.title, Rhythm::Form).detail(detail, t);
         let row = if value.is_empty() {
             row
-        } else if phone {
+        } else {
             row.aside(
                 text(value.to_owned())
                     .font(super::secondary(t))
                     .color(t.roles.text.dim.paint())
                     .max_w(GEOMETRY.phone_value_max * t.type_scale)
                     .wrap_anywhere(),
-            )
-        } else {
-            row.trailing(
-                text(value.to_owned())
-                    .font(super::secondary(t))
-                    .color(t.roles.text.dim.paint())
-                    .max_w(GEOMETRY.value_max)
-                    .truncate()
-                    .a11y_hidden(),
             )
         };
         row.description(detail)
@@ -405,16 +372,17 @@ fn labs() -> impl Iterator<Item = &'static Lab> {
 /// A row as Settings lists it: one from the table, or one per lab.
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
-    Fixed(&'static Spec, Option<&'static str>),
+    Fixed(&'static Spec),
     /// One row per `[labs]` flag.
     Lab(&'static Lab),
 }
 
 impl Entry {
     fn for_category(desk: &Desk, category: Category) -> Vec<Self> {
-        let mut rows: Vec<_> = grouped_specs()
-            .filter(|(spec, _)| spec.category == category && (spec.shown)(desk))
-            .map(|(spec, title)| Self::Fixed(spec, title))
+        let mut rows: Vec<_> = SPECS
+            .iter()
+            .filter(|spec| spec.category == category && (spec.shown)(desk))
+            .map(|spec| Self::Fixed(spec))
             .collect();
         if category == Category::Labs {
             rows.extend(labs().map(Self::Lab));
@@ -422,16 +390,9 @@ impl Entry {
         rows
     }
 
-    pub(super) const fn group(self) -> Option<&'static str> {
-        match self {
-            Self::Fixed(_, title) => title,
-            Self::Lab(_) => None,
-        }
-    }
-
     pub(super) fn view(self, desk: &Desk, t: &Tokens) -> El {
         match self {
-            Self::Fixed(spec, _) => spec.view(desk, t),
+            Self::Fixed(spec) => spec.view(desk, t),
             Self::Lab(lab) => lab_toggle(lab, desk, t),
         }
     }

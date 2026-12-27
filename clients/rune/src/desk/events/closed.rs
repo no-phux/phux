@@ -35,10 +35,8 @@ impl Desk {
         if self.closes_shown_or_wanted(&closed) {
             self.retire_closed_views(client, &closed);
             self.close_shown(client, &closed);
-            self.drop_closed_slots(&closed);
             return true;
         }
-        self.drop_closed_slots(&closed);
         let other = self.retire_closed_views(client, &closed);
         let cancelled = self.cancel_closed_wanted(&closed);
         producer || document || other || cancelled

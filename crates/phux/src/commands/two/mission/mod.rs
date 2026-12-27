@@ -93,6 +93,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
             two.tell(mission, number, "noted").await
         }
         MissionAction::Done { task, note, check } => {
+            is_no_number(&check)?;
             let number = two.task(&mission, task.task).await?;
             finish(two, mission, number, note, &check).await
         }
@@ -391,7 +392,6 @@ async fn finish(
     if let Some(note) = &note {
         one_line("the note", note)?;
     }
-    is_no_number(check)?;
     is_to_do(number, found(&mission, number)?)?;
     let by = two.own_at().await?;
     let mut proof = None;

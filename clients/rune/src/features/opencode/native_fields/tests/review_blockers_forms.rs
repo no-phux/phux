@@ -16,7 +16,7 @@ use crate::desk::native_input::{Action, Bridge, feature_field_focused};
 
 #[test]
 fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstains_when_minimized() {
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     let form = custom_question("frm_tap", vec![text_field("reason", true, &["Yes", "No"])]);
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(form);
@@ -97,7 +97,7 @@ fn blocker4_real_native_phone_tap_on_q_custom_moves_focus_to_q_input_and_abstain
 
 #[test]
 fn blocker5_ambiguous_multi_tab_question_focus_fails_closed_and_never_copies_fields() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     let form = custom_question(
         "frm_ambig",
         vec![
@@ -130,7 +130,7 @@ fn blocker5_ambiguous_multi_tab_question_focus_fails_closed_and_never_copies_fie
 
 #[test]
 fn blocker6_same_url_new_conn_generation_invalidates_old_handles() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
     let mut bridge = Bridge::default();
@@ -190,7 +190,7 @@ fn blocker6_same_url_new_conn_generation_invalidates_old_handles() {
 
 #[test]
 fn blocker6_reopened_form_generation_invalidates_old_handles() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     assert!(rt.accessibility_action(PROMPT_KEY, Accessibility::Focus, None));
     rt.frame(0.5);
 
@@ -288,7 +288,7 @@ fn blocker6_reopened_form_generation_invalidates_old_handles() {
 
 #[test]
 fn blocker7_mobile_prompt_tap_binds_and_edits_the_native_prompt() {
-    let (_replica, mut rt, writes, _said) = fixture(true, true);
+    let (_replica, mut rt, writes, _said) = fixture(true);
     tap_native(&mut rt, PROMPT_KEY);
     let mut bridge = Bridge::default();
     assert!(bridge.reconcile(&mut rt));
@@ -303,7 +303,7 @@ fn blocker7_mobile_prompt_tap_binds_and_edits_the_native_prompt() {
 
 #[test]
 fn blocker5_duplicate_field_keys_fail_closed() {
-    let (_replica, mut rt, _writes, _said) = fixture(false, true);
+    let (_replica, mut rt, _writes, _said) = dock_fixture();
     rt.update(|d, _| {
         d.features.opencode.compose.pending.push(custom_question(
             "frm_dupe",
@@ -321,8 +321,8 @@ fn blocker5_duplicate_field_keys_fail_closed() {
 
 #[test]
 fn blocker7_desktop_phone_toggle_keyboard_blurs_feature_field() {
-    let (_replica, mut rt, _writes, _said) = fixture(true, false);
-    rt.state.phone.as_mut().unwrap().keyboard = true;
+    let (_replica, mut rt, _writes, _said) = fixture(false);
+    rt.state.phone.keyboard = true;
     press(&mut rt, PROMPT_KEY);
     rt.frame(0.05);
     assert!(rt.state.composer_edit().focused && feature_field_focused(&rt.state));
@@ -341,7 +341,7 @@ fn blocker7_desktop_phone_toggle_keyboard_blurs_feature_field() {
     assert!(!feature_field_focused(&rt.state) && !rt.state.phone_keyboard_visible());
     assert_eq!(rt.state.composer_edit().text, "keep desktop phone draft");
     assert!(
-        rt.state.phone.as_ref().unwrap().keyboard,
+        rt.state.phone.keyboard,
         "blurring a feature field must leave the terminal keyboard preference intact"
     );
 }

@@ -5,7 +5,8 @@ namespace bphux.state
 /// Speaks 2.0 from now on, to a server that is not greeted yet.
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     let link = move l
-    link.watches = c.role == bphux.VIEWER
+    c.client.watches = c.role == bphux.VIEWER
+    link.watches = c.client.watches
     link.opens = c.may_open()
     bphux.two.hello(mut c.out, "bphux/0.1.0", link.person())
     link.lock_size(mut c.out, c.locked)

@@ -10,6 +10,13 @@ pub(crate) struct FileLock {
     file: fs::File,
 }
 
+impl FileLock {
+    /// The locked file, whatever has its path now.
+    pub(crate) const fn file(&self) -> &fs::File {
+        &self.file
+    }
+}
+
 impl Drop for FileLock {
     fn drop(&mut self) {
         let _ = rustix::fs::flock(&self.file, rustix::fs::FlockOperation::Unlock);

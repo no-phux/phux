@@ -71,17 +71,13 @@ const GROUPS: &[&str] = &[
 const ROOT_PAGE_MAX: usize = 12;
 
 /// What only a server of phux 1.x does. Each says so and is not listed.
-const REFUSED: [&str; 12] = [
+const REFUSED: [&str; 7] = [
     "api",
     "credentials",
     "fleet",
-    "mission",
-    "notify-mode",
     "pane",
     "perf",
     "process",
-    "project",
-    "share",
     "terminal",
 ];
 

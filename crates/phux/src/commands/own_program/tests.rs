@@ -126,6 +126,7 @@ upload @1 a
 version
 wait @1
 watch
+web
 whoami
 workload authority --init
 worktree list";
@@ -168,4 +169,35 @@ fn a_file_of_another_kind_is_not_trusted() {
     assert!(!is_trusted(&std::fs::metadata("/").unwrap()));
     let this = std::env::current_exe().unwrap();
     assert!(!is_trusted(&std::fs::metadata(this).unwrap()));
+}
+
+/// A server whose version an update has removed: the newest one that gets
+/// there answers for it, and no other.
+#[test]
+fn the_newest_that_reaches_it_stands_in() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let keep = |version: &str, script: &str, age: u64| -> io::Result<PathBuf> {
+        let program = root.join("Versions").join(version).join(PROGRAM);
+        program.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        std::fs::write(&program, format!("#!/bin/sh\n{script}\n"))?;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+        let made = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+        let file = std::fs::File::options().append(true).open(&program)?;
+        file.set_modified(made)?;
+        Ok(program)
+    };
+    let socket = Path::new("/run/phux.sock");
+    let found = || newest_of(&root, |program| lists(program, socket));
+    assert_eq!(found(), None);
+    let answers = "[ \"$1 $PHUX_SOCKET\" = \"ls /run/phux.sock\" ] && [ -n \"$_PHUX_HANDED_BY\" ]";
+    keep("v0.1.0", answers, 30)?;
+    let newer = keep("v0.2.0", answers, 20)?;
+    keep("blood.2", "exit 1", 10)?;
+    std::fs::create_dir_all(root.join("Versions/empty"))?;
+    std::os::unix::fs::symlink("blood.2", root.join("Versions/Current"))?;
+    assert_eq!(found(), Some(newer));
+    Ok(())
 }

@@ -177,6 +177,24 @@ pub(crate) fn printable(text: &str) -> String {
         .collect()
 }
 
+/// The same text with an escape in place of each control or bidi character.
+/// A tab stays: it only moves on.
+pub(crate) fn escaped(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_bad = |ch: char| ch != '\t' && (ch.is_control() || is_bidi_control(ch));
+    if !text.contains(is_bad) {
+        return text.into();
+    }
+    let mut said = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if is_bad(ch) {
+            said.extend(ch.escape_unicode());
+        } else {
+            said.push(ch);
+        }
+    }
+    said.into()
+}
+
 /// A name as a table cell: as is when it reads as one word, single-quoted
 /// when it is empty or holds whitespace or a quote, so `my work` cannot
 /// read as two columns. Control and bidi characters are dropped first.
@@ -214,7 +232,13 @@ fn width(text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, Table, key_values, name_cell};
+    use super::{Row, Table, escaped, key_values, name_cell};
+
+    #[test]
+    fn what_a_terminal_would_do_is_shown_instead() {
+        assert_eq!(escaped("a\tb é"), "a\tb é");
+        assert_eq!(escaped("a\x1b[2Jb\u{202e}"), "a\\u{1b}[2Jb\\u{202e}");
+    }
 
     /// An empty `tag ls` prints nothing, and `ls --all` with every host
     /// unreachable prints only those hosts' lines: no blank header row.

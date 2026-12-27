@@ -207,12 +207,12 @@ impl ComposerHost for Desk {
                 if let Some(status) = compose.status.get(session) {
                     (status.clone(), p.muted)
                 } else {
-                    return self.phone.as_ref().map(|_| {
+                    return Some(
                         rune::el()
                             .h(phux_design::tokens::SPACE.s2)
                             .inert()
-                            .a11y_hidden()
-                    });
+                            .a11y_hidden(),
+                    );
                 }
             }
         };

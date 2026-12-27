@@ -82,3 +82,17 @@ phux_app_open {"name":"chrome","browser":true,"url":"http://x","headless":true}
     spawn --app chrome --browser http://x --headless --json
 phux_app_close {"pane":"@1","confirm":true}
     kill --yes --json -- @1
+phux_share_ls {"name":"n","prefix":"p"}
+    share ls --json -- n p
+phux_share_read {"name":"n","path":"p","line":3}
+    share read --line 3 --json -- n p
+phux_share_edit {"name":"n","path":"p","base":"v","old":"-","new":"b"}
+    share edit --base v --new b --old=- --json -- n p
+phux_share_grep {"name":"n","pattern":"x","path":"p"}
+    share grep --json -- n x p
+phux_share_changes {"name":"n","since_seq":4}
+    share changes --after 4 --json -- n
+phux_share_rm {"name":"n","path":"p"}
+    share rm --json -- n p
+phux_share_write {"name":"n","path":"p","text":"-t","if_absent":true}
+    share write --if-absent --text=-t --json -- n p

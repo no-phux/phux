@@ -426,7 +426,9 @@ impl super::host::Server {
             grant,
             bearer,
             caller,
+            has_left,
             actor,
+            link,
         } = who;
         self.last_client += 1;
         let id = self.last_client;
@@ -465,6 +467,7 @@ impl super::host::Server {
             platform: hello.platform.as_deref().map(plain),
             features: features.take(1).cloned().collect(),
             caller,
+            has_left,
             actor,
             rights,
             calls: 0,
@@ -472,6 +475,7 @@ impl super::host::Server {
             kind,
             proof: (!grant.is_owner() || bearer.is_some())
                 .then_some(WatchedConnection { grant, bearer }),
+            link,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),

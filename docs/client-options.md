@@ -39,6 +39,10 @@ command palette and choose **Split on Another Host…**. Choose your host's
 Each pane shows its host, the new shell uses that host's working-directory
 defaults, and the split is saved in your workspace.
 
+## Browser
+
+`phux web` shows phux in a browser on this computer: [phux in a browser](./browser.md).
+
 ## Host colours
 
 Every client derives a host's colour from its name. To override it,

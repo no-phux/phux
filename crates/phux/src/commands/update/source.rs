@@ -116,9 +116,10 @@ impl Install {
             }
             InstallSource::Dnf => Some("sudo dnf upgrade phux".to_owned()),
             InstallSource::Cargo => Some(
-                "from a phux checkout, with its terminal UI:\n  \
-                 export PHUX_BLOOD_CLIENT=\"$PWD/target/blood/release/bphux\"\n  \
+                "from a phux checkout, with its terminal UI and its page for a browser:\n  \
+                 export PHUX_BLOOD_CLIENT=\"$PWD/target/blood/release/bphux\" PHUX_WEB_PAGE=\"$PWD/target/blood/web\"\n  \
                  nix develop -c bun tools/main.ts blood-client ~/.cache/phux/blood \"$PHUX_BLOOD_CLIENT\"\n  \
+                 nix develop -c bun tools/main.ts web-app build \"$PHUX_WEB_PAGE\"\n  \
                  nix develop -c cargo install --locked --path crates/phux"
                     .to_owned(),
             ),

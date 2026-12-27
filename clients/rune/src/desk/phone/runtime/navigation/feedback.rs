@@ -14,7 +14,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
             rt.update(|d, _| {
                 d.native = Some(crate::mobile::Platform::test());
                 d.set_accessibility(false, category);
-                d.phone.as_mut().unwrap().keyboard = false;
+                d.phone.keyboard = false;
                 d.open_phone_sessions();
             });
             settle_ticks(&mut rt);
@@ -24,7 +24,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
             let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
             let session = client.selected_session();
             let check_query = |rt: &Runtime<Desk>, query: &str| {
-                let phone = rt.state.phone.as_ref().unwrap();
+                let phone = &rt.state.phone;
                 assert_eq!(phone.query.text, query);
                 assert!(phone.query.focused);
                 assert!(!phone.keyboard, "terminal keyboard preference is unchanged");

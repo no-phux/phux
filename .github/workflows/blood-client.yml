@@ -25,6 +25,11 @@ jobs:
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
+      - name: The client in a browser, and its page
+        run: |
+          (cd tools && bun install --frozen-lockfile)
+          bun tools/main.ts web-app check
+          bun tools/main.ts web-app test .
       - name: Benchmarks
         run: |
           "$RUNNER_TEMP/pdev" bench blood/client

@@ -90,9 +90,7 @@ impl Desk {
     pub(super) fn lessons_tick(&mut self, tx: &mut Tx) -> bool {
         let now = tx.clock();
         let typing = self.phone_typing();
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         if phone.lessons.began.is_none() && typing {
             phone.lessons.began = Some(now);
             let seen = self.prefs.get::<u32>(PREF).unwrap_or(0);
@@ -133,9 +131,7 @@ impl Desk {
     }
 
     fn play_pad_lesson(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let Some(lessons) = self.phone.as_mut().map(|p| &mut p.lessons) else {
-            return false;
-        };
+        let lessons = &mut self.phone.lessons;
         let was = lessons.playing();
         let Some(start) = lessons.pad else {
             return false;
@@ -159,18 +155,14 @@ impl Desk {
     /// A tap on the pad asks how it works: show the finger now.
     pub(super) fn replay_pad_lesson(&mut self, tx: &mut Tx) {
         let now = tx.clock();
-        if let Some(phone) = self.phone.as_mut() {
-            phone.lessons.pad = Some(now);
-        }
+        self.phone.lessons.pad = Some(now);
         let _ = self.play_pad_lesson(now, tx);
     }
 
     /// A real drag on the pad: the finger it was shown has done its job.
     pub(super) fn stop_pad_lesson(&mut self) {
-        if let Some(phone) = self.phone.as_mut()
-            && phone.lessons.pad.take().is_some()
-        {
-            phone.lessons.shown.set(0.0);
+        if self.phone.lessons.pad.take().is_some() {
+            self.phone.lessons.shown.set(0.0);
         }
     }
 }

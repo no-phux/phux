@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn the_phone_host_reports_transparency_and_text_size() {
-        let mut desk = desk().with_phone(true);
+        let mut desk = desk();
         let before = version(&desk);
         assert!(desk.set_accessibility(true, "UICTContentSizeCategoryAccessibilityXXXL"));
         assert!(desk.reduce_transparency());
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn the_phone_host_reports_bold_text_and_its_tokens_follow() {
         use crate::ui::tokens::phone::Scale;
-        let mut desk = desk().with_phone(true);
+        let mut desk = desk();
         let plain = Tokens::for_phone(&desk, true, None, Scale::Free);
         assert!(desk.set_bold_text(true));
         assert!(!desk.set_bold_text(true), "no change twice");

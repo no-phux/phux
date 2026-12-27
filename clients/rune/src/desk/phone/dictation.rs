@@ -27,9 +27,7 @@ impl Desk {
             return;
         }
         let wait = self.new_wait();
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         phone.dictations.push_back(Dictation {
             session: session.to_owned(),
             text: text.to_owned(),
@@ -47,16 +45,14 @@ impl Desk {
 
     /// Show the dictation's session, then send. True while it still waits.
     fn follow_words(&mut self) -> bool {
-        let Some(mut dictation) = self.phone.as_mut().and_then(|p| p.dictations.pop_front()) else {
+        let Some(mut dictation) = self.phone.dictations.pop_front() else {
             return false;
         };
         let waits = match self.wait_over(&mut dictation.wait) {
             Some(over) => self.dictation_not_sent(&over, dictation),
             None => self.dictation_step(dictation),
         };
-        let Some(phone) = self.phone.as_mut() else {
-            return false;
-        };
+        let phone = &mut self.phone;
         if let Some(waiting) = waits {
             phone.dictations.push_front(waiting);
         }
@@ -176,9 +172,7 @@ impl Desk {
 
     /// Into `owner`'s composer and sent, or added to a draft already there.
     fn deliver_dictation(&mut self, owner: &super::composer::Owner, text: &str) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
+        let phone = &mut self.phone;
         let draft = phone.composer.draft_entry(owner);
         let focused = draft.edit.focused;
         // A draft of the user's own there is theirs: the words join it, to be

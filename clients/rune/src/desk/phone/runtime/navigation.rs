@@ -205,12 +205,12 @@ fn a_slow_pick_does_not_clear_a_newer_search() {
         d.open_phone_sessions();
         d.phone_pick_pane(&ResourceId::local(3), "phux");
         assert!(d.phone_picking().is_some());
-        d.phone.as_mut().unwrap().query.replace_text("editor");
+        d.phone.query.replace_text("editor");
         d.phone_search_edited(tx);
     });
     rt.update(Desk::pass_pick_hold);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "editor");
+    assert_eq!(rt.state.phone.query.text, "editor");
     assert!(rt.state.phone_picking().is_none());
 }
 
@@ -249,12 +249,12 @@ fn session_search_filters_and_drawn_keys_stay_in_the_field() {
         rt.frame(index as f64 / 60.0);
     }
     settle_ticks(&mut rt);
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
+    assert_eq!(rt.state.phone.query.text, "empty");
     assert!(rt.find("phone-session-1").is_none());
     assert!(rt.find("phone-session-2").is_some());
     rt.update(|d, tx| d.soft(&Soft::Key(Key::Enter), tx));
     assert!(!rt.state.phone_keyboard_visible());
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
+    assert_eq!(rt.state.phone.query.text, "empty");
     no_terminal_input(&client);
 }
 
@@ -319,7 +319,7 @@ fn a_higher_modal_owns_soft_keys_even_with_session_search_retained_underneath() 
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|d, _| d.inbox.open = true);
     rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
-    assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "");
+    assert_eq!(rt.state.phone.query.text, "");
     assert_eq!(rt.state.modal(), Some(Modal::Inbox));
     no_terminal_input(&client);
 }

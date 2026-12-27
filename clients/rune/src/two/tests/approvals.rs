@@ -8,7 +8,7 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::{BUILD, Phone};
 use crate::desk::Desk;
-use crate::desk::phone::Phone as DeskPhone;
+
 use crate::test_support::notice;
 
 fn held(id: char) -> Approval {
@@ -156,6 +156,6 @@ fn a_list_that_did_not_come_is_asked_for_again() {
     let code = ErrorCode::InternalError;
     phone.scene.fails(number, code, "it broke");
     phone.turn();
-    let on = phone.rt.state.phone.as_mut().and_then(DeskPhone::two_mut);
+    let on = phone.rt.state.phone.two_mut();
     assert!(on.unwrap().two.listen_again().is_some());
 }

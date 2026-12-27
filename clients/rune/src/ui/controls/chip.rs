@@ -31,12 +31,7 @@ pub(crate) fn pane_chip(content: El, room: Room, edge: Option<Color>, t: &Tokens
         Some(edge) => chip.border(s.hairline, edge),
         None => chip,
     };
-    let chip = if t.touch() {
-        chip.continuous_corners()
-    } else {
-        chip
-    };
-    chip.child(content)
+    chip.continuous_corners().child(content)
 }
 
 /// A caption-sized chip: `words` in `ink`, after an optional symbol.

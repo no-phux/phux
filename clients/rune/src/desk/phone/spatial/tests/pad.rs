@@ -23,9 +23,9 @@ fn arrows(client: &Client) -> Vec<PhysicalKey> {
 
 #[test]
 fn a_finger_resting_out_on_the_pad_repeats_its_arrow_until_it_lifts() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     rt.poll = Some(Desk::poll);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     let (x, y) = rt.find("phone-pad").unwrap();
     let _ = arrows(&client);
@@ -63,10 +63,10 @@ fn a_finger_resting_out_on_the_pad_repeats_its_arrow_until_it_lifts() {
 
 #[test]
 fn a_repeat_keeps_coming_through_a_resting_finger_s_jitter() {
-    let (client, mut rt) = fixture(true);
+    let (client, mut rt) = fixture();
     // No poll: every repeat that comes due reaches a move first, as one
     // does whenever the host hands a touch over before the frame's poll.
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     let (x, y) = rt.find("phone-pad").unwrap();
     let mut seconds = 10.0;
@@ -100,11 +100,11 @@ fn a_repeat_keeps_coming_through_a_resting_finger_s_jitter() {
 
 #[test]
 fn a_latch_ticks_as_it_toggles() {
-    let (_, mut rt) = fixture(true);
-    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    let (_, mut rt) = fixture();
+    rt.update(|d, _| d.phone.keyboard = true);
     settle_springs(&mut rt);
     let _ = rt.take_haptics();
     tap(&mut rt, "phone-latch-Control", 0.1);
-    assert!(rt.state.phone.as_ref().unwrap().ctrl);
+    assert!(rt.state.phone.ctrl);
     assert_eq!(Feedback::taken(&mut rt), Some(Feedback::Step));
 }

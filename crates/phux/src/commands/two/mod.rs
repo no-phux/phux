@@ -58,6 +58,7 @@ mod resource;
 mod restore;
 mod search;
 mod send_keys;
+mod share;
 mod snapshot;
 mod start;
 pub(crate) mod started;
@@ -67,6 +68,7 @@ mod upload;
 mod view;
 mod wait;
 mod watch;
+mod web;
 mod wheel;
 pub(crate) mod worktree;
 
@@ -466,6 +468,7 @@ async fn with_files(two: Two, command: Command) -> Done {
         Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Organize(args) => organize::run(two, args).await,
+        Command::Share(args) => share::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => Box::pin(in_a_block(two, other)).await,
     }
@@ -506,6 +509,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
+        Command::Web(args) => web::run(two, args).await,
         other => to_keep(two, other).await,
     }
 }

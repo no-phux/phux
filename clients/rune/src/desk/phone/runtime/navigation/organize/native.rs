@@ -28,7 +28,7 @@ fn native_menu_answer_expires_on_a_new_search() {
     let (_, mut rt, request) = asked();
     crate::mobile::menu_dismiss(&mut rt, request);
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().query.replace_text("editor");
+        d.phone.query.replace_text("editor");
         d.phone_search_edited(tx);
     });
     refused(&mut rt, request);

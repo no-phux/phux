@@ -12,7 +12,6 @@ use rune::Tx;
 
 use super::OnPhone;
 use super::version::NAME;
-use crate::desk::phone::Phone;
 use crate::desk::{Desk, NoticeKind};
 use crate::links;
 
@@ -90,7 +89,7 @@ impl Desk {
         }
         let gone = || crate::desk::notice::NOT_CONNECTED.to_owned();
         let waker = self.waker.clone();
-        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        let on = self.phone.two_mut();
         let on = on.ok_or_else(gone)?;
         if on.ports.is_none() {
             let (way, waker) = on.way().zip(waker).ok_or_else(gone)?;
@@ -103,7 +102,7 @@ impl Desk {
 
     /// End a port that is had here.
     pub(super) fn stop_port_of_two(&mut self, local: std::net::SocketAddr) {
-        let on = self.phone.as_ref().and_then(Phone::two);
+        let on = self.phone.two();
         let ports = on.and_then(|on| on.ports.as_ref());
         if ports.is_some_and(|ports| ports.close(local)) {
             let words = format!("Stopped forwarding localhost:{}", local.port());
@@ -113,9 +112,7 @@ impl Desk {
 
     /// Say what became of the ports of the computers this phone holds.
     pub(super) fn poll_ports_of_two(&mut self) -> bool {
-        let Some(slot) = self.phone.as_ref().map(|phone| &phone.two) else {
-            return false;
-        };
+        let slot = &self.phone.two;
         let said: Vec<_> = slot.all().flat_map(OnPhone::hear_ports).collect();
         let is_news = !said.is_empty();
         for (kind, words) in said {

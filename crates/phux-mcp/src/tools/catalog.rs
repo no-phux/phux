@@ -18,9 +18,9 @@ pub(crate) fn catalog() -> Value {
     tools
 }
 
-/// The catalog this process serves.
+/// The catalog this process serves: with a share key, only what is for shares.
 pub(crate) fn served_catalog() -> Value {
-    crate::verb::without_outputs(catalog())
+    crate::verb::without_outputs(crate::share_tools::served(catalog()))
 }
 
 /// The core pane tools, first in the catalog.
