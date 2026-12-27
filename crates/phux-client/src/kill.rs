@@ -126,7 +126,7 @@ impl KillOutcome {
     /// A federated result retains each host's exact result rather than
     /// reducing a mixed outcome to one refusal.
     #[must_use]
-    pub fn from_result(result: CommandResult) -> Self {
+    pub(crate) fn from_result(result: CommandResult) -> Self {
         match result {
             CommandResult::Ok => Self::Killed,
             CommandResult::Error { message, .. } => Self::Refused(message),

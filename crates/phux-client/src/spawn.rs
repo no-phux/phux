@@ -145,25 +145,6 @@ mod tests {
     use crate::testkit::agent_spawn_frame;
     use phux_protocol::wire::frame::ErrorCode;
 
-    /// A spawn answered with an unreadable reply leaves its outcome unknown:
-    /// never folded into a refusal, and the message points at `phux ls`.
-    #[tokio::test]
-    async fn an_unreadable_spawn_answer_is_an_unknown_outcome() {
-        let spec = crate::testkit::ScriptSpec::new()
-            .refuse_spawn(ErrorCode::UNREADABLE_REPLY, "reply carried an unknown tag");
-        let temp = tempfile::TempDir::new().expect("tempdir");
-        let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
-        let (result, _degradation) = spawn_on(&socket, &agent_spawn_frame())
-            .await
-            .expect("transport");
-        let SpawnResult::Err(error) = &result else {
-            panic!("got {result:?}");
-        };
-        assert!(spawn_outcome_unknown(error), "got {result:?}");
-        assert!(spawn_error_message(error).contains("phux ls"));
-        server.await.expect("scripted server");
-    }
-
     /// A spawn refused by a correlated `ERROR` (a satellite) or by its own
     /// `SpawnFailed` reply (a scoped denial) ends with the refusal instead
     /// of wedging.

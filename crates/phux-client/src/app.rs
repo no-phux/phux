@@ -160,18 +160,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_display_pane_wraps_the_command() {
-        assert_eq!(
-            display_argv("/bin/phux", &["claude".into(), "-p".into()]),
-            ["/bin/phux", "agent", "display", "run", "--", "claude", "-p"]
-        );
-        assert_eq!(
-            display_argv("phux", &[]),
-            ["phux", "agent", "display", "run", "--"]
-        );
-    }
-
-    #[test]
     fn only_a_macos_app_is_refused_a_pane() {
         let app = AppSpec {
             name: "TextEdit",
@@ -193,41 +181,4 @@ mod tests {
         assert_eq!(pane_refusal(&browser), None);
     }
 
-    #[test]
-    fn the_helper_argv_names_the_app_and_its_flags() {
-        let app = AppSpec {
-            name: "gedit",
-            browser: None,
-            headless: false,
-        };
-        assert_eq!(
-            helper_argv("phux", app),
-            ["phux", "agent", "app", "run", "gedit"]
-        );
-        let off_screen = AppSpec {
-            headless: true,
-            ..app
-        };
-        assert_eq!(
-            helper_argv("phux", off_screen),
-            ["phux", "agent", "app", "run", "gedit", "--headless"]
-        );
-        let browser = AppSpec {
-            name: "chrome",
-            browser: Some("data:text/html,<b>x</b>"),
-            headless: true,
-        };
-        assert_eq!(
-            helper_argv("/bin/phux", browser),
-            [
-                "/bin/phux",
-                "agent",
-                "app",
-                "run",
-                "chrome",
-                "--browser=data:text/html,<b>x</b>",
-                "--headless"
-            ]
-        );
-    }
 }

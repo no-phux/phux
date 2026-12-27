@@ -130,22 +130,6 @@ impl OrgFixture {
         self
     }
 
-    /// `RESOURCE_TERMINATE` is accepted but the activation never ends: a
-    /// process that ignores the signal.
-    #[must_use]
-    pub(crate) const fn terminate_holds(mut self) -> Self {
-        self.terminate_holds = true;
-        self
-    }
-
-    /// A seed launch fails as the server records it before answering the
-    /// create: the activation `Failed`, carrying `diagnostic`.
-    #[must_use]
-    pub(crate) const fn launches_fail(mut self, diagnostic: phux_protocol::api::LaunchDiagnostic) -> Self {
-        self.failing_launch = Some(diagnostic);
-        self
-    }
-
     const fn fresh(&mut self) -> [u8; 16] {
         self.counter += 1;
         let mut bytes = [0x5a; 16];
@@ -177,16 +161,6 @@ impl OrgFixture {
                 .with_lifetime(lifetime)
                 .with_live(Some(live)),
         );
-        key
-    }
-
-    /// Add the designated Intake session (legacy fixture method name).
-    pub(crate) fn inbox_session(&mut self, name: &str) -> SessionKey {
-        let key = self.session(name, SessionLifetime::Persistent);
-        self.inbox = Some(key);
-        if let Some(record) = self.session_mut(&key) {
-            record.awaiting_organization = true;
-        }
         key
     }
 

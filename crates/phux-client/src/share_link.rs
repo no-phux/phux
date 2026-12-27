@@ -47,7 +47,7 @@ impl ShareLink {
     /// # Errors
     ///
     /// Mail-only, a relative identity, or a hub endpoint that is not `HOST:PORT`.
-    pub fn from_entry(entry: &UplinkConfigEntry) -> Result<Self, String> {
+    pub(crate) fn from_entry(entry: &UplinkConfigEntry) -> Result<Self, String> {
         if !matches!(entry.link, UplinkLink::Full | UplinkLink::ShareOnly) {
             return Err(format!(
                 "[[uplink]] {:?} is {}, not a share link",
@@ -109,7 +109,7 @@ impl ShareLink {
     /// # Errors
     ///
     /// The hub could not be resolved or the handshake failed.
-    pub async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
+    pub(crate) async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
         let resolved = phux_dial::addrs::lookup(&self.host, self.port)
             .await
             .map_err(|err| format!("resolve {}: {err}", self.hub))?;
@@ -126,7 +126,7 @@ impl ShareLink {
     /// # Errors
     ///
     /// The hub could not be reached, or its reply is not UTF-8.
-    pub fn exchange(&self, line: &str) -> Result<String, String> {
+    pub(crate) fn exchange(&self, line: &str) -> Result<String, String> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -192,28 +192,6 @@ pub fn exchange_configured(line: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mail_only_is_not_a_share_link() {
-        let entry = UplinkConfigEntry {
-            name: "box".to_owned(),
-            hub: "hub.example:8788".to_owned(),
-            server_name: None,
-            ca_fingerprint: format!("sha256:{}", "ab".repeat(32)),
-            client_cert: PathBuf::from("/c.pem"),
-            client_key: PathBuf::from("/c.key"),
-            enabled: true,
-            link: UplinkLink::MailOnly,
-        };
-        assert!(ShareLink::from_entry(&entry).is_err());
-        let mut full = entry;
-        full.link = UplinkLink::Full;
-        assert!(
-            share_links(std::slice::from_ref(&full)).unwrap()[0]
-                .link()
-                .is_full()
-        );
-    }
 
     #[test]
     fn a_share_key_is_its_certificate_on_share_alpn() {

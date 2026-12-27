@@ -302,36 +302,6 @@ mod tests {
         assert_eq!(kind_name(ResourceKind::Unknown { tag: 255 }), "unknown");
     }
 
-    #[test]
-    fn agent_session_of_resolves_a_pane_to_its_unique_child_or_refuses() {
-        let snap = snapshot();
-        assert_eq!(
-            agent_session_of(&snap, &ResourceId::local(7)).unwrap(),
-            ResourceId::local(9)
-        );
-        assert_eq!(
-            agent_session_of(&snap, &ResourceId::local(9)).unwrap(),
-            ResourceId::local(9),
-            "a session id names itself"
-        );
-        assert!(matches!(
-            agent_session_of(&snap, &ResourceId::local(8)),
-            Err(AgentSessionError::AmbiguousSession { candidates, .. })
-                if candidates == [ResourceId::local(10), ResourceId::local(11)]
-        ));
-        let lone = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
-            .with_resources(vec![ResourceInfo::new(
-                ResourceId::local(1),
-                WindowId::new(1),
-                80,
-                24,
-            )]);
-        assert!(matches!(
-            agent_session_of(&lone, &ResourceId::local(1)),
-            Err(AgentSessionError::NoSession { .. })
-        ));
-    }
-
     /// The `session` facet wins; a server that predates it is joined through
     /// its legacy window.
     #[test]

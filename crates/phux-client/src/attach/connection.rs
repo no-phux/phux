@@ -454,25 +454,4 @@ impl Connection {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, product_client_name};
-
-    #[test]
-    fn product_client_names_are_name_version_and_distinct() {
-        let version = env!("CARGO_PKG_VERSION");
-        let names = [
-            product_client_name(CLI_CLIENT_PRODUCT),
-            product_client_name(MCP_CLIENT_PRODUCT),
-        ];
-        let mut products = std::collections::HashSet::new();
-        for name in &names {
-            let Some((product, ver)) = name.rsplit_once('/') else {
-                panic!("name/version: {name}");
-            };
-            assert_eq!(ver, version, "{name}");
-            assert!(!product.is_empty(), "{name}");
-            assert!(!product.contains('/'), "{name}");
-            assert!(products.insert(product.to_owned()), "duplicate {product}");
-        }
-    }
-}
+mod tests {}

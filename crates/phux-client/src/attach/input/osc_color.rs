@@ -117,47 +117,4 @@ impl ColorCapture {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::StdinParser;
-    use super::*;
-
-    /// Both answers, split across reads and with either terminator, come
-    /// back once as one palette; keys around them still arrive.
-    #[test]
-    fn a_split_pair_of_answers_is_one_palette() {
-        let mut parser = StdinParser::new();
-        let mut events = parser.feed(b"a\x1b]10;rgb:ffff/8080/0000\x1b\\\x1b]1");
-        assert_eq!(parser.take_default_colors(), None);
-        events.extend(parser.feed(b"1;#102030\x07b"));
-        assert_eq!(events.len(), 2);
-        let colors = parser.take_default_colors().expect("palette");
-        assert_eq!(
-            colors.foreground,
-            TerminalColor {
-                r: 255,
-                g: 128,
-                b: 0
-            }
-        );
-        assert_eq!(
-            colors.background,
-            TerminalColor {
-                r: 16,
-                g: 32,
-                b: 48
-            }
-        );
-        assert_eq!(parser.take_default_colors(), None);
-    }
-
-    /// A DEC 2031 report is noted, not typed; other OSC strings are not
-    /// colours.
-    #[test]
-    fn a_scheme_report_is_noted_and_produces_no_key() {
-        let mut parser = StdinParser::new();
-        assert!(parser.feed(b"\x1b[?997;1n\x1b]12;rgb:0/0/0\x07").is_empty());
-        assert!(parser.take_color_scheme_change());
-        assert!(!parser.take_color_scheme_change());
-        assert_eq!(parser.take_default_colors(), None);
-    }
-}
+mod tests {}

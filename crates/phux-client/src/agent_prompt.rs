@@ -17,8 +17,6 @@
 
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::PasteTrust;
-#[cfg(test)]
-use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
 mod outcome;
 mod verdict;

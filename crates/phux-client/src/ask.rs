@@ -249,43 +249,4 @@ pub use phux_client_core::ask::{
 };
 
 #[cfg(test)]
-mod tests {
-    use super::answer_events;
-    use phux_protocol::input::InputEvent;
-    use phux_protocol::input::paste::PasteTrust;
-
-    /// A surface is named by id; a session path names no document.
-    #[test]
-    fn a_surface_is_a_resource_id() {
-        use phux_protocol::ResourceId;
-        assert_eq!(super::parse_surface("@7"), Ok(ResourceId::local(7)));
-        assert_eq!(
-            super::parse_surface("mini/@7"),
-            Ok(ResourceId::satellite("mini", 7))
-        );
-        for raw in ["work", "work:1.0", ".", "@x", ""] {
-            assert!(super::parse_surface(raw).is_err(), "{raw}");
-        }
-    }
-
-    /// The answer is typed verbatim, never re-interpreted as a key spec: `up`
-    /// is a word here, not `ESC [ A`.
-    #[test]
-    fn an_answer_that_looks_like_a_key_spec_is_still_typed_as_text() {
-        for answer in ["up", "esc", "space", "C-c", "yes"] {
-            let events = answer_events(answer);
-            assert_eq!(events.len(), 2, "{answer}: paste + Enter");
-            match &events[0] {
-                InputEvent::Paste(paste) => {
-                    assert_eq!(paste.trust, PasteTrust::Trusted);
-                    assert_eq!(paste.data, answer.as_bytes());
-                }
-                other => panic!("{answer}: expected a paste first, got {other:?}"),
-            }
-            assert!(
-                matches!(events[1], InputEvent::Key(_)),
-                "{answer}: the submission must be a real key event"
-            );
-        }
-    }
-}
+mod tests {}

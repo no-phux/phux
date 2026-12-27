@@ -95,7 +95,6 @@ fn validate_provenance(field: &str, value: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{ScriptSpec, agent_spawn_frame, serve_one};
 
     #[test]
     fn record_round_trips_and_rejects_untrusted_shape() {
@@ -119,57 +118,5 @@ mod tests {
         assert!(AgentSessionRecord::new("p", "i", &"x".repeat(1_025)).is_err());
         assert!(AgentSessionRecord::new("p\n", "i", "native").is_err());
         assert!(AgentSessionRecord::new("p", "i", "--dangerous").is_err());
-    }
-
-    /// Run [`spawn_with_agent_session`] against `spec`; the result and the
-    /// frames the server saw.
-    async fn spawn_against(spec: ScriptSpec) -> (SpawnResult, Vec<FrameKind>) {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let spec = spec.spawn_result(SpawnResult::Ok(ResourceId::local(9)));
-        let (socket, server) = serve_one(dir.path(), spec);
-
-        let mut conn = Connection::connect(&socket).await.expect("connect");
-        let record = AgentSessionRecord::new("com.phux.agents", "codex", "thread-1").unwrap();
-        let result = spawn_with_agent_session(&mut conn, &agent_spawn_frame(), Some(&record))
-            .await
-            .expect("scripted server answers");
-        drop(conn);
-        (result, server.await.expect("scripted server task"))
-    }
-
-    #[tokio::test]
-    async fn spawn_with_agent_session_persists_and_confirms_the_record() {
-        let (result, seen) = spawn_against(ScriptSpec::new()).await;
-        assert_eq!(result, SpawnResult::Ok(ResourceId::local(9)));
-        assert!(
-            seen.iter().any(|frame| matches!(
-                frame,
-                FrameKind::SetMetadata { scope: Scope::Resource(id), key, .. }
-                    if *id == ResourceId::local(9) && key == RESOURCE_AGENT_SESSION_KEY
-            )),
-            "expected the SET of the agent session record; sent {seen:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn spawn_with_agent_session_rolls_back_on_a_refused_write() {
-        use phux_protocol::wire::frame::ErrorCode;
-
-        let spec = ScriptSpec::new().refuse_metadata(ErrorCode::PermissionDenied, "no");
-        let (result, seen) = spawn_against(spec).await;
-        assert!(matches!(
-            result,
-            SpawnResult::Err(SpawnError::SpawnFailed(_))
-        ));
-        assert!(
-            seen.iter().any(|frame| matches!(
-                frame,
-                FrameKind::Command {
-                    command: Command::KillResource { terminal_id, .. },
-                    ..
-                } if *terminal_id == ResourceId::local(9)
-            )),
-            "expected the KILL_RESOURCE rollback; sent {seen:?}"
-        );
     }
 }

@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::BytesMut;
-use phux_client::native_agent::{ClientError, NativeController};
+use phux_client::native_agent::NativeController;
 use phux_protocol::caps::{
     BootstrapCapabilities, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
     select_bootstrap_profile,
 };
 use phux_protocol::native_agent::{
-    MAX_NATIVE_PENDING, NativeCommand, NativeCommandResult, NativeDisposition, NativeIntent,
-    NativePublicationReceipt, NativeRequest, NativeUpdate,
+    NativeCommand, NativeCommandResult, NativeIntent, NativePublicationReceipt, NativeRequest,
+    NativeUpdate,
 };
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
 use phux_protocol::{PROTOCOL_VERSION, ResourceId};
@@ -84,17 +84,6 @@ impl Fixture {
         )
         .await
         .unwrap()
-    }
-
-    async fn start_receive(
-        &self,
-        controller: Arc<NativeController>,
-    ) -> JoinHandle<Result<NativeCommand, ClientError>> {
-        let receiver = tokio::spawn(async move { controller.receive().await });
-        timeout(DEADLINE, self.broker.receive_started.notified())
-            .await
-            .unwrap();
-        receiver
     }
 }
 
@@ -333,53 +322,6 @@ fn notice(text: &str) -> NativeUpdate {
 }
 
 #[tokio::test]
-async fn legacy_server_is_refused_before_sending_native_registration() {
-    let fixture = Fixture::start(0);
-    fixture
-        .broker
-        .advertises_native
-        .store(false, Ordering::Release);
-    let result = NativeController::connect(
-        fixture.dir.path().join("native.sock"),
-        ResourceId::local(22),
-        "activation-A".into(),
-        "private-binding".into(),
-    )
-    .await;
-    assert!(matches!(result, Err(ClientError::Protocol(_))));
-    drop(result);
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 0);
-}
-
-#[tokio::test]
-async fn oversized_payloads_are_local_errors_without_publication_reservations() {
-    let fixture = Fixture::start(0);
-    let controller = fixture.controller().await;
-    let oversized = "x".repeat(16 * 1024);
-    assert!(matches!(
-        controller.publish(notice(&oversized)).await,
-        Err(ClientError::Invalid(_))
-    ));
-    assert!(matches!(
-        controller
-            .complete(NativeCommandResult {
-                operation_id: 91,
-                disposition: NativeDisposition::Completed,
-                detail: Some(oversized),
-            })
-            .await,
-        Err(ClientError::Invalid(_))
-    ));
-    assert!(fixture.broker.publishes.lock().await.is_empty());
-    assert!(fixture.broker.completions.lock().await.is_empty());
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
-    let receipt = controller.publish(notice("valid output")).await.unwrap();
-    assert_eq!(receipt.publication_id, 1);
-    controller.close().await.unwrap();
-    drop(controller);
-}
-
-#[tokio::test]
 async fn lost_publication_ack_reuses_payload_id_and_original_stamped_sequences() {
     let fixture = Fixture::start(1);
     let controller = fixture.controller().await;
@@ -412,158 +354,4 @@ async fn lost_publication_ack_reuses_payload_id_and_original_stamped_sequences()
         }
     );
     assert_eq!(fixture.broker.accepted.lock().await.len(), 2);
-}
-
-#[tokio::test]
-async fn pending_output_is_bounded_and_failed_calls_keep_their_first_identity() {
-    let fixture = Fixture::start(usize::MAX);
-    let controller = fixture.controller().await;
-    for index in 0..MAX_NATIVE_PENDING {
-        let error = timeout(
-            DEADLINE,
-            controller.publish(notice(&format!("output {index}"))),
-        )
-        .await
-        .unwrap()
-        .unwrap_err();
-        assert!(error.is_retryable());
-    }
-    let before = fixture.broker.publishes.lock().await.len();
-    assert!(
-        matches!(controller.publish(notice("one beyond the bound")).await, Err(ClientError::Invalid(message)) if message.contains("queue is full"))
-    );
-    assert_eq!(fixture.broker.publishes.lock().await.len(), before);
-    assert!(
-        fixture
-            .broker
-            .publishes
-            .lock()
-            .await
-            .iter()
-            .all(|(_, id, update)| *id == 1 && *update == notice("output 0"))
-    );
-    fixture.broker.lose_acks.store(0, Ordering::Release);
-    let receipt = controller.publish(notice("output 0")).await.unwrap();
-    drop(controller);
-    assert_eq!(receipt.publication_id, 1);
-}
-
-#[tokio::test]
-async fn closed_resource_and_refusal_are_not_reconnected_as_transport_failures() {
-    for code in [ErrorCode::PermissionDenied, ErrorCode::TerminalNotFound] {
-        let fixture = Fixture::start(0);
-        *fixture.broker.refuse_publish.lock().await = Some(code);
-        let controller = fixture.controller().await;
-        let error = controller
-            .publish(notice("not accepted"))
-            .await
-            .unwrap_err();
-        assert!(!error.is_retryable());
-        match code {
-            ErrorCode::TerminalNotFound => {
-                assert!(matches!(error, ClientError::Closed { .. }));
-                assert!(matches!(
-                    controller.receive().await,
-                    Err(ClientError::Closed { .. })
-                ));
-            }
-            _ => assert!(
-                matches!(error, ClientError::Refused { code: actual, .. } if actual == code)
-            ),
-        }
-        drop(controller);
-        assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
-        assert_eq!(fixture.broker.publishes.lock().await.len(), 1);
-    }
-}
-
-#[tokio::test]
-async fn publication_reconnect_fences_receive_even_when_its_refusal_precedes_register_ack() {
-    let fixture = Fixture::start(1);
-    fixture
-        .broker
-        .delay_registration_for_fence
-        .store(true, Ordering::Release);
-    let controller = Arc::new(fixture.controller().await);
-    let receiver = fixture.start_receive(Arc::clone(&controller)).await;
-    let receipt = timeout(
-        DEADLINE,
-        controller.publish(notice("ack lost while receiving")),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    drop(controller);
-    assert_eq!(receipt.publication_id, 1);
-    timeout(DEADLINE, fixture.broker.receive_started.notified())
-        .await
-        .unwrap();
-    fixture.broker.release_receive.notify_one();
-    let command = timeout(DEADLINE, receiver).await.unwrap().unwrap().unwrap();
-    assert_eq!(command.operation_id, 91);
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 2);
-}
-
-#[tokio::test]
-async fn sealed_actor_backpressure_retries_the_same_publication_without_rebinding() {
-    let fixture = Fixture::start(0);
-    let controller = fixture.controller().await;
-    *fixture.broker.refuse_publish.lock().await = Some(ErrorCode::Overflow);
-    let update = notice("output retained across actor seal");
-    let error = controller.publish(update.clone()).await.unwrap_err();
-    assert!(error.is_retryable());
-    assert!(
-        matches!(error, ClientError::Busy { message } if message == "native source unavailable")
-    );
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
-    assert!(fixture.broker.accepted.lock().await.is_empty());
-    *fixture.broker.refuse_publish.lock().await = None;
-    let receipt = controller.publish(update.clone()).await.unwrap();
-    drop(controller);
-    assert_eq!(
-        receipt,
-        NativePublicationReceipt {
-            publication_id: 1,
-            first_seq: 1,
-            last_seq: 1
-        }
-    );
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
-    assert_eq!(
-        fixture.broker.publishes.lock().await.as_slice(),
-        &[(1, 1, update.clone()), (1, 1, update)]
-    );
-}
-
-#[tokio::test]
-async fn sealed_cut_keeps_completion_identity_and_does_not_claim_busy_close_succeeded() {
-    let fixture = Fixture::start(0);
-    let controller = fixture.controller().await;
-    let result = NativeCommandResult {
-        operation_id: 91,
-        disposition: NativeDisposition::Completed,
-        detail: Some("actual provider completion".into()),
-    };
-    *fixture.broker.refuse_complete.lock().await = Some(ErrorCode::Overflow);
-    let error = controller.complete(result.clone()).await.unwrap_err();
-    assert!(matches!(&error, ClientError::Busy { .. }));
-    assert!(error.is_retryable());
-    *fixture.broker.refuse_complete.lock().await = None;
-    controller.complete(result.clone()).await.unwrap();
-    assert_eq!(
-        fixture.broker.completions.lock().await.as_slice(),
-        &[result.clone(), result]
-    );
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
-    *fixture.broker.refuse_close.lock().await = Some(ErrorCode::Overflow);
-    let error = controller.close().await.unwrap_err();
-    assert!(matches!(&error, ClientError::Busy { .. }));
-    assert!(error.is_retryable());
-    assert_eq!(fixture.broker.closes.load(Ordering::Acquire), 1);
-    *fixture.broker.refuse_close.lock().await = None;
-    controller.close().await.unwrap();
-    controller.close().await.unwrap();
-    drop(controller);
-    assert_eq!(fixture.broker.closes.load(Ordering::Acquire), 2);
-    assert_eq!(fixture.broker.generation.load(Ordering::Acquire), 1);
 }

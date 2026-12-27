@@ -1,9 +1,7 @@
 use bytes::Bytes;
 use phux_protocol::caps::{BootstrapStreamProfile, ServerFeatureExtSet, ServerFeatureSet};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{
-    CommandResult, ErrorCode, FrameKind, MoveResult, Scope, SpawnResult,
-};
+use phux_protocol::wire::frame::{CommandResult, ErrorCode, FrameKind, Scope, SpawnResult};
 use phux_protocol::wire::info::SessionSnapshot;
 
 #[cfg(doc)]
@@ -34,25 +32,6 @@ pub(crate) const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSe
             ServerFeatureExt::NativeAgentLaunch,
         ]),
     )
-}
-
-/// A bearer-authenticated `whoami` record, for the whoami tests of each shell.
-#[must_use]
-pub(crate) fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
-    phux_protocol::wire::frame::WhoamiRecord {
-        schema_version: 1,
-        principal: Some("phone".to_owned()),
-        credential_id: Some("0123abcd".to_owned()),
-        auth_route: "bearer-quic".to_owned(),
-        peer_uid: None,
-        serving_user: phux_protocol::wire::frame::ServingUser {
-            uid: 501,
-            name: Some("me".to_owned()),
-        },
-        host: "mini".to_owned(),
-        server_version: "0.30.0".to_owned(),
-        ssh_client: None,
-    }
 }
 
 /// A snapshot from a hub: one local session, a live satellite with one
@@ -155,22 +134,6 @@ impl ScriptSpec {
         }
     }
 
-    /// The synthesized raw-VT bootstrap the server pushes before the
-    /// `ATTACH_RESOURCE` acknowledgement.
-    #[must_use]
-    pub(crate) fn priming_snapshot(
-        mut self,
-        terminal: &ResourceId,
-        cols: u16,
-        rows: u16,
-        replay: &[u8],
-    ) -> Self {
-        let ids = [FIXTURE_STREAM_ID.get(), FIXTURE_BOOTSTRAP_ID.get()];
-        self.priming =
-            phux_wire_fixtures::bootstrap_frames(terminal, ids, [cols, rows], replay).to_vec();
-        self
-    }
-
     /// The retained `AgentEventsJsonlV1` transcript pushed before the
     /// `ATTACH_RESOURCE` acknowledgement of an `AgentSession` resource.
     ///
@@ -246,14 +209,6 @@ impl ScriptSpec {
     #[must_use]
     pub(crate) fn append_result(mut self, result: CommandResult) -> Self {
         self.append_result = Some(result);
-        self
-    }
-
-    /// What every `APPLY_INPUT` is answered with: `Error { code:
-    /// PRECONDITION_FAILED, .. }` for a pane someone keeps typing into.
-    #[must_use]
-    pub(crate) fn apply_result(mut self, result: CommandResult) -> Self {
-        self.apply_result = Some(result);
         self
     }
 
@@ -369,27 +324,11 @@ impl ScriptSpec {
         self
     }
 
-    /// Make `SET_METADATA` on this `(scope, key)` a silent no-op, as an
-    /// oversized value or a racing writer looks from this session. Pair
-    /// with [`Self::stored_metadata`] to seed what a confirming read sees.
-    #[must_use]
-    pub(crate) fn drop_metadata_writes(mut self, scope: Scope, key: &str) -> Self {
-        self.dropped_metadata_writes.insert((scope, key.to_owned()));
-        self
-    }
-
     /// The `RESOURCE_SPAWNED` payload a `SPAWN_RESOURCE` is answered with;
     /// mandatory for a script whose client spawns.
     #[must_use]
     pub(crate) fn spawn_result(mut self, result: SpawnResult) -> Self {
         self.spawn = Some(result);
-        self
-    }
-
-    /// The result returned for every `MOVE_RESOURCE` request.
-    #[must_use]
-    pub(crate) fn move_result(mut self, result: MoveResult) -> Self {
-        self.move_result = Some(result);
         self
     }
 
@@ -409,14 +348,6 @@ impl ScriptSpec {
         self
     }
 
-    /// Refuse every `UPGRADE` the way `handle_upgrade` reports a failed
-    /// preparation: a `COMMAND_RESULT` error carrying `message`.
-    #[must_use]
-    pub(crate) fn refuse_upgrade(mut self, message: &str) -> Self {
-        self.upgrade_error = Some(message.to_owned());
-        self
-    }
-
     /// Answer `HELLO` with `ERROR { code, message }` instead of `HELLO_OK`.
     ///
     /// A 0.9.x server refuses a newer client this way:
@@ -426,22 +357,6 @@ impl ScriptSpec {
     #[must_use]
     pub fn refuse_hello(mut self, code: ErrorCode, message: &str) -> Self {
         self.hello_error = Some((code, message.to_owned()));
-        self
-    }
-
-    /// The client count a `DetachClients` command acks with. Defaults to `0`
-    /// when unset, matching a real server that matched nobody.
-    #[must_use]
-    pub(crate) const fn detach_result(mut self, count: u64) -> Self {
-        self.detach_result = Some(count);
-        self
-    }
-
-    /// Never answer `GET_SCREEN`: a deliberately wedged peer a deadline must
-    /// survive. Everything else is still answered.
-    #[must_use]
-    pub(crate) const fn wedge_screen_reads(mut self) -> Self {
-        self.wedge_screen_reads = true;
         self
     }
 
@@ -457,19 +372,6 @@ impl ScriptSpec {
         self
     }
 
-    /// Acknowledge the first `acked` `ROUTE_INPUT`s, then go silent: a
-    /// command line that lands without its Enter. Only a server without
-    /// `ACKNOWLEDGED_INPUT` takes them as separate writes, so this one does
-    /// not advertise it.
-    #[must_use]
-    pub(crate) const fn wedge_input_after(mut self, acked: usize) -> Self {
-        self.input_acks_left = Some(acked);
-        self.server_features = self
-            .server_features
-            .without(phux_protocol::caps::ServerFeature::AcknowledgedInput);
-        self
-    }
-
     /// Append one frame to the stream pushed after `SUBSCRIBE_EVENTS`.
     #[must_use]
     pub fn push(mut self, frame: FrameKind) -> Self {
@@ -481,19 +383,6 @@ impl ScriptSpec {
     #[must_use]
     pub fn extend(mut self, frames: impl IntoIterator<Item = FrameKind>) -> Self {
         self.script.extend(frames);
-        self
-    }
-
-    /// Append frames released only once the client subscribes to this exact
-    /// `(scope, key)`, so a client watching the wrong key sees nothing.
-    #[must_use]
-    pub(crate) fn push_after_subscribe(
-        mut self,
-        scope: Scope,
-        key: impl Into<String>,
-        frames: Vec<FrameKind>,
-    ) -> Self {
-        self.keyed_script.push((scope, key.into(), frames));
         self
     }
 

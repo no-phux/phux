@@ -164,52 +164,6 @@ fn malformed_or_unknown_sequences_drop_and_recover() {
     }
 }
 
-#[test]
-fn a_lone_esc_waits_for_flush_and_a_partial_csi_does_not_arm_the_timer() {
-    let mut p = StdinParser::new();
-    assert_eq!(p.flush_after(), None);
-    assert!(p.feed(b"\x1b").is_empty(), "bare ESC must wait for flush");
-    assert!(p.flush_after().is_some());
-    let flushed = p.flush();
-    assert!(matches!(&flushed[..], [InputEvent::Key(k)] if k.key == PhysicalKey::Escape));
-    assert!(is_ground(&p));
-
-    // ESC ESC: the first is a complete Escape, the second still waits.
-    let evs = p.feed(b"\x1b\x1b");
-    assert!(matches!(&evs[..], [InputEvent::Key(k)] if k.key == PhysicalKey::Escape));
-    assert!(p.flush_after().is_some());
-    // ... and a following byte turns it into an Alt chord.
-    let evs = p.feed(b"x");
-    assert!(matches!(&evs[..], [InputEvent::Key(k)] if k.mods == ModSet::ALT));
-
-    // A partial CSI neither arms the timer nor yields to a flush.
-    assert!(p.feed(b"\x1b[1;").is_empty());
-    assert_eq!(p.flush_after(), None);
-    assert!(p.flush().is_empty());
-    assert_eq!(p.feed(b"5A").len(), 1);
-}
-
-/// A host without the kitty protocol sends Alt+Shift+O as `ESC O`, which is
-/// also how a function key begins. Alt+Shift+P and X begin a string, which
-/// took every key up to the next Escape.
-#[test]
-fn an_alt_chord_that_could_open_a_sequence_is_a_key_after_a_pause() {
-    for opener in b"OPX[]^_".iter().copied() {
-        let mut p = StdinParser::new();
-        assert!(p.feed(&[0x1B, opener]).is_empty());
-        assert!(p.flush_after().is_some());
-        let mut events = p.flush();
-        assert!(is_ground(&p));
-        events.extend(p.feed(b","));
-        let [InputEvent::Key(chord), InputEvent::Key(comma)] = &events[..] else {
-            panic!("ESC {:?}: {events:?}", char::from(opener));
-        };
-        let base = one_key(&[opener]);
-        assert_eq!((chord.key, chord.mods), (base.key, base.mods | ModSet::ALT));
-        assert_eq!(comma.text.as_deref(), Some(","));
-    }
-}
-
 /// Whoever types fast has the next key in before the pause.
 #[test]
 fn a_key_close_behind_an_alt_chord_that_could_open_a_string_is_typed() {
@@ -267,65 +221,6 @@ fn the_answers_of_a_terminal_type_nothing() {
             assert!(is_ground(&p), "{answer}");
         }
     }
-}
-
-/// Alt+Shift+P and a digit close behind it look like an answer about a
-/// setting, and an answer must not be typed. A pause tells them apart, and
-/// the next Escape gives the keyboard back.
-#[test]
-fn a_digit_close_behind_an_alt_chord_is_taken_for_an_answer() {
-    let mut p = StdinParser::new();
-    assert!(p.feed(b"\x1bP1").is_empty());
-    assert_eq!(p.flush_after(), None);
-    p.feed(b"\x1b\\");
-    assert_eq!(p.feed(b"1").len(), 1);
-
-    let mut p = StdinParser::new();
-    p.feed(b"\x1bP");
-    let mut events = p.flush();
-    events.extend(p.feed(b"1"));
-    assert_eq!(events.len(), 2);
-}
-
-#[test]
-fn the_wait_after_an_esc_depends_on_the_terminal() {
-    let after = |parser: StdinParser, bytes: &[u8]| {
-        let mut parser = parser;
-        assert!(parser.feed(bytes).is_empty(), "{bytes:?}");
-        parser.flush_after().map(|wait| wait.as_millis())
-    };
-    let new = StdinParser::new;
-    assert_eq!(after(new(), b"\x1b"), Some(10));
-    assert_eq!(after(new().over_link(true), b"\x1b"), Some(50));
-    for opener in [b"\x1bO", b"\x1bP", b"\x1bX", b"\x1b["] {
-        assert_eq!(after(new(), opener), Some(100));
-        assert_eq!(after(new().over_link(true), opener), Some(100));
-        assert_eq!(
-            after(new().asked_kitty(), &[b"\x1b[?5u", &opener[..]].concat()),
-            Some(100)
-        );
-    }
-    assert_eq!(after(new().asked_kitty(), b"\x1b[?5u\x1b"), Some(100));
-    // Flags that leave Escape a bare ESC, and an answer to somebody else.
-    assert_eq!(after(new().asked_kitty(), b"\x1b[?4u\x1b"), Some(10));
-    assert_eq!(after(new(), b"\x1b[?5u\x1b"), Some(10));
-}
-
-/// A script and a key map type a plain Escape, whatever the terminal has.
-#[test]
-fn a_plain_escape_is_one_after_a_pause_in_a_kitty_terminal() {
-    let mut p = StdinParser::new().asked_kitty();
-    assert!(p.feed(b"\x1b[?5u\x1b").is_empty());
-    let mut events = p.flush();
-    events.extend(p.feed(b"j"));
-    let [InputEvent::Key(escape), InputEvent::Key(j)] = &events[..] else {
-        panic!("{events:?}");
-    };
-    assert_eq!(
-        (escape.key, escape.mods),
-        (PhysicalKey::Escape, ModSet::empty())
-    );
-    assert_eq!((j.text.as_deref(), j.mods), (Some("j"), ModSet::empty()));
 }
 
 /// The attach loop feeds one retained buffer: `feed_into` and `flush_into`

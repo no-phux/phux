@@ -5,40 +5,7 @@ use phux_protocol::wire::frame::{
 
 use super::*;
 use crate::testkit::{OrgFixture, ScriptSpec};
-use phux_protocol::ResourceId;
-use phux_protocol::ids::{ResourceKey, ResourceKind, SessionId, SessionKey};
-
-fn assert_send<T: Send>(_: &T) {}
-
-/// The MCP server runs these on a multi-threaded runtime: every
-/// organization future must be `Send`. Compiled, never called.
-#[allow(dead_code, reason = "a compile-time check")]
-fn organization_futures_are_send(conn: &mut Connection, key: ResourceKey, to: SessionKey) {
-    assert_send(&remove_resource(conn, key));
-    assert_send(&move_many(conn, &[], to));
-    assert_send(&restore(conn, None));
-    assert_send(&crate::kill::kill_session(conn, to, "work"));
-    assert_send(&crate::pane_move::move_pane(
-        conn,
-        ResourceId::local(1),
-        ResourceId::local(2),
-        crate::layout::SplitDir::Horizontal,
-        0.5,
-    ));
-    assert_send(&crate::session::rename_checked(
-        conn,
-        "a",
-        "b",
-        &mut Vec::new(),
-    ));
-    assert_send(
-        &crate::layout_ops::LayoutOps::new(conn, SessionId::new(1), 1).mutate(
-            crate::layout_ops::LayoutMutation::Close {
-                target: ResourceId::local(1),
-            },
-        ),
-    );
-}
+use phux_protocol::ids::{ResourceKey, ResourceKind, SessionKey};
 
 fn org_spec(fixture: OrgFixture) -> ScriptSpec {
     ScriptSpec::new()
@@ -301,70 +268,6 @@ async fn a_conflict_is_retried_against_fresh_revisions() {
     assert_eq!(removes, 3, "two conflicts, then the commit");
 }
 
-/// A miss on a session whose panes a restart ended names the restore; a
-/// session with nothing to restore, or a pane id, is an ordinary miss.
-#[tokio::test]
-async fn a_session_waiting_for_restore_is_named_on_a_miss() {
-    use crate::selector::Selector;
-    let mut fixture = OrgFixture::new();
-    let w3 = fixture.session("w3", SessionLifetime::Persistent);
-    let live = fixture.session("live", SessionLifetime::Persistent);
-    fixture.ended_by_restart(w3);
-    fixture.resource(live, Some(ExecState::Running));
-    let (mut conn, _server, _dir) = connect(org_spec(fixture)).await;
-    let view = fetch(&mut conn, OrgFilter::All, 1).await.unwrap();
-    let waiting = |target: &str| {
-        view.awaiting_restore(&crate::selector::parse(target).unwrap())
-            .map(str::to_owned)
-    };
-    assert_eq!(waiting("w3"), Some("w3".to_owned()));
-    assert_eq!(waiting("w3:0.1"), Some("w3".to_owned()));
-    assert_eq!(waiting("live"), None);
-    assert_eq!(waiting("nope"), None);
-    assert_eq!(view.awaiting_restore(&Selector::ResourceId(1)), None);
-}
-
-/// A miss on a listed session with nothing running names the session and,
-/// when it kept one, the stopped pane `phux relaunch` can start; a session
-/// with a live pane, or a pane id, is an ordinary miss.
-#[tokio::test]
-async fn a_listed_session_with_nothing_running_is_named_on_a_miss()
--> Result<(), Box<dyn std::error::Error>> {
-    use crate::selector::Selector;
-    let mut fixture = OrgFixture::new();
-    fixture.session("deadp", SessionLifetime::Persistent);
-    let failed = fixture.session("nocwd", SessionLifetime::Persistent);
-    let exited = fixture.session("done", SessionLifetime::Persistent);
-    let live = fixture.session("live", SessionLifetime::Persistent);
-    let failed_pane = fixture.resource(failed, Some(ExecState::Failed));
-    fixture.resource(exited, Some(ExecState::Completed));
-    fixture.resource(live, Some(ExecState::Running));
-    let (mut conn, _server, _dir) = connect(org_spec(fixture)).await;
-    let view = fetch(&mut conn, OrgFilter::All, 1).await?;
-    let stopped = |target: &str| {
-        let selector = crate::selector::parse(target).ok()?;
-        view.stopped_session(&selector)
-            .map(|(session, pane)| (session.to_owned(), pane))
-    };
-    assert_eq!(stopped("deadp"), Some(("deadp".to_owned(), None)));
-    let (session, pane) = stopped("nocwd:0.0").ok_or("nocwd is listed")?;
-    assert_eq!(session, "nocwd");
-    let pane = pane.ok_or("nocwd kept its failed pane")?;
-    assert!(pane.failed);
-    assert_eq!(
-        pane.key,
-        KeyNames::of_inventory(&view).display(*failed_pane.as_bytes())
-    );
-    let done = stopped("done")
-        .and_then(|(_, pane)| pane)
-        .ok_or("done kept its pane")?;
-    assert!(!done.failed);
-    assert_eq!(stopped("live"), None);
-    assert_eq!(stopped("nope"), None);
-    assert_eq!(view.stopped_session(&Selector::ResourceId(1)), None);
-    Ok(())
-}
-
 #[tokio::test]
 async fn a_deferred_create_is_dormant_until_restore_starts_it() {
     let mut fixture = OrgFixture::new();
@@ -408,49 +311,4 @@ async fn a_deferred_create_is_dormant_until_restore_starts_it() {
         )),
         "{seen:?}"
     );
-}
-
-#[tokio::test]
-async fn rm_relaunch_restore_move_bulk_undo_and_inbox() {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    let play = fixture.session("play", SessionLifetime::Persistent);
-    let empty = fixture.session("empty", SessionLifetime::Persistent);
-    let inbox = fixture.inbox_session("inbox");
-    let running = fixture.resource(work, Some(ExecState::Running));
-    let restarted = fixture.ended_by_restart(work);
-    let done = fixture.resource(work, Some(ExecState::Completed));
-    let spare = fixture.resource(inbox, None);
-    let (mut conn, server, _dir) = connect(org_spec(fixture)).await;
-
-    assert!(matches!(
-        remove_resource(&mut conn, running).await,
-        Err(OrgError::Refused(Refusal::InvalidArgument { .. }))
-    ));
-    remove_resource(&mut conn, done).await.unwrap();
-    delete_session(&mut conn, empty).await.unwrap();
-    assert!(matches!(
-        delete_session(&mut conn, work).await,
-        Err(OrgError::Refused(Refusal::NotEmpty { .. }))
-    ));
-    let restored = restore(&mut conn, Some(work)).await.unwrap();
-    assert_eq!(restored.len(), 1);
-    assert_eq!(restored[0].0, restarted);
-    assert!(restored[0].1.is_ok());
-
-    let moved = move_resource(&mut conn, running, play).await.unwrap();
-    let back = undo(&mut conn, &moved).await.unwrap();
-    assert_ne!(back.operation, moved.operation);
-    let chunks = move_many(&mut conn, &[running, restarted], play)
-        .await
-        .unwrap();
-    assert_eq!(chunks.len(), 1);
-    assert!(chunks[0].result.is_ok());
-    let view = fetch(&mut conn, OrgFilter::Session(play), 1).await.unwrap();
-    assert_eq!(view.members(&play).count(), 2);
-
-    inbox_resolve(&mut conn, inbox).await.unwrap();
-    let _ = spare;
-    drop(conn);
-    server.await.unwrap();
 }

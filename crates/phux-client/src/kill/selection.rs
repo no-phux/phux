@@ -25,7 +25,7 @@ pub struct Selected {
 /// The request identity actually observed, not an eagerly formatted recovery document.
 /// Certainty belongs to the outcome variant; the scope and safe next action are fixed.
 #[derive(Debug, Default)]
-pub(crate) struct KillIdentity {
+pub struct KillIdentity {
     /// Original operation bytes, absent for an unkeyed close.
     pub operation: Option<IdempotencyKey>,
     /// Actual organization authority identity, never inferred from a handle or path.

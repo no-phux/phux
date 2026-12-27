@@ -16,7 +16,7 @@ mod grant;
 mod posture;
 
 #[cfg(any(test, feature = "testing"))]
-pub mod testing;
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
 

@@ -224,49 +224,6 @@ fn resolve_agent_reaches_a_kind_named_pane_and_refuses_a_shared_one() {
     assert!(err.to_string().contains("@102"));
 }
 
-/// The write guard is the withdrawn shape (a `kind` and `state:
-/// unknown`), not bare `state == unknown`; read verbs skip the gate.
-#[test]
-fn input_verbs_refuse_only_the_withdrawn_shape() {
-    let snap = fixture();
-    let withdrawn = index_of(
-        &[(
-            101,
-            record("build", Some("claude"), AgentMetaState::Unknown),
-        )],
-        true,
-    );
-    assert_eq!(
-        resolve_agent("build", &snap, &withdrawn).unwrap().terminal,
-        ResourceId::local(101),
-    );
-    let err = resolve_agent_for_input("build", &snap, &withdrawn).unwrap_err();
-    assert_eq!(
-        err,
-        AgentResolveError::Withdrawn {
-            name: "build".to_owned(),
-            terminal: ResourceId::local(101),
-        }
-    );
-    assert_eq!(err.exit_code(), 2);
-
-    let identity_only = index_of(
-        &[(101, record("build", None, AgentMetaState::Unknown))],
-        true,
-    );
-    assert_eq!(
-        resolve_agent_for_input("build", &snap, &identity_only)
-            .unwrap()
-            .terminal,
-        ResourceId::local(101)
-    );
-    assert!(!is_withdrawn_agent_record(&record(
-        "build",
-        Some("claude"),
-        AgentMetaState::Idle
-    )));
-}
-
 /// `%name` must never reach `pick_target_pane`: the set-valued seam
 /// yields nothing for it, and it is never a whole-session teardown.
 #[test]

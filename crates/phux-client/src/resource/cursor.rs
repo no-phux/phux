@@ -151,7 +151,7 @@ enum Incarnation {
 impl ResumeState {
     /// Start from the caller's cursor, if any.
     #[must_use]
-    pub const fn new(after: Option<Cursor>) -> Self {
+    pub(crate) const fn new(after: Option<Cursor>) -> Self {
         Self {
             after,
             incarnation: Incarnation::Unbound,
@@ -163,7 +163,7 @@ impl ResumeState {
     /// Plan the subscription on `conn` and return its `after_seq`. The
     /// first bind resumes from the caller's cursor; a later one (a
     /// reconnect) from the position reached since.
-    pub fn bind(&mut self, conn: &Connection) -> Option<u64> {
+    pub(crate) fn bind(&mut self, conn: &Connection) -> Option<u64> {
         let first = matches!(self.incarnation, Incarnation::Unbound);
         let from = if first {
             self.after.clone()
@@ -189,13 +189,13 @@ impl ResumeState {
 
     /// Record that everything through journal sequence `seq` is accounted
     /// for: delivered, reported missing, or covered by a level read.
-    pub fn note(&mut self, seq: u64) {
+    pub(crate) fn note(&mut self, seq: u64) {
         self.last_seq = Some(self.last_seq.map_or(seq, |seen| seen.max(seq)));
     }
 
     /// The cursor that resumes this observer.
     #[must_use]
-    pub fn cursor(&self) -> Option<Cursor> {
+    pub(crate) fn cursor(&self) -> Option<Cursor> {
         match &self.incarnation {
             Incarnation::Unbound => self.after.clone(),
             Incarnation::NoJournal => None,

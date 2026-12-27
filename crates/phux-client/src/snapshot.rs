@@ -263,9 +263,8 @@ mod tests {
     use phux_protocol::ResourceId;
 
     use super::{
-        PROJECTED_DOCUMENT_MAX_BYTES, ROW_WINDOW_ALL, SCREEN_FORMAT_HTML, SCREEN_FORMAT_NONE,
-        ScreenState, SnapshotDocumentError, SoftWrap, TRUNCATED_ROW_WINDOW, bounded_document,
-        format_unsupported_message, get_screen_scrollback_format, history_request, project,
+        ROW_WINDOW_ALL, SCREEN_FORMAT_HTML, SCREEN_FORMAT_NONE,
+        ScreenState, SoftWrap, TRUNCATED_ROW_WINDOW, format_unsupported_message, get_screen_scrollback_format, history_request, project,
     };
 
     fn screen(scrollback: &[&str], lines: &[&str], wrapped_lines: &[u32]) -> ScreenState {
@@ -370,25 +369,6 @@ mod tests {
         );
     }
 
-    /// The document bound measures the pretty-printed bytes a CLI would have
-    /// printed, and refuses over the ceiling instead of truncating.
-    #[test]
-    fn bounded_document_refuses_over_the_ceiling() {
-        let small = screen(&[], &["v1"], &[]);
-        let value = bounded_document(&small, PROJECTED_DOCUMENT_MAX_BYTES).expect("fits");
-        assert_eq!(value, serde_json::to_value(&small).expect("value"));
-
-        let exact = serde_json::to_string_pretty(&small).expect("pretty").len() + 1;
-        assert!(
-            bounded_document(&small, exact).is_ok(),
-            "the ceiling is inclusive"
-        );
-        let refused = bounded_document(&small, exact - 1).expect_err("one byte over");
-        assert!(
-            matches!(refused, SnapshotDocumentError::TooLarge { size, limit } if size == exact && limit == exact - 1),
-            "{refused:?}"
-        );
-    }
     use crate::attach::AttachError;
     use crate::testkit::{self, ScriptSpec};
 

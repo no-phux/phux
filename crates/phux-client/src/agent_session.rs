@@ -156,7 +156,7 @@ pub struct LogOptions {
 
 /// How a [`log`] read ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LogEnd {
+pub enum LogEnd {
     /// The retained records were delivered and `follow` was off.
     Retained,
     /// The session closed while following.

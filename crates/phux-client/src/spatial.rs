@@ -140,7 +140,7 @@ pub struct SpatialOutcome {
 /// A refusal on the `--json` error contract: a stable code, the message,
 /// the remedy, and the exit code the CLI reports it with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SpatialRefusal {
+pub struct SpatialRefusal {
     /// Stable code from [`codes`].
     pub code: &'static str,
     /// What went wrong.

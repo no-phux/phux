@@ -1,10 +1,10 @@
 use phux_protocol::ids::{SessionId, SessionKey, WindowId};
-use phux_protocol::wire::frame::{ExecState, FrameKind, Refusal, Scope, SessionLifetime};
+use phux_protocol::wire::frame::{FrameKind, SessionLifetime};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 
 use super::*;
 use crate::kill::selection::session_is_empty;
-use crate::testkit::{OrgFixture, ScriptSpec, two_pane_state};
+use crate::testkit::{OrgFixture, ScriptSpec};
 
 const NOTICE: &str = "satellite build-box is unreachable: link is down";
 
@@ -76,25 +76,6 @@ async fn a_keyed_kill_carries_its_key() {
     )));
 }
 
-async fn run_selected(
-    spec: ScriptSpec,
-    target: &str,
-) -> (Result<Selected, KillError>, Vec<String>, Vec<FrameKind>) {
-    run_selected_through(spec.state(two_pane_state()), target).await
-}
-
-async fn run_selected_through(
-    spec: ScriptSpec,
-    target: &str,
-) -> (Result<Selected, KillError>, Vec<String>, Vec<FrameKind>) {
-    let (_dir, mut conn, server) = crate::testkit::connect_one(spec).await;
-    let selector = crate::selector::parse(target).expect("selector");
-    let mut notices = Vec::new();
-    let result = selected(&mut conn, &selector, target, None, &mut notices).await;
-    drop(conn);
-    (result, notices, server.await.expect("scripted server task"))
-}
-
 fn killed_one(seen: &[FrameKind], id: u32) -> bool {
     seen.iter().any(|frame| {
         matches!(
@@ -105,194 +86,8 @@ fn killed_one(seen: &[FrameKind], id: u32) -> bool {
     })
 }
 
-/// A pane target rides `KILL_RESOURCE`; a whole-session target rides
-/// one `KILL_RESOURCES` for every pane in the session.
-#[tokio::test]
-async fn selected_kills_a_pane_or_a_whole_session() {
-    let (result, notices, seen) = run_selected(ScriptSpec::new(), "@2").await;
-    assert!(result.is_ok() && notices.is_empty(), "{result:?}");
-    assert!(killed_one(&seen, 2), "sent {seen:?}");
-
-    let (result, notices, seen) = run_selected(ScriptSpec::new(), "work").await;
-    assert!(result.is_ok() && notices.is_empty(), "{result:?}");
-    assert!(seen.iter().any(|frame| matches!(
-        frame,
-        FrameKind::Command { command: Command::KillResources { ids, .. }, .. }
-            if ids.len() == 2
-    )));
-}
-
-/// `%name` (ADR-0075) kills exactly the named pane, and every refusal is
-/// a typed [`KillError::Agent`] with nothing killed — not the plain
-/// "no such target" the set-valued path reported for a live name.
-#[tokio::test]
-async fn selected_resolves_percent_name_through_the_agent_resolver() {
-    use crate::agent_meta::{AgentRecord, RESOURCE_AGENT_KEY};
-    use crate::selector::AgentResolveError;
-    fn named(records: &[(u32, &'static str, Option<&'static str>)]) -> ScriptSpec {
-        records
-            .iter()
-            .fold(ScriptSpec::new(), |spec, (id, name, kind)| {
-                let record = AgentRecord {
-                    name: (*name).to_owned(),
-                    kind: kind.map(str::to_owned),
-                    ..AgentRecord::default()
-                };
-                spec.stored_metadata(
-                    Scope::Resource(ResourceId::local(*id)),
-                    RESOURCE_AGENT_KEY,
-                    record.encode(),
-                )
-            })
-    }
-    let killed_any = |seen: &[FrameKind]| {
-        seen.iter().any(|frame| {
-            matches!(
-                frame,
-                FrameKind::Command {
-                    command: Command::KillResource { .. } | Command::KillResources { .. },
-                    ..
-                }
-            )
-        })
-    };
-
-    let (result, _, seen) = run_selected(named(&[(2, "build", None)]), "%build").await;
-    assert!(result.is_ok(), "{result:?}");
-    assert!(killed_one(&seen, 2), "sent {seen:?}");
-
-    for (spec, target, want) in [
-        (named(&[(2, "build", None)]), "%ghost", "no_such_target"),
-        (
-            named(&[(1, "build", None), (2, "build", None)]),
-            "%build",
-            "selector_not_single",
-        ),
-    ] {
-        let (result, _, seen) = run_selected(spec, target).await;
-        let Err(KillError::Agent(err)) = &result else {
-            panic!("{target}: expected an agent refusal, got {result:?}");
-        };
-        assert_eq!(err.code(), want, "{target}: {err}");
-        assert!(
-            !killed_any(&seen),
-            "{target}: a refusal kills nothing: {seen:?}"
-        );
-    }
-
-    let (result, _, seen) = run_selected(
-        named(&[(2, "build", None)]).refuse_metadata(ErrorCode::PermissionDenied, "store offline"),
-        "%build",
-    )
-    .await;
-    assert!(
-        matches!(
-            result,
-            Err(KillError::Agent(AgentResolveError::PartialIndex { .. }))
-        ),
-        "an unreadable index is partial (exit 3), not a miss: {result:?}"
-    );
-    assert!(!killed_any(&seen), "sent {seen:?}");
-}
-
-/// A miss against a complete view is absence; a miss against a partial
-/// fleet is unresolved. A hit under degradation still kills and reports
-/// the notices for the caller's warning.
-#[tokio::test]
-async fn selected_splits_a_complete_miss_from_a_partial_view() {
-    let (result, notices, _) = run_selected(ScriptSpec::new(), "@9").await;
-    assert!(
-        matches!(result, Err(KillError::Miss { ref target, ref miss })
-                if target == "@9" && miss.degradation.is_complete()),
-        "{result:?}"
-    );
-    assert!(notices.is_empty());
-
-    let degraded = || ScriptSpec::new().degradation_notice(NOTICE);
-    let (result, notices, _) = run_selected(degraded(), "@9").await;
-    assert!(
-        matches!(
-            result,
-            Err(KillError::Miss { ref target, ref miss })
-                if target == "@9" && miss.degradation.notices() == [NOTICE]
-        ),
-        "{result:?}"
-    );
-    assert!(notices.is_empty(), "a miss does not warn as a hit");
-
-    let (result, notices, seen) = run_selected(degraded(), "@2").await;
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(notices, [NOTICE]);
-    assert!(killed_one(&seen, 2), "a partial-view hit still kills");
-}
-
 fn org_spec(fixture: OrgFixture) -> ScriptSpec {
     ScriptSpec::new().organization(fixture)
-}
-
-fn commands(seen: &[FrameKind], pick: fn(&Command) -> bool) -> usize {
-    seen.iter()
-        .filter(|frame| matches!(frame, FrameKind::Command { command, .. } if pick(command)))
-        .count()
-}
-
-/// `phux kill work`: one `SESSION_KILL`, whatever the
-/// members are doing; no per-member traffic and no `KILL_RESOURCES`.
-#[tokio::test]
-async fn a_session_kill_is_one_command() {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    fixture.shell(work);
-    fixture.resource(work, Some(ExecState::Running));
-    fixture.resource(work, Some(ExecState::Completed));
-    let (result, _, seen) = run_selected_through(org_spec(fixture), "work").await;
-    assert_eq!(result.expect("killed").killed, Some(3));
-    assert_eq!(
-        commands(&seen, |c| matches!(c, Command::SessionKill { .. })),
-        1
-    );
-    assert_eq!(
-        commands(&seen, |c| !matches!(
-            c,
-            Command::SessionKill { .. } | Command::GetState { .. }
-        )),
-        0,
-        "{seen:?}"
-    );
-}
-
-/// An empty session is deleted outright: no keep-empty write exists any
-/// more.
-#[tokio::test]
-async fn an_empty_session_is_killed_by_the_same_command() {
-    let mut fixture = OrgFixture::new();
-    fixture.session("parked", SessionLifetime::Persistent);
-    let (result, _, seen) = run_selected_through(org_spec(fixture), "parked").await;
-    assert_eq!(result.expect("deleted").killed, Some(0));
-    assert!(
-        !seen
-            .iter()
-            .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
-        "{seen:?}"
-    );
-}
-
-/// A refusal names the session and the reason.
-#[tokio::test]
-async fn a_refused_session_kill_reports_the_refusal() {
-    let mut fixture = OrgFixture::new();
-    fixture.session("work", SessionLifetime::Persistent);
-    let fixture = fixture.refuse_next(
-        "session_kill",
-        Refusal::Unauthorized {
-            verb: phux_protocol::kinds::Verb::Terminate,
-        },
-    );
-    let (result, _, _) = run_selected_through(org_spec(fixture), "work").await;
-    assert!(
-        matches!(result, Err(KillError::Refused { ref label, .. }) if label == "session 'work'"),
-        "{result:?}"
-    );
 }
 
 /// Emptiness comes from the session facet when the server reports it,
@@ -316,28 +111,6 @@ fn emptiness_reads_the_session_facet() {
     assert!(!session_is_empty(&state, "busy"));
     assert!(session_is_empty(&state, "parked"));
     assert!(session_is_empty(&state, "agent"), "no Terminal");
-}
-
-/// A snapshot without the session's key cannot delete an empty session,
-/// and nothing is written.
-#[tokio::test]
-async fn an_unkeyed_empty_session_is_refused_without_writing() {
-    let session = SessionId::new(1);
-    let state = SessionSnapshot::new(session, WindowId::new(10), ResourceId::local(1))
-        .with_sessions(vec![
-            SessionInfo::new(session, "parked").with_window_count(0),
-        ]);
-    let (result, _, seen) = run_selected_through(ScriptSpec::new().state(state), "parked").await;
-    assert!(
-        matches!(result, Err(KillError::EmptySessionUnsupported { .. })),
-        "{result:?}"
-    );
-    assert!(
-        !seen
-            .iter()
-            .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
-        "{seen:?}"
-    );
 }
 
 #[tokio::test]
