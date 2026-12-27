@@ -128,10 +128,9 @@ rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "931dfda4
 libc = "0.2"
 
 # The desktop's light or dark preference from the XDG portal (src/theme/portal.rs);
-# the same zbus/async-io stack Rune's `dbus` feature already builds.
+# zbus runs it by itself, without tokio.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
-async-io = "2"
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy"] }
 futures-lite = { version = "2", default-features = false, features = ["std"] }
 
 # The Dock count and System Settings' window; same objc2 as Rune's. Rune's
