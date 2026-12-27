@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
+import { deskLive } from "./desk-live.ts";
 import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
@@ -38,10 +39,11 @@ export const commands: Record<string, Command> = {
   desk: {
     summary: "Run the pinned Blood compiler on the desktop app (blood/desktop)",
     usage:
-      "build desk.main -o FILE | check | test . | run [--jobs N] [--out DIR] [--config FILE] [--may-skip NAME=REASON] SCRIPT... | page",
-    help: "`run` builds the app and drives it by each script against a throwaway phux server (blood/desktop/README.md), with the phux of this tree or the one that PHUX names. It ends with what was skipped and why; in CI a skip fails, unless --may-skip gives a reason for that script. `page` does it with a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
+      "build desk.main -o FILE | check | test . | run [--jobs N] [--out DIR] [--config FILE] [--may-skip NAME=REASON] SCRIPT... | live [--own | --socket PATH] [--release] | page",
+    help: "`run` builds the app and drives it by each script against a throwaway phux server (blood/desktop/README.md), with the phux of this tree or the one that PHUX names. It ends with what was skipped and why; in CI a skip fails, unless --may-skip gives a reason for that script. `live` opens the app and starts it again after each change of its source, against a throwaway server, your own (--own) or the one at PATH. `page` drives a page of a real Chrome. Everything else goes to the compiler, whose paths are relative to blood/desktop. `check` then lints the files that differ from origin/blooddesk/main; CI lints all of them.",
     run(args) {
       if (args[0] === "run") return deskRun(args.slice(1));
+      if (args[0] === "live") return deskLive(args.slice(1));
       if (args[0] === "page") return deskPage();
       const code = desk(args);
       if (code !== 0 || args[0] !== "check") return code;

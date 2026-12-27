@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { describe, Failure, required, UsageError, type Command } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
+import { git, overtaken } from "../lib/git.ts";
 import { gh, ghLines } from "../lib/github.ts";
 import { status } from "../lib/output.ts";
 import { capture, ProcessError } from "../lib/process.ts";
@@ -380,14 +380,6 @@ function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string,
   return uploaded;
 }
 
-/** Fails where `sha` does not come after `previous`: an app never goes back. */
-export function refuseOlder(previous: string, sha: string, cwd = process.cwd()): void {
-  if (previous === "" || previous === sha) return;
-  if (git(["merge-base", previous, sha], cwd).trim() !== previous) {
-    throw new Failure(`the published app of ${previous} is not older than ${sha}`);
-  }
-}
-
 /**
  * Publish the desktop app built at `sha` beside the CLI that the blood channel has now. Runs after
  * the CLI's publish and never at the same time: both write the manifest.
@@ -400,7 +392,11 @@ function publishDesktop(sha: string, dist: string): void {
   const phux = manifestEntry(current);
   if (!isTable(phux)) throw new Failure("the blood channel has no CLI yet");
   const previous = entrySha(current, DESKTOP);
-  refuseOlder(previous, sha);
+  // Of two pushes the later one may be done first. An app never goes back.
+  if (overtaken(previous, sha)) {
+    console.log(`the app of ${previous} is out and has ${sha} in it`);
+    return;
+  }
   const version = versionAt(sha);
   uploadBuilt(channel, dist, built);
   publishManifest(manifest(channel, phux, now(), desktopEntry(version, sha)), current);

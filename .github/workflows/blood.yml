@@ -67,20 +67,19 @@ jobs:
       built: ${{ steps.built.outputs.run }}
       desk: ${{ steps.desk.outputs.desk }}
       busy: ${{ steps.push.outputs.busy }}
+      quick: ${{ steps.lanes.outputs.quick }}
       kept: ${{ steps.lanes.outputs.kept }}
       sums: ${{ steps.lanes.outputs.sums }}
     steps:
       # It hangs now and then. Then it is fetched again.
-      - &fetch
-        id: source
+      - id: source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         continue-on-error: true
         with: &history
           fetch-depth: 0
           persist-credentials: false
-      - &refetch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.source.outcome != 'success'
         timeout-minutes: 5
         with: *history
@@ -297,12 +296,21 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop -c just "$CHECK"
 
-  # The desktop app: its own tests, and its scripts against a server.
+  # The desktop app: its tests, with the phux that is out, and its scripts against a server.
+  app-tests:
+    name: desktop
+    needs: [plan, engine]
+    if: needs.plan.outputs.desktop == 'true'
+    uses: ./.github/workflows/blood-desktop.yml
+    with:
+      part: tests
   desktop:
     name: desktop
     needs: [plan, test-build]
     if: needs.plan.outputs.desktop == 'true'
     uses: ./.github/workflows/blood-desktop.yml
+    with:
+      part: scripts
     secrets: &cachix
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -317,8 +325,7 @@ jobs:
     needs: [plan, engine]
     if: needs.plan.outputs.browser == 'true'
     uses: ./.github/workflows/blood-browser.yml
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    secrets: *cachix
 
   # It takes longest, so it builds its own engine and starts with the others.
   rune:
@@ -338,7 +345,7 @@ jobs:
           phase: test
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, desktop, windows, browser, rune, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
@@ -381,14 +388,15 @@ jobs:
       APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_KEY_ID || '' }}
       APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
 
+  # A job that ran out of time counts as cancelled, not as failed, and what waited for it as skipped. So
+  # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
     if: >-
-      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' &&
+      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      github.ref == 'refs/heads/BLOOD' &&
       (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     permissions:
       actions: read
       contents: write
@@ -396,31 +404,14 @@ jobs:
     concurrency: &channel
       group: next-blood
       cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - *fetch
-      - *refetch
-      - uses: ./.github/actions/setup-bun
-      # Another run may have published more.
-      - id: plan
-        run: bun tools/main.ts next-plan blood "$GITHUB_SHA"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.plan.outputs.phux == 'true'
-        with:
-          pattern: cli-*
-          path: dist
-          merge-multiple: true
-      - name: Sign the checksums and publish phux
-        if: steps.plan.outputs.phux == 'true'
-        env:
-          PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-          # Off again, the switch takes back an app that was published.
-          APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || '' }}
-          BUILT: ${{ needs.plan.outputs.built || github.run_id }}
-        run: |
-          bash packaging/sign-release.sh dist/*.sha256
-          bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist --built-by "$BUILT" ${APP:+"$APP"}
+      # Else the next one that waits would cancel the one before it, also when that is the newer commit.
+      queue: max
+    uses: ./.github/workflows/blood-publish.yml
+    with:
+      what: phux
+      built: ${{ needs.plan.outputs.built }}
+    secrets: &minisign
+      PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
 
   # The desktop app, when it has changed. The client never waits for it.
   desk:
@@ -446,30 +437,39 @@ jobs:
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
     name: publish the desktop app
-    needs: [plan, engine, test-build, client, desktop, windows, desk, desk-proof]
+    needs: [plan, engine, test-build, client, app-tests, desktop, windows, desk, desk-proof]
     if: >-
-      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      (needs.plan.outputs.quick != 'true' || needs.plan.outputs.release == 'true') &&
       needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     permissions:
       actions: read
       contents: write
     concurrency: *channel
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-    steps:
-      - *fetch
-      - *refetch
-      - uses: ./.github/actions/setup-bun
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desk-*
-          path: dist
-          merge-multiple: true
-      - run: bash packaging/sign-release.sh dist/*.sha256
-      - run: bun tools/main.ts release-manifest blood-desktop --sha "$GITHUB_SHA" --dist dist
+    uses: ./.github/workflows/blood-publish.yml
+    with:
+      what: app
+    secrets: *minisign
+
+  # For a change of the app alone, tried with the phux that is out. The rest of the list goes on, and red
+  # there closes this way for the pushes after it (tools/src/blood/lanes.ts).
+  publish-quick:
+    name: publish the desktop app at once
+    needs: [plan, engine, app-tests, desk, desk-proof]
+    if: >-
+      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      github.ref == 'refs/heads/BLOOD' && vars.BLOOD_DESKTOP == 'on' &&
+      needs.plan.outputs.quick == 'true' && needs.plan.outputs.release != 'true' &&
+      needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
+    permissions:
+      actions: read
+      contents: write
+    concurrency: *channel
+    uses: ./.github/workflows/blood-publish.yml
+    with:
+      what: app
+    secrets: *minisign
 
   tip:
     name: tip
@@ -483,9 +483,10 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [engine, tests, tests-x86, client, terminal, desktop, windows, browser, rune, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, tip]
     if: >-
-      ${{ !failure() && !cancelled() && github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
+      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      github.ref_name == 'BLOOD' && needs.tip.outputs.tip != '' &&
       (needs.tip.outputs.moved != 'true' || needs.tip.outputs.compilers == 'true') }}
     permissions:
       actions: write
@@ -497,7 +498,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, browser, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
@@ -507,4 +508,4 @@ jobs:
       title: The blood channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
-      about: What did not pass is not published, or was not proven. This issue closes itself after the next green run.
+      about: What did not pass is not published, or was not proven. Only an app that changed alone may be out already. This issue closes itself after the next green run.

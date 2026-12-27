@@ -13,6 +13,7 @@ const JUDGES = [
   "tests-x86",
   "client",
   "terminal",
+  "app-tests",
   "desktop",
   "windows",
   "browser",
@@ -108,17 +109,19 @@ test("the blood channel is built beside the tests and published only after all o
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
-  const judges = JUDGES.filter((id) => id !== "desktop" && id !== "windows");
+  const judges = JUDGES.filter((id) => !["app-tests", "desktop", "windows"].includes(id));
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
-    "${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
+    "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
   );
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // A Mac builds its own engine, and is what everybody waits for.
   expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
   // next.yml publishes the same channel.
   expect(table(publish["concurrency"])["group"]).toBe("next-blood");
+  // Pushes shortly after each other wait in turn, and none cancels another's publish.
+  expect(table(publish["concurrency"])["queue"]).toBe("max");
   // A push waits for no other run before that.
   expect(table(blood["concurrency"])["group"]).toBe(
     "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
@@ -170,28 +173,56 @@ test("a run says what it has proven only when nothing in it failed, and from eve
 
 test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
-  const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
+  const app = ["app-tests", "desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
     // `passed` writes down what there was, and nothing waits for it.
-    const may = ["desk-proof", "publish-desk", "roll", "report", "passed"].includes(id);
+    const may = /^(desk-proof|publish-(desk|quick)|roll|report|passed)$/.test(id);
     expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
   expect(needsOf(publish)).toEqual(
-    "plan engine test-build client desktop windows desk desk-proof".split(" "),
+    "plan engine test-build client app-tests desktop windows desk desk-proof".split(" "),
   );
+  // The quick way is for a push of the app alone, never beside the other, and after its tests all the same.
+  const quick = job(blood, "publish-quick");
+  expect(needsOf(quick)).toEqual(["plan", "engine", "app-tests", "desk", "desk-proof"]);
+  for (const way of [publish, quick]) {
+    expect(way["uses"]).toBe("./.github/workflows/blood-publish.yml");
+    expect(way["with"]).toEqual({ what: "app" });
+  }
+  const isQuick = "needs.plan.outputs.quick == 'true' && needs.plan.outputs.release != 'true'";
+  expect(str(quick["if"])).toContain(isQuick);
+  const isSlow = "(needs.plan.outputs.quick != 'true' || needs.plan.outputs.release == 'true')";
+  expect(str(publish["if"])).toContain(isSlow);
   const proof = job(blood, "desk-proof");
   expect(needsOf(proof)).toEqual(["plan", "desk", "cli", "cli-mac"]);
   expect(proof["if"]).toBe("${{ !failure() && !cancelled() && needs.desk.result == 'success' }}");
   expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
-  const gate = str(publish["if"]) ?? "";
-  for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
-    expect(gate).toContain(part);
+  for (const way of [publish, quick]) {
+    for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"])
+      expect(str(way["if"])).toContain(part);
+    expect(way["concurrency"]).toEqual(job(blood, "publish")["concurrency"]);
   }
-  expect(publish["concurrency"]).toEqual(job(blood, "publish")["concurrency"]);
+});
+
+test("a job that was cancelled or ran out of time holds back whoever publishes", () => {
+  const blood = workflow("blood.yml");
+  // These have to have succeeded, so nothing below them can be missed.
+  const must = (id: string, gate: string): boolean =>
+    gate.includes(`needs.${id}.result == 'success'`);
+  for (const id of ["publish", "publish-desk", "publish-quick", "roll"]) {
+    const gate = str(job(blood, id)["if"]) ?? "";
+    expect(gate).toContain("!failure() && !cancelled() && !contains(needs.*.result, 'cancelled')");
+    // What waits for a cancelled job is skipped, as is what nobody wants. So each job below is asked itself.
+    const direct = needsOf(job(blood, id));
+    const below = direct
+      .filter((each) => !must(each, gate))
+      .flatMap((each) => needsOf(job(blood, each)));
+    expect([id, below.filter((each) => !direct.includes(each))]).toEqual([id, []]);
+  }
 });
 
 test("only BLOOD signs and publishes", () => {
