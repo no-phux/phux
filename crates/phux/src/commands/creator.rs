@@ -405,8 +405,10 @@ async fn run_program(
                 if outbound_lost(&answer) {
                     // A server that refuses says why, and reads no more.
                     if inbound_up {
-                        drain(&mut inbound).await;
-                        inbound_up = false;
+                        tokio::select! {
+                            () = drain(&mut inbound) => inbound_up = false,
+                            signal = ends.next() => break ProgramEnd::Signaled(signal),
+                        }
                     }
                     break ProgramEnd::ServerGone;
                 }

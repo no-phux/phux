@@ -509,7 +509,12 @@ pub async fn recv_activity_alive(
                 // Recorded before the await: a `select!` that cancels this
                 // future mid-send must not re-enter and ping again.
                 reader.keepalive.note_ping(Instant::now());
-                writer.send_ping().await?;
+                let interval = reader.keepalive.ping_interval;
+                // A peer that is gone reads nothing, so a full connection
+                // takes no ping either. It counts as asked.
+                if let Ok(sent) = tokio::time::timeout(interval, writer.send_ping()).await {
+                    sent?;
+                }
                 continue;
             }
             WsLiveness::Idle(nap) => nap,

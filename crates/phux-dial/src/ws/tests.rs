@@ -276,6 +276,18 @@ async fn keepalive_reports_a_stalled_peer_instead_of_hanging() {
     );
 }
 
+/// A connection that is full takes no ping either.
+#[tokio::test(start_paused = true)]
+async fn a_peer_that_reads_nothing_is_stalled_too() {
+    let (mut reader, mut writer) = connect_halves(false).await;
+    let is_sent = writer.send(&[0; 64 * 1024]).now_or_never().is_some();
+    assert!(!is_sent, "the connection is full");
+
+    let said = tokio::time::timeout(TEST_DEAD * 10, recv_message_alive(&mut reader, &mut writer));
+    let said = said.await.expect("the keepalive must bound the ping");
+    assert!(matches!(said, Err(DialError::Stalled(_))), "got {said:?}");
+}
+
 /// No false positives: a quiet peer that answers pings stays up across
 /// many liveness windows.
 #[tokio::test(start_paused = true)]
