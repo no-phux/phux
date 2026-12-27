@@ -293,13 +293,13 @@ export async function echoCheck(
 export type Round = readonly [was: number, again: number, is: number];
 
 /** The new one is slower when, in the middle round, it takes longer than the old one by more than
- * `room` and by more than the old one ever differed from itself. */
+ * `room` and by more than the old one differs from itself. */
 export function verdict(
   rounds: readonly Round[],
   room: number,
 ): { extra: number; may: number; slower: boolean } {
   const extra = median(rounds.map(([was, again, is]) => is - (was + again) / 2));
-  const may = Math.max(room, ...rounds.map(([was, again]) => Math.abs(was - again)));
+  const may = Math.max(room, median(rounds.map(([was, again]) => Math.abs(was - again))));
   return { extra, may, slower: !(extra <= may) };
 }
 
