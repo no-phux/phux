@@ -17,6 +17,8 @@ pub struct Frame {
     pub opening: bool = false,
     /// What is wrong with the connection. It says so until it is no longer so.
     pub notice: Option<str> = .None,
+    /// Nothing is wrong: it only takes a moment.
+    pub calm: bool = false,
     /// The button that helps with that. It starts the server, or tries to reach the other computer at once.
     pub help: Option<str> = .None,
     /// A message that stays until the person puts it away.
@@ -109,6 +111,8 @@ pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
     }
     best
 }
+
+pub fn Frame.notice_ink(x: Frame, look: Look) -> ui.Color { if x.calm { look.quiet } else { look.warn } }
 
 /// What is said about it is a card: it is too long for the row of a name, and there are panes to keep free.
 pub fn Frame.has_card(x: Frame) -> bool { x.notice is .Some(_) && x.aside() is .None && !(x.tiles.is_empty() && x.still.is_empty()) }
