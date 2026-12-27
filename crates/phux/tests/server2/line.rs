@@ -1,6 +1,7 @@
 //! `phux server` on a 2.0 server's socket, and a 1.x one beside it.
 
 use std::error::Error;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -31,6 +32,9 @@ impl Computer {
     pub fn new() -> Result<Self, Box<dyn Error>> {
         let home = tempfile::tempdir()?;
         std::fs::create_dir(home.path().join("run"))?;
+        // No server puts its socket where others may look.
+        let own = home.path().join("own");
+        std::fs::DirBuilder::new().mode(0o700).create(own)?;
         // Not the shell of whoever runs this, which may ask something first.
         crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
         Ok(Self { home })
@@ -178,6 +182,11 @@ impl Computer {
         self.socket().with_file_name("phux.sock")
     }
 
+    /// One that its person gave a name.
+    pub fn own(&self) -> PathBuf {
+        self.home.path().join("own/s")
+    }
+
     pub fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let listed = self.phux(&["ls", "--json"])?.json();
         let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
@@ -187,7 +196,7 @@ impl Computer {
 
 impl Drop for Computer {
     fn drop(&mut self) {
-        for socket in [self.socket(), self.old()] {
+        for socket in [self.socket(), self.old(), self.own()] {
             if socket.exists() {
                 let stop = ["server", "stop", "--yes"];
                 drop(self.command(&stop).env("PHUX_SOCKET", socket).output());
@@ -225,6 +234,31 @@ fn its_audit_log_is_found() -> Tested {
     here.does(&["audit", "verify"])?;
     let told = here.phux(&["audit", "tail"])?;
     assert_ne!(told.out, "", "{told:?}");
+    Ok(())
+}
+
+/// A command goes on without its record, so doctor has to say it.
+#[test]
+fn an_audit_log_that_is_not_written_is_named() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    let log = || -> Result<Value, Box<dyn Error>> {
+        // It fails when any check does.
+        let said = serde_json::from_str::<Value>(&here.phux(&["doctor", "--json"])?.out)?;
+        let checks = said["checks"].as_array().ok_or("no checks")?;
+        let check = checks.iter().find(|check| check["name"] == "audit");
+        Ok(check.ok_or("no check")?.clone())
+    };
+    let good = log()?;
+    assert_eq!(good["status"], "pass", "{good}");
+    here.stops()?;
+    let file = PathBuf::from(good["detail"].as_str().ok_or("no path")?);
+    let dir = file.parent().ok_or("no folder")?;
+    std::fs::remove_dir_all(dir)?;
+    std::fs::write(dir, "in the way")?;
+    here.does(&["server", "--ensure"])?;
+    let bad = log()?;
+    assert_eq!(bad["status"], "warn", "{bad}");
     Ok(())
 }
 

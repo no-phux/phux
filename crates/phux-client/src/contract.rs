@@ -29,7 +29,6 @@ pub const ERROR_SCHEMA_VERSION: u8 = 1;
     reason = "each doc comment is one meaning, catalogued verbatim by `phux --capabilities`"
 )]
 pub mod codes;
-mod session_recovery;
 
 /// One failure, carrying everything every output channel needs: a stable
 /// machine `code`, the human `message`, and the `remedy` naming the way out.
@@ -171,9 +170,6 @@ pub fn transport_refusal(
     verb: &str,
     pid: Option<i32>,
 ) -> Refusal {
-    if let Some(refusal) = session_recovery::session_refusal(err, verb) {
-        return refusal;
-    }
     let server_log = phux_config::instance::server_log_path();
     let doctor = format!(
         "server log: {}; run `phux doctor` for a health check",
@@ -225,46 +221,6 @@ pub fn transport_refusal(
     }
 }
 
-/// The refusal for a selector that matched nothing; `target` is `None` for
-/// the focused-pane default.
-///
-/// A whole-fleet miss is `no_such_target`, worded as scripts already grep
-/// for. A miss against a partial view never says "no such target", since
-/// the pane may be on a satellite this server could not reach: it is
-/// `partial_view`, and its remedy names each unreachable satellite.
-#[must_use]
-pub(crate) fn target_miss(
-    target: Option<&str>,
-    degradation: &crate::state::Degradation,
-) -> Refusal {
-    if degradation.is_complete() {
-        let message = target.map_or_else(
-            || "no such target".to_owned(),
-            |target| format!("no such target: {target}"),
-        );
-        return Refusal::new(
-            codes::NO_SUCH_TARGET,
-            message,
-            "run `phux ls` to see live sessions and panes",
-        );
-    }
-    let subject = target.map_or_else(|| "the target".to_owned(), |target| format!("'{target}'"));
-    let message = format!(
-        "could not resolve {subject}: this server's view of the fleet is incomplete, so a miss \
-         here does not mean the target is gone"
-    );
-    let unreachable: Vec<String> = degradation
-        .notices()
-        .iter()
-        .map(|notice| format!("unreachable — {notice}"))
-        .collect();
-    let remedy = format!(
-        "retry once the satellite link is back; {}",
-        unreachable.join("; ")
-    );
-    Refusal::new(codes::PARTIAL_VIEW, message, remedy)
-}
-
 /// The sentence for a socket that exists but cannot be dialed.
 ///
 /// Permission denied, not a socket, a path too long for `sockaddr_un`: it
@@ -296,6 +252,3 @@ pub fn socket_denied_remedy(io_err: &std::io::Error, socket: &Path) -> Option<St
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod session_recovery_tests;

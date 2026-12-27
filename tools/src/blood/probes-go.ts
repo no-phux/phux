@@ -122,7 +122,7 @@ export const GO: Record<string, Probe> = {
       await c.loses("hidden");
       await reaches(c, "left", first, "the pane that is left to have the focus");
       expect((await c.server.panes(c.session)).includes(second), "the hidden program to run on");
-      c.type(F2);
+      await answered(c, () => c.type(F2));
       await c.sees("hidden");
       await reaches(c, "back", second, "the pane to be back, with the focus");
     },

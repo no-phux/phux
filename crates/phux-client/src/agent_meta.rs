@@ -170,22 +170,6 @@ impl AgentRecord {
 
 pub use phux_client_core::agent_record::MAX_AGENT_RECORD_BYTES;
 
-/// Decode a `phux.agent/v1` value; anything but a JSON object with a
-/// non-blank `name` is "no declared agent". The record is read by
-/// `phux_client_core::agent_record`, the one reader every client shares.
-#[must_use]
-pub(crate) fn parse_agent_record(bytes: &[u8]) -> Option<AgentRecord> {
-    let record = phux_client_core::agent_record::parse_agent_record(bytes)?;
-    // An unsupported word already reads as `Normal`.
-    Some(AgentRecord {
-        name: record.name,
-        kind: record.kind,
-        state: record.state,
-        attention: record.attention.map(|(level, _)| level),
-        session: record.session,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use phux_core::screen::{CellInfo, CellStyle, CursorState};
@@ -219,28 +203,6 @@ mod tests {
             cells,
             ..ScreenState::default()
         }
-    }
-
-    #[test]
-    fn roundtrips_a_full_record() {
-        let record = AgentRecord {
-            name: "reviewer".to_owned(),
-            kind: Some("claude".to_owned()),
-            state: AgentMetaState::Working,
-            attention: Some(AgentAttention::Low),
-            session: Some("wave1".to_owned()),
-        };
-        let parsed = parse_agent_record(&record.encode()).expect("roundtrip");
-        assert_eq!(parsed, record);
-    }
-
-    #[test]
-    fn minimal_record_defaults_state_and_attention() {
-        let parsed = parse_agent_record(br#"{"name":"codex"}"#).expect("parse");
-        assert_eq!(parsed.name, "codex");
-        assert_eq!(parsed.state, AgentMetaState::Unknown);
-        assert_eq!(parsed.attention, None);
-        assert_eq!(parsed.effective_attention(), AgentAttention::Low);
     }
 
     #[test]

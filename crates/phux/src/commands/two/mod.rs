@@ -1,8 +1,8 @@
 //! The verbs on a 2.0 server.
 //!
-//! What the socket is called says which kind of server there is
-//! ([`is_line_two`]). On a 1.x one the verb goes on as ever. A 2.0 one gets it
-//! from here, from the one table in [`verb`]. All of them have a [`Two`] and
+//! A 1.x server is asked by its own program, before anything here
+//! ([`super::own_program`]). A 2.0 one gets the verb from here, from the one
+//! table in [`verb`]. All of them have a [`Two`] and
 //! give an exit code or a [`Refusal`], which carries what the server said:
 //! its reason is `error.cause_code`.
 //!
@@ -67,6 +67,7 @@ pub(crate) mod worktree;
 pub(crate) use refusals::only_in_one;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
+pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
 pub(crate) use migrate::migrate;
@@ -82,7 +83,7 @@ use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::{default_socket_path, is_line_one};
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
@@ -99,7 +100,7 @@ use crate::commands::{
 };
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::{checklist_of, permissions};
+pub(crate) use doctor::{audit_failures, checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
@@ -185,7 +186,7 @@ fn there(socket: PathBuf, starts: bool) -> Result<(Runtime, Result<Two, Refusal>
     let json = crate::json_output_requested();
     let runtime = super::cli_runtime()?;
     let is_way = super::attach::far::is_way(&socket);
-    let link = if !is_way && !is_line_two(&socket) {
+    let link = if !is_way && is_line_one(&socket) {
         Err(old::no_line_two(&socket))
     } else if starts && !is_way {
         let link = started::started(&runtime, &socket, json);

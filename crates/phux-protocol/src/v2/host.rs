@@ -81,6 +81,10 @@ pub const CHECKLIST: &str = "host.checklist";
 /// but for its `bundle`. Only who may do everything here may ask it.
 pub const PERMISSIONS: &str = "host.permissions";
 
+/// How the audit log goes. Asked `{}`, it answers an [`Audited`] in [`JSON`].
+/// Only who may do everything here may ask it.
+pub const AUDIT: &str = "host.audit";
+
 /// The computers that are linked here, and what runs on each. Asked `{}`, it
 /// answers a list of [`Computer`] in [`JSON`].
 pub const COMPUTERS: &str = "host.computers";
@@ -360,6 +364,14 @@ pub struct Reviewed {
 
 /// What [`SEARCH`] is asked. Its places are those of its `blocks`.
 pub type SearchAsked = SearchQuery<BlockRef>;
+
+/// What [`AUDIT`] answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Audited {
+    /// Records that could not be written since the server started.
+    #[serde(default)]
+    pub failures: u64,
+}
 
 /// What [`KEEP_AWAKE`] is asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

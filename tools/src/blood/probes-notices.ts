@@ -1,11 +1,9 @@
 // What a client says when an agent in another tab needs somebody or is done.
 import { answered, ready, secondTab, type Probe } from "./probe.ts";
-import { expect, until, type Client } from "./rig.ts";
+import { expect, until, type Client, type Doing } from "./rig.ts";
 
-type State = "working" | "blocked" | "done";
-
-const set = async (c: Client, pane: string, state: State): Promise<void> => {
-  await c.server.run("agent", "set", "--name", "wizard", "--state", state, pane);
+const set = async (c: Client, pane: string, state: Doing): Promise<void> => {
+  await c.server.agent(pane, "wizard", state);
 };
 
 /** An agent the client knows to be at work, in the tab that is not in view. */

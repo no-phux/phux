@@ -7,9 +7,6 @@
 //! no PTY and no screen; the terminal UI is a program of its own,
 //! `blood/client`. The pane-interior
 //! substrate is `phux-client-core`, re-exported as [`layout`].
-//!
-//! The `testkit` feature exposes the scripted server the workspace's
-//! client-side tests speak to.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -19,7 +16,6 @@
 pub mod agent;
 pub mod agent_meta;
 pub mod agent_prompt;
-pub mod agent_record;
 pub mod agent_session;
 pub mod agent_session_record;
 pub mod agent_wait;
@@ -32,21 +28,17 @@ pub mod blocks;
 pub mod checkout;
 pub mod contract;
 pub mod deadline;
-pub mod delegation;
 pub mod detach;
 pub mod diagnostics;
 pub mod explain;
 pub mod hub_mail;
 pub mod kill;
 pub mod launch;
-pub mod layout_ops;
-/// Dedicated SDK-owned agent controller and publication transport.
 pub mod native_agent;
 pub mod org;
 pub mod own_pane;
 pub mod pane_requests;
 pub mod ports;
-pub mod process;
 pub mod recovery;
 pub mod terminal;
 pub mod tree;
@@ -68,14 +60,10 @@ pub mod signal;
 pub mod snapshot;
 pub mod spatial;
 pub mod spawn;
-pub mod state;
 pub mod tags;
-#[cfg(any(test, feature = "testkit"))]
-pub mod testkit;
 pub mod upgrade;
 pub mod upload;
 pub mod wait;
-pub mod watch;
 pub mod whoami;
 
 pub use phux_client_core::session::agent_transcript;

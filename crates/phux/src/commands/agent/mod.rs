@@ -5,7 +5,6 @@ mod hook_payload;
 mod hook_transcript;
 mod offline;
 mod prompt;
-mod record;
 // AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
 pub(crate) mod resource_session;
@@ -21,7 +20,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub(crate) use self::action::AgentAction;
-pub(crate) use self::record::fetch_agent_index;
 pub(crate) use self::session::{PreparedAgentSession, prepare_for_launch};
 
 #[allow(
