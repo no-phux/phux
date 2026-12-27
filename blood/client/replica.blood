@@ -84,15 +84,6 @@ pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
     true
 }
 
-pub fn Replica.text(r: Replica) -> str {
-    let out = ""
-    for row in 0..r.screen.rows() {
-        out.push(r.screen.row_text(row))
-        out.push("\n")
-    }
-    out
-}
-
 /// The server was told that a cell has so many pixels.
 pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
     r.cell = cell

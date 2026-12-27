@@ -160,11 +160,3 @@ pub fn Core.newest(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) -> b
     if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].piece(kind, body) }
     true
 }
-
-/// The panes that the tab in view shows, and the box over it.
-pub fn Core.on_screen(c: Core) -> Vec<PaneId> {
-    let out: Vec<PaneId> = []
-    if c.client.tab() is .Some(t) { if t.zoomed { out.push(t.focus.clone()) } else { for s in t.root.slots() { out.push(s.pane().to_owned()) } } }
-    if c.client.popup is .Some(p) { out.push(p.pane.clone()) }
-    out
-}
