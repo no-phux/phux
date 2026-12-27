@@ -298,6 +298,15 @@ impl Two {
         self.settled()
     }
 
+    /// Go to another block of the tab on screen, as to a page beside it.
+    pub(crate) fn show_next(&mut self, block: BlockKey) -> Turn {
+        let Some(session) = self.session else {
+            return Turn::default();
+        };
+        self.page += 1;
+        self.show_block(session, block)
+    }
+
     /// The tab on the screen.
     pub(crate) fn tab(&self) -> Option<TabKey> {
         self.look(|view, own| view.tab_of(own.focused(view)?))

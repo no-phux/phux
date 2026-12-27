@@ -40,6 +40,7 @@ mod slot;
 mod swipe;
 mod version;
 
+pub(crate) use beside::blocks_here;
 pub(crate) use slot::Slot;
 
 /// How long the room must keep its size before the server hears of it, in
