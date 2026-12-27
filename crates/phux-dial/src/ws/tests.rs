@@ -1,5 +1,7 @@
 //! WebSocket transport, address parsing and liveness regressions.
 
+use std::time::Duration;
+
 use super::*;
 
 mod phases;
