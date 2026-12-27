@@ -19,12 +19,14 @@ use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose}
 use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
+pub(crate) mod approvals;
 pub(crate) mod changes;
 mod files;
 pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;
 
+use approvals::Approvals;
 use changes::{Closed, Going};
 use given::What;
 use inbox::Answers;
@@ -44,6 +46,7 @@ pub(crate) struct Two {
     going: Option<Going>,
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
+    pub(crate) approvals: Approvals,
     /// What was given and is not known to be done.
     owed: BTreeMap<wire::OperationId, What>,
     /// Files on their way, and the request with a piece of the first.
@@ -90,6 +93,7 @@ impl Two {
             going: None,
             pane: None,
             answers: Answers::default(),
+            approvals: Approvals::default(),
             owed: BTreeMap::new(),
             files: VecDeque::new(),
             piece: None,
@@ -131,6 +135,7 @@ impl Two {
                 self.said = None;
                 self.leave_view();
                 self.push_file_again();
+                self.listen_for_approvals(None);
             }
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
@@ -162,7 +167,7 @@ impl Two {
         if taken {
             return;
         }
-        if self.hear_file(message, "", &mut turn.refused) {
+        if self.hear_approvals(message) || self.hear_file(message, "", &mut turn.refused) {
             return;
         }
         match message {
@@ -458,10 +463,12 @@ impl Two {
         }
     }
 
-    /// How many blocks wait for a person, on the whole computer.
+    /// How many blocks and approvals wait for a person, on the whole computer.
     pub(crate) fn needs_you(&self) -> u64 {
-        self.computer
-            .records(|records| records.host().map_or(0, HostView::needs_you))
+        let blocks = self
+            .computer
+            .records(|records| records.host().map_or(0, HostView::needs_you));
+        blocks + self.approvals.list().len() as u64
     }
 }
 

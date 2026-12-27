@@ -16,9 +16,10 @@ use phux_core::block::{
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
 };
+use phux_protocol::approvals::Approval;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::host::{REPLY, reply_bytes};
+use phux_protocol::v2::host::{ApprovalsAnswer, JSON, REPLY, reply_bytes};
 use phux_protocol::v2::server::{
     BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, ViewOpened,
 };
@@ -365,6 +366,16 @@ impl Scene {
             request_id,
             operation: None,
             result: wire::Opaque::new(REPLY, reply_bytes(&answer)),
+        });
+    }
+
+    /// What waits for the owner's yes, as the answer to the request.
+    pub(crate) fn holds(&self, request_id: u32, seen: u64, approvals: Vec<Approval>) {
+        let answer = ApprovalsAnswer { seen, approvals };
+        self.stand_in.says(BlockResult {
+            request_id,
+            operation: None,
+            result: wire::Opaque::new(JSON, serde_json::to_vec(&answer).unwrap()),
         });
     }
 

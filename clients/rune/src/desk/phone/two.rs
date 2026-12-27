@@ -26,6 +26,7 @@ use crate::keys::{self, Typed};
 use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
+mod approvals;
 mod changes;
 mod choosing;
 mod files;
@@ -175,7 +176,7 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
-        let left = self.poll_left(tx);
+        let left = self.poll_left(tx) | self.tick_held(tx) | self.tick_inbox(tx);
         self.choose_version();
         let Some(mut on) = self.take_two() else {
             return left;

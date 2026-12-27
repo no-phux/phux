@@ -1,8 +1,8 @@
 //! Making and closing on a computer over protocol 2.
 
+use phux_core::SessionKey;
 use phux_core::block::CloseTarget;
 use phux_core::session_name::check_session_name;
-use phux_core::SessionKey;
 
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Verb;
@@ -100,7 +100,10 @@ impl Desk {
 
     /// Only the last close has a button, so that it takes back that one.
     fn forget_undo(&mut self) {
-        let undo = self.phone.as_mut().and_then(|phone| phone.two.given.undo.take());
+        let undo = self
+            .phone
+            .as_mut()
+            .and_then(|phone| phone.two.given.undo.take());
         if undo.is_some() {
             self.dismiss_notices(|notice| notice.action.is_some_and(|(word, _)| word == UNDO));
         }

@@ -4,7 +4,7 @@
 use phux_client_core::blocks::{Activity, State, card, rows};
 use phux_core::block::Open;
 
-use super::{INBOX, Inputs, Presence, ROWS, Row, headline};
+use super::{INBOX, Inputs, Presence, ROWS, Row, approval_row, headline};
 use crate::desk::Desk;
 use crate::two::Two;
 use crate::two::inbox::waiting;
@@ -66,8 +66,8 @@ fn presence(two: &Two, host: String) -> Presence {
         blocks.filter(|card| card.state == works).count()
     });
     let waits = usize::try_from(two.needs_you()).unwrap_or(usize::MAX);
-    let rows = waiting(&two.computer).into_iter().take(ROWS);
-    let rows = rows.map(|item| Row {
+    let approvals = two.approvals.list().iter().map(approval_row);
+    let asks = waiting(&two.computer).into_iter().map(|item| Row {
         title: item.who,
         detail: item.place,
         state: "needs_you",
@@ -78,6 +78,6 @@ fn presence(two: &Two, host: String) -> Presence {
         working,
         headline: headline(waits, working),
         host,
-        rows: rows.collect(),
+        rows: approvals.chain(asks).take(ROWS).collect(),
     }
 }

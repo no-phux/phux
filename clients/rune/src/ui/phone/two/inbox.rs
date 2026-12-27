@@ -36,7 +36,8 @@ pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
     let title = crate::ui::phone::sheet::below_grabber(title, t);
     let header = crate::ui::phone::navigation::page_header(None, title, close, t);
     let body = col().key("inbox-scroll").w_full().grow(1.0).min_h(0.0);
-    let body = if items.is_empty() {
+    let approvals = two.approvals.list();
+    let body = if items.is_empty() && approvals.is_empty() {
         body.center().pb(s.s12).child(nothing(two.needs_you(), t))
     } else {
         let list = col()
@@ -46,6 +47,10 @@ pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
             .px(crate::ui::tokens::phone::page_margin())
             .py(s.s2)
             .gap(s.s3)
+            .children(approvals.iter().map(|one| {
+                let card = crate::ui::inbox::approval_card(desk, one, false, t);
+                raised(format!("inbox-two-approval-{}", one.id), t).child(card)
+            }))
             .children(items.iter().map(|item| self::item(desk, item, t)));
         let body = body.scroll(rune::ScrollSpec {
             stick_bottom: false,
@@ -67,7 +72,7 @@ fn nothing(needs_you: u64, t: &Tokens) -> El {
     let (title, detail) = if needs_you > 0 {
         ("Getting what waits for you…", None)
     } else {
-        let detail = "Questions from your agents come here.";
+        let detail = "Questions and approvals come here.";
         ("Nothing needs you", Some(detail.to_owned()))
     };
     let ty = crate::ui::form_type(true, t);
@@ -82,21 +87,25 @@ fn say(words: &str, font: rune::TextStyle, ink: phux_design::Rgba8) -> El {
         .wrap()
 }
 
+/// The card of one thing that waits.
+fn raised(key: String, t: &Tokens) -> El {
+    col()
+        .key(key)
+        .role("listitem")
+        .w_full()
+        .padding(t.space.s4)
+        .radius(t.radius.lg)
+        .continuous_corners()
+        .fill(t.roles.layer.raised.paint())
+}
+
 /// Who asks, what, and how to answer.
 fn item(desk: &Desk, item: &Waiting, t: &Tokens) -> El {
     let s = &t.space;
     let ink = &t.roles.text;
     let ty = crate::ui::form_type(true, t);
-    let card = col()
-        .key(format!("inbox-two-{}-{}", item.block, ask_id(item)))
-        .role("listitem")
-        .w_full()
-        .padding(s.s4)
-        .gap(s.s3)
-        .radius(t.radius.lg)
-        .continuous_corners()
-        .fill(t.roles.layer.raised.paint())
-        .child(who(item, t));
+    let key = format!("inbox-two-{}-{}", item.block, ask_id(item));
+    let card = raised(key, t).gap(s.s3).child(who(item, t));
     let Some((ask, key)) = item.ask.as_ref().zip(item.key()) else {
         return card.child(say("It waits for you.", ty.body, ink.text));
     };

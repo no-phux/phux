@@ -145,7 +145,9 @@ fn who_types_or_closes_the_page_meanwhile_stays_in_their_program() {
         super::type_words(phone, "ls");
         assert_eq!(super::typed(&phone.scene.asked()).len(), 1);
     });
-    goes_on(Phone::on_sessions(), |phone| phone.does(Desk::close_phone_navigation));
+    goes_on(Phone::on_sessions(), |phone| {
+        phone.does(Desk::close_phone_navigation)
+    });
 }
 
 const CLOSE: [u8; 16] = [5; 16];

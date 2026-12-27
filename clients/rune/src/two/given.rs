@@ -178,6 +178,7 @@ impl Two {
     ) -> Option<String> {
         let what = self.owed.remove(&operation)?;
         self.answers.became(operation, how);
+        self.approvals.is_over(operation);
         what.became(how, place)
     }
 

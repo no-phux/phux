@@ -8,8 +8,8 @@ use rune::Tx;
 use super::OnPhone;
 use crate::desk::phone::Phone;
 use crate::desk::{Desk, NoticeKind};
-use crate::two::{Turn, Two};
 use crate::two::given::Given;
+use crate::two::{Turn, Two};
 
 /// How often to look whether one that was left is done with: its files and its
 /// Undo end by the clock, of which nothing else says anything.
@@ -52,6 +52,7 @@ impl Desk {
     /// Go to another computer. This one is kept while it owes something, or a
     /// close on it can be taken back ([`Self::poll_left`]).
     pub(crate) fn leave_two(&mut self) {
+        self.send_decision_for_two();
         let left = self.take_two().map(|on| on.two.leave());
         if let Some(phone) = &mut self.phone {
             phone.two.given.left.extend(left);

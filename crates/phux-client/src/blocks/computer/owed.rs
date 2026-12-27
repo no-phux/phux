@@ -8,11 +8,13 @@ use phux_client_runtime::connection::phase;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::host::{APPROVE, ApproveAsked};
 use phux_protocol::v2::server::{Failed, Failure, HelloOk, ToClient};
 
 use super::hearing::Number;
 use super::{Became, Once};
 use crate::blocks::link::LinkError;
+use crate::blocks::requests::json;
 use crate::blocks::same::same;
 
 /// How many inputs may be on their way to one block. The server lets 32 wait.
@@ -48,6 +50,10 @@ struct One {
 impl One {
     /// Whether another connection may not take it along, and what became of it.
     fn is_over(&self, hello: &HelloOk) -> Option<Became> {
+        // A second time the server only knows that nothing waits any more.
+        if matches!(self.what, Once::Decide { .. }) {
+            return self.to.map(|_| unknown());
+        }
         self.typed_into()?;
         // One that doesn't would type it into whatever is there now.
         let features = hello.features.iter().flatten();
@@ -131,6 +137,21 @@ impl One {
                 revision: *revision,
                 operation: self.operation,
                 reply: Box::new(wire::Private(wire::Open::Known(reply.clone()))),
+                asked_by: None,
+            }
+            .into(),
+            Once::Decide { id, approve } => ask::BlockCall {
+                request_id: number,
+                caller: None,
+                to: Box::new(wire::Target::Host),
+                method: APPROVE.to_owned(),
+                args: json(&ApproveAsked {
+                    id: id.clone(),
+                    approve: *approve,
+                })?,
+                operation: self.operation,
+                confirm: None,
+                within_ms: None,
                 asked_by: None,
             }
             .into(),
@@ -294,6 +315,7 @@ impl Owed {
     fn settle(&mut self, message: &ToClient) -> Option<(One, Became)> {
         let (number, became) = match message {
             ToClient::Done(done) => (done.request_id, Became::Done(None)),
+            ToClient::BlockResult(done) => (done.request_id, Became::Done(None)),
             ToClient::AppliedOk(done) => {
                 let applied = Became::Done(Some(done.applied.clone()));
                 (done.request_id, applied)

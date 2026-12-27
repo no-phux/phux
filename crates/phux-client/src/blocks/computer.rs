@@ -130,6 +130,13 @@ pub enum Once {
         /// The answer.
         reply: wire::Reply,
     },
+    /// Decide what waits for the owner's yes.
+    Decide {
+        /// The [`Approval::id`](phux_protocol::approvals::Approval::id).
+        id: String,
+        /// Whether it may be done, once.
+        approve: bool,
+    },
 }
 
 /// How to try.
