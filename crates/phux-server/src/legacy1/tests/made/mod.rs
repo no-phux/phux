@@ -1,5 +1,8 @@
+//! The rules by which 1.x changed its records, to make stores as people have
+//! them. No release runs them any more.
+//!
 //! [`apply()`]: the one pure function that turns a [`Command`] against an
-//! [`Org`] into a [`Transition`] plus [`Effect`]s, or a [`Refusal`].
+//! [`Org`] into a [`Transition`], or a [`Refusal`].
 //!
 //! Invariants every successful transition preserves:
 //!
@@ -18,54 +21,46 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::activation::{
+use answer::Refusal;
+pub(super) use answer::{Command, MAX_MOVE_BATCH};
+use phux_core::activation::{
     Activation, ExecState, ExitPolicy, Outcome, ProcIdentity, SessionLifetime, Stamp,
 };
-use crate::actor::{Actor, PrincipalId, Verb};
-use crate::arrangement::{Arrangement, ArrangementOwner, Group, first_group, validate_groups};
-use crate::command::{
-    Applied, Command, CreatePlacement, Created, Effect, LaunchMode, MAX_MOVE_BATCH, NewResource,
-    Op, Refusal, Reply, SourcePin, TerminateMode,
-};
-use crate::keys::{
+use phux_core::actor::{Actor, PrincipalId, Verb};
+use phux_core::arrangement::{Arrangement, ArrangementOwner, Group, first_group, validate_groups};
+use phux_core::keys::{
     ActivationId, ArrangementKey, FreshKeys, OperationId, ResourceKey, Revision, SessionKey,
 };
-use crate::org::{
+use phux_core::org::{
     Delta, Event, InverseEdit, Org, Receipt, RecordRef, RevisionPin, Transition, Undo,
 };
-use crate::resource::{LaunchSpec, Provenance, Resource, ResourceKind};
-use crate::session::{Attrs, MAX_NAME_BYTES, Session};
+use phux_core::resource::{LaunchSpec, Provenance, Resource, ResourceKind};
+use phux_core::session::{Attrs, MAX_NAME_BYTES, Session};
+use phux_core::{CreatePlacement, Created, LaunchMode, NewResource, Op, Reply, SourcePin};
 
 /// Apply `cmd`, issued by `actor` at `now`, to `org`.
 ///
-/// Pure: `org` is not modified. On success the caller commits
-/// [`Applied::transition`] durably, mirrors it with [`Org::commit`], then
-/// runs [`Applied::effects`] and publishes the events. New keys come from
-/// `fresh`.
+/// Pure: `org` is not modified, which is what [`Org::commit`] is for. New
+/// keys come from `fresh`. What was asked before is answered as it was and
+/// changes nothing.
 ///
 /// # Errors
 ///
 /// A [`Refusal`]; nothing is to be committed.
-pub fn apply(
+pub(super) fn apply(
     org: &Org,
     cmd: &Command,
     actor: &Actor,
     now: Stamp,
     fresh: &mut dyn FreshKeys,
-) -> Result<Applied, Refusal> {
+) -> Result<(Reply, Transition), Refusal> {
     if let Some(receipt) = org.receipt(&cmd.operation) {
         return if receipt.op == idempotent_op(&cmd.op)
             && (!matches!(cmd.op, Op::SessionEnsure { .. })
                 || (receipt.actor.principal == actor.principal
                     && receipt.actor.on_behalf_of == actor.on_behalf_of))
         {
-            Ok(Applied {
-                operation: cmd.operation,
-                transition: Transition::default(),
-                effects: Vec::new(),
-                reply: receipt.reply,
-                replayed: true,
-            })
+            Ok((receipt.reply, Transition::default()))
         } else {
             Err(Refusal::DuplicateOperation)
         };
@@ -75,7 +70,7 @@ pub fn apply(
     }
     let mut tx = Tx::new(org, actor, cmd.operation, now);
     let Out { reply, undo } = dispatch(&mut tx, &cmd.op, fresh)?;
-    let (deltas, events, effects) = tx.finish();
+    let (deltas, events) = tx.finish();
     let receipt = (!cmd.op.is_report()).then(|| Receipt {
         operation: cmd.operation,
         actor: actor.clone(),
@@ -84,17 +79,14 @@ pub fn apply(
         reply,
         undo,
     });
-    Ok(Applied {
-        operation: cmd.operation,
-        transition: Transition {
+    Ok((
+        reply,
+        Transition {
             deltas,
             events,
             receipt,
         },
-        effects,
-        reply,
-        replayed: false,
-    })
+    ))
 }
 
 /// Receipt identity without secret environment values. The resource record
@@ -248,8 +240,8 @@ fn dispatch(tx: &mut Tx<'_>, op: &Op, fresh: &mut dyn FreshKeys) -> Result<Out, 
         Op::ResourceTerminate {
             resource,
             activation,
-            mode,
-        } => resource_terminate(tx, *resource, *activation, *mode),
+            ..
+        } => resource_terminate(tx, *resource, *activation),
         Op::ResourceRemove { resource } => resource_remove(tx, *resource),
         Op::ResourceRelaunch {
             resource,
@@ -291,7 +283,10 @@ fn dispatch(tx: &mut Tx<'_>, op: &Op, fresh: &mut dyn FreshKeys) -> Result<Out, 
     }
 }
 
+mod answer;
+mod locks;
 mod sessions;
+mod slots;
 use sessions::{
     check_name, intake_resolve, session_create, session_delete, session_kill, session_rename,
     session_set_lifetime, session_set_project, set_intake,

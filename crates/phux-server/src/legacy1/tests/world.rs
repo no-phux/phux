@@ -1,6 +1,6 @@
 //! Random requests of every kind 1.x knows, likely enough to be accepted.
 
-use phux_core::command::MAX_MOVE_BATCH;
+use super::made::MAX_MOVE_BATCH;
 use phux_core::{
     ActivationId, AgentLaunch, Arrangement, ArrangementOwner, Attrs, CreatePlacement, EntryRef,
     EntryTarget, ExecState, ExitOutcome, ExitPolicy, FreshKeys, Group, LaunchDiagnostic,

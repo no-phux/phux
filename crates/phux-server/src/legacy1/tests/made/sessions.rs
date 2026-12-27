@@ -1,8 +1,7 @@
-//! Sessions: extracted from the shared module.
+//! Sessions.
 use super::{
-    Attrs, Created, Effect, Event, ExecState, FreshKeys, InverseEdit, MAX_NAME_BYTES, NewResource,
-    Out, RecordRef, Refusal, Revision, Session, SessionKey, SessionLifetime, TerminateMode, Tx,
-    Undo,
+    Attrs, Created, Event, FreshKeys, InverseEdit, MAX_NAME_BYTES, NewResource, Out, RecordRef,
+    Refusal, Revision, Session, SessionKey, SessionLifetime, Tx, Undo,
 };
 
 pub(super) fn check_name(field: &'static str, name: &str) -> Result<(), Refusal> {
@@ -54,7 +53,7 @@ pub(super) fn session_create(
         revision: Revision::FIRST,
         recent: None,
     });
-    let headless = resource.is_some_and(|spec| spec.kind == crate::ResourceKind::Process);
+    let headless = resource.is_some_and(|spec| spec.kind == phux_core::ResourceKind::Process);
     let resource = match resource {
         Some(spec) => Some(tx.create_resource(fresh, key, spec)?),
         None => None,
@@ -84,7 +83,7 @@ pub(super) fn session_ensure(
     check_name("name", name)?;
     if let Some(session) = tx.org.sessions().find(|session| session.name == name) {
         return Ok(Out {
-            reply: crate::Reply::Ensured {
+            reply: phux_core::Reply::Ensured {
                 session: session.key,
                 revision: session.revision,
                 created: false,
@@ -93,13 +92,13 @@ pub(super) fn session_ensure(
         });
     }
     let mut out = session_create(tx, fresh, name, lifetime, attrs, resource)?;
-    let crate::Reply::Ok { created, .. } = out.reply else {
+    let phux_core::Reply::Ok { created, .. } = out.reply else {
         unreachable!("session creation returns committed keys");
     };
     let Some(session) = created.session else {
         unreachable!("session creation returns a session");
     };
-    out.reply = crate::Reply::Ensured {
+    out.reply = phux_core::Reply::Ensured {
         session,
         revision: Revision::FIRST,
         created: true,
@@ -216,8 +215,7 @@ pub(super) fn session_delete(tx: &mut Tx<'_>, key: SessionKey) -> Result<Out, Re
     Ok(Out::ok(None))
 }
 
-/// Remove every member, terminating what still executes, then delete the
-/// session. Work that joined after the caller looked goes too.
+/// Remove every member, then delete the session. Work that joined after the caller looked goes too.
 pub(super) fn session_kill(tx: &mut Tx<'_>, key: SessionKey) -> Result<Out, Refusal> {
     let Some(session) = tx.session(key) else {
         return Ok(Out::ok(None));
@@ -229,19 +227,6 @@ pub(super) fn session_kill(tx: &mut Tx<'_>, key: SessionKey) -> Result<Out, Refu
         ));
     }
     for member in session.members.clone() {
-        let running = tx
-            .resource(member)
-            .and_then(|r| r.activation.as_ref())
-            .filter(|a| a.state.is_current() || a.state == ExecState::Lost)
-            .map(|a| (a.id, a.host_proc));
-        if let Some((activation, proc)) = running {
-            tx.effects.push(Effect::Terminate {
-                resource: member,
-                activation,
-                mode: TerminateMode::Graceful,
-                proc,
-            });
-        }
         tx.remove_resource(member);
     }
     tx.delete_session(key);

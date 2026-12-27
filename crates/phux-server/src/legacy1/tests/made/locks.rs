@@ -3,10 +3,10 @@
 
 use std::collections::HashSet;
 
-use super::{EntryRef, EntryTarget, Group};
-use crate::activation::{ExecState, ExitPolicy};
-use crate::keys::{ResourceKey, SessionKey};
-use crate::org::Org;
+use phux_core::activation::{ExecState, ExitPolicy};
+use phux_core::keys::{ResourceKey, SessionKey};
+use phux_core::org::Org;
+use phux_core::{EntryRef, EntryTarget, Group};
 
 /// The locked tab that losing `closing` would empty, by its label.
 ///
@@ -14,7 +14,7 @@ use crate::org::Org;
 /// keep a tab, and a pane on another host does. `None` when no locked tab
 /// would go.
 #[must_use]
-pub fn locked_tab_closed_by(org: &Org, closing: &[ResourceKey]) -> Option<String> {
+pub(super) fn locked_tab_closed_by(org: &Org, closing: &[ResourceKey]) -> Option<String> {
     let sessions: HashSet<SessionKey> = closing
         .iter()
         .filter_map(|key| org.resource(key).map(|r| r.session))
@@ -36,7 +36,7 @@ fn empties(org: &Org, group: &Group, closing: &[ResourceKey]) -> bool {
 }
 
 /// Whether anything keeps `group` once `closing` is gone.
-pub(crate) fn held_open(org: &Org, group: &Group, closing: &[ResourceKey]) -> bool {
+pub(super) fn held_open(org: &Org, group: &Group, closing: &[ResourceKey]) -> bool {
     entries(group).any(|entry| match entry.target {
         EntryTarget::Satellite { .. } => true,
         EntryTarget::Member(key) => !closing.contains(&key) && !leaving(org, key),
@@ -74,7 +74,7 @@ fn stopping(org: &Org, key: ResourceKey) -> bool {
 /// How a refusal names a group: its name, else its place as `SESSION:N`
 /// writes it.
 #[must_use]
-pub fn tab_label(group: &Group, index: usize) -> String {
+pub(super) fn tab_label(group: &Group, index: usize) -> String {
     group
         .name
         .as_ref()

@@ -1,9 +1,9 @@
-//! Transaction: extracted from the shared module.
+//! Transaction.
 use super::{
     Activation, ActivationId, Actor, Arrangement, ArrangementKey, ArrangementOwner, BTreeMap,
-    BTreeSet, Delta, Effect, Event, ExecState, FreshKeys, HashSet, LaunchMode, NewResource,
-    OperationId, Org, Provenance, RecordRef, Refusal, Resource, ResourceKey, Revision, RevisionPin,
-    Session, SessionKey, SessionLifetime, Stamp, first_group,
+    BTreeSet, Delta, Event, ExecState, FreshKeys, HashSet, LaunchMode, NewResource, OperationId,
+    Org, Provenance, RecordRef, Refusal, Resource, ResourceKey, Revision, RevisionPin, Session,
+    SessionKey, SessionLifetime, Stamp, first_group,
 };
 
 // ---- the working transaction ---------------------------------------------
@@ -20,7 +20,6 @@ pub(super) struct Tx<'a> {
     pub(super) resources: BTreeMap<ResourceKey, Option<Resource>>,
     pub(super) arrangements: BTreeMap<ArrangementKey, Option<Arrangement>>,
     pub(super) events: Vec<Event>,
-    pub(super) effects: Vec<Effect>,
 }
 
 impl<'a> Tx<'a> {
@@ -39,7 +38,6 @@ impl<'a> Tx<'a> {
             resources: BTreeMap::new(),
             arrangements: BTreeMap::new(),
             events: Vec::new(),
-            effects: Vec::new(),
         }
     }
 
@@ -295,7 +293,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Create a resource in `session` and, when it has a launch spec that
-    /// is not deferred, its first activation and launch effect. A deferred
+    /// is not deferred, its first activation. A deferred
     /// one stays dormant: no activation until [`Op::ResourceRelaunch`].
     pub(super) fn create_resource(
         &mut self,
@@ -323,8 +321,8 @@ impl<'a> Tx<'a> {
             },
             launch: spec.launch.clone(),
             on_exit: spec.on_exit,
-            durable_result: spec.kind == crate::ResourceKind::Process
-                && spec.on_exit == crate::ExitPolicy::Retain,
+            durable_result: spec.kind == phux_core::ResourceKind::Process
+                && spec.on_exit == phux_core::ExitPolicy::Retain,
             activation,
             revision: Revision::FIRST,
         };
@@ -338,17 +336,12 @@ impl<'a> Tx<'a> {
             session,
             kind: spec.kind,
         });
-        if let Some(launch) = launch {
+        if launch.is_some() {
             self.events.push(Event::ActivationChanged {
                 resource: key,
                 activation: ActivationId::FIRST,
                 state: ExecState::Starting,
                 outcome: None,
-            });
-            self.effects.push(Effect::Launch {
-                resource: key,
-                activation: ActivationId::FIRST,
-                spec: launch.clone(),
             });
         }
         Ok(key)
@@ -404,8 +397,8 @@ impl<'a> Tx<'a> {
         Ok(key)
     }
 
-    /// Records as deltas (puts, then deletions), events, and effects.
-    pub(super) fn finish(self) -> (Vec<Delta>, Vec<Event>, Vec<Effect>) {
+    /// Records as deltas (puts, then deletions) and events.
+    pub(super) fn finish(self) -> (Vec<Delta>, Vec<Event>) {
         let org = self.org;
         let mut puts = Vec::new();
         let mut deletes = Vec::new();
@@ -439,6 +432,6 @@ impl<'a> Tx<'a> {
         puts.extend(arrangement_deletes);
         puts.extend(resource_deletes);
         puts.extend(deletes);
-        (puts, self.events, self.effects)
+        (puts, self.events)
     }
 }

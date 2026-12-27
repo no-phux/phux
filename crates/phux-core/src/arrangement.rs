@@ -16,12 +16,7 @@ use thiserror::Error;
 
 use crate::keys::{ArrangementKey, FreshKeys, ResourceKey, Revision, SessionKey, WorkspaceKey};
 
-mod lock;
 mod slot;
-
-pub(crate) use lock::held_open;
-pub use lock::{locked_tab_closed_by, tab_label};
-pub use slot::carry_tabs;
 
 /// A node in a binary split tree whose leaves are `L`.
 ///

@@ -409,3 +409,27 @@ fn only_an_agents_conversation_converses() -> Result<(), String> {
     assert_eq!(converse, [block_key(key(11))]);
     Ok(())
 }
+
+#[test]
+fn a_store_with_a_block_that_no_session_lists_is_refused() -> Result<(), String> {
+    let org = org(vec![terminal(10, WORK)], Vec::new(), Vec::new())?;
+    let restored = |sessions: Vec<Session>| {
+        Org::restore(
+            *org.authority(),
+            org.instance(),
+            sessions,
+            org.resources().cloned(),
+            org.arrangements().cloned(),
+            [],
+        )
+    };
+    let mut sessions: Vec<_> = org.sessions().cloned().collect();
+    assert_eq!(restored(sessions.clone()).as_ref(), Ok(&org));
+    for session in &mut sessions {
+        session.members.clear();
+    }
+    let broken = restored(sessions).map_err(|broken| broken.to_string());
+    let says = "missing from its session's members";
+    assert!(broken.is_err_and(|broken| broken.ends_with(says)));
+    Ok(())
+}

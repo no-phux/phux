@@ -1,10 +1,10 @@
-//! Resources: extracted from the shared module.
+//! Resources.
+use super::locks::held_open;
 use super::{
-    Activation, ActivationId, Arrangement, ArrangementKey, ArrangementOwner, Created, Effect,
-    Event, ExecState, ExitPolicy, FreshKeys, Group, LaunchSpec, Out, Outcome, ProcIdentity,
-    Refusal, Resource, ResourceKey, Revision, TerminateMode, Tx, check_name, validate_groups,
+    Activation, ActivationId, Arrangement, ArrangementKey, ArrangementOwner, Created, Event,
+    ExecState, ExitPolicy, FreshKeys, Group, LaunchSpec, Out, Outcome, ProcIdentity, Refusal,
+    Resource, ResourceKey, Revision, Tx, check_name, validate_groups,
 };
-use crate::arrangement::held_open;
 
 // ---- resources -------------------------------------------------------------
 
@@ -52,11 +52,9 @@ pub(super) fn resource_terminate(
     tx: &mut Tx<'_>,
     resource: ResourceKey,
     activation: ActivationId,
-    mode: TerminateMode,
 ) -> Result<Out, Refusal> {
     let a = matching_activation(tx, resource, activation)?;
-    if let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &lineage(tx.org, resource))
-    {
+    if let Some(tab) = super::locks::locked_tab_closed_by(tx.org, &lineage(tx.org, resource)) {
         return Err(locked_refusal(&tab));
     }
     if !(a.state.is_current() || a.state == ExecState::Lost) {
@@ -67,21 +65,15 @@ pub(super) fn resource_terminate(
     if matches!(a.state, ExecState::Starting | ExecState::Running) {
         tx.set_activation(resource, |a| a.state = ExecState::Stopping);
     }
-    tx.effects.push(Effect::Terminate {
-        resource,
-        activation,
-        mode,
-        proc: a.host_proc,
-    });
     Ok(Out::accepted())
 }
 
 /// `resource` and everything bound to it, which closes with it.
-fn lineage(org: &crate::org::Org, resource: ResourceKey) -> Vec<ResourceKey> {
+fn lineage(org: &phux_core::org::Org, resource: ResourceKey) -> Vec<ResourceKey> {
     let bound = org
         .resources()
         .filter(|r| org.bound_to(r) == Some(resource));
-    // Nothing is bound to what is bound itself ([`crate::Org::bound_to`]).
+    // Nothing is bound to what is bound itself ([`phux_core::Org::bound_to`]).
     std::iter::once(resource)
         .chain(bound.map(|r| r.key))
         .collect()
@@ -102,8 +94,8 @@ pub(super) fn require_inactive(r: &Resource) -> Result<(), Refusal> {
 /// No revision check: inactivity is the guard.
 pub(super) fn resource_remove(tx: &mut Tx<'_>, key: ResourceKey) -> Result<Out, Refusal> {
     require_inactive(tx.resource(key).ok_or(Refusal::NotFound)?)?;
-    if tx.actor.principal != crate::actor::PrincipalId::System
-        && let Some(tab) = crate::arrangement::locked_tab_closed_by(tx.org, &[key])
+    if tx.actor.principal != phux_core::actor::PrincipalId::System
+        && let Some(tab) = super::locks::locked_tab_closed_by(tx.org, &[key])
     {
         return Err(locked_refusal(&tab));
     }
@@ -123,7 +115,6 @@ pub(super) fn resource_relaunch(
         .or(r.launch.as_ref())
         .ok_or_else(|| Refusal::invalid("resource", "no launch spec to relaunch"))?;
     super::validate::validate_launch(r.kind, spec)?;
-    let spec = spec.clone();
     let id = r
         .activation
         .as_ref()
@@ -131,7 +122,7 @@ pub(super) fn resource_relaunch(
     let (instance, now) = (tx.org.instance(), tx.now);
     let record = tx.resource_mut(key).ok_or(Refusal::NotFound)?;
     if replacement.is_some() {
-        record.launch = Some(spec.clone());
+        record.launch = replacement.cloned();
     }
     record.activation = Some(Activation::starting(id, instance, now));
     tx.events.push(Event::ActivationChanged {
@@ -139,11 +130,6 @@ pub(super) fn resource_relaunch(
         activation: id,
         state: ExecState::Starting,
         outcome: None,
-    });
-    tx.effects.push(Effect::Launch {
-        resource: key,
-        activation: id,
-        spec,
     });
     Ok(Out::accepted())
 }
@@ -174,13 +160,13 @@ pub(super) fn arrangement_replace(
         groups
     } else {
         let current = existing.and_then(|k| tx.arrangement(k));
-        carried = crate::arrangement::carry_tabs(current.map_or(&[], |a| &a.groups), groups);
+        carried = super::slots::carry_tabs(current.map_or(&[], |a| &a.groups), groups);
         &carried
     };
     // A headless member cannot occupy a leaf or a background slot tab.
     let visible = s.members.iter().filter(|&&key| {
         tx.resource(key)
-            .is_some_and(|r| r.kind != crate::ResourceKind::Process)
+            .is_some_and(|r| r.kind != phux_core::ResourceKind::Process)
     });
     validate_groups(groups, visible).map_err(|e| Refusal::invalid("groups", e.to_string()))?;
     let groups = carry_locks(tx.org, existing.and_then(|k| tx.arrangement(k)), groups)?;
@@ -225,7 +211,7 @@ pub(super) fn arrangement_replace(
 /// not know the flag cannot drop it. Refused when it would drop a locked
 /// group, or leave it only panes that are already closing.
 fn carry_locks(
-    org: &crate::org::Org,
+    org: &phux_core::org::Org,
     current: Option<&Arrangement>,
     groups: &[Group],
 ) -> Result<Vec<Group>, Refusal> {
@@ -242,7 +228,7 @@ fn carry_locks(
             .any(|new| new.id == old.id && (held_open(org, new, &[]) || !held_open(org, old, &[])))
     };
     if let Some((index, gone)) = locked.iter().find(|(_, g)| !kept(g)) {
-        return Err(locked_refusal(&crate::arrangement::tab_label(gone, *index)));
+        return Err(locked_refusal(&super::locks::tab_label(gone, *index)));
     }
     Ok(groups
         .iter()
@@ -347,7 +333,7 @@ pub(super) fn activation_ended(
     activation: ActivationId,
     state: ExecState,
     outcome: Outcome,
-    diagnostic: Option<crate::LaunchDiagnostic>,
+    diagnostic: Option<phux_core::LaunchDiagnostic>,
 ) -> Result<Out, Refusal> {
     if !matches!(state, ExecState::Completed | ExecState::Failed) {
         return Err(Refusal::invalid(
@@ -388,7 +374,7 @@ pub(super) fn activation_ended(
 fn forget_exited_program(tx: &mut Tx<'_>, resource: ResourceKey, outcome: Outcome) {
     if !matches!(
         outcome,
-        Outcome::Exit(crate::process::ExitOutcome {
+        Outcome::Exit(phux_core::process::ExitOutcome {
             status: Some(_),
             ..
         })
