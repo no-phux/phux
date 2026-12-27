@@ -25,14 +25,14 @@
   },
   "phux-client-core": {
     "allow": 20,
-    "unwrap": 368,
-    "expect": 224,
+    "unwrap": 346,
+    "expect": 220,
     "sleep": 0
   },
   "phux-client-runtime": {
     "allow": 20,
-    "unwrap": 674,
-    "expect": 329,
+    "unwrap": 671,
+    "expect": 307,
     "sleep": 26
   },
   "phux-client": {
@@ -133,7 +133,7 @@
   },
   "phux-protocol": {
     "allow": 24,
-    "unwrap": 147,
+    "unwrap": 146,
     "expect": 70,
     "sleep": 0
   },
