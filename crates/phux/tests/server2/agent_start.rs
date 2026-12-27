@@ -1,12 +1,13 @@
 //! `phux agent start` on a 2.0 server.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 
 use crate::cli::{Said, claude, phux, shows, with};
 use crate::server::{Server, until};
 
 /// A template that starts what phux knows as `claude`, and says so.
-fn plugin(server: &Server) {
+pub fn plugin(server: &Server) {
     let home = server.home.path();
     let root = home.join("plugin");
     let config = home.join(".config/phux");
@@ -157,4 +158,69 @@ fn an_agent_that_is_not_seen_is_said_to_be_missing() {
     assert_eq!(late.refusal().0, "agent_start_timeout");
     shows(&server, &at, "it-runs");
     assert_eq!(block(&server, &at)["name"], "helper");
+}
+
+/// What runs in place of Claude: it calls the hook that each line names, with
+/// the rest of the line for what Claude tells it.
+const HOOKS: &str = "#!/bin/sh
+while read -r arm told; do
+  printf %s \"$told\" | \"$HOME/.local/share/phux/shims/claude\" --phux-hook \"$arm\"
+done
+";
+
+/// The wrapper that `install-claude` writes, in a block of its own.
+#[test]
+fn the_wrapper_of_claude_tells_what_claude_does() {
+    let server = Server::new();
+    let real = server.home.path().join("claude");
+    fs::write(&real, HOOKS).unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+    let real = real.to_str().unwrap();
+    let install = ["agent", "install-claude", "--shell", "bash", "--real", real];
+    phux(&server, &install).ok();
+    let runs = "\"$HOME/.local/share/phux/shims/claude\"; echo it-is-over; exec cat";
+    let at = with(&server, "work", &["/bin/sh", "-c", runs]);
+    let agent = || phux(&server, &["agent", "show", "--json", &at]).json()["agents"][0].clone();
+    let hook = |arm: &str, told: &str| {
+        let line = format!("{arm} {told}");
+        phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
+    };
+    let is = |state: &str| until(state, || (agent()["state"] == state).then_some(()));
+    let asks = || {
+        let asked = phux(&server, &["agent", "questions", &at]).json();
+        asked["questions"][0]["question"]
+            .as_str()
+            .map(str::to_owned)
+    };
+
+    until("it has its name", || {
+        (agent()["agent"]["label"] == "claude").then_some(())
+    });
+    hook("start", r#"{"session_id":"abc","source":"startup"}"#);
+    until("its session is open", || {
+        (agent()["agent_session"]["native_id"] == "abc").then_some(())
+    });
+    hook("working", r#"{"prompt":"go"}"#);
+    is("working");
+    let waits = r#"{"hook_event_name":"Notification","notification_type":"permission_prompt"}"#;
+    hook("blocked", waits);
+    is("blocked");
+    until("it asks", || {
+        (asks()? == "Claude needs attention").then_some(())
+    });
+    hook("done", r#"{"hook_event_name":"Stop"}"#);
+    is("done");
+    assert_eq!(asks(), None);
+    let log = phux(&server, &["agent", "log", "--json", &at]).json();
+    let records = log["records"].as_array().unwrap().iter();
+    let kinds: Vec<_> = records.filter_map(|one| one["type"].as_str()).collect();
+    for kind in ["session_start", "prompt", "notification", "stop"] {
+        assert!(kinds.contains(&kind), "{kind}: {log}");
+    }
+
+    phux(&server, &["send-keys", &at, "C-d"]).ok();
+    shows(&server, &at, "it-is-over");
+    let gone = phux(&server, &["agent", "log", "--json", &at]).refusal();
+    assert_eq!(gone.0, "no_agent_session");
+    assert_ne!(agent()["agent"]["label"], "claude");
 }
