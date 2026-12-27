@@ -243,6 +243,28 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
   }
 });
 
+test("a downloaded phux never runs in a job that has Apple's keys", () => {
+  const build = workflow("build-cli.yml");
+  const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
+    steps(lane)
+      .filter((step) => run(step).includes("blood-upgrades"))
+      .map((step) => [name, step["if"]]),
+  );
+  const condition =
+    "inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
+  expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
+  // Neither the file, a step nor another job says that it has no keys.
+  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(2);
+  const upgrade = job(build, "mac-upgrade");
+  expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
+  expect(JSON.stringify(upgrade)).not.toContain("secrets");
+  // What people get waits for it, by the whole call.
+  expect(needsOf(upgrade)).toEqual(["mac"]);
+  expect(upgrade["if"]).toBe("inputs.channel == 'blood' && inputs.sign && !inputs.built");
+  expect(upgrade["continue-on-error"]).toBeUndefined();
+});
+
 test("only BLOOD signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");

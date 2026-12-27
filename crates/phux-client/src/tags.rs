@@ -1,8 +1,5 @@
-//! `phux tag` — read and write a Terminal's L3 tags (ADR-0027).
-//!
-//! Tags are a JSON array of strings under [`RESOURCE_TAGS_KEY`], scoped to
-//! a `ResourceId` (`docs/protocol.md#commands-events-resources`). [`apply`] is the list/add/rm
-//! orchestration both `phux tag` and MCP `phux_tag` call.
+//! `phux tag`: the tags of a pane, as a person writes them and as they are listed
+//! (ADR-0027).
 
 use phux_protocol::ids::ResourceId;
 
@@ -37,7 +34,7 @@ pub struct TagRow {
     pub tags: Vec<String>,
 }
 
-/// The [`TagDocument`] for `rows`, as [`apply`] returned them. One builder
+/// The [`TagDocument`] for `rows`. One builder
 /// for the CLI and the MCP `phux_tag` tool.
 #[must_use]
 pub fn tag_document(

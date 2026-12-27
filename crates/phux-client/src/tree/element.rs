@@ -3,11 +3,9 @@
 //! A tree document names each node by a stable `id`: the macOS and AT-SPI
 //! mirrors write the path of child indices from the root (`0.3.1`) and the
 //! node's `frame` in screen points, `[x, y, w, h]`; a page's `DevTools` tree
-//! is flat and names each node by its `nodeId`. [`click`] finds a node and
+//! is flat and names each node by its `nodeId`. A click finds a node and
 //! asks the tree's producer to activate it (`AXPress`, AT-SPI `DoAction`,
-//! a `DevTools` click on the element). When the tree refuses the intent, it
-//! clicks the node's centre on the sibling window surface instead, mapped
-//! into that surface's frame pixels.
+//! a `DevTools` click on the element).
 
 use phux_protocol::ids::ResourceId;
 use serde_json::Value;
@@ -43,7 +41,7 @@ impl Rect {
 /// One node of a tree document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element {
-    /// What [`DocumentInput::Activate`] names.
+    /// What `DocumentInput::Activate` names.
     pub id: String,
     /// Its role as the producer names it (`AXButton`, `push button`).
     pub role: String,
@@ -190,7 +188,7 @@ pub enum Clicked {
     },
 }
 
-/// Why [`click`] did nothing.
+/// Why a click did nothing.
 #[derive(Debug)]
 pub enum ClickError {
     /// A refusal or connection failure.
