@@ -29,6 +29,7 @@ mod audited;
 mod box_there;
 mod building;
 mod busy;
+mod by_address;
 mod came;
 mod care;
 mod cli;
