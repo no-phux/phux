@@ -280,12 +280,9 @@ pub(crate) fn probe_within(
 ) -> Result<(), String> {
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
-    let identity = match identity {
-        None if authority.route.is_some() => {
-            phux_dial::tls::client_identity_from_env().map_err(|why| why.to_string())?
-        }
-        identity => identity.unwrap_or(TlsClientIdentity::None),
-    };
+    let identity = identity
+        .map_or_else(phux_dial::tls::client_identity_from_env, Ok)
+        .map_err(|why| why.to_string())?;
     let server = Target {
         token: Some(token.to_owned()),
         cert_fingerprint: cert_fingerprint.map(str::to_owned),
