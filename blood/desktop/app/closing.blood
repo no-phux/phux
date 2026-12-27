@@ -20,7 +20,7 @@ pub fn App.close_over(mut a: App, w: u64, i: u64, mut out: desk.base.Out) {
     a.windows[w].heard(shut.area, .Shut { what: shut.what }, mut out)
 }
 
-/// The same areas for a last picture. No secret stays for that.
+/// The same areas for a last picture. No password stays for that; the code for a phone does, as it was on the screen.
 priv fn Areas.pictured(a: Areas) -> Areas {
     let out = a.clone()
     out.places.forget_secrets()

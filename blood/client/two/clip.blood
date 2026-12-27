@@ -20,7 +20,7 @@ pub fn Link.offer_clipboard(mut l: Link, mut out: std.bytes.Bytes) {
 
 pub fn Link.reply_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], id: u64, what: Clipped) {
     let n = l.number()
-    l.clipped.push(n)
+    l.unheard.push(n)
     let more = match what {
         .Copied => "",
         .Text { text } => ",\"text\":${std.json.encode(text)}",
@@ -36,7 +36,7 @@ pub fn Link.heard_clipboard(mut l: Link, mut out: std.bytes.Bytes, kind: u8, bod
     if kind != BLOCK_RESULT && kind != bphux.ERROR { return .None }
     let n = bphux.uint(body, 1).to_u32()
     // A reply may come too late, which is nothing to tell the person.
-    if l.clipped.contains(n) { l.clipped.retain { x => x != n }; return .Some(.Nothing) }
+    if l.unheard.contains(n) { l.unheard.retain { x => x != n }; return .Some(.Nothing) }
     if n == 0 || n != l.clips { return .None }
     l.clips = 0
     // An older server knows no such question.

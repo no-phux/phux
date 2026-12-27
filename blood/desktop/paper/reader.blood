@@ -25,6 +25,7 @@ pub struct Reader {
     pub top: u64 = 0,
     priv fits: u64 = 1,
     priv rest: f32 = 0.0,
+    priv high: f32 = 0.0,
     pub sought: Option<Sought> = .None,
     pub marked: Option<Span> = .None,
     /// Where the mouse went down and has not come up.
@@ -77,9 +78,8 @@ priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 pub fn Reader.fit(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
     let ends = r.ends()
     let line = if r.top < r.paper.rows.len() { r.paper.rows[r.top].line } else { 0 }
-    let cell = ui.Size { w: std.num.max(f.cell.w, 1.0), h: std.num.max(f.cell.h, 1.0) }
-    r.fits = std.num.max((room.h / cell.h).to_u64(), 1)
-    if r.paper.fit((std.num.max(room.w - 2.0 * EDGE, 0.0) / cell.w).to_u64()) && line > 0 { r.top = r.paper.row_of(line) }
+    r.high = room.h
+    if r.paper.fit(f, room.w) && line > 0 { r.top = r.paper.row_of(line) }
     r.go(if ends { r.paper.rows.len() } else { r.top })
 }
 
@@ -88,7 +88,10 @@ priv fn Reader.ends(r: Reader) -> bool { r.follows && !r.paper.rows.is_empty() &
 
 pub fn Reader.is_markdown(r: Reader) -> bool { r.markdown }
 
-priv fn Reader.go(mut r: Reader, row: u64) { r.top = std.num.min(row, r.paper.rows.len().saturating_sub(r.fits)) }
+priv fn Reader.go(mut r: Reader, row: u64) {
+    r.top = std.num.min(row, r.paper.last_top(r.high))
+    r.fits = r.paper.shown(r.top, r.high)
+}
 
 priv fn Reader.scroll(mut r: Reader, by: i64) { r.go(if by < 0 { r.top.saturating_sub((-by).to_u64()) } else { r.top + by.to_u64() }) }
 
@@ -98,7 +101,7 @@ pub fn update(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: Readi
     match move does {
         .Scroll { rows } => r.scroll(rows),
         .Page { rows } => r.scroll(rows * std.num.max(r.fits, 2).to_i64() - rows),
-        .Turn { points } => { r.rest += points / std.num.max(f.cell.h, 1.0); let by = r.rest.trunc(); r.rest -= by; r.scroll(by.to_i64()) },
+        .Turn { points } => { let rest = r.rest; let to = r.paper.turned(r.top, mut rest, points); r.rest = rest; r.go(to) },
         .End { last } => r.go(if last is .Top { 0 } else { r.paper.rows.len() }),
         .Source => if r.markdown { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
         .Copy => r.give(mut out),
@@ -190,19 +193,15 @@ priv fn Reader.show_hit(mut r: Reader) {
     if row < r.top || row >= r.top + r.fits { r.go(row.saturating_sub(r.fits / 3)) }
 }
 
-priv fn Reader.byte_at(r: Reader, f: desk.base.Facts, x: f32, y: f32) -> u64 {
-    let row = r.top.to_i64() + (y / std.num.max(f.cell.h, 1.0)).floor().to_i64()
-    if row < 0 { return 0 }
-    // A letter counts from its middle on.
-    r.paper.byte_at(row.to_u64(), std.num.max((x - EDGE) / std.num.max(f.cell.w, 1.0) + 0.5, 0.0).to_u64())
-}
+priv fn Reader.byte_at(r: Reader, f: desk.base.Facts, x: f32, y: f32) -> u64 { r.paper.byte_at(f, r.top, x, y) }
 
 /// Draws it in a room of that size.
 pub fn draw(r: Reader, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Reading>) {
     let n = r.paper.rows.len()
-    let end = std.num.min(r.top + r.fits, n)
+    // The one after the last whole one is cut at the edge.
+    let end = std.num.min(r.top + r.fits + 1, n)
     let lit = r.lit(f, end)
-    v.list("text", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: r.fits.to_f32() * f.cell.h } }, ui.ListAt { first: r.top, end, anchor: r.top, top: 0.0, sticky: .None, count: n }) { mut v =>
+    v.list("text", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, style: v.style(ui.Style { clip_children: true }) }, ui.ListAt { first: r.top, end, anchor: r.top, top: 0.0, sticky: .None, count: n }) { mut v =>
         v.scope("rows", |move m: Msg| -> Reading { .Link(move m) }, |mut v: ui.View<Msg>| { for i in r.top..end { row(r.paper, f, i, room.w, lit, mut v) } })
     }
     v.on_input { move e => match e.kind {

@@ -118,6 +118,7 @@ pub fn main() -> u8 needs { Io } {
                 if dress(mut r, mut a, mut worn) { changed = true }
                 place_quick(mut r, mut a, win)
                 measure_screens(mut r, mut a)
+                if measure_letters(mut r, mut a, win) { changed = true }
                 if !scripted { if system_key.hold(mut r, a) is .Some(why) { a.say(why) }; a.key_held = system_key.is_held() }
                 clipped(mut r, win, now, mut edge, mut waits)
             }

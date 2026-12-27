@@ -173,8 +173,10 @@ pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
         if l.records(x.block) is .Some(v) { if v.row(x.block) is .Some(_) { late.push((x.block, x.size)) } }
     }
     for x in l.looks {
-        // One that is only asked for is closed when it opens.
-        if !drawn.contains(x.block) { if x.view is .Open { stream, .. } { close_view(mut out, stream) } }
+        if drawn.contains(x.block) { continue }
+        if x.view is .Open { stream, .. } { close_view(mut out, stream) }
+        // One that is only asked for is closed when it opens, and it is no news that it does not.
+        if x.view is .Asked { request } && !late.any({ w => w.0 == x.block }) { l.unheard.push(request) }
     }
     l.looks.retain { x => drawn.contains(x.block) || late.any({ w => w.0 == x.block }) }
     // Its program may have started only now.
@@ -245,7 +247,11 @@ priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) 
 
 /// The block it is of, and whether what was typed for it is thrown away.
 pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
-    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
+    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else {
+        l.unheard.retain { x => x != o.request }
+        close_view(mut out, o.stream)
+        return .None
+    }
     l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, colors: o.colors }
     l.resize(mut out, i, o.stream)
     let block = l.looks[i].block

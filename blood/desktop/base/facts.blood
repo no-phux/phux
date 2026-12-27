@@ -49,6 +49,7 @@ pub struct Facts {
     /// How wide and how high a character is in the panes.
     pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
     pub faces: Faces = Faces {},
+    pub letters: Letters = Letters {},
     /// What programs publish on the connections in view, and the pictures that this window shows.
     pub shares: Vec<Share> = [],
     pub pictures: Vec<Picture> = [],
@@ -403,6 +404,8 @@ pub struct Faces {
     pub bold: u8 = ui.FACE_MONO,
     pub slanted: u8 = ui.FACE_MONO,
     pub both: u8 = ui.FACE_MONO,
+    /// Of the app's own face. Where it has none, a stronger one sets a word apart.
+    pub leans: u8 = ui.FACE_MEDIUM,
 }
 
 /// A page or a document that a program publishes. `on` is itself, and `parent` the pane of the program.
