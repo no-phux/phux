@@ -3,6 +3,7 @@
 
 use super::*;
 use phux_client_runtime::control::{ControlPlane, FileUploadOutcome, TerminalResizeOutcome};
+use phux_protocol::wire::frame::Scope;
 
 #[test]
 fn a_phone_types_resizes_sends_a_file_and_dials_again_over_quic() {
@@ -43,13 +44,59 @@ fn a_phone_types_resizes_sends_a_file_and_dials_again_over_quic() {
             "{path} is another file"
         );
 
+        // Another network: the same connection, over a new socket.
         let first = client.connection_epoch();
+        client.network_path_changed();
+        assert!(send_text(&client, &terminal, "-elsewhere"));
+        wait_for_text(&client, &terminal, "-elsewhere").await;
+        assert_eq!(client.connection_epoch(), first, "no second dial");
+
         client.resync();
         wait_until("the second connection", || {
             client.connection_epoch() > first && client.input_ready(&terminal)
         })
         .await;
         wait_for_text(&client, &terminal, "from-the-phone").await;
+        client.close();
+        server.stop().await;
+    });
+}
+
+/// A watched key of the whole server, such as the plan usage: what it says,
+/// what it says next, and that it is gone.
+#[test]
+fn a_phone_follows_a_global_key_over_quic() {
+    const KEY: &str = "phux.usage/v1";
+    run_local(async {
+        let server = OldServer::setup().listen().start();
+        let client = Runtime::connect(device::quic(&server, device::FULL), options()).unwrap();
+        wait_for_status(&client, Status::Attached).await;
+        let asked = client.with_control(|control| control.watch_global_metadata(KEY.to_owned()));
+        assert_ne!(asked, 0);
+        let mut owner = phux_old_server::connect(&server.socket).await;
+        for value in [Some(b"{\"v\":1}"), Some(b"{\"v\":2}"), None] {
+            let (request_id, scope, key) = (1, Scope::Global, KEY.to_owned());
+            let write = match value.map(|value| value.to_vec()) {
+                Some(value) => FrameKind::SetMetadata {
+                    request_id,
+                    scope,
+                    key,
+                    value,
+                },
+                None => FrameKind::DeleteMetadata {
+                    request_id,
+                    scope,
+                    key,
+                },
+            };
+            send_frame(&mut owner, &write).await;
+            wait_until("what the key says now", || {
+                let seen = client.with_control(ControlPlane::take_global_metadata);
+                seen.iter()
+                    .any(|seen| seen.key == KEY && seen.value.as_deref() == value.map(|v| &v[..]))
+            })
+            .await;
+        }
         client.close();
         server.stop().await;
     });
