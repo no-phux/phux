@@ -39,6 +39,9 @@ pub(super) enum On<'a> {
     Host,
     Session(SessionKey),
     Block(&'a Block),
+    /// A block that is to be there. A right on the one that has its key now is
+    /// none on this one.
+    New(&'a Block),
 }
 
 /// What someone may do there.
@@ -143,7 +146,8 @@ impl Scope {
 
     /// The same, if the client did not say that it only looks.
     fn granted(&self, on: On<'_>, class: Option<ControlClass>) -> Allowed {
-        let hidden = matches!(on, On::Block(block) if block.reach != Reach::Granted);
+        let hidden =
+            matches!(on, On::Block(block) | On::New(block) if block.reach != Reach::Granted);
         if hidden && !self.is_owners {
             return Allowed::NOTHING;
         }
@@ -207,10 +211,14 @@ fn sum(clauses: &[EffectiveClause], on: On<'_>, class: Option<ControlClass>) -> 
 /// Whether what was granted on `selector` holds for that.
 fn covers(selector: &Selector, on: On<'_>) -> bool {
     match (selector, on) {
-        (Selector::HostLocal, On::Block(block)) => matches!(block.home, Home::Here),
+        (Selector::HostLocal, On::Block(block) | On::New(block)) => {
+            matches!(block.home, Home::Here)
+        }
         (Selector::Global | Selector::HostLocal, _) => true,
         (Selector::Session(key), On::Session(session)) => key.as_bytes() == session.as_bytes(),
-        (Selector::Session(key), On::Block(block)) => key.as_bytes() == block.session.as_bytes(),
+        (Selector::Session(key), On::Block(block) | On::New(block)) => {
+            key.as_bytes() == block.session.as_bytes()
+        }
         (Selector::Resource(key), On::Block(block)) => key.as_bytes() == block.key.as_bytes(),
         // The others are numbers of a 1.x server, or another host's.
         _ => false,
