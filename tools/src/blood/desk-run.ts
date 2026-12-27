@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Failure, required, UsageError } from "../lib/command.ts";
+import { oldPhux } from "../dev/old-phux.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
@@ -169,6 +170,8 @@ async function drive(
     SOCK: SOCKET,
     DESK_STATE: state,
   };
+  // A released 1.x, for a server that this phux can't be any more.
+  if (text.includes("$OLD_PHUX")) env["OLD_PHUX"] = oldPhux();
   const place = out === undefined ? process.cwd() : join(out, basename(path, ".desk"));
   mkdirSync(place, { recursive: true });
   const log = out === undefined ? undefined : openSync(join(place, "log"), "w");
