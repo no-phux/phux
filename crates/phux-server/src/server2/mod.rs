@@ -327,11 +327,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
     let terminals = Terminals::new(config.engine, settings, start.login, own, &config.dir, file);
-    let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
-    let others = others.into_iter();
-    let others = others.map(|creator| hold(&host, creator, before.as_mut()));
-    let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
-    creators.push(first);
+    let (creators, pumps) = hold_all(&host, terminals.clone(), others, before.as_mut());
     host.with(|server, _| server.say_who_is_away());
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
@@ -361,13 +357,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    link(
-        &entry,
-        config.uplinks,
-        address.path(),
-        &*policy,
-        &config.dir,
-    );
+    link(&entry, config.uplinks, &address, &*policy, &config.dir);
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
@@ -392,10 +382,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     // From here on a program that ends because the server does has not ended
     // for its block.
-    for task in [accept, watch, wakes, pump, stops, sums]
+    for task in [accept, watch, wakes, stops, sums]
         .into_iter()
         .chain(speaks)
-        .chain(others)
+        .chain(pumps)
     {
         task.abort();
     }
@@ -421,11 +411,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 fn link(
     entry: &Entry,
     uplinks: Option<UplinkSource>,
-    socket: &Path,
+    address: &Address,
     policy: &dyn PolicyEngine,
     dir: &Path,
 ) {
-    let links = Links::start(&entry.ways, uplinks, socket);
+    let links = Links::start(&entry.ways, uplinks, address.path());
     entry.host.with(|server, _| {
         server.reads_who_is_paired(policy.workload_registry(), dir);
         server.links = Some(links);
@@ -508,6 +498,18 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
 
 /// A creator that is built in.
 type Held = (CreatorName, Connected);
+
+/// Take all of them, the terminals first.
+fn hold_all(
+    host: &Host,
+    terminals: Arc<dyn Creator>,
+    others: Vec<Arc<dyn Creator>>,
+    mut before: Option<&mut Before>,
+) -> (Vec<Held>, Vec<JoinHandle<()>>) {
+    let all = std::iter::once(terminals).chain(others);
+    all.map(|creator| hold(host, creator, before.as_deref_mut()))
+        .unzip()
+}
 
 /// Take one, with what it had in the server process before, and all it says
 /// until it is over.
