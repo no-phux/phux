@@ -346,7 +346,14 @@ fn a_1x_server_is_reached_after_two_updates() -> Tested {
         std::fs::rename(&next, &installed)?;
     }
     here.does(&["--socket", old, "new", "--json", "-s", "work"])?;
-    let mut person = here.at_a_terminal_with(&[("PHUX_SOCKET", old)], "attach", &["work"]);
+    // From a pane of the 2.0 server, whose number a pane of the old one has too.
+    here.does(&["server", "--ensure"])?;
+    let new = here.socket();
+    let pane = [
+        ("PHUX_SOCKET", new.to_str().ok_or("no text")?),
+        ("PHUX_TERMINAL_ID", "1"),
+    ];
+    let mut person = here.at_a_terminal_with(&pane, "attach", &["--socket", old, "work"]);
     person.await_painted(&["work"], SOON);
     person.send(b"echo is-$((40+2))\r");
     person.await_painted(&["is-42"], SOON);
@@ -357,7 +364,22 @@ fn a_1x_server_is_reached_after_two_updates() -> Tested {
     let said = here.phux(&["--socket", old, "server", "stop", "--yes", "--json"])?;
     assert_eq!(said.code, Some(0), "{said:?}");
     assert!(UnixStream::connect(old).is_err());
-    Ok(())
+    here.stops()
+}
+
+/// Who sits in a pane of it is told so, as before.
+#[test]
+fn a_pane_of_a_1x_server_is_still_known_as_one() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    here.starts_1x()?;
+    here.does(&["--socket", old, "new", "--json", "-s", "work"])?;
+    let pane = [("PHUX_SOCKET", old), ("PHUX_TERMINAL_ID", "1")];
+    let mut person = here.at_a_terminal_with(&pane, "attach", &["work"]);
+    person.await_painted(&["one of this server's own panes"], SOON);
+    assert!(!person.wait_exit(SOON).success());
+    here.does(&["--socket", old, "server", "stop", "--yes"])
 }
 
 /// Else it would start itself without end.
