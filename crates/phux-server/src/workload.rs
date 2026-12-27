@@ -49,6 +49,8 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 use jiff::Timestamp;
+#[cfg(feature = "line2")]
+use phux_protocol::scope::{EffectiveClause, EffectiveScopeSet};
 use serde::{Deserialize, Serialize};
 
 // Names `tests` reaches through `use super::*`.
@@ -320,6 +322,15 @@ pub(crate) const PAIRED_DEVICE_WATCH_SCOPES: [&str; 2] = ["observe@display", "ob
 /// inference and an explicit owner-requested repair. Loading it never adds verbs.
 pub(crate) const LEGACY_PAIRED_DEVICE_SCOPE: &str =
     "inventory,observe,create,bind,input,signal@global";
+
+/// Whether these are the rights of a device that was paired with
+/// [`LEGACY_PAIRED_DEVICE_SCOPE`] and not repaired since.
+#[cfg(feature = "line2")]
+pub(crate) fn is_legacy_pairing(clauses: &[EffectiveClause]) -> bool {
+    let old = parse_ceiling(&[LEGACY_PAIRED_DEVICE_SCOPE.to_owned()]).ok();
+    let old = old.and_then(|old| EffectiveScopeSet::unattenuated(&old).ok());
+    old.is_some_and(|old| old.clauses() == clauses)
+}
 
 /// Who a registry credential was enrolled for (ADR-0163 §6,
 /// `docs/remote.md#who-can-connect`): a person's paired device, or an automation.

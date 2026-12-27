@@ -16,7 +16,6 @@ use phux_client_runtime::control::Status;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
-use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2 as wire;
 use rune::{Drag, Mods, Phase, Tx};
 
@@ -26,6 +25,7 @@ use super::swipe::{Across, EDGE, rubber};
 use super::touch::SLOP;
 use crate::keys::{self, Typed};
 use crate::num;
+use crate::two::given::{Place, What};
 use crate::two::{Turn, Two};
 
 mod paste;
@@ -161,9 +161,10 @@ impl Desk {
 
     /// What there is new from it. True when the screen is another.
     pub(in crate::desk) fn poll_two(&mut self, tx: &mut Tx) -> bool {
+        let left = self.poll_left();
         self.choose_version();
         let Some(mut on) = self.two.take() else {
-            return false;
+            return left;
         };
         self.dress_two(&mut on);
         let shows = on.aside.is_none();
@@ -177,7 +178,29 @@ impl Desk {
         let turn = on.two.poll(on.size.as_ref().filter(|_| shows));
         self.two = Some(on);
         let coasted = self.coast_two(tx);
-        self.took_turn(turn) | coasted
+        self.took_turn(turn) | coasted | left
+    }
+
+    /// Go to another computer. This one stays while it owes something.
+    pub(crate) fn leave_two(&mut self) {
+        if let Some(on) = self.two.take() {
+            self.given.left.extend(on.two.leave());
+        }
+    }
+
+    /// Say what became of the things that were given to computers that are
+    /// not on the screen any more.
+    fn poll_left(&mut self) -> bool {
+        let mut refused = Vec::new();
+        self.given.left.retain_mut(|two| {
+            refused.extend(two.poll_left());
+            two.owes()
+        });
+        self.took_turn(Turn {
+            changed: !refused.is_empty(),
+            refused,
+            ..Turn::default()
+        })
     }
 
     /// Give the picture the colors of the theme that is chosen.
@@ -234,17 +257,18 @@ impl Desk {
             Typed::Text(text) => key_events_for_text(text),
             Typed::Key(event) => vec![event.clone()],
         };
-        self.put_into_two(&events.into_iter().map(InputEvent::Key).collect::<Vec<_>>())
+        let events: Vec<_> = events.into_iter().map(InputEvent::Key).collect();
+        self.give(What::Typing, self.place_of_two(), &events)
     }
 
-    pub(in crate::desk) fn paste_into_two(&mut self, text: &str) -> bool {
-        let data = text.as_bytes().to_vec();
-        let trust = PasteTrust::Untrusted;
-        self.put_into_two(&[InputEvent::Paste(PasteEvent { trust, data })])
+    /// The program over protocol 2 on the screen.
+    pub(crate) fn place_of_two(&self) -> Option<Place> {
+        self.two()?.place()
     }
 
     /// The person put something in: they look at where it goes from now on.
-    fn put_into_two(&mut self, events: &[InputEvent]) -> bool {
+    /// False when no computer over protocol 2 is on the screen.
+    fn give(&mut self, what: What, to: Option<Place>, events: &[InputEvent]) -> bool {
         let on = self.two.as_mut().filter(|on| on.aside.is_none());
         let Some(on) = on else {
             return false;
@@ -255,8 +279,7 @@ impl Desk {
         {
             pane.draw();
         }
-        let refused = on.two.put(events).err();
-        if let Some(why) = refused {
+        if let Some(why) = on.two.put(what, to, events) {
             self.input_refusals += 1;
             self.say(NoticeKind::Error, why);
         }
@@ -435,10 +458,7 @@ impl Desk {
         };
         let Some(event) = event else { return };
         let events = vec![event; usize::from(num::sat_u16(steps.abs()))];
-        if let Some(on) = &mut self.two {
-            // What a program did not get of a wheel is not worth a word.
-            let _ = on.two.put(&events);
-        }
+        self.give(What::Scroll, self.place_of_two(), &events);
     }
 
     /// A pointer event at a point of the room, where the program has it.
@@ -502,7 +522,7 @@ impl Desk {
             let click = [MouseAction::Press, MouseAction::Release]
                 .map(|action| self.pointer_on_two(at, action, MouseButton::Left));
             let click: Vec<_> = click.into_iter().flatten().collect();
-            self.put_into_two(&click);
+            self.give(What::Typing, self.place_of_two(), &click);
         } else if let Some(phone) = &mut self.phone {
             phone.keyboard = true;
         }

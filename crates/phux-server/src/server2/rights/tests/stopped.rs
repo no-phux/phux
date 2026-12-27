@@ -185,3 +185,37 @@ async fn a_program_in_a_block_gives_nobody_their_yes() -> Tested {
     };
     LocalSet::new().run_until(test).await
 }
+
+/// The owner's own device may agree and answer. Once it says that it only
+/// looks, it does neither.
+#[tokio::test(start_paused = true)]
+async fn who_only_looks_says_yes_to_nothing() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let device = parse_scopes(&[crate::workload::PAIRED_DEVICE_SCOPE]);
+        let device = scoped_grant(&device, None)?.with_kind(PrincipalKind::Human);
+        let block = ended(&place, LINE, "ask first").await?;
+        let again = runs_again(&place, block)?;
+        for (only_looks, says) in [(true, "not_allowed"), (false, "done")] {
+            let mut one = place.join_as(&device, only_looks);
+            let block = one.here(block);
+            let answer = ask::AskAnswer {
+                request_id: 1,
+                caller: None,
+                block,
+                ask: same(&"go")?,
+                revision: 1,
+                operation: wire::OperationId::from_bytes([7; 16]),
+                reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Text(
+                    "yes".to_owned(),
+                )))),
+                asked_by: None,
+            };
+            let answered = one.ask(|_| answer.into()).await?;
+            assert_eq!(reason(answered), says, "an answer");
+            assert_eq!(reason(one.apply(&again).await?), says, "a run");
+        }
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}

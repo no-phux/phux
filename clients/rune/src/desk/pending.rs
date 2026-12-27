@@ -12,6 +12,9 @@ pub enum Pending {
     Mirror(resources::Source, String),
     /// A line-breaking paste, and the terminal it was meant for.
     Paste(ResourceId, String),
+    /// The same over protocol 2, and the program it was meant for.
+    #[cfg(feature = "line2")]
+    PasteInto(crate::two::given::Place, String),
     /// A draft containing line breaks that may execute as separate commands.
     SendDraft(super::phone::composer::Owner),
     /// Closing a terminal that is running a command.
@@ -97,6 +100,8 @@ impl Desk {
         match self.pending.take() {
             Some(Pending::Mirror(source, target)) => self.start_mirror(source, &target),
             Some(Pending::Paste(terminal, text)) => self.send_paste(&terminal, &text),
+            #[cfg(feature = "line2")]
+            Some(Pending::PasteInto(place, text)) => self.send_paste_into(place, &text),
             Some(Pending::SendDraft(owner)) => self.confirm_composer(&owner),
             // Answered through `confirm_pending_tx`, which can reach the
             // clipboard and the browser.

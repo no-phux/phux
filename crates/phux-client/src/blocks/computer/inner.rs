@@ -8,6 +8,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
 use tokio::sync::{Notify, watch};
 
+use super::owed::Settled;
 use super::{News, Once, Records, State, Wake, Welcome};
 
 /// See the [module](self).
@@ -150,6 +151,18 @@ impl Inner {
         let asked = std::mem::take(&mut shared.asked);
         shared.asked.shown = shown;
         asked
+    }
+
+    /// What is to be done once and was asked for since the last call.
+    pub(super) fn once(&self) -> Vec<(wire::OperationId, Once)> {
+        std::mem::take(&mut self.lock().asked.once)
+    }
+
+    /// Tell what became of these.
+    pub(super) fn settled(&self, over: Vec<Settled>) {
+        for (operation, how) in over {
+            self.happened(News::Became { operation, how }, |_| {});
+        }
     }
 
     /// Change what is shared and tell of it.

@@ -22,6 +22,9 @@ const BESIDE: Duration = Duration::from_millis(1500);
 /// that is younger is not given up.
 const WAS_UP: Duration = Duration::from_secs(1);
 
+/// How often it is seen whether something ran out.
+const SEES: Duration = Duration::from_secs(1);
+
 pub(super) struct Keep {
     pub(super) inner: Arc<Inner>,
     pub(super) target: Target,
@@ -44,7 +47,7 @@ impl Keep {
         let mut wait = Duration::ZERO;
         loop {
             let found = tokio::select! {
-                found = self.find_now() => found,
+                found = self.meanwhile(&mut owed, None, self.find_now()) => found,
                 () = self.inner.is_left() => return,
             };
             let state = match found {
@@ -63,14 +66,54 @@ impl Keep {
                 Found::Old => State::Old,
                 Found::Not(why) => of(&why),
             };
-            let tries_again = matches!(state, State::Looking { .. });
+            let shut = match &state {
+                State::Old => Some("that computer runs phux 1.x"),
+                State::Refused(_) => Some("that computer does not let this one in"),
+                _ => None,
+            };
             self.inner.is(state);
+            let next = async {
+                tokio::select! {
+                    () = sleep(wait), if shut.is_none() => false,
+                    () = self.inner.is_looked_for() => true,
+                }
+            };
             tokio::select! {
-                () = sleep(wait), if tries_again => {}
-                () = self.inner.is_looked_for() => wait = Duration::ZERO,
+                is_wanted = self.meanwhile(&mut owed, shut, next) => if is_wanted {
+                    wait = Duration::ZERO;
+                },
                 () = self.inner.is_left() => return,
             }
             wait = self.tries.ladder.next(wait);
+        }
+    }
+
+    /// Wait for something while no connection is there, and tell what becomes of
+    /// all that is owed: nobody else does, if none ever comes. `shut`: why none
+    /// is to come.
+    async fn meanwhile<T>(
+        &self,
+        owed: &mut Owed,
+        shut: Option<&str>,
+        something: impl Future<Output = T>,
+    ) -> T {
+        let mut something = std::pin::pin!(something);
+        loop {
+            for (operation, what) in self.inner.once() {
+                owed.add(operation, what);
+            }
+            let over = match shut {
+                Some(why) => owed.ends(why),
+                None => owed.runs_out(),
+            };
+            self.inner.settled(over);
+            tokio::select! {
+                came = &mut something => return came,
+                () = self.inner.is_asked() => {}
+                // Not until it runs out: that clock stands still in a phone
+                // that sleeps.
+                () = sleep(SEES), if !owed.is_empty() => {}
+            }
         }
     }
 
@@ -149,3 +192,6 @@ fn of(why: &LinkError) -> State {
         },
     }
 }
+
+#[cfg(test)]
+mod tests;

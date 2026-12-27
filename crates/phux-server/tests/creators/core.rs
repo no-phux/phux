@@ -473,8 +473,12 @@ impl Core for Server {
     }
 
     fn answer(&self, block: BlockKey, given: Answer) -> Local<AnswerVerdict> {
-        let is_the_owner = given.by == owner().attribution();
-        let waiting = self.with(|registry, now| registry.answer(block, given, is_the_owner, now));
+        let as_person = if given.by == owner().attribution() {
+            Ok(())
+        } else {
+            Err("not the owner".to_owned())
+        };
+        let waiting = self.with(|registry, now| registry.answer(block, given, as_person, now));
         Box::pin(async move {
             match waiting {
                 Ok(waiting) => answer(waiting).await.unwrap_or(AnswerVerdict::Unknown),

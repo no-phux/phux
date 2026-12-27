@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use phux_client::blocks::{Computer, Once, same};
+use phux_client::blocks::{Became, Computer, Once, same};
 use phux_client_core::blocks::{Ask, AskForm, AskReply, SessionView, questions, rows, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, Open};
@@ -38,8 +38,6 @@ pub(crate) struct Draft {
     parts: BTreeMap<String, Part>,
     /// It is on its way under this name.
     sent: Option<wire::OperationId>,
-    /// Why the last one was not taken.
-    pub(crate) refused: Option<String>,
 }
 
 /// The answer to one question so far.
@@ -199,7 +197,6 @@ impl Answers {
 
     fn part_mut(&mut self, key: &AskKey, item: &str) -> &mut Part {
         let draft = self.drafts.entry(key.clone()).or_default();
-        draft.refused = None;
         draft.parts.entry(item.to_owned()).or_default()
     }
 
@@ -222,43 +219,29 @@ impl Answers {
         chosen.insert(option.to_owned());
     }
 
-    /// Send the answer to `ask`, once.
-    pub(crate) fn send(&mut self, computer: &Computer, block: BlockKey, ask: &Ask) {
-        let id = ask.id.clone();
-        let Some(draft) = self.drafts.get_mut(&AskKey { block, ask: id }) else {
-            return;
-        };
-        if draft.is_sending() {
-            return;
-        }
-        let once = ask
-            .form
-            .known()
-            .and_then(|form| draft.reply(form))
-            .and_then(|reply| answer(computer, block, ask, reply));
-        match once {
-            Some(once) => {
-                draft.revision = ask.revision;
-                draft.refused = None;
-                draft.sent = Some(computer.once(once));
-            }
-            None => draft.refused = Some("That does not answer the question.".to_owned()),
+    /// The answer to `ask` as it was filled in, unless one is on its way.
+    pub(super) fn ready(&self, computer: &Computer, key: &AskKey, ask: &Ask) -> Option<Once> {
+        let draft = self.drafts.get(key).filter(|draft| !draft.is_sending())?;
+        let reply = draft.reply(ask.form.known()?)?;
+        answer(computer, key.block, ask, reply)
+    }
+
+    pub(super) fn is_sent(&mut self, key: &AskKey, revision: u64, operation: wire::OperationId) {
+        if let Some(draft) = self.drafts.get_mut(key) {
+            draft.revision = revision;
+            draft.sent = Some(operation);
         }
     }
 
-    /// What became of something. Whether it was an answer, which then says
-    /// so itself.
-    pub(super) fn became(&mut self, operation: wire::OperationId, refused: Option<&str>) -> bool {
-        let sent = |draft: &&mut Draft| draft.sent == Some(operation);
-        let Some(draft) = self.drafts.values_mut().find(sent) else {
-            return false;
-        };
-        // One that was taken stays on its way until its question is gone.
-        if let Some(refused) = refused {
-            draft.sent = None;
-            draft.refused = Some(refused.to_owned());
+    /// One that was not taken can be sent again. One that was stays on its
+    /// way until its question is gone.
+    pub(super) fn became(&mut self, operation: wire::OperationId, how: &Became) {
+        if matches!(how, Became::Done(_)) {
+            return;
         }
-        true
+        for draft in self.drafts.values_mut() {
+            draft.sent = draft.sent.filter(|sent| *sent != operation);
+        }
     }
 
     /// Forget the answers to what nobody asks any more, and what was chosen
