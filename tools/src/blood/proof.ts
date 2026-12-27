@@ -12,7 +12,7 @@ import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
 import { PARTIAL, type Lanes } from "./lanes.ts";
 
-const WORKFLOW = ".github/workflows/blood.yml";
+export const WORKFLOW = ".github/workflows/blood.yml";
 /** The jobs of blood.yml that a lane consists of. */
 const JOBS = {
   pool: ["tests"],
