@@ -411,25 +411,35 @@ fn only_an_agents_conversation_converses() -> Result<(), String> {
 }
 
 #[test]
-fn a_store_with_a_block_that_no_session_lists_is_refused() -> Result<(), String> {
+fn records_that_contradict_each_other_are_refused() -> Result<(), String> {
+    type Spoils = fn(&mut Session);
+    let cases: [(Spoils, &str); 5] = [
+        (
+            |row| row.members.clear(),
+            "missing from its session's members",
+        ),
+        (|row| row.members.push(key(11)), "does not point back"),
+        (|row| row.members.extend(row.members.clone()), "twice"),
+        (|row| row.name = "same".to_owned(), "not unique"),
+        (
+            |row| row.lifetime = SessionLifetime::Ephemeral,
+            "intake session is ephemeral",
+        ),
+    ];
     let org = org(vec![terminal(10, WORK)], Vec::new(), Vec::new())?;
-    let restored = |sessions: Vec<Session>| {
-        Org::restore(
-            *org.authority(),
-            org.instance(),
-            sessions,
-            org.resources().cloned(),
-            org.arrangements().cloned(),
-            [],
-        )
+    let restored = |spoils: Spoils| {
+        let mut sessions: Vec<_> = org.sessions().cloned().collect();
+        sessions.iter_mut().for_each(spoils);
+        let resources = org.resources().cloned();
+        let arrangements = org.arrangements().cloned();
+        let (authority, instance) = (*org.authority(), org.instance());
+        Org::restore(authority, instance, sessions, resources, arrangements, [])
+            .map_err(|broken| broken.to_string())
     };
-    let mut sessions: Vec<_> = org.sessions().cloned().collect();
-    assert_eq!(restored(sessions.clone()).as_ref(), Ok(&org));
-    for session in &mut sessions {
-        session.members.clear();
+    assert_eq!(restored(|_| {})?, org);
+    for (spoils, says) in cases {
+        let refused = restored(spoils).err().unwrap_or_default();
+        assert!(refused.ends_with(says), "{says}: {refused:?}");
     }
-    let broken = restored(sessions).map_err(|broken| broken.to_string());
-    let says = "missing from its session's members";
-    assert!(broken.is_err_and(|broken| broken.ends_with(says)));
     Ok(())
 }
