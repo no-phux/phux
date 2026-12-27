@@ -164,7 +164,7 @@ priv fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.Pan
     let n = i.click.press(pane, m.col, m.row, now_ns)
     let at = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + m.row, col: m.col }
     i.copy_keys.taking = n
-    i.drag = .Copy { pane: pane.clone(), moved: false, to: way_at(p, m.row, m.col) }
+    i.drag = .Copy { pane: pane.clone(), moved: false, to: seen_at(p, m.row, m.col, now_ns) }
     i.start(c, .SetCopy { copy: bphux.state.Copy { pane: pane.clone(), cursor: at, anchor: .Some(at), shape: if m.mods & ALT != 0 { .Block } else { .Char } } })
 }
 
@@ -234,6 +234,12 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             else if !left && to is .Some(link) && way_at(p, at.1, at.0) == to { i.out.push(.Follow { pane: pane.clone(), to: link.clone() }) }
         },
     }
+}
+
+/// The same for a press. A button that has just come there is not what the person means.
+priv fn seen_at(p: bphux.state.Pane, row: u64, col: u64, now_ns: u64) -> Option<str> {
+    let to = way_at(p, row, col)?
+    if bphux.paper.goal_of(to) is .Do { .. } && p.ways.any({ w => w.to == to && now_ns < w.since_ns + bphux.paper.UNSEEN_NS }) { .None } else { .Some(to) }
 }
 
 /// Where the link of a document leads that is drawn there.

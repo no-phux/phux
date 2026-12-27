@@ -12,8 +12,9 @@ priv enum Why {
     Hunt { run: u64 },
     /// About the checkout that a pane is in.
     Checkout,
-    /// Something that a tile was to do.
-    Drive { id: PaneId, copies: bool },
+    /// Something that a tile was to do. `there` is the computer that was asked, when it is another one: each counts its
+    /// requests from the start.
+    Drive { id: PaneId, copies: bool, there: Option<bphux.two.Key> },
 }
 
 priv struct Waiting { request: u32, why: Why }

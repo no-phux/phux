@@ -2,9 +2,12 @@
 /// taken out before: only what is written here reaches the screen.
 namespace bphux.paper
 
-/// A way out of the document: where to, and the row it is in, from 0.
+/// A way out of the document: where to, the row it is in, from 0, and since when it is there on the screen.
 @derive(Eq)
-pub struct Way { pub to: str, pub row: u64 }
+pub struct Way { pub to: str, pub row: u64, pub since_ns: u64 = 0 }
+
+/// A hand that is about to press doesn't see so soon that another button came under the pointer.
+pub const UNSEEN_NS: u64 = 300000000
 
 /// It as a terminal is told it. Its links are numbered from 1 there: `uri` of a cell is `#` and the number.
 pub struct Sheet {

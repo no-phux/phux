@@ -1,8 +1,10 @@
 //! What somebody else wrote, as part of a creator's own document.
 
-/// `text` as plain words of a Markdown document: a title, a name or a message
-/// that anybody chose. Nothing in it is a mark, a link or the end of a line,
-/// so it can stand in a line, a table cell and the words of a link.
+/// `text` as plain words of a Markdown document.
+///
+/// It is for a title, a name or a message that anybody chose. Nothing in it is
+/// a mark, a link or the end of a line, so it can stand in a line, a table cell
+/// and the words of a link.
 ///
 /// A document in `text/markdown;by=creator` can have buttons. Put everything
 /// in it through this that is not the creator's own; a quote is not enough.
@@ -15,7 +17,7 @@ pub fn words(text: &str) -> String {
             out.push(' ');
         }
         for c in chars {
-            if is_mark(c) {
+            if MARKS.contains(c) {
                 out.push('\\');
             }
             out.push(c);
@@ -26,13 +28,7 @@ pub fn words(text: &str) -> String {
 
 /// What Markdown reads as more than itself. The last ones begin a list or a
 /// link that is written out.
-const fn is_mark(c: char) -> bool {
-    matches!(
-        c,
-        '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '<' | '>' | '(' | ')' | '#' | '|' | '~'
-            | '!' | '&' | '=' | '$' | '^' | '+' | '-' | '.' | ':' | '@' | '/'
-    )
-}
+const MARKS: &str = r"\`*_{}[]<>()#|~!&=$^+-.:@/";
 
 /// Makes text read as something else, or can't be seen. Joiners stay: words
 /// and pictures are made with them.

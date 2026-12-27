@@ -72,6 +72,7 @@ pub fn Core.meet_far(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     let here: Vec<(bphux.two.Key, bphux.two.Key)> = []
     for r in v.blocks { if r.block.home is .On { host } { here.push((host, r.block.key)) } }
     for f in mut c.far { let host = f.host; f.tiles.retain { t => here.contains((host, t.block)) } }
+    for host in [f.host for f in c.far if f.tiles.is_empty()] { c.forgets_drives(host) }
     c.far.retain { f => !f.tiles.is_empty() }
     for h in here {
         let i = c.far_at(h.0) ?? {
@@ -111,6 +112,7 @@ pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     let name = c.far[i].name.clone()
     let waits = c.far[i].link.drop_typed() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
     c.far[i].stands = .Lost { why: one_line(why) }
+    c.forgets_drives(c.far[i].host)
     for m in mut c.contents { if m.id.host == name { m.tells_again() } }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
