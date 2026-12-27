@@ -29,7 +29,8 @@ phux creator run -- ./your-program
 
 It says what its blocks show, what can be done with them, and which right each
 of that takes. [Write a creator](./creators.md) has a whole example, and
-[a tile that takes keys](./creator-tiles.md) is about pictures and input. What a
+[a tile that takes keys](./creator-tiles.md) is about pictures and input, and
+[a document that acts](./creator-documents.md) about text with links and buttons. What a
 block shows reaches a viewer in one of three ways:
 
 | `delivery` | For | When a viewer is slow |

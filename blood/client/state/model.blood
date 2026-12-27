@@ -81,6 +81,10 @@ pub struct Pane {
     pub takes: bool = false,
     /// It is told things, as an agent or a chat is.
     pub converses: bool = false,
+    /// The ways out of the document in it, the headings with their rows, and the way that keys chose, from 1.
+    pub ways: Vec<bphux.paper.Way> = [],
+    pub heads: Vec<(str, u64)> = [],
+    pub chosen: u64 = 0,
     /// How large it is drawn here.
     pub cols: u64 = 80,
     pub rows: u64 = 24,
@@ -222,6 +226,8 @@ pub struct Client {
     /// Keys of the projects whose group is folded in the sidebar, sorted.
     pub collapsed: Vec<str> = [],
     pub sync_panes: bool = false,
+    /// Where a link in a document leads, when that is not in this session.
+    pub heading: Option<Heading> = .None,
     /// The terminal window has the focus.
     pub focused: bool = true,
     pub notices: Vec<Notice> = [],
@@ -407,6 +413,8 @@ pub enum Action {
     /// Looks for `text` in every pane of every session.
     Find { text: str },
     /// Goes to the match `nth` from the newest in a pane that may be in another session. `Input` does it.
+    /// Does what the way number `way` in a document leads to.
+    Follow { pane: PaneId, to: str },
     FindJump { pane: PaneId, session: str, text: str, nth: u64 },
     /// What was pressed on "Open a link?". `Core` decides whether it counts.
     LinkOpen,

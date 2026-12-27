@@ -1,0 +1,19 @@
+/// Out of a document: to another block, or anywhere else after a question.
+namespace desk.paper
+
+pub fn leave(f: desk.base.Facts, on: desk.base.PaneRef, to: str, mut out: desk.base.Out) {
+    if bphux.paper.goal_of(to) is .Place { address } { go(f, on, address, mut out); return }
+    out.asks.push(.Run { act: bphux.input.Named { name: "ask-link", args: [toml.Entry { key: "url", value: .Str(to.clone()) }] }, on: .Some(on.clone()) })
+}
+
+/// `address` as the computer says it that has the document. What that one knows of others by a name may be known here
+/// by the same.
+priv fn go(f: desk.base.Facts, on: desk.base.PaneRef, address: str, mut out: desk.base.Out) {
+    let computer = if f.computers.find({ c => c.sessions.any({ s => s.line == on.line }) }) is .Some(c) { c.name.clone() } else { "" }
+    let near = desk.base.find_address(f.computers, bphux.state.in_computer(computer, address))
+    let found = if near is .Not { .. } && !computer.is_empty() && address.contains("/") { desk.base.find_address(f.computers, address) } else { near }
+    match found {
+        .At { place } => out.asks.push(.Show { place, put: .Here }),
+        .Not { why, .. } => out.asks.push(.Say { line: on.line, text: why }),
+    }
+}

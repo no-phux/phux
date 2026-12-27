@@ -1,0 +1,316 @@
+/// A Markdown document as paragraphs, lines and tables, for whoever lays it out: this client in cells, the desktop app
+/// in points. An agent or a computer far away wrote it: nothing in it is fetched or run, and HTML is shown as it is written.
+namespace bphux.paper
+
+@derive(Copy, Eq, Show)
+pub enum Ink {
+    Plain, Strong, Slant, Struck, Code, Quiet, Head,
+    /// The box of a task, with its hook and without.
+    Done, Open,
+    /// By what a word means, and one that is pressed.
+    Good, Warn, Bad, Busy, Button,
+}
+
+/// `text` of `Doc` from `from` to `to`, all in one ink. `link` counts from 1; 0 is none.
+@derive(Copy, Eq)
+pub struct Run { pub from: u64, pub to: u64, pub ink: Ink, pub link: u64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Text,
+    Head { level: u32 },
+    Code,
+    /// A line across.
+    Rule,
+    Space,
+    /// `table` is its place in `tables`, and the item's runs are cells.
+    Cells { table: u32 },
+}
+
+/// A paragraph, a line of code or a row of a table. `line` is where it begins in the source, from 1.
+pub struct Item { pub kind: Kind, pub line: u64, pub quotes: u64 = 0, pub lists: u64 = 0, pub mark: Option<Run> = .None, pub from: u64 = 0, pub to: u64 = 0 }
+
+@derive(Copy)
+pub struct Cell { pub from: u64, pub to: u64 }
+
+pub struct Table { pub aligns: Vec<md.Align> = [] }
+
+pub struct Doc {
+    pub text: str = "",
+    pub runs: Vec<Run> = [],
+    pub items: Vec<Item> = [],
+    pub cells: Vec<Cell> = [],
+    pub tables: Vec<Table> = [],
+    /// Where the links go, as they are written.
+    pub links: Vec<str> = [],
+    /// Each heading as a link names it, and its line.
+    pub heads: Vec<(str, u64)> = [],
+    /// All in letters of one width, as it is written.
+    pub plain: bool = false,
+}
+
+/// Deeper than this nothing is moved further in.
+priv const DEEPEST: u64 = 8
+
+pub fn is_markdown(path: str) -> bool {
+    let name = path.lower()
+    name.ends_with(".md") || name.ends_with(".markdown") || name.ends_with(".mdx")
+}
+
+pub fn Doc.of(source: str, by: By) -> Doc {
+    let out = Doc {}
+    if by is .Other {
+        let b = Builder { newlines: newlines(source), by: by.clone() }
+        md.parse_events(source, .Gfm) { batch, mut inlines => b.batch(mut out, batch, mut inlines) }
+        return out
+    }
+    // A line may end in ways that a creator doesn't think of when it quotes one.
+    let text = source.replace("\r\n", "\n").replace("\r", " ")
+    let b = Builder { newlines: newlines(text), by: by.clone() }
+    // The inlines of another document know none of the definitions in this one, which may stand in a quote: only a link that is
+    // written out is one.
+    let begun = false
+    md.parse_events("-", .Gfm) { _, mut apart =>
+        if !begun { begun = true; md.parse_events(text, .Gfm) { batch, mut _ => b.batch(mut out, batch, mut apart) } }
+    }
+    out
+}
+
+/// Text as it is written, each line for itself.
+pub fn Doc.plain(source: str) -> Doc {
+    let out = Doc { plain: true }
+    let n: u64 = 1
+    for row in source.split("\n") {
+        let from = out.runs.len()
+        out.add(.Plain, 0, std.bytes.of_str(row).view_of())
+        out.items.push(Item { kind: .Text, line: n, from, to: out.runs.len() })
+        n += 1
+    }
+    out
+}
+
+priv fn newlines(source: str) -> Vec<u64> {
+    let raw = std.bytes.of_str(source)
+    let all = raw.view_of()
+    let out: Vec<u64> = []
+    for i in 0..all.len { if all[i] == '\n' { out.push(i) } }
+    out
+}
+
+/// What is open while the blocks come.
+priv struct Builder {
+    newlines: Vec<u64>,
+    by: By,
+    line: u64 = 1,
+    quotes: u64 = 0,
+    lists: u64 = 0,
+    mark: Option<Run> = .None,
+    /// Something is above that a blank row sets off.
+    gap: bool = false,
+}
+
+/// The blocks come in order, so the lines are only counted on.
+priv fn Builder.line_at(mut b: Builder, at: u64) -> u64 {
+    while b.line <= b.newlines.len() && b.newlines[b.line - 1] < at { b.line += 1 }
+    b.line
+}
+
+priv fn Builder.batch(mut b: Builder, mut p: Doc, batch: md.Batch, mut inlines: md.Inlines) {
+    for i in 0..batch.events.len() {
+        let line = b.line_at(batch.sources[i].start)
+        match batch.events[i] {
+            .Quote { count } => { b.set_off(mut p, line); b.quotes += count },
+            .EndQuote { count } => { b.quotes -= std.num.min(count, b.quotes); b.gap = true },
+            .Item { kind, task, .. } => b.item(mut p, kind, task, batch.events[i]),
+            .EndItem => {},
+            .EndList { count, .. } => { b.lists -= std.num.min(count, b.lists); b.gap = b.lists == 0 || b.gap },
+            .Heading { level, text } => {
+                b.set_off(mut p, line)
+                let from = p.text.len()
+                b.words(mut p, line, .Head { level: level.to_u32() }, text.slice(batch.text), mut inlines)
+                p.heads.push((slug(p.text[from..]), line))
+                b.gap = true
+            },
+            .Para { text, .. } => {
+                let tight = md.is_tight_para(batch.events, i)
+                if !tight { b.set_off(mut p, line) }
+                b.words(mut p, line, .Text, text.slice(batch.text), mut inlines)
+                b.gap = !tight
+            },
+            .Rule => { b.set_off(mut p, line); b.push(mut p, .Rule, line, p.runs.len()); b.gap = true },
+            .Code { text, .. } => b.code(mut p, line, text.slice(batch.text), .Code),
+            .Raw { text } => b.code(mut p, line, text.slice(batch.text), .Quiet),
+            .Table { text, layout } => b.table(mut p, line, text.slice(batch.text), batch.columns[layout.start..layout.end], layout.body, mut inlines),
+        }
+    }
+}
+
+priv fn Builder.set_off(mut b: Builder, mut p: Doc, line: u64) {
+    if !b.gap { return }
+    b.gap = false
+    p.items.push(Item { kind: .Space, line, quotes: b.quotes })
+}
+
+/// The first item opens its list. Its mark is drawn before the text that follows.
+priv fn Builder.item(mut b: Builder, mut p: Doc, kind: md.ListKind, task: md.TaskState, event: md.Block) {
+    let mark = match task { .Checked => "☑ ", .Unchecked => "☐ ", .None => match kind { .Bullet => "• ", .Ordered { start } => "${start}. " } }
+    let ink: Ink = match task { .Checked => .Done, .Unchecked => .Open, .None => .Quiet }
+    if event is .Item { position: .First { .. }, .. } {
+        if b.lists == 0 { b.set_off(mut p, b.line) }
+        b.gap = false
+        b.lists += 1
+    }
+    let from = p.text.len()
+    p.text.push(mark)
+    b.mark = .Some(Run { from, to: p.text.len(), ink })
+}
+
+priv fn Builder.push(mut b: Builder, mut p: Doc, kind: Kind, line: u64, from: u64) {
+    p.items.push(Item { kind, line, quotes: std.num.min(b.quotes, DEEPEST), lists: std.num.min(b.lists, DEEPEST), mark: std.mem.take(mut b.mark), from, to: p.runs.len() })
+}
+
+/// Text with what is marked in it. A break that was asked for begins another item.
+priv fn Builder.words(mut b: Builder, mut p: Doc, line: u64, kind: Kind, text: [u8], mut inlines: md.Inlines) {
+    let from = p.runs.len()
+    let base: Ink = if kind is .Head { .. } { .Head } else { .Plain }
+    let w = b.begun(base)
+    inlines.parse(text) { e => {
+        if e is .Break { kind: .Hard } { b.push(mut p, kind, line, from); from = p.runs.len() } else { w.take(mut p, e) }
+    } }
+    b.push(mut p, kind, line, from)
+}
+
+/// `tone` is the ink that a link gives its words, whatever is marked in them.
+priv struct Words { base: Ink, by: By, quoted: bool, open: Vec<Ink> = [], link: u64 = 0, tone: Option<Ink> = .None, you: bool = false, pictured: bool = false }
+
+priv fn Builder.begun(b: Builder, base: Ink) -> Words { Words { base, by: b.by.clone(), quoted: b.quotes > 0 } }
+
+/// Room at both ends of a button. It is no blank, so a button is never broken there.
+priv const ROOM: str = "\u{A0}"
+
+priv fn Words.enter(mut w: Words, mut p: Doc, link: str) {
+    match turn_of(link, w.by, !w.quoted) {
+        .Words => {},
+        .Way => w.link = p.link_to(link),
+        .Colour { ink } => w.tone = .Some(ink),
+        .Button => { w.link = p.link_to(link); w.tone = .Some(.Button); p.add(.Button, w.link, std.bytes.of_str(ROOM).view_of()) },
+        .You => { w.add(mut p, w.ink(), b"you"); w.you = true },
+    }
+}
+
+priv fn Words.leave(mut w: Words, mut p: Doc) {
+    if w.tone == .Some(.Button) { p.add(.Button, w.link, std.bytes.of_str(ROOM).view_of()) }
+    w.tone = .None
+    w.link = 0
+    w.you = false
+}
+
+priv fn Words.take(mut w: Words, mut p: Doc, e: md.Inline) {
+    // Their name is said already.
+    if w.you && !(e is .EndLink) { return }
+    match e {
+        .Text { text } => w.add(mut p, w.ink(), text),
+        .Code { text } => w.add(mut p, .Code, text),
+        .Html { text } => w.add(mut p, .Quiet, text),
+        .Autolink { kind, text, .. } => {
+            let to = std.text.from_utf8_lossy(text)
+            let was = w.link
+            if was == 0 { w.link = w.bare(mut p, match kind { .Www => "http://${to}", .Email => "mailto:${to}", .Uri | .Address => to }) }
+            w.add(mut p, w.ink(), text)
+            w.link = was
+        },
+        .Open { tag } => w.open.push(match tag { .Em => .Slant, .Strong => .Strong, .Del => .Struck }),
+        .Close { .. } => { let _ = w.open.pop() ?? .Plain },
+        .Link { dest, .. } => w.enter(mut p, std.text.from_utf8_lossy(dest)),
+        .EndLink => w.leave(mut p),
+        // It is not fetched. Its name leads to where it is.
+        .Image { dest, .. } => {
+            w.pictured = w.link == 0
+            if w.pictured { w.link = w.bare(mut p, std.text.from_utf8_lossy(dest)) }
+            w.add(mut p, .Quiet, b"picture: ")
+        },
+        .EndImage => { if w.pictured { w.link = 0 }; w.pictured = false },
+        .Break { .. } => w.add(mut p, w.ink(), b" "),
+    }
+}
+
+/// The number of a link that has no words of its own, 0 for one of phux's.
+priv fn Words.bare(w: Words, mut p: Doc, link: str) -> u64 { if turn_of(link, w.by, false) is .Way { p.link_to(link) } else { 0 } }
+
+/// The innermost mark counts, and in a heading only what strikes out.
+priv fn Words.ink(w: Words) -> Ink {
+    if w.tone is .Some(ink) { return ink }
+    if w.open.is_empty() { return w.base }
+    let last = w.open[w.open.len() - 1]
+    if w.base is .Head && !(last is .Struck) { .Head } else { last }
+}
+
+priv fn Words.add(w: Words, mut p: Doc, ink: Ink, text: [u8]) {
+    if ink is .Button { p.add(ink, w.link, std.bytes.of_str(std.text.from_utf8_lossy(text).replace(" ", ROOM)).view_of()) } else { p.add(ink, w.link, text) }
+}
+
+priv fn Doc.add(mut p: Doc, ink: Ink, link: u64, text: [u8]) {
+    let from = p.text.len()
+    clean(mut p.text, std.text.from_utf8_lossy(text))
+    if p.text.len() > from { p.runs.push(Run { from, to: p.text.len(), ink, link }) }
+}
+
+priv fn Doc.link_to(mut p: Doc, to: str) -> u64 { p.links.push(to.clone()); p.links.len() }
+
+/// Code, and HTML, which is only shown.
+priv fn Builder.code(mut b: Builder, mut p: Doc, line: u64, text: [u8], ink: Ink) {
+    b.set_off(mut p, line)
+    let all = std.text.from_utf8_lossy(text)
+    let n: u64 = if ink is .Code { 1 } else { 0 }
+    for row in all.trim_end().split("\n") {
+        let from = p.runs.len()
+        p.add(ink, 0, std.bytes.of_str(row).view_of())
+        b.push(mut p, .Code, line + n, from)
+        n += 1
+    }
+    b.gap = true
+}
+
+priv fn Builder.table(mut b: Builder, mut p: Doc, line: u64, text: [u8], head: [md.TableColumn], body: u64, mut inlines: md.Inlines) {
+    b.set_off(mut p, line)
+    let first = p.cells.len()
+    let t = Table { aligns: [c.align for c in head] }
+    for c in head { b.cell(mut p, c.cell.slice(text), .Head, mut inlines) }
+    b.cells(mut p, line, first)
+    let spans: Vec<md.Span> = []
+    let at = body
+    let n: u64 = 2
+    while at < text.len {
+        let end = std.bytes.find_byte(text, at, text.len, '\n')
+        md.split_table_row(text[at..end], mut spans)
+        let from = p.cells.len()
+        for i in 0..std.num.min(spans.len(), head.len()) { b.cell(mut p, spans[i].slice(text[at..end]), .Plain, mut inlines) }
+        b.cells(mut p, line + n, from)
+        n += 1
+        at = end + 1
+    }
+    p.tables.push(move t)
+    b.gap = true
+}
+
+priv fn Builder.cells(mut b: Builder, mut p: Doc, line: u64, from: u64) {
+    b.push(mut p, .Cells { table: p.tables.len().to_u32() }, line, from)
+    let n = p.items.len()
+    p.items[n - 1].to = p.cells.len()
+}
+
+priv fn Builder.cell(b: Builder, mut p: Doc, text: [u8], base: Ink, mut inlines: md.Inlines) {
+    let from = p.runs.len()
+    let w = b.begun(base)
+    inlines.parse_cell(text) { e => w.take(mut p, e) }
+    p.cells.push(Cell { from, to: p.runs.len() })
+}
+
+/// As GitHub names a heading in a link.
+priv fn slug(text: str) -> str {
+    let out = ""
+    for ch in text.lower().trim().chars() {
+        if ch == ' ' { out.push("-") } else if ch >= 128 || ch == '-' || ch == '_' || ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'z' { std.text.push_scalar(mut out, ch) }
+    }
+    out
+}

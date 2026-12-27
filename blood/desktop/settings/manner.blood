@@ -166,7 +166,7 @@ priv fn keep_font(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 /// A page to pick from, with its title and how many rows it has. None for the settings themselves.
 pub fn page(s: State, what: str) -> Option<(str, u64)> {
     match what {
-        "themes" => .Some(("Theme", s.themes.len())),
+        "themes" => .Some(("Theme", s.themes.len() + unread_themes(s).len())),
         "cursors" => .Some(("Cursor", 3)),
         "fonts" => .Some(("Font", s.fonts.len() + 1)),
         "old" => .Some(("From the old app", came(s).len())),
@@ -179,7 +179,9 @@ pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
     if what == "cursors" { return (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "") }
     if what == "fonts" { return (if i == 0 { "System" } else { s.fonts[i - 1].clone() }, "") }
     if what == "old" { return came(s)[i].clone() }
-    (s.themes[i].title.clone(), if theme_at(s, i, f.system).dark { "dark" } else { "light" })
+    // Those that can't be read come last. They can't be taken.
+    if i >= s.themes.len() { return (unread_themes(s)[i - s.themes.len()].0.clone(), "can't be read") }
+    (s.themes[i].title.clone(), theme_at(s, i, f.system).said())
 }
 
 priv fn to_letter(mut s: State, f: desk.base.Facts, what: str, text: str) {
