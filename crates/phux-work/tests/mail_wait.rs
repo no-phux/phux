@@ -194,7 +194,9 @@ fn a_wait_goes_on_with_the_next_keepers() {
     // Longer than a call looks for the next keeper.
     let asked = Duration::from_secs(12);
     let ends = waiting(&endpoint, "@731", asked);
-    thread::sleep(PARK);
+    // The keeper has served a whole wait that came after those two.
+    let later = waiting(&endpoint, "@732", PARK).join().unwrap();
+    assert!(later.0.is_empty());
     lose_the_store(&endpoint, first);
     let second = keeper(&endpoint, Duration::from_secs(600));
     let (mail, elapsed) = ends.join().unwrap();
