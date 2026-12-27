@@ -437,7 +437,7 @@ index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a
 +    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index da29b76f0acf8f09ccba0ac8096e3cebd844d22f..4e472362eb3322c2cc4216c3c7ea63da7b4ea7ee 100644
+index 058e02208c3f211c98ea50882af1bbee5cdfbf81..b82b9fedd461ba37f2ed543fd923a1c5371d2355 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -1572,6 +1572,8 @@ static void linux_lower_icons(

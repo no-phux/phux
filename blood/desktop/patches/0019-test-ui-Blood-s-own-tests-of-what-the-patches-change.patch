@@ -6,7 +6,7 @@ Subject: [PATCH] test(ui): Blood's own tests of what the patches change
 Most of them compare lines of the source, or count calls.
 
 diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
-index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf19f7bbb83 100644
+index ae1d00ffa3790d5077408ccdef0e911647251e05..91fafbac1b393dd6b07438ec465906da36f4c439 100644
 --- a/pkg/ui/linux_shell_tests.blood
 +++ b/pkg/ui/linux_shell_tests.blood
 @@ -534,6 +534,7 @@ typedef struct LinuxShell {
@@ -170,15 +170,15 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
  
  static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
      (void)key;
-@@ -3344,6 +3423,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
- static uint32_t xkb_keysym_to_utf32(xkb_keysym_t sym) { return (uint32_t)sym; }
- static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
- static int32_t named_key_code(xkb_keysym_t sym) { return sym == XKB_KEY_Return ? 13 : 0; }
+@@ -3348,6 +3427,7 @@ static int32_t named_key_code(xkb_keysym_t sym) {
+     if (sym == XKB_KEY_F11) return UI_KEY_F11;
+     return 0;
+ }
 +static xkb_keysym_t chord_keysym(LinuxShell *s, uint32_t key, xkb_keysym_t sym) { (void)s; (void)key; return sym; }
  static uint64_t mono_ns(void) { return 1uLL; }
  static int g_fs_toggles = 0;
  static uint64_t toggle_fullscreen(LinuxShell *s) { (void)s; g_fs_toggles++; return 0u; }
-@@ -5931,7 +6011,7 @@ int main(void) {
+@@ -5960,7 +6040,7 @@ int main(void) {
      }
  }
  
@@ -187,7 +187,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
      if std.os.target_os() != 0 { return }
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let probe = r##"#define _POSIX_C_SOURCE 200809L
-@@ -5940,12 +6020,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
+@@ -5969,12 +6049,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
  #include <webgpu/webgpu.h>
  #include <webgpu/wgpu.h>
  
@@ -204,7 +204,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
  }
  static void count_release(WGPUInstance instance) {
      released++;
-@@ -5959,8 +6040,9 @@ static size_t fake_enumerate_adapters(
+@@ -5988,8 +6069,9 @@ static size_t fake_enumerate_adapters(
      assert(instance != NULL);
      assert(options != NULL);
      assert(options->nextInChain == NULL);
@@ -215,7 +215,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
      enumerated++;
      return fake_adapter_count;
  }
-@@ -5991,24 +6073,24 @@ int main(void) {
+@@ -6020,24 +6102,24 @@ int main(void) {
  
      fake_adapter_count = 0u;
      assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
@@ -247,7 +247,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
      return 0;
  }
  "##
-@@ -7173,6 +7255,7 @@ typedef uint32_t xkb_keysym_t;
+@@ -7202,6 +7284,7 @@ typedef uint32_t xkb_keysym_t;
  #define XKB_KEY_space 0x20u
  struct xkb_state { uint32_t mods; };
  typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
@@ -255,7 +255,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
  static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
  static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
  static uint64_t mono_ns(void) { return 1uLL; }
-@@ -8622,7 +8705,7 @@ static int test_basic_and_sizing(void) {
+@@ -8651,7 +8734,7 @@ static int test_basic_and_sizing(void) {
      if (er[1].size_milli != (uint16_t)(16u * 64u)) return 13;
      if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
      if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
@@ -264,7 +264,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
      if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
      if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
      linux_oob_filter_free(&oob);
-@@ -9277,7 +9360,7 @@ int main(void) {
+@@ -9306,7 +9389,7 @@ int main(void) {
  }
  
  test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
@@ -273,7 +273,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
      provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
          let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
          let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
-@@ -9289,7 +9372,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -9318,7 +9401,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "#define UI_BUTTON_RIGHT   1u",
              "#define UI_BUTTON_MIDDLE  2u",
              "#define UI_BUTTON_SHIFT   16u",
@@ -282,7 +282,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
          ] { assert abi.contains(row) }
          assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
          for row in [
-@@ -9304,7 +9387,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+@@ -9333,7 +9416,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
              "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
              "x11_button_code(bp->detail, &btn)",
              "push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),",
@@ -291,7 +291,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
          ] { assert x11.contains(row) }
  
          let w_ix = wl.find("static inline bool wayland_button_code(") ?? 0
-@@ -9330,11 +9413,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+@@ -9359,11 +9442,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
  _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
  _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
  _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
@@ -305,7 +305,7 @@ index 17173c3aee420ffc919040e7b47f39452978d296..f869fc9492db5866c63cc19893482cf1
  
  "##
          c_src.push(wl_helper)
-@@ -9346,13 +9429,19 @@ int main(void) {
+@@ -9375,13 +9458,19 @@ int main(void) {
      if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
      if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
      if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
@@ -532,7 +532,7 @@ index c4f8e2741f6798dc5ef2c776a0fc53290ae9104c..0fb2ae434cb7ab88a743d6235d078548
          let move_index = c.find("if (t == NSEventTypeMouseMoved || is_btn_drag) {") ?? 0
          let position_index = c.find("if (dst->metal_view && !sibling_drag) {") ?? 0
 diff --git a/pkg/ui/routing/input_handler_tests.blood b/pkg/ui/routing/input_handler_tests.blood
-index 03904b7c48a4e04c9c9518200fc739b3ae8d7c9b..b8f4029ffd33c7b1897b9431e641c72aa2ce83ad 100644
+index 0854e41cd930c9926a24da7ad4d19ed220afd174..a5ca180ae6442119fe6f64ec1ba5ae4b6203b750 100644
 --- a/pkg/ui/routing/input_handler_tests.blood
 +++ b/pkg/ui/routing/input_handler_tests.blood
 @@ -1143,7 +1143,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
@@ -547,7 +547,7 @@ index 03904b7c48a4e04c9c9518200fc739b3ae8d7c9b..b8f4029ffd33c7b1897b9431e641c72a
      assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
  
 diff --git a/pkg/ui/win_shell_tests.blood b/pkg/ui/win_shell_tests.blood
-index 8a8453ad77980efe7a773134ce7a1298ff4a4e86..5ce2dfefb91f8b8713340fbfa45257941cc0e843 100644
+index 609ad5584c9b6389a73f9c5173e843a64a8c38f2..520dfb41448c820b1da2733532e8fd17c135511a 100644
 --- a/pkg/ui/win_shell_tests.blood
 +++ b/pkg/ui/win_shell_tests.blood
 @@ -733,7 +733,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
