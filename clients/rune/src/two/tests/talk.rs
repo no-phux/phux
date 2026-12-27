@@ -254,3 +254,21 @@ fn a_computer_that_lets_nobody_in_is_no_silence() {
         "{said}"
     );
 }
+
+/// Little else is drawn anew while the computer is away.
+#[test]
+fn each_notice_about_words_is_drawn() {
+    let mut phone = Phone::new();
+    phone.does(|desk| {
+        desk.dictate("release", TASK);
+        desk.dictate("release", "and the docs");
+    });
+    for words in [TASK, "and the docs"] {
+        phone.rt.update(|desk, _| desk.words_run_out());
+        let clock = phone.clock;
+        let mut draws = false;
+        phone.rt.update(|desk, tx| draws = desk.poll(clock, tx));
+        assert!(draws, "{words}");
+        assert!(notice(&phone.rt.state).contains(words));
+    }
+}

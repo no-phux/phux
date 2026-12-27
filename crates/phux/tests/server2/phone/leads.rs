@@ -1,9 +1,11 @@
 //! What a phone does through its computer: decide what waits for the owner's
-//! yes, and go on to the computers that it has linked.
+//! yes, start an agent, and go on to the computers that it has linked.
 
-use phux_client::blocks::{Once, State};
-use phux_client_core::blocks::Request;
+use phux_client::blocks::{Once, State, terminal};
+use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::CloseTarget;
+use phux_core::resource::TerminalLaunch;
+use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::{APPROVALS, ApprovalsAnswer, COMPUTERS, Computer};
 
 use super::{Paired, Phone, Tested, lets_in};
@@ -84,6 +86,41 @@ fn a_linked_computer_is_reached_through_the_paired_one() -> Tested {
         let said = |state: &State| matches!(state, State::Looking { why: Some(why) } if why.contains("nowhere"));
         nowhere.is("why not", said);
     }
+    paired.here.stops()?;
+    paired.server.wait()?;
+    Ok(())
+}
+
+/// What Talk to Phux asks for: a session of its own, with the agent on the
+/// words that the person said. The line is what `agent_argv` and `claude_line` of
+/// the app make.
+#[test]
+fn the_phone_starts_an_agent_on_what_a_person_said() -> Tested {
+    let mut paired = Paired::new()?;
+    let home = paired.here.home.path().to_owned();
+    let claude = "claude() { printf '%s in %s' \"$1\" \"$PWD\" > \"$HOME/asked\"; }\n";
+    std::fs::write(home.join(".profile"), claude)?;
+    let folder = home.join("tennis");
+    std::fs::create_dir(&folder)?;
+    let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
+    phone.shows();
+    let script = r#"exec "${SHELL:-/bin/sh}" -lic "$0""#;
+    let line = r"claude 'fix it, don'\''t skip it'";
+    let block = terminal(TerminalLaunch {
+        argv: ["/bin/sh", "-c", script, line].map(str::to_owned).to_vec(),
+        cwd: Some(folder.clone()),
+        ..TerminalLaunch::default()
+    });
+    let tabs: Vec<_> = block.into_iter().map(OpenTab::of).collect();
+    let lifetime = SessionLifetime::Persistent;
+    let request = Request::create_session("tennis".to_owned(), lifetime, Attrs::default(), &tabs);
+    let asked = phone.computer.once(Once::Change(request));
+    phone.are_done(vec![asked]);
+    let said = format!("fix it, don't skip it in {}", folder.display());
+    until("the agent has the words", || {
+        let read = std::fs::read_to_string(home.join("asked")).ok()?;
+        (read == said).then_some(())
+    });
     paired.here.stops()?;
     paired.server.wait()?;
     Ok(())

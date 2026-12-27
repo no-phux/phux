@@ -14,21 +14,28 @@ impl Desk {
         self.waits.begin(key, self.clock + wait);
     }
 
-    /// Keep on with what is dictated. True when that is over.
+    /// Keep on with what a person said. True while any of it waits, since each
+    /// step can change what is shown, and when it ends or a notice comes.
     fn tend_dictation(&mut self, tx: &mut Tx) -> bool {
-        if let Some(words) = self.take_copied_words() {
+        let copied = self.take_copied_words();
+        let is_copied = copied.is_some();
+        if let Some(words) = copied {
             tx.copy(words);
             self.say(NoticeKind::Info, "Copied");
         }
-        let dictating = self
-            .phone
-            .as_ref()
-            .is_some_and(|p| !p.dictations.is_empty() || !p.agents.is_empty());
-        if self.follow_dictation() {
+        let before = self.words_waiting();
+        let waits = self.follow_dictation();
+        if waits {
             tx.wake_after(Duration::from_millis(250));
-            return false;
         }
-        dictating
+        is_copied || waits || self.words_waiting() != before
+    }
+
+    /// How much of what a person said still waits, and the newest notice.
+    fn words_waiting(&self) -> (usize, Option<u64>) {
+        let waiting = self.phone.as_ref();
+        let waiting = waiting.map_or(0, |p| p.dictations.len() + p.agents.len());
+        (waiting, self.toasts().front().map(|toast| toast.id))
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.
