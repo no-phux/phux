@@ -13,6 +13,7 @@
 )]
 
 use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -77,8 +78,8 @@ pub struct PtyAttach {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
     transcript: Arc<Mutex<Vec<u8>>>,
-    /// Fills `transcript` until nobody holds the terminal any more.
-    reads: std::thread::JoinHandle<()>,
+    /// Hung up once nobody holds the terminal any more and `transcript` has all of it.
+    reads: Receiver<()>,
     pub config: tempfile::TempDir,
     master: Box<dyn portable_pty::MasterPty + Send>,
 }
@@ -148,7 +149,9 @@ impl PtyAttach {
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&transcript);
         let mut reader = pair.master.try_clone_reader().expect("clone PTY reader");
-        let reads = std::thread::spawn(move || {
+        let (reading, reads) = channel();
+        std::thread::spawn(move || {
+            let _reading: std::sync::mpsc::Sender<()> = reading;
             let mut bytes = [0u8; 8192];
             while let Ok(count) = reader.read(&mut bytes) {
                 if count == 0 {
@@ -214,10 +217,7 @@ impl PtyAttach {
         let deadline = Instant::now() + within;
         loop {
             if let Some(status) = self.child.try_wait().expect("client try_wait") {
-                let gone = Instant::now();
-                while !self.reads.is_finished() && gone.elapsed() < DRAINS_WITHIN {
-                    std::thread::sleep(POLL);
-                }
+                let _ = self.reads.recv_timeout(DRAINS_WITHIN);
                 return Some(status);
             }
             if Instant::now() >= deadline {
