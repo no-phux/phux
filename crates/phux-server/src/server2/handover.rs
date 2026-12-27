@@ -253,15 +253,6 @@ fn failed(why: impl std::fmt::Display) -> Not {
 /// The descriptors and the states, and what gives the runs back.
 type Runs = BTreeMap<CreatorName, HandedOver>;
 
-/// Whether the new program can go on from `file`.
-async fn try_out(program: &Arc<Checked>, file: &File, within: Duration) -> Result<(), Not> {
-    let program = program.clone();
-    let mut file = file.try_clone().map_err(failed)?;
-    let tried =
-        tokio::task::spawn_blocking(move || preflight_blob(program.tried(), &mut file, within));
-    tried.await.map_err(failed)?.map_err(failed)
-}
-
 /// All that the new program gets.
 struct Ready {
     program: Arc<Checked>,
@@ -315,12 +306,29 @@ impl Upgrade<'_> {
         }
     }
 
+    /// Whether the new program can go on from `file`, on this socket.
+    async fn try_out(
+        &self,
+        program: &Arc<Checked>,
+        file: &File,
+        within: Duration,
+    ) -> Result<(), Not> {
+        let program = program.clone();
+        let mut file = file.try_clone().map_err(failed)?;
+        let at = self.listener.local_addr().map_err(failed)?;
+        let at = at.as_pathname().unwrap_or(Path::new("")).to_owned();
+        let tries = move || preflight_blob(program.tried(), &at, &mut file, within);
+        let tried = tokio::task::spawn_blocking(tries);
+        tried.await.map_err(failed)?.map_err(failed)
+    }
+
     async fn copy(&self, program: &Arc<Checked>) -> Result<Arc<Copies>, Not> {
         let copies = Arc::new(file::begin().map_err(failed)?);
         let tries = self.terminals.copy_ahead(&copies).await.map_err(failed)?;
         let rest = file::write(self.listener.as_raw_fd(), &Runs::new(), &tries);
         let file = file::finish(&How::Engine(copies.clone()), &rest.map_err(failed)?);
-        try_out(program, &file.map_err(failed)?, READS_AHEAD_WITHIN).await?;
+        let file = file.map_err(failed)?;
+        self.try_out(program, &file, READS_AHEAD_WITHIN).await?;
         copies.are_tried();
         // That took a while, and some went on.
         self.terminals.copy_ahead(&copies).await.map_err(failed)?;
@@ -360,7 +368,7 @@ impl Upgrade<'_> {
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
         let (runs, file) = self.carry(how, may_end).await?;
-        try_out(&program, &file, PROBE_TIMEOUT).await?;
+        self.try_out(&program, &file, PROBE_TIMEOUT).await?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));

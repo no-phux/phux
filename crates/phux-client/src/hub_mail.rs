@@ -75,7 +75,7 @@ impl HubLink {
     ///
     /// Invalid endpoints, CA fingerprints, or non-absolute identity paths.
     /// Conversation records additionally require enabled, mail-only entries.
-    pub fn from_entry(entry: &phux_config::UplinkConfigEntry) -> Result<Self, String> {
+    pub(crate) fn from_entry(entry: &phux_config::UplinkConfigEntry) -> Result<Self, String> {
         let refused = |why: String| format!("[[uplink]] {:?} to {}: {why}", entry.name, entry.hub);
         if !entry.client_cert.is_absolute() || !entry.client_key.is_absolute() {
             return Err(refused(

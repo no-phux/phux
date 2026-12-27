@@ -1,10 +1,4 @@
 {
-  "phux-agent-host": {
-    "allow": 0,
-    "unwrap": 60,
-    "expect": 2,
-    "sleep": 0
-  },
   "phux-agent-rules": {
     "allow": 5,
     "unwrap": 0,

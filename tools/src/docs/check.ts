@@ -382,8 +382,18 @@ const HIDDEN = new Set([
   "host-pipe",
   "bootstrap",
   "idea",
-  // Only in a build with a 2.0 server, which no release is yet.
   "creator",
+]);
+
+/** What phux 1.x has and 2.0 does not yet: known, and refused in words (`two::refusals`). */
+const NOT_YET = new Set([
+  "chat",
+  "credentials",
+  "fleet",
+  "mission",
+  "organize",
+  "project",
+  "share",
 ]);
 
 interface Known {
@@ -398,7 +408,7 @@ export function callProblem({ tool, first, second }: Call, known: Known): string
   if (tool === "just") {
     return known.recipes.has(first) ? undefined : `\`just ${first}\` is not a recipe`;
   }
-  if (HIDDEN.has(first)) return undefined;
+  if (HIDDEN.has(first) || NOT_YET.has(first)) return undefined;
   if (!known.paths.has(first)) return `\`phux ${first}\` is not a command`;
   // A word after a command group must be one of its subcommands, unless the
   // group itself takes arguments.

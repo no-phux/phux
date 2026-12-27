@@ -32,9 +32,6 @@ path = "tests/server2/main.rs"
 [features]
 
 [dependencies]
-# Offline fleet attestations use dedicated keys, never terminal credentials.
-ed25519-dalek = "3"
-getrandom = "0.4"
 hex = "0.4"
 # Native ANSI tokens only; output.rs owns the styling policy.
 anstyle = "1.0"
@@ -119,8 +116,6 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 # Command-level wire mocks, and the 2.0 server tests, encode frames with `BytesMut`.
 bytes.workspace = true
-# The one scripted server (`phux_client::testkit`); dev-only.
-phux-client = { workspace = true, features = ["testkit"] }
 # A test of a link that breaks serves a WebSocket handshake.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

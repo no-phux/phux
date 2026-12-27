@@ -264,8 +264,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             None if announce.clear.contains(&Clear::Status) => Status::default(),
             None => return,
         };
-        if live.status != status {
-            live.status = status;
+        if live.says(&status) {
             self.around.news(super::News::Live(key));
         }
     }

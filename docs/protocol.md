@@ -18,7 +18,7 @@ If you can run `phux`, you may not need any of this:
 
 ## Transports
 
-A Unix socket called `phux2.sock` locally; QUIC or WebSocket (one binary message
+A Unix socket locally, by default `phux2.sock`; QUIC or WebSocket (one binary message
 per frame) under TLS remotely; `phux stdio-bridge` over SSH stdio.
 
 ## Framing

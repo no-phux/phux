@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use phux_client::blocks::Runs;
 use phux_client_runtime::release::Channel;
-use phux_config::socket::is_line_two;
 use phux_server::upgrade::NO_LINE_ONE;
 
 use crate::commands::upgrade::{RefusalClass, classify};
@@ -87,7 +87,7 @@ impl Served {
     /// can take it over.
     fn is_left_in_two(&self, channel: Channel) -> bool {
         let is_refused = matches!(self.went, Handoff::Refused(_));
-        channel != Channel::Blood && is_refused && is_line_two(&self.socket)
+        channel != Channel::Blood && is_refused && Runs::at(&self.socket) == Runs::Two
     }
 
     /// A 1.x server, of whoever has a phux without one now.
