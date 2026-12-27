@@ -18,7 +18,7 @@ pub(super) const KEY: &str = "mission";
 const SAID: usize = 50;
 
 /// What all of it is for.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Goal {
     pub(super) goal: String,
     /// What a later phux wrote.
@@ -208,15 +208,16 @@ impl Two {
         at: wire::SessionKey,
         goal: &str,
     ) -> Result<(), Refusal> {
-        let value = Goal {
-            goal: goal.to_owned(),
-            more: Map::new(),
+        let at = DataAt::Session(at);
+        let rows = self.link.data_read(at, KEY, false).await?;
+        let kept = rows.into_iter().next().and_then(|row| row.value);
+        let mut value = match kept {
+            Some(kept) => serde_json::from_slice(&kept).map_err(|why| unread("the goal", &why))?,
+            None => Goal::default(),
         };
+        goal.clone_into(&mut value.goal);
         let value = json(&value)?;
-        let write = self
-            .link
-            .data_write(DataAt::Session(at), KEY, Some(&value), None);
-        Ok(write.await?)
+        Ok(self.link.data_write(at, KEY, Some(&value), None).await?)
     }
 
     /// Keep a new task, under the first number that is free.

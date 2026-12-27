@@ -100,8 +100,9 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
             finish(two, mission, number, note, &check).await
         }
         MissionAction::Drop { task } => {
-            let change = |task: &mut Task| {
-                task.dropped = Some(now_unix_ms());
+            let change = |one: &mut Task| {
+                is_to_do(task, one)?;
+                one.dropped = Some(now_unix_ms());
                 Ok(())
             };
             two.change_task(mission.at, task, change).await?;
