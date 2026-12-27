@@ -123,9 +123,12 @@ pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
     Ok(summary)
 }
 
-/// Over protocol 2 only pairing writes rows; the connection itself writes none.
-/// So the relaunch may be empty, and the app's own report must prove the rest:
-/// protocol 2, ready before input, none refused, and the program's answer.
+/// Over protocol 2 only pairing writes rows, so the relaunch may be empty.
+/// The app's own report proves protocol 2, ready before input, no refused
+/// input, and the program's answer. Not recorded, and so not proved here: the
+/// steps of the connection itself, which are dialling, `TLS` and the
+/// `WebSocket` upgrade, the greeting, the first records, a deadline, a lost
+/// connection and a changed path. Once it writes them, ask for them here.
 pub(crate) fn validate_trace_two(data: &[u8], prefix: &str, ready: bool) -> Result<Summary> {
     if data.is_empty() && prefix == "resume-" {
         return Ok(Summary::default());
