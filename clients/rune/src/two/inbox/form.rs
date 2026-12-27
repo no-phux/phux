@@ -82,10 +82,10 @@ impl Entry {
         let chosen: Vec<_> = part.into_iter().flat_map(|p| p.chosen.clone()).collect();
         let text = part.map_or("", |part| part.text.text.as_str());
         if chosen.is_empty() && text.trim().is_empty() {
-            return if self.needed {
-                Filled::Wrong
-            } else {
-                Filled::Nothing
+            return match (self.needed, self.may_be_none()) {
+                (false, _) => Filled::Nothing,
+                (true, true) => Filled::With(Value::Array(Vec::new())),
+                (true, false) => Filled::Wrong,
             };
         }
         let value = if self.many {
@@ -96,6 +96,12 @@ impl Entry {
             form_value(&self.schema, text, chosen.first().map(String::as_str))
         };
         value.map_or(Filled::Wrong, Filled::With)
+    }
+
+    /// Whether choosing none of several is an answer.
+    fn may_be_none(&self) -> bool {
+        let least = self.schema.get("minItems").and_then(Value::as_u64);
+        self.many && least.unwrap_or(0) == 0
     }
 
     fn is_number(&self) -> bool {

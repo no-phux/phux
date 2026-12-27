@@ -95,3 +95,21 @@ fn a_form_with_a_field_nobody_can_draw_is_answered_in_its_block() {
     phone.picture("form-elsewhere");
     assert!(!phone.has(&part(&phone, "send")));
 }
+
+#[test]
+fn none_of_several_is_an_answer_unless_one_is_needed() {
+    let hosts = |least: u64| {
+        let of = json!({"type": "string", "enum": ["a", "b"]});
+        let hosts = json!({"type": "array", "items": of, "minItems": least});
+        json!({"type": "object", "properties": {"hosts": hosts}, "required": ["hosts"]})
+    };
+    let taken_back = |least| {
+        let mut phone = asked_for(&hosts(least));
+        for _ in 0..2 {
+            phone.tap(&part(&phone, "/hosts-\"a\""));
+        }
+        sends(&mut phone)
+    };
+    assert_eq!(taken_back(0), Some(json!({"hosts": []})));
+    assert_eq!(taken_back(1), None);
+}
