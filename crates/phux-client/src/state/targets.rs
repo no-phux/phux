@@ -95,7 +95,7 @@ pub(crate) async fn fetch_arrangement(
 ///
 /// [`AgentResolveError`] if an agent name or pane label fails to resolve
 /// uniquely, or a tab's layout cannot be read.
-pub async fn resolve_targets_on(
+pub(crate) async fn resolve_targets_on(
     conn: &mut Connection,
     selector: &Selector,
     snapshot: &SessionSnapshot,

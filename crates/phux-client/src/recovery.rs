@@ -86,7 +86,7 @@ impl Recovery {
 
     /// Attach an actual observed authority/incarnation. Empty observations stay absent.
     #[must_use]
-    pub fn with_scope_id(mut self, id: Option<&str>) -> Self {
+    pub(crate) fn with_scope_id(mut self, id: Option<&str>) -> Self {
         self.scope.id = id.filter(|id| !id.is_empty()).map(str::to_owned);
         self
     }

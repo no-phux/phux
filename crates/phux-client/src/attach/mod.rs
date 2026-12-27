@@ -13,4 +13,5 @@ pub mod outcome;
 mod reply_deadline;
 
 pub use connection::{Dial, NoServer, QuicDial, WsDial};
-pub use outcome::{AttachError, is_incompatible_protocol};
+pub use outcome::{AttachError};
+pub use outcome::{is_incompatible_protocol};

@@ -16,7 +16,7 @@ mod fleet;
 mod metadata;
 
 pub(crate) use event::WatchEvent;
-pub use fleet::{FleetSubscription, subscribe_fleet_after};
+pub(crate) use fleet::{FleetSubscription, subscribe_fleet_after};
 pub(crate) use metadata::{ControllerUpdate, PortsUpdate};
 
 /// One observed change to a Terminal's `phux.agent/v1` record.
@@ -25,7 +25,7 @@ pub(crate) use metadata::{ControllerUpdate, PortsUpdate};
 /// agent"), reported so a waiter learns the agent went away. `previous` is
 /// the last record this watch session saw for the Terminal, not server state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentStateUpdate {
+pub(crate) struct AgentStateUpdate {
     /// The Terminal whose record changed (always `Some` in practice).
     pub terminal: Option<ResourceId>,
     /// The new record, or `None` for a deletion / unreadable value.
@@ -36,7 +36,7 @@ pub struct AgentStateUpdate {
 
 /// One item on the watch stream, in the order the server pushed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WatchItem {
+pub(crate) enum WatchItem {
     /// An `EVENT` frame.
     Event(WatchEvent),
     /// A `METADATA_CHANGED` frame for the `phux.agent/v1` key.

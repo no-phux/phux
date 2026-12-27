@@ -11,7 +11,7 @@
 mod selection;
 mod session;
 
-pub use session::kill_session;
+pub(crate) use session::kill_session;
 
 /// The `phux kill --json` document, which MCP `phux_kill` also returns with
 /// its own `killed`.

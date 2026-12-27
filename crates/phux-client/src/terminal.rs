@@ -17,7 +17,7 @@ pub use phux_protocol::api::{
 
 /// A creation failure, retaining the difference between not sent, unknown and committed.
 #[derive(Debug, thiserror::Error)]
-pub enum CreateError {
+pub(crate) enum CreateError {
     /// Invalid local intention; nothing sent.
     #[error("{0}")]
     Invalid(String),
@@ -42,7 +42,7 @@ pub enum CreateError {
 /// # Errors
 /// Refuses before sending without `CREATE_PLACEMENT`. A lost/unreadable reply is
 /// unknown, never permission to repeat the effect with a new key.
-pub async fn create(
+pub(crate) async fn create(
     conn: &mut Connection,
     request: &TerminalCreate,
 ) -> Result<TerminalCreated, CreateError> {
@@ -54,7 +54,7 @@ pub async fn create(
 /// # Errors
 ///
 /// As [`create`], plus provenance encoding failure before submission.
-pub async fn create_with_provenance(
+pub(crate) async fn create_with_provenance(
     conn: &mut Connection,
     request: &TerminalCreate,
     record: Option<&crate::agent_session_record::AgentSessionRecord>,
@@ -129,7 +129,7 @@ fn project(session: &str, key: &str, receipt: &Committed) -> Result<TerminalCrea
 /// # Errors
 /// A missing/expired receipt is [`CreateError::NotRetained`], not evidence the
 /// original operation never ran. Unsupported peers fail before sending.
-pub async fn operation(
+pub(crate) async fn operation(
     conn: &mut Connection,
     request: &api::TerminalOperation,
 ) -> Result<TerminalCreated, CreateError> {

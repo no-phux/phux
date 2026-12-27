@@ -11,7 +11,7 @@ use phux_protocol::{
 
 /// A verified creation receipt. Commitment alone does not imply successful execution.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct ProcessCreated {
+pub(crate) struct ProcessCreated {
     /// Durable owning authority.
     pub authority: String,
     /// Original destination session.
@@ -39,7 +39,7 @@ fn identities(session: &str, operation: &str) -> Result<(SessionKey, OperationId
 /// # Errors
 /// Invalid input, refusal, uncertain outcome or unverifiable receipt. Reconcile
 /// an uncertain outcome with [`operation`] using the original key.
-pub async fn create(
+pub(crate) async fn create(
     conn: &mut Connection,
     session: &str,
     operation: &str,
@@ -68,7 +68,7 @@ pub async fn create(
 /// # Errors
 /// Invalid identities, unsupported peer, request failure or missing/unverifiable
 /// receipt. Lookup failure leaves the original outcome unknown.
-pub async fn operation(
+pub(crate) async fn operation(
     conn: &mut Connection,
     session: &str,
     operation: &str,

@@ -16,7 +16,7 @@ mod perf;
 mod targets;
 
 pub use perf::get_perf_on;
-pub use targets::resolve_targets_on;
+pub(crate) use targets::resolve_targets_on;
 
 /// How much of the fleet a `GET_STATE` answer could not see: one hub
 /// diagnostic per unreachable satellite, empty when complete. Branch on
@@ -39,7 +39,7 @@ impl Degradation {
     /// Whether the answer this accompanies covers the whole fleet, so an
     /// absence in it can be trusted.
     #[must_use]
-    pub const fn is_complete(&self) -> bool {
+    pub(crate) const fn is_complete(&self) -> bool {
         self.notices.is_empty()
     }
 
@@ -77,7 +77,7 @@ impl StateView {
 
     /// The snapshot and its degradation, both bound.
     #[must_use]
-    pub fn into_parts(self) -> (SessionSnapshot, Degradation) {
+    pub(crate) fn into_parts(self) -> (SessionSnapshot, Degradation) {
         (self.snapshot, self.degradation)
     }
 
@@ -90,7 +90,7 @@ impl StateView {
     /// Whether this answer covers the whole fleet — see
     /// [`Degradation::is_complete`].
     #[must_use]
-    pub const fn is_complete(&self) -> bool {
+    pub(crate) const fn is_complete(&self) -> bool {
         self.degradation.is_complete()
     }
 
@@ -132,7 +132,7 @@ pub async fn get_state(socket: &Path) -> Result<StateView, AttachError> {
 /// Returns a transport error when the connection closes during the request, a
 /// refusal when the server rejects `GET_STATE`, or a protocol error when the
 /// matching response has an unexpected value.
-pub async fn get_state_on(conn: &mut Connection) -> Result<StateView, AttachError> {
+pub(crate) async fn get_state_on(conn: &mut Connection) -> Result<StateView, AttachError> {
     let (view, _interleaved) = get_state_on_with_interleaved(conn).await?;
     Ok(view)
 }
