@@ -55,17 +55,48 @@ test "holding letters repeats by default on Mac and the choice survives restart"
     }
 }
 
-test "Interface style saves independently of theme and motion" {
+test "pane material tiles and keys preserve theme and corners" {
+    let s = loaded("", "theme = \"nord\"\ninterface-style = \"angular\"\n")
+    let f = facts()
+    let out = desk.base.Out {}
+    assert value_of("pane-material", read_now(s), false) == "Classic"
+    update(mut s, f, .Search { text: "glass" }, mut out)
+    assert rows_of(s, false) == ["pane-material"]
+    for (msg, name) in [(Msg.Adjust { row: 0, by: 1 }, "Glass"), (.Nudge { by: -1 }, "Classic"), (.Take, "Glass")] {
+        out.asks.clear()
+        update(mut s, f, msg.clone(), mut out)
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("pane-material = \"${name.lower()}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("pane-material", read, false) == name
+        assert theme_value(read) == "Nord" && read.manner.finish == finish_of("angular")
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.glass == (name == "Glass") })
+        out.asks.clear()
+        update(mut s, f, .Adjust { row: 0, by: if name == "Glass" { 1 } else { -1 } }, mut out)
+        assert out.asks.is_empty()
+    }
+}
+
+test "invalid pane materials report their line and fall back to Classic" {
+    for text in ["pane-material = true\n", "pane-material = \"angular\"\n"] {
+        let read = read_of([], "interface-style = \"angular\"\n${text}")
+        assert read.fault == "Line 2 of desktop.toml: pane-material must be classic or glass."
+        assert !read.manner.glass && read.manner.finish == finish_of("angular")
+    }
+}
+
+test "Corner style saves independently of theme and motion" {
     let s = loaded("", "theme = \"nord\"\nmotion = \"snappy\"\n")
     let f = facts()
     let row = sheet(false).find_index({ name => name == "interface-style" }) ?? 0
-    assert row > 0 && value_of("interface-style", read_now(s), false) == "Classic"
-    for name in ["Angular", "Classic"] {
+    assert row > 0 && value_of("interface-style", read_now(s), false) == "Rounded"
+    for (name, id) in [("Angular", "angular"), ("Rounded", "classic")] {
         let out = desk.base.Out {}
         if name == "Angular" { update(mut s, f, .Pick { row }, mut out) }
         else { update(mut s, f, .Nudge { by: -1 }, mut out) }
         let text = saved_text(desk_of(s), out)
-        assert text.contains("interface-style = \"${name.lower()}\"")
+        assert text.contains("interface-style = \"${id}\"")
         heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
         let read = read_now(s)
         assert read.fault.is_empty() && value_of("interface-style", read, false) == name

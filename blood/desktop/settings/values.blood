@@ -10,7 +10,8 @@ priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 15] = [
+priv const SEARCH_TERMS: [(str, str); 16] = [
+    ("pane-material", "classic glass translucent"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
     ("keys", "keyboard shortcuts bindings"),
@@ -36,7 +37,7 @@ priv fn matches_setting(name: str, query: str) -> bool {
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
     match name {
-        "theme" | "font" | "size" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
+        "theme" | "font" | "size" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
         "cursor" | "rounded" | "laser" | "cursor-motion" => cursor_value(name, read),
         "scrollback" => "${read.scrollback} lines",
         "repeat" => repeat_label(read.repeat_letters),
@@ -69,7 +70,8 @@ priv fn appearance_value(name: str, read: Read) -> str {
         "theme" => theme_value(read),
         "font" => if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() },
         "size" => "${read.size} pt",
-        "interface-style" => if read.manner.finish == finish_of("angular") { "Angular" } else { "Classic" },
+        "pane-material" => if read.manner.glass { "Glass" } else { "Classic" },
+        "interface-style" => if read.manner.finish == finish_of("angular") { "Angular" } else { "Rounded" },
         "motion-style" => if read.manner.motion is .Smooth { "Smooth" } else { "Snappy" },
         "motion" => SMOOTHING[level_of(read.manner.smoothing)].2.clone(),
         _ => if read.manner.pad > 0.0 { "${read.manner.pad.round().to_i64()} pt" } else { "None" },

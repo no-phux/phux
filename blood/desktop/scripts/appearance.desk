@@ -9,8 +9,8 @@ key enter
 wait cyber-4
 run settings
 wait Cyber Terminal
-wait Classic
-click Interface style
+wait Rounded
+click Corner style
 wait Angular
 click Motion style
 wait Snappy

@@ -192,6 +192,7 @@ pub enum Motion { Smooth, Snappy }
 /// How the panes look and behave, besides colours and text size.
 @derive(Copy, Eq)
 pub struct Manner {
+    pub glass: bool = false,
     pub finish: Finish = Finish {},
     pub motion: Motion = .Smooth,
     pub smoothing: Smoothing = .Medium,

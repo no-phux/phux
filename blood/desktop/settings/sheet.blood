@@ -26,7 +26,7 @@ priv fn section_title(group: str) -> str {
 /// The rows in keyboard order, including the Mac keyboard and startup preferences.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
-        "group-look", "theme", "interface-style", "motion-style", "motion", "keys",
+        "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
         "group-cursor", "cursor", "rounded", "cursor-motion", "laser",
         "group-input", "repeat", "meta", "copy", "scrollback", "bell",
@@ -38,9 +38,10 @@ pub fn sheet(mac: bool) -> Vec<str> {
     rows
 }
 
-priv const LABELS: [(str, str, str); 28] = [
+priv const LABELS: [(str, str, str); 29] = [
     ("theme", "Theme", "Colors for the window and terminal"),
-    ("interface-style", "Interface style", "Choose rounded Classic or flat Angular controls"),
+    ("pane-material", "Pane material", "Solid or frosted backgrounds"),
+    ("interface-style", "Corner style", "Rounded or angular controls"),
     ("font", "Font", "Typeface for terminal text"),
     ("size", "Text size", "Terminal text in points"),
     ("cursor", "Cursor style", "Shape of the terminal cursor"),
