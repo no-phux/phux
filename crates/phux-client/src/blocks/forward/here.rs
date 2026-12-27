@@ -210,11 +210,11 @@ mod tests {
 
     /// As iOS does it to an app that it suspended.
     #[tokio::test]
-    async fn a_listener_that_the_system_took_is_there_again() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let listener = listener.into_std().unwrap();
-        let taken = TcpStream::from(OwnedFd::from(listener.try_clone().unwrap()));
-        let listener = TcpListener::from_std(listener).unwrap();
+    async fn a_listener_that_the_system_took_is_there_again() -> io::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let listener = listener.into_std()?;
+        let taken = TcpStream::from(OwnedFd::from(listener.try_clone()?));
+        let listener = TcpListener::from_std(listener)?;
         let (_server, there) = watch::channel(None);
         let how = How {
             server: there,
@@ -225,15 +225,15 @@ mod tests {
             host: "localhost".to_owned(),
             port: 1,
         };
-        let here = Here::new(vec![listener], to, how).unwrap();
-        taken.shutdown(Shutdown::Both).unwrap();
+        let here = Here::new(vec![listener], to, how)?;
+        taken.shutdown(Shutdown::Both)?;
         let comes = async {
             while tokio::net::TcpStream::connect(here.at).await.is_err() {
                 tokio::task::yield_now().await;
             }
         };
-        tokio::time::timeout(Duration::from_secs(5), comes)
-            .await
-            .expect("it listens again");
+        let again = tokio::time::timeout(Duration::from_secs(5), comes).await;
+        assert!(again.is_ok(), "it listens again");
+        Ok(())
     }
 }
