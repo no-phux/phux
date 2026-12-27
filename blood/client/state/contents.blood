@@ -33,25 +33,33 @@ pub enum Shown {
     Paper,
     /// It is told things and asks.
     Talk,
+    Folder,
+    /// A window of another program, or a whole screen.
+    Window,
     /// Nothing that this client knows.
     Unknown,
 }
 
-/// What its creator makes. What is in it says more, once that comes.
+/// What it says it is, by the words of phux's own creators, which others may use too.
 pub fn shown_by(b: bphux.two.Block) -> Shown {
-    if b.creator == bphux.two.TERMINAL { .Terminal } else if b.converses { .Talk } else { .Unknown }
+    if b.creator == bphux.two.TERMINAL { return .Terminal }
+    if b.converses { return .Talk }
+    match b.flavor { "page" => .Page, "document" => .Paper, "folder" => .Folder, "app" | "window" | "screen" => .Window, _ => .Unknown }
 }
 
 /// The pane of this session or another.
 pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
+    let made = if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown }
+    if made is .Talk | .Folder | .Window { return made }
+    // A document may be a picture, and of what says nothing known the content tells.
     if c.pane_at(id) is .Some(i) && c.client.panes[i].is_content && c.content_at(id) is .Some(k) {
         match c.contents[k].body() {
             .Picture => return if c.contents[k].takes { .Page } else { .Picture },
             .Paper => return .Paper,
-            .Coming | .Other => return if c.client.panes[i].made is .Talk { .Talk } else { .Unknown },
+            .Coming | .Other => if made is .Terminal { return .Unknown },
         }
     }
-    if c.pane_at(id) is .Some(i) { c.client.panes[i].made } else if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown }
+    made
 }
 
 pub struct Content {
