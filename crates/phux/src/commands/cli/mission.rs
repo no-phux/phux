@@ -107,7 +107,8 @@ pub(crate) enum MissionAction {
     ///
     /// Runs the command after `--` here. The task is done only if it ends
     /// with 0, and keeps the command, how long it took and the commit it ran
-    /// on. Without a command it is done and not checked.
+    /// on, and the block it was typed in. phux waits as long as it takes.
+    /// Without a command it is done and not checked.
     Done {
         #[usage(flatten)]
         task: TaskOpt,

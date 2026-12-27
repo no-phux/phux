@@ -264,6 +264,13 @@ fn tabs(project: &Project, json: bool) -> Result<Vec<recipe::TabPlan>, ExitCode>
     Ok(loaded.tabs)
 }
 
+/// The recipe as a person reads it before the yes. What a terminal would obey
+/// or turn around stands there as `\u{9b}`, so no comment can hide a command.
+fn for_review(text: &str) -> String {
+    let text = phux_protocol::text::plain_message(text);
+    text.lines().map(|line| format!("    {line}\n")).collect()
+}
+
 /// Admit `loaded` for this open: config-owned, already approved, or approved
 /// now at the terminal after the user reads it.
 fn approve_for_open(project: &Project, loaded: &Loaded, json: bool) -> Result<(), ExitCode> {
@@ -298,15 +305,16 @@ fn approve_for_open(project: &Project, loaded: &Loaded, json: bool) -> Result<()
             super::confirm::NOT_CONFIRMED,
         ));
     }
+    let what = if trust::is_known(&dir, &key).unwrap_or_default() {
+        "has changed since it was approved"
+    } else {
+        "has not been approved on this machine"
+    };
     warn!(
-        "{} can run commands and has not been approved on this machine:\n",
+        "{} can run commands and {what}:\n",
         project.recipe.display()
     );
-    // Trust review prints the recipe verbatim; rewriting it would hide what runs.
-    for line in loaded.text.lines() {
-        eprintln!("    {line}");
-    }
-    eprintln!();
+    eprintln!("{}", for_review(&loaded.text));
     super::confirm::consent_for(false, false, true, "trust and run this recipe", || {
         let mut line = String::new();
         io::stdin()

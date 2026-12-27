@@ -240,6 +240,11 @@ impl Two {
             );
             return Err(refused(message));
         };
+        if line.made_by.creator.as_str() == "phux.terminal" {
+            let message = format!("{label}: a terminal is asked for with `command`");
+            let remedy = "a pane without `command` and `block` is your shell";
+            return Err(Refusal::new(codes::WORKSPACE, message, remedy, EXIT_USAGE));
+        }
         let made_by: FlavorRef = same(&*line.made_by).map_err(LinkError::from)?;
         let told = Opaque {
             format: usual.format.as_str().into(),

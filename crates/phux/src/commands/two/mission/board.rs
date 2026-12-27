@@ -259,6 +259,13 @@ impl Board {
         if self.count(State::Dropped) > 0 {
             lines.push(format!("{} dropped", self.count(State::Dropped)));
         }
+        if !mission.unread.is_empty() {
+            let each: Vec<_> = mission.unread.iter().map(u32::to_string).collect();
+            let each = each.join(", ");
+            lines.push(format!(
+                "this phux can't read {each}; `phux update` gets the newest"
+            ));
+        }
         lines
     }
 
@@ -275,6 +282,7 @@ impl Board {
             "session_id": self.mission.at,
             "goal": self.mission.goal,
             "tasks": tasks.collect::<Vec<_>>(),
+            "unread": self.mission.unread,
         })
     }
 
@@ -305,6 +313,10 @@ impl Board {
         let line = self.line(task);
         if !line.is_empty() && task.said.last().is_none_or(|said| said.text != line) {
             lines.push(printable(&line));
+        }
+        // The commit is that of the folder, which may be another repository.
+        if let Some(proof) = task.done.as_ref().and_then(|done| done.proof.as_ref()) {
+            lines.push(printable(&format!("checked in {}", proof.folder)));
         }
         if !task.brief.is_empty() {
             lines.push(String::new());

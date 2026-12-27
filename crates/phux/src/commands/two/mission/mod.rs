@@ -9,10 +9,10 @@ mod import;
 mod proof;
 mod record;
 mod start;
+mod watch;
 
-use std::io::{IsTerminal as _, Read as _, Write as _};
+use std::io::{IsTerminal as _, Read as _};
 use std::process::ExitCode;
-use std::time::Duration;
 
 use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::Request;
@@ -30,10 +30,10 @@ use crate::output::quoted;
 
 const NOT_FOUND: ErrorCode = ErrorCode::NotFound;
 const SCHEMA_VERSION: u8 = 2;
-/// Ages on the board, and blocks of other sessions, are looked at again.
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
-/// Many changes at once are one new board.
-const SETTLE: Duration = Duration::from_millis(100);
+/// Bytes of a goal, a title or what is said at once.
+const LONGEST_LINE: usize = 2000;
+/// It leaves room for what is said and proved.
+const LONGEST_BRIEF: usize = 48 * 1024;
 
 pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
     let named = args.session.as_deref();
@@ -82,6 +82,7 @@ pub(super) async fn run(mut two: Two, args: MissionArgs) -> Done {
         }
         MissionAction::Take { task, block } => take(two, mission, task, block.as_deref()).await,
         MissionAction::Say { text, task } => {
+            one_line("what is said", &text)?;
             let number = two.task(&mission, task.task).await?;
             let by = two.own_at().await?;
             let change = |task: &mut Task| {
@@ -296,6 +297,12 @@ async fn add(mut two: Two, mission: &Mission, title: String, brief: Option<Strin
         }
         _ => brief.unwrap_or_default(),
     };
+    if brief.len() > LONGEST_BRIEF {
+        let message = format!("a brief has at most {LONGEST_BRIEF} bytes");
+        let remedy = "put it into a file, and name the file in the brief";
+        let code = codes::USAGE_ERROR;
+        return Err(Refusal::new(code, message, remedy, EXIT_USAGE));
+    }
     let task = Task {
         title,
         brief,
@@ -318,10 +325,10 @@ async fn add(mut two: Two, mission: &Mission, title: String, brief: Option<Strin
 /// A goal and a title stand in a list.
 fn one_line<'a>(what: &str, text: &'a str) -> Result<&'a str, Refusal> {
     let text = text.trim();
-    if !text.is_empty() && !text.contains(char::is_control) {
+    if !text.is_empty() && text.len() <= LONGEST_LINE && !text.contains(char::is_control) {
         return Ok(text);
     }
-    let message = format!("{what} is one line of text");
+    let message = format!("{what} is one line of at most {LONGEST_LINE} bytes");
     let remedy = "what is longer goes into the brief of a task: `phux mission add TITLE -m BRIEF`";
     Err(Refusal::new(
         codes::USAGE_ERROR,
@@ -415,6 +422,7 @@ async fn finish(
     let done = Finished {
         at: now_unix_ms(),
         note,
+        by,
         proof,
     };
     let change = |task: &mut Task| {
@@ -435,7 +443,7 @@ async fn show_all(mut two: Two, named: Option<&str>, watch: bool) -> Done {
         Err(why) => return Err(why),
     };
     if watch {
-        return follow(two, only).await;
+        return watch::follow(two, only).await;
     }
     show(&mut two, only).await
 }
@@ -470,77 +478,4 @@ async fn show(two: &mut Two, only: Option<wire::SessionKey>) -> Done {
         outln!("{line}");
     }
     Ok(ExitCode::SUCCESS)
-}
-
-/// Show it again whenever it is another. A server that is replaced meanwhile
-/// is asked again.
-async fn follow(mut two: Two, only: Option<wire::SessionKey>) -> Done {
-    let is_screen = !two.json && std::io::stdout().is_terminal();
-    let _hidden = is_screen.then(NoCursor::new);
-    let mut last = String::new();
-    loop {
-        let boards = match boards(&mut two, only).await {
-            Err(why) if why.err.code == codes::SERVER_DISCONNECTED => {
-                two.link = two.next_server().await.ok_or(why)?;
-                continue;
-            }
-            boards => boards?,
-        };
-        let now = if two.json {
-            document(&boards).to_string()
-        } else {
-            text(&boards).join("\n")
-        };
-        if now != last {
-            draw(&now, is_screen);
-            last = now;
-        }
-        if only.is_some() && boards.is_empty() {
-            let message = "the mission has gone with its session";
-            return Err(Refusal::new(codes::STREAM_ENDED, message, "", EXIT_FAILURE));
-        }
-        let news = async {
-            // What is lost is found out when the board is read again.
-            let _ = two.link.next().await;
-            tokio::time::sleep(SETTLE).await;
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
-            () = tokio::time::sleep(LOOK_AGAIN) => {}
-            () = news => {}
-        }
-    }
-}
-
-/// No cursor blinks under the board. It is back however this ends.
-struct NoCursor;
-
-impl NoCursor {
-    fn new() -> Self {
-        out!("\x1b[?25l");
-        Self
-    }
-}
-
-impl Drop for NoCursor {
-    fn drop(&mut self) {
-        out!("\x1b[?25h");
-        let _ = std::io::stdout().flush();
-    }
-}
-
-/// On a screen each board takes the place of the last one.
-fn draw(board: &str, is_screen: bool) {
-    if !is_screen {
-        outln!("{board}");
-        return;
-    }
-    let mut out = String::from("\x1b[H");
-    for line in board.lines() {
-        out.push_str(line);
-        out.push_str("\x1b[K\r\n");
-    }
-    out.push_str("\x1b[J");
-    out!("{out}");
-    let _ = std::io::stdout().flush();
 }

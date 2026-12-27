@@ -91,6 +91,15 @@ fn a_recipe_may_name_any_kind_of_block() {
     let unknown = open(&server, &root);
     assert!(unknown.err.contains("phux.terminal/shell"), "{unknown:?}");
 
+    // A terminal has `command`, and what that may not set is checked.
+    let shell = "[[tabs]]\npanes = [{ block = \"phux.terminal/shell\" }]";
+    std::fs::write(format!("{root}/.phux/project.toml"), shell).unwrap();
+    phux(&server, &["project", "trust", &root]).ok();
+    let shell = open(&server, &root);
+    assert!(shell.err.contains("with `command`"), "{shell:?}");
+    std::fs::write(format!("{root}/.phux/project.toml"), recipe).unwrap();
+    phux(&server, &["project", "trust", &root]).ok();
+
     let mut door = Door::open(&server.socket());
     door.send_line(&register("acme.rooms", None));
     let ready = door.until_type("creator_ready");

@@ -165,12 +165,19 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
 
 impl Two {
     /// The open tasks that go with a session, for the question before it.
-    async fn tasks_that_go(&mut self, thing: &Thing) -> Result<String, Refusal> {
+    /// Nothing is asked with `--yes`, and a mission that can't be read keeps no
+    /// session alive.
+    async fn tasks_that_go(&mut self, thing: &Thing, yes: bool) -> String {
         let Thing::Session(session) = thing else {
-            return Ok(String::new());
+            return String::new();
         };
-        let tasks = self.open_tasks(*session).await?;
-        Ok(match &tasks[..] {
+        if yes {
+            return String::new();
+        }
+        let Ok(tasks) = self.open_tasks(*session).await else {
+            return " and what it has of a mission, which could not be read".to_owned();
+        };
+        match &tasks[..] {
             [] => String::new(),
             [task] => format!(" and the open task of its mission: {task}"),
             tasks => format!(
@@ -178,7 +185,7 @@ impl Two {
                 tasks.len(),
                 tasks.join(", ")
             ),
-        })
+        }
     }
 }
 
@@ -206,7 +213,7 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     } else {
         String::new()
     };
-    let tasks = two.tasks_that_go(&thing).await?;
+    let tasks = two.tasks_that_go(&thing, args.yes).await;
     if let Err(code) = confirmed_for(
         json,
         args.yes,
@@ -267,7 +274,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         }
     }
     let thing = two.thing(target).await?;
-    let tasks = two.tasks_that_go(&thing).await?;
+    let tasks = two.tasks_that_go(&thing, args.yes).await;
     let action = format!("remove {target}{}{tasks}", on_there());
     if let Err(code) = confirmed_for(json, args.yes, &action) {
         return Ok(code);

@@ -181,7 +181,8 @@ Each claim has `path`, `holder`, `exclusive`, `fence`, `note`, `expires_at`
 ## Missions
 
 These carry `schema_version: 2`. `mission` and `mission new` return `missions[]`,
-each with `session`, `session_id`, `goal` and `tasks[]`. With `--watch` there is
+each with `session`, `session_id`, `goal`, `tasks[]` and `unread[]`, the numbers
+of tasks that this phux can't read. With `--watch` there is
 one such document a line, for each change. All other verbs return one `task`.
 
 | Field of a task | Meaning |
@@ -193,7 +194,7 @@ one such document a line, for each change. All other verbs return one `task`.
 | `question` | What its block asks, or null. |
 | `block` | The block that does it, as in `phux ls WHERE --json`, or null. |
 | `said[]` | `at`, `by` and `text`; the newest 50. |
-| `done` | `at`, `note` and `proof` (`command[]`, `ms`, `folder`, `commit`, `clean`), or null. No `proof`: nothing was checked. |
+| `done` | `at`, `note`, `by` (the block it was typed in, or absent) and `proof` (`command[]`, `ms`, `folder`, `commit`, `clean`), or null. No `proof`: nothing was checked. |
 | `dropped` | When it was taken off the list, or null. |
 
 Times are milliseconds since 1970.

@@ -14,8 +14,12 @@ use phux_resource::now_unix_ms;
 
 /// The key of the goal. A task's is this, a slash and its number.
 pub(super) const KEY: &str = "mission";
+/// What stands for a goal that a later phux wrote otherwise.
+const UNREAD_GOAL: &str = "a goal that this phux can't read";
 /// Of what was said of a task, this many of the newest are kept.
 const SAID: usize = 50;
+/// The most bytes the server keeps of one value.
+const MOST: usize = 64 * 1024;
 
 /// What all of it is for.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -78,6 +82,9 @@ pub(super) struct Finished {
     pub(super) at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) note: Option<String>,
+    /// The block it was typed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) by: Option<String>,
     /// Absent: somebody said so, and nothing was run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) proof: Option<Proof>,
@@ -129,6 +136,9 @@ impl Finished {
                 words
             },
         );
+        if let Some(by) = &self.by {
+            let _ = write!(words, " by {by}");
+        }
         if let Some(note) = &self.note {
             let _ = write!(words, "; {note}");
         }
@@ -144,6 +154,18 @@ pub(super) struct Mission {
     pub(super) goal: String,
     /// By their numbers.
     pub(super) tasks: Vec<(u32, Task)>,
+    /// Tasks that this phux can't read, as a later one may write them.
+    pub(super) unread: Vec<u32>,
+}
+
+impl Mission {
+    /// The number of the next task. All count on from the last one, so who
+    /// gets it has seen every task there is.
+    fn next(&self) -> u32 {
+        let read = self.tasks.iter().map(|(number, _)| *number);
+        let last = read.chain(self.unread.iter().copied()).max();
+        last.unwrap_or(0) + 1
+    }
 }
 
 fn key_of(task: u32) -> String {
@@ -160,7 +182,7 @@ fn is_stale(why: &LinkError) -> bool {
         if no.refusal.as_ref().is_some_and(|why| why.reason == "changed"))
 }
 
-fn unread(what: &str, why: &serde_json::Error) -> Refusal {
+fn cannot_read(what: &str, why: &serde_json::Error) -> Refusal {
     let message = format!("{what} is not as this phux writes it: {why}");
     let remedy = "`phux update` gets the newest phux";
     Refusal::new(codes::MISSION_STORE, message, remedy, EXIT_FAILURE)
@@ -181,17 +203,17 @@ impl Two {
     ) -> Result<Option<Mission>, Refusal> {
         let rows = self.link.data_read(DataAt::Session(at), KEY, true).await?;
         let mut goal = None;
-        let mut tasks = Vec::new();
+        let (mut tasks, mut unread) = (Vec::new(), Vec::new());
         for row in rows {
             let Some(value) = row.value else { continue };
             if row.key == KEY {
-                let read: Goal =
-                    serde_json::from_slice(&value).map_err(|why| unread("the goal", &why))?;
-                goal = Some(read.goal);
+                let read = serde_json::from_slice(&value).map(|read: Goal| read.goal);
+                goal = Some(read.unwrap_or_else(|_| UNREAD_GOAL.to_owned()));
             } else if let Some(number) = number_of(&row.key) {
-                let task = serde_json::from_slice(&value);
-                let task = task.map_err(|why| unread(&format!("task {number}"), &why))?;
-                tasks.push((number, task));
+                match serde_json::from_slice(&value) {
+                    Ok(task) => tasks.push((number, task)),
+                    Err(_) => unread.push(number),
+                }
             }
         }
         tasks.sort_by_key(|(number, _)| *number);
@@ -200,6 +222,7 @@ impl Two {
             session: session.to_owned(),
             goal,
             tasks,
+            unread,
         }))
     }
 
@@ -212,7 +235,9 @@ impl Two {
         let rows = self.link.data_read(at, KEY, false).await?;
         let kept = rows.into_iter().next().and_then(|row| row.value);
         let mut value = match kept {
-            Some(kept) => serde_json::from_slice(&kept).map_err(|why| unread("the goal", &why))?,
+            Some(kept) => {
+                serde_json::from_slice(&kept).map_err(|why| cannot_read("the goal", &why))?
+            }
             None => Goal::default(),
         };
         goal.clone_into(&mut value.goal);
@@ -226,17 +251,48 @@ impl Two {
         mission: &Mission,
         task: &Task,
     ) -> Result<u32, Refusal> {
-        let value = json(task)?;
-        let mut number = mission.tasks.last().map_or(1, |(last, _)| last + 1);
+        let mut number = mission.next();
+        // Somebody may add one at the same time.
+        while !self.is_added(mission.at, number, task).await? {
+            number += 1;
+        }
+        Ok(number)
+    }
+
+    /// Bring a task of phux 1.x, unless it is there. Another import at the same
+    /// time wants the same number, so one of the two looks again.
+    pub(super) async fn bring_task(
+        &mut self,
+        mission: &mut Mission,
+        task: &Task,
+    ) -> Result<bool, Refusal> {
         loop {
-            let key = key_of(number);
-            let at = DataAt::Session(mission.at);
-            match self.link.data_write(at, &key, Some(&value), Some(0)).await {
-                Ok(()) => return Ok(number),
-                // Somebody added one at the same time.
-                Err(why) if is_stale(&why) => number += 1,
-                Err(why) => return Err(why.into()),
+            if mission.tasks.iter().any(|(_, one)| one.old == task.old) {
+                return Ok(false);
             }
+            let number = mission.next();
+            if self.is_added(mission.at, number, task).await? {
+                mission.tasks.push((number, task.clone()));
+                return Ok(true);
+            }
+            let again = self.mission_at(mission.at, &mission.session).await?;
+            *mission = again.ok_or_else(|| no_task(number))?;
+        }
+    }
+
+    /// Keep it under this number. False when there is one of that number.
+    async fn is_added(
+        &mut self,
+        at: wire::SessionKey,
+        number: u32,
+        task: &Task,
+    ) -> Result<bool, Refusal> {
+        let (at, key, value) = (DataAt::Session(at), key_of(number), json(task)?);
+        let write = self.link.data_write(at, &key, Some(&value), Some(0));
+        match write.await {
+            Ok(()) => Ok(true),
+            Err(why) if is_stale(&why) => Ok(false),
+            Err(why) => Err(why.into()),
         }
     }
 
@@ -257,9 +313,9 @@ impl Two {
             let row = rows.into_iter().next().ok_or_else(|| no_task(number))?;
             let value = row.value.unwrap_or_default();
             let task = serde_json::from_slice(&value);
-            let mut task = task.map_err(|why| unread(&format!("task {number}"), &why))?;
+            let mut task = task.map_err(|why| cannot_read(&format!("task {number}"), &why))?;
             change(&mut task)?;
-            let value = json(&task)?;
+            let value = fitting(&mut task)?;
             let at = DataAt::Session(at);
             let write = self.link.data_write(at, &key, Some(&value), row.revision);
             match write.await {
@@ -268,6 +324,18 @@ impl Two {
                 Err(why) => return Err(why.into()),
             }
         }
+    }
+}
+
+/// As it is kept. The oldest lines go when it is too large for one value, so
+/// that a task of many words can still be done.
+fn fitting(task: &mut Task) -> Result<Vec<u8>, Refusal> {
+    loop {
+        let value = json(task)?;
+        if value.len() <= MOST || task.said.is_empty() {
+            return Ok(value);
+        }
+        task.said.remove(0);
     }
 }
 
@@ -298,6 +366,19 @@ mod tests {
         assert_eq!(task.said[0].text, "1");
     }
 
+    /// Many long lines do not keep a task from being done.
+    #[test]
+    fn a_full_task_drops_its_oldest_lines() {
+        let mut task = Task::default();
+        for n in 0..SAID {
+            task.say(None, format!("{n} {}", "a".repeat(1990)));
+        }
+        let kept = fitting(&mut task).map(|value| value.len());
+        assert!(kept.is_ok_and(|size| size <= MOST));
+        let last = task.said.last().map(|said| said.text.starts_with("49 "));
+        assert_eq!(last, Some(true));
+    }
+
     #[test]
     fn a_key_is_that_of_a_task_or_of_nothing() {
         assert_eq!(number_of("mission/12"), Some(12));
@@ -316,11 +397,17 @@ mod tests {
         };
         let words = |proof: &Proof| {
             let proof = Some(proof.clone());
-            let (at, note) = (0, None);
-            Finished { at, note, proof }.words()
+            let (at, note, by) = (0, None, Some("@7".to_owned()));
+            Finished {
+                at,
+                note,
+                by,
+                proof,
+            }
+            .words()
         };
-        assert_eq!(words(&proof), "just lint: ok in 40s at 0c5c850a8");
+        assert_eq!(words(&proof), "just lint: ok in 40s at 0c5c850a8 by @7");
         proof.clean = false;
-        assert!(words(&proof).ends_with("with changes"));
+        assert!(words(&proof).ends_with("with changes by @7"));
     }
 }

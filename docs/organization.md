@@ -171,7 +171,8 @@ one of another session too.
 
 `done` is written by `phux mission done` alone. With a command after `--`, phux
 runs it and writes `done` only if it ends with 0, with the command, the time it
-took, the commit and whether the files were those of the commit. Otherwise the
+took, the commit, whether the files were those of the commit, and the block it
+was typed in. phux waits for it as long as it takes. Otherwise the
 task stays open and says which check failed. Without a command the board says
 "not checked".
 

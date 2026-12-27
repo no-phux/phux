@@ -71,6 +71,9 @@ phux project open site           # named project configured below
 Reopening a running session skips the recipe; edits apply to the next new
 session. `--json` prints the session and first pane without attaching.
 
+A session stays when its last pane closes, and `open` then shows it empty. To
+have the recipe's panes again, end it with `phux kill NAME` and open the project.
+
 ## Trust
 
 `init` approves the starter; review edits before approving them. Approval
@@ -82,7 +85,12 @@ phux project status   # 0 trusted, 1 untrusted or absent, 2 unknown
 ```
 
 `phux project untrust` revokes approval. For an unapproved recipe, `open`
-shows it and asks; without a terminal or with `--json` it refuses.
+shows it and asks; without a terminal or with `--json` it refuses. It says when
+an approved one has changed, and shows control and direction characters as
+`\u{9b}`.
+
+Approval covers the recipe, not the scripts it calls: those may do something
+else after a pull. An agent in your pane can type `phux project trust` as you can.
 
 ## Named projects
 

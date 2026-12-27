@@ -51,3 +51,13 @@ fn catalog_paths_expand_home_and_refuse_relative() -> Tested {
     assert!(expand_home(Path::new("rel/path")).is_err());
     Ok(())
 }
+
+/// A comment in a repository can't hide the command that is approved.
+#[test]
+fn what_is_approved_is_shown_as_it_is() {
+    let recipe = "# \u{9b}2K\u{202e} fine\n[[tabs]]\n\tname = \"é\"\n";
+    assert_eq!(
+        for_review(recipe),
+        "    # \\u{9b}2K\\u{202e} fine\n    [[tabs]]\n    \tname = \"é\"\n"
+    );
+}

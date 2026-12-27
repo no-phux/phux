@@ -68,6 +68,12 @@ pub(crate) fn is_trusted(dir: &Path, key: &TrustKey, sha256: &str) -> Result<boo
     }))
 }
 
+/// Whether some recipe was approved for `key`, this one or an earlier one.
+pub(crate) fn is_known(dir: &Path, key: &TrustKey) -> Result<bool, String> {
+    let store = read_store(&dir.join(STORE_FILE))?;
+    Ok(store.recipes.iter().any(|approval| same_key(approval, key)))
+}
+
 /// Approve exactly `sha256` for `key`, replacing an earlier approval.
 ///
 /// # Errors
@@ -208,6 +214,8 @@ mod tests {
         assert!(is_trusted(&store, &key("/repo"), &a)?);
         assert!(!is_trusted(&store, &key("/repo"), &b)?, "changed bytes");
         assert!(!is_trusted(&store, &key("/other"), &a)?, "other repo");
+        assert!(is_known(&store, &key("/repo"))?);
+        assert!(!is_known(&store, &key("/other"))?);
         trust(&store, &key("/repo"), &b)?;
         assert!(!is_trusted(&store, &key("/repo"), &a)?, "replaced");
         assert!(untrust(&store, &key("/repo"))?);
