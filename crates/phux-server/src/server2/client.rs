@@ -69,6 +69,7 @@ pub(super) struct Client {
 #[derive(Debug, Clone)]
 pub(super) struct Out {
     send: mpsc::UnboundedSender<Queued>,
+    queued: Rc<Cell<u64>>,
     waits: Rc<Cell<usize>>,
     /// So much of that is of pictures.
     pictures: Rc<Cell<usize>>,
@@ -89,6 +90,8 @@ pub(super) struct Out {
 
 #[derive(Debug)]
 struct Queued {
+    /// How many were queued before it.
+    nth: u64,
     frame: Bytes,
     about: About,
     turn: Turn,
@@ -146,6 +149,7 @@ impl Out {
         let (send, recv) = mpsc::unbounded_channel();
         let out = Self {
             send,
+            queued: Rc::default(),
             waits: Rc::default(),
             pictures: Rc::default(),
             carried: Rc::default(),
@@ -201,9 +205,16 @@ impl Out {
             self.over.notify_one();
             return;
         }
+        self.send(frame.freeze(), about, turn);
+    }
+
+    fn send(&self, frame: Bytes, about: About, turn: Turn) {
+        let nth = self.queued.get();
+        self.queued.set(nth + 1);
         // One that is gone needs nothing.
         drop(self.send.send(Queued {
-            frame: frame.freeze(),
+            nth,
+            frame,
             about,
             turn,
         }));
@@ -244,11 +255,7 @@ impl Out {
     pub(super) fn finish(&self) {
         self.last.set(true);
         // Wakes the writer.
-        drop(self.send.send(Queued {
-            frame: Bytes::new(),
-            about: About::Any,
-            turn: Turn::Soon,
-        }));
+        self.send(Bytes::new(), About::Any, Turn::Soon);
     }
 
     /// What it sent already is the last that is heard of it.
